@@ -35,17 +35,22 @@ impl Workspace {
         };
         // The lines are in the pane: a chip that an earlier press found gone (the Terminal was closed then) stops saying so.
         excerpt::clear_lost(path);
-        // A Terminal that let go of its older lines is given them back when it is shown, in a picture of the pane that begins with a reset: that takes a selection and the place that the pane is
-        // scrolled to with it, so the lines are shown once the picture has come.
+        // A Terminal that is shown after it was out of sight is not settled. It may have let go of its older lines, which the server gives back in a picture of the pane that begins with a reset;
+        // and the frame that draws it first gives it the size of its space, which takes its selection away where the width is another. Either takes with it a selection and the place that the pane is
+        // scrolled to, so the lines are shown once the pane has settled (`Terminal::show_excerpt_when_settled`). A pane that is in front already is settled.
+        let in_sight = self.tabs.get(self.active).is_some_and(|tab| self.float.holds(tab, record.pane));
         let coming = held.and_then(|pane| pane.terminal.read(cx).picture_to_come());
         if !self.reveal(record.pane, window, cx) {
             self.say_for(from, tr!("That Terminal cannot be shown now").to_string(), true, TROUBLED, cx);
             return;
         }
         if let Some(pane) = self.panes.get(&record.pane) {
-            pane.terminal.update(cx, |terminal, _| match coming {
-                Some(pictures) => terminal.show_excerpt_when_whole(record.clone(), words, pictures),
-                None => terminal.show_excerpt(run.started, top, bottom),
+            pane.terminal.update(cx, |terminal, _| {
+                if in_sight && coming.is_none() {
+                    terminal.show_excerpt(run.started, top, bottom);
+                } else {
+                    terminal.show_excerpt_when_settled(record.clone(), words, coming, !in_sight);
+                }
             });
             pane.view.update(cx, |_, cx| cx.notify());
         }

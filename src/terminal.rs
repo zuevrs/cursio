@@ -384,7 +384,8 @@ pub struct Terminal {
     /// Most of the history is let go of, for the time that the tab is in the
     /// background (see `lighten`).
     light: bool,
-    /// A press on a quote that waits for the picture that the server sends of a pane that is shown again after it let go of its older lines (`show_excerpt_when_whole`).
+    /// A press on a quote that waits for the pane to settle before the lines are shown: for the picture that the server sends of a pane that is shown again after it let go of its older lines,
+    /// and for the first frame that draws a pane that was out of sight (`show_excerpt_when_settled`).
     excerpt_wait: Option<excerpt::Wait>,
     /// Whether the pane stands where a person looks at it: in the tab in front, or in a float of it that is shown. The window tells it at each change of tab and at its own look
     /// (`set_in_front`); a pane that was told nothing is in front.
@@ -3698,7 +3699,7 @@ impl Terminal {
         if !self.light {
             self.put_back_place();
         }
-        self.show_excerpt_if_whole(cx);
+        self.show_excerpt_if_settled(cx);
         self.take_inbox();
         if self.rest.is_empty() {
             return;
@@ -3725,7 +3726,7 @@ impl Terminal {
         if !self.light {
             self.put_back_place();
         }
-        self.show_excerpt_if_whole(cx);
+        self.show_excerpt_if_settled(cx);
         self.take_inbox();
         if self.rest.is_empty() {
             return false;

@@ -551,9 +551,12 @@ fn with_several_threads_and_none_beside_the_shell_the_quote_is_offered_to_the_li
     let attached = |cx: &mut TestAppContext, pane: PaneId| cx.update(|cx| workspace.read(cx).panes[&pane].chat.as_ref().map(|chat| chat.read(cx).attached()).unwrap_or_default());
     assert!(cx.update(|cx| workspace.read(cx).pick.is_some()), "there is no Thread beside the shell, and there are two: one is picked");
     assert!(attached(cx, first).is_empty() && attached(cx, second).is_empty(), "nothing is quoted until one is picked");
+    // The second row of the list that was opened is the one picked. The list is read here and not after the pick: the quote brings the Thread it goes to in front, and the list that the window
+    // makes from there starts with the agents of that tab, so its second row is the other Thread then.
+    let listed: Vec<PaneId> = cx.update(|cx| workspace.read(cx).pick.as_ref().map(|pick| pick.choices.iter().map(|choice| choice.pane).collect()).unwrap_or_default());
+    assert_eq!(listed.len(), 2, "both Threads are listed: {listed:?}");
+    assert!(listed.contains(&first) && listed.contains(&second), "and no other pane: {listed:?}");
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.pick_do(1, window, cx))).unwrap();
     assert_eq!(attached(cx, first).len() + attached(cx, second).len(), 1, "the quote went to one Thread");
-    let went_to_the_second = !attached(cx, second).is_empty();
-    let picked = cx.update(|cx| workspace.read(cx).agent_choices(cx).get(1).map(|choice| choice.pane));
-    assert_eq!(picked, Some(if went_to_the_second { second } else { first }), "and it is the one that was picked");
+    assert_eq!(attached(cx, listed[1]).len(), 1, "and it is the one that was picked");
 }

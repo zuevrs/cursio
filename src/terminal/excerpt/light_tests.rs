@@ -158,7 +158,7 @@ fn a_pane_that_is_shown_again_shows_the_quoted_lines_once_the_picture_of_its_ser
     // The pane is shown: it asks the server for what it let go of, and the quote is to be shown when that has come.
     let pictures = cx.update(|cx| terminal.read(cx).picture_to_come()).expect("a picture is on its way once the pane is shown");
     cx.update(|cx| terminal.update(cx, |terminal, _| terminal.restore()));
-    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.show_excerpt_when_whole(capture.record.clone(), capture.text.clone(), pictures)));
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.show_excerpt_when_settled(capture.record.clone(), capture.text.clone(), Some(pictures), false)));
     look(&terminal, cx);
     assert_eq!(selected(&terminal, cx), None, "nothing is selected while the picture is on its way: it begins with a reset, which would take the selection with it");
     // The picture comes, and at the next look the quote is shown, in a pane that has all its lines again.
@@ -167,6 +167,67 @@ fn a_pane_that_is_shown_again_shows_the_quoted_lines_once_the_picture_of_its_ser
     look(&terminal, cx);
     assert_eq!(selected(&terminal, cx).as_deref(), Some("2"));
     assert!(cx.update(|cx| terminal.read(cx).history()) > LIGHT_LINES, "the lines that were let go of are back");
+}
+
+#[gpui_kit::test]
+fn a_quote_pressed_while_its_pane_was_out_of_sight_is_shown_by_the_frame_that_draws_it_and_not_before(cx: &mut TestAppContext) {
+    let (_session, terminal) = pane(86, 100, cx);
+    let mut marks = Marks::new();
+    marks.first_run(&terminal, cx);
+    let capture = quote_of_the_second_line(&terminal, cx);
+    assert_eq!(capture.text, "2");
+    let Standing::Here { top, bottom } = standing(&terminal, &capture, cx) else { panic!("the line is in the pane") };
+    // Why the lines wait: a pane that is given another width takes its selection away, as the first frame of a pane that was out of sight does when its space is not the size it was made at.
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.show_excerpt(STARTED, top, bottom)));
+    assert_eq!(selected(&terminal, cx).as_deref(), Some("2"));
+    assert!(cx.update(|cx| terminal.update(cx, |terminal, _| terminal.set_size(100, 30, 8.0, 16.0))), "the pane took the width of its space");
+    assert_eq!(selected(&terminal, cx), None, "and what was selected before that frame is gone with the old width");
+    // The press that finds the pane out of sight waits for that frame, and what the pane is told before it shows nothing.
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.show_excerpt_when_settled(capture.record.clone(), capture.text.clone(), None, true)));
+    look(&terminal, cx);
+    assert_eq!(selected(&terminal, cx), None, "the frame is still to come, and it would take the lines away again");
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            assert!(terminal.set_size(120, 30, 8.0, 16.0), "the space of the pane is another width again");
+            terminal.laid_out(cx);
+        })
+    });
+    assert_eq!(selected(&terminal, cx).as_deref(), Some("2"), "the frame gave the pane its size, and the lines were shown in it");
+    // The frames that follow leave them where they are.
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            assert!(!terminal.set_size(120, 30, 8.0, 16.0));
+            terminal.laid_out(cx);
+        })
+    });
+    look(&terminal, cx);
+    assert_eq!(selected(&terminal, cx).as_deref(), Some("2"));
+}
+
+#[gpui_kit::test]
+fn a_quote_that_waits_for_the_picture_of_its_server_and_for_the_first_frame_is_shown_when_both_have_come(cx: &mut TestAppContext) {
+    let (_session, terminal) = pane(87, LIGHT_LINES + 1_000, cx);
+    let (_server, whole) = pane(88, LIGHT_LINES + 1_000, cx);
+    for copy in [&terminal, &whole] {
+        let mut marks = Marks::new();
+        marks.earlier_long_run(copy, cx);
+        marks.first_run(copy, cx);
+    }
+    let capture = quote_of_the_second_line(&terminal, cx);
+    assert!(cx.update(|cx| terminal.update(cx, |terminal, _| terminal.lighten())));
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.term.lock().selection = None));
+    // The pane is shown after it was out of sight: it asks the server for what it let go of, and it is yet to be drawn.
+    let pictures = cx.update(|cx| terminal.read(cx).picture_to_come()).expect("a picture is on its way once the pane is shown");
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.restore()));
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.show_excerpt_when_settled(capture.record.clone(), capture.text.clone(), Some(pictures), true)));
+    // The frame comes first: it is one of the two things that are waited for, and the picture is the other.
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.laid_out(cx)));
+    look(&terminal, cx);
+    assert_eq!(selected(&terminal, cx), None, "the picture is still on its way, and it would take the selection with it");
+    let picture = picture_of(&whole, cx);
+    cx.update(|cx| terminal.read(cx).first_screen_for_test(&picture));
+    look(&terminal, cx);
+    assert_eq!(selected(&terminal, cx).as_deref(), Some("2"), "both have come");
 }
 
 #[gpui_kit::test]

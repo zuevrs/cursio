@@ -593,8 +593,11 @@ impl Element for TerminalElement {
         let anchor = self.view.read(cx).anchor;
         let down = termfont::cells::anchor_drop(anchor, f32::from(bounds.size.height), rows, cell_h, scale);
         let grid = Bounds::new(point(bounds.origin.x, bounds.origin.y + px(down)), size(bounds.size.width, bounds.size.height - px(down)));
-        let resized = terminal.update(cx, |terminal, _| {
-            terminal.set_size(cols as u16, rows as u16, cell_w, cell_h)
+        let resized = terminal.update(cx, |terminal, cx| {
+            let resized = terminal.set_size(cols as u16, rows as u16, cell_w, cell_h);
+            // The lines of a quote that was pressed while the pane was out of sight are shown now that it has the size of its space: a width that changes takes a selection away.
+            terminal.laid_out(cx);
+            resized
         });
         if resized {
             // Whoever looks at the text (the find bar) has to look again.
