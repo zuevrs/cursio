@@ -113,7 +113,7 @@ pub(super) fn asked_of(request: &Value) -> (String, String) {
 }
 
 /// The agent takes every change that is asked of it from request number `from` on, one answer at a time, until it is asked no more. Returns what was asked, in order.
-fn take_changes(thread: &mut Thread, from: usize) -> Vec<(String, String)> {
+pub(super) fn take_changes(thread: &mut Thread, from: usize) -> Vec<(String, String)> {
     let mut asked = Vec::new();
     let mut seen = from;
     while seen < thread.talk.sent.len() {
