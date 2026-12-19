@@ -15,15 +15,17 @@
 //!
 //! WHAT IT SAYS AFTERWARDS, for each row on its own: `Sending`, `Queued` (the Thread has it behind the turn that is at work), `Received`, `Not sent` (known not to have arrived, and why), `May not have
 //! arrived` (the line broke before it was known), and `Left out`. It follows the Thread's own book of what it said (`terminal::sends`), so what the Thread's card over its field says and what the sheet says
-//! are one fact; and once the Thread shows the message as a row, the count of its rows says whether the message waits for its turn (`Queued`) or has had it (`Received`). A row that is known not to have
+//! are one fact; and once the Thread shows the message as a row, that row (found once, then kept by its name) says whether the message waits for its turn (`Queued`) or has had it (`Received`), whatever the
+//! person does to the queue around it, and a message that waits in a program that ended, or in a pane that holds another Thread now, is said to be one that may not have arrived. A row that is known not to have
 //! arrived can be picked, by the person, for another try; a row that may have arrived never can: it says to look in its Thread, and a press on it goes there.
 
 use super::*;
+use crate::chat::filed_rows::RowId;
 use crate::chat_ui::{reply_file, ReplyHandover};
 use crate::controls::{self, FieldState};
 use crate::design::{self, card as anatomy, Tone};
 use crate::keymap::modes;
-use crate::reply_group::{self, Added, Block, Candidate, Declined, Delivery, Group, Ink, Phase, Row, Told, Way, Why};
+use crate::reply_group::{self, Added, Block, Candidate, Declined, Delivery, Group, Ink, Phase, Row, Seat, Way, Why};
 use crate::send_policy::{KeptFile, Standing};
 use crate::session::Attempt;
 use crate::whole_letters::WholeLetters as _;
@@ -143,6 +145,18 @@ fn go_words(writing: bool, count: usize) -> String {
         (false, 0) => tr!("Send again").to_string(),
         (false, n) => tr_n!(n, "Send again to {n} Thread", "Send again to {n} Threads"),
     }
+}
+
+/// What one look at a Thread found (`Workspace::reply_refresh`).
+struct Look {
+    /// How the Thread stands as one to write to.
+    stand: reply_group::Stand,
+    /// What its book says of the message that was handed to it; none where the book has let go of it.
+    standing: Option<Standing>,
+    /// Where its rows seat that message and the name of the row (`ChatView::reply_seat`); none where the book still holds the message or the rows cannot be read.
+    seen: Option<(Seat, Option<RowId>)>,
+    /// The pane holds another Thread than the one that was listed.
+    moved: bool,
 }
 
 impl Workspace {
@@ -335,31 +349,44 @@ impl Workspace {
         let Some(sheet) = self.reply.as_ref() else { return };
         let with_files = !sheet.files.is_empty();
         let sent = !sheet.writing();
-        let mut looks: Vec<(usize, Option<(reply_group::Stand, Option<Standing>, Option<Told>)>)> = Vec::new();
+        let mut looks: Vec<(usize, Option<Look>)> = Vec::new();
         for (at, row) in sheet.group.rows().iter().enumerate() {
             let pane = row.cand.pane;
             let Some(found) = self.panes.get(&pane) else {
                 looks.push((at, None));
                 continue;
             };
-            let stand = self.reply_candidate(pane, with_files, cx).map_or(reply_group::Stand::Blocked(Block::NotThread), |cand| cand.stand);
+            let candidate = self.reply_candidate(pane, with_files, cx);
+            let stand = candidate.as_ref().map_or(reply_group::Stand::Blocked(Block::NotThread), |cand| cand.stand);
+            // The pane holds another conversation, agent, folder or computer than the one that was listed: what waited in that one is not asked of this one's rows.
+            let moved = candidate.as_ref().is_some_and(|cand| row.cand.who.moved_to(&cand.who).is_some());
             let standing = match (sent, row.attempt) {
                 (true, Some(attempt)) => found.terminal.read(cx).sends().standing_of(attempt).map(|(standing, _)| standing),
                 _ => None,
             };
-            // The book lets go of a message once the Thread shows it as a row of the person's, and a message that waits for its turn is shown as one: the Thread's rows say which it is.
-            let told = (sent && row.attempt.is_some() && standing.is_none()).then(|| self.reply_thread_of(pane, cx).and_then(|chat| chat.read(cx).reply_told(cx))).flatten();
-            looks.push((at, Some((stand, standing, told))));
+            // The book lets go of a message once the Thread shows it as a row of the person's, and a message that waits for its turn is shown as one: the Thread's rows say which it is, by the name of the
+            // row that is this message's (found by its place the first time). What the person does to the queue meanwhile (takes a message out of it, moves one, sends one now) is no word of it.
+            let seen = (sent && !moved && row.attempt.is_some() && standing.is_none())
+                .then(|| self.reply_thread_of(pane, cx).and_then(|chat| chat.read(cx).reply_seat(row.place, row.pin, cx)))
+                .flatten();
+            looks.push((at, Some(Look { stand, standing, seen, moved })));
         }
         let mut changed = false;
         let Some(sheet) = self.reply.as_mut() else { return };
         for (at, look) in looks {
             match look {
                 None => changed |= sheet.group.closed(at),
-                Some((stand, standing, told)) => {
-                    changed |= sheet.group.stands(at, stand);
+                Some(look) => {
+                    changed |= sheet.group.stands(at, look.stand);
                     if sent && sheet.group.row(at).is_some_and(|row| row.attempt.is_some()) {
-                        changed |= sheet.group.observe(at, standing, told);
+                        if let Some(name) = look.seen.and_then(|(_, name)| name) {
+                            sheet.group.pinned(at, name);
+                        }
+                        changed |= sheet.group.observe(at, look.standing, look.seen.map(|(seat, _)| seat));
+                        // A message that waits in a program that ended, or in a Thread that is another one now, is not said to wait, whatever the rows or the book still show of it.
+                        if look.moved || look.stand == reply_group::Stand::Blocked(Block::Ended) {
+                            changed |= sheet.group.ended(at);
+                        }
                     }
                 }
             }

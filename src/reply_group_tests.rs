@@ -178,18 +178,18 @@ fn what_the_book_says_is_read_into_four_words_and_nothing_is_made_up() {
     assert_eq!(delivery_of(Way::Queue, Some(Standing::Finished)), Delivery::Acknowledged, "the turn began from it");
 }
 
-/// What a Thread shows of the messages of the person's: `had_turn` of them have had their turn, and `waiting` wait behind the turn at work.
-fn told(had_turn: usize, waiting: usize) -> Option<Told> {
-    Some(Told { had_turn, waiting })
-}
-
-/// A list of one Thread whose reply was handed over the way `way`, and which the Thread's book places as the `place`th message of the person's that it shows.
-fn sent_as(way: Way, place: usize) -> Group {
+/// A list of one Thread whose reply was handed over the way `way`.
+fn sent_as(way: Way) -> Group {
     let mut group = Group::gather(vec![thread(1, Some("a"))]);
     group.begin().unwrap();
     group.handed(0, attempt(), way);
-    group.placed(0, Some(place));
     group
+}
+
+/// The names that a Thread gives to `count` rows, as it gives them to the rows of a reply (`Rows::id_of`): none of them is another's.
+fn names(count: usize) -> Vec<RowId> {
+    let rows = crate::chat::filed_rows::Rows::new((0..count).map(|at| crate::chat::Item::User { text: format!("row {at}"), queued: false, files: Vec::new() }).collect());
+    (0..count).map(|at| rows.id_of(at).expect("a row that is there has a name")).collect()
 }
 
 fn delivery(group: &Group, at: usize) -> Delivery {
@@ -197,105 +197,102 @@ fn delivery(group: &Group, at: usize) -> Delivery {
 }
 
 #[test]
-fn a_reply_that_waits_behind_a_turn_is_queued_when_the_book_lets_go_of_it_and_received_when_its_turn_has_come() {
-    // Five messages of the person's have had their turn and the agent is at work on the fifth: the reply is the sixth row.
-    let mut group = sent_as(Way::Queue, 6);
-    assert!(group.observe(0, Some(Standing::Accepted), told(5, 0)));
+fn a_reply_that_waits_behind_a_turn_is_queued_when_the_book_lets_go_of_it_and_received_when_its_own_row_has_had_its_turn() {
+    let mut group = sent_as(Way::Queue);
+    assert!(group.observe(0, Some(Standing::Accepted), None));
     assert_eq!(delivery(&group, 0), Delivery::Queued, "the server read it, and the Thread shows nothing of it yet");
     // The Thread shows it at once as a message that waits, and the book lets go of it: the Thread has it, which is no word that the agent has begun on it.
-    assert!(!group.observe(0, None, told(5, 1)));
+    assert!(!group.observe(0, None, Some(Seat::Waiting)));
     assert_eq!(delivery(&group, 0), Delivery::Queued, "a row that waits is no turn");
+    assert!(!group.observe(0, None, Some(Seat::Waiting)), "and asked again it says the same");
     assert_eq!(group.counts(), Counts { queued: 1, ..Counts::default() });
-    // The turn at work ends and the agent takes the message up as a turn of its own.
-    assert!(group.observe(0, None, told(6, 0)));
+    // The turn at work ends and the agent takes the message up as a turn of its own: its own row has had its turn.
+    assert!(group.observe(0, None, Some(Seat::Turn)));
     assert_eq!(delivery(&group, 0), Delivery::Acknowledged);
     assert_eq!(group.counts(), Counts { received: 1, ..Counts::default() });
 }
 
 #[test]
-fn a_reply_that_waits_behind_other_messages_is_received_only_when_its_own_row_has_had_its_turn() {
-    // Five have had their turn, a message of the person's own waits, and the reply stands after it: the seventh row.
-    let mut group = sent_as(Way::Queue, 7);
-    group.observe(0, None, told(5, 2));
-    assert_eq!(delivery(&group, 0), Delivery::Queued);
-    // The message before it has its turn: a turn that is not its own is no word of it.
-    group.observe(0, None, told(6, 1));
-    assert_eq!(delivery(&group, 0), Delivery::Queued);
-    group.observe(0, None, told(7, 0));
-    assert_eq!(delivery(&group, 0), Delivery::Acknowledged);
-}
-
-#[test]
 fn a_reply_that_goes_as_a_turn_is_received_by_its_row_and_one_that_the_thread_queued_after_all_says_so() {
-    let mut turn = sent_as(Way::Turn, 6);
-    turn.observe(0, None, told(6, 0));
+    let mut turn = sent_as(Way::Turn);
+    turn.observe(0, None, Some(Seat::Turn));
     assert_eq!(delivery(&turn, 0), Delivery::Acknowledged);
     // A Thread that was free when it was listed and was at work when the reply came put it in its queue: its rows are its own word, and the sheet follows them.
-    let mut late = sent_as(Way::Turn, 6);
+    let mut late = sent_as(Way::Turn);
     late.observe(0, Some(Standing::Accepted), None);
     assert_eq!(delivery(&late, 0), Delivery::Acknowledged, "the server's word, where the rows say nothing yet");
-    late.observe(0, None, told(5, 1));
+    late.observe(0, None, Some(Seat::Waiting));
     assert_eq!(delivery(&late, 0), Delivery::Queued);
     // A message that was steered into the turn is a row of the turn; where the steer was not taken and it waits instead, the sheet says that.
-    let mut steered = sent_as(Way::Steer, 6);
-    steered.observe(0, None, told(6, 0));
+    let mut steered = sent_as(Way::Steer);
+    steered.observe(0, None, Some(Seat::Turn));
     assert_eq!(delivery(&steered, 0), Delivery::Acknowledged);
-    steered.observe(0, None, told(5, 1));
+    steered.observe(0, None, Some(Seat::Waiting));
     assert_eq!(delivery(&steered, 0), Delivery::Queued, "the Thread put it back in its queue");
 }
 
 #[test]
 fn a_reply_that_was_taken_out_of_the_queue_is_never_received_by_what_comes_after_it() {
-    let mut group = sent_as(Way::Queue, 6);
-    group.observe(0, None, told(5, 1));
+    let mut group = sent_as(Way::Queue);
+    group.observe(0, None, Some(Seat::Waiting));
     assert_eq!(delivery(&group, 0), Delivery::Queued);
     // A stop empties the queue and the words are back in the field of the Thread: no row is the reply's any more.
-    assert!(group.observe(0, None, told(5, 0)));
+    assert!(group.observe(0, None, Some(Seat::Gone)));
     assert_eq!(delivery(&group, 0), Delivery::Unknown, "it may not have arrived: the Thread holds what is left of it");
-    // The person writes another message in that Thread, and the agent takes it up as the sixth row: that is the other message, and no word of the reply.
-    assert!(!group.observe(0, None, told(6, 0)));
+    // The person writes another message in that Thread, and the agent takes it up: that is the other message, and no word of the reply.
+    assert!(!group.observe(0, None, Some(Seat::Turn)));
     assert_eq!(delivery(&group, 0), Delivery::Unknown);
     assert!(!group.row(0).unwrap().may_try_again(), "the words are in the Thread already: the sheet does not say them again");
     assert_eq!(group.counts(), Counts { unknown: 1, ..Counts::default() });
 }
 
 #[test]
-fn a_reply_that_the_person_took_out_of_a_queue_that_still_holds_others_is_not_received_when_they_have_had_their_turn() {
-    // The reply stands behind a message of the person's own: the seventh row.
-    let mut group = sent_as(Way::Queue, 7);
-    group.observe(0, None, told(5, 2));
-    // The person takes the reply out: one row waits, and the counts cannot tell which row it is, so the sheet goes on saying that the reply waits.
-    group.observe(0, None, told(5, 1));
-    assert_eq!(delivery(&group, 0), Delivery::Queued);
-    // The earlier message has its turn and nothing waits: the seventh row never came.
-    group.observe(0, None, told(6, 0));
+fn a_reply_that_the_person_took_out_of_a_queue_that_still_holds_others_is_not_said_to_wait_and_is_never_received_by_their_turn() {
+    // MENDED to the new fact. The sheet used to go on saying that the reply waits for as long as the counts showed a waiting row, because a count cannot tell WHICH row waits, and then said
+    // that it was not received when the counts showed that none was left. The Thread names the row of the message now, so a removal is seen at once, whatever else waits.
+    let mut group = sent_as(Way::Queue);
+    group.observe(0, None, Some(Seat::Waiting));
+    // The person takes the reply out; a message of their own still waits in the queue.
+    assert!(group.observe(0, None, Some(Seat::Gone)));
+    assert_eq!(delivery(&group, 0), Delivery::Unknown, "no row is the reply's, and the one that waits is another message's");
+    // The earlier message has its turn: never a word of the reply.
+    assert!(!group.observe(0, None, Some(Seat::Turn)));
     assert_eq!(delivery(&group, 0), Delivery::Unknown, "never received for a turn that was another message's");
 }
 
 #[test]
 fn where_the_rows_cannot_be_read_nothing_is_made_better_than_it_was() {
-    let mut waiting = sent_as(Way::Queue, 6);
-    waiting.observe(0, None, told(5, 1));
+    let mut waiting = sent_as(Way::Queue);
+    waiting.observe(0, None, Some(Seat::Waiting));
     assert!(!waiting.observe(0, None, None));
     assert_eq!(delivery(&waiting, 0), Delivery::Queued);
-    let mut unread = sent_as(Way::Queue, 6);
+    let mut unread = sent_as(Way::Queue);
     unread.observe(0, None, None);
     assert_eq!(delivery(&unread, 0), Delivery::Queued, "a message that was to wait is not received because the book let go of it");
-    let mut had = sent_as(Way::Queue, 6);
-    had.observe(0, None, told(6, 0));
+    let mut had = sent_as(Way::Queue);
+    had.observe(0, None, Some(Seat::Turn));
     assert!(!had.observe(0, None, None));
     assert_eq!(delivery(&had, 0), Delivery::Acknowledged, "what the rows said stays said");
     // The cut of the rows (a Thread that starts again) does not take back a turn that was seen; it is a turn that was never seen that may not have arrived.
-    had.observe(0, None, told(0, 0));
+    had.observe(0, None, Some(Seat::Gone));
     assert_eq!(delivery(&had, 0), Delivery::Acknowledged);
-    let mut cut = sent_as(Way::Queue, 6);
-    cut.observe(0, None, told(5, 1));
-    cut.observe(0, None, told(0, 0));
+    let mut cut = sent_as(Way::Queue);
+    cut.observe(0, None, Some(Seat::Waiting));
+    cut.observe(0, None, Some(Seat::Gone));
     assert_eq!(delivery(&cut, 0), Delivery::Unknown);
     // The end of a turn after its row is the book's own word that the turn began from it.
-    let mut ended = sent_as(Way::Queue, 6);
+    let mut ended = sent_as(Way::Queue);
     ended.observe(0, Some(Standing::Finished), None);
     assert_eq!(delivery(&ended, 0), Delivery::Acknowledged);
+}
+
+#[test]
+fn while_the_book_still_holds_a_message_its_word_stands_whatever_the_rows_say() {
+    for seat in [Seat::Turn, Seat::Waiting, Seat::Gone] {
+        assert_eq!(delivery_seen(Way::Queue, Some(Standing::Accepted), Some(seat), &Delivery::Queued), Delivery::Queued, "{seat:?}");
+        assert_eq!(delivery_seen(Way::Turn, Some(Standing::Accepted), Some(seat), &Delivery::Sending), Delivery::Acknowledged, "{seat:?}");
+        assert_eq!(delivery_seen(Way::Queue, Some(Standing::Sending), Some(seat), &Delivery::Sending), Delivery::Sending, "{seat:?}");
+    }
 }
 
 #[test]
@@ -305,34 +302,57 @@ fn what_a_thread_shows_moves_a_row_that_was_handed_over_and_no_other() {
     group.toggle(2);
     group.begin().unwrap();
     group.refused(1, Why::Block(Block::Asking));
-    assert!(!group.observe(0, None, told(5, 1)), "it was not handed over");
-    assert!(!group.observe(1, None, told(5, 1)));
-    assert!(!group.observe(2, None, told(5, 1)));
+    assert!(!group.observe(0, None, Some(Seat::Turn)), "it was not handed over");
+    assert!(!group.observe(1, None, Some(Seat::Turn)));
+    assert!(!group.observe(2, None, Some(Seat::Turn)));
     assert_eq!(group.row(0).unwrap().delivery, Delivery::Waiting);
     assert_eq!(group.row(1).unwrap().delivery, Delivery::Refused(Why::Block(Block::Asking)));
-    assert!(!group.observe(7, None, told(5, 1)), "a row that is not there");
+    assert!(!group.observe(7, None, Some(Seat::Turn)), "a row that is not there");
 }
 
 #[test]
-fn a_second_try_is_placed_by_its_own_hand_over_and_never_by_the_first() {
-    let mut group = sent_as(Way::Queue, 6);
-    group.observe(0, Some(Standing::NotSent), told(5, 0));
+fn a_second_try_has_its_own_place_and_its_own_name_and_never_the_firsts() {
+    let mut group = sent_as(Way::Queue);
+    let ids = names(2);
+    let (first, second) = (ids[0], ids[1]);
+    group.placed(0, Some(6));
+    group.pinned(0, first);
+    group.observe(0, Some(Standing::NotSent), None);
     assert_eq!(delivery(&group, 0), Delivery::Refused(Why::NeverLeft));
     assert!(group.pick_again(0, true));
     group.again().unwrap();
     group.handed(0, attempt(), Way::Queue);
-    assert_eq!(group.row(0).unwrap().place, None, "the first try's place is not the second's");
-    // The Thread shows six messages that have had their turn: what the first try would have been. The second has no place of its own yet, and is not received for it.
-    group.observe(0, None, told(6, 0));
+    let row = group.row(0).unwrap();
+    assert_eq!((row.place, row.pin), (None, None), "the first try's place and row are not the second's");
+    // The row that the first try named is not the second try's, however the Thread seats it: with no name of its own the second try is only what the book says.
+    group.observe(0, None, None);
     assert_eq!(delivery(&group, 0), Delivery::Queued);
     group.placed(0, Some(7));
-    group.observe(0, None, told(6, 1));
+    group.pinned(0, second);
+    assert_eq!(group.row(0).unwrap().pin, Some(second));
+    group.pinned(0, first);
+    assert_eq!(group.row(0).unwrap().pin, Some(second), "a try that has a name keeps it: another name for it would be another row");
+    group.observe(0, None, Some(Seat::Waiting));
     assert_eq!(delivery(&group, 0), Delivery::Queued);
-    group.observe(0, None, told(7, 0));
+    group.observe(0, None, Some(Seat::Turn));
     assert_eq!(delivery(&group, 0), Delivery::Acknowledged);
-    // A try that the Thread refused has no place at all.
+    // A try that the Thread refused has no place and no name at all.
     group.refused(0, Why::Block(Block::Busy));
-    assert_eq!(group.row(0).unwrap().place, None);
+    let row = group.row(0).unwrap();
+    assert_eq!((row.place, row.pin), (None, None));
+}
+
+#[test]
+fn a_row_that_was_not_handed_over_takes_no_name() {
+    let mut group = Group::gather(vec![thread(1, Some("a")), thread(2, Some("b"))]);
+    group.begin().unwrap();
+    let name = names(1)[0];
+    group.pinned(0, name);
+    assert_eq!(group.row(0).unwrap().pin, None, "left out or not yet tried");
+    group.refused(1, Why::Block(Block::Asking));
+    group.pinned(1, name);
+    assert_eq!(group.row(1).unwrap().pin, None, "refused");
+    group.pinned(9, name);
 }
 
 #[test]
@@ -348,35 +368,84 @@ fn threads_that_carry_one_name_and_work_in_one_folder_each_keep_their_own_outcom
     group.begin().unwrap();
     // The first is idle and takes the reply as a turn, the second is at work and queues it, and the third was asked something and takes none.
     group.handed(0, attempt(), Way::Turn);
-    group.placed(0, Some(1));
     group.handed(1, attempt(), Way::Queue);
-    group.placed(1, Some(1));
     group.refused(2, Why::Block(Block::Asking));
     // Each Thread shows one message of the person's: a turn in the first, a row that waits in the second. Each row reads its own Thread.
-    group.observe(0, None, told(1, 0));
-    group.observe(1, None, told(0, 1));
-    group.observe(2, None, told(1, 0));
+    group.observe(0, None, Some(Seat::Turn));
+    group.observe(1, None, Some(Seat::Waiting));
+    group.observe(2, None, Some(Seat::Turn));
     assert_eq!(panes(&group), [701, 702, 703]);
     let seen: Vec<Delivery> = group.rows().iter().map(|row| row.delivery.clone()).collect();
     assert_eq!(seen, [Delivery::Acknowledged, Delivery::Queued, Delivery::Refused(Why::Block(Block::Asking))]);
     assert_eq!(group.counts().words(), "1 received \u{b7} 1 queued \u{b7} 1 not sent", "the partial outcome is said as it is");
     // The second Thread's turn ends and the agent takes the message up: only that row moves.
-    group.observe(1, None, told(1, 0));
+    group.observe(1, None, Some(Seat::Turn));
     assert_eq!(group.counts().words(), "2 received \u{b7} 1 not sent");
 }
 
 #[test]
 fn a_thread_that_is_closed_while_the_reply_waits_in_it_is_not_said_to_have_it_for_good() {
-    let mut group = sent_as(Way::Queue, 6);
-    group.observe(0, None, told(5, 1));
+    let mut group = sent_as(Way::Queue);
+    group.observe(0, None, Some(Seat::Waiting));
     assert_eq!(delivery(&group, 0), Delivery::Queued);
     assert!(group.closed(0));
     assert_eq!(delivery(&group, 0), Delivery::Unknown, "nothing can tell the sheet of its turn any more");
     // A turn that the Thread had told of stays told.
-    let mut turn = sent_as(Way::Queue, 6);
-    turn.observe(0, None, told(6, 0));
+    let mut turn = sent_as(Way::Queue);
+    turn.observe(0, None, Some(Seat::Turn));
     assert!(turn.closed(0));
     assert_eq!(delivery(&turn, 0), Delivery::Acknowledged);
+}
+
+#[test]
+fn a_reply_that_waits_in_a_program_that_ended_is_not_said_to_wait() {
+    // The agent's program ended with the reply waiting in its queue: the rows stay (they are the person's words, and the Thread keeps them), and so does the book's word that the server read it.
+    let mut group = sent_as(Way::Queue);
+    group.observe(0, Some(Standing::Accepted), None);
+    assert_eq!(delivery(&group, 0), Delivery::Queued);
+    assert!(group.ended(0));
+    assert_eq!(delivery(&group, 0), Delivery::Unknown, "nothing is left to take it up: it may not have arrived");
+    assert!(!group.ended(0), "told twice, the same thing changes nothing");
+    assert!(!group.row(0).unwrap().may_try_again(), "the Thread holds its words: the sheet does not say them again");
+    assert_eq!(group.counts(), Counts { unknown: 1, ..Counts::default() });
+    // The program begins again. The book still holds its old word that the server read the message, and the rows that the new program tells may show the very words again: no word of the reply.
+    assert!(!group.observe(0, Some(Standing::Accepted), None));
+    assert!(!group.observe(0, None, Some(Seat::Waiting)));
+    assert!(!group.observe(0, None, Some(Seat::Turn)));
+    assert!(!group.observe(0, Some(Standing::Finished), None));
+    assert_eq!(delivery(&group, 0), Delivery::Unknown, "nothing turns it back");
+    assert!(group.row(0).unwrap().ended);
+    // The same for a Thread whose program ended before the Thread showed the message: the book is all there is.
+    let mut unseen = sent_as(Way::Queue);
+    unseen.observe(0, Some(Standing::Accepted), None);
+    unseen.ended(0);
+    assert!(!unseen.observe(0, Some(Standing::Accepted), None), "the same old word of the book is no news");
+    assert_eq!(delivery(&unseen, 0), Delivery::Unknown);
+}
+
+#[test]
+fn the_end_of_the_program_takes_back_nothing_that_was_known() {
+    // A message that the Thread had as a turn stays received.
+    let mut had = sent_as(Way::Queue);
+    had.observe(0, None, Some(Seat::Turn));
+    assert!(!had.ended(0));
+    assert_eq!(delivery(&had, 0), Delivery::Acknowledged);
+    // One that went as a turn and was read stays received.
+    let mut turn = sent_as(Way::Turn);
+    turn.observe(0, Some(Standing::Accepted), None);
+    assert!(!turn.ended(0));
+    assert_eq!(delivery(&turn, 0), Delivery::Acknowledged);
+    // One that the line has not told of is the line's to say, and one that was refused or was never tried is not touched.
+    let mut sending = sent_as(Way::Queue);
+    assert!(!sending.ended(0));
+    assert_eq!(delivery(&sending, 0), Delivery::Sending);
+    let mut group = Group::gather(vec![thread(1, Some("a")), thread(2, Some("b"))]);
+    group.begin().unwrap();
+    group.refused(1, Why::Block(Block::Offline));
+    assert!(!group.ended(0), "never tried");
+    assert!(!group.ended(1), "refused");
+    assert!(!group.ended(5), "a row that is not there");
+    assert_eq!(group.row(1).unwrap().delivery, Delivery::Refused(Why::Block(Block::Offline)));
 }
 
 #[test]

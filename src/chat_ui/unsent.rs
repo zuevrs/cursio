@@ -28,7 +28,6 @@ use super::foot_card::{FootCard, Sign, Way};
 use super::thread_card::Row;
 use super::view_draft::with_indent;
 use super::*;
-use crate::reply_group::Told;
 use crate::scrollsave::SavedChip;
 use crate::send_policy::{self, Facts, FileProblem, KeptFile, Origin, Refusal, Shown, Standing, Who};
 use crate::sends_kept::{self, Kept};
@@ -179,7 +178,7 @@ impl ChatView {
     }
 
     /// The Thread's log where its rows are to be read, or none: the agent is not up (nor has it ended), the session is being replayed, or a sign-in goes on.
-    fn readable_log<'a>(&self, cx: &'a App) -> Option<&'a chat::ChatLog> {
+    pub(super) fn readable_log<'a>(&self, cx: &'a App) -> Option<&'a chat::ChatLog> {
         let log = self.terminal.read(cx).chat()?;
         if !(log.ready || log.over) || log.asleep || log.waking || log.login || self.states.read(cx).hides_the_list(cx) {
             return None;
@@ -191,14 +190,6 @@ impl ChatView {
     fn shown_now(&self, cx: &App) -> Option<Shown> {
         let log = self.readable_log(cx)?;
         Some(Shown { users: told_users(log), ended: log.items.ended_users() })
-    }
-
-    /// What the Thread's rows say of the messages of the person's, told apart for a reply that says where its message stands (`reply_group::Told`): how many have had their turn, and how many
-    /// wait for it. They are counted as `told_users` counts, so the two always add up to the number that the book is asked with. None while the rows are not to be read (`readable_log`).
-    pub(super) fn told_now(&self, cx: &App) -> Option<Told> {
-        let log = self.readable_log(cx)?;
-        let had_turn = log.items.sent_users().saturating_sub(usize::from(log.early_row().is_some()));
-        Some(Told { had_turn, waiting: log.items.queued_users() })
     }
 
     /// A message is handed to the line (`attempt`): the book follows it and the file has it BEFORE the line is asked, so that a window that ends in between still has the words. The caller

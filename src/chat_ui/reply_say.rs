@@ -14,10 +14,14 @@
 
 use super::send_ways::{ways, SendAs, SendFacts};
 use super::*;
-use crate::reply_group::{self, Added, Block, Problem, Stand, Takes, Told, Way, Why};
+use crate::chat::filed_rows::RowId;
+use crate::reply_group::{self, Added, Block, Problem, Seat, Stand, Takes, Way, Why};
 use crate::send_policy::{self, KeptFile, Origin, Who};
 use crate::session::Attempt;
 use crate::voice::turns::{verdict_by, Delivery, Refusal};
+
+/// Where the row of a message that a reply put in this Thread stands, read by its name.
+mod seat;
 
 /// What the sheet hands to one Thread: who it was told that Thread is, the words and the files, and what the window read of it that the Thread cannot read itself from inside the window's update.
 pub(crate) struct Handover<'a> {
@@ -77,14 +81,15 @@ impl ChatView {
         self.who_now(cx)
     }
 
-    /// What the Thread's rows say of the messages of the person's, told apart: how many have had their turn and how many wait for it. The sheet asks it to say whether a reply that the Thread shows
-    /// waits for its turn or has had it. None while the rows are not to be read.
-    pub(crate) fn reply_told(&self, cx: &App) -> Option<Told> {
-        self.told_now(cx)
+    /// Where this Thread stands the row of a message that a reply handed to it (`seat::seat_in`): waiting behind the turn at work, having had its turn, or no row that is the message's. The row
+    /// is the one that the Thread named when it was asked before (`pin`), or the first time the one at `place` (`reply_place`), which is named now: the second part of the answer is the name that the
+    /// sheet keeps for the next ask. None while the rows are not to be read (`readable_log`), and where there is nothing to go by.
+    pub(crate) fn reply_seat(&self, place: Option<usize>, pin: Option<RowId>, cx: &App) -> Option<(Seat, Option<RowId>)> {
+        seat::seat_in(self.readable_log(cx)?, place, pin)
     }
 
     /// Where this Thread will show the message of `attempt` among the messages of the person's, as its book counts it (`Sends::place_of`). The sheet asks it right after the hand-over, while the
-    /// book still holds the message as open: with `reply_told` it tells a message that waits from one that has had its turn, after the book has let go of it.
+    /// book still holds the message as open: with `reply_seat` it finds the row that is the message's, once the book has let go of it.
     pub(crate) fn reply_place(&self, attempt: Attempt, cx: &App) -> Option<usize> {
         self.terminal.read(cx).sends().place_of(attempt, &self.who_now(cx))
     }

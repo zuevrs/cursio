@@ -1,7 +1,8 @@
 //! What the sheet of one reply says of each message once the Threads show it (`reply_sheet.rs`, `reply_group.rs`, `terminal/sends.rs`): a message that waits behind a turn is `Queued` for as long as its
 //! own Thread shows it waiting and is `Received` only when the turn that is its own has begun; a Thread that refused it, lost it, or gave it back is told apart from the others even when the names of
-//! the Threads are the same, and no try, no press and no sheet that is left takes the success of another for its own. The Threads are stand-in panes whose program tells what an agent tells; nothing
-//! real is started, and what the line says of a message is said by hand.
+//! the Threads are the same, and no try, no press and no sheet that is left takes the success of another for its own. What the person does to a queue around the reply (moves a message, sends one
+//! now, takes one out), a program that ends and begins again, and a pane that holds another conversation are never read as the turn of the reply. The Threads are stand-in panes whose program tells
+//! what an agent tells; nothing real is started, and what the line says of a message is said by hand.
 
 use super::*;
 use crate::chat::How;
@@ -248,4 +249,132 @@ fn two_threads_that_ask_the_same_question_are_each_refused_alone_and_a_thread_wi
     assert_eq!(said(), [("s-first".to_string(), "yes".to_string())], "one Thread, once, with the words as they were");
     assert_eq!(deliveries(&seen(cx, &opened)), [Delivery::Sending, asking, Delivery::Acknowledged]);
     assert_eq!(draft_of(cx, &opened, 703), "half a thought");
+}
+
+#[gpui_kit::test]
+fn a_reply_that_waits_in_a_program_that_ends_is_not_said_to_wait_or_to_have_arrived_and_the_program_that_follows_does_not_make_it_so(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let opened = open(cx, &[alpha(), beta()]);
+    // The second Thread is at work, so the reply waits behind its turn; the first is idle and takes it as a turn.
+    hear(cx, &opened, 702, at_work());
+    open_for_tabs(cx, &opened, &[701, 702]);
+    write(cx, &opened, WORDS);
+    send(cx, &opened);
+    line_says(cx, &opened, 701, Outcome::Heard);
+    line_says(cx, &opened, 702, Outcome::Heard);
+    hear(cx, &opened, 701, vec![user(WORDS)]);
+    hear(cx, &opened, 702, vec![waits(WORDS)]);
+    assert_eq!(deliveries(&seen(cx, &opened)), [Delivery::Acknowledged, Delivery::Queued]);
+    // Both programs end. The first had the message as a turn; the second still shows it as a row that waits, and no turn will come for it.
+    hear(cx, &opened, 701, vec![Event::Over]);
+    hear(cx, &opened, 702, vec![Event::Over]);
+    let sheet = seen(cx, &opened);
+    assert_eq!((sheet.rows[0].2, sheet.rows[1].2), (Stand::Blocked(Block::Ended), Stand::Blocked(Block::Ended)));
+    assert_eq!(deliveries(&sheet), [Delivery::Acknowledged, Delivery::Unknown], "what the Thread had stays had, and what waited is not said to wait for a turn that cannot come or to have arrived");
+    assert_eq!(sheet.counts, Counts { received: 1, unknown: 1, ..Counts::default() });
+    assert_eq!(queued_in(cx, &opened, 702), 1, "the Thread still shows the words: the sheet takes nothing back from it");
+    // Nobody is told again, and a message that may have arrived is not one that can be picked for another try.
+    ChatView::forget_told();
+    press_again(cx, &opened);
+    assert!(said().is_empty(), "nothing is said again by the sheet: {:?}", said());
+    // The program of the second Thread begins again, and what it kept says the very words once more: that row is a row of its own, and no word of the reply.
+    let mut again = super::told(&beta());
+    again.extend([user("build it"), waits(WORDS)]);
+    hear(cx, &opened, 702, again);
+    let sheet = seen(cx, &opened);
+    assert_ne!(sheet.rows[1].2, Stand::Blocked(Block::Ended), "the program is up again");
+    assert_eq!(deliveries(&sheet), [Delivery::Acknowledged, Delivery::Unknown], "the words that wait again are not the reply that waited before");
+    ChatView::forget_told();
+    press_again(cx, &opened);
+    assert!(said().is_empty(), "and still nothing is said again: {:?}", said());
+}
+
+#[gpui_kit::test]
+fn a_reply_in_a_queue_that_the_person_changes_is_received_by_its_own_turn_and_by_no_other_and_one_taken_out_never_is(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let specs = [
+        thread("moved up", 801, "Codex", "one", "s-one"),
+        thread("moved down", 802, "Codex", "two", "s-two"),
+        thread("sent now", 803, "Codex", "three", "s-three"),
+        thread("taken out", 804, "Codex", "four", "s-four"),
+        thread("earlier taken out", 805, "Codex", "five", "s-five"),
+    ];
+    let panes = [801, 802, 803, 804, 805];
+    let opened = open(cx, &specs);
+    // Every Thread is at work. In three of them a message of the person's own waits before the reply is told; in two it will wait after it.
+    for pane in panes {
+        hear(cx, &opened, pane, at_work());
+    }
+    for pane in [801, 804, 805] {
+        hear(cx, &opened, pane, vec![waits("mine")]);
+    }
+    open_for_tabs(cx, &opened, &panes);
+    write(cx, &opened, WORDS);
+    send(cx, &opened);
+    for pane in panes {
+        line_says(cx, &opened, pane, Outcome::Heard);
+        hear(cx, &opened, pane, vec![waits(WORDS)]);
+        // One more look once the Thread has let go of the message, so that the sheet has named its row before the person changes the queue.
+        hear(cx, &opened, pane, Vec::new());
+    }
+    for pane in [802, 803] {
+        hear(cx, &opened, pane, vec![waits("mine")]);
+    }
+    assert_eq!(deliveries(&seen(cx, &opened)), vec![Delivery::Queued; 5], "every Thread shows the reply waiting for its turn");
+    // The person changes the queues. 801: the reply is moved up, ahead of the message that waited first. 802: it is moved down, behind the message that was told after it. 803: the message behind it is
+    // sent now, so it goes to the front and into the turn at work. 804: the reply is taken out, where a message of the person's own still waits. 805: the message that waited before it is taken out.
+    hear(cx, &opened, 801, vec![Event::QueueMoved { from: 1, to: 0 }]);
+    hear(cx, &opened, 802, vec![Event::QueueMoved { from: 0, to: 1 }]);
+    hear(cx, &opened, 803, vec![Event::QueueMoved { from: 1, to: 0 }, Event::Started]);
+    hear(cx, &opened, 804, vec![Event::Unqueued { at: 1 }]);
+    hear(cx, &opened, 805, vec![Event::Unqueued { at: 0 }]);
+    let lost = Delivery::Unknown;
+    assert_eq!(
+        deliveries(&seen(cx, &opened)),
+        [Delivery::Queued, Delivery::Queued, Delivery::Queued, lost.clone(), Delivery::Queued],
+        "nothing has begun that was the reply's: only the one that was taken out is said not to be known to wait"
+    );
+    // The turn at work ends in each Thread and the message that is first in its queue begins.
+    for pane in panes {
+        hear(cx, &opened, pane, next_turn());
+    }
+    assert_eq!(
+        deliveries(&seen(cx, &opened)),
+        [Delivery::Acknowledged, Delivery::Queued, Delivery::Acknowledged, lost.clone(), Delivery::Acknowledged],
+        "the reply is received where its own row began, and not where the turn was another message's"
+    );
+    // The next turn ends in the second Thread: now it is the reply's.
+    hear(cx, &opened, 802, next_turn());
+    let sheet = seen(cx, &opened);
+    assert_eq!(deliveries(&sheet), [Delivery::Acknowledged, Delivery::Acknowledged, Delivery::Acknowledged, lost, Delivery::Acknowledged]);
+    assert_eq!(sheet.counts, Counts { received: 4, unknown: 1, ..Counts::default() });
+    assert_eq!(said().len(), 5, "each Thread was told once, and nothing was said again: {:?}", said());
+}
+
+#[gpui_kit::test]
+fn a_pane_that_holds_another_conversation_is_not_the_thread_that_the_reply_waited_in(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let opened = open(cx, &[thread("one", 801, "Codex", "one", "s-one"), thread("two", 802, "Codex", "two", "s-two")]);
+    hear(cx, &opened, 801, at_work());
+    hear(cx, &opened, 802, at_work());
+    open_for_tabs(cx, &opened, &[801, 802]);
+    write(cx, &opened, WORDS);
+    send(cx, &opened);
+    line_says(cx, &opened, 801, Outcome::Heard);
+    line_says(cx, &opened, 802, Outcome::Heard);
+    assert_eq!(deliveries(&seen(cx, &opened)), [Delivery::Queued, Delivery::Queued], "the server read both, and the Threads have not shown them yet");
+    // The first pane begins another conversation before its Thread shows the message. The book of the pane still holds the word of the server for the old one.
+    let other = Event::Hello { who: "Codex".into(), cwd: "/w/one".into(), ready: true, session: Some("s-other".into()) };
+    hear(cx, &opened, 801, vec![Event::Reset, other, user("something else"), waits(WORDS)]);
+    hear(cx, &opened, 802, vec![waits(WORDS)]);
+    hear(cx, &opened, 802, Vec::new());
+    assert_eq!(deliveries(&seen(cx, &opened)), [Delivery::Unknown, Delivery::Queued], "the words that wait in the new conversation are not the reply that was told to the old one");
+    // The turn at work ends in both; the one that begins in the first pane is the other conversation's own message.
+    for pane in [801, 802] {
+        hear(cx, &opened, pane, next_turn());
+    }
+    assert_eq!(deliveries(&seen(cx, &opened)), [Delivery::Unknown, Delivery::Acknowledged]);
+    ChatView::forget_told();
+    press_again(cx, &opened);
+    assert!(said().is_empty(), "no Thread is told again: {:?}", said());
 }
