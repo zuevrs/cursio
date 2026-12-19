@@ -64,8 +64,8 @@ pub(super) struct Goto {
     words: Option<Arc<session_index::Index>>,
     words_at: Option<Instant>,
     reading_words: Option<Task<()>>,
-    /// The account in use of each agent as the store of accounts said it when the Threads were last read: what the words that were read are for. A switch of account is told to no window, so the
-    /// store is asked again while the search is open (`account_turned`), and words that were read for the account that was left are not listed.
+    /// The account in use of each agent as the store of accounts said it when the Threads were last read: what the words that were read are for (`words_came` says when a read that found no files names it).
+    /// A switch of account is told to no window, so the store is asked again while the search is open (`account_turned`), and words that were read for the account that was left are not listed.
     accounts_read: Option<AccountsInUse>,
     /// The account in use of each agent when the last read of the Threads came to no files (`words_came`), until the person looks at the search again or another account is in use: no read is begun for those
     /// meanwhile (`wants_a_read`), so that a Cursio that is at the files is not asked again by every look that the window makes by itself, once a second while the account is turned.
@@ -265,29 +265,38 @@ impl Goto {
 
     /// A read of the Threads is over. `outcome` is what it found: how the index came out and where the Threads lie (`Here`), and None where the folders of the agents could not be asked; `in_use` is the
     /// account of each agent as the store said it when the read began, and `known` what the last run saved, which is held while nothing else is. A read that came to no files, because another Cursio was at
-    /// them (`Refreshed::Busy`) or the folders could not be asked, is no look at the Threads: it is no empty answer and it is remembered as nothing, neither its time (what is held stays as old as it was) nor
-    /// the account the words are for nor where the Threads lie, so that the words of the account that was left are not taken for the account in use's. The Threads are read again when the person looks at the
-    /// search again or turns to another account, and not by a look that the window makes by itself, which would ask the other Cursio over and over. Whether the search is to look again now: it is where a
-    /// read looked, and not where it did not.
+    /// them (`Refreshed::Busy`) or the folders could not be asked, is no look at the Threads and no empty answer: its time is not remembered (what is held stays as old as it was), and the Threads are read
+    /// again when the person looks at the search again or turns to another account, and not by a look that the window makes by itself, which would ask the other Cursio over and over. Where the Threads lie
+    /// is known to such a read as it is to the others, but the words that are held stay for the account that they were read for: it says where they lie only where nothing was read yet (what the last run
+    /// saved is then looked through for the account in use alone, and a switch of account is seen) or for that same account, and never turns the words of the account that was left into the account in use's.
+    /// Whether the search is to be made again now: it is where what it looks through changed.
     fn words_came(&mut self, in_use: AccountsInUse, outcome: Option<(session_index::Refreshed, Here)>, known: Option<Arc<session_index::Index>>) -> bool {
         use session_index::Refreshed;
-        let Some((refreshed, here)) = outcome.filter(|(refreshed, _)| !matches!(refreshed, Refreshed::Busy)) else {
+        let Some((refreshed, here)) = outcome else {
             if self.words.is_none() {
                 self.words = known;
             }
             self.words_failed = Some(in_use);
             return false;
         };
-        self.words_failed = None;
-        self.words_at = Some(Instant::now());
-        self.accounts_read = Some(in_use);
-        self.set_here(here);
+        let looked = !matches!(refreshed, Refreshed::Busy);
+        let binds = looked || self.accounts_read.as_ref().is_none_or(|read| *read == in_use);
+        if looked {
+            self.words_at = Some(Instant::now());
+            self.words_failed = None;
+        } else {
+            self.words_failed = Some(in_use.clone());
+        }
+        if binds {
+            self.accounts_read = Some(in_use);
+            self.set_here(here);
+        }
         match refreshed {
             Refreshed::New(index) => self.words = Some(index),
             _ if self.words.is_none() => self.words = known,
             _ => {}
         }
-        true
+        binds
     }
 
     /// The search of the words of the Threads is off (or Cursio was told to forget them): what was read is let go of, and the index that is

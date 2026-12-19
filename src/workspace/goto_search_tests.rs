@@ -355,6 +355,15 @@ pub(super) fn thread_at(file: &Path, id: &str, cwd: &str) -> (Arc<Index>, Hit) {
     (index, hit)
 }
 
+/// What an index that several accounts left behind holds: one Thread in each of `threads` (its file and its id), all begun in `cwd`.
+pub(super) fn threads_at(threads: &[(&Path, &str)], cwd: &str) -> Arc<Index> {
+    let records = threads
+        .iter()
+        .map(|(file, id)| Arc::new(Record { file: file.to_path_buf(), ..record(id, cwd, vec![spoken(Who::You, "please clear the cache"), spoken(Who::Agent, "the cache is cleared")]) }))
+        .collect();
+    Arc::new(Index::build(records))
+}
+
 /// Goes to the message of `hit` as a pick of the search does (`open_found_words`): the pane that it came to, and none where nothing was opened.
 fn goes_to(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, hit: &Hit) -> Option<PaneId> {
     let hit = hit.clone();

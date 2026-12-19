@@ -9,7 +9,7 @@ use super::super::float_window_tests::run;
 use super::super::popover_kit::{drawn, window};
 use super::goto_search_tests::{
     TwoAccounts, goes_back, here_of, is_read_again, picks_the_message_of, press, reads_the_threads_in, results_of_the_search, said_by_the_search, tabs_of, tell_lines,
-    thread_at,
+    thread_at, threads_at,
 };
 use super::*;
 use crate::palette::Choice;
@@ -252,8 +252,9 @@ fn a_read_that_began_under_the_first_account_and_came_in_after_the_turn_is_not_t
 }
 
 /// The first look at the Threads, with nothing saved by the last run, comes to no files: another Cursio is at them, or the folders of the agents could not be asked. That is no look and no empty answer: nothing is
-/// held, the time is not remembered (the next look does not wait for what a look is fresh for), and neither is an account or where the Threads lie. No read is begun again by a look that the window makes by
-/// itself, only when the person looks at the search again; the look that comes after the other Cursio let go of the files reads them and is remembered.
+/// held and the time is not remembered (the next look does not wait for what a look is fresh for). Where the other Cursio is at the files, the read still says where the Threads lie for the account in use, and where
+/// the folders could not be asked nothing is known of that. No read is begun again by a look that the window makes by itself, only when the person looks at the search again; the look that comes after the other
+/// Cursio let go of the files reads them and is remembered.
 #[test]
 fn a_first_read_that_came_to_no_files_is_no_look_and_the_next_one_reads_again() {
     let stand = TwoAccounts::new("came-busy");
@@ -265,11 +266,12 @@ fn a_first_read_that_came_to_no_files_is_no_look_and_the_next_one_reads_again() 
         assert!(goto.words_are_stale(), "nothing was read yet");
         let (_, busy_here) = read_of(&stand.first, "b2", &cwd, &work);
         let outcome = kept_from_the_files.then_some((Refreshed::Busy, busy_here));
-        assert!(!goto.words_came(accounts_in_use(), outcome, None), "no look came, so none is asked for in a loop: kept_from_the_files {kept_from_the_files}");
+        let told = goto.words_came(accounts_in_use(), outcome, None);
+        assert_eq!(told, kept_from_the_files, "the search is told where what it looks through changed, and that is where the Threads are known to lie");
         assert!(goto.words.is_none(), "there are no words, and an empty index is not made of it");
-        assert!(goto.words_are_stale(), "the time of the failed read is not remembered: the next look reads again");
-        assert!(goto.accounts_read.is_none() && goto.here.is_none() && goto.here_made == 0, "and nor is the account or where the Threads lie");
-        assert!(goto.words_at.is_none() && !goto.account_turned());
+        assert!(goto.words_are_stale() && goto.words_at.is_none(), "the time of the failed read is not remembered: the next look reads again");
+        assert_eq!((goto.accounts_read.is_some(), goto.here.is_some(), goto.here_made), (kept_from_the_files, kept_from_the_files, u64::from(kept_from_the_files)));
+        assert!(!goto.account_turned());
         // Not a look that the window makes by itself, which would ask the other Cursio again and again, but the person's.
         assert!(!goto.wants_a_read(), "no read is begun for the account that none could be read for");
         goto.looks_again();
@@ -277,27 +279,35 @@ fn a_first_read_that_came_to_no_files_is_no_look_and_the_next_one_reads_again() 
     }
     // The Threads are read after the unlock, and that is a look: the words and the time are held, and the search is told.
     let mut goto = Goto::new(&[]);
-    assert!(!goto.words_came(accounts_in_use(), Some((Refreshed::Busy, here_of(Vec::new(), Vec::new()))), None));
+    goto.words_came(accounts_in_use(), Some((Refreshed::Busy, here_of(Vec::new(), Vec::new()))), None);
     goto.looks_again();
     assert!(goto.words_came(accounts_in_use(), Some((Refreshed::New(words.clone()), here)), None));
     assert!(holds(&goto, &words) && !goto.words_are_stale() && goto.accounts_read.is_some() && goto.here.is_some());
     assert!(goto.words_failed.is_none() && !goto.wants_a_read(), "what looked is fresh, and nothing is held against it");
 }
 
-/// A read that came to no files when the last run saved its words: those are what the search looks through for now, as they were before the read, and the next look reads again. Words that an earlier read of this
-/// window brought are held as they are when a read comes to no files, and as old as they were: the person turned to the second account meanwhile, and the words are still the first account's, so that
-/// none of them is listed for the second whether the read of the second account failed or not, and they are listed again when the person turns back.
+/// A read that came to no files when the last run saved its words: those are what the search looks through for now, and the next look reads again. Where another Cursio is at the files the read has found where
+/// the Threads lie for the account in use, so the saved words are looked through for that account alone and a switch of account is seen. Words that an earlier read of this window brought are held as they are
+/// when a read comes to no files, and as old as they were: the person turned to the second account meanwhile, and the words are still the first account's, so that none of them is listed for the second
+/// whether the read of the second account failed or not, and they are listed again when the person turns back.
 #[test]
 fn a_read_that_came_to_no_files_keeps_what_is_held_as_the_account_that_it_was_read_for_and_as_old_as_it_was() {
     let stand = TwoAccounts::new("came-held");
     let _store = crate::testkit::accounts::accounts_dir_for_test(&stand.store);
     let (work, cwd) = stand.work();
     let second = stand.second();
-    // What the last run saved is held while the first read does not come to the files.
+    // What the last run saved is held while the first read does not come to the files, whether the folders could not be asked or another Cursio is at the files.
     let (saved, _) = thread_at(&stand.first, "h0", &cwd);
     let mut cold = Goto::new(&[]);
     assert!(!cold.words_came(accounts_in_use(), None, Some(saved.clone())));
     assert!(holds(&cold, &saved) && cold.words_are_stale() && cold.accounts_read.is_none());
+    let mut bound = Goto::new(&[]);
+    let (_, bound_here) = read_of(&stand.first, "h0", &cwd, &work);
+    assert!(bound.words_came(accounts_in_use(), Some((Refreshed::Busy, bound_here)), Some(saved.clone())), "the search is told: what it looks through is the account in use's now");
+    assert!(holds(&bound, &saved) && bound.here.is_some() && bound.words_are_stale() && !bound.account_turned());
+    stand.turn_to("second");
+    assert!(bound.account_turned() && bound.wants_a_read(), "the account turned: what is held is not listed, and the Threads are read for the second");
+    stand.turn_to("first");
 
     // A read of the first account came, and its words aged out (or the account turned, which puts them off as well).
     let mut goto = Goto::new(&[]);
@@ -414,15 +424,12 @@ fn a_search_opened_again_after_a_read_came_to_no_files_reads_the_threads_and_lis
     run(cx, handle, &workspace, |ws, window, cx| ws.open_one("\"cache", window, cx));
     drawn(cx, handle, "palette-");
     assert_eq!((results_of_the_search(cx, &workspace), wants_a_read(cx)), (Some(0), true), "nothing is read yet");
-    // The read comes to no files: no row, no time is remembered, and the search is not asked to look again.
-    let asked = run(cx, handle, &workspace, move |ws, _, cx| {
-        let asked = ws.goto.words_came(accounts_in_use(), Some((Refreshed::Busy, busy_here)), None);
-        if asked {
+    // The read comes to no files: no row, and no time is remembered.
+    run(cx, handle, &workspace, move |ws, _, cx| {
+        if ws.goto.words_came(accounts_in_use(), Some((Refreshed::Busy, busy_here)), None) {
             ws.refresh_palette(cx);
         }
-        asked
     });
-    assert!(!asked);
     let words_are_stale = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).goto.words_are_stale());
     assert_eq!((results_of_the_search(cx, &workspace), words_are_stale(cx), wants_a_read(cx)), (Some(0), true, false), "the read that failed is no look, and none is begun until the search is looked at again");
     // The search is put away and opened again: it wants the Threads read, and holds none.
@@ -437,6 +444,39 @@ fn a_search_opened_again_after_a_read_came_to_no_files_reads_the_threads_and_lis
         }
     });
     assert_eq!((results_of_the_search(cx, &workspace), wants_a_read(cx)), (Some(1), false));
+    press(cx, handle, "alt-enter");
+    assert_eq!((tabs_of(cx, &workspace), heard.borrow().len()), (2, 0), "the message is gone to, and no line turned it away");
+}
+
+/// The last run saved the words of a Thread of each account, and the first read of this window comes to no files because another Cursio is at them: what the last run saved is looked through for the account in
+/// use alone, as where a read had come, so the message of the other account is not listed, and the one that is listed is gone to.
+#[gpui_kit::test]
+fn what_the_last_run_saved_lists_nothing_of_the_other_account_once_a_read_came_to_no_files(cx: &mut TestAppContext) {
+    let stand = TwoAccounts::new("came-saved");
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&stand.store);
+    let (work, cwd) = stand.work();
+    let second = stand.second();
+    let saved = threads_at(&[(stand.first.as_path(), "w1"), (second.as_path(), "w2")], &cwd);
+    let (_, busy_here) = read_of(&stand.first, "w1", &cwd, &work);
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[1], "main", window, cx);
+        ws
+    });
+    let (heard, _listening) = tell_lines(cx, &workspace);
+    run(cx, handle, &workspace, |ws, window, cx| ws.open_one("\"cache", window, cx));
+    drawn(cx, handle, "palette-");
+    // What the last run saved is looked through as it stands until a read has come, and the read comes to no files.
+    run(cx, handle, &workspace, move |ws, _, cx| {
+        ws.goto.words_came(accounts_in_use(), None, Some(saved));
+        ws.refresh_palette(cx);
+    });
+    run(cx, handle, &workspace, move |ws, _, cx| {
+        if ws.goto.words_came(accounts_in_use(), Some((Refreshed::Busy, busy_here)), None) {
+            ws.refresh_palette(cx);
+        }
+    });
+    assert_eq!(results_of_the_search(cx, &workspace), Some(1), "the message of the first account, which is in use, and not the second's");
     press(cx, handle, "alt-enter");
     assert_eq!((tabs_of(cx, &workspace), heard.borrow().len()), (2, 0), "the message is gone to, and no line turned it away");
 }
