@@ -580,7 +580,7 @@ impl Workspace {
                                 saved,
                                 rule,
                                 |bin| self.binary_available_for_good(bin),
-                                carry_on::session_exists_on_disk,
+                                |product, session| carry_on::session_exists_for(saved, cwd.map(Path::new), product, session),
                                 carry_on::pointer_waits_in_kept_rows,
                             );
                             if matches!(

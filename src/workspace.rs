@@ -1963,6 +1963,9 @@ mod project_remove_tests;
 // The account that a Thread goes on under after its limit: the one its folder is on, which is the project's where the project has one of its own (`accounts::use_for_project_in`).
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_go_on_project_tests;
+// Where a restart looks for the session of a Thread: on the account of its folder, which is the project's where the project has one of its own (`carry_on::session_exists_for`).
+#[cfg(all(test, feature = "offscreen"))]
+mod carry_on_account_tests;
 // Taking the point where dividers meet (`Layout::junctions`): a press holds all of them and a pull moves them at once; a press along one divider holds that one alone.
 #[cfg(all(test, feature = "offscreen"))]
 mod junction_drag_tests;

@@ -675,10 +675,40 @@ pub(crate) fn sessions_on_disk(ids: &[&str]) -> impl Drop {
     Put
 }
 
+/// A test says that the files of the agents are to be looked at (the homes that a test gave: `testkit::home::ThrowawayHome`, `accounts::accounts_dir_for_test`) until the guard drops; a test
+/// that says nothing finds every session there.
+#[cfg(test)]
+pub(crate) fn disk_looked_at_in_test() -> impl Drop {
+    struct Put;
+    impl Drop for Put {
+        fn drop(&mut self) {
+            CHECK_DISK_IN_TEST.with(|looked| looked.set(false));
+        }
+    }
+    CHECK_DISK_IN_TEST.with(|looked| looked.set(true));
+    Put
+}
+
 /// Checks whether `session` of `product` still exists on disk when the agent's session storage directory (`Homes::here()`) is
 /// present. When the agent's storage directory does not exist at all (e.g. a stand-in script in a test that never creates
 /// `~/.claude`), returns `true` so the launch proceeds and any runtime `--resume` failure is caught by `carry_on_pending`.
 pub(crate) fn session_exists_on_disk(product: Product, session: &str) -> bool {
+    session_exists_in(crate::sessions::Homes::here, product, session)
+}
+
+/// `session_exists_on_disk` for the record `saved` of a pane that stood in `folder`, which is the question of a restart. A Thread goes back to its session on the account of its folder (`acp::cli`
+/// puts it in the agent's environment): the one of the project that holds the folder, where that project has one of its own, and the one in use everywhere else. A session of another account is
+/// not there for it, and one that lies with the account of its project is, whichever account is in use. A screen runs in the person's own shell, where no account is put, and is looked for as ever.
+pub(crate) fn session_exists_for(saved: &SavedAgent, folder: Option<&Path>, product: Product, session: &str) -> bool {
+    if saved.chat {
+        session_exists_in(|| crate::sessions::Homes::here_kept_for(folder), product, session)
+    } else {
+        session_exists_on_disk(product, session)
+    }
+}
+
+/// Whether `session` of `product` is among the files of the agent in the homes that `homes` gives, which are only asked for where the disk is to be looked at.
+fn session_exists_in(homes: impl FnOnce() -> Option<crate::sessions::Homes>, product: Product, session: &str) -> bool {
     if !crate::sessions::valid_session_id(session) {
         return false;
     }
@@ -693,7 +723,7 @@ pub(crate) fn session_exists_on_disk(product: Product, session: &str) -> bool {
     let Some(store) = product.spec().sessions else {
         return true;
     };
-    let Some(homes) = crate::sessions::Homes::here() else {
+    let Some(homes) = homes() else {
         return true;
     };
     store.session_exists(store.home_in(&homes), session)
@@ -1136,7 +1166,7 @@ impl Workspace {
                 &saved,
                 self.resume_rule_for(&saved),
                 |bin| self.binary_available_for_good(bin),
-                session_exists_on_disk,
+                |product, session| session_exists_for(&saved, cwd.as_deref(), product, session),
                 pointer_waits_in_kept_rows,
             );
             if let Some((pane, kept, _)) = self.carry_on_action(old_pane_id, saved, action, cwd, window, cx) {

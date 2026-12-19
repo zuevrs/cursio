@@ -869,14 +869,22 @@ impl Homes {
     /// `here` for the work in `folder`: where the project of that folder works on an account of its own (`accounts::use_for_project_in`), the account that holds the sessions of the folder is that
     /// one; everywhere else, and for no folder, it is the one in use.
     pub fn here_for(folder: Option<&Path>) -> Option<Homes> {
+        Homes::here_by(|product| crate::accounts::active_env_for(product, folder))
+    }
+
+    /// `here_for` as the thread that draws the window may ask it: whether the folder is in a project with an account of its own is what the window last heard (`accounts::active_env_kept`), so no
+    /// project's disk is waited for. A project that has not answered yet counts as not holding the folder, and the account in use is the answer until it has.
+    pub fn here_kept_for(folder: Option<&Path>) -> Option<Homes> {
+        let base = crate::accounts::accounts_dir();
+        Homes::here_by(|product| crate::accounts::active_env_kept(&base, product, folder))
+    }
+
+    /// `here_for` with the way that the account of an agent is asked given: the folder of the account that the agent works on, or none for an agent that has no account in use.
+    fn here_by(account: impl Fn(Product) -> Option<(&'static str, PathBuf)>) -> Option<Homes> {
         let home = crate::procinfo::home()?;
         let env = |name: &str| crate::moved_homes::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
         let env_of = |spec: &crate::vendors::VendorSpec| spec.config_env_vars.iter().find_map(|name| env(name));
-        let active_home = |product: Product| {
-            crate::accounts::active_env_for(product, folder)
-                .map(|(_, dir)| dir)
-                .filter(|dir| profile_dir_has_sessions(product, dir))
-        };
+        let active_home = |product: Product| account(product).map(|(_, dir)| dir).filter(|dir| profile_dir_has_sessions(product, dir));
         Some(Homes::of(
             &home,
             env_of(&crate::vendors::claude::SPEC).or_else(|| active_home(Product::Claude)),
