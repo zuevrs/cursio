@@ -196,11 +196,91 @@ fn a_run_belongs_to_a_period_by_when_it_began_and_the_edge_is_the_second() {
 }
 
 #[test]
-fn a_run_that_began_after_now_by_a_clock_that_was_put_back_is_still_in_the_period() {
+fn a_run_that_began_after_now_by_a_clock_that_was_put_back_is_in_no_period_back_from_now_and_is_in_all_of_it() {
+    // MENDED to the new fact: this said that the run is still in the week. A period is the stretch from its beginning to now, so a run that began after now is not in it (a clock that was ahead wrote its line and
+    // has been put back), and the history that holds the run still has it.
     let mut ahead = run(1, "night", Status::Done, 0, Some(60));
     ahead.started = NOW + 90;
     ahead.finished = Some(NOW + 150);
-    assert_eq!(week(&[ahead], "night").runs, 1);
+    assert_eq!(week(&[ahead.clone()], "night").runs, 0);
+    assert_eq!(Summary::of(&[ahead], "night", Period::All, NOW).runs, 1);
+}
+
+#[test]
+fn a_run_that_began_after_now_adds_nothing_to_a_period_and_nothing_is_made_up_for_the_runs_that_are_in_it() {
+    // A clock a year ahead wrote the first three lines before it was put back: as the clock reads, none of those runs has happened in the last day, week or month.
+    let mut ahead = run(1, "night", Status::Done, 0, Some(600));
+    (ahead.started, ahead.finished) = (NOW + 365 * DAY, Some(NOW + 365 * DAY + 600));
+    let mut going = run(2, "night", Status::Running, 0, None);
+    going.started = NOW + 3 * HOUR;
+    let mut skipped = told(run(3, "night", Status::Skipped, 0, Some(0)), "schedule", "run 2 was still going");
+    (skipped.started, skipped.finished) = (NOW + 3 * HOUR, Some(NOW + 3 * HOUR));
+    let history = [ahead, going, skipped, run(4, "night", Status::Done, HOUR, Some(60))];
+    for period in [Period::Day, Period::Week, Period::Month] {
+        let counted = Summary::of(&history, "night", period, NOW);
+        assert_eq!((counted.runs, counted.said, counted.going, counted.skipped.all()), (1, 1, 0, 0), "{period:?}");
+        assert_eq!(counted.findings, Findings { none: 0, unknown: 1 }, "{period:?}");
+        // The time of the one run that is in it, told of that run alone, and no tokens and no cost, as for every run.
+        assert_eq!(counted.usage.time, Measure { total: Some(60), covered: 1, of: 1 }, "{period:?}");
+        for measure in [counted.usage.tokens, counted.usage.cost] {
+            assert_eq!(measure, Measure { total: None, covered: 0, of: 1 }, "{period:?}");
+        }
+    }
+    // All of the history is all of it, the runs that began after now as well.
+    let all = Summary::of(&history, "night", Period::All, NOW);
+    assert_eq!((all.runs, all.said, all.going, all.skipped.all()), (3, 2, 1, 1));
+    assert_eq!(all.usage.time, Measure { total: Some(660), covered: 2, of: 3 });
+}
+
+#[test]
+fn the_second_of_now_is_the_last_second_of_a_period_as_the_second_it_begins_at_is_the_first() {
+    let began = |at: i64| {
+        let mut one = run(1, "night", Status::Done, 0, Some(1));
+        (one.started, one.finished) = (at, Some(at + 1));
+        one
+    };
+    for period in [Period::Day, Period::Week, Period::Month] {
+        let counted = |at: i64| Summary::of(&[began(at)], "night", period, NOW).runs;
+        let since = NOW - period.seconds().unwrap();
+        assert_eq!([counted(since - 1), counted(since), counted(NOW), counted(NOW + 1)], [0, 1, 1, 0], "{period:?}");
+    }
+    // All of the history has no edge on either side.
+    assert_eq!([NOW - 400 * DAY, NOW, NOW + 400 * DAY].map(|at| Summary::of(&[began(at)], "night", Period::All, NOW).runs), [1, 1, 1]);
+}
+
+#[test]
+fn a_run_is_its_last_line_when_the_clock_was_ahead_and_a_run_that_began_after_now_is_in_the_period_when_now_reaches_it() {
+    let at = |started: i64| {
+        let mut one = run(1, "night", Status::Done, 0, Some(60));
+        (one.started, one.finished) = (started, Some(started + 60));
+        one
+    };
+    // A server that began with a history that it could not read numbers its runs from 1 again, so the run of the clock that was ahead and the run of the clock that was put right have one id, and the last line is the run.
+    let (ahead, right) = (at(NOW + 2 * HOUR), at(NOW - HOUR));
+    let counted = week(&[ahead.clone(), right.clone()], "night");
+    assert_eq!((counted.runs, counted.usage.time), (1, Measure { total: Some(60), covered: 1, of: 1 }));
+    // The other way about, the line of the clock that was ahead is the last and is the run: it is not in the week, and the line before it is not counted in its place.
+    let history = [right, ahead];
+    assert_eq!(week(&history, "night").runs, 0);
+    assert_eq!(Summary::of(&history, "night", Period::All, NOW).runs, 1);
+    // The clock goes on. When now has reached the run it has begun as the clock reads, and it is in the week with its time, once.
+    let later = Summary::of(&history, "night", Period::Week, NOW + 3 * HOUR);
+    assert_eq!((later.runs, later.said, later.usage.time), (1, 1, Measure { total: Some(60), covered: 1, of: 1 }));
+}
+
+#[test]
+fn a_run_that_a_start_of_the_server_ended_before_it_began_by_the_clock_has_no_time_and_no_tokens_in_any_period() {
+    // The server stopped with the clock a day ahead and started again with the clock right: it ended the run that was going at that moment, which is before the run began as its line says.
+    let mut recovered = told(run(1, "night", Status::Failed, 0, None), "schedule", "Cursio's background server stopped while it ran");
+    (recovered.started, recovered.finished) = (NOW + DAY, Some(NOW));
+    let none = Measure { total: None, covered: 0, of: 1 };
+    let all = Summary::of(&[recovered.clone()], "night", Period::All, NOW);
+    assert_eq!((all.runs, all.failed.all(), all.usage.time), (1, 1, none), "no time is made of an end before the beginning");
+    // It is in no period back from now, and when the clock reaches it there it is, still with nothing made up.
+    assert_eq!(week(&[recovered.clone()], "night").runs, 0);
+    let later = Summary::of(&[recovered], "night", Period::Week, NOW + 2 * DAY);
+    assert_eq!((later.runs, later.failed.all()), (1, 1));
+    assert_eq!((later.usage.time, later.usage.tokens, later.usage.cost), (none, none, none));
 }
 
 #[test]

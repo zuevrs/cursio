@@ -6,6 +6,8 @@
 //!   guard's line (`Run::is_guard`) is no run.
 //! - A period is a stretch of time back from `now`, in seconds of the instants that the file holds, and a run belongs to it by when it began. A change
 //!   of time zone moves no run in or out of it, and the night the clocks go back, when one hour of the clock comes twice, makes no two runs one.
+//!   A run that began after `now` (its line was written by a clock that was ahead and has been put back) is in no stretch back from now, and what it
+//!   used is not a use of that stretch: it is in `Period::All`, and in the period that holds it once `now` has reached it.
 //! - The file keeps the newest `MOST_RUNS` runs of ALL Automations and lets the quiet ones go first (`forget_oldest`). When it is full what it holds may
 //!   be less than what happened, and the summary says so (`may_be_less`) and not that nothing else happened.
 //! - A finding is counted only where a run records one in a structured way, and no line of the history does. The one explicit outcome is a run
@@ -220,7 +222,8 @@ pub struct Summary {
 }
 
 impl Summary {
-    /// The summary of the Automation `name` over `period`, as `history` (all Automations, in any order) stands at `now`.
+    /// The summary of the Automation `name` over `period`, as `history` (all Automations, in any order) stands at `now`. A period is the seconds from its
+    /// beginning to `now` and no further: a run that began after `now` is counted by `Period::All` alone.
     pub fn of(history: &[Run], name: &str, period: Period, now: i64) -> Summary {
         let since = period.seconds().map(|back| now.saturating_sub(back));
         // The last line of an id is the run: a file that was not tidied holds a line for each thing that changed in a run.
@@ -242,7 +245,7 @@ impl Summary {
             may_be_less: history.len() >= MOST_RUNS,
         };
         let mut started = 0;
-        for run in once.values().filter(|run| since.is_none_or(|since| run.started >= since)) {
+        for run in once.values().filter(|run| since.is_none_or(|since| (since..=now).contains(&run.started))) {
             match run.status {
                 Status::Skipped => {
                     summary.skipped.add(skip_reason(run));
