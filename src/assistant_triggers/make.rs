@@ -161,7 +161,8 @@ impl Book {
             brief_ok(&brief)?;
             next.brief = brief;
         }
-        let when_changed = edit.when.is_some();
+        // A form that sends the words it was opened on again changes nothing there. Only words that differ are asked as a new moment, so that a one-time moment that has gone by does not stop a change of the brief.
+        let when_changed = edit.when.as_ref().is_some_and(|when| when.trim() != have.when);
         if let Some(when) = edit.when {
             next.when = when.trim().to_string();
         }
