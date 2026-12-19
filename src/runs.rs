@@ -160,7 +160,7 @@ pub struct Run {
     #[serde(default)]
     pub read: bool,
     /// What its agent used, written when the run ended and kept with the run: none where it was not known (a run from before this was kept, one whose agent kept no file that says it, one that ended
-    /// with the server).
+    /// with the server, one that ran out of its time, whose agent went on).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spent: Option<Spent>,
 }

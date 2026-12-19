@@ -987,8 +987,10 @@ impl Engine {
             let looks = host.look(id, &self.runs[at].seats, age);
             let (status, note) = judge(&looks, age, max);
             let changed = self.runs[at].status != status || self.runs[at].note != note;
-            // What the agent used is asked once, as the run ends: a run that goes on has not used what it will.
-            let spent = if changed && status.over() { self.spent_of(at, host) } else { None };
+            // What the agent used is asked once, as the run ends: a run that goes on has not used what it will, and nor has one
+            // that ran out of time, whose agent is at work until its panes are closed.
+            let ended = changed && status.over() && status != Status::TimedOut;
+            let spent = if ended { self.spent_of(at, host) } else { None };
             let run = &mut self.runs[at];
             if changed {
                 run.status = status;

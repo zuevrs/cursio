@@ -68,7 +68,7 @@ fn a_program_has_no_agent_to_ask_of_and_what_the_host_does_not_know_is_none_and_
 }
 
 #[test]
-fn a_run_that_failed_or_ran_out_of_time_keeps_what_its_agent_used() {
+fn a_run_that_failed_keeps_what_its_agent_used_and_one_that_ran_out_of_time_is_not_told_while_its_agent_goes_on() {
     let files = Files::new("spent-failed", &agent_entry(""));
     let mut host = Quiet { spent: Some(KNOWN), look: Some(Look::Failed("claude ended with code 2".into())), ..Quiet::default() };
     let mut thread = files.begin(T0);
@@ -77,6 +77,7 @@ fn a_run_that_failed_or_ran_out_of_time_keeps_what_its_agent_used() {
     let run = &thread.engine.runs()[0];
     assert_eq!((run.status, run.spent), (Status::Failed, Some(KNOWN)));
 
+    // At its time limit the run is over, but its agent is not: it is at work until its panes are closed, at twice the time, and what it used by now is not what it uses.
     let slow = Files::new("spent-timed-out", &agent_entry("max_minutes = 1"));
     let mut host = Quiet { spent: Some(KNOWN), ..Quiet::default() };
     let mut thread = slow.begin(T0);
@@ -85,7 +86,8 @@ fn a_run_that_failed_or_ran_out_of_time_keeps_what_its_agent_used() {
     assert!(host.asked.is_empty(), "forty seconds into a limit of a minute it goes on");
     thread.turn(T0 + 700, &mut host);
     let run = &thread.engine.runs()[0];
-    assert_eq!((run.status, run.spent), (Status::TimedOut, Some(KNOWN)));
+    assert_eq!((run.status, run.spent), (Status::TimedOut, None));
+    assert!(host.asked.is_empty(), "{:?}", host.asked);
 }
 
 #[test]
@@ -101,4 +103,39 @@ fn an_automation_taken_out_of_the_config_while_its_run_goes_on_has_no_agent_to_a
     let run = &thread.engine.runs()[0];
     assert_eq!((run.status, run.spent), (Status::Done, None), "which agent it started is the config's word, and the config no longer says");
     assert!(host.asked.is_empty());
+}
+
+#[test]
+fn what_the_agent_used_waits_with_its_line_for_the_disk_and_is_asked_of_the_host_only_once() {
+    let files = Files::new("spent-disk", &agent_entry(""));
+    let mut host = Quiet { spent: Some(KNOWN), ..Quiet::default() };
+    let mut thread = files.begin(T0);
+    thread.turn(T0 + 600, &mut host);
+    // The disk cannot be written when the run ends: what its agent used is kept with the run, and the line is written when the folder is back.
+    files.take_history_away();
+    host.look = Some(Look::Done);
+    thread.turn(T0 + 620, &mut host);
+    assert_eq!(thread.engine.runs()[0].spent, Some(KNOWN));
+    assert_eq!(thread.unsaved.runs.keys().copied().collect::<Vec<u64>>(), [1]);
+    files.give_history_back();
+    thread.turn(T0 + 620 + RETRY_EVERY, &mut host);
+    assert!(thread.unsaved.runs.is_empty());
+    assert_eq!(files.runs()[0].spent, Some(KNOWN), "the line that was written late holds it");
+    assert_eq!(host.asked.len(), 1, "the try that wrote it did not ask the host again");
+}
+
+#[test]
+fn a_run_that_the_server_left_going_is_ended_by_the_next_start_with_nothing_made_up_of_what_its_agent_used() {
+    let files = Files::new("spent-left-going", &agent_entry(""));
+    let mut host = Quiet { spent: Some(KNOWN), ..Quiet::default() };
+    let mut thread = files.begin(T0);
+    thread.turn(T0 + 600, &mut host);
+    assert_eq!(thread.engine.runs()[0].status, Status::Running);
+    // The server stops with the run going, and the start after it ends the run: its pane and its note of the session went with the server, and the host is not asked.
+    let mut restarted = files.begin(T0 + 700);
+    restarted.turn(T0 + 701, &mut host);
+    let run = &restarted.engine.runs()[0];
+    assert!(run.status.over(), "{:?}", run.status);
+    assert_eq!(run.spent, None);
+    assert!(host.asked.is_empty(), "{:?}", host.asked);
 }
