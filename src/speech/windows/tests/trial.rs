@@ -83,6 +83,23 @@ fn a_microphone_that_windows_refuses_is_told_and_leaves_nothing_open() {
 }
 
 #[test]
+fn a_microphone_that_goes_in_the_middle_of_the_test_is_told_to_the_page_once_as_the_failure_that_it_is() {
+    let fake = Fake::english();
+    let (sink, mut heard) = unbounded();
+    let _trial = Trial::open(fake.clone(), "en-US", true, sink).expect("the thread of the capture begins");
+    wait_until("the recognizer is open", || fake.opened().len() == 1);
+    fake.tell(Event::Listening);
+    fake.tell(Event::Hypothesis("half a".into()));
+    fake.tell(Event::Trouble(Trouble::DeviceLost));
+    fake.phrase("too late", 1);
+    let all = until(&mut heard, ended);
+    assert_eq!(all, vec![Heard::Words("half a".into()), Heard::Failed(Trouble::DeviceLost.say())], "the page has no other word for it, and no word after it");
+    wait_until("the recognizer is dropped", || fake.released() == 1);
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    assert!(told(&mut heard).is_empty(), "it is told once");
+}
+
+#[test]
 fn a_cancel_lets_go_at_once_and_what_the_recognizer_says_after_it_goes_nowhere() {
     let fake = Fake::english();
     let (sink, mut heard) = unbounded();

@@ -4,6 +4,9 @@
 //! thread reads what the PC can do, decides the way (`decide`), opens the microphone and the recognizer, and lets go of them whichever way the capture ends; if the way is not allowed or is
 //! not there, the capture's first and last word is a `Failed` that says exactly what is missing, and nothing was opened.
 //!
+//! `stop` is the ask for the last words, as the Mac's adapter has it: the microphone stays open for the tail of the talk, and a little longer while a person is still speaking, and then the
+//! recognizer is asked (`capture`). A microphone that goes away from under a talk that is still listened to is told once as `MicEvent::Lost`, as the Mac's is, and the capture is let go of with it.
+//!
 //! Nothing is remembered here beyond the captures that are open: not the facts of the PC (they are read for each capture, and a device that comes or goes is seen by the next one), not the
 //! microphone, not a transcript. The person's yes to the online dictation (`allow_online`) is held for the life of this port and is never written anywhere.
 
@@ -11,7 +14,7 @@ use super::capture::Limits;
 use super::facts::{Consent, Facts, Missing, Policy, Way, decide};
 use super::provider::Provider;
 use super::tag::Tag;
-use super::worker::{Ask, Worker};
+use super::worker::{Ask, Told, Worker};
 use crate::speech::{Access, Heard};
 use crate::voice::turns::{CaptureId, MicEvent, Microphone};
 use std::sync::Arc;
@@ -113,13 +116,20 @@ impl Microphone for WindowsMic {
         for (at, live) in self.live.iter().enumerate() {
             loop {
                 match live.worker.try_recv() {
-                    Ok(heard) => {
+                    Ok(Told::Heard(heard)) => {
                         let last = matches!(heard, Heard::Said(_) | Heard::Failed(_));
                         events.push(MicEvent::Heard(live.id, heard));
                         if last {
                             over.push(at);
                             break;
                         }
+                    }
+                    // The microphone went from under a talk that was listened to: told once, after what the recognizer said before it went, and the capture is let go of with it. It is not a failure of
+                    // the recognizer and not a quiet room, and nothing is opened in its place: the next press, or the resume of a call, opens one on the input that is there then.
+                    Ok(Told::Lost(why)) => {
+                        events.push(MicEvent::Lost(live.id, why));
+                        over.push(at);
+                        break;
                     }
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => {
@@ -131,7 +141,7 @@ impl Microphone for WindowsMic {
                 }
             }
         }
-        // A capture that has said its last is let go: its thread is already closing what it opened.
+        // A capture that has said its last, or lost its microphone, is let go: its thread is already closing what it opened.
         for at in over.into_iter().rev() {
             self.live.remove(at);
         }

@@ -469,6 +469,111 @@ fn hands_free_listens_again_only_after_the_reply_was_read() {
 }
 
 #[test]
+fn a_word_that_is_still_on_its_way_when_the_key_is_let_go_is_in_what_is_sent() {
+    let mut talk = Talk::new(Agent::Claude, Fake::english(), Config::default());
+    let at = talk.at();
+    assert_eq!(talk.turns.key_down(false, false, at), None);
+    talk.until_opened(1);
+    talk.pc.tell(Event::Listening);
+    talk.pc.phrase("run the tests", 1);
+    talk.until("the words are on the screen", |snapshot| snapshot.words == "run the tests");
+    talk.jump(900);
+    let at = talk.at();
+    assert_eq!(talk.turns.key_up(at), None);
+    // The recognizer finishes what was on its way as the key was let go: the microphone is still open for a moment, and the recognizer is asked for its last words after it.
+    talk.pc.phrase("and commit", 2);
+    talk.pc.when_finished(vec![Event::Ended]);
+    let sent = talk.until("the words go", |_| false).expect("the words were handed over");
+    assert_eq!(sent.text, "run the tests and commit");
+    assert_eq!(talk.pc.script().finish_asked, 1);
+}
+
+#[test]
+fn a_hands_free_call_waits_through_a_late_voice_a_noise_and_a_pause_and_sends_both_phrases_as_one_message() {
+    let mut talk = Talk::new(Agent::Claude, Fake::english(), Config { hands_free: true, ..Config::default() });
+    let at = talk.at();
+    assert_eq!(talk.turns.listen(at), None);
+    talk.until_opened(1);
+    talk.pc.tell(Event::Listening);
+    // The room is quiet for a good while, and a door slams in it: nothing was said, so nothing is sent and nothing ends.
+    talk.pc.tell(Event::Level(0.03));
+    talk.jump(6000);
+    talk.pc.tell(Event::Level(0.9));
+    for _ in 0..5 {
+        talk.jump(1000);
+        assert_eq!(talk.look(), None);
+    }
+    assert_eq!(talk.snap().phase, Phase::Listening);
+    // A person begins late, says a phrase, leaves the pause of a person who thinks, and says another.
+    talk.pc.phrase("run the tests", 1);
+    talk.until("the first phrase is on the screen", |snapshot| snapshot.words == "run the tests");
+    talk.jump(600);
+    assert_eq!(talk.look(), None);
+    assert_eq!(talk.snap().phase, Phase::Listening, "the pause of a person who thinks is no end of what they say");
+    talk.pc.phrase("and then commit", 2);
+    talk.until("both phrases are on the screen", |snapshot| snapshot.words == "run the tests and then commit");
+    // It ends in a noise and then quiet: what was said waits out its pause and its grace, and goes when the recognizer has given its last.
+    talk.pc.tell(Event::Level(0.9));
+    talk.pc.when_finished(vec![Event::Ended]);
+    talk.jump(1500);
+    assert_eq!(talk.look(), None);
+    talk.jump(3000);
+    let sent = talk.until("the words go", |_| false).expect("the words were handed over");
+    assert_eq!(sent.text, "run the tests and then commit", "both phrases, once, and nothing of the noise");
+    wait_until("the recognizer is dropped", || talk.pc.released() == 1);
+    assert_eq!(talk.pc.script().finish_asked, 1);
+    assert_eq!(talk.pc.opened().len(), 1);
+}
+
+#[test]
+fn a_hands_free_call_whose_microphone_goes_stands_still_says_so_once_and_goes_on_with_the_input_that_is_there_without_the_cut_words() {
+    let pc = Fake::english();
+    let mut talk = Talk::new(Agent::Claude, pc.clone(), Config { hands_free: true, ..Config::default() });
+    let at = talk.at();
+    assert_eq!(talk.turns.listen(at), None);
+    talk.until_opened(1);
+    talk.pc.tell(Event::Listening);
+    talk.pc.phrase("delete every", 1);
+    talk.until("the words are on the screen", |snapshot| snapshot.words == "delete every");
+    // The microphone is pulled out in the middle of it.
+    talk.pc.tell(Event::Trouble(Trouble::DeviceLost));
+    let sent = talk.until("the conversation stands still", |snapshot| snapshot.phase == Phase::Paused(Pause::Device));
+    assert_eq!(sent, None, "half a sentence is never sent");
+    assert_eq!(talk.snap().notice, Some(Notice::Failed(Trouble::DeviceLost.say())), "it says what became of it");
+    wait_until("the recognizer is dropped", || pc.released() == 1);
+    // Nothing listens behind the person's back, however long they are away, and nothing is told a second time.
+    for _ in 0..40 {
+        talk.jump(1000);
+        assert_eq!(talk.look(), None);
+    }
+    assert_eq!(talk.snap().phase, Phase::Paused(Pause::Device));
+    assert_eq!(talk.snap().notice, None);
+    assert_eq!(pc.opened().len(), 1);
+    // They go on before anyone has put another microphone in: it says what is missing, and opens nothing in its place.
+    pc.facts.lock().expect("the facts").microphone = Mic::NoDevice;
+    let at = talk.at();
+    assert_eq!(talk.turns.resume(at), None);
+    assert_eq!(talk.until_failed(), Trouble::NoDevice.say());
+    assert_eq!(pc.opened().len(), 1);
+    // Another one is put in, and the call is heard on it: what is said is its own, and nothing of the cut sentence is in it.
+    pc.facts.lock().expect("the facts").microphone = Mic::Ready;
+    talk.jump(10_000);
+    let at = talk.at();
+    assert_eq!(talk.turns.listen(at), None);
+    talk.until_opened(2);
+    talk.pc.tell(Event::Listening);
+    talk.pc.phrase("never mind", 1);
+    talk.until("the words are on the screen", |snapshot| snapshot.words == "never mind");
+    talk.pc.when_finished(vec![Event::Ended]);
+    talk.jump(1500);
+    assert_eq!(talk.look(), None);
+    talk.jump(3000);
+    let sent = talk.until("the words go", |_| false).expect("the words were handed over");
+    assert_eq!(sent.text, "never mind");
+    assert_eq!(pc.opened().len(), 2);
+}
+
+#[test]
 fn nothing_is_sent_after_the_conversation_ended_whatever_the_recognizer_says_late() {
     let mut talk = Talk::new(Agent::Claude, Fake::english(), Config::default());
     let at = talk.at();

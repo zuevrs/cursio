@@ -6,11 +6,17 @@
 //! - at most one last word, `Said` or `Failed`, and nothing after it: a second final, a repeat of a phrase, a callback that comes late and one that was meant for another capture are let go
 //!   and counted (`ignored`);
 //! - what is in progress is never made final: a phrase that the recognizer did not finish is shown while it is being said and is not in what is said at the end;
-//! - the time that a recognizer is given to begin, to give its last words and to be at all is kept, and what runs out is a failure that says which, and not words that were not heard.
+//! - the time that a recognizer is given to begin, to give its last words and to be at all is kept, and what runs out is a failure that says which, and not words that were not heard;
+//! - a microphone that goes away from under a talk that is still listened to is told once, as that (`take_lost`), and nothing of the talk is told after it: what was half heard is no message.
+//!
+//! The end of a talk is not the moment that it is asked for. The microphone stays open for a moment after (`Limits::tail`), and a little longer for as long as the levels say that a person is
+//! still speaking (`Limits::most_tail`), so that the end of a word, or of a second phrase that begins as the first is let go of, is not cut off; the recognizer is asked for its last words when
+//! that is over (`last_words_due`). It is the tail that the Mac's adapter keeps (`voice::turns::SenseMic`), read from the same levels by the same reader (`Talking`).
 
 use super::provider::{Event, Stamped};
 use super::trouble::{Slow, Trouble};
 use crate::speech::Heard;
+use crate::voice::turns::Talking;
 use std::time::{Duration, Instant};
 
 /// The times of a capture.
@@ -18,17 +24,30 @@ use std::time::{Duration, Instant};
 pub struct Limits {
     /// From opening to the recognizer saying that it listens.
     pub start: Duration,
-    /// From the request for the last words to the last words. Less than the conversation's own wait for them, so that what is told is why, and not that time ran out.
+    /// From the ask for the last words to the last words. The conversation counts its own wait for them (`Timing::finalize`) from the same ask, and this is less than it, so that what is told is why,
+    /// and not that time ran out. The tail below is part of it: the recognizer is asked when the tail is over, and has what is left.
     pub finish: Duration,
     /// From opening to the end, whatever happens: no capture outlives it.
     pub whole: Duration,
     /// The shortest time between two levels that are told.
     pub level_every: Duration,
+    /// How long the microphone of a talk stays open after it was asked for its last words, at the least: a person lets go of the key a moment before they have done, and the sound of the time
+    /// between is part of what is recognized.
+    pub tail: Duration,
+    /// The most that it is kept open, when a person's sound is still coming in it. A small part of `finish`, because that is counted from the ask and the recognizer needs most of it.
+    pub most_tail: Duration,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { start: Duration::from_secs(8), finish: Duration::from_millis(2500), whole: Duration::from_secs(70), level_every: Duration::from_millis(60) }
+        Limits {
+            start: Duration::from_secs(8),
+            finish: Duration::from_millis(2500),
+            whole: Duration::from_secs(70),
+            level_every: Duration::from_millis(60),
+            tail: Duration::from_millis(250),
+            most_tail: Duration::from_millis(700),
+        }
     }
 }
 
@@ -49,6 +68,8 @@ pub struct Capture {
     phase: Phase,
     opened: Instant,
     asked_to_finish: Option<Instant>,
+    /// The recognizer was asked for its last words, once: it is not asked again.
+    recognizer_asked: bool,
     /// The final phrases, in the order that they were said.
     finals: Vec<String>,
     /// Where the final phrases that were taken stood: a phrase that says it stands at one of them is a repeat.
@@ -58,6 +79,10 @@ pub struct Capture {
     /// The words that were told last.
     told: String,
     last_level: Option<Instant>,
+    /// A person's own sound in the levels that were told: the end of a talk waits for it, for a moment.
+    talking: Talking,
+    /// Why the capture ended as a microphone that went from under it, until it is taken (`take_lost`).
+    lost: Option<String>,
     ignored: u32,
 }
 
@@ -74,11 +99,14 @@ impl Capture {
             phase: Phase::Opening,
             opened: now,
             asked_to_finish: None,
+            recognizer_asked: false,
             finals: Vec::new(),
             taken: Vec::new(),
             live: String::new(),
             told: String::new(),
             last_level: None,
+            talking: Talking::default(),
+            lost: None,
             ignored: 0,
         }
     }
@@ -93,7 +121,8 @@ impl Capture {
         self.ignored
     }
 
-    /// The last words are asked for. True the first time, when the recognizer is to be asked too; a second ask changes nothing.
+    /// The last words are asked for by the window. True the first time; a second ask changes nothing. The recognizer is not asked yet: its microphone stays open for the tail of the talk
+    /// (`last_words_due`), and what it says meanwhile is taken in as it was before.
     pub fn finishing(&mut self, now: Instant) -> bool {
         if matches!(self.phase, Phase::Opening | Phase::Listening) {
             self.phase = Phase::Finishing;
@@ -102,6 +131,25 @@ impl Capture {
         } else {
             false
         }
+    }
+
+    /// Whether the recognizer is to be asked for its last words now: the talk was asked to end and its tail is over. The tail is a moment at the least (`Limits::tail`), a little longer for as long
+    /// as a person's sound is still coming in the levels, and never longer than the most (`Limits::most_tail`); a microphone that gives no levels is not waited for. True once, and never for a
+    /// capture that is over. It is asked after `step`, so that the end of the talk is told from the sound that is heard now and not from the sound of a beat ago.
+    pub fn last_words_due(&mut self, now: Instant) -> bool {
+        if self.phase != Phase::Finishing || self.recognizer_asked {
+            return false;
+        }
+        let Some(asked) = self.asked_to_finish else { return false };
+        let waited = now.saturating_duration_since(asked);
+        let over = waited >= self.limits.most_tail || (waited >= self.limits.tail && !self.talking.speaking(now));
+        self.recognizer_asked = over;
+        over
+    }
+
+    /// Why the capture is over as a microphone that went from under a talk that was still listened to: told once, and nothing is told by the capture after it.
+    pub fn take_lost(&mut self) -> Option<String> {
+        self.lost.take()
     }
 
     /// Takes what the recognizer told and the time, and says what the conversation is to be told.
@@ -143,6 +191,7 @@ impl Capture {
                 }
                 Event::Level(level) => self.tell_level(now, level, &mut out),
                 Event::Ended => self.ended(&mut out),
+                Event::Trouble(Trouble::DeviceLost) => self.gone(&mut out),
                 Event::Trouble(trouble) => self.fail(trouble.say(), &mut out),
             }
         }
@@ -191,7 +240,10 @@ impl Capture {
             return;
         }
         self.last_level = Some(now);
-        out.push(Heard::Level(level.clamp(0.0, 1.0)));
+        let level = level.clamp(0.0, 1.0);
+        // The levels that are told are the frames that the end of a talk is read from, about as often as the Mac's microphone gives them.
+        self.talking.feed(level, now);
+        out.push(Heard::Level(level));
     }
 
     /// The recognizer has no more to say. What it said in final phrases is the talk. A talk that was asked for ends with what there is, even none: the conversation words what it is to
@@ -208,5 +260,16 @@ impl Capture {
     fn fail(&mut self, why: String, out: &mut Vec<Heard>) {
         self.phase = Phase::Done;
         out.push(Heard::Failed(why));
+    }
+
+    /// The microphone went away from under the recognizer (unplugged, turned off, or the default input changed). It is not a failure of the recognizer and not a quiet room, and it is told once, as
+    /// what it is (`take_lost`): what was half heard is dropped with the capture and never made a message. A talk that was asked to end, and whose every phrase was already final, was said in full
+    /// before the microphone went, and ends as it would if the recognizer had: the end of a talk is no loss of what was said. One with a phrase still in progress, or none, is lost with it.
+    fn gone(&mut self, out: &mut Vec<Heard>) {
+        if self.phase == Phase::Finishing && self.live.is_empty() && !self.finals.is_empty() {
+            return self.ended(out);
+        }
+        self.phase = Phase::Done;
+        self.lost = Some(Trouble::DeviceLost.say());
     }
 }

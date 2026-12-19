@@ -51,7 +51,7 @@ fn told_until(mic: &mut WindowsInput, what: &str, mut done: impl FnMut(&[MicEven
 }
 
 fn last_is_told(told: &[MicEvent]) -> bool {
-    told.iter().any(|event| matches!(event, MicEvent::Access(_) | MicEvent::Heard(_, Heard::Said(_) | Heard::Failed(_))))
+    told.iter().any(|event| matches!(event, MicEvent::Access(_) | MicEvent::Lost(..) | MicEvent::Heard(_, Heard::Said(_) | Heard::Failed(_))))
 }
 
 #[test]
@@ -97,9 +97,35 @@ fn a_capture_that_fails_lets_go_and_says_why_as_the_recognizer_did() {
     let id = capture_id();
     assert_eq!(mic.open(id, "en-US", true), Ok(()));
     wait_until("the recognizer is open", || pc.opened().len() == 1);
+    pc.tell(Event::Trouble(Trouble::Network));
+    let told = told_until(&mut mic, "the capture says its last", last_is_told);
+    assert_eq!(told.last(), Some(&MicEvent::Heard(id, Heard::Failed(Trouble::Network.say()))), "a recognizer that failed is a failure that another press may mend");
+    assert_eq!(mic.holds(), 0);
+}
+
+#[test]
+fn a_microphone_that_went_from_under_a_capture_is_told_once_as_lost_and_the_microphone_of_the_program_is_let_go_of() {
+    let pc = Fake::english();
+    let mut mic = input(&pc);
+    let id = capture_id();
+    assert_eq!(mic.open(id, "en-US", true), Ok(()));
+    assert_eq!(mic.holds(), 1);
+    wait_until("the recognizer is open", || pc.opened().len() == 1);
+    pc.tell(Event::Listening);
+    pc.phrase("delete every", 1);
     pc.tell(Event::Trouble(Trouble::DeviceLost));
     let told = told_until(&mut mic, "the capture says its last", last_is_told);
-    assert_eq!(told.last(), Some(&MicEvent::Heard(id, Heard::Failed(Trouble::DeviceLost.say()))), "a microphone that went is a failure that another press may mend");
+    assert_eq!(told.last(), Some(&MicEvent::Lost(id, Trouble::DeviceLost.say())), "{told:?}");
+    assert_eq!(told.iter().filter(|event| matches!(event, MicEvent::Lost(..))).count(), 1, "once");
+    assert_eq!(mic.holds(), 0, "the claim on the microphone goes with the capture, so that dictation and the trial of Settings find it free");
+    assert!(!mic.busy());
+    assert!(mic.poll().is_empty());
+    wait_until("the recognizer is dropped", || pc.released() == 1);
+    // The next one is a claim of its own, on whatever input is there now.
+    let next = capture_id();
+    assert_eq!(mic.open(next, "en-US", true), Ok(()));
+    assert_eq!(mic.holds(), 1);
+    mic.cancel(next);
     assert_eq!(mic.holds(), 0);
 }
 

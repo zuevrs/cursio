@@ -110,6 +110,12 @@ impl Microphone for WindowsInput {
         }
         let mut events = self.mic.poll();
         for event in &mut events {
+            // A microphone that went from under a capture lets go of it as a last word does: the program's claim on the microphone does not outlive a capture that is over.
+            if let MicEvent::Lost(id, _) = event {
+                let id = *id;
+                self.let_go(id);
+                continue;
+            }
             let MicEvent::Heard(id, heard) = event else { continue };
             if !matches!(heard, Heard::Said(_) | Heard::Failed(_)) {
                 continue;

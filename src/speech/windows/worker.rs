@@ -1,8 +1,11 @@
 //! The thread of one capture. Everything that can take time or wait on the system happens on it and nowhere else: reading what the PC can do, deciding the way, opening the microphone and the
 //! recognizer, listening to the recognizer, and closing. The window's thread only sends it a word (`stop`, `abort`) and reads what it told (`try_recv`); neither waits.
 //!
-//! The thread has a bounded life: it ends when the capture says its last word, when it is told to abort, when nobody is left to tell (the handle was dropped: the same as an abort), and at the
-//! latest when the capture's whole time (`Limits::whole`) is out. What it opened is dropped on its way out by whichever of these it is.
+//! The thread has a bounded life: it ends when the capture says its last word, when its microphone went from under it, when it is told to abort, when nobody is left to tell (the handle was
+//! dropped: the same as an abort), and at the latest when the capture's whole time (`Limits::whole`) is out. What it opened is dropped on its way out by whichever of these it is.
+//!
+//! A word to stop is the ask for the last words, and the recognizer is not asked at once: the microphone stays open for the tail of the talk (`Capture::last_words_due`), which is where the end
+//! of a word that was still being said is taken. A word to abort that comes in that time ends it, and the recognizer is never asked.
 
 use super::capture::{Capture, Limits};
 use super::facts::{Policy, decide};
@@ -28,10 +31,18 @@ pub struct Ask {
     pub policy: Policy,
 }
 
+/// What a capture tells the window's thread, in the order that it happened.
+pub enum Told {
+    /// What the recognizer heard, or said last.
+    Heard(Heard),
+    /// The microphone went away from under a talk that was still listened to. It is the last thing that the capture tells: nothing is told after it, and the recognizer is let go of with it.
+    Lost(String),
+}
+
 /// The window's end of a capture's thread.
 pub struct Worker {
     commands: Sender<Command>,
-    heard: Receiver<Heard>,
+    heard: Receiver<Told>,
 }
 
 impl Worker {
@@ -56,48 +67,46 @@ impl Worker {
         let _ = self.commands.send(Command::Abort);
     }
 
-    pub fn try_recv(&self) -> Result<Heard, TryRecvError> {
+    pub fn try_recv(&self) -> Result<Told, TryRecvError> {
         self.heard.try_recv()
     }
 }
 
-fn run(provider: &dyn Provider, id: u64, ask: &Ask, limits: Limits, commands: &Receiver<Command>, out: &Sender<Heard>) {
+fn run(provider: &dyn Provider, id: u64, ask: &Ask, limits: Limits, commands: &Receiver<Command>, out: &Sender<Told>) {
     // What the PC can do and what was allowed decide the way before anything is opened: a way that is not allowed is not tried, and a failure is told without a microphone having been touched.
     let facts = provider.facts();
     let way = match decide(&facts, ask.language.as_ref(), &ask.policy) {
         Ok(way) => way,
         Err(missing) => {
-            let _ = out.send(Heard::Failed(missing.say()));
+            let _ = out.send(Told::Heard(Heard::Failed(missing.say())));
             return;
         }
     };
     // A word that came while the PC was read: an abort ends it here, and a request for the last words is kept for when there is a recognizer to ask.
-    let mut finish_at_once = false;
+    let mut stopped_early = false;
     loop {
         match commands.try_recv() {
             Ok(Command::Abort) | Err(TryRecvError::Disconnected) => return,
-            Ok(Command::Stop) => finish_at_once = true,
+            Ok(Command::Stop) => stopped_early = true,
             Err(TryRecvError::Empty) => break,
         }
     }
     let mut recognizer = match provider.open(id, &way) {
         Ok(recognizer) => recognizer,
         Err(trouble) => {
-            let _ = out.send(Heard::Failed(trouble.say()));
+            let _ = out.send(Told::Heard(Heard::Failed(trouble.say())));
             return;
         }
     };
     let mut capture = Capture::new(id, limits, Instant::now());
-    if finish_at_once && capture.finishing(Instant::now()) {
-        recognizer.finish();
+    if stopped_early {
+        capture.finishing(Instant::now());
     }
     let mut events = Vec::new();
     loop {
         match commands.recv_timeout(TICK) {
             Ok(Command::Stop) => {
-                if capture.finishing(Instant::now()) {
-                    recognizer.finish();
-                }
+                capture.finishing(Instant::now());
             }
             Ok(Command::Abort) | Err(RecvTimeoutError::Disconnected) => {
                 recognizer.abort();
@@ -106,16 +115,27 @@ fn run(provider: &dyn Provider, id: u64, ask: &Ask, limits: Limits, commands: &R
             Err(RecvTimeoutError::Timeout) => {}
         }
         recognizer.poll(&mut events);
-        for heard in capture.step(Instant::now(), std::mem::take(&mut events)) {
-            if out.send(heard).is_err() {
+        let now = Instant::now();
+        for heard in capture.step(now, std::mem::take(&mut events)) {
+            if out.send(Told::Heard(heard)).is_err() {
                 // Nobody is left to hear it.
                 recognizer.abort();
                 return;
             }
         }
+        // What the recognizer said before the microphone went is told first, and then that it went, once. The stream is closed with the loss, and is not left to the recognizer to find out.
+        if let Some(why) = capture.take_lost() {
+            let _ = out.send(Told::Lost(why));
+            recognizer.abort();
+            return;
+        }
         if capture.is_done() {
             recognizer.abort();
             return;
+        }
+        // The tail of a talk that was asked to end is over: the recognizer is asked for its last words, and what it says at once is taken in at the next look.
+        if capture.last_words_due(now) {
+            recognizer.finish();
         }
     }
 }

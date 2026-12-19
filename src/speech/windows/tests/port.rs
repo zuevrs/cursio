@@ -5,7 +5,7 @@ use super::fake::{Fake, capture_id, pc, tag, wait_until};
 use crate::speech::{Access, Heard};
 use crate::voice::turns::{MicEvent, Microphone};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn mic_over(fake: &Arc<Fake>) -> WindowsMic {
     WindowsMic::with(fake.clone())
@@ -16,10 +16,25 @@ fn heard_of(events: Vec<MicEvent>) -> Vec<Heard> {
         .into_iter()
         .filter_map(|event| match event {
             MicEvent::Heard(_, heard) => Some(heard),
-            // The port of Windows tells a microphone that went as a failure (`Trouble::DeviceLost`), and never as this.
+            // What these tests read is what was heard: a microphone that went, and the access, are read through `told_until`.
             MicEvent::Access(_) | MicEvent::Lost(..) => None,
         })
         .collect()
+}
+
+/// Polls until `done` says that what was told is enough, and returns all of it as the port told it: a microphone that went is among it.
+fn told_until(mic: &mut WindowsMic, mut done: impl FnMut(&[MicEvent]) -> bool) -> Vec<MicEvent> {
+    let mut all = Vec::new();
+    wait_until("what was waited for is told", || {
+        all.extend(mic.poll());
+        done(&all)
+    });
+    all
+}
+
+/// The last that a capture tells: its last words, or that it failed, or that its microphone went.
+fn over(told: &[MicEvent]) -> bool {
+    told.iter().any(|event| matches!(event, MicEvent::Lost(..) | MicEvent::Heard(_, Heard::Said(_) | Heard::Failed(_))))
 }
 
 /// Polls until `done` says that what was heard is enough, and returns all of it.
@@ -161,18 +176,166 @@ fn a_recognizer_that_cannot_be_opened_is_told_with_its_reason_and_leaves_nothing
 }
 
 #[test]
-fn a_microphone_lost_in_the_middle_of_a_talk_is_told_and_closed() {
+fn a_microphone_lost_in_the_middle_of_a_talk_is_told_once_as_lost_and_closed_and_nothing_follows_it() {
     let fake = Fake::english();
     let mut mic = mic_over(&fake);
-    assert_eq!(mic.open(capture_id(), "en-US", true), Ok(()));
+    let id = capture_id();
+    assert_eq!(mic.open(id, "en-US", true), Ok(()));
     wait_until("the recognizer is open", || fake.opened().len() == 1);
     fake.tell(Event::Listening);
     fake.tell(Event::Hypothesis("half a".into()));
     fake.tell(Event::Trouble(Trouble::DeviceLost));
-    let heard = collect(&mut mic, ended);
-    assert_eq!(heard.last(), Some(&Heard::Failed(Trouble::DeviceLost.say())));
+    // What the recognizer says after its microphone went, to the end, is nobody's.
+    fake.phrase("too late", 1);
+    fake.tell(Event::Ended);
+    let told = told_until(&mut mic, over);
+    assert_eq!(told, vec![MicEvent::Heard(id, Heard::Words("half a".into())), MicEvent::Lost(id, Trouble::DeviceLost.say())], "what was heard comes first, the loss once, and no message");
+    assert!(!mic.busy(), "the port is free of it as the loss is told");
     wait_until("the recognizer is dropped", || fake.released() == 1);
+    assert!(fake.script().abort_asked >= 1, "the stream of the recognizer is closed with it");
+    assert_eq!(fake.script().finish_asked, 0, "a recognizer that has no microphone is not asked for its last words");
+    assert!(mic.poll().is_empty(), "it is told once");
+    // The window lets go of it as it lets go of any: nothing is open to be let go of twice.
+    mic.stop(id);
+    mic.cancel(id);
+    assert!(mic.poll().is_empty());
+    assert_eq!(fake.released(), 1);
+}
+
+#[test]
+fn the_stop_waits_out_its_tail_and_asks_the_recognizer_for_its_last_words_once_after_it() {
+    let fake = Fake::english();
+    let tail = Duration::from_millis(300);
+    let mut mic = mic_over(&fake).limited(Limits { tail, most_tail: tail, ..Limits::default() });
+    let id = capture_id();
+    assert_eq!(mic.open(id, "en-US", true), Ok(()));
+    wait_until("the recognizer is open", || fake.opened().len() == 1);
+    fake.tell(Event::Listening);
+    fake.phrase("run the tests", 1);
+    fake.when_finished(vec![Event::Ended]);
+    let asked = Instant::now();
+    mic.stop(id);
+    mic.stop(id);
+    let mut told = Vec::new();
+    wait_until("the recognizer is asked for its last words", || {
+        told.extend(mic.poll());
+        fake.script().finish_asked > 0
+    });
+    assert!(asked.elapsed() >= tail, "the microphone is open for the tail of the talk before the recognizer is asked for its last words");
+    wait_until("the talk says its last", || {
+        told.extend(mic.poll());
+        over(&told)
+    });
+    assert_eq!(heard_of(told).last(), Some(&Heard::Said("run the tests".into())));
+    assert_eq!(fake.script().finish_asked, 1, "a second stop asks nothing more of the recognizer");
+    wait_until("the recognizer is dropped", || fake.released() == 1);
+}
+
+#[test]
+fn a_talk_that_is_cancelled_while_the_microphone_waits_out_its_tail_is_let_go_of_and_never_asked_for_its_last_words() {
+    let fake = Fake::english();
+    let tail = Duration::from_secs(60);
+    let mut mic = mic_over(&fake).limited(Limits { tail, most_tail: tail, ..Limits::default() });
+    let id = capture_id();
+    assert_eq!(mic.open(id, "en-US", true), Ok(()));
+    wait_until("the recognizer is open", || fake.opened().len() == 1);
+    fake.tell(Event::Listening);
+    fake.phrase("never mind", 1);
+    mic.stop(id);
+    mic.cancel(id);
     assert!(!mic.busy());
+    wait_until("the recognizer is dropped", || fake.released() == 1);
+    assert_eq!(fake.script().finish_asked, 0);
+    assert!(fake.script().abort_asked >= 1);
+    assert!(mic.poll().is_empty(), "nothing of a talk that was cancelled is told");
+}
+
+#[test]
+fn a_microphone_that_goes_as_the_last_words_are_asked_for_is_no_loss_of_what_was_said_in_full() {
+    let fake = Fake::english();
+    let mut mic = mic_over(&fake);
+    let id = capture_id();
+    assert_eq!(mic.open(id, "en-US", true), Ok(()));
+    wait_until("the recognizer is open", || fake.opened().len() == 1);
+    fake.tell(Event::Listening);
+    fake.phrase("run the tests", 1);
+    fake.phrase("and commit", 2);
+    // The person lets go, and the microphone is pulled out as the recognizer is asked for the end of it.
+    fake.when_finished(vec![Event::Trouble(Trouble::DeviceLost)]);
+    mic.stop(id);
+    let told = told_until(&mut mic, over);
+    assert_eq!(told.last(), Some(&MicEvent::Heard(id, Heard::Said("run the tests and commit".into()))), "{told:?}");
+    assert!(!told.iter().any(|event| matches!(event, MicEvent::Lost(..))), "there was nothing to lose: {told:?}");
+    assert!(!mic.busy());
+    wait_until("the recognizer is dropped", || fake.released() == 1);
+    assert_eq!(fake.script().finish_asked, 1);
+    assert!(mic.poll().is_empty(), "it is told once");
+}
+
+#[test]
+fn a_talk_that_is_tried_again_after_its_microphone_went_is_heard_on_the_input_that_is_there_and_takes_nothing_of_the_first() {
+    let fake = Fake::english();
+    let mut mic = mic_over(&fake);
+    mic.allow_online(Some(Consent::to(Consent::current())));
+    let first = capture_id();
+    assert_eq!(mic.open(first, "en-US", true), Ok(()));
+    wait_until("the first recognizer is open", || fake.opened().len() == 1);
+    let stamp = fake.stamp();
+    fake.tell(Event::Listening);
+    fake.phrase("delete every", 1);
+    fake.tell(Event::Trouble(Trouble::DeviceLost));
+    let told = told_until(&mut mic, over);
+    assert_eq!(told.last(), Some(&MicEvent::Lost(first, Trouble::DeviceLost.say())));
+    wait_until("the first recognizer is dropped", || fake.released() == 1);
+
+    // Nobody has put another microphone in: the next try says so, once, and opens nothing in its place.
+    fake.facts.lock().unwrap().microphone = Mic::NoDevice;
+    let alone = capture_id();
+    assert_eq!(mic.open(alone, "en-US", true), Ok(()));
+    assert_eq!(told_until(&mut mic, over), vec![MicEvent::Heard(alone, Heard::Failed(Trouble::NoDevice.say()))]);
+    assert_eq!(fake.opened().len(), 1, "no recognizer was opened on a microphone that is not there");
+    assert!(!mic.busy());
+
+    // Another one is in: the PC is read again, and the talk is on it, on this PC, and its words are its own.
+    fake.facts.lock().unwrap().microphone = Mic::Ready;
+    let second = capture_id();
+    assert_eq!(mic.open(second, "en-US", true), Ok(()));
+    wait_until("the second recognizer is open", || fake.opened().len() == 2);
+    assert!(matches!(&fake.opened()[1].1, Way::OnThisPc { .. }), "{:?}", fake.opened()[1].1);
+    assert_ne!(fake.stamp(), stamp, "no capture is stamped twice");
+    fake.tell_for(stamp, Event::Phrase { text: "stale".into(), at: Some(2) });
+    fake.tell_for(stamp, Event::Ended);
+    fake.tell(Event::Listening);
+    fake.phrase("run the tests", 1);
+    fake.when_finished(vec![Event::Ended]);
+    let heard = told_until(&mut mic, |told| told.contains(&MicEvent::Heard(second, Heard::Words("run the tests".into()))));
+    assert_eq!(heard, vec![MicEvent::Heard(second, Heard::Words("run the tests".into()))], "nothing of the first is in the second: {heard:?}");
+    mic.stop(second);
+    assert_eq!(told_until(&mut mic, over), vec![MicEvent::Heard(second, Heard::Said("run the tests".into()))]);
+    wait_until("the second recognizer is dropped", || fake.released() == 2);
+    assert_eq!(fake.script().finish_asked, 1, "only the talk that was heard to its end was asked for its last words");
+}
+
+#[test]
+fn a_talk_that_is_tried_again_after_its_microphone_went_stays_on_this_pc_where_the_person_asked_for_it() {
+    let fake = Fake::english();
+    let mut mic = mic_over(&fake);
+    mic.allow_online(Some(Consent::to(Consent::current())));
+    // The first talk was heard by online dictation, as the person allowed.
+    let first = capture_id();
+    assert_eq!(mic.open(first, "ru-RU", false), Ok(()));
+    wait_until("the first recognizer is open", || fake.opened().len() == 1);
+    assert_eq!(fake.opened()[0].1, Way::Online { language: tag("ru-RU") });
+    fake.tell(Event::Listening);
+    fake.tell(Event::Trouble(Trouble::DeviceLost));
+    assert_eq!(told_until(&mut mic, over), vec![MicEvent::Lost(first, Trouble::DeviceLost.say())]);
+    wait_until("the first recognizer is dropped", || fake.released() == 1);
+    // The next try is to stay on this PC, whatever yes there was: it says what is missing here, and nothing goes online.
+    let second = capture_id();
+    assert_eq!(mic.open(second, "ru-RU", true), Ok(()));
+    let missing = Missing::OnThisPc { language: tag("ru-RU"), online_could: true };
+    assert_eq!(told_until(&mut mic, over), vec![MicEvent::Heard(second, Heard::Failed(missing.say()))]);
+    assert_eq!(fake.opened().len(), 1, "nothing was opened for it");
 }
 
 #[test]
@@ -243,7 +406,8 @@ fn a_talk_that_nobody_ends_is_ended_by_its_own_limit_and_closed() {
 #[test]
 fn a_recognizer_that_never_gives_its_last_words_is_a_failure_and_not_words_that_were_not_said() {
     let fake = Fake::english();
-    let mut mic = mic_over(&fake).limited(Limits { finish: Duration::from_millis(60), ..Limits::default() });
+    // No tail: the recognizer is asked at the ask, and has what is left of the time to answer.
+    let mut mic = mic_over(&fake).limited(Limits { finish: Duration::from_millis(60), tail: Duration::ZERO, most_tail: Duration::ZERO, ..Limits::default() });
     let id = capture_id();
     assert_eq!(mic.open(id, "en-US", true), Ok(()));
     wait_until("the recognizer is open", || fake.opened().len() == 1);
@@ -253,6 +417,24 @@ fn a_recognizer_that_never_gives_its_last_words_is_a_failure_and_not_words_that_
     let heard = collect(&mut mic, ended);
     assert_eq!(heard.last(), Some(&Heard::Failed(Trouble::Slow(Slow::Finish).say())), "{heard:?}");
     wait_until("the recognizer is dropped", || fake.released() == 1);
+    assert_eq!(fake.script().finish_asked, 1, "it was asked, and did not answer");
+}
+
+#[test]
+fn a_tail_that_leaves_no_time_to_finish_is_the_slow_failure_that_says_so_and_the_recognizer_is_not_asked_after_it() {
+    let fake = Fake::english();
+    // A tail that is longer than the time to finish: the time to finish runs out first, as it is counted from the ask.
+    let mut mic = mic_over(&fake).limited(Limits { finish: Duration::from_millis(60), tail: Duration::from_secs(60), most_tail: Duration::from_secs(60), ..Limits::default() });
+    let id = capture_id();
+    assert_eq!(mic.open(id, "en-US", true), Ok(()));
+    wait_until("the recognizer is open", || fake.opened().len() == 1);
+    fake.tell(Event::Listening);
+    fake.phrase("kept", 1);
+    mic.stop(id);
+    let heard = collect(&mut mic, ended);
+    assert_eq!(heard.last(), Some(&Heard::Failed(Trouble::Slow(Slow::Finish).say())), "{heard:?}");
+    wait_until("the recognizer is dropped", || fake.released() == 1);
+    assert_eq!(fake.script().finish_asked, 0, "the recognizer was never asked: the time ran out in the tail");
 }
 
 #[test]

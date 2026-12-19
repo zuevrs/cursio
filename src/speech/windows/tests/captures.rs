@@ -139,8 +139,10 @@ fn a_callback_that_is_late_or_is_of_another_capture_is_let_go() {
 fn a_failure_ends_it_with_what_to_do_and_nothing_after_it_is_told() {
     let mut rig = Rig::new();
     rig.tell(10, vec![Event::Listening, hypothesis("start")]);
-    assert_eq!(rig.tell(100, vec![Event::Trouble(Trouble::DeviceLost)]), vec![Heard::Failed(Trouble::DeviceLost.say())]);
+    // MENDED TO THE NEW FACT: a microphone that went used to be the failure that this tried; it is told as what it is (`a_microphone_that_goes_...` below), and a failure of the recognizer is this.
+    assert_eq!(rig.tell(100, vec![Event::Trouble(Trouble::Network)]), vec![Heard::Failed(Trouble::Network.say())]);
     assert!(rig.capture.is_done());
+    assert_eq!(rig.capture.take_lost(), None, "a failure of the recognizer is no loss of the microphone");
     assert!(rig.tell(200, vec![Rig::phrase("late", 1), Event::Level(0.5), Event::Ended]).is_empty());
     assert!(!rig.capture.finishing(rig.at(300)), "a capture that is over cannot be asked to finish");
 }
@@ -194,4 +196,154 @@ fn words_that_have_not_changed_are_not_told_again() {
     assert_eq!(rig.tell(10, vec![hypothesis("a")]), vec![words("a")]);
     assert!(rig.tell(20, vec![hypothesis("a"), hypothesis("  a ")]).is_empty());
     assert!(rig.tell(30, vec![hypothesis("")]).is_empty(), "nothing is not words");
+}
+
+// ---- the end of a talk, and a microphone that goes --------------------------------------------------------------------------------------------------
+
+/// Time goes on from `from` to `to` in the beats of the thread of a capture (every 20 milliseconds): at each the microphone hands on the level that `levels` has for that moment (none: it
+/// hands on nothing), and the capture is asked whether its recognizer is due to be asked for its last words. The moment at which it was, if it was.
+fn beats(rig: &mut Rig, from: u64, to: u64, levels: &dyn Fn(u64) -> Option<f32>) -> Option<u64> {
+    for beat in (from / 20 + 1)..=(to / 20) {
+        let ms = beat * 20;
+        rig.tell(ms, levels(ms).map(Event::Level).into_iter().collect());
+        if rig.capture.last_words_due(rig.at(ms)) {
+            return Some(ms);
+        }
+    }
+    None
+}
+
+/// A room that is quiet, and a person who speaks (loud and not steady, as a voice is) between `from` and `to`.
+fn speech_between(from: u64, to: u64) -> impl Fn(u64) -> Option<f32> {
+    move |ms| Some(if (from..=to).contains(&ms) { 0.4 } else { 0.03 })
+}
+
+fn listening_rig() -> Rig {
+    let mut rig = Rig::new();
+    rig.tell(10, vec![Event::Listening]);
+    rig
+}
+
+#[test]
+fn the_recognizer_is_asked_for_its_last_words_after_a_moment_and_only_once() {
+    let mut rig = listening_rig();
+    assert!(!rig.capture.last_words_due(rig.at(1000)), "nobody has asked the capture to end yet");
+    assert!(rig.capture.finishing(rig.at(1000)));
+    assert!(!rig.capture.last_words_due(rig.at(1100)), "the end of the last word is still taken");
+    assert!(!rig.capture.last_words_due(rig.at(1249)));
+    assert!(rig.capture.last_words_due(rig.at(1250)), "a quarter of a second after the ask");
+    assert!(!rig.capture.last_words_due(rig.at(1300)), "once");
+    assert!(!rig.capture.finishing(rig.at(1400)), "and the capture is asked to end once");
+}
+
+#[test]
+fn a_person_who_is_still_speaking_when_the_key_is_let_go_is_waited_for_until_the_speech_is_over() {
+    // A voice that begins late (after five seconds of room) and goes on for a word after the capture was asked to end.
+    let mut rig = listening_rig();
+    let levels = speech_between(5000, 5600);
+    assert_eq!(beats(&mut rig, 0, 5200, &levels), None);
+    assert!(rig.capture.finishing(rig.at(5200)));
+    assert_eq!(beats(&mut rig, 5200, 5500, &levels), None, "the least that is waited is over, and the voice is not");
+    let due = beats(&mut rig, 5500, 7000, &levels).expect("the recognizer is asked in the end");
+    assert!((5780..=5900).contains(&due), "a moment after the last of the voice, and before the most that is waited: {due}");
+}
+
+#[test]
+fn a_person_who_goes_on_speaking_is_waited_for_no_longer_than_the_most() {
+    let mut rig = listening_rig();
+    // A voice that does not stop and is never steady: the swings of speech.
+    let levels = |ms: u64| Some(if (ms / 60) % 2 == 0 { 0.5 } else { 0.2 });
+    assert_eq!(beats(&mut rig, 0, 2000, &levels), None);
+    assert!(rig.capture.finishing(rig.at(2000)));
+    assert_eq!(beats(&mut rig, 2000, 2680, &levels), None, "a voice is waited for");
+    assert_eq!(beats(&mut rig, 2680, 3500, &levels), Some(2700), "and the most that it is waited for is 700 milliseconds");
+}
+
+#[test]
+fn a_click_a_fan_and_the_silence_of_a_microphone_do_not_make_the_wait_longer() {
+    // A click in the last moment: one frame is no voice.
+    let mut click = listening_rig();
+    let levels = |ms: u64| Some(if (1500..1540).contains(&ms) { 0.9 } else { 0.03 });
+    assert_eq!(beats(&mut click, 0, 1400, &levels), None);
+    assert!(click.capture.finishing(click.at(1400)));
+    assert_eq!(beats(&mut click, 1400, 2500, &levels), Some(1660), "the wait was the least of it, from the ask to the end of the frames that it had");
+
+    // A fan that starts and stays at one level is the room once it has lasted.
+    let mut fan = listening_rig();
+    let levels = |ms: u64| Some(if ms >= 500 { 0.3 } else { 0.03 });
+    assert_eq!(beats(&mut fan, 0, 4000, &levels), None);
+    assert!(fan.capture.finishing(fan.at(4000)));
+    assert_eq!(beats(&mut fan, 4000, 5000, &levels), Some(4260), "a noise that has gone on and on is not a person");
+
+    // A microphone that has nothing to say (no levels at all) has no voice in it.
+    let mut mute = listening_rig();
+    assert!(mute.capture.finishing(mute.at(2000)));
+    assert_eq!(beats(&mut mute, 2000, 3000, &|_| None), Some(2260));
+}
+
+#[test]
+fn a_hole_in_the_levels_does_not_make_the_last_voice_last() {
+    // The levels stop for a while (a thread that was kept waiting); the voice before it is long over by the time they are back, and a new one is waited for as any.
+    let mut rig = listening_rig();
+    let levels = |ms: u64| {
+        if (1560..2940).contains(&ms) {
+            return None;
+        }
+        Some(if (1000..=1500).contains(&ms) || (3000..=3500).contains(&ms) { 0.4 } else { 0.03 })
+    };
+    assert_eq!(beats(&mut rig, 0, 3300, &levels), None);
+    assert!(rig.capture.finishing(rig.at(3300)));
+    let due = beats(&mut rig, 3300, 4500, &levels).expect("the recognizer is asked in the end");
+    assert!((3660..=3720).contains(&due), "after the voice that was there at the ask, and not after the one before the hole: {due}");
+}
+
+#[test]
+fn the_wait_for_the_last_words_is_the_macs_and_leaves_room_for_the_recognizer_inside_what_the_conversation_gives() {
+    let limits = Limits::default();
+    let gives = crate::voice::turns::Timing::default().finalize;
+    assert!(limits.tail < limits.most_tail, "the least is less than the most");
+    assert!(limits.most_tail * 3 < gives, "the most that a voice is waited for is a part of what the conversation waits for the last words, whatever else is in it");
+    assert!(limits.finish < gives, "a recognizer that is slow says so before the conversation gives up on it");
+    assert!(limits.most_tail < limits.finish, "the wait is a part of the time to finish, which is counted from the ask");
+}
+
+#[test]
+fn a_microphone_that_goes_while_the_talk_is_listened_to_is_told_once_and_nothing_follows_it() {
+    let mut rig = Rig::new();
+    assert_eq!(rig.tell(10, vec![Event::Listening, Rig::phrase("run the", 1), hypothesis("tests and")]), vec![words("run the"), words("run the tests and")]);
+    assert_eq!(rig.tell(100, vec![Event::Trouble(Trouble::DeviceLost)]), vec![], "a microphone that went is not a word of the recognizer");
+    assert!(rig.capture.is_done());
+    assert_eq!(rig.capture.take_lost(), Some(Trouble::DeviceLost.say()), "the words say what became of it");
+    assert_eq!(rig.capture.take_lost(), None, "once");
+    let after = rig.tell(200, vec![Rig::phrase("late", 2), Event::Level(0.5), Event::Ended, Event::Trouble(Trouble::DeviceLost)]);
+    assert!(after.is_empty(), "what a recognizer says after its microphone went is nobody's: {after:?}");
+    assert_eq!(rig.capture.take_lost(), None, "a second loss is not a second telling");
+    assert!(!rig.capture.finishing(rig.at(300)), "nothing is asked of what is over");
+    assert!(!rig.capture.last_words_due(rig.at(2000)));
+}
+
+#[test]
+fn a_microphone_that_goes_after_the_talk_was_said_in_full_is_no_loss_of_it() {
+    let mut rig = listening_rig();
+    rig.tell(20, vec![Rig::phrase("run the tests", 1), Rig::phrase("and commit", 2)]);
+    assert!(rig.capture.finishing(rig.at(500)));
+    assert_eq!(rig.tell(600, vec![Event::Trouble(Trouble::DeviceLost)]), vec![Heard::Said("run the tests and commit".into())], "what was final is what was said");
+    assert_eq!(rig.capture.take_lost(), None, "and there was nothing to lose");
+    assert!(rig.capture.is_done());
+}
+
+#[test]
+fn a_microphone_that_goes_with_half_a_sentence_at_the_end_is_a_loss_and_the_half_is_not_sent() {
+    let mut rig = listening_rig();
+    rig.tell(20, vec![Rig::phrase("run the tests", 1), hypothesis("and comm")]);
+    assert!(rig.capture.finishing(rig.at(500)));
+    assert_eq!(rig.tell(600, vec![Event::Trouble(Trouble::DeviceLost)]), vec![], "half a sentence is not the last words");
+    assert_eq!(rig.capture.take_lost(), Some(Trouble::DeviceLost.say()));
+    assert!(rig.capture.is_done());
+
+    // Nothing at all that was final: asked to end and gone is a loss too, and not an empty talk that was said.
+    let mut nothing = listening_rig();
+    assert!(nothing.capture.finishing(nothing.at(500)));
+    assert_eq!(nothing.tell(600, vec![Event::Trouble(Trouble::DeviceLost)]), vec![]);
+    assert_eq!(nothing.capture.take_lost(), Some(Trouble::DeviceLost.say()));
 }

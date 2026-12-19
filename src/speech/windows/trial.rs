@@ -9,7 +9,7 @@ use super::facts::Policy;
 use super::port::next_stamp;
 use super::provider::Provider;
 use super::tag::Tag;
-use super::worker::{Ask, Worker};
+use super::worker::{Ask, Told, Worker};
 use crate::speech::{Ear, Heard, Sink};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -75,7 +75,7 @@ fn carry(worker: Worker, told: &Receiver<Word>, sink: &Sink) {
         }
         loop {
             match worker.try_recv() {
-                Ok(heard) => {
+                Ok(Told::Heard(heard)) => {
                     let last = matches!(heard, Heard::Said(_) | Heard::Failed(_));
                     if sink.unbounded_send(heard).is_err() {
                         worker.abort();
@@ -84,6 +84,11 @@ fn carry(worker: Worker, told: &Receiver<Word>, sink: &Sink) {
                     if last {
                         return;
                     }
+                }
+                // The page has no word for a microphone that went: it is told as the failure that it is, once, and the capture is over.
+                Ok(Told::Lost(why)) => {
+                    let _ = sink.unbounded_send(Heard::Failed(why));
+                    return;
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
