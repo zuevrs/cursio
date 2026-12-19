@@ -143,7 +143,7 @@ fn an_agent_that_the_shell_has_at_another_file_than_before_is_asked_again_and_th
 fn what_the_session_kept_of_a_file_that_is_gone_is_let_go_and_the_file_put_back_is_asked_again() {
     let dir = temp("program-gone");
     let session = a_session();
-    let row_of = |agent: Agent| rows_in(&[dir.clone()], &session).into_iter().find(|row| row.agent == agent).expect("every agent has a row");
+    let row_of = |agent: Agent| rows_in(&[dir.clone()], &session, &BTreeMap::new()).into_iter().find(|row| row.agent == agent).expect("every agent has a row");
     let pi = stand_in_for(&dir, "pi", "echo 'pi 0.5'", "echo pi 0.5");
     stand_in_for(&dir, "codex", "echo 'codex 1.0'", "echo codex 1.0");
 

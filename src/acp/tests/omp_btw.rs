@@ -61,7 +61,17 @@ fn history_told(told: &[chat::Event]) -> Option<(Vec<String>, Option<String>)> {
 fn refusals_told(told: &[chat::Event]) -> Vec<(Option<String>, String)> {
     told.iter()
         .filter_map(|event| match event {
-            chat::Event::BtwRefused { topic, why } => Some((topic.clone(), why.clone())),
+            chat::Event::BtwRefused { topic, why, .. } => Some((topic.clone(), why.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether each refusal that the window was told is one that asking the same program again does not change, in the order told.
+fn lasting_told(told: &[chat::Event]) -> Vec<bool> {
+    told.iter()
+        .filter_map(|event| match event {
+            chat::Event::BtwRefused { lasting, .. } => Some(*lasting),
             _ => None,
         })
         .collect()
@@ -274,11 +284,17 @@ fn the_list_of_topics_is_told_as_its_records_and_then_the_order_and_an_old_omp_i
 fn a_question_that_omp_did_not_take_is_worded_for_a_person() {
     let mut talk = omp_thread();
     talk.update(json!({"sessionUpdate": "omp_btw_refused", "recordId": "t1", "error": "Unknown command: btw"}));
-    assert_eq!(refusals_told(&talk.heard()), [(Some("t1".to_string()), OLD_OMP.to_string())], "an omp before 18.13.0 is told in a sentence of its own");
+    let told = talk.heard();
+    assert_eq!(refusals_told(&told), [(Some("t1".to_string()), OLD_OMP.to_string())], "an omp before 18.13.0 is told in a sentence of its own");
+    assert_eq!(lasting_told(&told), [true], "and as one that lasts: that program answers a command it has not got, so it answers the same question the same way again");
     talk.update(json!({"sessionUpdate": "omp_btw_refused", "recordId": null, "error": "rate limited"}));
-    assert_eq!(refusals_told(&talk.heard()), [(None, "omp did not take the question: rate limited".to_string())]);
+    let told = talk.heard();
+    assert_eq!(refusals_told(&told), [(None, "omp did not take the question: rate limited".to_string())]);
+    assert_eq!(lasting_told(&told), [false], "a reason that a second asking may get past is no lasting one");
     talk.update(json!({"sessionUpdate": "omp_btw_refused", "recordId": "bad id"}));
-    assert_eq!(refusals_told(&talk.heard()), [(None, "omp did not take the question.".to_string())]);
+    let told = talk.heard();
+    assert_eq!(refusals_told(&told), [(None, "omp did not take the question.".to_string())]);
+    assert_eq!(lasting_told(&told), [false]);
 }
 
 // ---- the whole way: engine, bridge, a stand-in omp, bridge, engine ----
@@ -337,9 +353,41 @@ fn an_omp_before_18_13_refuses_in_a_sentence_and_lists_nothing_without_an_error(
     wired.run();
     let told = wired.heard();
     assert_eq!(refusals_told(&told), [(None, OLD_OMP.to_string())]);
+    assert_eq!(lasting_told(&told), [true]);
     wired.talk.says(chat::Input::ReadBtw);
     wired.run();
     assert_eq!(history_told(&wired.heard()), Some((Vec::new(), None)));
+}
+
+/// The two sessions of one Thread's day: one that was started before omp was updated, and one that is started on the omp that is installed now. What decides is what the program
+/// that was started says (the stand-in answers as the old one does, and as 19.x does), never the version of another copy of omp on the disk: the old process is still the old
+/// process after the file is replaced. Nothing is said to the model by either, and the question is no row of the Thread's.
+#[test]
+fn an_old_session_refuses_for_good_and_a_new_session_on_the_current_omp_takes_the_same_question() {
+    let folder = work_folder("btw-old-then-new");
+    let mut old = Wired::start_with(omp_rpc_options(&folder, None), Vec::new(), |omp: &mut FakeOmp| omp.btw.old = true);
+    old.heard();
+    for _ in 0..2 {
+        old.talk.says(chat::Input::Btw { question: "why is it slow?".into(), topic: None });
+        old.run();
+        let told = old.heard();
+        assert_eq!((refusals_told(&told), lasting_told(&told)), (vec![(None, OLD_OMP.to_string())], vec![true]), "each asking is refused by the program itself, as one that lasts");
+        assert!(no_thread_row(&told), "the refusal is no row of the Thread: {told:?}");
+    }
+    assert_eq!(old.omp.types().iter().filter(|kind| *kind == "btw").count(), 2, "the old omp was asked, and said so itself, each time");
+    assert!(!old.omp.types().iter().any(|kind| kind == "prompt"), "the question was never said to the model of the Thread: {:?}", old.omp.types());
+
+    let mut new = Wired::start(omp_rpc_options(&folder, None), Vec::new());
+    new.heard();
+    new.talk.says(chat::Input::Btw { question: "why is it slow?".into(), topic: None });
+    new.run();
+    let told = new.heard();
+    assert!(refusals_told(&told).is_empty(), "the omp that is installed now takes it: {told:?}");
+    assert!(no_thread_row(&told), "{told:?}");
+    let log = log_of(told);
+    assert_eq!(log.btw.topics.len(), 1);
+    assert_eq!((log.btw.topics[0].turns[0].question.as_str(), log.btw.topics[0].turns[0].answer.as_str(), log.btw.topics[0].turns[0].status), ("why is it slow?", "Because of the lock.", Status::Complete));
+    assert!(!new.omp.types().iter().any(|kind| kind == "prompt"), "and it is no message of the Thread either: {:?}", new.omp.types());
 }
 
 // ---- the stand-in: omp answering side questions as 19.1.0 does ----

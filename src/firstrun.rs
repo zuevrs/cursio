@@ -12,9 +12,10 @@
 //! then only the programs on its own `PATH` count (`agents::search_dirs`): it is only ever the stand-ins that are run.
 
 use crate::agents;
+use crate::catalogue::{self, SaidProgram};
 use crate::vendors::first_hour::Reads;
 use crate::welcome::{self, Agent, Standing};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -34,6 +35,9 @@ pub enum Probe {
     /// Its program is here and cannot be run: it did not start, or it ended in a way that no program that runs does (a code of the shell for a program that cannot be run or is not
     /// found, which is what a script ends with when the Node that it asks for is not there, or the end that a signal makes). The reason, in words that go after a colon.
     Broken(String),
+    /// The person said which program starts this agent (`[agent_program]`): the row says whether that file is there, and nothing of what the person wrote is run, asked or given to the
+    /// person's shell while the first screen looks. The Thread that starts is what runs it.
+    NotAsked,
 }
 
 /// One agent, as the first run shows it.
@@ -50,25 +54,37 @@ pub struct Row {
 }
 
 /// The rows now: where each program is (quick: a few `stat` calls) and how each one's hooks stand (a file read each). What the
-/// programs say of themselves is `Pending`, or what the session already knows.
-pub fn rows() -> Vec<Row> {
-    rows_in(&agents::search_dirs_within(), shared())
+/// programs say of themselves is `Pending`, or what the session already knows. An agent whose program the person said (`lines`, the table `[agent_program]` of the config) is here by that
+/// program and by no other, and is never asked (`Probe::NotAsked`).
+pub fn rows(lines: &BTreeMap<String, String>) -> Vec<Row> {
+    rows_in(&agents::search_dirs_within(), shared(), lines)
 }
 
 /// `rows` over the folders and the session that are given: a test hands in its own.
-fn rows_in(dirs: &[PathBuf], session: &Known) -> Vec<Row> {
+fn rows_in(dirs: &[PathBuf], session: &Known, lines: &BTreeMap<String, String>) -> Vec<Row> {
     // What the session kept of a file that is gone from the disk is let go: it may be put back as another build, and it is asked when it is.
     if let Ok(mut known) = session.lock() {
         known.retain(|_, kept| kept.program.exists());
     }
     let known = session.lock().map(|known| known.clone()).unwrap_or_default();
-    let mut rows: Vec<Row> = welcome::look()
+    // Where the program is that the person said for each agent: the line is read as the first Thread reads it (`catalogue::said_program`), and never run.
+    let said: HashMap<Agent, SaidProgram> = Agent::all().iter().map(|agent| (*agent, catalogue::said_program(lines, agent.spec().key, dirs))).collect();
+    // The agents whose program is the file of a line are here, and the ones whose line names a file that is not there are not, whatever the PATH has of that name: their hooks stand by that, as
+    // they stand by a program that is found or is not.
+    let named = |wanted: fn(&SaidProgram) -> bool| -> Vec<&'static str> { Agent::all().iter().filter(|agent| said.get(*agent).is_some_and(wanted)).map(|agent| agent.word()).collect() };
+    let (running, gone) = (named(|said| matches!(said, SaidProgram::At(_))), named(|said| matches!(said, SaidProgram::Gone)));
+    let mut rows: Vec<Row> = welcome::look(&running, &gone, dirs)
         .into_iter()
-        .map(|entry| {
-            let program = agents::find(entry.agent.word(), dirs);
-            // What the session kept is the answer of the file that gave it: an agent that is at another file now is asked afresh.
-            let probe = program.as_deref().and_then(|file| kept_of(&known, entry.agent, file)).unwrap_or(Probe::Pending);
-            Row { agent: entry.agent, here: program.is_some(), program, probe, hooks: entry.standing }
+        .map(|entry| match said.get(&entry.agent) {
+            Some(SaidProgram::At(file)) => Row { agent: entry.agent, here: true, program: Some(file.clone()), probe: Probe::NotAsked, hooks: entry.standing },
+            // The line names a file that is not there: the program of the card on the PATH is no stand-in for it, as it is none for the Thread that would start.
+            Some(SaidProgram::Gone) => Row { agent: entry.agent, here: false, program: None, probe: Probe::NotAsked, hooks: entry.standing },
+            _ => {
+                let program = agents::find(entry.agent.word(), dirs);
+                // What the session kept is the answer of the file that gave it: an agent that is at another file now is asked afresh.
+                let probe = program.as_deref().and_then(|file| kept_of(&known, entry.agent, file)).unwrap_or(Probe::Pending);
+                Row { agent: entry.agent, here: program.is_some(), program, probe, hooks: entry.standing }
+            }
         })
         .collect();
     one_row_for_one_program(&mut rows, crate::vendors::cursor::kind::is_grok_here());
@@ -82,6 +98,22 @@ fn rows_in(dirs: &[PathBuf], session: &Known) -> Vec<Row> {
 fn one_row_for_one_program(rows: &mut Vec<Row>, one: bool) {
     if one {
         rows.retain(|row| row.agent != Agent::Cursor);
+    }
+}
+
+/// What a look at the Mac made now (`now`) changes in the rows that the card has: an agent that was not here and is takes its whole row from the look, where it stands, and so does one that is
+/// here at another file than the card had (a path that was mended, a copy that is first on the PATH now): its program is that file, and it is asked afresh. A row that stands on the line that the
+/// person said for the program (`Probe::NotAsked`), or did, is taken from the look whichever way it moved, a file that is there no more as well, and when the line is put in or taken out though the
+/// file is the same: the look at one file is exact, where a folder that did not answer is no word that a program is gone. No other row changes (an agent that was here stays, and so does one that
+/// the look does not find; the order stays, as it does when the person's shell finds one).
+pub fn take_in(rows: &mut [Row], now: Vec<Row>) {
+    for fresh in now {
+        let Some(row) = rows.iter_mut().find(|row| row.agent == fresh.agent) else { continue };
+        let (was_said, is_said) = (row.probe == Probe::NotAsked, fresh.probe == Probe::NotAsked);
+        let moved = row.here != fresh.here || row.program != fresh.program || was_said != is_said;
+        if moved && (fresh.here || was_said || is_said) {
+            *row = fresh;
+        }
     }
 }
 
@@ -490,7 +522,9 @@ fn probe_in_background_with(rows: &[Row], home: Option<PathBuf>, asking: Asking,
     let tell: Tell = Arc::new(tell);
     let known = asking.known.lock().map(|known| known.clone()).unwrap_or_default();
     let mut to_ask: Vec<(Agent, PathBuf)> = Vec::new();
-    for row in rows {
+    // The program that the person said for an agent is not run while the card looks, and the person's shell is not asked for the card's own program in its place (`Probe::NotAsked`).
+    let rows: Vec<&Row> = rows.iter().filter(|row| row.probe != Probe::NotAsked).collect();
+    for row in &rows {
         let agent = row.agent;
         let Some(program) = row.program.clone() else { continue };
         if let Some(probe) = kept_of(&known, agent, &program) {
@@ -788,6 +822,8 @@ mod tests {
     mod forgotten;
     // What the session kept of an agent is the answer of the file that gave it: another file is asked afresh.
     mod program_changed;
+    // An agent whose program the person said (`[agent_program]`) is here by that file and by no other, and nothing the line says is run while the screen looks.
+    mod program_said;
 
     #[test]
     fn one_program_that_has_two_names_has_one_row_on_the_first_screen() {
@@ -1081,7 +1117,7 @@ mod tests {
 
     #[test]
     fn the_rows_say_what_is_here_first_and_what_the_session_knows() {
-        let rows = rows();
+        let rows = rows(&BTreeMap::new());
         assert_eq!(rows.len(), Agent::all().len());
         // The ones that are here come first.
         let flags: Vec<bool> = rows.iter().map(|row| row.here).collect();

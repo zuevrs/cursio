@@ -20,7 +20,7 @@ fn runs(version: &str) -> Probe {
 }
 
 /// The window leaves the front and comes back to it, as it does for a person who went to Settings or a terminal and returned.
-fn comes_back(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn comes_back(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     let mut away = VisualTestContext::from_window(handle, cx);
     away.deactivate_window();
     cx.update_window(handle, |_, window, _| window.activate_window()).expect("the window is open");
@@ -28,19 +28,19 @@ fn comes_back(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 }
 
 /// The card looked at the Mac long ago: the window's coming back is a reason to look again.
-fn long_ago(cx: &mut TestAppContext, view: &Entity<WelcomeView>) {
+pub(super) fn long_ago(cx: &mut TestAppContext, view: &Entity<WelcomeView>) {
     cx.update(|cx| view.update(cx, |view, _| view.asked_at = Instant::now().checked_sub(LOOK_AGAIN_AFTER * 2).unwrap_or_else(Instant::now)));
 }
 
-fn file_of(cx: &mut TestAppContext, view: &Entity<WelcomeView>, agent: Agent) -> Option<PathBuf> {
+pub(super) fn file_of(cx: &mut TestAppContext, view: &Entity<WelcomeView>, agent: Agent) -> Option<PathBuf> {
     cx.update(|cx| view.read(cx).rows.iter().find(|row| row.agent == agent).and_then(|row| row.program.clone()))
 }
 
-fn asking(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> bool {
+pub(super) fn asking(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> bool {
     cx.update(|cx| view.read(cx).asking)
 }
 
-fn here(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> Vec<bool> {
+pub(super) fn here(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> Vec<bool> {
     cx.update(|cx| view.read(cx).rows.iter().map(|row| row.here).collect())
 }
 

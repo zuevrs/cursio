@@ -117,10 +117,34 @@ fn the_list_and_the_refusal_are_told_with_a_count_that_moves() {
     log.apply(Event::BtwHistory { order: vec!["b".into()], why: Some("Unknown command: get_btw_history".into()) });
     let listed = log.btw.history.clone().expect("told");
     assert_eq!((listed.seq, listed.order.as_slice(), listed.why.as_deref()), (2, &["b".to_string()][..], Some("Unknown command: get_btw_history")));
-    log.apply(Event::BtwRefused { topic: None, why: "Unknown command: btw".into() });
-    log.apply(Event::BtwRefused { topic: Some("a".into()), why: "no such topic".into() });
+    log.apply(Event::BtwRefused { topic: None, why: "Unknown command: btw".into(), lasting: false });
+    log.apply(Event::BtwRefused { topic: Some("a".into()), why: "no such topic".into(), lasting: false });
     let refused = log.btw.refused.clone().expect("told");
     assert_eq!((refused.seq, refused.topic.as_deref(), refused.why.as_str()), (2, Some("a"), "no such topic"));
+    assert!(!refused.lasting, "a refusal that does not say it lasts is one that may be asked again");
+}
+
+#[test]
+fn a_refusal_that_lasts_is_kept_as_one_and_the_next_that_does_not_takes_its_place() {
+    let mut log = ChatLog::default();
+    log.apply(Event::BtwRefused { topic: None, why: "no side questions".into(), lasting: true });
+    let refused = log.btw.refused.clone().expect("told");
+    assert_eq!((refused.seq, refused.lasting), (1, true));
+    log.apply(Event::BtwRefused { topic: None, why: "rate limited".into(), lasting: false });
+    let refused = log.btw.refused.clone().expect("told");
+    assert_eq!((refused.seq, refused.lasting), (2, false), "a program that began anew and refused for another reason is not told as one that has none");
+}
+
+#[test]
+fn the_word_that_a_refusal_lasts_is_on_the_wire_only_when_it_does_and_an_older_wire_reads_as_no() {
+    let plain = serde_json::to_value(Event::BtwRefused { topic: None, why: "w".into(), lasting: false }).expect("an event is JSON");
+    assert_eq!(plain, serde_json::json!({"t": "btw_refused", "why": "w"}), "the wire of a refusal that may be asked again is what it was");
+    let lasting = serde_json::to_value(Event::BtwRefused { topic: None, why: "w".into(), lasting: true }).expect("an event is JSON");
+    assert_eq!(lasting, serde_json::json!({"t": "btw_refused", "why": "w", "lasting": true}));
+    let older: Event = serde_json::from_value(plain).expect("an older program's word reads");
+    assert_eq!(older, Event::BtwRefused { topic: None, why: "w".into(), lasting: false });
+    let newer: Event = serde_json::from_value(lasting).expect("it reads back");
+    assert_eq!(newer, Event::BtwRefused { topic: None, why: "w".into(), lasting: true });
 }
 
 #[test]

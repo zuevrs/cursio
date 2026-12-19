@@ -777,11 +777,15 @@ pub enum Event {
         why: Option<String>,
     },
     /// A question that omp did not take (`Input::Btw`), and why: an omp that is older than 18.13.0 has no side questions, the topic may be gone, or the model could not be
-    /// reached. `topic` is the topic that the question went on from, none for one that began a topic. Not kept for a window that comes later.
+    /// reached. `topic` is the topic that the question went on from, none for one that began a topic. `lasting` says that asking this program again cannot change the answer: it has no
+    /// side questions at all (an omp before 18.13.0 answers `btw` as it does a command it does not know), so the panel offers no `Try again` and says what does help (a new Thread, which
+    /// begins the omp that is installed now: a Thread of omp cannot be begun again in its place). A window that does not know the word reads it as false. Not kept for a window that comes later.
     BtwRefused {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         topic: Option<String>,
         why: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        lasting: bool,
     },
     /// What the first start of this agent's Thread is about to fetch, said once before the first `Preparing` (`adapters::fetch_plan`): about how many megabytes come over the line, and
     /// whether the agent's own program is among them (`whole`: nothing of the person's stands in its place) or only the adapter and its libraries are (the person's own program is used).
@@ -3581,7 +3585,7 @@ impl ChatLog {
             Event::BtwTurn { topic, turn, question, answer, status, why, at } => self.btw.turn(&topic, btw::Turn { n: turn, question, answer, status, why }, at),
             Event::BtwDelta { topic, text } => self.btw.delta(&topic, &text),
             Event::BtwHistory { order, why } => self.btw.listed(order, why),
-            Event::BtwRefused { topic, why } => self.btw.refuse(topic, why),
+            Event::BtwRefused { topic, why, lasting } => self.btw.refuse_with(topic, why, lasting),
             Event::Later { id, count, title } => match self.later.iter_mut().find(|(known, ..)| *known == id) {
                 Some(held) => *held = (id, count, title),
                 None => self.later.push((id, count, title)),

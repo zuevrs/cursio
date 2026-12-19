@@ -185,3 +185,63 @@ fn an_agent_with_a_preset_is_here_by_the_program_that_the_line_says_and_not_by_t
     assert_eq!(probe(entry_of(&named, "gemini"), &dirs, &none), State::Found);
     assert_eq!(probe(entry_of(&named, "gemini"), &[], &none), State::NotFound);
 }
+
+/// What the first screen asks of a line (`said_program`) is the file that the Thread that starts the agent needs (`Entry::program_in`): the same file, or none, for a name, a path, a file that cannot
+/// be run and a path with nothing at it. The folders and the files are a test's own, and nothing is run.
+#[cfg(unix)]
+#[test]
+fn what_the_first_screen_asks_of_a_line_is_the_file_that_the_thread_of_the_agent_needs() {
+    use crate::testkit::scratch::Scratch;
+    use std::os::unix::fs::PermissionsExt as _;
+    let scratch = Scratch::new("agent-program-said");
+    let root = scratch.create();
+    let (bin, mine) = (root.join("bin"), root.join("mine"));
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&mine).unwrap();
+    let stand_in = |file: &std::path::Path, mode: u32| {
+        std::fs::write(file, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    stand_in(&bin.join("grok"), 0o755);
+    stand_in(&mine.join("grok"), 0o755);
+    stand_in(&mine.join("not-run"), 0o644);
+    let dirs = [bin.clone()];
+    let cases = [
+        // A name is the first folder's that has it; a path is where it points, and no folder is looked in for it.
+        ("grok --acp".to_string(), SaidProgram::At(bin.join("grok"))),
+        (format!("{} --acp", mine.join("grok").display()), SaidProgram::At(mine.join("grok"))),
+        // A file that cannot be run, a path with nothing at it and a name that no folder has are not there.
+        (format!("{} --acp", mine.join("not-run").display()), SaidProgram::Gone),
+        (format!("{} --acp", mine.join("nothing").display()), SaidProgram::Gone),
+        ("no-such-agent-anywhere-1f3a".to_string(), SaidProgram::Gone),
+    ];
+    for (line, said) in cases {
+        let config = table(&[("grok", &line)]);
+        assert_eq!(said_program(&config.agent_program, "grok", &dirs), said, "{line}");
+        let needed = entry_of(&merged(&config), "grok").program_in(&dirs);
+        assert_eq!(needed, if let SaidProgram::At(file) = &said { Some(file.clone()) } else { None }, "{line}: the Thread of the agent needs the file that the first screen looks at");
+    }
+}
+
+#[test]
+fn a_line_that_is_not_a_program_and_its_words_says_nothing_to_the_first_screen_as_it_does_to_the_thread() {
+    let dirs = agents::search_dirs();
+    for line in ["gemini | tee log", "gemini $HOME", "gemini \"not closed", "--acp", "key=value gemini", "../gemini --acp", "touch x; gemini", "gemini > x", "$(gemini)", "", "   "] {
+        let config = table(&[("gemini", line)]);
+        assert_eq!(said_program(&config.agent_program, "gemini", &dirs), SaidProgram::Nothing, "{line:?}");
+        assert_eq!(merged(&config).problems.len(), 1, "{line:?} is told, and the agent starts as it did");
+    }
+    assert_eq!(said_program(&table(&[]).agent_program, "gemini", &dirs), SaidProgram::Nothing, "no line says nothing");
+    assert_eq!(said_program(&table(&[("codex", "my-codex")]).agent_program, "gemini", &dirs), SaidProgram::Nothing, "the line of another agent says nothing of this one");
+}
+
+#[test]
+fn a_word_with_a_place_in_it_is_a_path_and_a_name_is_looked_for_in_the_folders_that_are_given_and_in_no_other() {
+    let dirs = agents::search_dirs();
+    assert!(program_word_in(PROGRAM_HERE, &dirs).is_some(), "a name that a folder has");
+    assert_eq!(program_word_in(PROGRAM_HERE, &[]), None, "a name is looked for in the folders that are given and nowhere else");
+    assert_eq!(program_word_in("no-such-agent-anywhere-1f3a", &dirs), None);
+    let nowhere = if cfg!(windows) { r"C:\cursio-no-such-folder\grok" } else { "/cursio-no-such-folder/grok" };
+    assert_eq!(program_word_in(nowhere, &dirs), None, "a path is looked at where it points, and the folders are not asked for it");
+    assert_eq!(program_word_in("~/cursio-no-such-folder-1f3a/grok", &dirs), None, "a path from the home folder is looked at there");
+}

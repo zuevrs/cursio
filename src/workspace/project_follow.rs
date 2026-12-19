@@ -613,7 +613,9 @@ impl Workspace {
         }
         let name = agent.title();
         let merged = crate::catalogue::merged(&self.config);
-        let entry = merged.entries.iter().find(|entry| crate::vendors::by_name(&entry.name) == Some(agent.id())).cloned();
+        // The built-in entry before an agent of your own that is called by the same agent's name: it is the one that the program the person said (`[agent_program]`) is the program of, and the one
+        // that the first screen showed (`firstrun::rows`).
+        let entry = merged.entries.iter().filter(|entry| crate::vendors::by_name(&entry.name) == Some(agent.id())).min_by_key(|entry| entry.own).cloned();
         let Some(entry) = entry.filter(|entry| entry.kind == crate::catalogue::Kind::Acp) else {
             self.say_here_error(tr_f!("{name} has no Thread here", name = name), cx);
             return;

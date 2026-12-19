@@ -147,26 +147,27 @@ pub fn standing_running(agent: Agent) -> Standing {
     standing_of(&hooked_of(agent).0, true)
 }
 
-/// How each of the agents stands on this Mac now, as the window asks it: a folder of the PATH that does not answer within a moment is left out of the look (`agents::search_dirs_within`), so that the
-/// first screen is never held by it. Changes nothing.
-pub fn look() -> Vec<Entry> {
-    look_among(&[], &agents::search_dirs_within())
+/// How each of the agents stands on this Mac now, as the window asks it, over the folders that are given: the first screen gives the ones of the PATH that answered within a moment
+/// (`agents::search_dirs_within`), so that it is never held by one that does not. `running` are agents known to be here by their programs' names, and `gone` are agents known not to be, though a
+/// program of that name is on the PATH: the first screen knows both of the agents whose program the person said (`firstrun::rows`). Changes nothing.
+pub fn look(running: &[&str], gone: &[&str], dirs: &[std::path::PathBuf]) -> Vec<Entry> {
+    look_among(running, gone, dirs)
 }
 
 /// The same, with some agents known to be here, as the ones that are running
 /// are, whether or not their programs are where programs are looked for.
 pub fn look_with(running: &[&str]) -> Vec<Entry> {
-    look_among(running, &agents::search_dirs())
+    look_among(running, &[], &agents::search_dirs())
 }
 
-fn look_among(running: &[&str], dirs: &[std::path::PathBuf]) -> Vec<Entry> {
+fn look_among(running: &[&str], gone: &[&str], dirs: &[std::path::PathBuf]) -> Vec<Entry> {
     let words: Vec<&str> = Agent::all().iter().map(|agent| agent.word()).collect();
     let programs = agents::installed(&words, dirs);
     Agent::all()
         .iter()
         .copied()
         .map(|agent| {
-            let here = programs.contains(agent.word()) || running.contains(&agent.word());
+            let here = (programs.contains(agent.word()) && !gone.contains(&agent.word())) || running.contains(&agent.word());
             let (hooked, place) = hooked_of(agent);
             // A card that tells by itself has a folder of its own where it has been used.
             let used = agent.tells_by_itself() && agent.spec().current_home().exists();

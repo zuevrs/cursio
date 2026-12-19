@@ -207,6 +207,7 @@ That topic is gone.	Этой темы больше нет.
 omp did not take the question.	omp не принял вопрос.
 omp did not take the question: {why}	omp не принял вопрос: {why}
 This omp has no side questions. They came with omp 18.13.	В этом omp нет побочных вопросов. Они появились в omp 18.13.
+Start a new Thread to use the omp that is installed now.	Начните новый Тред, чтобы работать с omp, который установлен сейчас.
 
 # The words picked in an answer of the side, offered to the Thread's draft with where they are from (src/chat_ui/side/conclusion.rs), and the Thread's newer replies that are picked for the next question (src/chat_ui/side/fresh_block.rs)
 From a side question	Из побочного вопроса

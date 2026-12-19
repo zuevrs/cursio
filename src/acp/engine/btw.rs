@@ -60,11 +60,11 @@ impl Engine {
             return;
         }
         if !self.opts.omp_rpc {
-            self.window(out, chat::Event::BtwRefused { topic, why: tr!(NOT_OMP).to_string() });
+            self.window(out, chat::Event::BtwRefused { topic, why: tr!(NOT_OMP).to_string(), lasting: false });
             return;
         }
         if topic.as_deref().is_some_and(|id| !side::is_id(id)) {
-            self.window(out, chat::Event::BtwRefused { topic: None, why: tr!("That topic is gone.").to_string() });
+            self.window(out, chat::Event::BtwRefused { topic: None, why: tr!("That topic is gone.").to_string(), lasting: false });
             return;
         }
         out.push(Out::Agent(notice("omp/btw", json!({"question": question, "recordId": topic}))));
@@ -130,11 +130,14 @@ impl Engine {
         self.window(out, chat::Event::BtwHistory { order, why });
     }
 
-    /// `omp_btw_refused`: omp did not take the question. An omp before 18.13.0 has no `btw` and says so in a sentence of its own; another reason is told as omp worded it.
+    /// `omp_btw_refused`: omp did not take the question. An omp before 18.13.0 has no `btw` and says so in a sentence of its own, and the refusal is told as one that LASTS: that program
+    /// answered for itself (the word is the live process's, not a guess from the version of some copy on the disk, which may be another file than the one that was started), so the same
+    /// question asked of it again is refused the same way, and only a program that begins anew can take it. Another reason is told as omp worded it, and may be asked again.
     pub(super) fn btw_refused_told(&mut self, update: &Value, out: &mut Vec<Out>) {
         let topic = text(update, "recordId").filter(|id| side::is_id(id)).map(str::to_string);
         let error = text(update, "error").unwrap_or_default();
-        let why = if is_unknown_command(error) {
+        let lasting = is_unknown_command(error);
+        let why = if lasting {
             tr!(OLD_OMP).to_string()
         } else {
             match side::why_of(error) {
@@ -142,6 +145,6 @@ impl Engine {
                 None => tr!("omp did not take the question.").to_string(),
             }
         };
-        self.window(out, chat::Event::BtwRefused { topic, why });
+        self.window(out, chat::Event::BtwRefused { topic, why, lasting });
     }
 }

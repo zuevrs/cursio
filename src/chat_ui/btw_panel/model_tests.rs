@@ -125,6 +125,41 @@ fn a_question_that_omp_did_not_take_is_shown_with_why_and_can_be_asked_again() {
 }
 
 #[test]
+fn a_question_that_a_program_with_no_side_questions_did_not_take_has_no_try_again_and_the_next_one_that_is_taken_clears_it() {
+    let mut log = Log::default();
+    let mut ui = Ui::default();
+    ui.asked(&log, "hello".to_string(), None);
+    log.refuse_with(None, "This omp has no side questions.".to_string(), true);
+    ui.settle(&log);
+    let now = body(&log, &ui);
+    assert_eq!(now.turns, [Shown { question: "hello".to_string(), answer: String::new(), state: State::Unavailable("This omp has no side questions.".to_string()) }]);
+    assert!(!now.can_retry && !now.busy && !now.settled, "the same question asked of that program again is refused the same way: no Try again, and nothing is at work");
+    // A person who asks another question (a program that began anew takes it) leaves the failure behind, and the question is waited for.
+    ui.asked(&log, "and now?".to_string(), None);
+    assert!(ui.failed.is_none());
+    assert_eq!(states(&log, &ui), [State::Waiting]);
+    log.turn("t9", turn(0, "and now?", "Because.", Status::Complete), Some(5));
+    ui.settle(&log);
+    assert_eq!(states(&log, &ui), [State::Done], "a program that has side questions answers in the same panel, and no word of the refusal stays");
+}
+
+#[test]
+fn a_follow_up_that_a_program_with_no_side_questions_did_not_take_stays_under_its_topic_and_is_none_to_ask_again() {
+    let mut log = Log::default();
+    told(&mut log, "t1", 1, vec![turn(0, "first", "one", Status::Complete)]);
+    let mut ui = Ui::default();
+    ui.show("t1");
+    ui.asked(&log, "more".to_string(), Some("t1".to_string()));
+    log.refuse_with(Some("t1".to_string()), "This omp has no side questions.".to_string(), true);
+    ui.settle(&log);
+    let now = body(&log, &ui);
+    assert_eq!(now.turns.len(), 2);
+    assert_eq!(now.turns[0].state, State::Done);
+    assert_eq!(now.turns[1].state, State::Unavailable("This omp has no side questions.".to_string()));
+    assert!(!now.can_retry);
+}
+
+#[test]
 fn a_refused_follow_up_stays_under_its_topic() {
     let mut log = Log::default();
     told(&mut log, "t1", 1, vec![turn(0, "first", "one", Status::Complete)]);
@@ -205,7 +240,7 @@ fn a_new_question_puts_away_the_list_of_earlier_ones_and_what_failed() {
     ui.earlier = true;
     ui.asked(&log, "next".to_string(), Some("t1".to_string()));
     assert!(!ui.earlier);
-    ui.failed = Some(super::model::Failed { question: "x".to_string(), topic: None, why: "y".to_string() });
+    ui.failed = Some(super::model::Failed { question: "x".to_string(), topic: None, why: "y".to_string(), lasting: false });
     ui.start_over();
     assert_eq!(ui, Ui::default());
 }

@@ -43,6 +43,7 @@ use gpui_kit::{
     Window, div,
 };
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -192,20 +193,16 @@ fn looking_least() -> Duration {
 const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(5);
 
 /// Whether coming back to the window is a reason to look at the Mac again: an agent that is not here may have been put in meanwhile (one that is here cannot have come), or the chosen agent that is
-/// here has to be seen again (it was signed out, or could not be run, and the person may have mended that elsewhere); the programs are not being asked now, and the last look was not a moment ago.
+/// here has to be seen again (it was signed out, or could not be run, and the person may have mended that elsewhere), or an agent is here by the file that the person said, which may have been
+/// moved or taken away (the look at it is one `stat`); the programs are not being asked now, and the last look was not a moment ago.
 fn worth_another_look(rows: &[Row], asking: bool, since: Duration, chosen_to_see_again: bool) -> bool {
-    !asking && since >= LOOK_AGAIN_AFTER && (chosen_to_see_again || rows.iter().any(|row| !row.here))
+    !asking && since >= LOOK_AGAIN_AFTER && (chosen_to_see_again || rows.iter().any(|row| !row.here || row.probe == firstrun::Probe::NotAsked))
 }
 
-/// What a look at the Mac made now (`now`) changes in the rows: an agent that was not here and is takes its whole row from the look, where it stands, and so does one that is here at another file than
-/// the card had (a path that was mended, a copy that is first on the PATH now): its program is that file, and it is asked afresh. No other row changes (an agent that was here stays, and so does one that the
-/// look does not find, for a folder that did not answer is no word that the program is gone; the order stays, as it does when the person's shell finds one).
+/// What a look at the Mac made now (`now`) changes in the rows (`firstrun::take_in`): an agent that came, or is at another file, takes its row from the look; the row of an agent whose program
+/// the person said follows the look whichever way it moved; no other row changes.
 fn come_in(rows: &mut [Row], now: Vec<Row>) {
-    for fresh in now.into_iter().filter(|fresh| fresh.here) {
-        if let Some(row) = rows.iter_mut().find(|row| row.agent == fresh.agent && (!row.here || row.program != fresh.program)) {
-            *row = fresh;
-        }
-    }
+    firstrun::take_in(rows, now);
 }
 
 /// What the quick look waits for before it begins: nothing, and a test that holds it (`hold_the_look`) presses a key in the moment between the window's coming back and the Mac's answer, which
@@ -239,13 +236,13 @@ fn the_look_may_begin() -> impl std::future::Future<Output = ()> {
     }
 }
 
-/// The quick look at the programs of this Mac (`firstrun::rows`), or the agents that a test said it has.
-fn quick_look() -> Vec<Row> {
+/// The quick look at the programs of this Mac (`firstrun::rows`, with the lines that the person said for the programs of some agents), or the agents that a test said it has.
+fn quick_look(programs: &BTreeMap<String, String>) -> Vec<Row> {
     #[cfg(all(test, feature = "offscreen"))]
     if let Some(rows) = STAND_INS.with(|stand_ins| stand_ins.borrow().clone()) {
         return rows;
     }
-    firstrun::rows()
+    firstrun::rows(programs)
 }
 
 /// What a mark shows of an agent: its logo, or its two letters where it has none.
@@ -395,8 +392,8 @@ struct Facts {
 }
 
 impl Facts {
-    fn here() -> Facts {
-        Facts { rows: firstrun::rows(), places: None }
+    fn here(programs: &BTreeMap<String, String>) -> Facts {
+        Facts { rows: firstrun::rows(programs), places: None }
     }
 }
 
@@ -446,6 +443,11 @@ pub struct WelcomeView {
     /// Whether the window came back to the front while the programs were being asked: a look is not begun while one goes on, and what the person did meanwhile (put an agent in, mended a path)
     /// is looked at when the answers are in (`finish_asking`) and not lost.
     returned_while_asking: bool,
+    /// The program that the person said for each agent (`[agent_program]`, by the agent's key): an agent that has a line is here by the file of the line and by no other, and the line is never run
+    /// while the card looks (`firstrun::rows`). What Settings changes is told by `programs_said`.
+    programs: BTreeMap<String, String>,
+    /// Whether Settings changed those lines while the programs were being asked: the agents are looked at again with the lines that stand when the answers are in (`finish_asking`).
+    programs_moved_while_asking: bool,
     /// When the programs were asked last (`ask`).
     asked_at: Instant,
     /// How long the line that says so stays at the least, from then (`looking_least`).
@@ -556,12 +558,16 @@ fn fetch_adapters(plan: &Plan) {
 }
 
 impl WelcomeView {
-    pub fn new(theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// The welcome over this Mac as it is. `programs` are the lines that the person said for the programs of some agents (`[agent_program]`): the agents that have one are shown by the file of the line.
+    pub fn new(theme: Theme, programs: BTreeMap<String, String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         #[cfg(all(test, feature = "offscreen"))]
         if let Some(rows) = STAND_INS.with(|stand_ins| stand_ins.borrow().clone()) {
-            return Self::with(theme, Facts { rows, places: None }, window, cx);
+            let mut view = Self::with(theme, Facts { rows, places: None }, window, cx);
+            view.programs = programs;
+            return view;
         }
-        let mut view = Self::with(theme, Facts::here(), window, cx);
+        let mut view = Self::with(theme, Facts::here(&programs), window, cx);
+        view.programs = programs;
         view.ask(cx);
         view
     }
@@ -591,6 +597,8 @@ impl WelcomeView {
             _asking: None,
             continue_when_heard: false,
             returned_while_asking: false,
+            programs: BTreeMap::new(),
+            programs_moved_while_asking: false,
             asked_at: Instant::now(),
             looking_least: looking_least(),
             _holding: None,
@@ -685,6 +693,12 @@ impl WelcomeView {
         self.asking = false;
         self.auto_choose();
         self.refresh_plan();
+        // Settings changed the lines of the programs while they were being asked: the look at the Mac is the one that follows now, whatever the time since the last (`programs_said`). It
+        // is the look that the window's return would have asked for too, so the return that waits is answered with it.
+        if std::mem::take(&mut self.programs_moved_while_asking) {
+            self.returned_while_asking = false;
+            self.look_again(cx);
+        }
         // The window came back to the front while the programs were being asked: it is looked at now, when there is anything that could have changed (`worth_another_look`). A look that begins keeps a
         // Continue waiting, as the first one does.
         if std::mem::take(&mut self.returned_while_asking) {
@@ -733,12 +747,29 @@ impl WelcomeView {
         let may_begin = the_look_may_begin();
         self._again = Some(cx.spawn(async move |this, cx| {
             may_begin.await;
-            let now = cx.background_executor().spawn(async { quick_look() }).await;
+            // The lines that stand when the look begins: what Settings said while the card waited its turn is in them.
+            let programs = this.update(cx, |this, _| this.programs.clone()).unwrap_or_default();
+            let now = cx.background_executor().spawn(async move { quick_look(&programs) }).await;
             let _ = this.update(cx, |this, cx| {
                 come_in(&mut this.rows, now);
                 this.ask(cx);
             });
         }));
+    }
+
+    /// Settings changed the lines of the programs (`[agent_program]`). The card looks at the Mac again with the lines that stand now, at once and whatever the time since the last look: a line is
+    /// the person's own word, not a window that came back. The look is the same one the card makes when the window returns, and nothing the lines say is run (`firstrun::rows`). A look that goes on
+    /// is not begun twice: it is looked at again when its answers are in (`finish_asking`). The same lines change nothing.
+    pub fn programs_said(&mut self, programs: &BTreeMap<String, String>, cx: &mut Context<Self>) {
+        if self.programs == *programs {
+            return;
+        }
+        self.programs = programs.clone();
+        if self.asking {
+            self.programs_moved_while_asking = true;
+        } else {
+            self.look_again(cx);
+        }
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {

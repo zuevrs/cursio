@@ -73,6 +73,9 @@ mod resets;
 pub(crate) mod launch;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_cover_tests;
+// The first screen follows the lines of the programs that the config names (`[agent_program]`) as the config changes.
+#[cfg(all(test, feature = "offscreen"))]
+mod welcome_programs_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod door_tests;
 // The jump key says on the pill when no agent waits for the person.
@@ -1639,7 +1642,8 @@ impl Shell {
         }
         let theme = self.local().read(cx).theme;
         self.local().update(cx, |workspace, cx| workspace.make_way_for_a_card(window, cx));
-        let welcome = cx.new(|cx| WelcomeView::new(theme, window, cx));
+        let programs = self.config.agent_program.clone();
+        let welcome = cx.new(|cx| WelcomeView::new(theme, programs, window, cx));
         self._welcome_events = Some(cx.subscribe_in(&welcome, window, Self::on_welcome));
         self.welcome = Some(welcome);
         cx.notify();
@@ -2190,6 +2194,12 @@ impl Shell {
         }
         // The sheet that helps with a connection reads again what it showed of the agents and the accounts, which the file may have changed.
         self.refresh_help(cx);
+        // The first screen says which agents are here by the programs that the file names for them (`[agent_program]`): the lines that stand now are looked at at once, and nothing they say is run.
+        if old.agent_program != new.agent_program
+            && let Some(welcome) = self.welcome.clone()
+        {
+            welcome.update(cx, |welcome, cx| welcome.programs_said(&new.agent_program, cx));
+        }
         // The windows that hold an agent taken out of one of these are windows of the app too, and are no part of the list: they take up what the settings say as the list does.
         for machine in &self.list {
             if let Slot::Ready { workspace, .. } = &machine.slot {

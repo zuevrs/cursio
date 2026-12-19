@@ -18,6 +18,9 @@ pub(super) enum State {
     Failed(Option<String>),
     /// omp did not take the question; the sentence says why, in words of the window's own.
     Refused(String),
+    /// The program has no side questions at all (an omp before 18.13.0): asking it again is refused the same way, so the sentence stands with no `Try again` and the way that does
+    /// help is said under it (a new Thread, which begins the omp that is installed now).
+    Unavailable(String),
     /// The session ended while it was at work.
     Interrupted,
 }
@@ -38,6 +41,7 @@ impl State {
             State::Stopped => "stopped",
             State::Failed(_) => "failed",
             State::Refused(_) => "refused",
+            State::Unavailable(_) => "unavailable",
             State::Interrupted => "interrupted",
         }
     }
@@ -81,12 +85,14 @@ pub(super) struct Pending {
     refused: u64,
 }
 
-/// A question that omp did not take, with why: shown in the place of the answer, and asked again by `Try again`.
+/// A question that omp did not take, with why: shown in the place of the answer, and asked again by `Try again`, except where the program has no side questions at all
+/// (`lasting`): the same question asked of it again is refused the same way, so no `Try again` is offered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Failed {
     pub question: String,
     pub topic: Option<String>,
     pub why: String,
+    pub lasting: bool,
 }
 
 /// What the panel remembers between two frames besides what the log was told.
@@ -122,7 +128,7 @@ impl Ui {
     pub(super) fn settle(&mut self, log: &Log) {
         let Some(pending) = &self.pending else { return };
         if let Some(refused) = log.refused.as_ref().filter(|refused| refused.seq > pending.refused) {
-            self.failed = Some(Failed { question: pending.question.clone(), topic: pending.topic.clone(), why: refused.why.clone() });
+            self.failed = Some(Failed { question: pending.question.clone(), topic: pending.topic.clone(), why: refused.why.clone(), lasting: refused.lasting });
             self.pending = None;
             return;
         }
@@ -187,7 +193,7 @@ pub(super) struct Body {
     pub earlier: Vec<Row>,
     /// Why omp could not list the topics it keeps, when it could not.
     pub why_no_list: Option<String>,
-    /// The failure of the question that omp did not take can be asked again.
+    /// The failure of the question that omp did not take can be asked again: not where the program has no side questions at all, for it would refuse the same question again.
     pub can_retry: bool,
 }
 
@@ -198,9 +204,10 @@ pub(super) fn body(log: &Log, ui: &Ui) -> Body {
     if let Some(pending) = &ui.pending {
         turns.push(Shown { question: pending.question.clone(), answer: String::new(), state: State::Waiting });
     }
-    let can_retry = ui.failed.is_some();
+    let can_retry = ui.failed.as_ref().is_some_and(|failed| !failed.lasting);
     if let Some(failed) = &ui.failed {
-        turns.push(Shown { question: failed.question.clone(), answer: String::new(), state: State::Refused(failed.why.clone()) });
+        let state = if failed.lasting { State::Unavailable(failed.why.clone()) } else { State::Refused(failed.why.clone()) };
+        turns.push(Shown { question: failed.question.clone(), answer: String::new(), state });
     }
     let busy = turns.last().is_some_and(|last| last.state.busy());
     let settled = turns.last().is_some_and(|last| matches!(last.state, State::Done | State::Stopped));

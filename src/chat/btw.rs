@@ -128,6 +128,8 @@ pub struct Refused {
     /// The topic it was asked on, where it went on from one.
     pub topic: Option<String>,
     pub why: String,
+    /// Asking the same program again cannot change it: it has no side questions at all (`Event::BtwRefused::lasting`). Only a program that begins anew can.
+    pub lasting: bool,
 }
 
 /// What a Thread's log keeps of the side questions of omp.
@@ -189,10 +191,16 @@ impl Log {
         self.changes += 1;
     }
 
-    /// A question that omp did not take.
+    /// A question that omp did not take, and that may be asked again (what the tests of the panel tell; the window is told it by `Event::BtwRefused`, which says whether it lasts).
+    #[cfg(test)]
     pub fn refuse(&mut self, topic: Option<String>, why: String) {
+        self.refuse_with(topic, why, false);
+    }
+
+    /// A question that omp did not take; `lasting` where the program has no side questions at all, so that no question put to it again is taken either.
+    pub fn refuse_with(&mut self, topic: Option<String>, why: String, lasting: bool) {
         let seq = self.refused.as_ref().map_or(0, |refused| refused.seq) + 1;
-        self.refused = Some(Refused { seq, topic, why });
+        self.refused = Some(Refused { seq, topic, why, lasting });
         self.changes += 1;
     }
 

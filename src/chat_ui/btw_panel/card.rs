@@ -34,6 +34,9 @@ const WAITING: &str = tr_const!("Waiting for the answer\u{2026}");
 const NO_COMMANDS: &str = tr_const!("Commands are not run on the side. Ask in words.");
 const STOPPED: &str = tr_const!("Stopped.");
 const INTERRUPTED: &str = tr_const!("The session ended before the answer did.");
+/// What the card says under the refusal of a program that has no side questions at all, where asking again would be refused the same way: the one thing that does help. A Thread of omp begins its
+/// program once and cannot go back to its session in another process (`Restart agent` says so in words for it), so the way on is a Thread that begins now, with the omp that is installed now.
+const NEW_THREAD_WAY: &str = tr_const!("Start a new Thread to use the omp that is installed now.");
 
 /// The most of a question that the line under the list says when it names one that was not sent: a long one is cut at a whole letter, with an ellipsis.
 const QUESTION_SHOWN: usize = 120;
@@ -461,8 +464,26 @@ fn dot_of(state: &State, theme: &Theme) -> gpui_kit::Hsla {
     match state {
         State::Waiting | State::Writing => theme.working(),
         State::Done => theme.done,
-        State::Failed(_) | State::Refused(_) => theme.danger,
+        State::Failed(_) | State::Refused(_) | State::Unavailable(_) => theme.danger,
         State::Stopped | State::Interrupted => theme.text_faint,
+    }
+}
+
+/// What a failure's card says under its sentence.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Then {
+    /// Nothing: a question of the topic that is not the newest.
+    Nothing,
+    /// `Try again`: the newest question may be asked once more.
+    Retry,
+    /// The way that helps where asking again cannot: the program has no side questions at all, and a new Thread begins the program as it is installed now.
+    NewThread,
+}
+
+impl Then {
+    /// What the newest question's failure offers, and an older one's: nothing.
+    fn of(retry: bool) -> Then {
+        if retry { Then::Retry } else { Then::Nothing }
     }
 }
 
@@ -570,8 +591,9 @@ impl BtwCard {
         named(anatomy::sub(self.theme.text_dim).child(words.into()), move || name.to_string()).into_any_element()
     }
 
-    /// A question that failed or was not taken, as a quiet card inside the card: the danger's dot and one plain sentence, and `Try again` under the newest question.
-    fn failure(&self, ix: usize, words: String, retry: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// A question that failed or was not taken, as a quiet card inside the card: the danger's dot and one plain sentence, and under the newest question `Try again`, or where asking
+    /// again cannot help (`Then::NewThread`) the one line that says what does.
+    fn failure(&self, ix: usize, words: String, then: Then, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let sentence = named(
             div().flex_1().min_w_0().text_size(px(THREAD_ROW)).line_height(px(rich::TOOL_LINE)).text_color(theme.text).child(words),
@@ -584,14 +606,16 @@ impl BtwCard {
             .child(div().flex_none().h(px(rich::TOOL_LINE)).flex().items_center().child(widgets::dot(theme.danger, 6.0)))
             .child(sentence);
         // The button of the Thread's own error row, for the same thing.
-        let again = retry.then(|| {
+        let again = (then == Then::Retry).then(|| {
             named(
                 cards::error_button(Button::new("chat-btw-retry").label(tr!(chat_states::words::TRY_AGAIN)), theme, cx)
                     .key_context(controls::stop_context("chat-btw-retry"))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.try_again(cx))),
                 || "btw-retry".to_string(),
             )
+            .into_any_element()
         });
+        let again = again.or_else(|| (then == Then::NewThread).then(|| self.quiet_line(tr!(NEW_THREAD_WAY), "btw-new-thread-way")));
         div()
             .w_full()
             .flex()
@@ -636,9 +660,10 @@ impl BtwCard {
                     if !answer.trim().is_empty() {
                         one = one.child(named(div().w_full().child(words()), move || format!("btw-answer-{ix}")));
                     }
-                    one = one.child(self.failure(ix, failed_words(why), ix == last, cx));
+                    one = one.child(self.failure(ix, failed_words(why), Then::of(ix == last), cx));
                 }
-                State::Refused(why) => one = one.child(self.failure(ix, why.clone(), ix == last, cx)),
+                State::Refused(why) => one = one.child(self.failure(ix, why.clone(), Then::of(ix == last), cx)),
+                State::Unavailable(why) => one = one.child(self.failure(ix, why.clone(), Then::NewThread, cx)),
             }
             out.push(one.into_any_element());
         }

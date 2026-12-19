@@ -129,6 +129,16 @@ fn is_windows_path(word: &str) -> bool {
         && word.chars().all(|ch| ch.is_alphanumeric() || " -_.+@,~'()/\\:".contains(ch))
 }
 
+/// Where the program `word` is, if anywhere: a path as it is, a name in the places programs are looked for (`Entry::program_in`, and what the first screen asks of the program that a
+/// person said, `said_program`). Nothing is run: a few `stat` calls.
+pub fn program_word_in(word: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    if crate::os_exec::has_separator(word) {
+        let path = crate::os_exec::way_with_ending(&expand_home(word));
+        return crate::os_fs::is_executable(&path).then_some(path);
+    }
+    agents::find(word, dirs)
+}
+
 /// `~/x` as a path of the home folder; any other path as it is.
 fn expand_home(path: &str) -> PathBuf {
     match (crate::os_paths::tilde_below(path), crate::procinfo::home()) {
@@ -211,12 +221,7 @@ impl Entry {
     /// Where its program is, if anywhere: a path as it is, a name in the places programs are looked for. Where programs are run by their ending a path that has none is the file that an ending makes of it
     /// (`os_exec::way_with_ending`), as a name is found: the way that `where` names first for what npm put there is the file with no ending, and `codex.cmd` is beside it.
     pub fn program_in(&self, dirs: &[PathBuf]) -> Option<PathBuf> {
-        let word = self.needs.as_str();
-        if crate::os_exec::has_separator(word) {
-            let path = crate::os_exec::way_with_ending(&expand_home(word));
-            return crate::os_fs::is_executable(&path).then_some(path);
-        }
-        agents::find(word, dirs)
+        program_word_in(&self.needs, dirs)
     }
 
     /// Whether its program is where the window last heard of it (`program_in` for a draw, which asks no disk: `agents::kept_find`). A program that is not known yet is not said to be here.
@@ -1013,6 +1018,28 @@ pub fn merged(config: &Config) -> Merged {
     let own = entries.iter().take_while(|entry| entry.own).count();
     entries[..own].sort_by_key(|entry| config.own_acp.iter().position(|one| slug(&one.name) == entry.id));
     Merged { entries, problems }
+}
+
+/// Where the program is that a person said for a built-in agent (`[agent_program]`), as `merged` reads the line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SaidProgram {
+    /// The person said none, or said a line that is not a program and its words: the agent is as it was, the card's own program.
+    Nothing,
+    /// The program of the line is this file.
+    At(PathBuf),
+    /// The program of the line is not there. The agent is not here by any other program: the card's own being on the PATH says nothing of a path that is wrong.
+    Gone,
+}
+
+/// Where the program is that the person said (`lines`, the table `[agent_program]` of the config) for the built-in agent whose card key is `key`: the first word of the line, read as `merged`
+/// reads it, so that what the first screen says of the agent and the program that its first Thread starts are the same file. A few `stat` calls; the line is never run, and never given to a shell.
+pub fn said_program(lines: &std::collections::BTreeMap<String, String>, key: &str, dirs: &[PathBuf]) -> SaidProgram {
+    let Some(line) = lines.get(key) else { return SaidProgram::Nothing };
+    let Ok(words) = program_words(line) else { return SaidProgram::Nothing };
+    match words.first().and_then(|program| program_word_in(program, dirs)) {
+        Some(file) => SaidProgram::At(file),
+        None => SaidProgram::Gone,
+    }
 }
 
 // ---- how an agent stands ------------------------------------------------------------------------------------------------

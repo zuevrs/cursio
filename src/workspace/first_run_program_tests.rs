@@ -121,3 +121,63 @@ fn a_path_that_is_mended_is_the_program_that_the_same_window_starts_the_thread_w
     assert!(run.starts_with(&program.display().to_string()) && run.ends_with(" --acp"), "the mended path is what runs: {line}");
     gone(&notes);
 }
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_next_thread_follows_a_line_that_is_changed_to_another_file_or_to_none_whatever_the_shell_has_under_the_name_of_the_agent(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let notes = a_folder("changed-program");
+    let roots = notes.parent().expect("a parent");
+    let (first, second) = (stand_in(roots, "first-codex"), stand_in(roots, "second-codex"));
+    let ((_guard, handle, workspace), _told) = scene(cx, roots, Some("zsh"), Cwd::Home, 0);
+    // Codex is on the shell's PATH under its own name all along: a valid file, and not the program that was said.
+    here(cx, &workspace, OWN_NAMES);
+    let say = |cx: &mut TestAppContext, program: &Path| {
+        let line = format!("{} --acp", program.display());
+        workspace.update(cx, |ws, _| {
+            ws.config.agent_program.insert("codex".to_string(), line);
+        });
+    };
+    let program_of_front = |cx: &mut TestAppContext| started_with(&workspace, cx).and_then(|line| line.split_once(" -- ").map(|(_, program)| program.to_string()));
+
+    say(cx, &first);
+    first_thread(cx, handle, &workspace, Agent::Codex, &notes);
+    let program = program_of_front(cx).expect("the Thread of Codex is in front");
+    assert!(program.starts_with(&first.display().to_string()), "the file that the line says: {program}");
+
+    // The line is changed to another file that is there: the next Thread is started by that file, and the one that was said before is no more the program.
+    say(cx, &second);
+    first_thread(cx, handle, &workspace, Agent::Codex, &notes);
+    let program = program_of_front(cx).expect("the next Thread of Codex is in front");
+    assert!(program.starts_with(&second.display().to_string()), "the file that the line says now: {program}");
+
+    // The line is changed to a file that is not there: nothing opens, though the file before it, the one before that and the shell's own name for Codex all are.
+    let tabs_before = tabs(&workspace, cx);
+    say(cx, &roots.join("no-such-codex"));
+    first_thread(cx, handle, &workspace, Agent::Codex, &notes);
+    assert_eq!(tabs(&workspace, cx), tabs_before, "no Thread was started");
+    assert_eq!(note_of_front(&workspace, cx), Some("Codex is not installed here".to_string()));
+    gone(&notes);
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn an_agent_of_your_own_that_goes_by_the_name_of_the_agent_is_no_stand_in_for_the_program_that_was_said(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let notes = a_folder("alias-program");
+    let roots = notes.parent().expect("a parent");
+    let (mine, alias) = (stand_in(roots, "my-codex"), stand_in(roots, "alias-codex"));
+    let ((_guard, handle, workspace), _told) = scene(cx, roots, Some("zsh"), Cwd::Home, 0);
+    here(cx, &workspace, OWN_NAMES);
+    workspace.update(cx, |ws, _| {
+        ws.config.agent_program.insert("codex".to_string(), mine.display().to_string());
+        // The first word of this name is the agent's, so it is Codex too for the window, and it comes before the agent that Cursio knows in the list.
+        ws.config.own_acp = vec![crate::config::AcpAgentConfig { name: "Codex (work)".to_string(), command: alias.display().to_string(), ..Default::default() }];
+    });
+    first_thread(cx, handle, &workspace, Agent::Codex, &notes);
+    let line = started_with(&workspace, cx).expect("the Thread of Codex is in front");
+    let (_, program) = line.split_once(" -- ").expect("a Thread's line has its program after the dashes");
+    assert!(program.starts_with(&mine.display().to_string()), "the program that was said is what runs: {line}");
+    assert!(!line.contains("alias-codex"), "and no agent of your own that goes by the name of the agent runs in its place: {line}");
+    gone(&notes);
+}

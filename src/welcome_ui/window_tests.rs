@@ -165,6 +165,8 @@ mod windows_folders;
 mod mac_folders;
 mod sign_in_resume;
 mod program_changed;
+// The lines of the programs that the person said (`[agent_program]`): the card follows them as Settings changes them and as the files come and go.
+mod program_said;
 
 /// What the window was asked for, in the order it was asked.
 #[derive(Debug, PartialEq)]

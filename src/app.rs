@@ -1448,7 +1448,7 @@ mod tests {
 
         // Open Welcome and verify Minimize, Zoom, and ClosePane work there too.
         cx.update_window(handle, |_, window, cx| {
-            let welcome = cx.new(|cx| WelcomeView::new(theme, window, cx));
+            let welcome = cx.new(|cx| WelcomeView::new(theme, Default::default(), window, cx));
             host.update(cx, |host, cx| {
                 cx.subscribe(&welcome, |this: &mut SheetHost, _, event: &WelcomeEvent, cx| {
                     if matches!(event, WelcomeEvent::Done) {

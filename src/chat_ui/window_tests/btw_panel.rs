@@ -273,7 +273,9 @@ fn the_topics_before_this_one_are_listed_and_a_press_on_one_shows_it(cx: &mut Te
 fn a_question_that_omp_did_not_take_says_why_and_try_again_asks_it_again(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
     send(cx, handle, &view, &format!("/btw {QUESTION}"));
-    hear(cx, &terminal, vec![Event::BtwRefused { topic: None, why: IS_OLD.into() }]);
+    // MENDED to the new fact: the refusal that stood here was the old omp's own sentence, which does not last any more as a refusal to try again (the next test); this one is a reason
+    // that a second asking may get past.
+    hear(cx, &terminal, vec![Event::BtwRefused { topic: None, why: "omp did not take the question: rate limited".into(), lasting: false }]);
     assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "refused")]);
     let boxes = drawn(cx, handle, &view, 860.0, 700.0);
     assert!(boxes.contains_key("btw-failed-0") && boxes.contains_key("btw-retry"), "{:?}", names(&boxes));
@@ -281,6 +283,36 @@ fn a_question_that_omp_did_not_take_says_why_and_try_again_asks_it_again(cx: &mu
     press_named(cx, handle, "btw-retry");
     assert_eq!(said_so(), [Input::Btw { question: QUESTION.into(), topic: None }], "the same question is asked again");
     assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "waiting")], "and is waited for, with the failure gone");
+}
+
+/// An omp that was started before it was updated: its answer to `btw` is its word for a command it has not got. The card says so once, offers no `Try again` (the same question
+/// asked of that program again is refused the same way), and says what does help (a new Thread); the question goes nowhere but to omp's side question, and never into the Thread. A question
+/// that is taken afterwards clears the failure in the same card and its answer is drawn: a new Thread, on the omp that is installed now, is a program that takes it (its card is a card like this one).
+#[gpui_kit::test]
+fn an_omp_that_has_no_side_questions_says_so_with_no_try_again_and_the_question_never_goes_to_the_thread(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
+    let had = cx.update(|cx| terminal.read(cx).chat().expect("a conversation").describe());
+    forget_told();
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    hear(cx, &terminal, vec![Event::BtwRefused { topic: None, why: IS_OLD.into(), lasting: true }]);
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "unavailable")]);
+    let boxes = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(boxes.contains_key("btw-failed-0") && boxes.contains_key("btw-new-thread-way"), "the sentence and the way that helps are drawn: {:?}", names(&boxes));
+    assert!(!boxes.contains_key("btw-retry"), "no Try again: it would be refused the same way, again and again: {:?}", names(&boxes));
+    assert!(boxes.contains_key("btw-send") && !boxes.contains_key("btw-stop"), "nothing is at work: the field takes another question: {:?}", names(&boxes));
+    let said = said_so();
+    assert!(said.contains(&Input::Btw { question: QUESTION.into(), topic: None }), "the question went to omp's side question: {said:?}");
+    assert!(said.iter().all(|input| !matches!(input, Input::Say { .. })), "and to nothing else: no word is said to the model: {said:?}");
+    assert_eq!(cx.update(|cx| terminal.read(cx).chat().expect("a conversation").describe()), had, "the Thread has neither the question nor the refusal");
+    assert_eq!(draft(cx, &view), "", "and its field has none of it");
+    // A program that takes the question (a new Thread on the omp that is installed now; the same Thread hears a turn here, in its place): the failure goes and the answer is drawn.
+    forget_told();
+    ask(cx, handle, &view, QUESTION);
+    assert_eq!(said_so(), [Input::Btw { question: QUESTION.into(), topic: None }], "the second question goes the same way, once");
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "waiting")], "the failure is gone and the answer is waited for");
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in main.rs.", Status::Complete)]);
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), "It starts in main.rs.".to_string(), "done")]);
+    assert_eq!(cx.update(|cx| terminal.read(cx).chat().expect("a conversation").describe()), had, "the Thread still has neither the question nor the answer");
 }
 
 #[gpui_kit::test]

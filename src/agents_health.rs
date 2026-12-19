@@ -354,7 +354,7 @@ impl Found {
     pub fn of_row(row: &crate::firstrun::Row) -> Found {
         let (version, signed_in) = match &row.probe {
             crate::firstrun::Probe::Answered { version, signed_in } => (version.clone(), *signed_in),
-            crate::firstrun::Probe::Pending | crate::firstrun::Probe::Silent | crate::firstrun::Probe::Broken(_) => (None, None),
+            crate::firstrun::Probe::Pending | crate::firstrun::Probe::Silent | crate::firstrun::Probe::Broken(_) | crate::firstrun::Probe::NotAsked => (None, None),
         };
         let broken = match &row.probe {
             crate::firstrun::Probe::Broken(why) => Some(why.clone()),
