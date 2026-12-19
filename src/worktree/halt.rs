@@ -2,13 +2,15 @@
 //!
 //! The first message of a Thread that makes a Worktree (`workspace::isolation`) goes through git, the files that are carried over, the project's setup and the command that a person gave
 //! for a new Worktree. The setup and the command can fail, and so can git, and what happens next is the person's to say: nothing here runs unless it is asked to, and no step is run
-//! twice by itself. Three things are true of such a Worktree, and the window asks them of this file:
+//! twice by itself. Four things are true of such a Worktree, and the window asks them of this file:
 //!
 //! * `stand` says what is at the folder where a Worktree was being made: nothing, a whole Worktree of the task, or something that git does not take for one (a making that was left
 //!   halfway). Nothing is ever removed, whichever it is.
 //! * `Seal` is what a failed step stood on: the project, the folder, the branch, the commit that the folder was on and the line that was run. `drift` says what of it is not as it was,
 //!   and `retry` runs the one step again only where nothing is: in that folder and never in another, with that line and never another, and never the steps before or after it.
 //! * `output_of` is the end of what the step said, bounded and with nothing in it that a terminal would take for a command, for the Thread to show where the step failed.
+//! * `Leftover` is a Worktree that git made whole and then stopped on (a hook of the project that failed): `make_files_leaving` tells it with the failure, and `resume` goes on in it, where it
+//!   still stands as it was left, and never asks git for a second one on a second branch.
 
 use super::*;
 
@@ -22,7 +24,8 @@ const OUTPUT_READ: u64 = 16 << 10;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     /// Git made the folder, or tried to. No step of it is run again in place, there being no Worktree to stand on: the Thread holds the first message and the files, and Retry makes the
-    /// Worktree afresh from them (`workspace::isolation`), which plans again and so is safe where a name was taken meanwhile.
+    /// Worktree afresh from them (`workspace::isolation`), which plans again and so is safe where a name was taken meanwhile. Where git made the folder whole and then stopped (`Leftover`),
+    /// there is a Worktree to stand on, and Retry goes on in it.
     Git,
     /// The project's setup (`.cursio/worktree.toml`).
     Setup,
@@ -79,6 +82,58 @@ pub fn left_behind(plan: &Plan, home: Option<&Path>) -> Option<String> {
         Stand::Whole { .. } => Some(tr_f!("{folder} is a Worktree of this project already, on {branch}, and was not touched", folder = folder, branch = plan.branch)),
         Stand::Partial { why } => Some(tr_f!("part of a Worktree is left in {folder} ({why}), and nothing was removed", folder = folder, why = why)),
     }
+}
+
+/// A Worktree that git made whole at the folder of a plan and then stopped on (a hook of the project that exits with an error, or a mark that could not be written), which nothing has
+/// touched since: the one that was being made. It goes with its plan, so that a Retry goes on in it (`resume`) and does not make a second Worktree beside it, on a second branch.
+#[derive(Clone, Debug)]
+pub struct Leftover {
+    pub plan: Plan,
+    /// The commit that the folder was on when git stopped.
+    head: String,
+}
+
+/// Why a Worktree was not made, and the Worktree that git made whole before it came to that, where there is one.
+#[derive(Debug)]
+pub struct Unmade {
+    pub why: String,
+    pub left: Option<Leftover>,
+}
+
+impl From<String> for Unmade {
+    /// A refusal that came before git was asked has no Worktree with it.
+    fn from(why: String) -> Unmade {
+        Unmade { why, left: None }
+    }
+}
+
+/// The Worktree that stands whole at the folder of `plan`, on its branch, with no mark of a task on it yet: what git leaves when it has made the folder and then stops. Only looks.
+fn leftover(plan: &Plan) -> Option<Leftover> {
+    let Stand::Whole { head } = stand(&plan.project.main, &plan.path, &plan.branch) else { return None };
+    let admin = git_dir_of(&plan.path)?;
+    fs::symlink_metadata(admin.join(MARKER)).is_err().then(|| Leftover { plan: plan.clone(), head })
+}
+
+/// `make_files_unless`, and where it fails with a Worktree that git made whole (and nobody had marked) the Worktree is told with the answer. It is the one that git made only where nothing was at
+/// the folder before git was asked: a Worktree that stood there already, or that another making has made and marked, is somebody's, is never told as the leftover, and is not touched.
+pub fn make_files_leaving(plan: &Plan, stop: &Stop) -> Result<Made, Unmade> {
+    let free = fs::symlink_metadata(&plan.path).is_err();
+    make_files_unless(plan, stop).map_err(|why| Unmade { left: if free { leftover(plan) } else { None }, why })
+}
+
+/// A Retry that goes on in `left`: the Worktree is marked as a task and given the submodules and the files that the making had not come to. Git is asked to make nothing, so no branch is made
+/// and no hook is run again, and nothing that is there is written over or removed. None where the folder is not as it was left (it is gone, or is a part of one, or is on another branch or
+/// commit, or was marked since, or git lists no such folder for the project): the caller then makes the Worktree afresh, which plans again. Else the answer of going on, which can be that the
+/// mark could not be written (the Worktree is then left as it is, and told again as the leftover, to be tried again).
+pub fn resume(left: &Leftover, stop: &Stop) -> Option<Result<Made, Unmade>> {
+    let now = leftover(&left.plan).filter(|now| now.head == left.head)?;
+    if stop.asked() {
+        return Some(Err(Unmade::from(STOPPED_FIRST.to_string())));
+    }
+    Some(match mark(&now.plan) {
+        Ok(created) => Ok(carry_to(&now.plan, created, stop)),
+        Err(why) => Err(Unmade { why, left: Some(now) }),
+    })
 }
 
 /// What a step that failed stood on. A retry is run only where all of it still stands.

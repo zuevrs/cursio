@@ -12366,6 +12366,7 @@ The Worktree is in {folder}.	Рабочее дерево в {folder}.
 Nothing is left that failed.	Не осталось ничего, что завершилось ошибкой.
 The Worktree was not made	Рабочее дерево не создано
 Retry makes the Worktree again from the same message and files.	«Повторить» создаст рабочее дерево заново из того же сообщения и файлов.
+Retry goes on in the Worktree that was made, from the same message and files.	«Повторить» продолжит в созданном рабочем дереве, с тем же сообщением и файлами.
 The Worktree is in {folder}. Continue goes on in it.	Рабочее дерево в {folder}. «Продолжить» продолжит работу в нём.
 Your command for a new Worktree ended well on the second try.	Ваша команда для нового рабочего дерева успешно завершилась со второй попытки.
 The setup ended well on the second try.	Настройка успешно завершилась со второй попытки.

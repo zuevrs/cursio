@@ -52,15 +52,24 @@ const STOPPED_WIDTH: usize = 72;
 
 /// A making that git stopped before it had made the Worktree, or that was refused before git was asked. There is no folder to go on in, so the making is held with what it kept of the
 /// first message and its files (`Making::said`, `Making::files`), the Thread says what git said and offers Retry and Cancel: Retry makes the Worktree afresh from the same words
-/// (`isolation_make`), which plans again, and Cancel lets go with the words still in the field. Nothing is made, run or removed until one of the two is pressed.
+/// (`isolation_make`), which plans again, and Cancel lets go with the words still in the field. Nothing is made, run or removed until one of the two is pressed. Where git made the folder
+/// whole and then stopped (a hook of the project that failed), the Worktree is there and is the one that was being made: Retry goes on in it, as it stands, and makes no second one.
 pub(super) struct Stopped {
     /// What git said, in rows, from its start: the reason comes first.
     rows: Vec<String>,
+    /// The Worktree that git made whole before it stopped, where it did (`worktree::halt::Leftover`): what Retry goes on in, until something else is chosen (`forget_leftover`).
+    left: Option<ground::Leftover>,
 }
 
 impl Stopped {
-    pub(super) fn new(problem: &str) -> Stopped {
-        Stopped { rows: ground::rows_of(problem, ground::OUTPUT_LINES, STOPPED_WIDTH) }
+    pub(super) fn new(problem: &str, left: Option<ground::Leftover>) -> Stopped {
+        Stopped { rows: ground::rows_of(problem, ground::OUTPUT_LINES, STOPPED_WIDTH), left }
+    }
+
+    /// The person chose something else after git stopped (a base, a branch, the folder): the Worktree that git made whole was made for what was chosen before, so Retry makes the next
+    /// one from what is chosen now, as it does where git made nothing.
+    pub(super) fn forget_leftover(&mut self) {
+        self.left = None;
     }
 
     /// What the Thread draws for it: the sentence that says the Worktree was not made, what git said, and the quiet sentence that says what Retry does.
@@ -69,7 +78,10 @@ impl Stopped {
             words: tr!("The Worktree was not made").to_string(),
             command: String::new(),
             output: self.rows.clone(),
-            note: tr!("Retry makes the Worktree again from the same message and files.").to_string(),
+            note: match self.left {
+                Some(_) => tr!("Retry goes on in the Worktree that was made, from the same message and files.").to_string(),
+                None => tr!("Retry makes the Worktree again from the same message and files.").to_string(),
+            },
             refused: None,
             busy: false,
             age: Duration::ZERO,
@@ -271,10 +283,12 @@ impl Workspace {
     /// window). A press while a step runs, or where nothing is held or left to run, does nothing.
     pub(super) fn isolation_retry(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         // A making that git stopped has no Worktree to run a step in: the Worktree is made afresh from the message and files that were kept, as the first message makes it, and so a press
-        // that comes again while that runs finds a making with nothing stopped in it, and does nothing.
+        // that comes again while that runs finds a making with nothing stopped in it, and does nothing. Where git had made the folder whole before it stopped, the making goes on in that
+        // Worktree if it is as it was left, and only otherwise makes another.
         if self.isolation.panes.get(&id).and_then(|held| held.making.as_ref()).is_some_and(|making| making.stopped.is_some()) {
-            let Some(making) = self.isolation.panes.get_mut(&id).and_then(|held| held.making.take()) else { return };
-            self.isolation_make(id, making.said, making.files, window, cx);
+            let Some(mut making) = self.isolation.panes.get_mut(&id).and_then(|held| held.making.take()) else { return };
+            let left = making.stopped.take().and_then(|stopped| stopped.left);
+            self.isolation_make(id, making.said, making.files, left, window, cx);
             return;
         }
         let own_now = self.config.worktree_made_command.clone();
@@ -415,7 +429,8 @@ impl Workspace {
     /// Worktree is kept, which the line at the foot of the window says with the button that takes it away.
     pub(super) fn isolation_release(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(making) = self.isolation.panes.get_mut(&id).and_then(|held| held.making.take()) else { return };
-        // Where git stopped nothing was made: there is no Worktree to keep or to take away, and the words are still in the field.
+        // Where git stopped no Worktree was handed over to the Thread, and the words are still in the field. A Worktree that git had made whole before it stopped (`Stopped::left`) stays
+        // where it is, as it was, and nothing is removed.
         if making.stopped.is_some() {
             cx.notify();
             return;

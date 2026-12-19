@@ -47,7 +47,8 @@ struct Making {
     work: Task<()>,
     /// Set when a step of the making did not end well: the making is held, and the Thread goes on only when the person says so (`halt`).
     halt: Option<halt::Halt>,
-    /// Set when git stopped before it had made the Worktree: the making is held with the message and files above, and Retry makes the Worktree again from them (`halt::Stopped`).
+    /// Set when git stopped before it had made the Worktree: the making is held with the message and files above, and Retry makes the Worktree again from them, or goes on in the one that git
+    /// made whole before it stopped (`halt::Stopped`).
     stopped: Option<halt::Stopped>,
 }
 
@@ -274,7 +275,7 @@ impl Workspace {
     pub(super) fn isolation_choose(&mut self, id: PaneId, choice: IsolationChoice, window: &mut Window, cx: &mut Context<Self>) {
         match choice {
             IsolationChoice::Look => self.isolation_begin(id, cx),
-            IsolationChoice::Make { words, files } => self.isolation_make(id, words, files, window, cx),
+            IsolationChoice::Make { words, files } => self.isolation_make(id, words, files, None, window, cx),
             IsolationChoice::Cancel => self.isolation_cancel(id, window, cx),
             IsolationChoice::Retry => self.isolation_retry(id, window, cx),
             IsolationChoice::GoOn => self.isolation_continue(id, window, cx),
@@ -296,6 +297,10 @@ impl Workspace {
                     }
                     IsolationChoice::Branch(at) if at < held.on.len() => held.on_at = at,
                     _ => {}
+                }
+                // A Worktree that git made whole before it stopped was made for what was chosen then: a choice that comes after is the one that Retry makes the Worktree for.
+                if let Some(stopped) = held.making.as_mut().and_then(|making| making.stopped.as_mut()) {
+                    stopped.forget_leftover();
                 }
                 cx.notify();
             }
@@ -344,10 +349,13 @@ impl Workspace {
     }
 
     /// The first message was sent in pane `id` with `New worktree` chosen: the worktree is made away from the window, then the project's setup is run if it
-    /// has one (which can take minutes, and the Thread says so), and then the Thread goes on in it. The words stay in the field until then.
-    fn isolation_make(&mut self, id: PaneId, said: String, files: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+    /// has one (which can take minutes, and the Thread says so), and then the Thread goes on in it. The words stay in the field until then. A Retry after git stopped
+    /// hands over the Worktree that git had made whole before it stopped (`leftover`): the making goes on in it if it stands as it was left, and makes another only if not.
+    fn isolation_make(&mut self, id: PaneId, said: String, files: Vec<String>, leftover: Option<worktree::halt::Leftover>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(held) = self.isolation.panes.get(&id).filter(|held| held.making.is_none()) else { return };
         let Some(Ok(project)) = held.project.clone() else { return };
+        // A Worktree that git made in the repository of another project is not one to go on in.
+        let leftover = leftover.filter(|left| left.plan.project.main == project.main);
         let (base, typed) = (held.bases.get(held.base).cloned(), held.name.clone());
         // The branch to be on, when `Existing branch` is chosen: the name of the task is then made from it and not from the first message.
         let on = held.existing.then(|| held.on.get(held.on_at).cloned()).flatten();
@@ -384,45 +392,56 @@ impl Workspace {
                 .spawn({
                     let stop = job.clone();
                     async move {
-                        let cow = if !cow_cfg { Some(false) } else { project.cow.or(Some(cow_cfg)) };
-                        let options = worktree::Options { branch: None, dir, cow, prefix };
-                        // A name that was made from the first message may meet one that is taken in a way the Thread could not see (more branches than it
-                        // knows, or one the remote has): the next number is tried. A name that was handed over is not.
-                        let mut tried: Vec<String> = Vec::new();
-                        let mut name = derived.clone();
-                        let plan = loop {
-                            let planned = match &on {
-                                Some(on) => worktree::plan_on(&project, &name, &on.name, None, &options),
-                                None => worktree::plan(&project, &name, base.as_deref(), &options),
-                            };
-                            match planned {
-                                Err(why) if !chosen && worktree::is_name_taken(&why) && tried.len() < 20 => {
-                                    tried.push(name.clone());
-                                    name = worktree::unique_name(&derived, |candidate| tried.iter().any(|known| known == candidate));
-                                }
-                                other => break other?,
+                        // A Worktree that git made whole before it stopped is gone on in as it stands: git is asked to make nothing, so no second branch is made and the hook that failed is not run
+                        // again. One that is not as it was left (it was gone on in, moved, or removed) is no more the one that was being made, and the Worktree is made afresh, as below.
+                        let resumed = leftover.as_ref().and_then(|left| worktree::halt::resume(left, &stop).map(|made| (left.plan.clone(), made)));
+                        let (plan, made) = match resumed {
+                            Some(done) => done,
+                            None => {
+                                let cow = if !cow_cfg { Some(false) } else { project.cow.or(Some(cow_cfg)) };
+                                let options = worktree::Options { branch: None, dir, cow, prefix };
+                                // A name that was made from the first message may meet one that is taken in a way the Thread could not see (more branches than it
+                                // knows, or one the remote has): the next number is tried. A name that was handed over is not.
+                                let mut tried: Vec<String> = Vec::new();
+                                let mut name = derived.clone();
+                                let plan = loop {
+                                    let planned = match &on {
+                                        Some(on) => worktree::plan_on(&project, &name, &on.name, None, &options),
+                                        None => worktree::plan(&project, &name, base.as_deref(), &options),
+                                    };
+                                    match planned {
+                                        Err(why) if !chosen && worktree::is_name_taken(&why) && tried.len() < 20 => {
+                                            tried.push(name.clone());
+                                            name = worktree::unique_name(&derived, |candidate| tried.iter().any(|known| known == candidate));
+                                        }
+                                        other => break other?,
+                                    }
+                                };
+                                let made = worktree::halt::make_files_leaving(&plan, &stop);
+                                (plan, made)
                             }
                         };
-                        let made = match worktree::make_files_unless(&plan, &stop) {
+                        let made = match made {
                             Ok(made) => made,
                             // What git left where it stopped is said with what it said (a Worktree of the project that was there whole, or a part of one that is not removed): only looked at.
-                            Err(why) if why != worktree::STOPPED_FIRST => {
+                            Err(unmade) if unmade.why != worktree::STOPPED_FIRST => {
                                 let home = crate::procinfo::home();
-                                return Err(match worktree::halt::left_behind(&plan, home.as_deref()) {
-                                    Some(left) => format!("{why}; {left}"),
-                                    None => why,
-                                });
+                                let why = match worktree::halt::left_behind(&plan, home.as_deref()) {
+                                    Some(left) => format!("{}; {left}", unmade.why),
+                                    None => unmade.why,
+                                };
+                                return Err(worktree::halt::Unmade { why, left: unmade.left });
                             }
-                            Err(why) => return Err(why),
+                            Err(unmade) => return Err(unmade),
                         };
-                        Ok::<_, String>((plan, made))
+                        Ok::<_, worktree::halt::Unmade>((plan, made))
                     }
                 })
                 .await;
             let (plan, made) = match first {
                 Ok(done) => done,
-                Err(problem) => {
-                    let _ = this.update_in(cx, |this, _, cx| this.isolation_failed(token, sentence(&problem), cx));
+                Err(unmade) => {
+                    let _ = this.update_in(cx, |this, _, cx| this.isolation_failed(token, sentence(&unmade.why), unmade.left, cx));
                     return;
                 }
             };
@@ -497,15 +516,16 @@ impl Workspace {
     }
 
     /// The worktree could not be made: the Thread says why in its own words, in a note of the pane and on the card that holds the making (`halt::Stopped`), and keeps what was typed, with
-    /// the chip as it was. The making stays held until the person presses Retry, which makes the Worktree afresh from the same message and files, or Cancel, which lets go with the words
-    /// still in the field: nothing is made again by itself. After a Cancel that came while git worked the reason is said in a note of the window (the person asked to be out of it).
-    fn isolation_failed(&mut self, token: u64, problem: String, cx: &mut Context<Self>) {
+    /// the chip as it was. The making stays held until the person presses Retry, which makes the Worktree afresh from the same message and files (or goes on in the one that git made whole
+    /// before it stopped, `left`), or Cancel, which lets go with the words still in the field: nothing is made again by itself. After a Cancel that came while git worked the reason is said
+    /// in a note of the window (the person asked to be out of it).
+    fn isolation_failed(&mut self, token: u64, problem: String, left: Option<worktree::halt::Leftover>, cx: &mut Context<Self>) {
         let Some((id, mut making)) = self.isolation_done(token) else { return };
         if making.stop.asked() {
             let said = if problem == sentence(worktree::STOPPED_FIRST) { tr!("Stopped: nothing was made.").to_string() } else { tr_f!("Stopped. {problem}", problem = problem) };
             cx.emit(WorkspaceEvent::Tell(said));
         } else {
-            making.stopped = Some(halt::Stopped::new(&problem));
+            making.stopped = Some(halt::Stopped::new(&problem, left));
             if let Some(held) = self.isolation.panes.get_mut(&id) {
                 held.making = Some(making);
             }

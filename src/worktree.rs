@@ -92,6 +92,8 @@ mod deep_paths_tests;
 mod own_command_tests;
 #[cfg(all(test, unix))]
 mod halt_tests;
+#[cfg(all(test, unix))]
+mod leftover_tests;
 #[cfg(test)]
 mod late_look_tests;
 #[cfg(test)]
@@ -1117,6 +1119,12 @@ pub fn create(plan: &Plan) -> Result<Created, String> {
         }
         return Err(error);
     }
+    mark(plan)
+}
+
+/// The Worktree that git made at the folder of `plan`, marked as a task of Cursio's. Git is not asked for anything and nothing else is written, so a Worktree that git made whole and then stopped on
+/// is marked here when a Retry goes on in it (`halt::resume`).
+fn mark(plan: &Plan) -> Result<Created, String> {
     // The path git made, however the system names it, and the mark.
     let made = crate::os_fs::canonical(&plan.path).unwrap_or_else(|_| plan.path.clone());
     let admin = git_dir_of(&made).ok_or(tr!("git made the worktree and did not say where it keeps it"))?;
@@ -1682,6 +1690,12 @@ pub fn make_files_unless(plan: &Plan, stop: &Stop) -> Result<Made, String> {
         return Err(STOPPED_FIRST.to_string());
     }
     let created = create(plan)?;
+    Ok(carry_to(plan, created, stop))
+}
+
+/// What follows the folder that git made: the submodules are filled and the files of the project that go to a task are carried in, and the copies are marked. A file that is there is never written over
+/// (`carry_one`), so this is also what a Retry goes on with in a Worktree that git made whole and then stopped on (`halt::resume`).
+fn carry_to(plan: &Plan, created: Created, stop: &Stop) -> Made {
     // The submodules are filled before anything else is put in the folder: git clones into a place that is empty, and a copied folder that
     // landed in one of their places would stop it.
     let mut notes: Vec<String> = fill_submodules(&created.path, stop).into_iter().collect();
@@ -1717,7 +1731,7 @@ pub fn make_files_unless(plan: &Plan, stop: &Stop) -> Result<Made, String> {
             notes.push(tr_f!("the files that were copied are not marked: {error}", error = error));
         }
     }
-    Ok(Made { path: created.path, branch: created.branch, carried, setup: Setup::Nothing, own: Setup::Nothing, notes })
+    Made { path: created.path, branch: created.branch, carried, setup: Setup::Nothing, own: Setup::Nothing, notes }
 }
 
 /// The second part: what the project says to run in the new folder, if it says something.

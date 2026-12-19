@@ -438,3 +438,4 @@ mod made_command;
 mod halt;
 mod existing;
 mod git_stop;
+mod git_resume;
