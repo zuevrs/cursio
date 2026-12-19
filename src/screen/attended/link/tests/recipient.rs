@@ -1,5 +1,5 @@
 //! The agent's adapter, the door and the controller one over the other, over a fake window and a synthetic picture, with nobody's screen and without the Mac's adapter
-//! (which gives no picture yet, `mac.rs`): what an agent that asks for the picture of a frame is given, as far as the person's yes goes and no further, and what it is
+//! (its link to the controller is read in `mac.rs` and `screen.rs`): what an agent that asks for the picture of a frame is given, as far as the person's yes goes and no further, and what it is
 //! told when it is not given one. The first look at a display is the display and no picture; a picture is a second ask, of the frame that look gave, within the bound
 //! that the agent named.
 

@@ -173,7 +173,7 @@ fn admit(picture: Option<Value>, asked: Option<Asked>, said_hidden: bool) -> (Op
 }
 
 /// What a text of base64 weighs as a file, by its length and its padding. A text that is not base64 is for the agent's adapter to refuse; here it only has to weigh what it says.
-fn weight_of(data: &str) -> u64 {
+pub(super) fn weight_of(data: &str) -> u64 {
     let padding = data.bytes().rev().take_while(|byte| *byte == b'=').count().min(2);
     (data.len() / 4 * 3).saturating_sub(padding) as u64
 }

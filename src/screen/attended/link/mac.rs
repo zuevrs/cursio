@@ -7,19 +7,29 @@
 //!
 //! The Thread, the lease, the window and its generation are the host's: they are taken from the lease the controller holds, never from what the agent said.
 //! What the Mac cannot do is refused here and never guessed at: it presses, so a `type`, a `key`, a `scroll` or a `focus` is `failed`; it does not look at what is
-//! around an element, so a selector with `within` is `failed`; it keeps its own pictures in a folder of its own, and a path is not a picture that the controller can
-//! give on, so they are not carried: the tree is the way to look. So a picture that an agent asks for (`image`) is `failed` here, and so is a look at a screen,
-//! which is nothing but a picture: the Mac is not asked, so that nothing is captured for an answer that cannot be given, and a yes is never an empty one.
+//! around an element, so a selector with `within` is `failed`; a file that the Mac keeps in a folder of its own is not a picture that the controller can give on, and
+//! it is never carried: the tree is the way to look, and a picture is the one thing besides it that goes on, and only as bytes (below).
 //! A place on the screen is the one thing of that kind that is carried, and only one: where the Mac drew its mark for a point (`Op::Show`), in the points of the
 //! screens taken as one, for the host to ring the same element on the strip. A look names no place and a press names none: the controller never works an element
 //! by where it is.
+//!
+//! A picture of a window or of a screen is the one picture that goes on, and only as the Mac gives it: bytes, with a size, of the window or the screen that the lease is
+//! of, of the generation it was lent in and the frame that the agent was given, within the size and the weight that the agent named, and with the Mac's word that nothing
+//! protected was in view (`evidence.masked`); of a screen also with its word that the person said yes to showing it to this agent (`evidence.agreed`). Which agent it is for,
+//! the Mac's link is told by the host (`Mac::seat`, with the Thread) and by no one else, and none is asked for while the host has said none, since asking would capture the
+//! window or the screen for an answer that cannot be given. A picture that comes without a word, of another window or screen, generation or frame, as a path or a file, or
+//! over the bound is a refusal and not a look without it. One of another window or screen than the lent one ends the lease (`window_gone`), and so does a screen that is
+//! gone or is set up otherwise: the person's yes was to it as it was, and the host is told. A Mac whose window source gives no picture as bytes yet does not understand
+//! the ask and says so before it captures anything. A screen is looked at and nothing else: a point, a press, a replay, an element or an action for it is `view_only`
+//! here, and the Mac is not asked. Its look names the screen and nothing of where it is.
 //!
 //! One order differs. The controller looks at a window before it lends it (the first look of a grant has no lease yet), and the Mac looks only once a lease is armed,
 //! which needs the id of the lease that the controller makes when it lends. The window the person picked and the host bound (`Picked`) answers that first look,
 //! and nothing else: it is what the person chose, said back, and the Mac is not asked.
 
 use super::outline;
-use crate::screen::attended::{Action, Adapter, Caller, Code, Host, Op, Refusal, Request, Response, Scope, Selector, VERSION};
+use crate::screen::attended::budget::weight_of;
+use crate::screen::attended::{Action, Adapter, Caller, Code, Host, ImageBound, MOST_IMAGE_BYTES, Op, Refusal, Request, Response, Scope, Selector, VERSION};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Map, Value, json};
 use std::sync::Mutex;
@@ -33,16 +43,25 @@ pub struct Picked {
     pub title: String,
 }
 
+/// The agent that the host seated at a Thread: a Thread's own, and none else's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Seat {
+    thread: String,
+    agent: String,
+}
+
 /// The controller's backend over the Mac's adapter.
 pub struct Mac {
     native: Box<dyn Fn(&Value) -> Value + Send + Sync>,
     picked: Mutex<Option<Picked>>,
+    /// The agent that is at the Thread of the lease, as the host said it: the one a picture of a window or of a screen, and a look at a screen, are asked for.
+    seat: Mutex<Option<Seat>>,
 }
 
 impl Mac {
     /// `native` is one call of the Mac's adapter, the request in its words and its reply.
     pub fn new(native: impl Fn(&Value) -> Value + Send + Sync + 'static) -> Mac {
-        Mac { native: Box::new(native), picked: Mutex::new(None) }
+        Mac { native: Box::new(native), picked: Mutex::new(None), seat: Mutex::new(None) }
     }
 
     /// The host says which window the person picked, before the lease for it is asked for.
@@ -50,9 +69,17 @@ impl Mac {
         *self.picked.locked() = Some(picked);
     }
 
-    /// The host lets go of the pick: the lease is over, or was never made.
+    /// The host says which agent is at the Thread that a window or a screen is lent to, with the pick. A picture is asked of the Mac for this agent, at this Thread, and
+    /// for none else, and none is asked for while the host has said none; a look at a screen names the agent too, for the Mac to compare with the one that the person said
+    /// yes to.
+    pub fn seat(&self, thread: &str, agent: &str) {
+        *self.seat.locked() = Some(Seat { thread: thread.to_string(), agent: agent.to_string() });
+    }
+
+    /// The host lets go of the pick and of the agent: the lease is over, or was never made.
     pub fn forget(&self) {
         *self.picked.locked() = None;
+        *self.seat.locked() = None;
     }
 
     /// The first look of a grant: the controller asks for the window it is about to lend before there is a lease, and it is the pick that says what the window is.
@@ -83,8 +110,9 @@ impl Adapter for Mac {
         if let Some(known) = self.first_look(&request, &host) {
             return known;
         }
-        match asked(&request, &host) {
-            Ok(mac) => told(request.op, &(self.native)(&mac)),
+        let seat = self.seat.locked().clone();
+        match asked(&request, &host, seat.as_ref()) {
+            Ok(mac) => told(&request, &host, &(self.native)(&mac)),
             Err(refusal) => Response::from(refusal).to_value(),
         }
     }
@@ -92,18 +120,22 @@ impl Adapter for Mac {
 
 // ---- the request: the controller's words into the Mac's ---------------------------------------------------------
 
-fn asked(request: &Request, host: &Host) -> Result<Value, Refusal> {
+fn asked(request: &Request, host: &Host, seat: Option<&Seat>) -> Result<Value, Refusal> {
+    // A screen is looked at and nothing else is done to it: no point, no press, no replay, and no element or action in a look, whatever else was said.
+    if request.scope == Scope::Display
+        && (matches!(request.op, Op::Show | Op::Act | Op::Replay) || request.selector.is_some() || request.action.is_some())
+    {
+        return Err(Refusal::new(Code::ViewOnly, "a screen is looked at, and nothing is pointed at, pressed or typed on it"));
+    }
     if request.op == Op::Replay {
         return Err(Refusal::new(Code::Failed, "the Mac is asked one step at a time: a replay is a look and then an act for each step"));
     }
-    // What the Mac makes of a window or a screen is a file in its own folder, and nothing here carries a file or pixels to an agent. A picture that was asked for,
-    // and a look at a screen (which has no tree, only its picture), are refused before the Mac is asked: asking would capture the screen for an answer that cannot
+    // The agent that the host seated at this Thread, and no other: what an agent said of it is not carried.
+    let recipient = seat.filter(|seat| seat.thread == host.thread).map(|seat| seat.agent.as_str());
+    // A picture, of a window or of a screen, is asked of the Mac only when it may be given (`picture_may_be_asked`): asking would capture it for an answer that cannot
     // be given.
     if request.image {
-        return Err(Refusal::new(Code::Failed, "the Mac gives no picture of a window to an agent yet: the tree says what the window shows"));
-    }
-    if request.op == Op::Preview && request.scope == Scope::Display {
-        return Err(Refusal::new(Code::Failed, "a screen is looked at by its picture, which the Mac does not give to an agent yet: nothing was captured"));
+        picture_may_be_asked(request, host, recipient)?;
     }
     let mut out = Map::new();
     out.insert("v".to_string(), json!(VERSION));
@@ -120,6 +152,16 @@ fn asked(request: &Request, host: &Host) -> Result<Value, Refusal> {
         }
     }
     out.insert("scope".to_string(), json!(request.scope.word()));
+    // A look at a screen is for an agent, which only the host knows: it is the one that the host seated, and what an agent said of it is not carried.
+    if let (Scope::Display, Op::Preview, Some(recipient)) = (request.scope, request.op, recipient) {
+        out.insert("recipient".to_string(), json!(recipient));
+    }
+    if request.image {
+        // The size and the weight that the agent can take go with it, always as a bound and so always as bytes; the Mac cuts to them, and what it gives that is over
+        // them is not given on.
+        let bound = bound_of(request);
+        out.insert("image".to_string(), json!({ "max_side": bound.side, "max_bytes": bound.bytes }));
+    }
     if let Some(selector) = &request.selector {
         out.insert("selector".to_string(), selector_of(selector)?);
     }
@@ -127,6 +169,48 @@ fn asked(request: &Request, host: &Host) -> Result<Value, Refusal> {
         out.insert("action".to_string(), json!(action_of(action)?));
     }
     Ok(Value::Object(out))
+}
+
+/// What a lease is of, in the words of a refusal.
+fn what_is(scope: Scope) -> &'static str {
+    if scope == Scope::Display { "screen" } else { "window" }
+}
+
+/// The side and the weight of a picture that the agent did not bound: a small one, as a screen is pictured by the Mac when it is not told (a picture is an exception,
+/// and an agent that needs more can ask for it).
+const UNNAMED_SIDE: u32 = 768;
+const UNNAMED_BYTES: u64 = 256 << 10;
+
+/// What a picture of this ask may be at most: what the agent named, or a small one.
+fn bound_of(request: &Request) -> ImageBound {
+    request.image_bound.unwrap_or(ImageBound { side: UNNAMED_SIDE, bytes: UNNAMED_BYTES })
+}
+
+/// Whether a picture may be asked of the Mac at all: for the agent that the host seated at this Thread, in the lease that the controller holds (of the same kind of
+/// thing as the ask, not held back), and of the frame that the lease was last given. Without these the Mac is not asked. (A request has a picture only in a look, and
+/// only of a frame: that is how it is read.)
+fn picture_may_be_asked(request: &Request, host: &Host, recipient: Option<&str>) -> Result<(), Refusal> {
+    let what = what_is(request.scope);
+    if recipient.is_none() {
+        return Err(Refusal::new(Code::Failed, format!("no picture of this {what} is given: the host has not said which agent it is for, so nothing was captured")));
+    }
+    let Some(lease) = &host.lease else {
+        return Err(Refusal::new(Code::NoLease, format!("a picture is of a {what} that is lent: there is no lease")));
+    };
+    if lease.scope != request.scope {
+        return Err(Refusal::new(Code::WrongWindow, format!("the lease is for a {}", what_is(lease.scope))));
+    }
+    if lease.thread != host.thread {
+        return Err(Refusal::new(Code::WrongThread, format!("that is not the lease of this Thread: no picture of the {what} is given")));
+    }
+    if lease.paused {
+        return Err(Refusal::new(Code::Paused, "the lease is held back: no picture is made"));
+    }
+    // The frame of a picture is the one that the lease was last given, and one that none was given is no frame of it.
+    match (&request.frame, &lease.frame) {
+        (Some(asked), Some(last)) if asked == last => Ok(()),
+        _ => Err(Refusal::new(Code::Stale, format!("a picture is of the {what} as it was seen last: look first"))),
+    }
 }
 
 fn selector_of(selector: &Selector) -> Result<Value, Refusal> {
@@ -158,24 +242,94 @@ fn action_of(action: &Action) -> Result<&'static str, Refusal> {
 
 // ---- the answer: the Mac's words into the controller's ----------------------------------------------------------
 
-fn told(op: Op, reply: &Value) -> Value {
+fn told(request: &Request, host: &Host, reply: &Value) -> Value {
     let Value::Object(map) = reply else { return no(Code::Failed, "the Mac's reply is not an object") };
     let Some(ok) = map.get("ok").and_then(Value::as_bool) else { return no(Code::Failed, "the Mac's reply has no ok") };
     let evidence = map.get("evidence").and_then(Value::as_object);
     let said = |key: &str| evidence.and_then(|facts| facts.get(key)).and_then(Value::as_str);
     let reason = map.get("reason").and_then(Value::as_str).filter(|reason| !reason.is_empty());
     if !ok {
-        return no(code_of(said("code").unwrap_or("platform")), reason.unwrap_or("the Mac did not do it"));
+        let word = said("code").unwrap_or("platform");
+        // A Mac whose window source gives no picture as bytes yet does not understand the ask for one, and says so before it captures anything: that is told as what it is.
+        if request.image && request.scope == Scope::Window && matches!(word, "bad_request" | "unknown_key") {
+            return no(Code::Failed, "the Mac gives no picture of a window as bytes yet: the tree says what the window shows");
+        }
+        return no(code_of(word, request.scope), reason.unwrap_or("the Mac did not do it"));
     }
-    let mut response = Response::yes(reason.unwrap_or_else(|| done_words(op)));
+    let mut response = Response::yes(reason.unwrap_or_else(|| done_words(request.op)));
     response.window = said("window").map(str::to_string);
     response.generation = said("generation").map(str::to_string);
     response.frame = said("frame").map(str::to_string);
-    if let Some(outline) = map.get("tree").and_then(Value::as_str) {
+    let mut facts = facts_of(evidence);
+    if request.scope == Scope::Display {
+        if request.op == Op::Preview {
+            // A screen has no elements: the look names which screen it is, and that is its tree.
+            response.tree = Some(json!({ "role": "display", "name": said("app").unwrap_or("Screen") }));
+        }
+    } else if let Some(outline) = map.get("tree").and_then(Value::as_str) {
         response.tree = outline::parse(outline, said("title").unwrap_or_default());
     }
-    response.evidence = Some(Value::Object(facts_of(evidence)));
+    if request.image {
+        match picture_of(request, host, evidence) {
+            Ok(picture) => {
+                facts.insert("image".to_string(), picture);
+                facts.insert("masked".to_string(), json!(true));
+            }
+            Err(refusal) => return Response::from(refusal).to_value(),
+        }
+    }
+    response.evidence = Some(Value::Object(facts));
     response.to_value()
+}
+
+/// The picture of a window or of a screen as it may go to an agent: bytes with a size and nothing else, of what the lease is of and of the frame that was asked for,
+/// within the bound of the ask, and only when the Mac says that nothing protected was in view (`masked`), and for a screen also that the person said yes to showing it to
+/// this agent (`agreed`). A path, a file or any other word of the Mac's that rides along with it is left behind. What the Mac pictured is never taken for what was lent:
+/// another window or screen, or another generation of it, ends the lease, and another frame is stale.
+fn picture_of(request: &Request, host: &Host, evidence: Option<&Map<String, Value>>) -> Result<Value, Refusal> {
+    let what = what_is(request.scope);
+    let nothing = |why: &str| Refusal::new(Code::Failed, format!("the Mac's picture of the {what} is not given: {why}"));
+    let Some(evidence) = evidence else { return Err(nothing("the Mac gave none")) };
+    let Some(lease) = &host.lease else { return Err(Refusal::new(Code::NoLease, format!("a picture is of a {what} that is lent: there is no lease"))) };
+    let text = |key: &str| evidence.get(key).and_then(Value::as_str);
+    for (said, lent, name) in [(text("window"), &lease.window, "window"), (text("generation"), &lease.generation, "generation")] {
+        match said {
+            Some(said) if said == lent => {}
+            Some(_) => {
+                return Err(Refusal::new(Code::WindowGone, format!("the Mac pictured another {what}, or another {name} of it, than the one that is lent: the lease is over")));
+            }
+            None => return Err(nothing(&format!("it did not say which {name} it pictured"))),
+        }
+    }
+    if text("frame").is_none() || text("frame") != request.frame.as_deref() {
+        return Err(Refusal::new(Code::Stale, format!("the Mac pictured another frame of the {what} than the one that was asked for: look again")));
+    }
+    let says = |key: &str| evidence.get(key).and_then(Value::as_bool) == Some(true);
+    if !says("masked") {
+        return Err(nothing("it did not say that nothing protected was in view"));
+    }
+    // The person's yes to a screen is said by the Mac; the yes to a window is the lease, so a Mac that says nothing of one is not refused, but one that says that the
+    // person did not agree is.
+    let agreed = evidence.get("agreed").and_then(Value::as_bool);
+    if agreed == Some(false) || (request.scope == Scope::Display && agreed != Some(true)) {
+        return Err(nothing("it did not say that the person said yes to showing it to this agent"));
+    }
+    let image = evidence.get("image").and_then(Value::as_object);
+    let field = |key: &str| image.and_then(|image| image.get(key));
+    let (mime, data) = (field("mime").and_then(Value::as_str), field("data").and_then(Value::as_str));
+    let (width, height) = (field("width").and_then(Value::as_u64), field("height").and_then(Value::as_u64));
+    let (Some(mime), Some(data), Some(width), Some(height)) = (mime, data, width, height) else {
+        return Err(nothing("it did not come as bytes with a size"));
+    };
+    let base64 = !data.is_empty() && data.len() % 4 == 0 && data.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='));
+    if mime != "image/png" || !base64 || width == 0 || height == 0 {
+        return Err(nothing("it is not a PNG as bytes with a size"));
+    }
+    let bound = bound_of(request);
+    if width > u64::from(bound.side) || height > u64::from(bound.side) || weight_of(data) > bound.bytes || data.len() > MOST_IMAGE_BYTES {
+        return Err(nothing("it is larger or heavier than the agent can take"));
+    }
+    Ok(json!({ "mime": mime, "width": width, "height": height, "data": data }))
 }
 
 /// What the controller reads of what the Mac saw or did: the window's app and title, the element, and where the lease stands. The path of a picture is not given on, nor is
@@ -260,9 +414,12 @@ fn done_words(op: Op) -> &'static str {
     }
 }
 
-/// The controller's word for a code of the Mac's adapter: what it has no word for is `failed`, and the Mac's own words, which are the reason, say the rest.
-fn code_of(word: &str) -> Code {
+/// The controller's word for a code of the Mac's adapter: what it has no word for is `failed`, and the Mac's own words, which are the reason, say the rest. A screen that is
+/// gone or is set up otherwise is not the one the person said yes to: for a screen that is `window_gone`, which ends the lease (a window that was looked at again is only stale).
+fn code_of(word: &str, scope: Scope) -> Code {
     match word {
+        "off_screen" | "display_changed" if scope == Scope::Display => Code::WindowGone,
+        "needs_approval" => Code::NeedsApproval,
         "bad_request" | "version" | "unknown_key" => Code::BadRequest,
         "not_armed" => Code::NoLease,
         "busy" => Code::Busy,

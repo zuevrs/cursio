@@ -37,9 +37,19 @@
 //! any of those not so is a refusal and nothing is captured, and a look that does not ask never makes a picture. A window is pictured by
 //! itself, by its number and never by an area of the screen, so that a window over it is left out of the picture; and the window is found
 //! again just before and just after the picture is made, so that one that was closed, handed to another process, moved or resized
-//! meanwhile is refused and what was made of it is taken away. A screen is a lease of another kind: it is looked at, with a picture of it, and never worked on;
-//! the grant for it names the screen and the way the screens were set up, and a request for it says `scope: display`. Pictures go into a
-//! folder that only the person can open, the last few are kept, and a pause, a press or the end of the lease takes them away.
+//! meanwhile is refused and what was made of it is taken away. Pictures of a window go into a folder that only the person can open, the
+//! last few are kept, and a pause, a press or the end of the lease takes them away.
+//!
+//! A screen is a lease of another kind: it is looked at and never worked on; the grant for it names the screen and the way the screens were
+//! set up, and a request for it says `scope: display`. It shows everything on it, so it is given in steps that are each the person's, and
+//! only the host can take them (nothing in a request is a yes): the host shows the warning, then a picture for the person alone
+//! (`peek_display`), then the person says yes to showing that screen to one agent in one Thread under one lease (`confirm_screen`).
+//! Until then a look at the screen is refused and nothing is captured. After it a look says which screen it is and gives its `frame`,
+//! and a picture is a second ask for that frame (`image`, with the size and the weight that the agent can take): the screen is checked, the
+//! picture is made for the moment and checked again before it is given. Whatever has changed since the yes (a screen plugged in, taken out or
+//! set up again, a lease that was paused, taken back or ended, secure keyboard input switched on, a frame that is not the look) refuses it,
+//! and a change of the screens ends the yes. What is given is the bytes of one bounded picture and nothing that names a file; none is
+//! kept, and nothing is moved or typed on a screen.
 //!
 //! The person stays in charge. A lease that acts is armed only while the keyboard and the mouse can be listened to (a tap that only
 //! listens, which needs Input Monitoring: the host asks for it, this never does). A key, a click, a drag, a scroll or a long move of the
@@ -76,8 +86,22 @@ const MOST_NTH: usize = 50;
 /// How long a lease may last at the longest, in seconds: the host asks for what it wants and gets at most this.
 const LONGEST_LEASE: u64 = 30 * 60;
 
-/// The keys of a request. Anything else is refused: there is no place in a request for a consent, a point or a window of one's own.
-const KEYS: [&str; 11] = ["v", "op", "thread", "lease", "window", "generation", "frame", "selector", "action", "scope", "image"];
+/// The longest side, in pixels, and the weight, in bytes, of a picture of a screen when the asker names none: the agent's own defaults, and so what the person is shown.
+const SCREEN_SIDE: u32 = 768;
+const SCREEN_BYTES: u64 = 256 << 10;
+/// The most that is ever made of a picture of a screen, whatever is asked: what the agent's door holds a picture to as well.
+const SCREEN_MOST_SIDE: u32 = 1_568;
+const SCREEN_MOST_BYTES: u64 = 1 << 20;
+/// A picture is made smaller to be lighter, but not to a side below this: one that small says nothing.
+const SCREEN_LEAST_SIDE: u32 = 320;
+/// The most that a file of a picture is read from, so that a fault of the tool that wrote it cannot fill the memory.
+const SCREEN_MOST_READ: u64 = 16 << 20;
+/// How long a picture that the person was shown is good to say yes to, in milliseconds.
+const PEEK_VALID_MS: u64 = 120_000;
+
+/// The keys of a request. Anything else is refused: there is no place in a request for a consent, a point or a window of one's own. (`recipient` is the
+/// host's word for the agent that is at the Thread, in a look at a screen: it grants nothing, and is compared with the agent that the person's yes names.)
+const KEYS: [&str; 12] = ["v", "op", "thread", "lease", "window", "generation", "frame", "selector", "action", "scope", "image", "recipient"];
 /// The keys of a selector: an element by its number in the tree that was shown, or by what it is called.
 const SELECTOR_KEYS: [&str; 4] = ["ref", "role", "label", "nth"];
 /// Words that mean a place on the screen, which no part of a request may carry.
@@ -157,8 +181,40 @@ struct Request {
     selector: Option<Selector>,
     action: Option<Action>,
     scope: Scope,
-    /// A `preview` of a window that asks for a picture of it, for the look (`frame`) whose tree the agent holds. Nothing else makes a picture of a window.
-    image: bool,
+    /// A `preview` that asks for a picture, for the look (`frame`) that the agent holds: of a window, whose tree it holds, or of a screen,
+    /// whose name it holds, and for a screen with the size and weight that it can take. Nothing else makes a picture.
+    image: Option<Fit>,
+    /// Which agent a look at a screen is for, as the host says it: the agent that is bound to the Thread of the lease.
+    recipient: Option<String>,
+}
+
+/// What a picture of a screen is held to: no side longer than `side` pixels and no more than `bytes` bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Fit {
+    side: u32,
+    bytes: u64,
+}
+
+impl Fit {
+    /// What is made when the asker says only that it wants a picture.
+    const DEFAULT: Fit = Fit { side: SCREEN_SIDE, bytes: SCREEN_BYTES };
+
+    /// The bound that was asked for, never past what is ever made.
+    fn parse(bound: &serde_json::Map<String, Value>) -> Result<Fit, Refusal> {
+        let mut fit = Fit::DEFAULT;
+        for (key, value) in bound {
+            let number = value.as_u64().filter(|number| *number >= 1);
+            match (key.as_str(), number) {
+                ("max_side", Some(side)) => fit.side = u32::try_from(side.min(u64::from(SCREEN_MOST_SIDE))).unwrap_or(SCREEN_MOST_SIDE),
+                ("max_bytes", Some(bytes)) => fit.bytes = bytes.min(SCREEN_MOST_BYTES),
+                ("max_side" | "max_bytes", None) => {
+                    return Err(Refusal::BadRequest(format!("`image.{key}` is a number of at least 1")));
+                }
+                _ => return Err(Refusal::UnknownKey(one_line(&format!("image.{key}"), MOST_ROLE))),
+            }
+        }
+        Ok(fit)
+    }
 }
 
 /// Why a request was not done. Each has a `code` that a program may rely on and `words` for a person.
@@ -198,6 +254,14 @@ enum Refusal {
     NoRecording,
     NoWatch(String),
     SecretInView,
+    /// A screen is looked at only with the person's yes to showing it to this agent, in this Thread, under this lease.
+    NoScreenYes,
+    /// The person's yes is to a picture that they were shown, and none that is fresh was.
+    NoPeek,
+    /// Secure keyboard input is on, which is how a password that is being typed shows from outside.
+    Typing,
+    /// The person has not been told that a screen shows everything on it.
+    NoWarning,
 }
 
 impl Refusal {
@@ -236,7 +300,8 @@ impl Refusal {
             Refusal::WrongTree => "tree_mismatch",
             Refusal::NoRecording => "no_recording",
             Refusal::NoWatch(_) => "no_input_watch",
-            Refusal::SecretInView => "secret_in_view",
+            Refusal::SecretInView | Refusal::Typing => "secret_in_view",
+            Refusal::NoScreenYes | Refusal::NoPeek | Refusal::NoWarning => "needs_approval",
         }
     }
 
@@ -280,6 +345,10 @@ impl Refusal {
             Refusal::NoRecording => "macOS has not let this record the screen (Screen Recording)".to_string(),
             Refusal::NoWatch(why) => format!("nothing is worked on while the keyboard and the mouse cannot be watched: {why}"),
             Refusal::SecretInView => "a password field is in the window and a picture of it would show it: the tree says what the window holds".to_string(),
+            Refusal::NoScreenYes => "the person has not said yes to showing this screen to this agent, in this Thread, under this lease: nothing was captured".to_string(),
+            Refusal::NoPeek => "the person was not shown a picture of this screen just now to say yes to: it is shown again first".to_string(),
+            Refusal::Typing => "secure keyboard input is on, so a password may be being typed: no picture of the screen is made".to_string(),
+            Refusal::NoWarning => "the person was not told first that a screen shows everything on it: nothing was captured".to_string(),
         }
     }
 }
@@ -289,6 +358,11 @@ impl Refusal {
 /// An opaque word of the context: a short word of plain characters, so that it can go into a log and a reply untouched.
 fn opaque(value: &Value, key: &str) -> Result<String, Refusal> {
     let word = value.as_str().ok_or_else(|| Refusal::BadRequest(format!("`{key}` is not a string")))?;
+    plain_word(word, key)
+}
+
+/// A word that is short and plain, as `opaque` wants it, from a host that gives a string and not a request.
+fn plain_word(word: &str, key: &str) -> Result<String, Refusal> {
     let plain = |letter: char| letter.is_ascii_alphanumeric() || "._:~=+-".contains(letter);
     if word.is_empty() || word.len() > MOST_ID || !word.chars().all(plain) {
         return Err(Refusal::BadRequest(format!("`{key}` is not a plain word of at most {MOST_ID} characters")));
@@ -370,9 +444,10 @@ impl Request {
             ),
         };
         let image = match object.get("image") {
-            None => false,
-            Some(Value::Bool(asked)) => *asked,
-            Some(_) => return Err(Refusal::BadRequest("`image` is true or false".into())),
+            None | Some(Value::Bool(false)) => None,
+            Some(Value::Bool(true)) => Some(Fit::DEFAULT),
+            Some(Value::Object(bound)) if scope == Scope::Display => Some(Fit::parse(bound)?),
+            Some(_) => return Err(Refusal::BadRequest("`image` is true or false, and for a screen also a size and a weight".into())),
         };
         let request = Request {
             op,
@@ -385,15 +460,19 @@ impl Request {
             action,
             scope,
             image,
+            recipient: word("recipient")?,
         };
-        if request.image {
-            // A picture of a window is of the look whose tree the agent holds: it is asked for in a look, at a window, and names the frame.
-            // A screen is pictured by looking at it.
-            if request.op != Op::Preview || request.scope != Scope::Window {
-                return Err(Refusal::BadRequest("a picture is asked for in a look at a window".into()));
+        if request.recipient.is_some() && request.scope != Scope::Display {
+            return Err(Refusal::BadRequest("a recipient is named in a look at a screen".into()));
+        }
+        if request.image.is_some() {
+            // A picture is of the look that the agent holds: it is asked for in a look and names the frame. A screen is looked at first, so
+            // that the agent knows which screen it is, and then pictured.
+            if request.op != Op::Preview {
+                return Err(Refusal::BadRequest("a picture is asked for in a look".into()));
             }
             if request.frame.is_none() {
-                return Err(Refusal::BadRequest("a picture is of a frame whose tree is held: give the `frame`".into()));
+                return Err(Refusal::BadRequest("a picture is of a frame that was given by a look: give the `frame`".into()));
             }
         }
         Ok(request)
@@ -877,6 +956,60 @@ struct Session {
     ran: Ran,
     shown: Mark,
     pictures: Pictures,
+    consent: Consent,
+}
+
+/// What the person was shown of a screen and said yes to, kept apart from the session like the interlock and the mark: the host takes a yes
+/// back without waiting for a request that is being served, and that request looks again before it gives anything.
+type Consent = Arc<Mutex<Screen>>;
+
+#[derive(Default)]
+struct Screen {
+    /// The picture that the person was shown last, and nothing of the picture itself: which one, of what, and when.
+    peek: Option<Peeked>,
+    /// The person's yes to showing a screen to an agent, once they said it.
+    yes: Option<Yes>,
+    /// Counts the pictures that were shown, so that none is shown under a word that an earlier one had.
+    peeks: u64,
+}
+
+impl Screen {
+    /// Nothing that was shown or said yes to is good any more.
+    fn forget(&mut self) {
+        self.peek = None;
+        self.yes = None;
+    }
+}
+
+/// A picture of a screen that the person was shown, as far as a yes needs to know it: the word for it, the screen and the setup of the screens
+/// it was of, and when.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Peeked {
+    id: String,
+    display: String,
+    generation: String,
+    at_ms: u64,
+}
+
+/// The person's yes to showing one screen, as it was set up, to one agent in one Thread under one lease. It is what a look at a screen
+/// checks against the lease that is armed: a yes for anything else is no yes at all.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Yes {
+    thread: String,
+    lease: String,
+    display: String,
+    generation: String,
+    recipient: String,
+}
+
+impl Yes {
+    /// Whether the yes is for this very lease, of this Thread, for this screen and its setup.
+    fn is_for(&self, armed: &Armed) -> bool {
+        self.thread == armed.grant.thread
+            && self.lease == armed.grant.lease
+            && self.display == armed.window
+            && self.generation == armed.generation
+    }
 }
 
 /// The pictures made for the agent, in a folder of their own: a few are kept, the oldest go first, and all go when the lease ends.
@@ -931,8 +1064,10 @@ static INTERLOCK: LazyLock<Arc<Interlock>> = LazyLock::new(|| Arc::new(Interlock
 
 static MARK: LazyLock<Mark> = LazyLock::new(|| Arc::new(Mutex::new(None)));
 
+static CONSENT: LazyLock<Consent> = LazyLock::new(|| Arc::new(Mutex::new(Screen::default())));
+
 static SESSION: LazyLock<Mutex<Session>> =
-    LazyLock::new(|| Mutex::new(Session { shown: MARK.clone(), ..Session::new(INTERLOCK.clone()) }));
+    LazyLock::new(|| Mutex::new(Session { shown: MARK.clone(), consent: CONSENT.clone(), ..Session::new(INTERLOCK.clone()) }));
 
 /// The session of the app. One that a panic left half written is believed in nothing: it is cleared, and the lease with it.
 fn lock_session() -> MutexGuard<'static, Session> {
@@ -957,12 +1092,18 @@ impl Session {
             ran: Ran { threads: Vec::new() },
             shown: Arc::new(Mutex::new(None)),
             pictures: Pictures::new(),
+            consent: Arc::new(Mutex::new(Screen::default())),
         }
     }
 
     fn mark(&self) -> MutexGuard<'_, Option<Shown>> {
         // A highlight is replaced whole: a panic cannot leave it half written.
         self.shown.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn consent(&self) -> MutexGuard<'_, Screen> {
+        // What was shown and said yes to is replaced whole, in a few assignments: a panic cannot leave it half written.
+        self.consent.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn state(&self) -> State {
@@ -972,6 +1113,7 @@ impl Session {
     fn clear(&mut self) {
         self.armed = None;
         *self.mark() = None;
+        self.consent().forget();
         self.pictures.forget_all();
         self.interlock.stop();
     }
@@ -1036,6 +1178,53 @@ pub(crate) fn is_display_token(token: &str) -> bool {
 pub(crate) fn display_lost() -> Option<String> {
     let session = SESSION.try_lock().ok()?;
     display_lost_in(&session, &RealMac)
+}
+
+/// What the person is shown of a screen before they are asked whether to show it to an agent: which screen, as the grant names it, and a
+/// picture of it for them alone.
+#[derive(Debug)]
+pub(crate) struct Peek {
+    /// The word for this very picture: the yes names it, so that it is a yes to what was shown and to nothing else.
+    pub id: String,
+    pub display: String,
+    pub generation: String,
+    pub width: u32,
+    pub height: u32,
+    /// The bytes of a PNG, made for the moment and kept nowhere: for the person's own eyes, and no agent is given it.
+    pub png: Vec<u8>,
+}
+
+/// The person's yes to showing the screen that they were shown to one agent, in one Thread, under the lease that the host armed for it.
+#[derive(Clone, Debug)]
+pub(crate) struct ScreenYes {
+    /// The picture that the person was shown (`Peek::id`).
+    pub peek: String,
+    pub thread: String,
+    pub lease: String,
+    /// The agent that the screen is shown to, as the host names it.
+    pub recipient: String,
+}
+
+/// The host's side of the door: a picture of a screen, for the person alone, once the person has been warned that everything on the
+/// screen goes to the agent. Nothing in a request does this, and no agent is given the picture. It waits for a request that is being
+/// served, so a host calls it off its interface thread.
+pub(crate) fn peek_display(display: u32, warned: bool) -> Result<Peek, String> {
+    let mut session = lock_session();
+    peek_in(&mut session, &mut RealMac, display, warned).map_err(|why| why.words())
+}
+
+/// The host's side of the door: the person said yes to showing the screen that they were shown to this agent, and a lease for the screen
+/// is armed. Nothing in a request does this. A look at the screen is served only after it, and only for the lease and the Thread that
+/// it names. It waits for a request that is being served, so a host calls it off its interface thread.
+pub(crate) fn confirm_screen(yes: ScreenYes) -> Result<(), String> {
+    let mut session = lock_session();
+    confirm_in(&mut session, &RealMac, yes).map_err(|why| why.words())
+}
+
+/// The host's side of the door: the person takes their yes back, or closes what they were shown. It never waits for a request that is being
+/// served, and one that is being served finds it gone before it gives anything.
+pub(crate) fn withdraw_screen() {
+    CONSENT.lock().unwrap_or_else(PoisonError::into_inner).forget();
 }
 
 /// The host's side of the door: the person said yes. Nothing in a request does this. It waits for a request that is being served (and
@@ -1169,10 +1358,7 @@ fn bind_in(session: &mut Session, mac: &impl Mac, window: u32) -> Result<Bound, 
 
 fn bind_display_in(mac: &impl Mac, id: u32) -> Result<Bound, Refusal> {
     let displays = mac.displays().map_err(Refusal::Platform)?;
-    let found = displays.iter().find(|one| one.id == id).ok_or(Refusal::OffScreen)?;
-    if !found.scale_is_known() {
-        return Err(Refusal::DisplayChanged);
-    }
+    let found = the_display(id, &displays)?;
     Ok(Bound {
         window: display_token(id),
         generation: config_token(&displays),
@@ -1230,16 +1416,16 @@ fn arm_display(session: &mut Session, mac: &mut impl Mac, grant: Grant) -> Resul
         return Err(Refusal::NoRecording);
     }
     let displays = mac.displays().map_err(Refusal::Platform)?;
-    let found = displays.iter().find(|one| one.id == id).ok_or(Refusal::OffScreen)?;
-    if !found.scale_is_known() {
-        return Err(Refusal::DisplayChanged);
-    }
+    the_display(id, &displays)?;
     if config_token(&displays) != *generation {
         return Err(Refusal::Mismatch("generation"));
     }
     if let Err(state) = session.interlock.arm(mac.now_ms()) {
         return Err(if state == State::Revoked { Refusal::Revoked } else { Refusal::Busy });
     }
+    // A lease is armed with no yes to showing the screen, whatever there was before: the yes comes after it, from the person, for this lease. What
+    // the person was shown stays, since it is of the screen and not of a lease.
+    session.consent().yes = None;
     let seconds = grant.seconds.min(LONGEST_LEASE);
     let (window, generation) = (display.clone(), generation.clone());
     mac.note(&format!("attended: a look at screen {id} approved (looking only)"));
@@ -1287,6 +1473,7 @@ fn arm_in(session: &mut Session, mac: &mut impl Mac, grant: Grant) -> Result<(),
     if let Err(state) = session.interlock.arm(mac.now_ms()) {
         return Err(if state == State::Revoked { Refusal::Revoked } else { Refusal::Busy });
     }
+    session.consent().forget();
     let seconds = grant.seconds.min(LONGEST_LEASE);
     // Acting is for a person who is watched for: if their keyboard and mouse cannot be listened to, nothing is ever worked on.
     if grant.acts
@@ -1410,16 +1597,31 @@ fn live_window(armed: &Armed, mac: &impl Mac, registry: &Registry) -> Result<Win
     Ok(found)
 }
 
-/// The approved screen as it is now, or why it is not the one that was approved: it has to be there, with a scale that is known, and the
-/// screens as a whole must be set up as they were (a screen plugged in, taken out or moved is another setup).
-fn live_display(armed: &Armed, mac: &impl Mac) -> Result<Display, Refusal> {
-    let id = armed.display.ok_or(Refusal::Scope)?;
-    let displays = mac.displays().map_err(Refusal::Platform)?;
-    let found = displays.iter().find(|one| one.id == id).ok_or(Refusal::OffScreen)?;
-    if !found.scale_is_known() || config_token(&displays) != armed.generation {
+/// The screen with this number, as the screens are listed now: one that is there once, with a place, a size and a scale that mean something.
+/// A number that two screens answer to, or a size that is not one, is no screen to name, and no other screen is taken in its place.
+fn the_display(id: u32, displays: &[Display]) -> Result<Display, Refusal> {
+    let mut found = displays.iter().filter(|one| one.id == id);
+    let first = found.next().ok_or(Refusal::OffScreen)?;
+    if found.next().is_some() || !first.is_sound() {
         return Err(Refusal::DisplayChanged);
     }
-    Ok(found.clone())
+    Ok(first.clone())
+}
+
+/// The approved screen as it is now, or why it is not the one that was approved: it has to be there, sound, and the screens as a whole must
+/// be set up as they were (a screen plugged in, taken out or moved is another setup).
+fn live_display(armed: &Armed, mac: &impl Mac) -> Result<Display, Refusal> {
+    let displays = mac.displays().map_err(Refusal::Platform)?;
+    the_display_of(armed, &displays)
+}
+
+fn the_display_of(armed: &Armed, displays: &[Display]) -> Result<Display, Refusal> {
+    let id = armed.display.ok_or(Refusal::Scope)?;
+    let found = the_display(id, displays)?;
+    if config_token(displays) != armed.generation {
+        return Err(Refusal::DisplayChanged);
+    }
+    Ok(found)
 }
 
 // ---- looking ------------------------------------------------------------------------------------------------
@@ -1459,6 +1661,15 @@ fn node_at<'a>(roots: &'a [AxNode], path: &[usize]) -> Option<&'a AxNode> {
     Some(node)
 }
 
+/// The screens as a line each, for the word of a look: where each is, how big, and at what scale.
+fn display_lines(displays: &[Display]) -> String {
+    let mut text = String::new();
+    for display in displays {
+        text.push_str(&format!("d|{}|{}|{}|{}|{}|{}\n", display.id, display.x, display.y, display.width, display.height, display.scale));
+    }
+    text
+}
+
 /// A word for a look at the window that a change of anything an agent could act on makes another word: the lease and its epoch, and for
 /// each element what it is, what it is called, whether it is on and can be pressed, and where it is in the window. What is typed in a
 /// field and where the cursor is do not count, so that a window that only blinks is the same look. The screens count: a look from
@@ -1471,13 +1682,7 @@ fn frame_token(
     snapshot: &TreeSnapshot,
     displays: &[Display],
 ) -> String {
-    let mut text = format!("{}|{}|{}|{epoch}\n", armed.window, armed.generation, armed.grant.lease);
-    for display in displays {
-        text.push_str(&format!(
-            "d|{}|{}|{}|{}|{}|{}\n",
-            display.id, display.x, display.y, display.width, display.height, display.scale
-        ));
-    }
+    let mut text = format!("{}|{}|{}|{epoch}\n{}", armed.window, armed.generation, armed.grant.lease, display_lines(displays));
     for entry in &snapshot.refs {
         let on = node_at(roots, &entry.path).and_then(|node| node.enabled);
         let place = entry.frame.map(|(x, y, width, height)| {
@@ -1538,7 +1743,7 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
     let armed = gate(session, mac, request, false)?;
     let (_, epoch) = interlock.read();
     if armed.display.is_some() {
-        return preview_display(session, mac, &armed, epoch);
+        return preview_display(session, mac, request, &armed, epoch);
     }
     let window = live_window(&armed, mac, &session.registry)?;
     let seen = look(&armed, mac, &window, epoch)?;
@@ -1558,7 +1763,7 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
     // The tree comes first, and a picture of the window is made only when one was asked for, of the look that the agent holds the tree of: the window as it is
     // now must be that look, and show no password field, and macOS must have let this record. Any of those not so is a refusal, and nothing is captured: a look
     // that was asked to give a picture is not a yes without one. The window must be the same one when the picture is made, and after it.
-    if request.image {
+    if request.image.is_some() {
         if request.frame.as_deref() != Some(seen.frame.as_str()) {
             return Err(Refusal::Stale);
         }
@@ -1574,25 +1779,191 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
     Ok(done(Some(seen.outline), evidence))
 }
 
-/// A look at a whole screen: where it is and a picture of it, and nothing else. A screen has no tree and nothing to act on.
-fn preview_display(session: &mut Session, mac: &mut impl Mac, armed: &Armed, epoch: u64) -> Result<Value, Refusal> {
-    let screen = live_display(armed, mac)?;
-    let image = picture(session, mac, Of::Display(&screen))?;
+/// A look at a whole screen: which screen it is, and, when a picture is asked for, a picture of it. A screen has no tree and nothing to act on.
+/// It is served only with the person's yes to showing this screen to this agent, in this Thread, under this lease: without it nothing of the
+/// screen is read, not even which screens there are. The look gives the word for itself (`frame`), and a picture is a second ask for that word.
+fn preview_display(session: &mut Session, mac: &mut impl Mac, request: &Request, armed: &Armed, epoch: u64) -> Result<Value, Refusal> {
+    if request.selector.is_some() {
+        return Err(Refusal::BadRequest("a screen has no elements to name".into()));
+    }
+    let yes = agreed(session, armed, request.recipient.as_deref())?;
+    let displays = mac.displays().map_err(Refusal::Platform)?;
+    let screen = the_display_of(armed, &displays).inspect_err(|_| session.consent().forget())?;
+    let frame = display_frame(armed, epoch, &displays);
+    let mut evidence = json!({
+        "state": State::Running.word(),
+        "window": armed.window,
+        "generation": armed.generation,
+        "frame": frame,
+        "app": format!("Screen {}", screen.id),
+        "title": format!("{} x {} points, scale {}", screen.width.round(), screen.height.round(), screen.scale),
+        "display": { "at": [screen.x.round(), screen.y.round(), screen.width.round(), screen.height.round()], "scale": screen.scale },
+    });
+    if let Some(fit) = request.image {
+        // A picture is of the look that the agent holds: the screens as they are now must be that look, as must the lease.
+        if request.frame.as_deref() != Some(frame.as_str()) {
+            return Err(Refusal::Stale);
+        }
+        evidence["image"] = screen_picture(session, mac, armed, fit)?;
+        // What this says is that nothing was captured while a password could have been typed, and that the person said yes to this picture's
+        // going to this agent: a screen cannot be masked in part, so the warning the person was given first is what covers the rest.
+        evidence["masked"] = json!(true);
+        evidence["agreed"] = json!(true);
+    }
     if !session.interlock.unchanged_since(epoch) {
-        session.pictures.forget_all();
         return Err(Refusal::Interrupted);
     }
-    let at = [screen.x.round(), screen.y.round(), screen.width.round(), screen.height.round()];
-    Ok(done(
-        None,
-        json!({
-            "state": State::Running.word(),
-            "window": armed.window,
-            "generation": armed.generation,
-            "display": { "at": at, "scale": screen.scale },
-            "image": image,
-        }),
-    ))
+    // The last look, right before it is given: the person's yes is still the one that this was asked under.
+    if session.consent().yes.as_ref() != Some(&yes) {
+        return Err(Refusal::NoScreenYes);
+    }
+    Ok(done(None, evidence))
+}
+
+/// The person's yes for the lease that is armed and for the agent that is asking. A yes that is for anything else is dropped, so that it cannot come back; a request
+/// that does not say which agent asks is refused and leaves the yes as it was, since that is for the host to mend and not a sign that the agent is another one.
+fn agreed(session: &Session, armed: &Armed, asked_by: Option<&str>) -> Result<Yes, Refusal> {
+    let mut consent = session.consent();
+    let Some(yes) = consent.yes.clone() else { return Err(Refusal::NoScreenYes) };
+    if !yes.is_for(armed) {
+        consent.forget();
+        return Err(Refusal::NoScreenYes);
+    }
+    match asked_by {
+        Some(recipient) if recipient == yes.recipient => Ok(yes),
+        Some(_) => {
+            consent.forget();
+            Err(Refusal::Mismatch("recipient"))
+        }
+        None => Err(Refusal::Mismatch("recipient")),
+    }
+}
+
+/// A word for a look at a screen: the lease and its epoch, and the setup of all the screens. A picture is of this look and no other, so a
+/// pause, a stop, a take-over or a change of the screens makes the word that an agent holds old.
+fn display_frame(armed: &Armed, epoch: u64, displays: &[Display]) -> String {
+    let text = format!("{}|{}|{}|{epoch}\n{}", armed.window, armed.generation, armed.grant.lease, display_lines(displays));
+    format!("f1.{}", &crate::sha256::hex(text.as_bytes())[..24])
+}
+
+/// The approved screen as it is now. One that is gone, or set up otherwise, ends the person's yes: it was to the screen as it was.
+fn screen_now(session: &Session, armed: &Armed, mac: &impl Mac) -> Result<Display, Refusal> {
+    let displays = mac.displays().map_err(Refusal::Platform)?;
+    the_display_of(armed, &displays).inspect_err(|_| session.consent().forget())
+}
+
+/// Whether a password may be being typed. Secure keyboard input is how macOS shows it from outside, whichever program has it, and a screen
+/// cannot be pictured in part: with it on, or when it cannot be told, no picture of a screen is made.
+fn not_typing(mac: &impl Mac) -> Result<(), Refusal> {
+    match mac.secure_input() {
+        Some(false) => Ok(()),
+        Some(true) => Err(Refusal::Typing),
+        None => Err(Refusal::Platform("whether a password is being typed cannot be told, so no picture of the screen is made".into())),
+    }
+}
+
+/// The size of a picture that was made, if it is a PNG that keeps to what it was asked to be.
+fn checked_picture(png: &[u8], fit: Fit) -> Result<(u32, u32), Refusal> {
+    let Some((width, height)) = super::png_size(png) else {
+        return Err(Refusal::Platform("the picture is not a PNG".into()));
+    };
+    if width == 0 || height == 0 || width.max(height) > fit.side || png.len() as u64 > fit.bytes {
+        return Err(Refusal::Platform("the picture is larger than it was asked to be".into()));
+    }
+    Ok((width, height))
+}
+
+/// A picture of the approved screen, for the agent: its bytes, bounded, and nothing that names a file. It is made after the lease, the person's
+/// yes (which the caller holds), the screens and the keyboard were looked at, and the time, the screens and the keyboard are looked at once more
+/// before it is given: whatever changed while it was being made refuses it, and what was made is dropped. The caller looks at the lease and at the
+/// yes a last time, right before the reply goes.
+fn screen_picture(session: &Session, mac: &mut impl Mac, armed: &Armed, fit: Fit) -> Result<Value, Refusal> {
+    if !mac.can_record() {
+        return Err(Refusal::NoRecording);
+    }
+    not_typing(mac)?;
+    let screen = screen_now(session, armed, mac)?;
+    let png = mac.display_png(&screen, fit.side, fit.bytes).map_err(Refusal::Platform)?;
+    let (width, height) = checked_picture(&png, fit)?;
+    if mac.now_ms() >= armed.ends_at {
+        return Err(Refusal::Expired);
+    }
+    screen_now(session, armed, mac)?;
+    not_typing(mac)?;
+    Ok(json!({ "mime": "image/png", "width": width, "height": height, "data": crate::mcp::base64(&png) }))
+}
+
+/// What the person is shown of a screen. Made after the warning, of a screen that is there once and is sound, with nothing typed
+/// as a password while it was made and the screens as they were when it was done; none of it is kept but a word for it, the screen and the time.
+fn peek_in(session: &mut Session, mac: &mut impl Mac, id: u32, warned: bool) -> Result<Peek, Refusal> {
+    if !warned {
+        return Err(Refusal::NoWarning);
+    }
+    if !mac.can_record() {
+        return Err(Refusal::NoRecording);
+    }
+    let displays = mac.displays().map_err(Refusal::Platform)?;
+    let screen = the_display(id, &displays)?;
+    let generation = config_token(&displays);
+    not_typing(mac)?;
+    let fit = Fit::DEFAULT;
+    let png = mac.display_png(&screen, fit.side, fit.bytes).map_err(Refusal::Platform)?;
+    let (width, height) = checked_picture(&png, fit)?;
+    if config_token(&mac.displays().map_err(Refusal::Platform)?) != generation {
+        return Err(Refusal::DisplayChanged);
+    }
+    not_typing(mac)?;
+    let display = display_token(id);
+    let mut consent = session.consent();
+    consent.peeks += 1;
+    let word = format!("{display}|{generation}|{}|{}", crate::sha256::hex(&png), consent.peeks);
+    let id = format!("p1.{}", &crate::sha256::hex(word.as_bytes())[..16]);
+    consent.peek = Some(Peeked { id: id.clone(), display: display.clone(), generation: generation.clone(), at_ms: mac.now_ms() });
+    Ok(Peek { id, display, generation, width, height, png })
+}
+
+/// The person's yes. It is for the lease that is armed, for a screen, and for the picture that was shown of that screen as it is set up now
+/// and not long ago: anything else is no yes. It is kept for this lease and this Thread and this agent alone, and one picture is one yes.
+fn confirm_in(session: &mut Session, mac: &impl Mac, yes: ScreenYes) -> Result<(), Refusal> {
+    let (peek, thread, lease, recipient) = (
+        plain_word(&yes.peek, "peek")?,
+        plain_word(&yes.thread, "thread")?,
+        plain_word(&yes.lease, "lease")?,
+        plain_word(&yes.recipient, "recipient")?,
+    );
+    let armed = session.armed.clone().ok_or(Refusal::NotArmed)?;
+    if armed.display.is_none() {
+        return Err(Refusal::Scope);
+    }
+    match session.interlock.read().0 {
+        State::Running => {}
+        State::Paused(why) => return Err(Refusal::Paused(why)),
+        State::Revoked => return Err(Refusal::Revoked),
+        State::Idle => return Err(Refusal::NotArmed),
+    }
+    if mac.now_ms() >= armed.ends_at {
+        return Err(Refusal::Expired);
+    }
+    if thread != armed.grant.thread {
+        return Err(Refusal::Mismatch("thread"));
+    }
+    if lease != armed.grant.lease {
+        return Err(Refusal::Mismatch("lease"));
+    }
+    live_display(&armed, mac)?;
+    let mut consent = session.consent();
+    let fresh = consent.peek.as_ref().is_some_and(|peeked| {
+        peeked.id == peek
+            && peeked.display == armed.window
+            && peeked.generation == armed.generation
+            && mac.now_ms().saturating_sub(peeked.at_ms) <= PEEK_VALID_MS
+    });
+    if !fresh {
+        return Err(Refusal::NoPeek);
+    }
+    consent.peek = None;
+    consent.yes = Some(Yes { thread, lease, display: armed.window.clone(), generation: armed.generation.clone(), recipient });
+    Ok(())
 }
 
 /// Whether any element of the window is a field that holds a password: a picture of the window shows it, and nothing here can hide one place of a picture.
@@ -1602,21 +1973,8 @@ fn shows_a_password(roots: &[AxNode]) -> bool {
 
 // ---- pictures ---------------------------------------------------------------------------------------------
 
-/// What a picture is of.
-enum Of<'a> {
-    Window(&'a Window),
-    Display(&'a Display),
-}
-
 /// No picture is wider than this many pixels: a person's screen at about a pixel to a point, and no more than an agent can use.
 const WIDEST_PICTURE: u32 = 1280;
-
-/// A picture of the window or of the screen, as it is given back (`image`): where the file is and how big it is. It is made only when
-/// macOS has let this record the screen, into a folder of its own, and the lease keeps the last few.
-fn picture(session: &mut Session, mac: &mut impl Mac, of: Of<'_>) -> Result<Value, Refusal> {
-    let made = make_picture(session, mac, of)?;
-    Ok(keep_picture(session, made))
-}
 
 /// A picture of the approved window, given only while the window is the one that was looked at. The system pictures a window by its number
 /// and gives whatever has that number at that moment, so the window is found again just before the picture is made and again just after it:
@@ -1625,7 +1983,7 @@ fn picture(session: &mut Session, mac: &mut impl Mac, of: Of<'_>) -> Result<Valu
 /// that was looked at: what was made of it is taken away at once, and nothing of it is kept or given.
 fn picture_of_window(session: &mut Session, mac: &mut impl Mac, armed: &Armed, window: &Window) -> Result<Value, Refusal> {
     still_the_window(armed, mac, &session.registry, window)?;
-    let made = match make_picture(session, mac, Of::Window(window)) {
+    let made = match make_picture(session, mac, window) {
         Ok(made) => made,
         // A picture that the system could not make of a window that has gone is a refusal in the word for the window, and not the system's.
         Err(Refusal::Platform(why)) => {
@@ -1654,7 +2012,9 @@ struct Made {
     height: u32,
 }
 
-fn make_picture(session: &mut Session, mac: &mut impl Mac, of: Of<'_>) -> Result<Made, Refusal> {
+/// A picture of the window, made into the folder of the person alone and not yet kept. It is made only when macOS has let this record the
+/// screen. (A screen is never given as a file: `screen_picture`.)
+fn make_picture(session: &mut Session, mac: &mut impl Mac, window: &Window) -> Result<Made, Refusal> {
     if !mac.can_record() {
         return Err(Refusal::NoRecording);
     }
@@ -1662,17 +2022,9 @@ fn make_picture(session: &mut Session, mac: &mut impl Mac, of: Of<'_>) -> Result
     // someone else can take first. One that is not the person's alone is refused, as it is the first time.
     let dir = mac.picture_dir().map_err(Refusal::Platform)?;
     session.pictures.made += 1;
-    let (name, points) = match &of {
-        Of::Window(window) => (format!("window-{}", window.id), window.width),
-        Of::Display(display) => (format!("screen-{}", display.id), display.width),
-    };
-    let out = dir.join(format!("{name}-{}.png", session.pictures.made));
-    let widest = (points.round() as u32).clamp(1, WIDEST_PICTURE);
-    match of {
-        Of::Window(window) => mac.window_picture(window, &out, widest),
-        Of::Display(display) => mac.display_picture(display, &out, widest),
-    }
-    .map_err(Refusal::Platform)?;
+    let out = dir.join(format!("window-{}-{}.png", window.id, session.pictures.made));
+    let widest = (window.width.round() as u32).clamp(1, WIDEST_PICTURE);
+    mac.window_picture(window, &out, widest).map_err(Refusal::Platform)?;
     let Some((width, height)) = png_header(&out) else {
         let _ = std::fs::remove_file(&out);
         return Err(Refusal::Platform("the picture is not a PNG".into()));
@@ -1719,6 +2071,14 @@ impl Display {
     /// 1 for a plain screen, 2 for a Retina one and what lies between for a scaled mode. 0 is how the system says it does not know.
     fn scale_is_known(&self) -> bool {
         (1.0..=4.0).contains(&self.scale)
+    }
+
+    /// A place, a size and a scale that mean something: every number finite, at least a point wide and high, and a scale that is known.
+    fn is_sound(&self) -> bool {
+        [self.x, self.y, self.width, self.height].iter().all(|number| number.is_finite())
+            && self.width >= 1.0
+            && self.height >= 1.0
+            && self.scale_is_known()
     }
 }
 
@@ -2057,8 +2417,12 @@ trait Mac {
     fn picture_dir(&mut self) -> Result<PathBuf, String>;
     /// A picture of the window, a PNG in `out`, at most `widest` pixels wide.
     fn window_picture(&mut self, window: &Window, out: &Path, widest: u32) -> Result<(), String>;
-    /// A picture of the whole screen of the display, a PNG in `out`, at most `widest` pixels wide.
-    fn display_picture(&mut self, display: &Display, out: &Path, widest: u32) -> Result<(), String>;
+    /// A picture of the whole screen of the display, as the bytes of a PNG that is no longer than `side` pixels on its longest side and no
+    /// heavier than `bytes`, or why it could not be made so. Nothing of it is left on the computer when this returns.
+    fn display_png(&mut self, display: &Display, side: u32, bytes: u64) -> Result<Vec<u8>, String>;
+    /// Whether secure keyboard input is on, which is how a program that takes a password says so to the system, or `None` when that cannot
+    /// be told: and `None` is never taken for "off".
+    fn secure_input(&self) -> Option<bool>;
     /// Whether macOS has let this listen to the keyboard and the mouse (Input Monitoring). It asks for nothing.
     fn can_watch(&self) -> bool;
     /// Starts listening to the keyboard and the mouse for the lease that `interlock` stands for, for `seconds` at most, or says why it
@@ -2114,26 +2478,31 @@ impl Mac for RealMac {
         shrink(out, widest);
         Ok(())
     }
-    fn display_picture(&mut self, display: &Display, out: &Path, widest: u32) -> Result<(), String> {
-        let _ = std::fs::remove_file(out);
-        // The area is named by its place in the points of the screen, which does not depend on how the system numbers its displays.
-        let area = format!(
-            "-R{},{},{},{}",
-            display.x.round() as i64,
-            display.y.round() as i64,
-            display.width.round() as i64,
-            display.height.round() as i64
-        );
-        let done = std::process::Command::new("/usr/sbin/screencapture")
-            .args(["-x", "-t", "png", &area])
-            .arg(out)
-            .output()
-            .map_err(|error| format!("screencapture could not be run: {}", crate::io_words::why(&error)))?;
-        if !done.status.success() || !out.exists() {
-            return Err(format!("the screen {} could not be pictured", display.id));
+    fn display_png(&mut self, display: &Display, side: u32, bytes: u64) -> Result<Vec<u8>, String> {
+        // The system writes a capture to a file and to nothing else, so the file is made in the person's own folder and is gone, however this
+        // ends, before anything is done with what was read of it.
+        static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let dir = self.picture_dir()?;
+        let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let file = Scratch(dir.join(format!("screen-{}-{made}.png", display.id)));
+        capture_display(display, &file.0)?;
+        let mut longest = side;
+        loop {
+            fit_side(&file.0, longest);
+            let png = read_png(&file.0)?;
+            if png.len() as u64 <= bytes {
+                return Ok(png);
+            }
+            // Lighter by making it smaller, a quarter at a time, down to a picture that still says something and no further.
+            let next = longest - longest / 4;
+            if next < SCREEN_LEAST_SIDE || next >= longest {
+                return Err(format!("the screen {} cannot be pictured as light as {bytes} bytes", display.id));
+            }
+            longest = next;
         }
-        shrink(out, widest);
-        Ok(())
+    }
+    fn secure_input(&self) -> Option<bool> {
+        system_secure_input()
     }
     fn can_watch(&self) -> bool {
         listen::allowed()
@@ -2360,6 +2729,78 @@ fn shrink(path: &Path, widest: u32) {
     }
 }
 
+/// A picture made no longer than `side` pixels on its longest side, in its own proportion. One that cannot be made smaller is left as it
+/// is, and `checked_picture` refuses it.
+fn fit_side(path: &Path, side: u32) {
+    let Some((width, height)) = png_header(path) else {
+        return;
+    };
+    let longest = width.max(height);
+    if longest > side {
+        let scaled = |part: u32| (u64::from(part) * u64::from(side) / u64::from(longest)).max(1) as u32;
+        let _ = platform::resize(path, scaled(width), scaled(height));
+    }
+}
+
+/// A file that is taken away when it goes out of scope, however that comes about: a picture of a screen is never left in the folder.
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// The whole of a screen, captured into `out`. The area is named by its place in the points of the screen, which does not depend on how
+/// the system numbers its displays.
+fn capture_display(display: &Display, out: &Path) -> Result<(), String> {
+    let _ = std::fs::remove_file(out);
+    let area = format!(
+        "-R{},{},{},{}",
+        display.x.round() as i64,
+        display.y.round() as i64,
+        display.width.round() as i64,
+        display.height.round() as i64
+    );
+    let done = std::process::Command::new("/usr/sbin/screencapture")
+        .args(["-x", "-t", "png", &area])
+        .arg(out)
+        .output()
+        .map_err(|error| format!("screencapture could not be run: {}", crate::io_words::why(&error)))?;
+    if !done.status.success() || !out.exists() {
+        return Err(format!("the screen {} could not be pictured", display.id));
+    }
+    Ok(())
+}
+
+/// The bytes of a picture file, unless it is far larger than a picture of a screen can be: a fault of the tool that wrote it is not to fill
+/// the memory.
+fn read_png(path: &Path) -> Result<Vec<u8>, String> {
+    let why = |error: std::io::Error| crate::io_words::why_at(path, &error);
+    if std::fs::metadata(path).map_err(why)?.len() > SCREEN_MOST_READ {
+        return Err("the picture of the screen is far too large".to_string());
+    }
+    std::fs::read(path).map_err(why)
+}
+
+/// Whether secure keyboard input is on: a program that takes a password asks the system for it, so that no other program can read the keys,
+/// and the system says whether any has it (this one included). Only the flag is read.
+#[cfg(not(test))]
+fn system_secure_input() -> Option<bool> {
+    #[link(name = "Carbon", kind = "framework")]
+    unsafe extern "C" {
+        fn IsSecureEventInputEnabled() -> u8;
+    }
+    // SAFETY: `IsSecureEventInputEnabled` takes no arguments, touches no memory and returns a `Boolean` (an unsigned byte).
+    Some(unsafe { IsSecureEventInputEnabled() } != 0)
+}
+
+/// The tests never read the system's flag: what it says is not theirs to know, and the fixture answers for it.
+#[cfg(test)]
+fn system_secure_input() -> Option<bool> {
+    None
+}
+
 /// The screens that are on, as the system lists them: where each is in the points of the windows and how many pixels make a point on
 /// it (its pixel width over its width in points). A screen whose mode cannot be read has the scale 0, which is "not known".
 fn read_displays() -> Result<Vec<Display>, String> {
@@ -2399,11 +2840,15 @@ fn process_started(pid: i32) -> Option<u64> {
 pub(crate) mod tests {
     use super::*;
 
+    mod display;
+
     /// The names and words of the fixture are made up: no window, name or text of a person is in any of it.
     const FIXTURE_PID: i32 = 7001;
     const FIXTURE_WINDOW: u32 = 41;
     /// When the made-up process began (the 14th of November 2023), in microseconds since 1970.
     const FIXTURE_STARTED: u64 = 1_700_000_000_000_000;
+    /// The agent that a made-up person shows the screen to.
+    const RECIPIENT: &str = "recipient-1";
 
     /// A change of the made-up app that a test lets happen at a moment of its choosing.
     type Change = Box<dyn FnOnce(&mut Fixture) + Send>;
@@ -2461,6 +2906,25 @@ pub(crate) mod tests {
         while_the_path_is_walked: Option<Change>,
         /// A change that comes while a picture of a window is being made: a window closed, moved, resized or given to another process under it.
         while_pictured: Option<Change>,
+        /// What the system says of secure keyboard input (`None`: it cannot be told), and, once, from which read of it on it is on: a person
+        /// who began to type a password while a picture of the screen was being made.
+        secure: Option<bool>,
+        secure_reads: std::cell::Cell<usize>,
+        secure_on_at: std::cell::Cell<Option<usize>>,
+        /// A change that comes at the nth look at secure keyboard input (counted from the first), once: what a person does right as a picture is about to be given.
+        at_secure_read: std::cell::RefCell<Option<(usize, Box<dyn FnOnce() + Send>)>>,
+        /// The screens that were pictured, in order, and the bytes that the last picture of one was made of.
+        pictured_screens: Vec<u32>,
+        last_png: Option<Vec<u8>>,
+        /// What the picture of a screen is made of: its weight in bytes (a header and then made-up pixels), and whether the platform keeps to
+        /// the bound it was given (a fault of it, when it does not).
+        png_weight: usize,
+        png_ignores_bounds: bool,
+        /// Why the platform cannot picture a screen, when it cannot.
+        capture_fails: Option<String>,
+        /// A change that comes while a picture of a screen is being made, after the screen and the keyboard were looked at and before the
+        /// picture is given: the person takes their yes back, say.
+        during_capture: Option<Change>,
     }
 
     /// Gives each fixture a folder of its own for pictures.
@@ -2560,7 +3024,39 @@ pub(crate) mod tests {
                 after_the_last_check: None,
                 while_the_path_is_walked: None,
                 while_pictured: None,
+                secure: Some(false),
+                secure_reads: std::cell::Cell::new(0),
+                secure_on_at: std::cell::Cell::new(None),
+                at_secure_read: std::cell::RefCell::new(None),
+                pictured_screens: Vec::new(),
+                last_png: None,
+                png_weight: 2_000,
+                png_ignores_bounds: false,
+                capture_fails: None,
+                during_capture: None,
             }
+        }
+
+        /// The picture of a screen that the platform makes: made-up pixels, as wide as the screen is in pixels and no longer than `side` on
+        /// its longest side, and as light as `bytes` allows unless the fixture is told to break the bounds. Only the header says anything
+        /// of what it is of; it is a made-up picture and shows nothing of a real screen.
+        fn screen_png(&self, display: &Display, side: u32, bytes: u64) -> Result<Vec<u8>, String> {
+            let (wide, high) = ((display.width * display.scale).round() as u32, (display.height * display.scale).round() as u32);
+            let (wide, high) = if self.png_ignores_bounds || wide.max(high) <= side {
+                (wide, high)
+            } else {
+                let to = |part: u32| (u64::from(part) * u64::from(side) / u64::from(wide.max(high))).max(1) as u32;
+                (to(wide), to(high))
+            };
+            if !self.png_ignores_bounds && self.png_weight as u64 > bytes {
+                return Err(format!("the screen {} cannot be pictured as light as {bytes} bytes", display.id));
+            }
+            let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+            png.extend_from_slice(&wide.to_be_bytes());
+            png.extend_from_slice(&high.to_be_bytes());
+            png.extend_from_slice(&[8, 6, 0, 0, 0]);
+            png.extend(b"made-up pixels ".iter().copied().cycle().take(self.png_weight.saturating_sub(png.len())));
+            Ok(png)
         }
 
         /// A PNG that is only a header: all that is read of a picture is its size.
@@ -2745,9 +3241,32 @@ pub(crate) mod tests {
             let wide = (window.width.round() as u32).min(widest);
             self.write_picture(out, wide, (window.height * f64::from(wide) / window.width).round() as u32)
         }
-        fn display_picture(&mut self, display: &Display, out: &Path, widest: u32) -> Result<(), String> {
-            let wide = (display.width.round() as u32).min(widest);
-            self.write_picture(out, wide, (display.height * f64::from(wide) / display.width).round() as u32)
+        fn display_png(&mut self, display: &Display, side: u32, bytes: u64) -> Result<Vec<u8>, String> {
+            self.pictures_taken += 1;
+            self.pictured_screens.push(display.id);
+            if let Some(interlock) = &self.takes_over {
+                interlock.pause(Why::Manual);
+            }
+            if let Some(change) = self.during_capture.take() {
+                change(self);
+            }
+            if let Some(why) = &self.capture_fails {
+                return Err(why.clone());
+            }
+            let png = self.screen_png(display, side, bytes)?;
+            self.last_png = Some(png.clone());
+            Ok(png)
+        }
+        fn secure_input(&self) -> Option<bool> {
+            self.secure_reads.set(self.secure_reads.get() + 1);
+            let due = self.at_secure_read.borrow().as_ref().is_some_and(|(nth, _)| self.secure_reads.get() >= *nth);
+            if due && let Some((_, change)) = self.at_secure_read.borrow_mut().take() {
+                change();
+            }
+            if self.secure.is_some() && self.secure_on_at.get().is_some_and(|nth| self.secure_reads.get() >= nth) {
+                return Some(true);
+            }
+            self.secure
         }
         fn can_watch(&self) -> bool {
             self.watch_works
@@ -2822,7 +3341,28 @@ pub(crate) mod tests {
             Rig { session, fixture, bound }
         }
 
-        /// The context of a request as the host writes it, with what the agent said beside it.
+        /// The person is warned, shown the screen, and says yes to showing it to the agent, as the host does it: the lease is for this Thread, and
+        /// the yes is for this lease.
+        fn agree(&mut self) {
+            let peek = peek_in(&mut self.session, &mut self.fixture, 1, true).expect("the person was shown the screen");
+            let yes = ScreenYes { peek: peek.id, thread: "thread-1".into(), lease: "lease-1".into(), recipient: RECIPIENT.into() };
+            confirm_in(&mut self.session, &self.fixture, yes).expect("the person said yes");
+        }
+
+        /// A lease on the fixture's screen with the person's yes to showing it to the agent, and nothing counted of how it was got.
+        fn on_shown_screen() -> Rig {
+            let mut rig = Rig::on_screen();
+            rig.agree();
+            rig.fixture.pictures_taken = 0;
+            rig.fixture.pictured_screens.clear();
+            rig.fixture.last_png = None;
+            rig.fixture.displays_read.set(0);
+            rig.fixture.secure_reads.set(0);
+            rig
+        }
+
+        /// The context of a request as the host writes it, with what the agent said beside it. A look at a screen says which agent it is for, as the
+        /// host writes it too (`"recipient": null` makes one that does not).
         fn request(&self, op: &str, rest: Value) -> Value {
             let mut request = json!({
                 "v": 1, "op": op, "thread": "thread-1", "lease": "lease-1",
@@ -2830,6 +3370,14 @@ pub(crate) mod tests {
             });
             if let (Some(into), Some(from)) = (request.as_object_mut(), rest.as_object()) {
                 into.extend(from.clone());
+            }
+            if let Some(object) = request.as_object_mut() {
+                if op == "preview" && object.get("scope") == Some(&json!("display")) {
+                    object.entry("recipient").or_insert_with(|| json!(RECIPIENT));
+                }
+                if object.get("recipient").is_some_and(Value::is_null) {
+                    object.remove("recipient");
+                }
             }
             request
         }
@@ -2852,6 +3400,20 @@ pub(crate) mod tests {
             self.ask(request)
         }
 
+        /// The `frame` of a look at the screen, as an agent would get it.
+        fn screen_frame(&mut self) -> String {
+            let request = self.request("preview", json!({ "scope": "display" }));
+            let reply = self.ask(request);
+            assert_eq!(reply["ok"], true, "{reply}");
+            reply["evidence"]["frame"].as_str().expect("a frame").to_string()
+        }
+
+        /// The second ask: a picture of the look whose `frame` the agent holds, with the size and weight it can take (`true` for none named).
+        fn screen_picture(&mut self, frame: &str, bound: Value) -> Value {
+            let request = self.request("preview", json!({ "scope": "display", "frame": frame, "image": bound }));
+            self.ask(request)
+        }
+
         /// A show of the element `selector` names, on the look that has just been taken: the frame the agent would have to point with.
         fn show(&mut self, selector: Value) -> Value {
             let frame = self.frame();
@@ -2868,6 +3430,8 @@ pub(crate) mod tests {
         takeover: Arc<Mutex<Takeover>>,
         /// Every request the door was given, as the host wrote it.
         asked: Mutex<Vec<Value>>,
+        /// The person's yes, which the host takes back without waiting for a request that is being served.
+        consent: Consent,
     }
 
     /// What a person's hands do at the moment that a test chooses, heard by the takeover as the tap hears them.
@@ -2907,11 +3471,14 @@ pub(crate) mod tests {
             let interlock = Arc::new(Interlock::new());
             let fixture = Fixture::new();
             let takeover = Takeover::new(i64::from(fixture.own_pid));
+            let session = Session::new(interlock.clone());
+            let consent = session.consent.clone();
             Stage {
-                run: Mutex::new((Session::new(interlock.clone()), fixture)),
+                run: Mutex::new((session, fixture)),
                 interlock,
                 takeover: Arc::new(Mutex::new(takeover)),
                 asked: Mutex::new(Vec::new()),
+                consent,
             }
         }
 
@@ -3026,6 +3593,25 @@ pub(crate) mod tests {
             let mut run = self.run();
             let (session, fixture) = &mut *run;
             arm_in(session, fixture, grant).map_err(|why| why.words())
+        }
+
+        /// What the person is shown of the screen, once they were warned (`peek_display`).
+        pub(crate) fn peek(&self, display: u32, warned: bool) -> Result<Peek, String> {
+            let mut run = self.run();
+            let (session, fixture) = &mut *run;
+            peek_in(session, fixture, display, warned).map_err(|why| why.words())
+        }
+
+        /// The person's yes to showing the screen they were shown to the agent (`confirm_screen`).
+        pub(crate) fn confirm(&self, yes: ScreenYes) -> Result<(), String> {
+            let mut run = self.run();
+            let (session, fixture) = &mut *run;
+            confirm_in(session, fixture, yes).map_err(|why| why.words())
+        }
+
+        /// The person takes the yes back (`withdraw_screen`): it never waits for a request that is being served.
+        pub(crate) fn withdraw(&self) {
+            self.consent.lock().unwrap_or_else(PoisonError::into_inner).forget();
         }
 
         pub(crate) fn disarm(&self) {
@@ -3463,8 +4049,11 @@ pub(crate) mod tests {
             fn window_picture(&mut self, window: &Window, out: &Path, widest: u32) -> Result<(), String> {
                 self.0.window_picture(window, out, widest)
             }
-            fn display_picture(&mut self, display: &Display, out: &Path, widest: u32) -> Result<(), String> {
-                self.0.display_picture(display, out, widest)
+            fn display_png(&mut self, display: &Display, side: u32, bytes: u64) -> Result<Vec<u8>, String> {
+                self.0.display_png(display, side, bytes)
+            }
+            fn secure_input(&self) -> Option<bool> {
+                self.0.secure_input()
             }
             fn can_watch(&self) -> bool {
                 self.0.can_watch()
@@ -3991,7 +4580,9 @@ pub(crate) mod tests {
         used.sort_unstable();
         used.dedup();
         assert_eq!(used, ["can_control", "can_record", "capture", "front", "press_element_if", "resize", "tree", "windows"]);
-        // And what it is given to do with the computer is only this.
+        // And what it is given to do with the computer is only this. MENDED to the new fact (a screen is given as bytes and never as a file, and
+        // nothing is pictured while a password may be being typed): `display_picture` is gone, `display_png` and `secure_input` are new, and
+        // both only read: neither moves the mouse, types or posts anything.
         let seam = code.split("trait Mac {").nth(1).and_then(|rest| rest.split("\n}\n").next()).expect("the seam of the platform");
         let mut names: Vec<&str> = seam
             .lines()
@@ -4005,7 +4596,7 @@ pub(crate) mod tests {
                 "can_control",
                 "can_record",
                 "can_watch",
-                "display_picture",
+                "display_png",
                 "displays",
                 "front",
                 "note",
@@ -4013,6 +4604,7 @@ pub(crate) mod tests {
                 "own_pid",
                 "picture_dir",
                 "press",
+                "secure_input",
                 "started",
                 "tree",
                 "unwatch",
@@ -4153,7 +4745,9 @@ pub(crate) mod tests {
             ("a word and not a flag", json!({ "image": "yes" })),
             ("a number and not a flag", json!({ "image": 1 })),
             ("nothing and not a flag", json!({ "image": null })),
-            ("a screen", json!({ "image": true, "scope": "display" })),
+            // MENDED to the new fact: a picture of a screen is asked for like this too, with a lease for a screen (`tests/display.rs`), so the
+            // row that refused `scope: display` is gone; what stays refused here is a size and a weight for a window, which has no such bound.
+            ("a size and a weight for a window", json!({ "image": { "max_side": 64, "max_bytes": 1000 } })),
         ];
         for (what, more) in table {
             let mut asked = rig.request("preview", json!({ "frame": frame }));
@@ -4392,13 +4986,16 @@ pub(crate) mod tests {
 
     #[test]
     fn a_screen_is_looked_at_only_under_a_lease_of_its_own_and_never_worked_on() {
-        let mut rig = Rig::on_screen();
+        let mut rig = Rig::on_shown_screen();
         let reply = rig.ask(rig.request("preview", json!({ "scope": "display" })));
         assert_eq!(reply["ok"], true, "{reply}");
         assert!(reply.get("tree").is_none(), "a screen has no tree");
         let evidence = &reply["evidence"];
         assert_eq!(evidence["display"], json!({ "at": [0.0, 0.0, 1440.0, 900.0], "scale": 2.0 }));
-        assert_eq!((evidence["image"]["width"].as_u64(), evidence["image"]["height"].as_u64()), (Some(1280), Some(800)));
+        // MENDED to the new fact: a look at a screen says which screen it is and gives the word for the look, and no picture; a picture is a
+        // second ask for that word, and only after the person's yes (`tests/display.rs`). It used to be a picture, as a file, on the first look.
+        assert!(evidence.get("image").is_none(), "{reply}");
+        assert!(evidence["frame"].as_str().is_some_and(|frame| frame.starts_with("f1.")), "{reply}");
         // The lease is for the screen: not for a window, and nothing in it acts.
         let window = rig.request("preview", json!({}));
         assert_eq!(code(&rig.ask(window)), "scope");
@@ -4444,7 +5041,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_screen_that_was_set_up_again_or_cannot_be_recorded_is_not_pictured() {
-        let mut rig = Rig::on_screen();
+        // MENDED to the new fact: a change of the screens ends the person's yes, so a look is refused for the change and then for the missing
+        // yes, until the person says yes again; and a look needs no permission to record, while a picture does.
+        let mut rig = Rig::on_shown_screen();
         let look = |rig: &mut Rig| {
             let request = rig.request("preview", json!({ "scope": "display" }));
             rig.ask(request)
@@ -4452,23 +5051,29 @@ pub(crate) mod tests {
         rig.fixture.displays[0].scale = 1.0;
         assert_eq!(code(&look(&mut rig)), "display_changed");
         rig.fixture.displays[0].scale = 2.0;
-        assert_eq!(look(&mut rig)["ok"], true, "back as it was");
+        assert_eq!(code(&look(&mut rig)), "needs_approval", "the yes was to the screen as it was, and does not come back with it");
+        rig.agree();
+        assert_eq!(look(&mut rig)["ok"], true, "back as it was, and said yes to again");
         // A screen plugged in is another setup, and so is one taken out.
         rig.fixture.displays.push(Display { id: 2, x: 1440.0, y: 0.0, width: 1920.0, height: 1080.0, scale: 1.0 });
         assert_eq!(code(&look(&mut rig)), "display_changed");
+        rig.fixture.displays.pop();
+        rig.agree();
         rig.fixture.displays.clear();
         assert_eq!(code(&look(&mut rig)), "off_screen");
-        assert_eq!(rig.fixture.pictures_taken, 1, "only the first look was pictured");
+        assert_eq!(code(&look(&mut rig)), "needs_approval");
         // The host cannot name a screen that is not there, or one whose scale is not told.
         let fixture = Fixture::new();
         assert!(matches!(bind_display_in(&fixture, 9), Err(Refusal::OffScreen)));
         let mut blind = Fixture::new();
         blind.displays[0].scale = 0.0;
         assert!(matches!(bind_display_in(&blind, 1), Err(Refusal::DisplayChanged)));
-        // And one that has no permission to record is refused with its own word, and nothing is made.
-        let mut rig = Rig::on_screen();
+        // A screen that has no permission to be recorded is looked at all the same: a picture of it is refused with its own word, and nothing
+        // is made.
+        let mut rig = Rig::on_shown_screen();
         rig.fixture.record = false;
-        assert_eq!(code(&look(&mut rig)), "no_recording");
+        let frame = rig.screen_frame();
+        assert_eq!(code(&rig.screen_picture(&frame, json!(true))), "no_recording");
         assert_eq!(rig.fixture.pictures_taken, 0);
         // A generation that is not the one of the screens as they are is not armed.
         let mut session = Session::new(Arc::new(Interlock::new()));
@@ -4480,10 +5085,13 @@ pub(crate) mod tests {
 
     #[test]
     fn pictures_are_few_and_go_when_the_lease_is_paused_or_ends() {
-        let mut rig = Rig::on_screen();
+        // MENDED to the new fact: a screen is never given as a file, so the pictures that are kept are the window's. The test used a screen.
+        let mut rig = Rig::armed(true);
+        a_canvas(&mut rig);
+        let frame = rig.frame();
         let mut paths = Vec::new();
         for _ in 0..5 {
-            let reply = rig.ask(rig.request("preview", json!({ "scope": "display" })));
+            let reply = rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })));
             paths.push(PathBuf::from(reply["evidence"]["image"]["path"].as_str().expect("a path")));
         }
         let alive: Vec<bool> = paths.iter().map(|path| path.exists()).collect();
@@ -4491,8 +5099,9 @@ pub(crate) mod tests {
         rig.ask(rig.request("pause", json!({})));
         assert!(paths.iter().all(|path| !path.exists()), "a pause takes them away");
         rig.session.interlock.allow_resume();
-        assert_eq!(rig.ask(rig.request("resume", json!({ "scope": "display" })))["ok"], true);
-        let reply = rig.ask(rig.request("preview", json!({ "scope": "display" })));
+        assert_eq!(rig.ask(rig.request("resume", json!({})))["ok"], true);
+        let frame = rig.frame();
+        let reply = rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })));
         let one = PathBuf::from(reply["evidence"]["image"]["path"].as_str().expect("a path"));
         assert!(one.exists());
         rig.ask(rig.request("stop", json!({})));
@@ -4501,15 +5110,18 @@ pub(crate) mod tests {
 
     #[test]
     fn the_folder_of_pictures_is_looked_at_again_for_every_picture_and_one_that_was_taken_is_refused() {
-        let mut rig = Rig::on_screen();
+        // MENDED to the new fact: a screen is never given as a file, so the folder is the window's. The test used a screen.
+        let mut rig = Rig::armed(true);
+        a_canvas(&mut rig);
+        let frame = rig.frame();
         for _ in 0..2 {
-            let reply = rig.ask(rig.request("preview", json!({ "scope": "display" })));
+            let reply = rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })));
             assert_eq!(reply["ok"], true, "{reply}");
         }
         assert_eq!(rig.fixture.picture_dirs_asked, 2, "the folder is asked for with each picture and not kept from the first");
         // Someone has made the name theirs since the lease began: the next picture is refused, and nothing is written there.
         rig.fixture.picture_dir_taken = true;
-        let reply = rig.ask(rig.request("preview", json!({ "scope": "display" })));
+        let reply = rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })));
         assert_eq!(reply["ok"], false, "{reply}");
         assert_eq!(code(&reply), "platform", "{reply}");
         assert!(reply["evidence"].get("image").is_none(), "{reply}");
@@ -4519,15 +5131,8 @@ pub(crate) mod tests {
 
     #[test]
     fn a_picture_made_while_the_person_took_over_is_dropped_and_not_given() {
-        let mut rig = Rig::on_screen();
-        rig.fixture.takes_over = Some(rig.session.interlock.clone());
-        let reply = rig.ask(rig.request("preview", json!({ "scope": "display" })));
-        assert_eq!(code(&reply), "interrupted", "{reply}");
-        assert!(reply["evidence"].get("image").is_none());
-        assert!(rig.session.pictures.kept.is_empty());
-        assert_eq!(state_of(&rig), State::Paused(Why::Manual));
-        assert_eq!(std::fs::read_dir(&rig.fixture.pictures_in).map(Iterator::count).unwrap_or(0), 0, "nothing is left on the disk");
-        // The same for a window that a look asked to have pictured.
+        // MENDED to the new fact: the same for a screen is in `tests/display.rs`, where the picture is made after the person's yes; this one is the
+        // window's, which a look asked to have pictured.
         let mut rig = Rig::armed(true);
         rig.fixture.trees.insert(FIXTURE_WINDOW, vec![node("AXGroup", "", (100.0, 100.0, 500.0, 300.0))]);
         let frame = rig.frame();
@@ -4673,14 +5278,17 @@ pub(crate) mod tests {
 
     #[test]
     fn a_pause_that_the_hands_made_takes_the_pictures_away_at_the_next_request() {
-        let mut rig = Rig::on_screen();
-        let reply = rig.ask(rig.request("preview", json!({ "scope": "display" })));
+        // MENDED to the new fact: a screen is never given as a file, so the picture is the window's. The test used a screen.
+        let mut rig = Rig::armed(true);
+        a_canvas(&mut rig);
+        let frame = rig.frame();
+        let reply = rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })));
         let path = PathBuf::from(reply["evidence"]["image"]["path"].as_str().expect("a path"));
         assert!(path.exists());
         let mut takeover = settled(&mut rig);
         assert_eq!(takeover.hear(heard(Kind::KeyDown), rig.fixture.clock, &rig.session.interlock), Heard::Took);
         assert!(path.exists(), "the thread that listens does not reach them");
-        assert_eq!(code(&rig.ask(rig.request("preview", json!({ "scope": "display" })))), "paused");
+        assert_eq!(code(&rig.ask(rig.request("preview", json!({})))), "paused");
         assert!(!path.exists());
     }
 
@@ -5077,10 +5685,12 @@ pub(crate) mod tests {
         let refused = arm_in(&mut Session::new(Arc::new(Interlock::new())), &mut fixture, grant);
         assert_eq!(refused.expect_err("a screen is looked at by a picture").code(), "no_recording");
         assert_eq!(fixture.pictures_taken, 0);
-        // A screen that was approved and then lost the permission gives none either.
-        let mut rig = Rig::on_screen();
+        // A screen that was approved and then lost the permission gives none either (mended to the new fact: the look still says which screen it
+        // is, and the picture, which is a second ask, is the one that is refused).
+        let mut rig = Rig::on_shown_screen();
+        let frame = rig.screen_frame();
         rig.fixture.record = false;
-        assert_eq!(code(&rig.ask(rig.request("preview", json!({ "scope": "display" })))), "no_recording");
+        assert_eq!(code(&rig.screen_picture(&frame, json!(true))), "no_recording");
         assert_eq!(rig.fixture.pictures_taken, 0);
         // A window goes on being read by its tree, and says nothing of a picture that no one asked for; a look that asks for one is told, in the word for the
         // permission, that there is none (mended to the new fact: it used to be a note in a look that had not asked).

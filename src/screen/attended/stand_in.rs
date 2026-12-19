@@ -13,13 +13,30 @@ pub const OUTLINE: &str = "\
   [4] AXSecureTextField \"Password\" = \"hunter2\" enabled at 10,80 200x24
 ";
 
+/// A picture as the Mac's adapter gives one of a screen, as the smallest thing that says what it is: a tiny synthetic stand-in, never anyone's screen.
+pub const SCREEN_PICTURE: &str = "iVBORw0KGgo=";
+
 /// The Mac's adapter as a stand-in with the part of it that matters here: one window, one frame that holds until the person is heard. It keeps what it was asked,
-/// and it names the file of a picture in every look, asked for or not, so that what must never leave the link is seen not to.
+/// and it names the file of a picture in every look, asked for or not, so that what must never leave the link is seen not to. A screen it knows by name, with one
+/// frame, and it gives the bytes of a picture of it, with the words that the person said yes and that nothing was typed, to the ask for one and to no other.
 pub fn the_mac(asked: Arc<Mutex<Vec<Value>>>) -> impl Fn(&Value) -> Value + Send + Sync + 'static {
     move |request: &Value| {
         asked.locked().push(request.clone());
         let element = |number: u64, role: &str, label: &str| json!({ "ref": number, "role": role, "label": label, "enabled": true, "can_press": true, "secure": false, "at": [1, 2, 3, 4] });
         match request["op"].as_str() {
+            Some("preview") if request["scope"] == "display" => {
+                let mut evidence = json!({
+                    "state": "running", "window": "d1.1", "generation": "c1.0000", "frame": "f1.1", "app": "Screen 1", "title": "1440 x 900 points, scale 2",
+                    "display": { "at": [0, 0, 1440, 900], "scale": 2 },
+                    "image": { "available": true, "path": "/private/tmp/pictures/screen.png", "width": 2, "height": 1 },
+                });
+                if request.get("image").is_some() {
+                    evidence["image"] = json!({ "mime": "image/png", "width": 2, "height": 1, "data": SCREEN_PICTURE, "path": "/private/tmp/pictures/screen.png" });
+                    evidence["masked"] = json!(true);
+                    evidence["agreed"] = json!(true);
+                }
+                json!({ "ok": true, "reason": "", "evidence": evidence })
+            }
             Some("preview") => json!({
                 "ok": true, "reason": "", "tree": OUTLINE,
                 "evidence": {
