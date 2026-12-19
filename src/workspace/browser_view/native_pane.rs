@@ -122,6 +122,9 @@ mod width_tests;
 mod record;
 #[cfg(all(test, feature = "offscreen"))]
 mod record_tests;
+// A tab of a phone's width, the failed requests of its page and the question about a page that did not load, on the prompt of the Thread beside it, through a web view that is let go of, ends or is made again.
+#[cfg(all(test, feature = "offscreen"))]
+mod recovery_prompt_tests;
 
 /// Whose pages the pane shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -934,6 +937,10 @@ impl Workspace {
             let next = native.tabs[at.min(native.tabs.len() - 1)].id;
             native.host.select(next);
             native.current = next;
+            // The failed requests that the sheet shows are those of the page that was closed (its record goes with it, `native_record_follow`): the page that takes its place has none of them.
+            if native.sheet == Some(Sheet::Requests) {
+                native.sheet = None;
+            }
             self.native_in_front_changed(None, window, cx);
         } else {
             self.touch(cx);

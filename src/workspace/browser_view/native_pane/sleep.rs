@@ -135,7 +135,7 @@ impl Workspace {
 
     /// An address is to be opened in the person's pages while the web view is let go of (a link of a Thread, a port, a menu: `browser_navigate_url` asks this before it looks at whether there are
     /// pages). A typed address takes the place of the page that was in front, as it does in the pages themselves (`native_navigate`); a link is a page of its own after the others, or the one of them that
-    /// has that address, and is the page in front (`native_open_link`). The frame that draws the Browser makes the view and opens it with the rest. A window whose Browser was never drawn has no view yet,
+    /// has that address (the one in front first, then the others in their order), and is the page in front (`native_open_link`). The frame that draws the Browser makes the view and opens it with the rest. A window whose Browser was never drawn has no view yet,
     /// and the address that makes its first pane (the `Open` chip of a Thread's local server) is the first page of the new view: it waits as the one page of a view that was let go of, for it went to the
     /// browser of the pictures before, and the pane stood on a blank page. False where the web view is there, or where the pages are not the person's to open it in (the file asks for the pictures, or a
     /// web view could not be made).
@@ -146,7 +146,10 @@ impl Workspace {
         }
         let asleep = self.giving.pages_asleep.get_or_insert_with(SleepingPages::default);
         if by == By::Link {
-            match asleep.urls.iter().position(|kept| same_address(kept, url)) {
+            // The page in front is looked at first and then the others in their order, as the pages themselves do (`tab_for_link`): two pages at one address are two pages, and a link to
+            // that address leaves the one that was in front in front.
+            let in_front = asleep.urls.get(asleep.front).filter(|kept| same_address(kept, url)).map(|_| asleep.front);
+            match in_front.or_else(|| asleep.urls.iter().position(|kept| same_address(kept, url))) {
                 Some(at) => asleep.front = at,
                 None => {
                     asleep.push(url.to_string());
