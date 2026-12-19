@@ -573,11 +573,20 @@ struct Watching<'a, T> {
     cancel: &'a AtomicBool,
     tell: &'a mut dyn FnMut(u64),
     last: u64,
+    /// For the reader of a file that is sent: how long the file is (`with_size`), so that a cancel that comes once all of it was read is not the end of it.
+    whole: Option<u64>,
+    /// Whether the byte that is not the file's was given (`read`).
+    spoiled: bool,
 }
 
 impl<'a, T> Watching<'a, T> {
     fn new(inner: T, cancel: &'a AtomicBool, tell: &'a mut dyn FnMut(u64)) -> Self {
-        Watching { inner, done: 0, cancel, tell, last: 0 }
+        Watching { inner, done: 0, cancel, tell, last: 0, whole: None, spoiled: false }
+    }
+
+    fn with_size(mut self, size: u64) -> Self {
+        self.whole = Some(size);
+        self
     }
 
     fn counted(&mut self, bytes: usize) {
@@ -595,7 +604,17 @@ impl<'a, T> Watching<'a, T> {
 
 impl<T: Read> Read for Watching<'_, T> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        self.check()?;
+        if let Err(stopped) = self.check() {
+            // All of the file has been read, and the person ends the send while the last of it is on its way. Ending the copy here would close the far end's input where a whole
+            // file ends, and the far end would put the file in place and say so a moment after the person was told that nothing was left behind. One byte more than the far end
+            // was told to expect makes it refuse, as it refuses a file that came short (`SHORT`). The byte is not the file's: it is not counted and nothing is told of it.
+            if self.whole == Some(self.done) && !self.spoiled && !buffer.is_empty() {
+                self.spoiled = true;
+                buffer[0] = 0;
+                return Ok(1);
+            }
+            return Err(stopped);
+        }
         let read = self.inner.read(buffer)?;
         self.counted(read);
         Ok(read)
@@ -632,9 +651,9 @@ fn sum_of(file: &mut File, cancel: &AtomicBool) -> Result<String, Failure> {
     Ok(sha.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-/// Sends the file of `plan`. `tell` is given how many bytes have gone, now and then; `cancel` set ends it. The file is summed first, and the sum goes
-/// before it: the far end sums what it receives and puts it in place only when the two are the same, so that a file that changed while it was read,
-/// or bytes that were damaged on the way, are not put in place. A file that is not the size it had when the person looked is not sent.
+/// Sends the file of `plan`. `tell` is given how many bytes have gone, now and then; `cancel` set ends it, and nothing is put in place after it, even when it comes with the last of the file
+/// (`Watching`). The file is summed first, and the sum goes before it: the far end sums what it receives and puts it in place only when the two are the same, so that a file that changed
+/// while it was read, or bytes that were damaged on the way, are not put in place. A file that is not the size it had when the person looked is not sent.
 pub fn send(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &mut dyn FnMut(u64)) -> Result<(), Failure> {
     let mut file = File::open(&plan.from).map_err(|error| Failure::Said(crate::io_words::cannot("read", &plan.from, &error)))?;
     let meta = file.metadata().map_err(|error| Failure::Said(crate::io_words::cannot("read", &plan.from, &error)))?;
@@ -652,7 +671,7 @@ pub fn send(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &
     }
     let sum = sum_of(&mut file, cancel)?;
     file.rewind().map_err(|error| Failure::Said(crate::io_words::cannot("read", &plan.from, &error)))?;
-    let mut body = io::Cursor::new(format!("{sum}\n").into_bytes()).chain(Watching::new(file, cancel, tell));
+    let mut body = io::Cursor::new(format!("{sum}\n").into_bytes()).chain(Watching::new(file, cancel, tell).with_size(size));
     let done = ssh.put(&receive_script(&plan.to, size, &plan.guard), &mut body);
     // The far end can have put the file in place without a word of it coming back only when all of the file was read for it: less than that came short there, and nothing was put in place.
     let whole_gone = body.into_inner().1.done >= size;
@@ -1042,6 +1061,12 @@ mod guard_tests;
 #[cfg(all(test, unix))]
 #[path = "transfer_lost_answer_tests.rs"]
 mod lost_answer_tests;
+
+/// A move that is cut off after some of its bytes, or that the person ends part way, and the second try that follows: the file that was at the place is as it was, nothing of the new one is under its
+/// name or beside it, and the second try is held to what is at the place then.
+#[cfg(all(test, unix))]
+#[path = "transfer_cut_tests.rs"]
+mod cut_tests;
 
 /// A fetch that fails while a program holds the part that it wrote or the file that it was to replace: what it tells, what is left in the folder, and what goes once the program lets go.
 #[cfg(all(test, windows))]
