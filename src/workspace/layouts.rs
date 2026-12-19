@@ -313,8 +313,9 @@ impl Workspace {
         self.after_move(window, cx);
     }
 
-    /// The window is made the size that was kept, fitted to the screens there are now: whole on a screen, not below the least it works at (`WindowState::placed`). A window that is full screen or
-    /// maximized, or has no screen to be put on, is left as it is. GPUI moves no window that is open, so where it stands is the person's (a window that is opened again goes to its kept place).
+    /// The window is made the size that was kept, fitted to the screens there are now: whole on a screen, not below the least it works at (`WindowState::placed`), and no bigger than what is left of the
+    /// screen it stands on from its corner (`size_in_room`). A window that is full screen or maximized, or has no screen to be put on, is left as it is. GPUI moves no window that is open, so where it
+    /// stands is the person's (a window that is opened again goes to its kept place).
     fn fit_window_to(&mut self, saved: Option<crate::config::WindowState>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(saved) = saved else {
             return;
@@ -325,10 +326,28 @@ impl Workspace {
         let Some((bounds, _)) = crate::app::place_on_screens(saved, LEAST_SIZE, cx) else {
             return;
         };
-        let now = window.bounds().size;
-        let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-        if (f32::from(now.width) - width).abs() > 2.0 || (f32::from(now.height) - height).abs() > 2.0 {
-            window.resize(bounds.size);
+        let here = window.bounds();
+        // The screen the window is on; a window that names a screen that is gone (the system has not said yet where it went) is counted on the main one, as the window of an agent is.
+        let room = window.display(cx).or_else(|| cx.primary_display()).map(|display| display.visible_bounds());
+        let wanted = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+        let (width, height) = room.map_or(wanted, |room| {
+            let room = (f32::from(room.origin.x), f32::from(room.origin.y), f32::from(room.size.width), f32::from(room.size.height));
+            size_in_room(wanted, (f32::from(here.origin.x), f32::from(here.origin.y)), room, LEAST_SIZE)
+        });
+        if (f32::from(here.size.width) - width).abs() > 2.0 || (f32::from(here.size.height) - height).abs() > 2.0 {
+            window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)));
         }
     }
+}
+
+/// How big the window is made when it is asked to be `wanted` (wide, high), its top left corner stands at `at` and its screen leaves `room` (left, top, wide, high) for windows; the window and the screen are
+/// counted from the same corner (`Window::bounds`, `PlatformDisplay::visible_bounds`). A window that is made bigger grows to the right and down from where it stands, so one that was kept on a bigger screen, or
+/// on a monitor that was unplugged since, would reach past the right edge or the foot of this one, with the field of its Thread out of sight. It is made no bigger than what is left from its corner, and never
+/// smaller than `least`, which is where it stops working. A place that is not a number sets no limit.
+pub(super) fn size_in_room(wanted: (f32, f32), at: (f32, f32), room: (f32, f32, f32, f32), least: (f32, f32)) -> (f32, f32) {
+    if ![wanted.0, wanted.1, at.0, at.1, room.0, room.1, room.2, room.3].iter().all(|value| value.is_finite()) {
+        return wanted;
+    }
+    let (right, foot) = (room.0 + room.2, room.1 + room.3);
+    (wanted.0.min(right - at.0).max(least.0), wanted.1.min(foot - at.1).max(least.1))
 }

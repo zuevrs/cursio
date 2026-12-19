@@ -1,0 +1,94 @@
+//! A layout is put back after a screen went, in windows of GPUI's test platform with stand-in panes: nothing is started, no agent is run and no file is written. What is looked at is that the window
+//! is whole on the screen it is on once the layout is picked (a window that is made bigger grows right and down from where it stands, and GPUI moves none that is open), that each pane is the pane it was
+//! (the same terminal, the same words in its field), where the floats and the keyboard are, and that nothing was closed or made for the change. How a place is worked out against the screens there are
+//! is `named_layouts/tests.rs`, and where a window is opened again is `app/place_restart_tests.rs`. No test here pins a word, a size or a colour of the window.
+
+use super::*;
+use crate::workspace::layouts::size_in_room;
+
+/// How far the window reaches past the right edge and the foot of the screen it is on, in points: nothing, or less than that, where it is whole. A window that names a screen that is gone is counted on the
+/// main one, as the window is fitted. The window and the screen are counted from the same corner.
+fn reach_past(cx: &mut TestAppContext, handle: AnyWindowHandle) -> (f32, f32) {
+    cx.update_window(handle, |_, window, cx| {
+        let here = window.bounds();
+        let room = window.display(cx).or_else(|| cx.primary_display()).expect("a screen is left").visible_bounds();
+        (f32::from(here.right() - room.right()), f32::from(here.bottom() - room.bottom()))
+    })
+    .expect("the window is open")
+}
+
+fn window_size(cx: &mut TestAppContext, handle: AnyWindowHandle) -> (f32, f32) {
+    cx.update_window(handle, |_, window, _| (f32::from(window.bounds().size.width), f32::from(window.bounds().size.height))).expect("the window is open")
+}
+
+// The numbers are a laptop's: the menu bar over its screen and the Dock under it.
+#[test]
+fn a_window_is_made_no_bigger_than_what_is_left_of_its_screen_from_its_corner_and_not_below_the_least() {
+    let room = (0.0, 38.0, 1512.0, 944.0);
+    let least = (560.0, 360.0);
+    assert_eq!(size_in_room((1200.0, 800.0), (150.0, 60.0), room, least), (1200.0, 800.0), "what fits is as it was asked");
+    assert_eq!(size_in_room((1512.0, 944.0), (150.0, 60.0), room, least), (1362.0, 922.0), "the size of the whole screen, from a corner that is not the screen's, is cut at its right edge and its foot");
+    assert_eq!(size_in_room((1200.0, 800.0), (1400.0, 900.0), room, least), least, "near the edge there is less than the window works at: it is never made smaller than that");
+    assert_eq!(size_in_room((1512.0, 944.0), (-40.0, 0.0), room, least), (1512.0, 944.0), "a corner above or to the left of the screen leaves the whole of it");
+    assert_eq!(size_in_room((900.0, 600.0), (f32::NAN, 60.0), room, least), (900.0, 600.0), "a corner that is not a number sets no limit");
+}
+
+#[gpui_kit::test]
+fn a_layout_kept_on_a_bigger_screen_is_put_back_whole_on_the_screen_that_is_left_with_every_thread_as_it_was(cx: &mut TestAppContext) {
+    let ((_guard, handle, view), first) = two_floats(cx);
+    // A Thread in a tile, one in the float that has the keyboard, and one in the other tab, each with words in its field that were not sent.
+    for pane in [1, 2, 5] {
+        make_thread(cx, handle, &view, pane, pane);
+        type_in(cx, handle, &view, pane, &format!("words {pane}"));
+    }
+    act(cx, handle, &view, |ws, window, cx| {
+        ws.active = 0;
+        ws.tabs[0].focused = 2;
+        ws.focus_current(window, cx);
+    });
+    let (panes, stood, keyboard) = (identity(cx, &view), floats_of(cx, &view, first), front(cx, &view));
+    assert_eq!(keyboard, (0, 2), "the keyboard is in the float");
+
+    // A second monitor is there, and the layout is kept on a window as big as that screen.
+    cx.simulate_display_added(gpui_kit::DisplayId::new(2), None);
+    act(cx, handle, &view, |ws, _, _| ws.window_state = Some(WindowState { x: 0.0, y: 0.0, width: 1900.0, height: 1060.0, maximized: false }));
+    pick(cx, handle, &view, "wide");
+    assert_eq!(named::counts(&kept_layouts(cx, &view)[0]), (2, 5), "two tabs and five panes, the floating ones among them");
+
+    // The floats are put back in the split by hand, the monitor is unplugged and the screen that is left is of another scale.
+    act(cx, handle, &view, |ws, window, cx| {
+        assert!(ws.return_to_split(2, window, cx) && ws.return_to_split(3, window, cx), "both panes are docked");
+    });
+    cx.simulate_display_removed(gpui_kit::DisplayId::new(2));
+    cx.simulate_window_scale_factor_change(handle, 1.0);
+    settle(cx, handle);
+
+    // The layout is picked: the panes are as it says, and the window is the size it was kept at as far as the screen that is left allows from where the window stands, so that it is whole on it.
+    pick(cx, handle, &view, "wide");
+    let (right, foot) = reach_past(cx, handle);
+    assert!(right <= 0.5 && foot <= 0.5, "the window is whole on its screen: it reaches {right} points past the right edge and {foot} past the foot");
+    let (width, height) = window_size(cx, handle);
+    assert!(width >= 560.0 && height >= 360.0, "and it is not below the least it works at: {width} x {height}");
+    assert_eq!(floats_of(cx, &view, first), stood, "each float is in its corner at its size again");
+    assert_eq!(front(cx, &view), keyboard, "the keyboard is in the pane that had it");
+    assert_eq!(identity(cx, &view), panes, "no pane was started, closed or made again");
+    for pane in [1, 2, 5] {
+        assert_eq!(draft_of(cx, &view, pane), format!("words {pane}"), "the words in the field of the Thread in pane {pane} are where they were");
+    }
+
+    // The window was made smaller by the system, and the screen of it went before the system said where the window is: the layout, in place already, is picked from the main screen that is there.
+    cx.simulate_window_resize(handle, gpui_kit::size(gpui_kit::px(1000.0), gpui_kit::px(700.0)));
+    cx.simulate_display_added(gpui_kit::DisplayId::new(3), None);
+    let own = cx.update_window(handle, |_, window, cx| window.display(cx).map(|display| display.id())).expect("the window is open").expect("the window is on a screen");
+    cx.simulate_display_removed(own);
+    settle(cx, handle);
+    pick(cx, handle, &view, "wide");
+    let (right, foot) = reach_past(cx, handle);
+    assert!(right <= 0.5 && foot <= 0.5, "from a screen that is gone too, the window is whole on the main one: {right} points past the right edge and {foot} past the foot");
+    assert_eq!(floats_of(cx, &view, first), stood, "the floats stayed");
+    assert_eq!(front(cx, &view), keyboard);
+    assert_eq!(identity(cx, &view), panes);
+    for pane in [1, 2, 5] {
+        assert_eq!(draft_of(cx, &view, pane), format!("words {pane}"), "the words in pane {pane} are where they were");
+    }
+}
