@@ -1565,6 +1565,8 @@ impl Workspace {
         }
         if self.files.open && self.files.card.view == View::Changes {
             self.card_count_changes(&root, false, cx);
+            // The other repositories of a Thread that works in more than one are counted for the row over the Changes (`repo_changes.rs`).
+            self.repos_follow(cx);
         }
         if self.files.open {
             // What the last turn of a Thread changed (the first group of the changes) is read while the panel is there, whichever

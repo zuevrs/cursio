@@ -6,7 +6,8 @@
 //! panel is then back on the folder of the pane.
 //!
 //! Every button of the panel acts on the repository that is shown, which is the one whose name is lit. What would put a request on the agent's line is not offered while another repository than the Thread's own is
-//! shown: the agent works in the folder it was started in, and a "commit" on its line would be taken for that one. The review of the listed changes is still offered, and names the folder it is about.
+//! shown: the agent works in the folder it was started in, and a "commit" on its line would be taken for that one. The review of the listed changes is still offered, and names the folder it is about; so do the
+//! lines, the pieces and the comments of a change that are put on the agent's prompt (`told_where_it_is`), for two repositories may each have a file of the same name.
 
 use super::*;
 use crate::project_folders::place_labels;
@@ -78,10 +79,14 @@ impl Workspace {
     /// The folder that the panel at the right follows: the one it was turned to while that holds (`kept_turn`), else the folder of the pane in front. A choice that no longer holds is let go here, so that
     /// the panel goes back to the pane by itself.
     pub(super) fn panel_directory(&mut self, cx: &gpui_kit::App) -> Option<PathBuf> {
+        let front = self.tabs.get(self.active).map(|tab| tab.focused);
+        // The list that puts the repositories together is the choice of one pane and holds while that pane works in more than one repository.
+        if self.files.repos.together.is_some() && (self.files.repos.together != front || self.thread_places(cx).is_none()) {
+            self.files.repos.together = None;
+        }
         if self.files.turned.is_none() {
             return self.current_directory(cx);
         }
-        let front = self.tabs.get(self.active).map(|tab| tab.focused);
         let also = self.thread_places(cx).map(|(_, also)| also).unwrap_or_default();
         match kept_turn(self.files.turned.as_ref(), front, &also) {
             Some(place) => Some(place),
@@ -94,12 +99,19 @@ impl Workspace {
 
     /// Turns the panel to `place`, a folder that the Thread in front has besides its own, or back to its own folder (`None`).
     pub(super) fn turn_panel_to(&mut self, place: Option<PathBuf>, cx: &mut Context<Self>) {
+        // A file that was pressed and waits for the panel is not looked at after another turn: the person's last word is the one that holds.
+        self.files.repos.let_go_of_the_press();
         let front = self.tabs.get(self.active).map(|tab| tab.focused);
         let turned = match (front, place) {
             (Some(pane), Some(place)) => Some(Turned { pane, place }),
             _ => None,
         };
+        // A repository is chosen by name: the list that puts them together is let go, even where the choice is the one that already holds.
+        let was_together = self.files.repos.together.take().is_some();
         if self.files.turned == turned {
+            if was_together {
+                cx.notify();
+            }
             return;
         }
         self.files.turned = turned;
@@ -109,6 +121,12 @@ impl Workspace {
     /// Whether the panel shows a repository other than the Thread's own, so that what it offers to ask of the agent would be taken for the agent's own folder.
     pub(super) fn panel_is_turned(&self) -> bool {
         self.files.turned.is_some()
+    }
+
+    /// What a Thread's draft is given about a change (lines of it, a piece, the comments on it), told where it is when the panel shows a repository other than the Thread's own: `folder` is where
+    /// the change was read, and the words end with it as the review of the listed changes does (`for_the_agent::with_origin`). With the panel on the Thread's own folder the words are not touched.
+    pub(super) fn told_where_it_is(&self, words: String, folder: &Path) -> String {
+        crate::project_folders::for_the_agent::with_origin(words, self.panel_is_turned().then_some(folder))
     }
 
     /// The row of plain words over the files and the changes that names the repositories of the Thread in front and lights the one that is shown, with its branch where that is known. Its words are the folders'
@@ -124,16 +142,20 @@ impl Workspace {
         let theme = self.theme;
         let shown = self.files.turned.as_ref().map(|turned| turned.place.clone());
         let branch = self.files.tree.as_ref().and_then(|tree| tree.branch()).map(str::to_string);
+        // Over the Changes each word also says how many files have changed in its repository, and a last word lists them all together (`repo_changes.rs`).
+        let counting = view == card::View::Changes;
+        let together = counting && self.repos_together();
+        let mut counts: Vec<Option<(usize, bool)>> = Vec::new();
         let mut row = div().flex_none().flex().flex_wrap().items_center().gap(px(2.0)).px(px(crate::design::SM)).pt(px(crate::design::XS));
         for (ix, repo) in repos.iter().enumerate() {
-            let chosen = match &shown {
-                Some(place) => !repo.own && crate::os_fs::same_place(place, &repo.place),
-                None => repo.own,
-            };
-            let words = match (&branch, chosen) {
-                (Some(branch), true) => format!("{} \u{b7} {branch}", repo.label),
-                _ => repo.label.clone(),
-            };
+            let chosen = !together
+                && match &shown {
+                    Some(place) => !repo.own && crate::os_fs::same_place(place, &repo.place),
+                    None => repo.own,
+                };
+            let changed = if counting { self.repo_changed(repo, self.repo_is_live(repo)) } else { None };
+            counts.push(changed);
+            let words = repo_changes::segment_words(&repo.label, branch.as_deref().filter(|_| chosen), changed);
             let name = format!("files-repo-{ix}");
             let place = (!repo.own).then(|| repo.place.clone());
             let (clicked, keyed) = (place.clone(), place);
@@ -153,6 +175,23 @@ impl Workspace {
                 window,
                 cx,
                 move |this, _, cx| this.turn_panel_to(keyed.clone(), cx),
+            ));
+        }
+        if counting {
+            let name = "files-repo-all";
+            let words = repo_changes::segment_words(tr!("All"), None, repo_changes::total_changed(&counts));
+            row = row.child(self.card_stop(
+                name,
+                probe::named(
+                    controls::segment(SharedString::from(name), words, together, theme)
+                        .px(px(crate::design::SM))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_all_repos(cx))),
+                    move || name.to_string(),
+                ),
+                crate::design::Form::Chip.corner(),
+                window,
+                cx,
+                |this, _, cx| this.show_all_repos(cx),
             ));
         }
         Some(row.into_any_element())

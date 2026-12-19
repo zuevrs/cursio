@@ -14,7 +14,7 @@ fn places(words: &[&str]) -> Vec<PathBuf> {
 }
 
 /// What an engine says when it began a session and the agent has the folders in `given` and was held back from the ones in `held`.
-fn told(given: &[&str], held: &[&str]) -> Event {
+pub(super) fn told(given: &[&str], held: &[&str]) -> Event {
     let mut entries: Vec<Entry> = given
         .iter()
         .enumerate()
@@ -26,7 +26,7 @@ fn told(given: &[&str], held: &[&str]) -> Event {
     Event::Declared { said }
 }
 
-fn opens() -> Vec<Event> {
+pub(super) fn opens() -> Vec<Event> {
     vec![Event::Reset, Event::Hello { who: "Claude Code".into(), cwd: "/w/app".into(), ready: true, session: Some("s-repos".into()) }]
 }
 

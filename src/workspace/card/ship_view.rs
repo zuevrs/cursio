@@ -2099,7 +2099,11 @@ impl Workspace {
     /// no element holds. Keep it as `card_changes` is: the two must say the same thing, or two elements hold one handle, or none does.
     pub(in crate::workspace) fn changes_list_is_drawn(&self) -> bool {
         let ship = &self.files.card.ship;
-        self.files.tree.is_some() && !matches!(ship.trouble, Some(gitops::Error::NotARepo | gitops::Error::NoGit | gitops::Error::Damaged { .. })) && ship.read.is_some()
+        // The list that puts the repositories together stands in its place (`changes_body`): the handle is then the body's.
+        !self.repos_together()
+            && self.files.tree.is_some()
+            && !matches!(ship.trouble, Some(gitops::Error::NotARepo | gitops::Error::NoGit | gitops::Error::Damaged { .. }))
+            && ship.read.is_some()
     }
 
     /// Opens the Changes panel if closed and puts keyboard focus on its changes list, selecting the peeked change or the current pick.

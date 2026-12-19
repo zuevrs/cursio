@@ -2257,6 +2257,10 @@ mod project_roots_tests;
 mod project_repos;
 #[cfg(all(test, feature = "offscreen"))]
 mod project_repos_tests;
+// What each of those repositories has changed: the counts in the row, and the list that puts them together (`repo_changes.rs`).
+mod repo_changes;
+#[cfg(all(test, feature = "offscreen"))]
+mod repo_changes_tests;
 // Control-G in the field of a Thread: the draft goes to the person's own editor in a tab of its own and comes back when the editor ends (`draft_edit.rs`).
 mod draft_edit;
 #[cfg(all(test, feature = "offscreen", unix))]
@@ -3175,6 +3179,8 @@ struct FilesPanel {
     following: Option<PathBuf>,
     /// The repository that the panel was turned to, when the Thread in front works in more than one (`project_repos.rs`): it is followed in place of the folder of the pane while it holds.
     turned: Option<project_repos::Turned>,
+    /// What was read of the other repositories of that Thread, and whether the Changes list them together (`repo_changes.rs`).
+    repos: repo_changes::Reads,
     /// The folders of panes that did not answer when the files were asked where they are rooted, and were said so: said once, and again only after one has answered in between.
     silent: std::collections::HashSet<PathBuf>,
     /// The folder of the pane in front, while it has not answered where its files are rooted (`files_rooted`): the panel says so, and what it is waiting for, in place of the files of the folder that it showed

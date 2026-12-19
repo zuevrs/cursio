@@ -142,6 +142,12 @@ impl Workspace {
         self.pile_open(root, Of::Alone, vec![Entry::new(Src::Change(change, scope), None)], None, window, cx);
     }
 
+    /// The whole change of a file of the folder `root` as the one card of a list of its own, whatever the Changes list of the panel holds: a file pressed in the list that puts the repositories together is the file of the folder
+    /// it was pressed in, and one of the same name in the panel's list is another repository's.
+    pub(in crate::workspace) fn card_peek_alone(&mut self, root: PathBuf, change: crate::disk::Change, window: &mut Window, cx: &mut Context<Self>) {
+        self.pile_open(root, Of::Alone, vec![Entry::new(Src::Change(change, None), None)], None, window, cx);
+    }
+
     /// Opens one file of an older turn in the panel, from the rows of the picker: the review of THAT turn, with the card of this file at the top. What that turn did to each file is read from
     /// the turn's two trees out of the way of the window. It is only looked at (see `Peek::turn`).
     pub(in crate::workspace) fn card_peek_past(&mut self, number: u32, file: super::super::card::turn_pick::TurnFile, window: &mut Window, cx: &mut Context<Self>) {

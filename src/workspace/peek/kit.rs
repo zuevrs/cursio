@@ -343,6 +343,7 @@ impl Workspace {
             Some((from, to)) => selection_between(&peek.path, peek.from.as_deref(), shown, &lines, from, to),
             None => selection_for_agent(&peek.path, shown, &lines),
         };
+        let text = self.told_where_it_is(text, peek.root.as_path());
         if target == Target::Agent {
             self.send_to_agent(Send::Hunk(text), window, cx);
         } else if self.paste_into_focused_or_chat(&text, window, cx) {

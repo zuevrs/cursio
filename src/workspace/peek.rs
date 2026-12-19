@@ -1064,7 +1064,7 @@ impl Workspace {
             return;
         }
         comments.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.new.or(a.old).cmp(&b.new.or(b.old))));
-        let text = diff::review_for_agent(&comments);
+        let text = self.told_where_it_is(diff::review_for_agent(&comments), review.root.as_path());
         if target == Target::Agent {
             self.send_to_agent(Send::Review(text), window, cx);
         } else if self.review_chip_in_front(&text, cx) || self.paste_into_focused_or_chat(&text, window, cx) {
@@ -1117,7 +1117,7 @@ impl Workspace {
         let Some(peek) = self.files.card.peek.as_ref() else { return };
         let Looked::Shown(shown) = &peek.state else { return };
         let Some(hunk) = shown.hunks.get(ix) else { return };
-        let text = hunk.for_agent(&peek.path);
+        let text = self.told_where_it_is(hunk.for_agent(&peek.path), peek.root.as_path());
         if target == Target::Agent {
             self.send_to_agent(Send::Hunk(text), window, cx);
         } else if self.paste_into_focused_or_chat(&text, window, cx) {

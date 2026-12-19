@@ -104,6 +104,11 @@ impl Workspace {
     /// The body of the Changes tab in `rect`, the room of the whole panel: the list alone while no change is looked at, and with one the list and the diff as `changes_columns` shares the tab.
     /// The diff's own element holds the keys of the change (`render_peek`), so a diff beside the list is read, scrolled, commented and sent to the agent as it was over the panes.
     pub(in crate::workspace) fn changes_body(&self, rect: Rect, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        // The repositories of the Thread listed together: no change is looked at beside it (it is put away when they are asked for), and the list is all there is (`repo_changes.rs`).
+        if self.repos_together() {
+            self.files.change_seen.set(None);
+            return self.repos_overview(rect.w, window, cx);
+        }
         let body = (rect.h - DOCK_HEAD).max(0.0);
         let how = changes_columns(rect.w, body, self.card_peeking());
         self.files.change_seen.set((how != Changes::List).then_some(ChangeSeen { panel: rect.w, body, how }));
