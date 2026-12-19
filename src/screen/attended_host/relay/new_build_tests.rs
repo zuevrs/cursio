@@ -1,6 +1,8 @@
 //! The recipe of a task, through the command's own boundary (`Relay::answer`, what the socket of `cursio screen attended` hands every call to) over the real adapter of the agent, the
 //! station, the strip, the guard and the controller, and a platform that has two builds of one program on it. What an agent is given after a task, and what of it does not carry over to the
-//! next build of the program: the window, the frames, the lease and the person's yes are all new, and each step is found again by what the element is.
+//! next build of the program: the window, the frames, the lease and the person's yes are all new, and each step is found again by what the element is. Also who may do steps that were written
+//! somewhere else (a helper's text is done by the Thread the person chose, after that Thread's own look, and the helper's program reaches nothing), and what is left of the person's yes to a
+//! step after they were in another Thread (nothing: the step is asked again).
 //!
 //! The same boundary for a picture: what an agent that asks for the picture of a frame is told today. It is a refusal in words from the first layer that has one to give (the agent's adapter
 //! for an agent that takes none, the Mac's link for the rest, the lease for a display), and nothing that a careless platform put into a look (a picture, where it kept it) goes on, and no
@@ -91,6 +93,8 @@ struct Fixture {
     screen: Arc<Builds>,
     strip: Arc<Own>,
     queue: Queue,
+    /// The agent that the card of each Thread names as the one that gets the window: the agent that the window told the station of.
+    agents: Mutex<HashMap<String, &'static str>>,
     _alone: MutexGuard<'static, ()>,
 }
 
@@ -117,7 +121,7 @@ fn fixture_over(builds: Builds) -> Fixture {
     let agent = Arc::new(AgentAdapter::standing_in(Arc::new(Attended::new())));
     let station = Station::new(screen.clone(), agent, strip.clone(), run);
     let relay = Relay::new(station.clone(), Arc::new(programs()), Arc::new(Panes::new(station.clone(), Arc::new(shells))));
-    Fixture { station, relay, screen, strip, queue, _alone: alone }
+    Fixture { station, relay, screen, strip, queue, agents: Mutex::new(HashMap::new()), _alone: alone }
 }
 
 fn told(answer: &str) -> (Value, bool) {
@@ -172,19 +176,27 @@ impl Fixture {
 
     /// The window says the Thread has an agent and a person at it, and that it is the one in front.
     fn thread(&self, thread: &str) {
+        self.agents.locked().insert(thread.to_string(), "Claude");
         self.station.thread_began(thread, ThreadFacts { agent: "claude".to_string(), initialize: initialize(), a_person_is_at_it: true, pane: pane_of(thread) });
     }
 
     /// The same, for an agent that takes pictures.
     fn thread_with_pictures(&self, thread: &str) {
+        self.agents.locked().insert(thread.to_string(), "Codex");
         self.station.thread_began(thread, ThreadFacts { agent: "codex".to_string(), initialize: takes_pictures(), a_person_is_at_it: true, pane: pane_of(thread) });
     }
 
-    /// The person chooses a window in the Thread's strip and presses Share: a look, and nothing more.
+    /// The window says that a program which an agent started, and not a person, runs in the Thread: the helper of an agent that is in another Thread.
+    fn helper(&self, thread: &str) {
+        self.station.thread_began(thread, ThreadFacts { agent: "claude".to_string(), initialize: initialize(), a_person_is_at_it: false, pane: pane_of(thread) });
+    }
+
+    /// The person chooses a window in the Thread's strip and presses Share: a look, and nothing more. The card names the agent that the window said runs in the Thread.
     fn go(&self, thread: &str, scope: ui::Scope) {
+        let agent = self.agents.locked().get(thread).copied().unwrap_or("Claude").to_string();
         let request = {
             let mut strip = self.strip.0.locked();
-            strip.choose(thread, ui::Recipient { agent: "Claude".to_string(), computer: None }, scope, ui::Asked::Person).expect("a window may be chosen");
+            strip.choose(thread, ui::Recipient { agent, computer: None }, scope, ui::Asked::Person).expect("a window may be chosen");
             strip.intend(ui::Intent::Share).expect("the share asks")
         };
         self.station.request(request);
@@ -507,6 +519,48 @@ fn the_persons_hand_holds_the_replay_back_and_their_stop_ends_it_at_the_step_it_
 }
 
 #[test]
+fn a_yes_to_a_step_that_became_risky_does_not_outlast_the_persons_visit_to_another_thread_and_the_step_is_asked_again() {
+    let (fx, _recipe) = in_the_next_build();
+    let before = fx.screen.pressed();
+    let by_meaning = json!({ "role": "AXButton", "name": "Save and send" });
+    let press = json!({ "kind": "press" });
+    let tree = fx.look(IN_THREAD);
+    let (asked, was_error) = fx.acts(IN_THREAD, &tree["frame"], by_meaning.clone(), press.clone());
+    assert!(was_error && code(&asked) == "needs_approval", "{asked}");
+    fx.answers(true);
+
+    // The person goes to another Thread before the agent does the step: the lease waits for them there, and the yes that was given for the screen as it was is not kept for when they are back.
+    fx.station.select(Some(OTHER));
+    fx.settle();
+    let (away, was_error) = fx.say(IN_THREAD, preview());
+    assert!(was_error && code(&away) == "paused", "{away}");
+    let (held, was_error) = fx.acts(IN_THREAD, &tree["frame"], by_meaning.clone(), press.clone());
+    assert!(was_error && code(&held) == "paused", "{held}");
+    assert_eq!(fx.screen.pressed(), before, "nothing was done while the person was elsewhere");
+
+    fx.station.select(Some(THREAD));
+    fx.settle();
+    fx.press(ui::Intent::Resume);
+    let tree = fx.look(IN_THREAD);
+    let (again, was_error) = fx.acts(IN_THREAD, &tree["frame"], by_meaning.clone(), press.clone());
+    assert!(was_error && code(&again) == "needs_approval", "the person is asked again: {again}");
+    assert!(matches!(fx.question().map(|ask| ask.kind), Some(ui::AskKind::Risky(ui::Risk::Send))), "{:?}", fx.question());
+    assert_eq!(fx.screen.pressed(), before, "nothing was done on the yes of before");
+
+    // The new yes is for what they see now, and doing the step uses it up.
+    fx.answers(true);
+    let (done, was_error) = fx.acts(IN_THREAD, &tree["frame"], by_meaning.clone(), press.clone());
+    assert!(!was_error, "{done}");
+    let pressed = fx.screen.pressed();
+    assert_eq!(pressed.len(), before.len() + 1);
+    assert_eq!(pressed.last().map(String::as_str), Some("w-b Save and send"));
+    let tree = fx.look(IN_THREAD);
+    let (once, was_error) = fx.acts(IN_THREAD, &tree["frame"], by_meaning, press);
+    assert!(was_error && code(&once) == "needs_approval", "{once}");
+    assert_eq!(fx.screen.pressed().len(), before.len() + 1);
+}
+
+#[test]
 fn the_recipe_is_of_the_thread_that_did_the_steps_and_of_the_attempt_that_was_not_cancelled() {
     let fx = fixture();
     fx.thread(THREAD);
@@ -542,6 +596,72 @@ fn the_recipe_is_of_the_thread_that_did_the_steps_and_of_the_attempt_that_was_no
     let (not_theirs, was_error) = fx.say(IN_THREAD, replay());
     assert!(was_error && code(&not_theirs) == "not_connected", "{not_theirs}");
     assert_eq!(fx.screen.pressed(), ["w-a Save", "w-a Export", "w-a Open"]);
+}
+
+#[test]
+fn a_recipe_that_a_helper_wrote_is_done_by_the_thread_the_person_chose_after_its_own_look_and_the_helper_reaches_nothing() {
+    let fx = fixture();
+    fx.thread(THREAD);
+    fx.helper(OTHER);
+    fx.station.select(Some(THREAD));
+    // What the helper wrote is text: what each element is called and what is done to it. It looked at no window of the person's, and it holds no lease.
+    let written = [
+        json!({ "selector": { "role": "AXButton", "name": "Export" }, "action": { "kind": "press" } }),
+        json!({ "selector": { "role": "AXButton", "name": "Save" }, "action": { "kind": "press" } }),
+    ];
+    for peer in [IN_THREAD, IN_OTHER] {
+        let (shut, was_error) = fx.say(peer, preview());
+        assert!(was_error && code(&shut) == "not_connected", "nothing is shared yet, with either: {shut}");
+    }
+
+    // The person shares the window with the Thread they chose and lets its agent work it.
+    fx.go(THREAD, window_of(7));
+    fx.work(window_of(7));
+    let frame = fx.look(IN_THREAD)["frame"].clone();
+    let asked = fx.screen.asked.locked().len();
+    // The helper's program is nobody's here: it cannot look, cannot do a step that it wrote and cannot ask for the recipe of what the chosen Thread did.
+    for call in [preview(), replay(), json!({ "op": "act", "frame": frame, "selector": written[0]["selector"], "action": written[0]["action"] })] {
+        let (refused, was_error) = fx.say(IN_OTHER, call);
+        assert!(was_error && code(&refused) == "not_connected", "{refused}");
+    }
+    assert_eq!(fx.screen.asked.locked().len(), asked, "nothing of the helper reached the window");
+    assert!(fx.screen.pressed().is_empty());
+
+    // The agent of the chosen Thread is given the steps in its own words, and does each through its own tool, after a look of its own at the window that is there.
+    for step in &written {
+        let frame = fx.look(IN_THREAD)["frame"].clone();
+        let (done, was_error) = fx.does(IN_THREAD, &frame, step);
+        assert!(!was_error, "{done}");
+    }
+    assert_eq!(fx.screen.pressed(), ["w-a Export", "w-a Save"]);
+    // A step that carries a lease, a Thread, a window or a generation of the helper's wording is refused before anything of it is read: those are the host's to say.
+    let frame = fx.look(IN_THREAD)["frame"].clone();
+    for key in ["thread", "lease", "window", "generation"] {
+        let (too_much, was_error) = fx.say(IN_THREAD, json!({ "op": "act", "frame": frame, "selector": written[0]["selector"], "action": written[0]["action"], key: "x" }));
+        assert!(was_error && code(&too_much) == "host_key", "{key}: {too_much}");
+    }
+    // Nor can it say that the person allowed the step, or that it comes from somewhere that is to be trusted.
+    for claim in ["approved", "consent", "origin", "bot", "trusted"] {
+        let (said, was_error) = fx.say(IN_THREAD, json!({ "op": "act", "frame": frame, "selector": written[0]["selector"], "action": written[0]["action"], claim: true }));
+        assert!(was_error && code(&said) == "unknown_key", "{claim}: {said}");
+    }
+    assert_eq!(fx.screen.pressed().len(), 2);
+
+    // What was done is the chosen Thread's own recipe, which the helper cannot ask for.
+    let recipe = fx.recipe(IN_THREAD);
+    assert_eq!(recipe["steps"].as_array().map(Vec::len), Some(2), "{recipe}");
+    let (not_theirs, was_error) = fx.say(IN_OTHER, replay());
+    assert!(was_error && code(&not_theirs) == "not_connected", "{not_theirs}");
+
+    // The person's Stop ends the task. The same text is done again only after a new share, a new look and the person's yes to work, whoever holds it.
+    fx.press(ui::Intent::Stop);
+    let (over, was_error) = fx.does(IN_THREAD, &frame, &written[0]);
+    assert!(was_error && code(&over) == "not_connected", "{over}");
+    fx.go(THREAD, window_of(7));
+    let tree = fx.look(IN_THREAD);
+    let (looked_only, was_error) = fx.does(IN_THREAD, &tree["frame"], &written[0]);
+    assert!(was_error && code(&looked_only) == "view_only", "{looked_only}");
+    assert_eq!(fx.screen.pressed().len(), 2, "nothing more was done");
 }
 
 #[test]

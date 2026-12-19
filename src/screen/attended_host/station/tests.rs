@@ -87,14 +87,17 @@ impl Scene {
         self.station.thread_began(thread, facts_of(thread));
     }
 
+    /// The person chooses a window in the Thread's strip, the card says that `agent` gets it, and they press Share: the request that asks is made and not yet sent.
+    pub(in crate::screen::attended_host) fn card(&self, thread: &str, agent: &str) -> ui::Request {
+        let mut strip = self.strip.0.locked();
+        let recipient = ui::Recipient { agent: agent.to_string(), computer: None };
+        strip.choose(thread, recipient, window(), ui::Asked::Person).expect("a window may be chosen");
+        strip.intend(ui::Intent::Share).expect("the share asks")
+    }
+
     /// The person chooses a window in the Thread's strip and presses Share.
     pub(in crate::screen::attended_host) fn go(&self, thread: &str) {
-        let request = {
-            let mut strip = self.strip.0.locked();
-            let recipient = ui::Recipient { agent: "Claude".to_string(), computer: None };
-            strip.choose(thread, recipient, window(), ui::Asked::Person).expect("a window may be chosen");
-            strip.intend(ui::Intent::Share).expect("the share asks")
-        };
+        let request = self.card(thread, "Claude");
         self.station.request(request);
         self.settle();
     }

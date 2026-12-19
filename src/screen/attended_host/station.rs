@@ -5,8 +5,10 @@
 //! consent is made here from that press and from nowhere else), and the assembly closes when the lease of that Thread is over, however it ends: stopped, run out, the Thread closed, the window
 //! gone, Escape twice, a Thread that is not the one in front. The next one needs another Go. No setting, no key and no file keeps a yes, and a start of the app begins closed.
 //!
-//! The Thread that asks is verified against what the window says it has open: a Go for a Thread that is not the selected one, that has no agent running here, or that no person began (an
-//! Automation's, or one that another agent started), is refused and nothing is opened.
+//! The Thread that asks is verified against what the window says it has open: a Go for a Thread that is not the selected one, that has no agent running here, that no person began (an
+//! Automation's, or one that another agent started), or whose card named another agent than the one that runs in it now (it was switched after the person was asked), is refused and nothing
+//! is opened. A call of the tool is answered only while the window still says of its Thread what it said at the Go: a Thread that is another agent, in another pane or no person's any more is
+//! not served in the time that the end of its task waits to run.
 //! What the window tells the station (`thread_began`, `thread_ended`, `select`) only says what is open and in front; it lends nothing.
 
 use super::bridge::{Bridge, Face, Runner, Talks};
@@ -43,6 +45,8 @@ struct Task {
     thread: String,
     live: Arc<Live>,
     bridge: Arc<Bridge>,
+    /// What the window said of the Thread when the person pressed Go: its agent, its pane and whether a person is at it. What the person agreed to was that, and no other.
+    facts: ThreadFacts,
 }
 
 pub struct Station {
@@ -167,9 +171,12 @@ impl Station {
 
     /// One call of the tool, as the window's side of the relay hands it over from the process of an agent. `sender` is the Thread that the window verified of the line the call came
     /// on, and no word of the call itself names a Thread: what it says in `arguments` is the agent's request and nothing more (a request that names a Thread, a lease or a host is
-    /// refused by the agent's adapter). It is answered only for the Thread that the open task is for; any other sender, and every call while nothing is open, is refused and reaches no window.
+    /// refused by the agent's adapter). It is answered only for the Thread that the open task is for, and only while the window still says of that Thread what it said at the Go (its agent, its
+    /// pane, a person at it): the end that a change posts (`thread_began`) waits to run, and what was agreed to for one agent is never served to another in the meantime. Any other sender, and every
+    /// call while nothing is open, is refused and reaches no window.
     pub fn relay(&self, sender: &str, arguments: &Value) -> Value {
-        let live = self.task.locked().as_ref().filter(|task| task.thread == sender).map(|task| task.live.clone());
+        let known = self.seen.locked().threads.get(sender).cloned();
+        let live = self.task.locked().as_ref().filter(|task| task.thread == sender && known.as_ref() == Some(&task.facts)).map(|task| task.live.clone());
         match live {
             Some(live) => live.call(sender, arguments),
             None => closed(),
@@ -194,6 +201,12 @@ impl Station {
         // A Thread that no person is at (an Automation's, or one that another agent started) would be refused every call by the door: the Go is refused here, where the person can read why.
         if !facts.a_person_is_at_it {
             return self.refused(owner, "that Thread was not started by you: a window is lent only to a Thread that you began");
+        }
+        // The yes is for who the card said would get the window. An agent that was switched in since is not who the person was asked about: they choose the window again and see the new one.
+        if let ui::Request::Grant { recipient, .. } = &request
+            && !is_the_agent(&recipient.agent, &facts.agent)
+        {
+            return self.refused(owner, "the agent of that Thread was switched since you were asked: choose the window again to see who gets it");
         }
         let mut task = self.task.locked();
         // One task at a time: what the last Go made is over when the next one is pressed.
@@ -233,7 +246,7 @@ impl Station {
                 station.finish(Some(serial));
             }
         });
-        Ok(Task { serial, thread: owner.to_string(), live, bridge })
+        Ok(Task { serial, thread: owner.to_string(), live, bridge, facts: facts.clone() })
     }
 
     /// Closes what is open: the lease is taken back, the Thread is let go, the doors are shut and nothing is left behind. Only the task `only` names, if one is named: an end that was
@@ -295,6 +308,12 @@ fn closed() -> Value {
     json!({ "content": [{ "type": "text", "text": answer.to_string() }], "isError": true })
 }
 
+/// Whether the agent that a card named, as the person read it (`Claude`, `Claude Code`), is the agent whose card of Cursio's has this key (`claude`): the same agent by whichever of its names.
+/// A name that no card knows is nobody's.
+fn is_the_agent(shown: &str, key: &str) -> bool {
+    crate::vendors::by_name(shown).is_some_and(|named| crate::vendors::by_key(key) == Some(named))
+}
+
 /// The station of the app, once the window has made it.
 static APP: OnceLock<Arc<Station>> = OnceLock::new();
 
@@ -333,3 +352,5 @@ pub fn start() -> Option<Arc<Station>> {
 pub(in crate::screen::attended_host) mod tests;
 #[cfg(test)]
 mod refusal_tests;
+#[cfg(test)]
+mod target_tests;
