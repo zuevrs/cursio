@@ -44,6 +44,8 @@ const STEP: f32 = 14.0;
 const MOST_STEPS: usize = 8;
 /// The room a group's heading takes.
 const HEAD_ROOM: f32 = 28.0;
+/// How many bars of a card the place for the older rows of a list has while they are being read.
+const MORE_BARS: usize = 2;
 /// The preview at the side is this wide at most, and a sheet narrower than `SIDE_FROM` has none (the list takes the width).
 const SIDE_WIDTH: f32 = 420.0;
 const SIDE_FROM: f32 = 760.0;
@@ -102,6 +104,11 @@ pub(in crate::chat_ui) struct PickerSheet {
     resting: Option<Task<()>>,
     pub(in crate::chat_ui) focus: FocusHandle,
     scroll: ScrollHandle,
+    /// Room kept after the last row (`grew`), in the points of the window: where the older rows that joined take less room than the place that was kept for them, and the list is scrolled into that
+    /// place, the list would be pulled up to its new end and every row would slide under the pointer. The room that they do not need stays as empty room at the end instead.
+    tail_room: f32,
+    /// The list was last drawn with the place for the older rows at its end, so that what the scroll handle says of it is of this list.
+    more_drawn: bool,
     room: Rc<Cell<(f32, f32)>>,
     /// The copy button that was pressed last (`Props::copies`): its label says `Copied` for as long as the window is open.
     copied: Option<usize>,
@@ -199,6 +206,8 @@ impl PickerSheet {
             resting: None,
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
+            tail_room: 0.0,
+            more_drawn: false,
             room: Rc::new(Cell::new((0.0, 0.0))),
             copied: None,
             _search_changes: changes,
@@ -265,12 +274,23 @@ impl PickerSheet {
     pub(super) fn grew(&mut self, props: Props, scope: Scope, cx: &mut Context<Self>) {
         let lit = self.lit_id().map(str::to_string);
         let wanted = self.previews_wanted();
+        // How far the list is scrolled and how far it goes, as it was drawn with the place for the older rows at its end.
+        let (scrolled, reach) = (-f32::from(self.scroll.offset().y), f32::from(self.scroll.max_offset().y));
+        let drawn = std::mem::take(&mut self.more_drawn);
         let was = std::mem::take(&mut self.shown);
         self.props = props;
         self.scope = scope;
         self.load = Load::Ready;
         let query = self.query(cx);
         self.shown = picker::grown(&was, picker::shown(&self.props, &query));
+        // The place that was kept for the older rows leaves, and the rows that joined stand where it was. Where they take less room than it did and the list is scrolled into it (to its end, as a person
+        // goes to see what else there is), the list would be pulled up to its new end and every row would slide under the pointer: the room that is not taken stays as empty room at the end.
+        self.tail_room = if drawn {
+            let joined: f32 = self.shown.lines.iter().skip(was.lines.len()).map(|line| self.room_of(line)).sum();
+            (scrolled - (reach - MORE_BARS as f32 * scale::lens(CARD_TWO) + joined)).max(0.0)
+        } else {
+            0.0
+        };
         let at = lit.and_then(|id| self.props.items.iter().position(|item| item.id == id));
         self.lit = picker::keep_lit(&self.shown, at);
         // The previews are asked for again only where the older rows changed which are wanted: the rest of the light that is going on is not begun again (the preview that it waits for would come
@@ -286,6 +306,7 @@ impl PickerSheet {
         self.load = Load::Failed(why);
         self.shown = Shown::default();
         self.lit = None;
+        self.tail_room = 0.0;
         cx.notify();
     }
 
@@ -295,6 +316,7 @@ impl PickerSheet {
         self.load = Load::Reading;
         self.shown = Shown::default();
         self.lit = None;
+        self.tail_room = 0.0;
         self.glances.clear();
         self.resting = None;
         cx.notify();
@@ -326,6 +348,12 @@ impl PickerSheet {
         self.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-y)));
     }
 
+    /// What the pane says of the lit row besides its facts, `(who, what)` of each turn, for a test.
+    #[cfg(test)]
+    pub(super) fn glance_turns(&self) -> Option<Vec<(String, String)>> {
+        self.glance().map(|glance| glance.turns.clone())
+    }
+
     fn query(&self, cx: &gpui_kit::App) -> String {
         self.search.read(cx).text().to_string()
     }
@@ -335,6 +363,8 @@ impl PickerSheet {
     fn reshow(&mut self, first: bool, cx: &mut Context<Self>) {
         let query = self.query(cx);
         self.shown = picker::shown(&self.props, &query);
+        // A list that is made anew has no room kept at its end for the rows that were on it before.
+        self.tail_room = 0.0;
         let before = if first { None } else { self.lit };
         self.lit = picker::keep_lit(&self.shown, before);
         if first {
@@ -406,11 +436,28 @@ impl PickerSheet {
         } else {
             picker::on_screen(&self.shown, self.scroll.top_item(), self.scroll.bottom_item())
         };
-        let missing = |at: usize| self.props.items.get(at).is_some_and(|item| item.glance.is_none() && !self.glances.contains_key(&item.id));
+        // A preview that could not be read is asked for again where the light is on its row (the file may be back), and only there: the rows round the light are not read again and again.
+        let missing = |at: usize| {
+            self.props.items.get(at).is_some_and(|item| {
+                item.glance.is_none() && self.glances.get(&item.id).is_none_or(|glance| glance.unreadable && self.lit == Some(at))
+            })
+        };
         picker::read_order(&rows, lit, on_screen, picker::MOST_AHEAD, missing)
             .into_iter()
             .filter_map(|at| self.props.items.get(at).map(|item| item.id.clone()))
             .collect()
+    }
+
+    /// How tall the line of the list is drawn, in the points of the window (what the scroll handle counts in): a group's heading, or a row (`list`, `row`).
+    fn room_of(&self, line: &Line) -> f32 {
+        scale::lens(match line {
+            Line::Head(_) => HEAD_ROOM,
+            Line::Item(at) => match self.props.layout {
+                Layout::Cards if self.props.items.get(*at).is_some_and(|item| !item.detail.is_empty()) => CARD_TWO,
+                Layout::Cards => CARD_ONE,
+                _ => LINE,
+            },
+        })
     }
 
     /// The glance of the lit row: the one its row carries, or the one that was read for it.
@@ -790,6 +837,7 @@ impl PickerSheet {
 
     fn list(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
+        self.more_drawn = false;
         match &self.load {
             Load::Reading => return self.skeleton(),
             Load::Failed(why) => {
@@ -839,7 +887,11 @@ impl PickerSheet {
         // Where the older rows will stand, still: the rows above it do not move when they come.
         if self.load == Load::More {
             let more = self.name_of("more");
-            rows.push(named(div().flex_none().flex().flex_col().children(skeleton_rows(theme, 2)), move || more.clone()).into_any_element());
+            rows.push(named(div().flex_none().flex().flex_col().children(skeleton_rows(theme, MORE_BARS)), move || more.clone()).into_any_element());
+            self.more_drawn = true;
+        }
+        if self.tail_room > 0.0 {
+            rows.push(div().flex_none().h(scale::raw(self.tail_room)).into_any_element());
         }
         let name = self.name_of("list");
         named(

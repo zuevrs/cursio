@@ -88,6 +88,8 @@ pub(super) struct Glance {
     pub turns: Vec<(String, String)>,
     pub chips: Vec<Chip>,
     pub warn: String,
+    /// The file that this is the preview of could not be read: the pane says so, and it is read again when the light is put on the row (the file may be back).
+    pub unreadable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

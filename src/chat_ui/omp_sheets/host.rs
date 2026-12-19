@@ -146,6 +146,12 @@ impl ChatView {
         self.picker_sheet.as_ref().map(|open| open.sheet.read(cx).rows_standing()).unwrap_or_default()
     }
 
+    /// What the pane at the side of the list says of the lit row besides its facts, as `(who, what)` of each turn, for a test: none while the sheet is shut or the row has no preview yet.
+    #[cfg(test)]
+    pub fn picker_sheet_pane_turns(&self, cx: &App) -> Option<Vec<(String, String)>> {
+        self.picker_sheet.as_ref().and_then(|open| open.sheet.read(cx).glance_turns())
+    }
+
     /// Whether the keyboard is in the sheet's search, for a test: where it is not, Escape and Return are not the sheet's.
     #[cfg(test)]
     pub fn picker_sheet_has_keyboard(&self, window: &Window, cx: &App) -> bool {

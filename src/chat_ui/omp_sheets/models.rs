@@ -162,7 +162,7 @@ fn glance_of(fact: &ModelFact, current: bool, roles: &[Role], used: Option<u64>)
     if !blurb.is_empty() {
         facts.push((tr!("about").to_string(), blurb.to_string()));
     }
-    Glance { title: fact.name.clone(), facts, turns: Vec::new(), chips, warn }
+    Glance { title: fact.name.clone(), facts, turns: Vec::new(), chips, warn, unreadable: false }
 }
 
 /// One row for a model, which starts with `lead`: the mark of its company where the list has two companies or more (`props` says).

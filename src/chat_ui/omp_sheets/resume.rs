@@ -384,7 +384,7 @@ pub(super) fn glance_from(past: &Past, preview: &Preview, size: Option<u64>, now
             turns.push((tr!("omp said last").to_string(), preview.last.clone()));
         }
     }
-    Glance { title: past.title.clone(), facts, turns, chips: Vec::new(), warn: String::new() }
+    Glance { title: past.title.clone(), facts, turns, chips: Vec::new(), warn: String::new(), unreadable: preview.unreadable }
 }
 
 #[cfg(test)]
@@ -622,6 +622,15 @@ mod tests {
         assert!(cut.chars().count() <= PREVIEW_CHARS + 1 && cut.ends_with('\u{2026}'), "{}", cut.chars().count());
         assert!(!cut.trim_end_matches('\u{2026}').ends_with('\u{200d}'), "never in the middle of a family");
         assert_eq!(super::cut("  short  "), "short");
+    }
+
+    #[test]
+    fn a_glance_of_a_file_that_could_not_be_read_says_so_so_that_it_can_be_read_again() {
+        let session = past("a", "A", ago(60), "/w");
+        let lost = glance_from(&session, &Preview { unreadable: true, ..Preview::default() }, None, noon(), None);
+        assert!(lost.unreadable && lost.turns.iter().any(|(_, what)| what.contains("could not be read")), "{lost:?}");
+        let found = glance_from(&session, &Preview { first: "Fix it".into(), last: "Done.".into(), unreadable: false }, Some(120), noon(), None);
+        assert!(!found.unreadable && found.turns.len() == 2, "{found:?}");
     }
 
     #[test]
