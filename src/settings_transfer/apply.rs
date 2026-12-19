@@ -14,6 +14,14 @@
 //! What a name leads to can change while this runs (a link is pointed at another folder), so the name is asked once, the file is written at the place that came out, and the name is asked again under the turn
 //! before anything is written or used up (`target::still_reaches`): an undo whose name leads elsewhere by then writes nothing, uses nothing up and says `Fault::OtherFile`, and an apply says `Fault::Changed`
 //! and leaves the way back of the transfer before it alone. A name that is pointed away after that last look is not followed, since the write is at the place; what stays open is in `target`.
+//!
+//! The way back of a transfer takes the place of the one of the transfer before it, before the file is replaced. A write that is refused after that (the disk is full, a folder stands where the copy of the file is kept) has made no transfer, so
+//! the way back that it kept is taken away and the earlier one is put back (`give_back`), and only while the one in the folder is still the one that it kept: another is a newer transfer's, and is neither taken away nor put over. What stays open is that
+//! this is a look and then a write, with no turn held on the state folder between them.
+//!
+//! The earlier one can be put back only if it was read, so it is read before it is replaced (`earlier_way_back`), and one that is there and cannot be read (shut to this person, held by another program, a folder where the file should be) is not replaced: the
+//! apply is refused before anything is written, and says what could not be read. Only a record that is not there (or a state folder that is not a folder) is no way back. An undo is told the same way: a record that cannot be read is not "nothing to take back", it is
+//! left where it is, and the words say what could not be read. An undo takes away the record that it used only while it is still the one that it read (`use_up`): another is a newer transfer's.
 
 use super::allow;
 use super::keys::SAFE_ACTIONS;
@@ -170,7 +178,7 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, preview: &Preview) -> Resul
         return Err(Fault::Words(format!("{} {why}", config_file.display())));
     };
     let record = record_file(undo_dir);
-    let mut wrote_record = false;
+    let mut kept: Option<Kept> = None;
     let result = install::rewrite_keeping_first(Path::new(&place), |before| {
         // The file must be what the person saw.
         if stamp(before) != preview.base() {
@@ -192,53 +200,106 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, preview: &Preview) -> Resul
         if !target::still_reaches(config_file, &place) {
             return Err(CHANGED.to_string());
         }
-        // The way back is kept before the file is replaced: a file that cannot be taken back is never written.
-        keep_the_way_back(undo_dir, config_file, &place, &items, &after)?;
-        wrote_record = true;
+        // The way back is kept before the file is replaced: a file that cannot be taken back is never written. The one that it takes the place of is read first, for a write that is refused after this: one that cannot be
+        // read could not be put back, so the apply is refused here, before it is replaced.
+        let earlier = earlier_way_back(&record)?;
+        let saved = keep_the_way_back(undo_dir, config_file, &place, &items, &after)?;
+        kept = Some(Kept { earlier, text: saved });
         Ok(Some(after))
     });
+    // A way back that was kept for a write that did not happen would say that a transfer was made, and it has taken the place of the one of the transfer before it: a file that was never written is as it was, and so is the way back.
+    if !matches!(result, Ok(install::Wrote::Changed { .. }))
+        && let Some(kept) = &kept
+    {
+        give_back(&record, kept.earlier.as_deref(), &kept.text);
+    }
     match result {
-        Ok(install::Wrote::Nothing) => {
-            if wrote_record {
-                let _ = std::fs::remove_file(&record);
-            }
-            Err(Fault::Nothing)
-        }
+        Ok(install::Wrote::Nothing) => Err(Fault::Nothing),
         Ok(install::Wrote::Changed { backup }) => Ok(Applied { rows: preview.ticked(), backup }),
-        Err(problem) => {
-            // A record of a write that did not happen would say that a transfer was made; it is taken away, and a file that was never written is as it was.
-            if wrote_record {
-                let _ = std::fs::remove_file(&record);
-            }
-            Err(if problem.ends_with(CHANGED) { Fault::Changed } else { Fault::Words(problem) })
-        }
+        Err(problem) => Err(if problem.ends_with(CHANGED) { Fault::Changed } else { Fault::Words(problem) }),
     }
 }
 
 /// The way back of the apply that is being made. It names the place that the write reaches (`target`), which is what an undo holds the file it is asked of to: the `place` that the file is written at,
-/// and not what the name leads to by now.
-fn keep_the_way_back(undo_dir: &Path, config_file: &Path, place: &str, items: &[Item], after: &str) -> Result<(), String> {
+/// and not what the name leads to by now. It gives back the text that it kept.
+fn keep_the_way_back(undo_dir: &Path, config_file: &Path, place: &str, items: &[Item], after: &str) -> Result<String, String> {
     let list: Vec<serde_json::Value> = items
         .iter()
         .map(|item| serde_json::json!({ "table": item.table, "key": item.key, "before": item.before, "after": item.after }))
         .collect();
     let record = serde_json::json!({ "version": 1, "config": config_file.to_string_lossy(), "target": place, "after": crate::sha256::hex(after.as_bytes()), "items": list });
+    let text = record.to_string();
     std::fs::create_dir_all(undo_dir).map_err(|error| crate::io_words::cannot("make", undo_dir.display(), &crate::atomic_file::folder_cause(undo_dir, error)))?;
-    crate::atomic_file::write(&record_file(undo_dir), record.to_string().as_bytes(), crate::atomic_file::Mode::Usual)
-        .map_err(|error| tr_f!("cannot keep how to take it back: {why}", why = crate::io_words::why(&error)))
+    crate::atomic_file::write(&record_file(undo_dir), text.as_bytes(), crate::atomic_file::Mode::Usual)
+        .map_err(|error| tr_f!("cannot keep how to take it back: {why}", why = crate::io_words::why(&error)))?;
+    Ok(text)
 }
 
-/// What an undo goes by: the place that the file it is asked of reaches, which is the place that the way back was kept for and where it is written, and the keys to put back there.
+/// What an apply put in the state folder: the way back that was there before it (none when there was none), and the one that it kept in its place.
+struct Kept {
+    earlier: Option<Vec<u8>>,
+    text: String,
+}
+
+/// The way back of the transfer before this one, as it is kept: none when there is none, which is a record that is not there or a state folder that is not a folder (a file where the folder should be holds no record, and what is
+/// said of it is what `keep_the_way_back` says of making the folder). A record that is there and cannot be read is neither none nor kept: it is an error in words, and the apply that asked is refused before it takes the record's place, since a write that
+/// is refused after that could not give back what was never read.
+fn earlier_way_back(record: &Path) -> Result<Option<Vec<u8>>, String> {
+    match std::fs::read(record) {
+        Ok(kept) => Ok(Some(kept)),
+        Err(error) if is_not_there(&error) => Ok(None),
+        Err(error) => Err(tr_f!("cannot keep how to take it back: {why}", why = crate::io_words::cannot_at("read", record, &error))),
+    }
+}
+
+/// Whether a failure to read the record is that it is not there: it is not, or the state folder is not a folder. Any other failure says that something is there that cannot be read.
+fn is_not_there(error: &std::io::Error) -> bool {
+    matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory)
+}
+
+/// What a write that was refused leaves in the state folder when its way back was kept first: the way back of the transfer before it as it was (`earlier`), and none of its own (`kept`). It is done only while the way back that is there is
+/// the one that was kept: any other is a newer transfer's, and is neither taken away nor put over by an older one, and a record that cannot be read now is left too, since it cannot be told whose it is. Where the earlier one cannot be put back (the disk
+/// is full) none is left, as there is none after a first transfer that is refused. One that could not be read is never met here: the apply is refused before it is replaced (`earlier_way_back`).
+pub(super) fn give_back(record: &Path, earlier: Option<&[u8]>, kept: &str) {
+    if std::fs::read(record).ok().as_deref() != Some(kept.as_bytes()) {
+        return;
+    }
+    if let Some(earlier) = earlier
+        && crate::atomic_file::write(record, earlier, crate::atomic_file::Mode::Usual).is_ok()
+    {
+        return;
+    }
+    let _ = std::fs::remove_file(record);
+}
+
+/// What an undo goes by: the place that the file it is asked of reaches, which is the place that the way back was kept for and where it is written, and the keys to put back there. `text` is the record as it was read, which is what it
+/// takes away once it is used (`use_up`).
 struct WayBack {
     place: String,
     items: Vec<Item>,
+    text: String,
+}
+
+/// Takes away the record that an undo used, only while the one in the folder is still the text that it read: the state folder is one for every settings file, and another is a newer transfer's (to this file or to another), which is not
+/// this one's to take away. A record that cannot be read now is left too, as it cannot be told which it is.
+pub(super) fn use_up(record: &Path, used: &str) {
+    if std::fs::read(record).ok().as_deref() == Some(used.as_bytes()) {
+        let _ = std::fs::remove_file(record);
+    }
 }
 
 /// What the record says to put back into `config_file`, which is what it was kept for and no other file: the state folder is one for every settings file, and what another file says of these keys is no
 /// reason to give it what this one was. It is asked before anything of the record is read, and it leaves the record alone: it is still the way back of the file it names. The name is asked here once, and
 /// the place that it led to is where the undo writes. An entry that names a key this Cursio does not carry is left out: a record is a file, and what is written from it is only ever what the list carries.
 fn read_the_way_back(config_file: &Path, undo_dir: &Path) -> Result<WayBack, Fault> {
-    let text = std::fs::read_to_string(record_file(undo_dir)).map_err(|_| Fault::NothingToUndo)?;
+    let file = record_file(undo_dir);
+    let text = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        // There is nothing to take back where the record is not there, or the state folder is not a folder.
+        Err(error) if is_not_there(&error) => return Err(Fault::NothingToUndo),
+        // One that is there and cannot be read is still the way back of a transfer: it is said what could not be read, and it is left as it is, for when it can be.
+        Err(error) => return Err(Fault::Words(crate::io_words::cannot_at("read", &file, &error))),
+    };
     let record: serde_json::Value = serde_json::from_str(&text).map_err(|error| Fault::Words(tr_f!("what was kept for taking it back cannot be read ({place})", place = crate::io_words::json_place(&error))))?;
     let Some(place) = target::reach(&record, config_file) else {
         return Err(Fault::OtherFile);
@@ -251,7 +312,7 @@ fn read_the_way_back(config_file: &Path, undo_dir: &Path) -> Result<WayBack, Fau
         let side = |name: &str| entry.get(name).filter(|value| !value.is_null()).and_then(|value| serde_json::from_value::<Value>(value.clone()).ok());
         items.push(Item { table, key, before: side("before"), after: side("after") });
     }
-    Ok(WayBack { place, items })
+    Ok(WayBack { place, items, text })
 }
 
 /// What a way back makes of the file as it is now: the text to write (none when nothing is to change), how many keys it puts back and how many it leaves.
@@ -306,9 +367,9 @@ pub fn undo_in(config_file: &Path, undo_dir: &Path) -> Result<Undone, Fault> {
     match result {
         // Nothing was written, and the way back is still the one of the file it is for.
         Ok(_) if moved => Err(Fault::OtherFile),
-        // The record is the last transfer's: it is gone once it has been used, whatever it found.
+        // The record is the last transfer's: it is gone once it has been used, whatever it found, unless a newer transfer has taken its place since it was read.
         Ok(_) => {
-            let _ = std::fs::remove_file(record_file(undo_dir));
+            use_up(&record_file(undo_dir), &back.text);
             Ok(Undone { restored, kept })
         }
         Err(problem) => Err(Fault::Words(problem)),
