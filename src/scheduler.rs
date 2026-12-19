@@ -355,11 +355,24 @@ fn stored_marks() -> BTreeMap<String, Unix> {
 /// began later holds none of the others' marks in its memory, and writing its own table over the file would take them away.
 pub fn save_armed(name: &str, at: Unix) {
     note_armed(name, at);
+    save_mark(name, at);
+}
+
+/// Puts in the file of marks only that `name` was armed from `at`: what a program that writes a switch on of an Automation (`config_edit`) leaves for a server that is not running to find when it starts, and for the
+/// list of every program. A server that is running reads the file again by itself and arms from its own time, which takes the place of this one (`save_armed`).
+pub(crate) fn save_mark(name: &str, at: Unix) {
     if let Some(path) = armed_path() {
         let mut stored = read_armed(&path);
         stored.insert(name.to_string(), at);
         let _ = write_armed(&path, &stored);
     }
+}
+
+/// The Automations that `after` has on and `before` had off, as `after` names them: what a write of the config file that does that is a switch on of, and is marked for (`save_mark`). A new one is not one of them (it has no
+/// run for a start to go on from), nor is one that was on, one that is off, or one that went away.
+pub(crate) fn switched_on(before: &[ScheduleConfig], after: &[ScheduleConfig]) -> Vec<String> {
+    let held = |one: &ScheduleConfig| crate::config::rig_held(&one.name);
+    after.iter().filter(|now| now.enabled && before.iter().any(|was| !was.enabled && held(was) == held(now))).map(|now| now.name.clone()).collect()
 }
 
 /// Puts the table of armed schedules in `path`, whole or not at all: a write that is cut (a full disk, a folder that cannot be written

@@ -329,24 +329,13 @@ fn history(rest: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
-/// The name under which a switch leaves its mark (`scheduler::save_armed`): the entry's own, as the file compares names, and only where an entry that was off is switched on. One that was on already is not
-/// armed again, for the server reads the file again only where it changed and goes on from the time that it holds: a mark that moved would tell another next time in the list.
-pub(crate) fn mark_of_switch(list: &[ScheduleConfig], typed: &str, on: bool) -> Option<String> {
-    let entry = list.iter().find(|one| config::rig_held(&one.name) == config::rig_held(typed))?;
-    (on && !entry.enabled).then(|| entry.name.clone())
-}
-
 fn switch(rest: &[String], on: bool) -> Result<i32, String> {
     let args = Args::read(rest, &[], &[])?;
     let [name] = args.words.as_slice() else {
         return Err(format!("which schedule? `cursio schedule {} NAME`", if on { "enable" } else { "disable" }));
     };
     let change = Change::SetInEntry { array: "schedule", name: name.clone(), key: "enabled", value: Setting::Bool(on) };
-    let mark = mark_of_switch(&Config::load().0.schedules.list, name, on);
     config_edit::save(&[change])?;
-    if let Some(entry) = mark {
-        scheduler::save_armed(&entry, unix_now());
-    }
     println!("{name}: {} (the session server reads the config again by itself, within a second)", if on { "on" } else { "off" });
     Ok(0)
 }
@@ -453,5 +442,3 @@ mod hostile_times_tests;
 mod listing_words_tests;
 #[cfg(test)]
 mod unread_history_tests;
-#[cfg(test)]
-mod switch_mark_tests;

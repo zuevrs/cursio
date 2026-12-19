@@ -162,6 +162,20 @@ fn an_automation_that_was_armed_and_never_ran_goes_on_from_that_time_at_a_start_
 }
 
 #[test]
+fn a_switch_on_is_an_entry_that_was_off_and_is_on_and_nothing_else_is() {
+    let list = |text: &str| Config::parse(text).unwrap().schedules.list;
+    let both = |nightly: &str| list(&format!("{}{}", entry("nightly", "daily 03:00", nightly), entry("tests", "every 30m", "")));
+    let (off, on) = (both("enabled = false"), both(""));
+    // `tests` was on all along, so only `nightly` is one.
+    assert_eq!(switched_on(&off, &on), ["nightly"]);
+    // None of these is: nothing changed, it was switched off, it is new, it is gone, or the list before it is empty.
+    assert!(switched_on(&on, &on).is_empty() && switched_on(&off, &off).is_empty());
+    assert!(switched_on(&on, &off).is_empty());
+    assert!(switched_on(&off, &list(&entry("tests", "every 30m", ""))).is_empty());
+    assert!(switched_on(&[], &on).is_empty());
+}
+
+#[test]
 fn a_moment_is_behind_a_mark_that_has_come_and_is_not_behind_one_that_is_before_it_or_ahead_of_the_clock() {
     // (the time of the moment, the mark, now, whether it is behind): a mark at the second of the moment is behind it, as a reload in that second arms what is still ahead and the moment is not.
     let table = [

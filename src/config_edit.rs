@@ -53,6 +53,9 @@ mod voice_terms;
 mod voice_term_tests;
 #[cfg(test)]
 mod top_of_file_tests;
+// A write that switches an Automation on after it was off leaves the mark that a server which starts later goes on from.
+#[cfg(test)]
+mod switch_mark_tests;
 
 /// What a key is set to.
 #[derive(Clone, Debug, PartialEq)]
@@ -2669,21 +2672,46 @@ fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
 /// file as it was is kept beside it the first time; where a link points is
 /// written, rather than the link.
 pub fn save_in(path: &Path, changes: &[Change]) -> Result<Wrote, String> {
+    save_marking(path, changes, &config::config_path())
+}
+
+/// `save_in`, which also leaves the mark of a switch on (`scheduler::save_mark`) for each Automation that the change took from off to on, where the file written is `config_file`, the one that the server reads: a
+/// server that is not running now, and the list of every program, then go on from the switch and not from the last run before the Automation was off.
+fn save_marking(path: &Path, changes: &[Change], config_file: &Path) -> Result<Wrote, String> {
     // A device or a folder is not a config: it is not written over.
     if let Ok(metadata) = std::fs::metadata(path)
         && !metadata.is_file()
     {
         return Err(tr_f!("{} is not a file, so nothing is written to it", path.display()));
     }
-    install::rewrite_keeping_first(path, |before| {
+    let mut switched_on = Vec::new();
+    let wrote = install::rewrite_keeping_first(path, |before| {
         let template = config::template();
         let text = before.unwrap_or(&template);
         let after = apply(text, changes)?;
         // A byte-order mark is not a line of the file: a Unix keeps it in the text (`os_fs::read_text`), the reader of the config drops it, so a save that
         // changed nothing else would be written, with a copy beside it. A change that is made drops the mark, as on Windows.
         let unchanged = after.trim_start_matches('\u{feff}') == text.trim_start_matches('\u{feff}');
+        if !unchanged {
+            switched_on = crate::scheduler::switched_on(&schedules_in(text), &schedules_in(&after));
+        }
         Ok((!unchanged).then_some(after))
-    })
+    })?;
+    if matches!(wrote, Wrote::Changed { .. }) && path == config_file {
+        let at = crate::scheduler::unix_now();
+        for name in &switched_on {
+            crate::scheduler::save_mark(name, at);
+        }
+    }
+    Ok(wrote)
+}
+
+/// The Automations that the text of a config file says, as the reader takes them; none where it says none or cannot be read.
+fn schedules_in(text: &str) -> Vec<config::ScheduleConfig> {
+    if !text.contains("schedule") {
+        return Vec::new();
+    }
+    Config::parse_keeping_the_good_keys(text.trim_start_matches('\u{feff}')).map(|(config, _)| config.schedules.list).unwrap_or_default()
 }
 
 /// The same, to the config file Cursio reads.
