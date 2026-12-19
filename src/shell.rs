@@ -122,6 +122,9 @@ mod thread_offers;
 // What the shell does with a press on such a choice, over stand-in Threads.
 #[cfg(all(test, feature = "offscreen"))]
 mod thread_offers_tests;
+// A reply in the rail from the question to the Thread and back, over stand-in Threads and the card as it is drawn: the draft, the choice, a late error and the way into the Thread.
+#[cfg(all(test, feature = "offscreen"))]
+mod rail_reply_trip_tests;
 // The folder of the looks that a person writes by hand is listened to while the window is open (build101 t3).
 mod schemes_heard;
 // The windows that follow the system between two looks of the person's own (`build104` t1).
@@ -4068,10 +4071,11 @@ impl Shell {
         if matches!(typed, board_answer::Typed::Stays) {
             return;
         }
+        // The inbox goes on from the card of the one that was answered. A person who has gone to the card of another agent meanwhile keeps it.
         if self.rail_card.as_ref() == Some(&held.key) {
             self.rail_card = None;
+            self.move_on(&held.key, cx);
         }
-        self.move_on(&held.key, cx);
     }
 
     /// Takes back the answer that was held: nothing is sent.

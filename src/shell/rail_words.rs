@@ -45,12 +45,20 @@ impl Shell {
     pub(super) fn give_words_back(&mut self, key: &rail::Key, text: &str, why: String, window: &mut Window, cx: &mut Context<Self>) {
         self.voice.notice(why, Instant::now());
         self.refresh_rail(window, cx);
+        self.words_back(key, text, window, cx);
+    }
+
+    /// Words that were sent from the card of the agent at `key` and did not get there, where the card or the rail has said why itself, are the agent's reply again: in the field of its card when that
+    /// card is open and shows one, and else kept for the agent, so that its field has them when its card is open. It is done once the event that sent them is over, as the card is in the
+    /// middle of it, and after `refresh_rail`, which has the card turn its field away to the note and forget what it held; with no card open they are kept for the agent all the same.
+    pub(super) fn words_back(&mut self, key: &rail::Key, text: &str, window: &Window, cx: &mut Context<Self>) {
         let (key, text) = (key.clone(), text.to_string());
         cx.defer_in(window, move |this, _, cx| {
-            let (Some(handle), Some(view)) = (this.rail.card_handle(), this.rail.card_view()) else {
-                return;
-            };
-            let _ = handle.update(cx, |_, window, cx| view.update(cx, |card, cx| card.put_back(&key, &text, window, cx)));
+            if let (Some(handle), Some(view)) = (this.rail.card_handle(), this.rail.card_view()) {
+                let _ = handle.update(cx, |_, window, cx| view.update(cx, |card, cx| card.put_back(&key, &text, window, cx)));
+            } else if let Some(agent) = this.rail.state.read(cx).agents.iter().find(|agent| agent.key == key).cloned() {
+                crate::rail_ui::replies::give_back(&agent, &text);
+            }
         });
     }
 }

@@ -24,3 +24,23 @@ impl Workspace {
         taken
     }
 }
+
+/// What the trace of a reply in the rail needs of a window, which only a test of the window can reach (`shell/rail_reply_trip_tests.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+impl Workspace {
+    /// A stand-in pane `id` in a tab called `tab` (the name that the rail gives as where the agent is), whose program has told what an agent tells: two Threads of one program are two
+    /// places on the rail when their tabs are named apart.
+    pub(crate) fn thread_in_tab_for_test(&mut self, id: PaneId, tab: &str, events: &[crate::chat::Event], window: &mut Window, cx: &mut Context<Self>) {
+        super::door_tests::tab_of(self, &[id], tab, window, cx);
+        let terminal = self.panes[&id].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(events, cx);
+            cx.notify();
+        });
+    }
+
+    /// What is written in the field of the Thread of pane `id`, none where the pane has no Thread.
+    pub(crate) fn thread_draft_for_test(&self, id: PaneId, cx: &gpui_kit::App) -> Option<String> {
+        self.panes.get(&id)?.chat.as_ref().map(|chat| chat.read(cx).draft(cx))
+    }
+}

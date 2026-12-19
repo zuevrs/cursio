@@ -491,12 +491,21 @@ impl Shell {
     pub(super) fn send_far(&mut self, held: rail::Pending, job: FarJob, close_card: bool, window: &Window, cx: &mut Context<Self>) {
         let spec = held.key.0.as_deref().and_then(|name| self.config.machines.iter().find(|machine| machine.name == name)).cloned();
         let (key, serial) = (held.key.clone(), held.serial);
+        // Words are the person's own and the note on the card does not keep them: where they do not get there they are the agent's reply again (`words_back`).
+        let words = match &job {
+            FarJob::Text(text) => Some(text.clone()),
+            _ => None,
+        };
         self.rail_pending_task = None;
         self.rail_pending = Some(pending_for_send_far(held, spec.is_some()));
         let Some(spec) = spec else {
             // The computer is not in the settings file any more: nothing is sent, and the ask that was taken for it is given back.
             self.asks.unsent(&key, tr!("that computer is not in the settings file"), false);
             self.refresh_rail(window, cx);
+            // After the card has turned its field away to the note: it would else forget the words that are given back to it.
+            if let Some(words) = &words {
+                self.words_back(&key, words, window, cx);
+            }
             return;
         };
         // Only a choice is an answer to an ask of the queue; words and Esc are not.
@@ -504,12 +513,12 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let pane = key.1;
             let sent = cx.background_executor().spawn(async move { send(&spec, pane, &job) }).await;
-            let _ = this.update_in(cx, |this, window, cx| this.sent_far(&key, serial, close_card, answers, sent, window, cx));
+            let _ = this.update_in(cx, |this, window, cx| this.sent_far(&key, serial, close_card, answers, words, sent, window, cx));
         })
         .detach();
     }
 
-    /// What came of it.
+    /// What came of it. `words` are what the person wrote, when what was sent is words.
     #[allow(clippy::too_many_arguments)]
     fn sent_far(
         &mut self,
@@ -517,11 +526,15 @@ impl Shell {
         serial: u64,
         close_card: bool,
         answers: bool,
+        words: Option<String>,
         sent: Result<(), NotSent>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let mine = self.rail_pending.as_ref().is_some_and(|held| held.serial == serial);
+        // Words that did not get there are the person's own, whatever card is open now: the note says that they did not go, and they are
+        // the agent's reply again, once the card has been put in order with the note (`words_back`).
+        let words = words.filter(|_| sent.is_err());
         match sent {
             Ok(()) => {
                 if answers {
@@ -563,6 +576,9 @@ impl Shell {
             }
         }
         self.refresh_rail(window, cx);
+        if let Some(words) = &words {
+            self.words_back(key, words, window, cx);
+        }
     }
 
     /// Words from the card to an agent of a computer that is not open.
@@ -683,6 +699,9 @@ fn pending_for_send_far(held: rail::Pending, configured: bool) -> rail::Pending 
 
 #[cfg(test)]
 mod hostile_tests;
+// What the card does with words that did not get to a computer, over stand-in Threads and the card as it is drawn.
+#[cfg(all(test, feature = "offscreen"))]
+mod words_back_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

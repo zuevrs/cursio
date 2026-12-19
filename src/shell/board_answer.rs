@@ -24,6 +24,15 @@ impl Shell {
     /// that is gone, is not typed over). A step that leaves the dialog open (ticking a box, going on to the next page, opening the box for
     /// one's own words) is not the end of the ask: the ask stays in the queue until the choice that sends it.
     pub(super) fn answer_menu(&mut self, key: &rail::Key, option: usize, label: Option<&str>, cx: &mut Context<Self>) -> Typed {
+        let typed = self.type_answer(key, option, label, cx);
+        // The ask that the press was picked for is used up with it, whichever way it went (`take_ask` says the same of the queue): a press that was
+        // refused, or that a Thread declined, leaves no pin behind to be taken for the answer of whatever the agent asks next.
+        self.rail_asked = self.rail_asked.take().filter(|(asked, _)| asked != key);
+        typed
+    }
+
+    /// What `answer_menu` does, before it lets go of the pin.
+    fn type_answer(&mut self, key: &rail::Key, option: usize, label: Option<&str>, cx: &mut Context<Self>) -> Typed {
         // The choices of a Thread's question are answered by the Thread, by name: there is no dialog on a screen to read, nor keys to type.
         if let Some(typed) = self.answer_thread_offer(key, option, label, cx) {
             return typed;
@@ -40,9 +49,6 @@ impl Shell {
             return Typed::Refused(words);
         }
         let stays_open = answer.stays_open;
-        if stays_open {
-            self.rail_asked = None;
-        }
         // A step that leaves the dialog open does not settle the pane: it still asks, and what flags it stays (`press_in_going_on`).
         workspace.update(cx, |workspace, cx| {
             if stays_open {

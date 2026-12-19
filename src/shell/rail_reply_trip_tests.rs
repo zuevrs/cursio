@@ -1,0 +1,579 @@
+//! A reply in the rail from the project and its question to the Thread and back, in one window with the card of the rail as it is drawn and the Threads as they are: the person begins a reply on
+//! one card, goes to the card of another that asks and picks a choice, an error comes late on the first, and what was written is still there when its card is open again and goes with
+//! `Open in Thread` into the field of its own Thread, unsent. The choice goes once, to the agent whose card it was picked on and to no other of the same name, and what became of it
+//! (sent, declined, taken back) leaves nothing behind that is taken for the next answer. The shell is GPUI's test platform over a session that is closed (the link is pretended up where a
+//! send is the point); the panes are stand-ins whose program tells what an agent tells, nothing is started and no real agent is asked, and the computer that is far away is a name that
+//! the settings do not have, so that no ssh is run.
+//!
+//! What a native window draws of the card (its look, the pointer on it) is not in reach of these: it is the script of the minis.
+
+use super::*;
+use crate::chat::{AskKind, Choose, Event, How, Input, Setting, Shape};
+use crate::config::{Config, State};
+use crate::rail_ui::{offered, replies};
+use crate::session::Session;
+use crate::terminal::TerminalEvent;
+use crate::theme::Appearance;
+use crate::wire::{AgentState, PaneStatus};
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, MouseButton, TestAppContext, px};
+use std::time::Duration;
+
+/// Three Threads of one program, which are called alike on the rail: the project (the tab) is what tells them apart.
+pub(super) const FIRST: u32 = 95;
+const SECOND: u32 = 96;
+const THIRD: u32 = 97;
+
+pub(super) struct Opened {
+    _guard: crate::probe::WindowGuard,
+    pub(super) handle: AnyWindowHandle,
+    pub(super) shell: Entity<Shell>,
+}
+
+impl Drop for Opened {
+    /// The window was said to be away for this test only.
+    fn drop(&mut self) {
+        crate::notify::pretend_active(None);
+    }
+}
+
+/// What a test on this thread left in the stores of the card: not this test's.
+pub(super) fn fresh() {
+    rail::clear_slot_controls();
+    replies::forget_all();
+    offered::forget_all();
+}
+
+/// The window's shell with an answer held for `undo` seconds before it is sent (0 sends it at once), and the window away: the rail is on the screen, and what ends or fails in a pane
+/// is news that waits for a look.
+pub(super) fn opened(cx: &mut TestAppContext, undo: f32) -> Opened {
+    let guard = crate::probe::lock_window();
+    crate::welcome_ui::stand_in_agents(Vec::new());
+    crate::notify::pretend_active(Some(false));
+    let mut config = Config::default();
+    config.rail.undo = undo;
+    let (handle, shell) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+            let session = Session::connect(false).expect("test session");
+            session.close();
+            let scheme = crate::theme::schemes::default_for(Appearance::Dark);
+            cx.new(|cx| Shell::new(scheme, config, session, State::default(), true, window, cx))
+        })
+        .expect("a window")
+    });
+    Opened { _guard: guard, handle, shell }
+}
+
+/// What the program of a Thread tells when it is up and at work, with the model it runs on (a Thread that tells none is taken for a Terminal, which has nothing to hand a reply to). What a Thread has
+/// written is kept under its session, its pane and its folder, so each pane has a folder and a session of its own.
+pub(super) fn told(pane: u32) -> Vec<Event> {
+    let choose = |value: &str, name: &str| Choose { value: value.into(), name: name.into(), note: String::new(), group: String::new() };
+    let model = Setting {
+        id: "model".into(),
+        name: "Model".into(),
+        category: "model".into(),
+        current: "auto".into(),
+        choices: vec![choose("auto", "Auto")],
+        note: String::new(),
+    };
+    vec![
+        Event::Reset,
+        Event::Settings { items: vec![model] },
+        Event::Hello { who: "Claude".into(), cwd: format!("/w/rail-trip/{pane}"), ready: true, session: Some(format!("rail-trip-test-{pane}")) },
+        Event::User { text: "do it".into(), queued: false, files: Vec::new() },
+        Event::Working { doing: Some("thinking".into()), secs: 0 },
+    ]
+}
+
+/// The agent asks which of two databases, and takes words of the person's own for the answer as well when `free`.
+fn asks_which(id: u64, free: bool) -> Vec<Event> {
+    vec![Event::Ask {
+        id,
+        what: AskKind::Question,
+        title: "Which database?".into(),
+        details: Vec::new(),
+        offers: vec!["Postgres".into(), "SQLite".into()],
+        shape: Shape { free: free.then(|| "Other".to_string()), ..Shape::default() },
+    }]
+}
+
+/// The pane is made in a tab called `tab` (what the rail says the project is), and its program tells these.
+pub(super) fn begin(cx: &mut TestAppContext, o: &Opened, pane: u32, tab: &str, events: Vec<Event>) {
+    o.handle
+        .update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.local().update(cx, |ws, cx| ws.thread_in_tab_for_test(pane, tab, &events, window, cx))))
+        .expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// The pane's program tells more, and the pane says that it changed.
+fn hear(cx: &mut TestAppContext, o: &Opened, pane: u32, events: Vec<Event>) {
+    o.shell.update(cx, |shell, cx| {
+        let terminal = shell.local().read(cx).terminal_of(pane).expect("the pane is there");
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&events, cx);
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+}
+
+/// The server says how the agent of the pane is, as it does when the agent's hook or its engine reports: the window is told, which marks a pane that nobody looks at.
+fn says(cx: &mut TestAppContext, o: &Opened, pane: u32, state: AgentState, message: &str) {
+    o.shell.update(cx, |shell, cx| {
+        let terminal = shell.local().read(cx).terminal_of(pane).expect("the pane is there");
+        terminal.update(cx, |terminal, cx| {
+            let was = terminal.status.as_ref().map(|status| status.state);
+            let serial = terminal.status.as_ref().map_or(1, |status| status.serial + 1);
+            terminal.status = Some(PaneStatus {
+                state,
+                message: Some(message.to_string()),
+                serial,
+                task: Some("do it".to_string()),
+                activity: None,
+                agent: Some("Claude Code".to_string()),
+                subagents: Vec::new(),
+                session: None,
+                doing: None,
+            });
+            cx.emit(TerminalEvent::Status { was });
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+}
+
+/// A turn that failed, and the server says so: what the Thread asked is given up with it.
+fn fails(cx: &mut TestAppContext, o: &Opened, pane: u32, why: &str) {
+    hear(cx, o, pane, vec![Event::Done { how: How::Failed, words: why.into(), secs: 5 }]);
+    says(cx, o, pane, AgentState::Error, why);
+}
+
+/// An agent on a computer that the window watches and does not have open, in pane 7, says how it is. The computer is no entry of the settings, so that nothing is asked of it over ssh and
+/// nothing can be sent to it: what the card does with words that do not get there is what is looked at.
+pub(super) fn far_agent_says(cx: &mut TestAppContext, o: &Opened, state: AgentState, message: &str) -> rail::Key {
+    o.shell.update(cx, |shell, _| {
+        let now = Instant::now();
+        let mut watch = farwatch::Watch::new("box", now);
+        let row = farwatch::Row {
+            pane: 7,
+            name: None,
+            program: "claude".into(),
+            folder: Some("/srv/app".into()),
+            exited: false,
+            state: Some(state),
+            message: Some(message.into()),
+            task: None,
+            activity: None,
+            agent: Some("Claude Code".into()),
+            subagents: Vec::new(),
+        };
+        let _ = watch.answered(Ok(vec![row]), now);
+        shell.far.watches.push(watch);
+    });
+    (Some("box".to_string()), 7)
+}
+
+/// The queue of asks is put in order, which is when the shell comes to know what is asked.
+fn sync(cx: &mut TestAppContext, o: &Opened) {
+    o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.sync_asks(window, cx))).expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// The rail is put in order with how things are, as every look at it does.
+pub(super) fn refresh(cx: &mut TestAppContext, o: &Opened) {
+    o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.refresh_rail(window, cx))).expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// The card of the agent at `key` is opened, as a press on its tile does it, and the rail is put in order with what it shows.
+pub(super) fn show_key(cx: &mut TestAppContext, o: &Opened, key: &rail::Key) {
+    let key = key.clone();
+    o.handle
+        .update(cx, |_, window, cx| {
+            o.shell.update(cx, |shell, cx| {
+                shell.rail_card = Some(key);
+                shell.refresh_rail(window, cx);
+            })
+        })
+        .expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// The card of the agent in `pane` of this computer is opened.
+fn show(cx: &mut TestAppContext, o: &Opened, pane: u32) {
+    show_key(cx, o, &(None, pane));
+}
+
+/// What a key or a button of the rail says to the shell.
+pub(super) fn press(cx: &mut TestAppContext, o: &Opened, event: RailEvent) {
+    o.handle
+        .update(cx, |_, window, cx| {
+            o.shell.update(cx, |shell, cx| {
+                let state = shell.rail.state.clone();
+                shell.on_rail(&state, &event, window, cx);
+            })
+        })
+        .expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// The words are sent from the card of the agent in `pane`, as its field does it once the field is emptied.
+fn reply(cx: &mut TestAppContext, o: &Opened, pane: u32, words: &str) {
+    press(cx, o, RailEvent::Reply((None, pane), words.to_string()));
+}
+
+/// The hold of an answer is over, and what is due after it is done.
+fn hold_is_over(cx: &mut TestAppContext) {
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+}
+
+/// The card that the rail shows now.
+pub(super) fn card_of(cx: &mut TestAppContext, o: &Opened) -> Option<rail::Card> {
+    o.shell.read_with(cx, |shell, cx| shell.rail.state.read(cx).card.clone())
+}
+
+/// The agent at `key`, as the rail has it.
+pub(super) fn agent_at(cx: &mut TestAppContext, o: &Opened, key: &rail::Key) -> rail::Agent {
+    o.shell
+        .read_with(cx, |shell, cx| shell.rail.state.read(cx).agents.iter().find(|agent| &agent.key == key).cloned())
+        .expect("the agent is on the rail")
+}
+
+/// The reply that is kept for the agent at `key`, if one was begun.
+pub(super) fn kept_at(cx: &mut TestAppContext, o: &Opened, key: &rail::Key) -> Option<String> {
+    let agent = agent_at(cx, o, key);
+    replies::kept_for(&agent).map(|reply| reply.text().to_string())
+}
+
+/// The reply that is kept for the agent in `pane` of this computer.
+fn kept(cx: &mut TestAppContext, o: &Opened, pane: u32) -> Option<String> {
+    kept_at(cx, o, &(None, pane))
+}
+
+/// The card that is open, with its window: the plate that holds the pill and the card.
+fn card_window(cx: &mut TestAppContext, o: &Opened) -> (AnyWindowHandle, Entity<crate::rail_ui::CardView>) {
+    o.shell.read_with(cx, |shell, _| shell.rail_windows().1.zip(shell.rail_card_view())).expect("a card is open on the plate")
+}
+
+/// What the person types in the field of the card, as the input method would.
+pub(super) fn type_on_card(cx: &mut TestAppContext, o: &Opened, words: &str) {
+    let (handle, view) = card_window(cx, o);
+    handle.update(cx, |_, window, cx| view.update(cx, |card, cx| card.type_text(words, window, cx))).expect("the card's window is open");
+    cx.run_until_parked();
+}
+
+/// Whether the field of the open card holds words.
+pub(super) fn field_has_words(cx: &mut TestAppContext, o: &Opened) -> bool {
+    let (_, view) = card_window(cx, o);
+    cx.update(|cx| view.read(cx).has_reply(cx))
+}
+
+/// A click, as the pointer makes it, on the middle of what the card drew under `name`: it comes there first and a frame is drawn for it.
+pub(super) fn click(cx: &mut TestAppContext, o: &Opened, name: &str) {
+    use gpui_kit::InputEvent as _;
+    let (handle, _) = card_window(cx, o);
+    handle
+        .update(cx, |_, window, cx| {
+            window.render_frame(cx);
+            let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} was not drawn"));
+            let position = gpui_kit::point(px(x), px(y));
+            window.dispatch_event(
+                gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers: Default::default() }),
+                cx,
+            );
+            window.render_frame(cx);
+            window.dispatch_event(
+                gpui_kit::MouseDownEvent { button: MouseButton::Left, position, modifiers: Default::default(), click_count: 1, first_mouse: false }.to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(gpui_kit::MouseUpEvent { button: MouseButton::Left, position, modifiers: Default::default(), click_count: 1 }.to_platform_input(), cx);
+        })
+        .expect("the card's window is open");
+    cx.run_until_parked();
+}
+
+/// What the card in the rail has of choices now: the question over them and the words of each.
+fn choices(cx: &mut TestAppContext, o: &Opened) -> Option<(Option<String>, Vec<String>)> {
+    card_of(cx, o).and_then(|card| card.menu).map(|menu| (menu.question, menu.options))
+}
+
+/// Whether the queue holds a question of the pane.
+fn waits(cx: &mut TestAppContext, o: &Opened, pane: u32) -> bool {
+    o.shell.read_with(cx, |shell, _| shell.asks.of_pane(&(None, pane)).is_some())
+}
+
+/// What the Thread in `pane` was told since it was made, as the program reads it.
+fn said_to(cx: &mut TestAppContext, o: &Opened, pane: u32) -> Vec<Input> {
+    let written = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).terminal_of(pane).expect("the pane is there").read(cx).written_bytes());
+    written
+        .iter()
+        .filter_map(|chunk| {
+            let text = String::from_utf8_lossy(chunk).into_owned();
+            let (_, json) = text.split_once(';')?;
+            crate::chat::input_of(json.trim_end_matches('\u{7}'))
+        })
+        .collect()
+}
+
+/// What the rail's voice says now, if it says anything.
+pub(super) fn voice(cx: &mut TestAppContext, o: &Opened) -> Option<String> {
+    o.shell.read_with(cx, |shell, _| shell.voice.describe())
+}
+
+/// What was said is said: the next look at the voice is for what comes after.
+fn let_the_voice_go(cx: &mut TestAppContext, o: &Opened) {
+    o.shell.update(cx, |shell, _| shell.voice.cancel(Instant::now()));
+}
+
+/// Why the queue refused an answer, if it did: it says so for an answer that it took for a second one, or for an ask that was not there.
+fn refused(cx: &mut TestAppContext, o: &Opened) -> Option<String> {
+    o.shell.read_with(cx, |shell, _| shell.asks_refused.as_ref().map(|refused| refused.words()))
+}
+
+/// The card that the shell has open, if any.
+fn open_card_of(cx: &mut TestAppContext, o: &Opened) -> Option<rail::Key> {
+    o.shell.read_with(cx, |shell, _| shell.rail_card.clone())
+}
+
+#[gpui_kit::test]
+fn a_reply_begun_on_one_card_survives_a_choice_on_another_and_a_late_error_and_goes_on_into_its_own_thread_unsent(cx: &mut TestAppContext) {
+    fresh();
+    let _link = crate::terminal::pretend_link_up();
+    let o = opened(cx, 2.0);
+    begin(cx, &o, FIRST, "Alpha", told(FIRST));
+    begin(cx, &o, SECOND, "Beta", told(SECOND));
+    hear(cx, &o, FIRST, asks_which(11, false));
+    says(cx, &o, FIRST, AgentState::Waiting, "Which database?");
+    sync(cx, &o);
+
+    // The project and the question come first on the card of the agent that asks, and the choices are the Thread's own, for it.
+    show(cx, &o, FIRST);
+    let asking = card_of(cx, &o).expect("the card of the question is open");
+    assert_eq!(asking.agent.key, (None, FIRST));
+    assert_eq!(asking.agent.place.as_deref(), Some("Alpha"), "the card says which project it is of");
+    assert_eq!(asking.agent.look, rail::Look::Waiting);
+    let (question, options) = choices(cx, &o).expect("the card has the question and its choices");
+    assert_eq!(question.as_deref(), Some("Which database?"));
+    assert_eq!(options, ["Postgres", "SQLite"], "the Thread's own rows in the agent's order");
+
+    // The person begins a reply on the card of the other agent, which is at work in another project of the same name, and it is kept as it is typed.
+    show(cx, &o, SECOND);
+    assert_eq!(card_of(cx, &o).and_then(|card| card.agent.place), Some("Beta".to_string()));
+    type_on_card(cx, &o, "keep the old schema");
+    assert_eq!(kept(cx, &o, SECOND).as_deref(), Some("keep the old schema"), "what was typed is kept for the Thread it was written for");
+
+    // The card goes to the question, which is answered: the choice is held for a moment, and the card says so.
+    press(cx, &o, RailEvent::Pick((None, FIRST)));
+    assert_eq!(open_card_of(cx, &o), Some((None, FIRST)), "the card changed");
+    assert_eq!(kept(cx, &o, SECOND).as_deref(), Some("keep the old schema"), "and the reply stays with its own agent when the card goes to another");
+    press(cx, &o, RailEvent::Answer((None, FIRST), 1));
+    let held = card_of(cx, &o).and_then(|card| card.pending).expect("the choice is held, and the card says so");
+    assert_eq!((held.key.clone(), held.option, held.label.as_str()), ((None, FIRST), 1, "SQLite"));
+    assert!(said_to(cx, &o, FIRST).is_empty(), "it is held, and the person can still take it back");
+
+    // The person looks at the other agent's card while it is held: the held choice is still the first agent's, and what was written on this card is where it was left.
+    press(cx, &o, RailEvent::Pick((None, SECOND)));
+    assert_eq!(open_card_of(cx, &o), Some((None, SECOND)));
+    assert_eq!(card_of(cx, &o).and_then(|card| card.pending).map(|held| held.key), Some((None, FIRST)), "the choice that is held goes to the agent that it was picked for");
+    assert_eq!(kept(cx, &o, SECOND).as_deref(), Some("keep the old schema"));
+
+    // The other agent fails now, after the card changed to its own: the news changes nothing that was written.
+    fails(cx, &o, SECOND, "rate limited");
+    sync(cx, &o);
+    refresh(cx, &o);
+    assert_eq!(agent_at(cx, &o, &(None, SECOND)).look, rail::Look::Error, "the late error is on the rail");
+    assert_eq!(kept(cx, &o, SECOND).as_deref(), Some("keep the old schema"), "the error took nothing of the reply with it");
+
+    // The hold is over: the choice goes once, to the Thread whose card it was picked on, and to the other one of the same name nothing goes.
+    hold_is_over(cx);
+    assert_eq!(said_to(cx, &o, FIRST), vec![Input::Answer { ask: 11, choice: Some(1) }]);
+    assert!(said_to(cx, &o, SECOND).is_empty(), "nothing was told to the Thread that failed: {:?}", said_to(cx, &o, SECOND));
+    assert!(!waits(cx, &o, FIRST), "the question that was answered is answered");
+    assert_eq!(refused(cx, &o), None, "the queue took the one answer and refused none");
+    assert_eq!(open_card_of(cx, &o), Some((None, SECOND)), "the card that the person is on stays");
+    // A stray press for the agent that was answered, made while the card is another's, is held and sent by nothing.
+    press(cx, &o, RailEvent::Answer((None, FIRST), 1));
+    press(cx, &o, RailEvent::Answer((None, FIRST), 0));
+    hold_is_over(cx);
+    assert_eq!(said_to(cx, &o, FIRST).len(), 1, "one answer, the first: {:?}", said_to(cx, &o, FIRST));
+
+    // The card of the error is what is open: the failure is what it says, it has the way into the Thread, and the reply is in its field.
+    let failed = card_of(cx, &o).expect("the card of the failure is open");
+    assert_eq!((failed.agent.place.as_deref(), failed.agent.look), (Some("Beta"), rail::Look::Error));
+    assert!(failed.pending.is_none(), "nothing is held now");
+    let tools = rail::tools_of(&failed.agent);
+    assert!(tools.contains(&rail::Tool::Open) && tools.contains(&rail::Tool::Seen), "for a failure: the Thread and the mark that it was seen: {tools:?}");
+    assert!(field_has_words(cx, &o), "the field holds what was written before the card changed");
+    assert_eq!(kept(cx, &o, SECOND).as_deref(), Some("keep the old schema"));
+
+    // Open in Thread: the pane of that agent is in front, the words are a draft in its own field, nothing is sent, and the card has let go of them.
+    click(cx, &o, "rail-open-thread");
+    assert_eq!(o.shell.read_with(cx, |shell, cx| shell.local().read(cx).front_pane_for_test()), Some(SECOND), "its pane is in front");
+    let draft = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).thread_draft_for_test(SECOND, cx));
+    assert_eq!(draft.as_deref(), Some("keep the old schema"), "the reply is the draft of its Thread");
+    assert!(said_to(cx, &o, SECOND).is_empty(), "the way back to the Thread sends nothing: {:?}", said_to(cx, &o, SECOND));
+    assert_eq!(kept(cx, &o, SECOND), None, "the Thread has the words now: they are not kept a second time");
+    assert_eq!(said_to(cx, &o, FIRST).len(), 1, "and the Thread that was answered was told nothing else");
+}
+
+#[gpui_kit::test]
+fn a_choice_held_while_its_thread_failed_is_declined_and_the_line_sent_after_it_is_a_message_that_nothing_refuses(cx: &mut TestAppContext) {
+    fresh();
+    let _link = crate::terminal::pretend_link_up();
+    let o = opened(cx, 2.0);
+    begin(cx, &o, FIRST, "Alpha", told(FIRST));
+    hear(cx, &o, FIRST, asks_which(11, false));
+    says(cx, &o, FIRST, AgentState::Waiting, "Which database?");
+    sync(cx, &o);
+    show(cx, &o, FIRST);
+    press(cx, &o, RailEvent::Answer((None, FIRST), 1));
+
+    // The Thread fails before the hold is over: what it asked is given up with the turn.
+    fails(cx, &o, FIRST, "rate limited");
+    sync(cx, &o);
+    assert!(!waits(cx, &o, FIRST), "a Thread that failed asks nothing more");
+    hold_is_over(cx);
+    assert!(said_to(cx, &o, FIRST).is_empty(), "nothing is sent to a Thread that asks nothing: {:?}", said_to(cx, &o, FIRST));
+    assert!(voice(cx, &o).is_some(), "the person is told that it was not sent");
+    assert_eq!(open_card_of(cx, &o), Some((None, FIRST)), "the card stays, for what the person does about the failure");
+
+    // They write to the Thread from its card instead: the line goes once, as the message it is, and no word says that it was refused.
+    let_the_voice_go(cx, &o);
+    reply(cx, &o, FIRST, "use the small model");
+    let said = said_to(cx, &o, FIRST);
+    assert!(matches!(said.as_slice(), [Input::Say { text, .. }] if text == "use the small model"), "one message, the line that was written: {said:?}");
+    assert_eq!(refused(cx, &o), None, "the queue was asked nothing that it could refuse: the line answered no ask");
+    assert_eq!(voice(cx, &o), None, "and the person is not told that what was sent was not");
+}
+
+#[gpui_kit::test]
+fn a_choice_held_while_the_thread_went_on_to_ask_again_leaves_no_trace_on_the_words_that_answer_the_next_question(cx: &mut TestAppContext) {
+    fresh();
+    let _link = crate::terminal::pretend_link_up();
+    let o = opened(cx, 2.0);
+    begin(cx, &o, FIRST, "Alpha", told(FIRST));
+    hear(cx, &o, FIRST, asks_which(11, false));
+    says(cx, &o, FIRST, AgentState::Waiting, "Which database?");
+    sync(cx, &o);
+    show(cx, &o, FIRST);
+    press(cx, &o, RailEvent::Answer((None, FIRST), 0));
+
+    // The question is answered elsewhere and the Thread asks the next, which takes words as well.
+    hear(cx, &o, FIRST, vec![Event::Answered { id: 11, label: None, ok: true }, asks_which(12, true).remove(0)]);
+    sync(cx, &o);
+    hold_is_over(cx);
+    assert!(said_to(cx, &o, FIRST).is_empty(), "the press was for the question before: {:?}", said_to(cx, &o, FIRST));
+    assert!(voice(cx, &o).is_some(), "and the person is told that it was not sent");
+    assert!(waits(cx, &o, FIRST), "the question that is asked now is open");
+
+    // Words typed for the question that is asked now answer it, once, and the queue takes that answer: the press that was declined is not what it asks for.
+    let_the_voice_go(cx, &o);
+    show(cx, &o, FIRST);
+    reply(cx, &o, FIRST, "MariaDB");
+    assert_eq!(said_to(cx, &o, FIRST), vec![Input::Reply { ask: 12, text: "MariaDB".into() }], "their own words, as the answer to the question that is asked");
+    assert_eq!(refused(cx, &o), None, "{:?}", refused(cx, &o));
+    assert!(!waits(cx, &o, FIRST), "the question that was answered in words is answered in the queue too");
+    assert_eq!(voice(cx, &o), None, "nothing is said of an answer that went");
+}
+
+#[gpui_kit::test]
+fn a_held_answer_that_goes_when_the_person_has_moved_to_another_card_does_not_take_that_card_away(cx: &mut TestAppContext) {
+    fresh();
+    let _link = crate::terminal::pretend_link_up();
+    let o = opened(cx, 2.0);
+    begin(cx, &o, FIRST, "Alpha", told(FIRST));
+    begin(cx, &o, SECOND, "Beta", told(SECOND));
+    begin(cx, &o, THIRD, "Gamma", told(THIRD));
+    hear(cx, &o, FIRST, asks_which(11, false));
+    says(cx, &o, FIRST, AgentState::Waiting, "Which database?");
+    hear(cx, &o, SECOND, asks_which(12, false));
+    says(cx, &o, SECOND, AgentState::Waiting, "Which database?");
+    fails(cx, &o, THIRD, "rate limited");
+    sync(cx, &o);
+
+    // The inbox key brings the card of the first that asks, and the choice on it is held.
+    o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.open_card((None, FIRST), window, cx))).expect("the window is open");
+    cx.run_until_parked();
+    press(cx, &o, RailEvent::Answer((None, FIRST), 1));
+
+    // The person goes to read the failure while it is held.
+    press(cx, &o, RailEvent::Pick((None, THIRD)));
+    assert_eq!(open_card_of(cx, &o), Some((None, THIRD)));
+    hold_is_over(cx);
+    assert_eq!(said_to(cx, &o, FIRST), vec![Input::Answer { ask: 11, choice: Some(1) }], "the choice went, once, to its own Thread");
+    assert!(said_to(cx, &o, SECOND).is_empty() && said_to(cx, &o, THIRD).is_empty());
+    assert!(waits(cx, &o, SECOND), "the question of the other agent that asks is still asked, untouched");
+    assert_eq!(open_card_of(cx, &o), Some((None, THIRD)), "the card that the person moved to is theirs: the inbox does not go on over it when what was answered is done with");
+}
+
+#[gpui_kit::test]
+fn a_choice_pressed_while_another_is_held_sends_the_first_once_and_the_second_goes_nowhere(cx: &mut TestAppContext) {
+    fresh();
+    let _link = crate::terminal::pretend_link_up();
+    let o = opened(cx, 2.0);
+    begin(cx, &o, FIRST, "Alpha", told(FIRST));
+    begin(cx, &o, SECOND, "Beta", told(SECOND));
+    hear(cx, &o, FIRST, asks_which(11, false));
+    says(cx, &o, FIRST, AgentState::Waiting, "Which database?");
+    sync(cx, &o);
+    show(cx, &o, FIRST);
+
+    // The key of one row and then the key of the other, while the first is held: one at a time is held, so the first goes when the second is pressed.
+    press(cx, &o, RailEvent::Answer((None, FIRST), 1));
+    press(cx, &o, RailEvent::Answer((None, FIRST), 0));
+    assert_eq!(said_to(cx, &o, FIRST), vec![Input::Answer { ask: 11, choice: Some(1) }], "the first choice went, to the Thread it was picked on");
+
+    // The second is held and then finds the question answered: nothing is sent, and the person is told.
+    hold_is_over(cx);
+    assert_eq!(said_to(cx, &o, FIRST), vec![Input::Answer { ask: 11, choice: Some(1) }], "the question was answered once: {:?}", said_to(cx, &o, FIRST));
+    assert!(said_to(cx, &o, SECOND).is_empty(), "nothing went to the other Thread of the same name: {:?}", said_to(cx, &o, SECOND));
+    assert!(!waits(cx, &o, FIRST), "the question is answered");
+    assert_eq!(refused(cx, &o), None, "the queue was asked for one answer and gave it");
+    assert!(voice(cx, &o).is_some(), "the person is told that the second press was not sent");
+}
+
+#[gpui_kit::test]
+fn a_failed_card_marked_as_seen_keeps_the_reply_begun_on_it_for_when_its_card_is_open_again(cx: &mut TestAppContext) {
+    fresh();
+    let _link = crate::terminal::pretend_link_up();
+    let o = opened(cx, 0.0);
+    begin(cx, &o, FIRST, "Alpha", told(FIRST));
+    fails(cx, &o, FIRST, "rate limited");
+    sync(cx, &o);
+    show(cx, &o, FIRST);
+    assert_eq!(card_of(cx, &o).map(|card| card.agent.look), Some(rail::Look::Error));
+    type_on_card(cx, &o, "retry with the small model");
+
+    // The mark that it was seen: the card goes, and the agent is quiet again, with the line it was writing to it.
+    press(cx, &o, RailEvent::Clear((None, FIRST)));
+    assert_eq!(open_card_of(cx, &o), None);
+    assert!(said_to(cx, &o, FIRST).is_empty(), "marking a failure as seen sends nothing: {:?}", said_to(cx, &o, FIRST));
+    assert_eq!(kept(cx, &o, FIRST).as_deref(), Some("retry with the small model"));
+    show(cx, &o, FIRST);
+    assert!(field_has_words(cx, &o), "the line is in the field when the card is open again");
+}
+
+#[gpui_kit::test]
+fn words_written_to_an_agent_of_another_computer_that_could_not_be_sent_are_kept_for_it_and_are_in_its_field_when_the_note_is_seen(cx: &mut TestAppContext) {
+    fresh();
+    let o = opened(cx, 2.0);
+    let far = far_agent_says(cx, &o, AgentState::Error, "rate limited");
+    refresh(cx, &o);
+    show_key(cx, &o, &far);
+    assert_eq!(card_of(cx, &o).map(|card| (card.agent.look, card.pending)), Some((rail::Look::Error, None)), "the card of a failure on that computer is open, with nothing on its way");
+    type_on_card(cx, &o, "try the other host");
+
+    // The words are sent with the arrow of the field: the computer is not in the settings, so nothing can reach it, and the card says so.
+    click(cx, &o, "rail-send");
+    let note = card_of(cx, &o).and_then(|card| card.pending).expect("the card says that it did not go");
+    assert!(matches!(note.stage, rail::Stage::Failed(_)), "{note:?}");
+    assert_eq!(note.key, far);
+
+    // What was written is not lost with it: it is kept for that agent, and the field has it when the note is put away.
+    assert_eq!(kept_at(cx, &o, &far).as_deref(), Some("try the other host"), "the words that were not sent are the agent's reply again");
+    press(cx, &o, RailEvent::Undo);
+    assert!(card_of(cx, &o).is_some_and(|card| card.pending.is_none()), "the note is put away");
+    assert!(field_has_words(cx, &o), "the field has the words again");
+}

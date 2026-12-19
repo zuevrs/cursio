@@ -1519,28 +1519,25 @@ impl CardView {
     }
 
     /// Words that were sent from the card of the agent at `key` and were not taken (the Thread does not take words at a choice, the ask was answered a moment before, the pane is gone) come
-    /// back, so that what was written is not lost with a send that did not go. They are in the field again with the caret at their end when the card is still that agent's; words that were
-    /// written since stay after them. Where the card has gone on to another agent, they are kept for the one they were written for (`replies`), and are there when its card is open again.
+    /// back, so that what was written is not lost with a send that did not go. They are in the field again with the caret at their end when the card is still that agent's and shows its field; words
+    /// that were written since stay after them. Where the card has gone on to another agent, or says in place of its field what became of the send (`Pending`), they are kept for the one they
+    /// were written for (`replies`), and are in its field when its card shows one again.
     pub fn put_back(&mut self, key: &Key, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let (here, agent) = {
+        let (field_here, agent) = {
             let state = self.state.read(cx);
-            (state.card.as_ref().is_some_and(|card| &card.agent.key == key), state.agents.iter().find(|agent| &agent.key == key).cloned())
+            let here = state.card.as_ref().filter(|card| &card.agent.key == key);
+            (here.is_some_and(|card| card.pending.is_none()), state.agents.iter().find(|agent| &agent.key == key).cloned())
         };
-        if here {
+        if field_here {
             let held = self.field.read(cx).text().trim().to_string();
             let words = if held.is_empty() { text.to_string() } else { format!("{text} {held}") };
             self.field.update(cx, |field, cx| field.restore(&words, text.len(), window, cx));
             self.keep_reply(cx);
             return;
         }
-        let Some(target) = agent.as_ref().and_then(replies::target_of) else {
-            return;
-        };
-        let words = match replies::with(|drafts| drafts.recall(&target)) {
-            Some(kept) if !kept.text().trim().is_empty() => format!("{text} {}", kept.text().trim()),
-            _ => text.to_string(),
-        };
-        replies::keep(&target, Reply::new(words, text.len()));
+        if let Some(agent) = agent {
+            replies::give_back(&agent, text);
+        }
     }
 }
 

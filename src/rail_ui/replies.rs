@@ -44,6 +44,19 @@ pub(crate) fn keep(target: &Target, reply: Reply) {
     with(|drafts| drafts.keep(target, reply));
 }
 
+/// Words that were sent from the card of `agent` and did not get there are its reply again: kept for it, with what was written since after them, so that its field has them whenever its
+/// card shows one. A card that goes on to another agent's, or says in place of its field what became of the send, is no place to put them back into.
+pub(crate) fn give_back(agent: &Agent, text: &str) {
+    let Some(target) = target_of(agent) else {
+        return;
+    };
+    let words = match with(|drafts| drafts.recall(&target)) {
+        Some(kept) if !kept.text().trim().is_empty() => format!("{text} {}", kept.text().trim()),
+        _ => text.to_string(),
+    };
+    keep(&target, Reply::new(words, text.len()));
+}
+
 /// The agents on the rail now, as the roster tells it. What was kept for an agent that is not among them waits, up to a few, for it to come back.
 pub(crate) fn sweep(agents: &[Agent]) {
     let live: Vec<Target> = agents.iter().filter_map(target_of).collect();
