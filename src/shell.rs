@@ -1433,8 +1433,11 @@ impl Shell {
             WorkspaceEvent::Settings => self.open_settings(window, cx),
             // The palette's `Scene...`: the card that chooses what stands behind the Threads, tried behind it (`shell/scene.rs`).
             WorkspaceEvent::Scene => self.open_scene_card(window, cx),
-            // The microphone's menu of a Thread: a conversation with its agent (`call.rs`).
-            WorkspaceEvent::Converse { pane, hands_free } => self.begin_call(source, *pane, *hands_free, window, cx),
+            // The microphone's menu of a Thread, or its wave: a conversation with its agent (`call.rs`). The way it is begun in is the way that the next one begins (`call_mode_chosen`).
+            WorkspaceEvent::Converse { pane, hands_free } => {
+                self.begin_call(source, *pane, *hands_free, window, cx);
+                self.call_mode_chosen(*hands_free, window, cx);
+            }
             // A way of the strip that the conversation has in its Thread (`call.rs`).
             WorkspaceEvent::Call { pane, event } => self.call_pressed(source, *pane, event, window, cx),
             WorkspaceEvent::Welcome => self.open_welcome(window, cx),

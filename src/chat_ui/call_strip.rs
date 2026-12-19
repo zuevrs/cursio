@@ -131,7 +131,7 @@ fn editable(snapshot: &Snapshot) -> bool {
 }
 
 /// The notice of a talk that did not work, while the conversation is ready for the next one and holds no words that did not go. It is the head of the strip in place of the stage word, so that
-/// the stage and what happened never disagree (`Ready` over `Nothing was heard`); the way that talks again says that it tries again, and what the microphone gave, where it gave nothing, comes with
+/// the stage and what happened never disagree (`Hold to talk` over `Speech not recognized`); the way that talks again says that it tries again, and what the microphone gave, where it gave nothing, comes with
 /// the way to look at it.
 fn talk_trouble(snapshot: &Snapshot) -> Option<&Notice> {
     match (&snapshot.notice, snapshot.phase) {
@@ -309,7 +309,7 @@ fn intro_words(model: &Model, place: Where, input: Option<&str>, language: &str,
         lines.push(how.join(" \u{b7} "));
     }
     lines.push(if hands_free {
-        tr!("Hands-free: it listens after each reply, and sends after a short pause.").to_string()
+        tr!("Hands-free: it listens from the moment you press Start and after each reply, and sends after a short pause.").to_string()
     } else if key.is_empty() {
         // A PC holds no key for talking (`hotkey::holds_the_talk_key`): the button is the whole of it.
         by_system(|| tr!("You talk by holding the key or the button, and let go to send.").to_string(), || tr!("You talk by holding the button, and let go to send.").to_string())
@@ -318,10 +318,18 @@ fn intro_words(model: &Model, place: Where, input: Option<&str>, language: &str,
     } else {
         tr_f!("You talk by holding {key} or the button, and let go to send.", key = key)
     });
-    lines.push(by_system(
-        || tr!("macOS asks to allow the microphone and speech recognition the first time you talk. Nothing is heard until you hold the key or the button.").to_string(),
-        || tr!("Windows asks for nothing: the microphone is allowed in Settings, Privacy & security. Nothing is heard until you hold the button.").to_string(),
-    ));
+    // Where the person talks by holding, nothing is heard until the hold; hands-free listens at Start, so the words of the hold are not the words here.
+    lines.push(if hands_free {
+        by_system(
+            || tr!("macOS asks to allow the microphone and speech recognition the first time you talk. Nothing is heard until you press Start.").to_string(),
+            || tr!("Windows asks for nothing: the microphone is allowed in Settings, Privacy & security. Nothing is heard until you press Start.").to_string(),
+        )
+    } else {
+        by_system(
+            || tr!("macOS asks to allow the microphone and speech recognition the first time you talk. Nothing is heard until you hold the key or the button.").to_string(),
+            || tr!("Windows asks for nothing: the microphone is allowed in Settings, Privacy & security. Nothing is heard until you hold the button.").to_string(),
+        )
+    });
     lines.push(tr!("Approvals stay on the screen: what you say never answers them.").to_string());
     lines.push(draft_words().to_string());
     lines.join("\n")
@@ -346,15 +354,16 @@ fn where_words(place: Where) -> Option<&'static str> {
     }
 }
 
-/// The row that begins a call says whom it is with and, in a few words, where the voice is recognized and in which language: what a person looks for before they speak. The rest is behind
-/// `Details`.
-fn intro_note(model: &Model, place: Where, language: &str) -> String {
+/// The row that begins a call says whom it is with and, in a few words, where the voice is recognized, in which language and how the conversation is talked to: what a person looks for before
+/// they speak, and whether Start opens the microphone or waits for a hold. The rest is behind `Details`.
+fn intro_note(model: &Model, place: Where, language: &str, hands_free: bool) -> String {
     let mut parts = vec![place_of(model)];
     parts.retain(|part| !part.is_empty());
     parts.extend(where_words(place).map(str::to_string));
     if !language.trim().is_empty() {
         parts.push(language.trim().to_string());
     }
+    parts.push(if hands_free { tr!("Hands-free") } else { tr!("Hold to talk") }.to_string());
     parts.join(" \u{b7} ")
 }
 
@@ -396,7 +405,7 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
             Plan {
                 sign: Sign::Wave,
                 title: tr_f!("Talk with {agent}", agent = model.agent),
-                note: intro_note(model, *place, language),
+                note: intro_note(model, *place, language, *hands_free),
                 said,
                 warn: false,
                 ways: vec![
@@ -692,3 +701,5 @@ mod message_tests;
 mod trouble_tests;
 #[cfg(test)]
 mod timer_tests;
+#[cfg(test)]
+mod way_tests;

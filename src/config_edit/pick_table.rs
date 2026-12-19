@@ -288,6 +288,7 @@ pub(super) fn rows() -> Vec<(&'static str, Vec<Pick>)> {
         ("AgentsMaySwitchMode", vec![Pick::AgentsMaySwitchMode(true), Pick::AgentsMaySwitchMode(false)]),
         ("SpeechVoice", vec![Pick::SpeechVoice("alpha".to_string()), Pick::SpeechVoice("beta".to_string())]),
         ("SpeechRate", vec![Pick::SpeechRate(config::SpeechRate::Slow), Pick::SpeechRate(config::SpeechRate::Normal), Pick::SpeechRate(config::SpeechRate::Fast)]),
+        ("CallMode", vec![Pick::CallMode(config::CallMode::HandsFree), Pick::CallMode(config::CallMode::Hold)]),
         ("DictationRecognizer", vec![Pick::DictationRecognizer(config::VoiceRecognizer::System), Pick::DictationRecognizer(config::VoiceRecognizer::Local)]),
         (
             "SidebarList",

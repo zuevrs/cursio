@@ -2338,6 +2338,36 @@ pub enum VoiceMode {
     Toggle,
 }
 
+/// How a spoken conversation begins from the wave button of a Thread. Hands-free listens as soon as the person presses Start and again after each reply, and sends after a short pause; hold to
+/// talk opens the microphone only while the key or the button of the strip is held. The last way that the person chose (the menu of the wave, the gear of the strip) is kept, so that the next
+/// conversation begins the same way. Nothing listens because of it: a conversation begins on a press, and a window that is opened or restored begins none.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum CallMode {
+    #[default]
+    HandsFree,
+    Hold,
+}
+
+impl CallMode {
+    /// The word the file has for it: what the choice writes and `call_mode` reads back.
+    pub fn word(self) -> &'static str {
+        match self {
+            CallMode::HandsFree => "hands-free",
+            CallMode::Hold => "hold",
+        }
+    }
+
+    /// The way of a conversation that was begun hands-free or not.
+    pub fn of(hands_free: bool) -> CallMode {
+        if hands_free { CallMode::HandsFree } else { CallMode::Hold }
+    }
+
+    pub fn is_hands_free(self) -> bool {
+        self == CallMode::HandsFree
+    }
+}
+
 /// How fast the Mac's voice reads a reply aloud.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -2403,6 +2433,9 @@ pub struct VoiceConfig {
     pub speech_voice: String,
     /// How fast replies are read aloud.
     pub speech_rate: SpeechRate,
+    /// How the next spoken conversation begins from the wave button: `hands-free` (the default) or `hold`. The menu of the wave and the gear of the strip write it, so that the way that was chosen
+    /// last is the way that the next one begins. It never begins a conversation or opens the microphone by itself.
+    pub call_mode: CallMode,
     /// The recognizer that hears the person: `system` (the default) or `local`, the one that runs on this computer. A person who chose `local` gets it, or the reason it is not there: never the
     /// system's recognizer, and never a network, in its place.
     pub recognizer: VoiceRecognizer,
@@ -2429,6 +2462,7 @@ impl Default for VoiceConfig {
             send_words: Vec::new(),
             speech_voice: String::new(),
             speech_rate: SpeechRate::Normal,
+            call_mode: CallMode::HandsFree,
             recognizer: VoiceRecognizer::System,
             keep_failed: false,
         }
@@ -7849,6 +7883,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # speech_voice = ""
 # How fast replies are read aloud: "slow", "normal" (the system's own pace) or "fast".
 # speech_rate = "normal"
+# How the wave button of a Thread begins a spoken conversation: "hands-free" (it listens as soon as you press Start, and after each reply) or "hold" (you hold the key or the button of the
+# strip to talk). The menu of the wave and the gear of the strip write it, so the way you chose last is the next one's. Nothing listens until you press the button.
+# call_mode = "hands-free"
 # Which recognizer hears you: "system" (the one of this computer, and the default) or "local" (a speech model that runs on this computer and sends nothing). Settings, Dictation shows
 # "local" only where it was shown to work better than what the system has, and downloads the model only when you press Download there. A "local" that cannot be kept (no model yet, a
 # language it does not take) says why: it never goes on with the system's recognizer or a network instead.
@@ -12715,6 +12752,10 @@ mod voice_send_words_tests;
 /// The voice that reads a reply: its two keys, read and written.
 #[cfg(test)]
 mod voice_speech_tests;
+
+/// How the wave button begins a conversation (`voice.call_mode`): hands-free until the file or a choice says hold, kept when wrong, written in place.
+#[cfg(test)]
+mod call_mode_tests;
 
 /// The recognizer that hears the person (`voice.recognizer`): the key read, kept when it is wrong, and written in place.
 #[cfg(test)]

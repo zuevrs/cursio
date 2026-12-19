@@ -11110,6 +11110,7 @@ Choose an answer above	Выберите ответ выше
 # src/call_panel.rs, src/shell/call.rs, src/chat_ui/voice_call.rs (the spoken conversation with an agent)
 Mic off	Микрофон выключен
 Listening soon	Скоро слушаю
+Not listening	Не слушаю
 Listening	Слушаю
 Sending soon	Скоро отправлю
 Sending	Отправляю
@@ -11119,6 +11120,7 @@ Start listening	Начать слушать
 Stop listening	Перестать слушать
 Stop speaking	Остановить голос
 Nothing was heard	Ничего не было слышно
+Speech not recognized	Речь не распознана
 This is not the Thread the call is with	Это не тот Тред, с которым идёт звонок
 This Thread takes no typed words	Этот Тред не принимает набранный текст
 The connection is down	Нет соединения
@@ -11159,6 +11161,7 @@ This Thread left the front, so what was said was dropped	Тред ушёл на 
 Hands-free is off	Режим без рук выключен
 {agent} needs your approval on the screen. What you say does not answer it	{agent} ждёт вашего одобрения на экране. Сказанное голосом на него не отвечает
 Hands-free listens after each reply and sends after a short pause	Без рук: слушаю после каждого ответа и отправляю после короткой паузы
+Press Start listening and speak. It sends after a short pause	Нажмите «Начать слушать» и говорите. Отправлю после короткой паузы
 Hold the button and speak. Let go to send	Удерживайте кнопку и говорите. Отпустите, чтобы отправить
 Hold {key} or the button and speak. Let go to send	Удерживайте {key} или кнопку и говорите. Отпустите, чтобы отправить
 Say it, and pause to send	Говорите, а чтобы отправить, сделайте паузу
@@ -11205,13 +11208,14 @@ What you say becomes an ordinary message to {agent}, and its last reply is read 
 Language: {language}	Язык: {language}
 Microphone: {name}	Микрофон: {name}
 macOS asks to allow the microphone and speech recognition the first time you talk. Nothing is heard until you hold the key or the button.	При первом звонке macOS попросит разрешить микрофон и распознавание речи. Пока вы не удержите клавишу или кнопку, ничего не слушается.
+macOS asks to allow the microphone and speech recognition the first time you talk. Nothing is heard until you press Start.	При первом звонке macOS попросит разрешить микрофон и распознавание речи. Пока вы не нажмёте «Начать», ничего не слушается.
 Approvals stay on the screen: what you say never answers them.	Одобрения остаются на экране: сказанное голосом на них не отвечает.
 A call has the microphone. Use its button, or end it	Микрофон у звонка. Используйте его кнопку или завершите звонок
 The words are too long to be sent as one message	Слова слишком длинные для одного сообщения
 Talk with {agent}	Поговорить с {agent}
 Talk with {agent}, hands-free	Поговорить с {agent} без рук
 End the call	Завершить звонок
-Hands-free: it listens after each reply, and sends after a short pause.	Без рук: слушаю после каждого ответа и отправляю после короткой паузы.
+Hands-free: it listens from the moment you press Start and after each reply, and sends after a short pause.	Без рук: слушаю с момента, когда вы нажмёте «Начать», и после каждого ответа, отправляю после короткой паузы.
 You talk by holding the key or the button, and let go to send.	Вы говорите, удерживая клавишу или кнопку, а чтобы отправить, отпускаете.
 You talk by holding the button, and let go to send.	Вы говорите, удерживая кнопку, а чтобы отправить, отпускаете.
 You talk by holding {key} or the button, and let go to send.	Вы говорите, удерживая {key} или кнопку, а чтобы отправить, отпускаете.
@@ -11811,6 +11815,7 @@ Your voice is recognized on this PC and does not leave it.	Ваш голос р�
 Your voice is sent to Microsoft's online speech service to be turned into text, as Windows dictation does. Cursio keeps no recording.	Ваш голос отправляется в онлайн-сервис распознавания речи Microsoft и превращается в текст, как это делает диктовка Windows. Cursio не хранит запись.
 You talk by pressing {key} to begin and again to send, or by holding the button and letting go to send.	Вы говорите так: нажмите {key}, чтобы начать, и нажмите снова, чтобы отправить, либо удерживайте кнопку и отпустите её, чтобы отправить.
 Windows asks for nothing: the microphone is allowed in Settings, Privacy & security. Nothing is heard until you hold the button.	Windows ничего не спрашивает: микрофон разрешается в Параметрах, Конфиденциальность и защита. Пока вы не удержите кнопку, ничего не слушается.
+Windows asks for nothing: the microphone is allowed in Settings, Privacy & security. Nothing is heard until you press Start.	Windows ничего не спрашивает: микрофон разрешается в Параметрах, Конфиденциальность и защита. Пока вы не нажмёте «Начать», ничего не слушается.
 Open Windows Settings	Открыть параметры Windows
 Open Cursio Settings	Открыть настройки Cursio
 Allow online	Разрешить онлайн

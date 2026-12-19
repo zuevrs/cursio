@@ -925,6 +925,8 @@ pub enum Pick {
     SpeechVoice(String),
     /// How fast replies are read aloud (`voice.speech_rate`).
     SpeechRate(config::SpeechRate),
+    /// How the wave button begins the next spoken conversation, hands-free or hold to talk (`voice.call_mode`): the way that the person chose last, from the menu of the wave or the gear of the strip.
+    CallMode(config::CallMode),
     /// The recognizer that hears the person, the system's or the one on this computer (`voice.recognizer`).
     DictationRecognizer(config::VoiceRecognizer),
     /// One change of the list of corrected words (`[[voice_term]]`): an entry kept from an offer that follows a correction, or added, changed, taken away or put back in the list on the
@@ -1567,6 +1569,7 @@ impl Pick {
             Pick::SpeechVoice(voice) if voice.trim().is_empty() => vec![Change::Unset { table: "voice", key: "speech_voice" }],
             Pick::SpeechVoice(voice) => one("voice", "speech_voice", Setting::Text(voice.trim().to_string())),
             Pick::SpeechRate(rate) => one("voice", "speech_rate", Setting::Text(rate.word().to_string())),
+            Pick::CallMode(mode) => one("voice", "call_mode", Setting::Text(mode.word().to_string())),
             Pick::DictationRecognizer(kind) => one("voice", "recognizer", Setting::Text(kind.word().to_string())),
             Pick::VoiceTerm(edit) => vec![Change::VoiceTerm(edit.clone())],
             Pick::SidebarList { plugin, list, clear } => {

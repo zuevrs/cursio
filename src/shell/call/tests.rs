@@ -893,6 +893,8 @@ fn hands_free_listens_again_after_the_answer_was_said_and_not_before(cx: &mut Te
 #[gpui_kit::test]
 fn a_hands_free_conversation_that_the_person_turns_off_listens_no_more(cx: &mut TestAppContext) {
     let s = scene(cx, "Codex", true);
+    // The gear's choice is the way of the next conversation and is written to the settings, so the file is a scratch one here (`gear::ScratchConfig`).
+    let _config = gear::ScratchConfig::held();
     s.begin(cx, true);
     s.press(cx, 1000, CallPanelEvent::Listen);
     let id = s.mic.borrow().last();
@@ -912,6 +914,7 @@ mod paused;
 mod strip;
 mod timer;
 mod gear;
+mod call_mode;
 mod ended;
 mod first_message;
 mod handover;

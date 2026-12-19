@@ -994,17 +994,17 @@ fn voice_row() -> PopupMenuItem {
         .on_click(|_, _, _| crate::summon::send(crate::summon::Command::Dictate))
 }
 
-/// The wave as a row of the list, for a bar that has no room for it: the words of its tip, and the same press (it asks the window for a conversation with the agent of this Thread, push to talk;
-/// the microphone is opened by nothing here).
+/// The wave as a row of the list, for a bar that has no room for it: the words of its tip, and the same press (it asks the window for a conversation with the agent of this Thread in the way that
+/// the person chose last, hands-free until they chose to hold to talk; the microphone is opened by nothing here, the window listens once the conversation has begun).
 fn wave_row(view: &WeakEntity<ChatView>, agent: &str, on: bool) -> PopupMenuItem {
-    let words = if on { SharedString::from(tr!("End the call")) } else { SharedString::from(tr_f!("Talk with {agent}", agent = agent)) };
+    let words = SharedString::from(super::voice_call::talk_words(on, agent));
     let view = view.clone();
     crate::controls::menu_item(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(words.clone()), || "chat-more-wave".to_string())).on_click(move |_, window, cx| {
         view.update(cx, |this, cx| {
             if on {
                 this.call_pressed(crate::call_panel::CallPanelEvent::End, window, cx);
             } else {
-                this.converse(false, cx);
+                this.converse_as_chosen(cx);
             }
         })
         .ok();

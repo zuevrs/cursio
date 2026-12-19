@@ -211,7 +211,8 @@ fn every_row_of_the_list_is_inside_a_narrow_window_and_a_press_at_the_very_end_o
     let widths: Vec<f32> = told.iter().map(|(width, ..)| *width).collect();
     assert!(widths.contains(&240.0) && widths.contains(&200.0), "the windows of 240 and of 200 points have the wave behind their overflow: {told:#?}");
     assert!(told.iter().all(|(_, began, _)| *began == 1), "a press at the end of the row begins one conversation and no more, at every width: {told:#?}");
-    assert!(asked.borrow().iter().all(|hands_free| !hands_free), "the row does what the button does: push to talk");
+    // Mended to the new fact: the way that the person has not chosen is hands-free (`CallMode`), and the row begins the conversation as the button does.
+    assert!(asked.borrow().iter().all(|hands_free| *hands_free), "the row does what the button does: hands-free, as the person has not chosen otherwise");
 }
 
 #[gpui_kit::test]
@@ -255,7 +256,8 @@ fn the_keys_open_the_list_in_a_narrow_window_light_the_wave_row_inside_it_and_en
         cx.run_until_parked();
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
-            assert_eq!(*asked.borrow(), [false], "{width}: Enter on the row begins one conversation, push to talk, and no more");
+            // Mended to the new fact, as above.
+            assert_eq!(*asked.borrow(), [true], "{width}: Enter on the row begins one conversation, hands-free, and no more");
             let shut = drawn_again(window, cx);
             assert!(names_with(&shut, "chat-more-").is_empty(), "{width}: the pick puts the list away: {:?}", names_with(&shut, "chat-"));
             assert_ne!(at(window, &view, cx), "nowhere", "{width}: and the keyboard is not lost");

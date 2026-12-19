@@ -84,6 +84,39 @@ pub(super) fn dictation_is_on() -> bool {
 /// How long what the settings said of dictation is kept (`dictation_settings`): a change made in the settings is in the button and its tip within a few seconds.
 const DICTATION_KEEP: Duration = Duration::from_secs(3);
 
+thread_local! {
+    /// The way the wave begins a conversation, as the settings last said it, and when they were read (`call_is_hands_free`).
+    static CALL_WAY: RefCell<Option<(Instant, bool)>> = const { RefCell::new(None) };
+}
+
+/// Whether the wave (and its row in the overflow of the bar) begins a conversation hands-free: the way that the person chose last (`voice.call_mode`), which is hands-free until a choice or the
+/// file says hold to talk. The settings are read at most once in `DICTATION_KEEP`, as dictation's are, and a way that is chosen in this window is known at once (`call_way_chosen`). Reading it
+/// opens nothing: only a press on the wave begins a conversation.
+pub(super) fn call_is_hands_free() -> bool {
+    CALL_WAY.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        if let Some((at, hands_free)) = kept.as_ref()
+            && at.elapsed() < DICTATION_KEEP
+        {
+            return *hands_free;
+        }
+        let hands_free = config_of_the_thread().voice.call_mode.is_hands_free();
+        *kept = Some((Instant::now(), hands_free));
+        hands_free
+    })
+}
+
+/// A conversation was begun in this way, by the wave or by a row of its menu: it is the way that the wave begins the next one, before the settings file has been written and read again.
+pub(super) fn call_way_chosen(hands_free: bool) {
+    CALL_WAY.with(|kept| *kept.borrow_mut() = Some((Instant::now(), hands_free)));
+}
+
+/// A test that has chosen a way, or has read one from a file of its own, lets go of what the thread kept of it when it is done, for the thread may run another test (`CALL_WAY`).
+#[cfg(all(test, feature = "offscreen"))]
+pub(super) fn call_way_forgotten() {
+    CALL_WAY.with(|kept| *kept.borrow_mut() = None);
+}
+
 /// How big the way to the end is: a round button of 24 (the ladder's picture in it is 16, `controls::round_picture`) that stands where the pill stood, with the same middle and the same bottom edge.
 const WAY: f32 = 24.0;
 /// The ring of the way to the end is the ink at this share of an alpha, one point thick, and its wash under the pointer the ink at this one (the picture's numbers, design66 `P5_A`).

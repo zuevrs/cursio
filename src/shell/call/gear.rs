@@ -43,6 +43,20 @@ impl Shell {
         self.call_refresh(now, cx);
     }
 
+    /// The way that a conversation is held in was chosen (a row of the wave's menu, the gear's `Mode`): it is the way that the next one begins, written where the Settings write theirs and only where
+    /// it is not what they say already. This begins nothing and opens no microphone: what a press of the wave does is asked of the file when it is pressed, and a window that is opened or restored
+    /// presses nothing. A test build writes nothing unless it has a settings file of its own (`CURSIO_CONFIG`), so that no test puts a choice in the person's file.
+    pub(in crate::shell) fn call_mode_chosen(&mut self, hands_free: bool, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        if std::env::var_os("CURSIO_CONFIG").is_none() {
+            return;
+        }
+        let mode = crate::config::CallMode::of(hands_free);
+        if self.config.voice.call_mode != mode {
+            self.pick(&Pick::CallMode(mode), window, cx);
+        }
+    }
+
     /// One sentence is said with the voice and the speed that are chosen: by the conversation, which shuts the microphone for it and puts what it was doing back after it, and where words of the
     /// person's are in the making it says so and says nothing.
     fn call_hear(&mut self, window: &mut Window, cx: &mut Context<Self>) {

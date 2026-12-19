@@ -129,7 +129,10 @@ pub fn stage_word(snapshot: &Snapshot) -> &'static str {
     }
     match snapshot.phase {
         Phase::Idle if snapshot.mode == Mode::HandsFree && snapshot.armed => tr!("Listening soon"),
-        Phase::Idle => tr!("Ready"),
+        // The clock beside the head runs from the beginning of the conversation, whatever the microphone does, and "Ready" beside a running clock reads as an open microphone. A conversation that
+        // listens to nothing says so, and one that is talked to by holding says that it waits for the hold.
+        Phase::Idle if snapshot.mode == Mode::HandsFree => tr!("Not listening"),
+        Phase::Idle => tr!("Hold to talk"),
         Phase::Listening => tr!("Listening"),
         Phase::Finalizing => tr!("Finishing"),
         Phase::Pending => tr!("Sending soon"),
@@ -201,7 +204,8 @@ pub fn notice_words(notice: &Notice, agent: &str) -> String {
     match notice {
         Notice::AccessAsked => tr!("macOS is asking to allow the microphone. Hold the key again after you answer").to_string(),
         Notice::AccessGiven => tr!("Allowed. Hold the key and speak").to_string(),
-        Notice::HeardNothing => tr!("Nothing was heard").to_string(),
+        // Sound came in and no words were made of it: not the same as no sound at all (`NoSound`, `Faint`), which has its own words and the way to the microphone's settings.
+        Notice::HeardNothing => tr!("Speech not recognized").to_string(),
         Notice::NoSound => tr!("No sound from the microphone").to_string(),
         Notice::Faint => tr!("The sound is too faint to recognize").to_string(),
         Notice::TooShort => tr!("Hold a little longer and speak").to_string(),
@@ -234,7 +238,8 @@ pub fn hint_words(snapshot: &Snapshot, agent: &str, key: &str, toggles: bool) ->
         return tr_f!("{agent} needs your approval on the screen. What you say does not answer it", agent = agent);
     }
     match snapshot.phase {
-        Phase::Idle if snapshot.mode == Mode::HandsFree => tr!("Hands-free listens after each reply and sends after a short pause").to_string(),
+        Phase::Idle if snapshot.mode == Mode::HandsFree && snapshot.armed => tr!("Hands-free listens after each reply and sends after a short pause").to_string(),
+        Phase::Idle if snapshot.mode == Mode::HandsFree => tr!("Press Start listening and speak. It sends after a short pause").to_string(),
         Phase::Idle if key.is_empty() => tr!("Hold the button and speak. Let go to send").to_string(),
         Phase::Idle if toggles => tr_f!("Press {key} to talk and press it again to send, or hold the button and speak. Let go to send", key = key),
         Phase::Idle => tr_f!("Hold {key} or the button and speak. Let go to send", key = key),

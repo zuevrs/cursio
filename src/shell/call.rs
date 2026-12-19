@@ -871,6 +871,8 @@ impl Shell {
             CallPanelEvent::HandsFree(on) => {
                 let on = *on;
                 self.call_do(window, cx, move |turns, now| turns.hands_free(on, now));
+                // What the person chose here is the way that the next conversation begins.
+                self.call_mode_chosen(on, window, cx);
             }
             CallPanelEvent::Resume => self.call_do(window, cx, |turns, now| turns.resume(now)),
             CallPanelEvent::Pause => self.call_do(window, cx, |turns, now| turns.pause(now)),

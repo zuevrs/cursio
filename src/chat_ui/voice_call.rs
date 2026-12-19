@@ -166,21 +166,21 @@ const MENU_LEAST: f32 = 220.0;
 /// How much room the menu that the menu key opens needs over the button to rise there, in points: two rows and the menu's edge.
 const MENU_HIGH: f32 = 72.0;
 
-/// The rows of the microphone's menu: the two ways to begin a conversation with the agent of this Thread. Each asks the window and does nothing else; no microphone is opened by the menu itself, and
-/// by the key nothing is heard until the person holds the key or the button of the conversation's panel, while the hands-free row has the window listen from the first moment. The menu of the right
-/// button and the one that the menu key opens (`open_voice_menu_by_key`) are made of these.
+/// The rows of the microphone's menu: the two ways to begin a conversation with the agent of this Thread, the one that the wave begins by ticked. Each asks the window and does nothing else; no
+/// microphone is opened by the menu itself: hands-free listens once the window has begun the conversation, which a press on a row is, and hold to talk listens while the key or the button of the
+/// conversation's panel is held. The menu of the right button and the one that the menu key opens (`open_voice_menu_by_key`) are made of these.
 fn menu_rows(view: WeakEntity<ChatView>, agent: String, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    let _ = theme;
-    move |menu, _, _| rows_in(menu, &view, &agent)
+    move |menu, _, _| rows_in(menu, &view, &agent, theme)
 }
 
-/// The two rows, put in `menu`.
-fn rows_in(menu: PopupMenu, view: &WeakEntity<ChatView>, agent: &str) -> PopupMenu {
+/// The two rows, put in `menu`. The tick is the one that the gear's `Mode` has (`call_gear`): the way that was chosen last, which is the way that the wave begins by.
+fn rows_in(menu: PopupMenu, view: &WeakEntity<ChatView>, agent: &str, theme: Theme) -> PopupMenu {
+    let chosen = render::call_is_hands_free();
     let row = |words: String, name: &'static str, hands_free: bool| {
         let view = view.clone();
         crate::controls::menu_item(move |_, _| {
-            let words = div().id(name).w_full().text_size(px(MENU_WORDS)).child(SharedString::from(words.clone()));
-            named(words, move || name.to_string())
+            let look = crate::controls::MenuLook { icon: Some(if hands_free == chosen { assets::CHECK } else { assets::BLANK }), ..Default::default() };
+            named(crate::controls::menu_line(words.clone(), look, true, theme), move || name.to_string())
         })
         .on_click(move |_, window, cx| {
             // The menu that a key opened is a small menu of the Thread: it goes, and the keyboard goes back to the button, before the window is asked. The menu of the right button has none of that to put away.
@@ -218,15 +218,16 @@ fn wave_offered() -> bool {
 }
 
 impl ChatView {
-    /// The wave: the round button, a quiet one like the microphone beside it, that begins a conversation with the agent of this Thread, push to talk. A press asks the window for it
-    /// (`converse`) and opens no microphone; the way without hands is in the menu of the right button, which this button has as the microphone has. While the conversation is on the wave is
+    /// The wave: the round button, a quiet one like the microphone beside it, that begins a conversation with the agent of this Thread in the way that the person chose last, hands-free until they
+    /// chose to hold (`converse_as_chosen`). A press asks the window for it and opens no microphone itself: the window begins the conversation and, hands-free, listens from then on; the
+    /// other way is in the menu of the right button, which this button has as the microphone has, and in the gear of the conversation. While the conversation is on the wave is
     /// lit, as a button that is on is, and a press on it ends the conversation (`call_pressed`). It is drawn only where a conversation can be held with the Thread's agent in this build and dictation
     /// is on, so it is never a button that does nothing, it is a stop of the Tab key (Enter and Space press it), and a bar that has no room for it lists it as a row of its overflow
     /// (`slots::wave_row`).
     pub(super) fn wave_button(&self, theme: Theme, ink: gpui_kit::Hsla, cx: &mut Context<Self>) -> Option<AnyElement> {
         let agent = self.voice_menu_agent(cx).filter(|_| wave_offered())?;
         let on = self.call_is_on();
-        let words = if on { tr!("End the call").to_string() } else { tr_f!("Talk with {agent}", agent = agent) };
+        let words = talk_words(on, &agent);
         let mut button = round_button("chat-voice-call", assets::AUDIO_LINES, Theme { text_dim: if on { theme.text } else { ink }, ..theme }, slots::HEIGHT)
             .stop("chat-voice-call")
             .tooltip(move |window, cx| widgets::tip_of(words.clone(), None, theme)(window, cx))
@@ -234,7 +235,7 @@ impl ChatView {
                 if on {
                     this.call_pressed(crate::call_panel::CallPanelEvent::End, window, cx);
                 } else {
-                    this.converse(false, cx);
+                    this.converse_as_chosen(cx);
                 }
             }));
         if on {
@@ -283,7 +284,7 @@ impl ChatView {
             (gpui_kit::Anchor::TopRight, gpui_kit::point(right, bounds.origin.y + bounds.size.height + px(S1)))
         };
         let agent = agent.to_string();
-        self.open_popup_from("chat-voice-popup", at, corner, move |menu, view, _| rows_in(menu, &view, &agent), window, cx);
+        self.open_popup_from("chat-voice-popup", at, corner, move |menu, view, theme| rows_in(menu, &view, &agent, theme), window, cx);
         true
     }
 
@@ -298,8 +299,25 @@ impl ChatView {
         Some(crate::vendors::by_name(&who).map_or(who, |id| id.spec().display_name.to_string()))
     }
 
-    /// A row of the microphone's menu was pressed: the window is asked for the conversation (`shell/call.rs`).
+    /// A row of the microphone's menu was pressed: the window is asked for the conversation (`shell/call.rs`), and the way of the row is the way that the wave begins by from now on.
     pub(super) fn converse(&mut self, hands_free: bool, cx: &mut Context<Self>) {
+        render::call_way_chosen(hands_free);
         cx.emit(ChatEvent::Converse { hands_free });
+    }
+
+    /// The wave, or its row of the overflow, was pressed: the conversation begins in the way that the person chose last, which is hands-free until they chose to hold to talk.
+    pub(super) fn converse_as_chosen(&mut self, cx: &mut Context<Self>) {
+        self.converse(render::call_is_hands_free(), cx);
+    }
+}
+
+/// What the wave and its row of the overflow say that a press does: ends the conversation that is on, or begins one in the way that is chosen, hands-free or not, with the agent.
+pub(super) fn talk_words(on: bool, agent: &str) -> String {
+    if on {
+        tr!("End the call").to_string()
+    } else if render::call_is_hands_free() {
+        tr_f!("Talk with {agent}, hands-free", agent = agent)
+    } else {
+        tr_f!("Talk with {agent}", agent = agent)
     }
 }

@@ -210,6 +210,8 @@ mod voice_strip;
 // The field of the message that words, a paste and typing make together in a conversation, and the Thread's own field that it leaves as it was.
 mod call_message;
 mod voice_wave;
+// The way that the wave begins a conversation in: the one that the person chose last, hands-free until they chose to hold.
+mod voice_wave_way;
 // The list behind the overflow in a window that is short of room: its rows stand inside the window, and the keys, a press at the end of a row, Escape and a press away all reach it and leave it whole.
 mod overflow_reach;
 mod screen_share;

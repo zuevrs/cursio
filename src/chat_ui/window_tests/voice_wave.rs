@@ -1,5 +1,5 @@
 //! The wave: the button beside the microphone that begins a spoken conversation with the agent of the Thread (`ChatView::wave_button`). It is drawn only where a conversation can be held with the
-//! Thread's agent and dictation is on, a press of it asks the window for the conversation (push to talk; nothing here opens a microphone), the keyboard reaches it and presses it, and a bar
+//! Thread's agent and dictation is on, a press of it asks the window for the conversation in the way that was chosen last (hands-free until the person chose to hold; nothing here opens a microphone), the keyboard reaches it and presses it, and a bar
 //! that has no room for it lists it, so that the way in is never gone and never a button that does nothing. No agent runs: the Thread is told by hand, and what the window is asked is read
 //! from the Thread's events.
 
@@ -79,7 +79,8 @@ fn the_wave_stands_beside_the_microphone_and_begins_a_conversation_with_each_age
         })
         .unwrap();
         cx.run_until_parked();
-        assert_eq!(*asked.borrow(), [false], "{who}: a press asks for the conversation that is held with the key, and for nothing more");
+        // Mended to the new fact: a person who has chosen nothing is begun hands-free (`CallMode`), not held to talk.
+        assert_eq!(*asked.borrow(), [true], "{who}: a press asks for the conversation that is hands-free, until the person chose to hold, and for nothing more");
     }
 }
 
@@ -108,7 +109,8 @@ fn the_keyboard_reaches_the_wave_and_enter_begins_the_conversation(cx: &mut Test
     })
     .unwrap();
     cx.run_until_parked();
-    assert_eq!(*asked.borrow(), [false], "Enter presses it as a click does: one conversation, push to talk");
+    // Mended to the new fact, as above: the way that nothing chose is hands-free.
+    assert_eq!(*asked.borrow(), [true], "Enter presses it as a click does: one conversation, hands-free as the person has not chosen otherwise");
 }
 
 #[gpui_kit::test]
@@ -184,7 +186,8 @@ fn a_bar_with_no_room_for_the_wave_lists_it_and_the_row_begins_the_conversation(
     })
     .unwrap();
     cx.run_until_parked();
-    assert_eq!(*asked.borrow(), [false], "the row of the list does what the button does: one conversation, push to talk");
+    // Mended to the new fact, as above: the row does what the button does, and the button begins hands-free where nothing chose another way.
+    assert_eq!(*asked.borrow(), [true], "the row of the list does what the button does: one conversation, hands-free as the person has not chosen otherwise");
 }
 
 /// Puts away the list of the overflow when it is still open in what was just drawn, by a press on the button that opens it (the press toggles), the way a person who finds it open would.

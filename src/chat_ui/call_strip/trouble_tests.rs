@@ -4,7 +4,7 @@
 use super::*;
 use crate::voice::turns::{Agent, Binding, Call, CutIn, Kept, KeptWhy};
 
-fn snapshot(phase: Phase, notice: Option<Notice>) -> Snapshot {
+pub(super) fn snapshot(phase: Phase, notice: Option<Notice>) -> Snapshot {
     Snapshot {
         call: Call(1),
         binding: Binding { thread: 1, host: String::new(), agent: Agent::Codex, account: String::new(), generation: 0 },
@@ -29,7 +29,7 @@ fn snapshot(phase: Phase, notice: Option<Notice>) -> Snapshot {
     }
 }
 
-fn model(snapshot: Snapshot) -> Model {
+pub(super) fn model(snapshot: Snapshot) -> Model {
     Model { agent: "Codex".into(), thread: "ada".into(), computer: String::new(), key: String::new(), toggles: false, what: What::Call { snapshot: Box::new(snapshot) }, elapsed: None }
 }
 

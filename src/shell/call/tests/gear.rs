@@ -11,14 +11,14 @@ use crate::voice::turns::{Notice, Pace, Prefs, preferences, set_preferences};
 
 /// The settings file is a scratch one for as long as this is held, and the voice that the process reads with is what it was when this is dropped. Only a test that holds the window lock (a `Scene` does)
 /// holds this, so that no other window test reads the file while it is another one.
-struct ScratchConfig {
+pub(super) struct ScratchConfig {
     place: Scratch,
     before: Option<std::ffi::OsString>,
     voice: Prefs,
 }
 
 impl ScratchConfig {
-    fn held() -> Self {
+    pub(super) fn held() -> Self {
         let place = Scratch::new("call-gear-config");
         place.create();
         let before = std::env::var_os("CURSIO_CONFIG");
@@ -28,7 +28,7 @@ impl ScratchConfig {
     }
 
     /// What the settings file says now.
-    fn text(&self) -> String {
+    pub(super) fn text(&self) -> String {
         std::fs::read_to_string(self.place.path().join("config.toml")).unwrap_or_default()
     }
 }
