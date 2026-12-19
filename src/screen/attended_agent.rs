@@ -19,6 +19,9 @@
 //! - The display is for looking at and is never acted on.
 //! - A pause or a stop makes the agent look again before it acts.
 //! - A picture is asked for after the tree, is cut to a size, is given only a few times for a frame, and is not given of what is protected.
+//! - A picture is given to the Thread that asked for it and to nobody else: one that was bound again (its agent was switched), let go of (it ended), or made to look again
+//!   (the window was paused or given back) while the picture was being made is not given and is not counted. What is given is one image part of the result, and never
+//!   the text of its pixels or a path (`mcp::result`).
 
 pub(crate) mod capabilities;
 mod counts;
@@ -36,9 +39,10 @@ use capabilities::Capabilities;
 use counts::Counts;
 use recipe::Journal;
 use request::{ImageAsk, Kind, Op, Refused, Request, Scope, Selector};
-use scoped::{Frames, Node};
+use scoped::{Frames, Hide, Node};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::Instant;
 
@@ -71,6 +75,8 @@ struct Thread {
     origin: Origin,
     frames: Frames,
     journal: Journal,
+    /// Which binding this is: a Thread that is bound again is another, though it has the same word, and what was asked of the one is not for the other.
+    ticket: u64,
 }
 
 /// The adapter: the core it asks, the Threads that were bound to it, and its counts.
@@ -78,12 +84,14 @@ pub(crate) struct Attended {
     core: RwLock<Option<Arc<dyn Core>>>,
     threads: Mutex<HashMap<String, Thread>>,
     counts: Mutex<Counts>,
+    /// The tickets that were given, one for every binding of a Thread.
+    bindings: AtomicU64,
 }
 
 impl Attended {
     /// An adapter with no core: it refuses every ask until one is connected.
     pub(crate) fn new() -> Attended {
-        Attended { core: RwLock::new(None), threads: Mutex::new(HashMap::new()), counts: Mutex::new(Counts::default()) }
+        Attended { core: RwLock::new(None), threads: Mutex::new(HashMap::new()), counts: Mutex::new(Counts::default()), bindings: AtomicU64::new(0) }
     }
 
     pub(crate) fn connect(&self, core: impl Core + 'static) {
@@ -110,7 +118,8 @@ impl Attended {
         request::opaque("thread", &Value::String(thread.to_string())).map_err(|refused| refused.reason)?;
         let id = vendors::by_key(agent).ok_or_else(|| format!("`{}` is not an agent that Cursio has a card for", request::clean(agent, 40)))?;
         let caps = capabilities::discover(id, initialize)?;
-        self.threads().insert(thread.to_string(), Thread { caps: caps.clone(), origin, frames: Frames::default(), journal: Journal::default() });
+        let ticket = self.bindings.fetch_add(1, Ordering::Relaxed) + 1;
+        self.threads().insert(thread.to_string(), Thread { caps: caps.clone(), origin, frames: Frames::default(), journal: Journal::default(), ticket });
         for gap in caps.gaps() {
             self.tally().lacked(gap);
         }
@@ -226,13 +235,13 @@ impl Attended {
             }
             return reply::missing(&Refused::new("no_images", "the agent of this Thread takes no pictures: the tree says what the window shows"), &lacks);
         }
-        let hide = {
+        let (hide, ticket) = {
             let threads = self.threads();
             let Some(held) = threads.get(&request.thread) else {
                 return reply::refusal(&unbound());
             };
             match held.frames.picture(frame, request.window.as_deref(), request.generation.as_deref(), images::MOST_PER_FRAME) {
-                Ok(hide) => hide,
+                Ok(hide) => (hide, held.ticket),
                 Err(refused) => return reply::refusal(&refused),
             }
         };
@@ -249,8 +258,9 @@ impl Attended {
         }
         match images::vet(&said, bound, hide.needs_a_word()) {
             Ok(image) => {
-                if let Some(held) = self.threads().get_mut(&request.thread) {
-                    held.frames.pictured(frame);
+                // The core took its time, and the Thread may not be the one that asked: nothing goes out to a Thread that was bound again, let go of or made to look again meanwhile.
+                if !self.hands_over(request, frame, ticket, &hide) {
+                    return reply::refusal(&stale_recipient());
                 }
                 self.tally().pictures += 1;
                 let cut = images::Bound::cuts(ask);
@@ -265,6 +275,21 @@ impl Attended {
             }
             Err(refused) => reply::refusal(&refused),
         }
+    }
+
+    /// Whether the picture of `frame` may go to the Thread that asked for it, and, when it may, counts it for the frame in the same turn of the lock. The Thread has to be the
+    /// binding that asked (`ticket`) and still hold the frame, of this window and this generation, with what is to be hidden in it as it was and not pictured more than the few
+    /// times. A window that was paused or given back, an agent that was switched or a Thread that ended while the picture was made leaves one of these not so.
+    fn hands_over(&self, request: &Request, frame: &str, ticket: u64, hide: &Hide) -> bool {
+        let mut threads = self.threads();
+        let Some(held) = threads.get_mut(&request.thread).filter(|held| held.ticket == ticket) else {
+            return false;
+        };
+        let same = held.frames.picture(frame, request.window.as_deref(), request.generation.as_deref(), images::MOST_PER_FRAME).is_ok_and(|now| now == *hide);
+        if same {
+            held.frames.pictured(frame);
+        }
+        same
     }
 
     /// Points at an element, or acts on it: the element must be one that was handed over in the frame that the request names, in this window and this generation,
@@ -331,6 +356,14 @@ impl Attended {
 /// The refusal of a request for a Thread that no agent was bound to.
 fn unbound() -> Refused {
     Refused::new("unbound", "no agent is bound to this Thread for attended actions")
+}
+
+/// The refusal of a picture that was made for a Thread that is no longer the one that asked for it. The agent is told what to do and nothing of what the picture was.
+fn stale_recipient() -> Refused {
+    Refused::new(
+        "stale_recipient",
+        "the Thread that asked for this picture changed while it was made (its agent was switched, the window was paused or given back, or the Thread ended): no picture is given. Look again, then ask again",
+    )
 }
 
 /// The request as the core is asked it: only what was read and found right, with the element the selector named in place of the selector.

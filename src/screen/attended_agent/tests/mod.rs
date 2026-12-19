@@ -6,6 +6,7 @@ mod global_tests;
 mod image_tests;
 mod kit;
 mod mcp_tests;
+mod receipt_tests;
 mod recipe_tests;
 mod request_tests;
 mod round_trip;

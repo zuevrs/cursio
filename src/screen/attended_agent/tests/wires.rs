@@ -12,7 +12,7 @@ const WIRES: [(VendorId, &str); 3] = [
     (VendorId::Omp, "src/acp/tests/wires/omp-18.13.3-acp-handshake.jsonl"),
 ];
 
-fn recorded(id: VendorId) -> Value {
+pub(super) fn recorded(id: VendorId) -> Value {
     let file = WIRES.iter().find(|(own, _)| *own == id).map(|(_, file)| *file).expect("a recorded start");
     let (init, _) = start_of(file);
     assert!(!init.is_null(), "{file} holds an answer to initialize");

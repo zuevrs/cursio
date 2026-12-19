@@ -3,10 +3,11 @@
 //! The tree is looked at first, and a picture is for what a tree does not say (a drawing, a chart, a canvas). So a picture is asked for with the frame of a tree that
 //! was handed over, whatever the agent asked for is cut to a side and a size here, a frame is pictured only a few times, and an agent that takes no pictures is told
 //! so with the word for what it lacks. What the core hands back is held to the same bounds as what the agent asks for, and a picture of a frame that has a protected
-//! element goes on only when the core says that it hid it.
+//! element goes on only when the core says that it hid it. What goes on reaches the agent as a picture and as nothing else (`parted`): one image part of the tool's
+//! result, never the text of its pixels and never the path of a file.
 
 use super::request::{ImageAsk, Refused};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 /// The side of a picture, in pixels, when the agent says none.
 pub(super) const DEFAULT_SIDE: u32 = 768;
@@ -73,10 +74,16 @@ pub(super) fn vet(said: &Value, bound: Bound, hides: bool) -> Result<Value, Refu
     let (Some(width), Some(height)) = (side("width"), side("height")) else {
         return Err(bad("has no size, or one larger than the side that was allowed"));
     };
-    let data = image.get("data").and_then(Value::as_str).ok_or_else(|| bad("has no data"))?;
+    let data = image.get("data").and_then(Value::as_str).filter(|data| !data.is_empty()).ok_or_else(|| bad("has no data"))?;
+    // What is too heavy is refused with the way to go on: the agent asks again for a smaller one. A refused ask is not counted for the frame, so the retry is allowed.
+    let heavy = || bad("is heavier than was allowed: ask again for a smaller one, with a lower `max_side` or `max_bytes`");
+    // A text that is longer than the weight allowed can be in base64 is refused as it stands, before a character of it is read: the core's own bound is not trusted to hold.
+    if data.len() as u64 > bound.bytes.div_ceil(3) * 4 {
+        return Err(heavy());
+    }
     let bytes = weight_of(data).ok_or_else(|| bad("is not base64"))?;
-    if bytes == 0 || bytes > bound.bytes {
-        return Err(bad("is heavier than was allowed"));
+    if bytes > bound.bytes {
+        return Err(heavy());
     }
     if hides && evidence.get("masked").and_then(Value::as_bool) != Some(true) {
         return Err(Refused::new("protected_in_view", "the window did not say that it hid what is protected in the picture: no picture is given"));
@@ -88,4 +95,28 @@ pub(super) fn vet(said: &Value, bound: Bound, hides: bool) -> Result<Value, Refu
     out.insert("bytes".into(), bytes.into());
     out.insert("data".into(), data.into());
     Ok(Value::Object(out))
+}
+
+/// An answer as it is told, and the picture that it holds as the image part of the result that goes with it, in the form of an MCP `image` content block: the data of the
+/// picture and its kind. The picture is taken out of what is told, so that it is in the result once: what stays in `evidence.image` is what it is (its kind, its size and
+/// its weight), with none of its pixels. A client takes an image part as a picture (Codex makes an `input_image` of it, an agent of Claude Code gives it to the model as an
+/// image, omp keeps it inline), and the same pixels as the text of an answer are only a long text that a client cuts or reads as words. A picture goes only with an answer
+/// that was `ok` and only when it is of a kind that goes on and has data; otherwise nothing of it is left in the answer.
+pub(super) fn parted(mut answer: Value) -> (Value, Option<Value>) {
+    let ok = answer.get("ok").and_then(Value::as_bool) == Some(true);
+    let Some(evidence) = answer.get_mut("evidence").and_then(Value::as_object_mut) else {
+        return (answer, None);
+    };
+    let Some(Value::Object(mut image)) = evidence.remove("image") else {
+        return (answer, None);
+    };
+    let data = image.remove("data");
+    let kind = image.get("mime").and_then(Value::as_str).filter(|kind| KINDS.contains(kind)).map(str::to_string);
+    match (ok, kind, data) {
+        (true, Some(kind), Some(Value::String(data))) if !data.is_empty() => {
+            evidence.insert("image".into(), Value::Object(image));
+            (answer, Some(json!({ "type": "image", "data": data, "mimeType": kind })))
+        }
+        _ => (answer, None),
+    }
 }

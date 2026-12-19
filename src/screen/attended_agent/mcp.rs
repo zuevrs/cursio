@@ -6,7 +6,7 @@
 //! before there is something to answer it.
 
 use super::request::Refused;
-use super::{Attended, adapter, reply};
+use super::{Attended, adapter, images, reply};
 use serde_json::{Map, Value, json};
 
 /// The name of the tool, as the tools of the screen are named.
@@ -66,7 +66,7 @@ pub(crate) fn tool() -> Value {
                 },
                 "image": {
                     "type": "object",
-                    "description": "A picture of a frame whose tree you have, when the tree does not say enough. It is cut to a size.",
+                    "description": "A picture of a frame whose tree you have, when the tree does not say enough. It is cut to a size, and it comes after the answer as a picture of its own.",
                     "properties": {
                         "max_side": { "type": "integer", "minimum": 1 },
                         "max_bytes": { "type": "integer", "minimum": 1 }
@@ -110,10 +110,15 @@ pub(super) fn compose(host: &Host, arguments: &Value) -> Result<Value, Refused> 
     Ok(Value::Object(request))
 }
 
-/// What a tool call is answered with: the answer of boundary v1 as the text of the tool, and an error where it was not `ok`.
-fn result(answer: &Value) -> Value {
+/// What a tool call is answered with: the answer of boundary v1 as the text of the tool, and an error where it was not `ok`. A picture that the answer holds is the image part
+/// that follows the text and is in no other place of the result (`images::parted`): the agent is given the picture itself, once, and not the text of its pixels or the path of
+/// a file. The result has a `content` and an `isError` and nothing else, for Codex reads a result that has a `structuredContent` by that alone and leaves its images out.
+fn result(answer: Value) -> Value {
     let ok = answer.get("ok").and_then(Value::as_bool) == Some(true);
-    json!({ "content": [{ "type": "text", "text": answer.to_string() }], "isError": !ok })
+    let (told, picture) = images::parted(answer);
+    let mut content = vec![json!({ "type": "text", "text": told.to_string() })];
+    content.extend(picture);
+    json!({ "content": content, "isError": !ok })
 }
 
 /// One call of the tool, as the given adapter answers it.
@@ -122,7 +127,7 @@ pub(crate) fn call_with(attended: &Attended, host: &Host, arguments: &Value) -> 
         Ok(request) => attended.handle(&request),
         Err(refused) => reply::refusal(&refused),
     };
-    result(&answer)
+    result(answer)
 }
 
 /// One call of the tool, as the program's adapter answers it.

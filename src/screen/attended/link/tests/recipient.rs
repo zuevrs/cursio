@@ -78,12 +78,18 @@ impl Recipient {
         Recipient { attended, door, rig, host, display }
     }
 
-    /// What the agent says, as the tool takes it, from the Thread that `host` is, and what it is answered with. A display is asked for by saying so.
-    fn says_as(&self, host: &Host, mut arguments: Value) -> Value {
+    /// What the agent says, as the tool takes it, from the Thread that `host` is, and what it is answered with, whole: the text and, after it, a picture where one was given.
+    /// A display is asked for by saying so.
+    fn whole_as(&self, host: &Host, mut arguments: Value) -> Value {
         if self.display {
             arguments["scope"] = json!("display");
         }
-        let result = mcp::call_with(&self.attended, host, &arguments);
+        mcp::call_with(&self.attended, host, &arguments)
+    }
+
+    /// The same, as the answer that is in the text of the result.
+    fn says_as(&self, host: &Host, arguments: Value) -> Value {
+        let result = self.whole_as(host, arguments);
         serde_json::from_str(result["content"][0]["text"].as_str().unwrap_or("null")).unwrap_or(Value::Null)
     }
 
@@ -121,14 +127,14 @@ fn the_first_look_at_a_display_is_the_display_and_no_picture_and_the_picture_is_
     assert_eq!(r.rig.controller.stats(THREAD).images, 0);
     assert_eq!(r.pictures_made(), 0, "no picture was asked of the backend, and the one a careless backend left in the look was held back");
 
-    let got = r.pictures(&frame, bound());
+    let result = r.whole_as(&r.host, json!({ "op": "preview", "frame": frame, "image": bound() }));
+    let got: Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap_or("null")).unwrap_or(Value::Null);
     assert_eq!(got["ok"], true, "{got}");
     let image = &got["evidence"]["image"];
-    assert_eq!(
-        (image["mime"].as_str(), image["width"].as_u64(), image["height"].as_u64(), image["data"].as_str()),
-        (Some("image/png"), Some(4), Some(3), Some("AAAAAAAA"))
-    );
-    assert!(image.get("note").is_none(), "only what a picture is goes on: {image}");
+    assert_eq!((image["mime"].as_str(), image["width"].as_u64(), image["height"].as_u64()), (Some("image/png"), Some(4), Some(3)));
+    // Mended to the new fact: the data of the picture is the image part of the result that follows the text, and is no longer in the text of the answer.
+    assert_eq!(result["content"][1], json!({ "type": "image", "data": "AAAAAAAA", "mimeType": "image/png" }), "{result}");
+    assert!(image.get("data").is_none() && image.get("note").is_none(), "only what a picture is goes on, and its data goes as the image part: {image}");
     assert_eq!(got["evidence"]["bound"], json!({ "side": 512, "bytes": 100_000, "cut": false }));
     let asked = r.rig.fake.seen().into_iter().rev().find(|request| request.get("image").is_some()).expect("the backend was asked for the picture");
     assert_eq!(asked["image"], bound(), "the bound goes on to the backend, which cuts to it");

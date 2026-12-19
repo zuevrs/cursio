@@ -52,6 +52,14 @@ pub(super) fn small_picture() -> Value {
     json!({ "mime": "image/png", "width": 64, "height": 48, "data": "iVBORw0KGgo=" })
 }
 
+/// A picture that is a real one, made here: a PNG of `width` by `height` pixels of a synthetic gradient, as the base64 that a core hands over. No window was looked at to
+/// make it, and nothing in it is anybody's.
+pub(super) fn real_picture(width: u32, height: u32) -> Value {
+    let pixels: Vec<u8> = (0..width * height * 3).map(|at| (at % 251) as u8).collect();
+    let png = crate::term_images::encode_uncompressed_png(width, height, 2, &pixels).expect("a PNG of a few pixels");
+    json!({ "mime": "image/png", "width": width, "height": height, "data": crate::mcp::base64(&png) })
+}
+
 /// The stand-in core: a window and a person. It keeps every request that came to it, what the person read before they said yes, and what was done to the window.
 pub(super) struct Desk {
     /// How many times Save was pressed.
@@ -194,6 +202,11 @@ impl Rig {
     /// The same, with whether the call was an error.
     pub(super) fn call_error(&self, arguments: Value) -> (Value, bool) {
         said(&mcp::call_with(&self.attended, &self.host, &arguments))
+    }
+
+    /// What the tool answered with, whole: the text of the answer and, after it, a picture where one was given.
+    pub(super) fn whole(&self, arguments: Value) -> Value {
+        mcp::call_with(&self.attended, &self.host, &arguments)
     }
 
     /// The agent looks at the window and gets the frame of what it was given.

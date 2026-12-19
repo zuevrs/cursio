@@ -19,12 +19,15 @@ fn picture(frame: &str, ask: Value) -> Value {
 fn a_picture_is_of_a_frame_that_was_looked_at_and_is_given_inside_its_bound() {
     let rig = Rig::new();
     let (frame, _) = rig.look();
-    let said = rig.call(picture(&frame, json!({ "max_side": 512, "max_bytes": 100_000 })));
-    assert_eq!(said["ok"], true, "{said}");
+    let result = rig.whole(picture(&frame, json!({ "max_side": 512, "max_bytes": 100_000 })));
+    let (said, failed) = said(&result);
+    assert_eq!((said["ok"].clone(), failed), (json!(true), false), "{said}");
     let image = &said["evidence"]["image"];
     assert_eq!((image["mime"].as_str(), image["width"].as_u64(), image["height"].as_u64()), (Some("image/png"), Some(64), Some(48)));
     assert_eq!(image["bytes"], 8, "the weight is what the base64 says");
-    assert_eq!(image["data"], "iVBORw0KGgo=");
+    // Mended to the new fact: the data of the picture is the image part of the result that follows the text, and is no longer in the text of the answer.
+    assert!(image.get("data").is_none(), "{said}");
+    assert_eq!(result["content"][1], json!({ "type": "image", "data": "iVBORw0KGgo=", "mimeType": "image/png" }));
     assert_eq!(said["evidence"]["bound"], json!({ "side": 512, "bytes": 100_000, "cut": false }));
     // The desk was asked for the bound, and was told what is protected so that it hides it.
     let asked = rig.desk.asked("preview");
