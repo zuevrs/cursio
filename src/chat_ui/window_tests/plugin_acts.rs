@@ -42,7 +42,12 @@ pub(super) struct Heard {
 
 /// A window over three turns with the stand-in source set, and what the Thread says to the window gathered.
 pub(super) fn window(cx: &mut TestAppContext, on: &Rc<Cell<bool>>, target: Target) -> (WindowGuard, AnyWindowHandle, Entity<ChatView>, Rc<RefCell<Heard>>) {
-    let (guard, handle, _terminal, view) = chat_window(cx, true, three_turns(false));
+    window_over(cx, on, target, three_turns(false))
+}
+
+/// `window` over a Thread that has said `said` instead.
+fn window_over(cx: &mut TestAppContext, on: &Rc<Cell<bool>>, target: Target, said: Vec<Event>) -> (WindowGuard, AnyWindowHandle, Entity<ChatView>, Rc<RefCell<Heard>>) {
+    let (guard, handle, _terminal, view) = chat_window(cx, true, said);
     let heard = Rc::new(RefCell::new(Heard::default()));
     let listening = heard.clone();
     cx.update(|cx| {
@@ -569,3 +574,5 @@ fn selected_words_are_given_only_while_they_lie_in_the_one_message_that_the_drag
     assert!(!lies(2, "done", cx), "the end of a turn is no message");
     assert!(!lies(99, "Answer 0.", cx), "and a row that is not there is none");
 }
+
+mod tied;

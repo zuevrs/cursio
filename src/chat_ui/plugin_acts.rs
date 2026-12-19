@@ -170,6 +170,11 @@ fn lies_in(item: &Item, selected: &str) -> bool {
     shown.iter().any(|words| flat(words).contains(&wanted) || crate::plugin_action::within::lies_in(words, selected))
 }
 
+/// What is said when a line was picked in a menu that was opened over a message that is not the one at its row any more: nothing was asked.
+pub(super) fn message_changed_words() -> String {
+    tr!("The message changed, so nothing was done").to_string()
+}
+
 /// The first line of some words that has a letter in it, cut to `WAS_LETTERS`: what a card says of words that were there before.
 fn excerpt_of(words: &str) -> String {
     let line = words.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
@@ -225,6 +230,8 @@ impl ChatView {
         if !self.selection_lies_in(ix, &text, cx) {
             return;
         }
+        // The menu stays open while the Thread goes on: its lines are tied to the message as it stands now, and a pick runs on that message or on none (`pick_message_act`).
+        let Some(seen) = self.message_mark(ix, cx) else { return };
         let door = cx.weak_entity();
         let lines: Vec<small_menu::Line> = self
             .act_lines(ActWhat::Message(OnMessage::Selection, role), cx)
@@ -233,7 +240,7 @@ impl ChatView {
                 let (door, excerpt, name) = (door.clone(), text.clone(), format!("{}-{}", line.offer.provider.plugin, line.offer.provider.id));
                 let label = line.label.clone();
                 small_menu::Line::new(label, name, move |_, cx| {
-                    door.update(cx, |this, cx| this.begin_message_act(&line, ix, Some(excerpt.clone()), cx)).ok();
+                    door.update(cx, |this, cx| this.pick_message_act(&line, ix, Some(excerpt.clone()), Some(seen), cx)).ok();
                 })
             })
             .collect();
@@ -274,8 +281,30 @@ impl ChatView {
         }
     }
 
-    /// A line of the menu of a message, or of the bar over selected words in one, was picked: the plugin is asked about the message at `ix` (all of its words, or the `excerpt` of it that was selected).
-    /// Only those words go to the plugin.
+    /// What the message at `ix` stands as in the Thread now, as a number (`message_revision`): what a menu that was opened over it is tied to (`pick_message_act`). None where the row is no message that a
+    /// line may be run on: a thought, a call, a note, a message that is still being written or waits for its turn, or a row that is not there.
+    pub(super) fn message_mark(&self, ix: usize, cx: &App) -> Option<u64> {
+        let log = self.terminal.read(cx).chat()?;
+        if chat_msgs::in_flight(log, ix) {
+            return None;
+        }
+        let (_, words) = message_words(log.items.get(ix)?)?;
+        Some(message_revision(ix, &words, None))
+    }
+
+    /// A line of a menu that was opened over the message at `ix` when it stood as `seen` (`message_mark`) was picked. A menu stays open while the Thread goes on, and the number of a row names no message: the
+    /// rows can have been cut back, told again or written over since, and what stands at `ix` now is not what the person had in front of them. So the plugin is asked only while the message is the very one the
+    /// menu was opened over (the same row, the same words); otherwise nothing is asked and the Thread says so. Both menus come in here.
+    pub(super) fn pick_message_act(&mut self, line: &ActLine, ix: usize, excerpt: Option<String>, seen: Option<u64>, cx: &mut Context<Self>) {
+        if self.message_mark(ix, cx) != seen {
+            self.quiet_once(&message_changed_words(), cx);
+            return;
+        }
+        self.begin_message_act(line, ix, excerpt, cx);
+    }
+
+    /// The plugin is asked about the message as it stands at `ix` (all of its words, or the `excerpt` of it that was selected): only those words go to the plugin. A pick in a menu comes by
+    /// `pick_message_act`, which first sees that the message is the one the menu was opened over.
     pub(super) fn begin_message_act(&mut self, line: &ActLine, ix: usize, excerpt: Option<String>, cx: &mut Context<Self>) {
         let Some((role, words)) = self.terminal.read(cx).chat().and_then(|log| if chat_msgs::in_flight(log, ix) { None } else { message_words(log.items.get(ix)?) }) else { return };
         let (on, made) = match &excerpt {

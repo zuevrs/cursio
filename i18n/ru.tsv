@@ -2672,6 +2672,7 @@ the words that you select, one message or your draft, only when you pick its lin
 {} is not running, so nothing was done	Плагин {} не запущен, поэтому ничего не сделано
 {} could not do that, so nothing was done	Плагин {} не смог это сделать, поэтому ничего не сделано
 Select some words of the draft first	Сначала выделите слова в черновике
+The message changed, so nothing was done	Сообщение изменилось, поэтому ничего не сделано
 {}: {}	{}: {}
 {} had nothing to make	Плагину {} нечего было предложить
 {} made nothing: {}	Плагин {} ничего не предложил: {}

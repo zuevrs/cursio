@@ -121,6 +121,8 @@ impl ChatView {
         }
         // The lines that running plugins add for the whole of this message (`plugin_acts`): none for a thought, a call, a message that is still being written, or a Thread of another computer.
         let plugin_lines = self.message_act_lines(ix, cx);
+        // The menu stays open while the Thread goes on: a line is run on the message as it stands now only if it is the one the menu was opened over (`pick_message_act`).
+        let seen = self.message_mark(ix, cx);
         let (theme, view) = (self.theme, cx.entity().downgrade());
         let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(196.0));
@@ -319,7 +321,7 @@ impl ChatView {
                     .on_click(move |_, window, cx| {
                         on.update(cx, |this, cx| {
                             this.close_msg_menu(window, cx);
-                            this.begin_message_act(&line, ix, None, cx);
+                            this.pick_message_act(&line, ix, None, seen, cx);
                         })
                         .ok();
                     }),
