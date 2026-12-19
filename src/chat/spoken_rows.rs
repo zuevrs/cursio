@@ -38,6 +38,16 @@ impl ChatLog {
         !self.spoken.is_empty() && self.items.id_of(at).is_some_and(|name| self.spoken.contains(&name))
     }
 
+    /// The first row at or after `from` that is of a message said into a call, or none where no such row stands there. It is where the words of a call that is on begin: what was written in the Thread
+    /// and what the agent did before the person spoke stand among the rows and are no words of the call, so a call that has said nothing has none, and a message that an earlier call said stands
+    /// before `from`. The names are the ones that `keep_spoken` made, so a message that the line never took, or that was taken back, is not one.
+    pub(crate) fn first_spoken_row_from(&self, from: usize) -> Option<usize> {
+        if self.spoken.is_empty() {
+            return None;
+        }
+        (from..self.items.len()).find(|&at| matches!(self.items.get(at), Some(Item::User { .. })) && self.is_spoken_row(at))
+    }
+
     /// Notes that the row at `at` is of a message that was said into a call. The names of rows that are gone are let go of, and then the oldest of the rest where there are more than are of use.
     pub(super) fn mark_spoken_row(&mut self, at: usize) {
         let Some(name) = self.items.id_of(at) else { return };

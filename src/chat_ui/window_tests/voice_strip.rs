@@ -138,19 +138,56 @@ fn a_press_of_each_way_asks_the_window_for_what_it_says_and_the_button_that_talk
     assert_eq!(*asked.borrow(), [CallPanelEvent::End]);
 }
 
+/// The row that the text button of the strip would take the Thread to now, if any.
+fn text_row(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<usize> {
+    view.read_with(cx, |view, cx| view.call_text_row(cx))
+}
+
+/// The program of the pane tells `events`, and the window looks at its rows as it does when the Thread changes.
+fn the_thread_is_told(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, events: &[Event]) {
+    cx.update_window(handle, |_, _, cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(events, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+    })
+    .expect("the window is open");
+}
+
+/// MENDED TO THE NEW FACT: the text of a conversation begins at the first message that was SAID into it, not at the first row that came after it began. A message that is written in the Thread, and
+/// what the agent does for it, stand among the rows and are no text of a conversation in which nothing has been said; the press on the strip moves nothing until a message is said.
 #[gpui_kit::test]
-fn the_text_of_a_conversation_begins_after_the_last_row_that_the_thread_had_as_it_began_and_nothing_before_it_is_taken_for_it(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = thread_with_rows(cx, "Codex");
-    let rows = terminal.read_with(cx, |terminal, _| terminal.chat().map(|log| crate::chat::rows_end(&log.items).0));
-    assert_eq!(view.read_with(cx, |view, cx| view.call_text_row(cx)), None, "a Thread in no conversation has no text of one");
-    show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Idle))));
-    assert_eq!(view.read_with(cx, |view, cx| view.call_text_row(cx)), None, "nothing has come since the conversation began");
-    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[user("and the second thing"), said("Done.")], cx)));
-    assert_eq!(view.read_with(cx, |view, cx| view.call_text_row(cx)), rows, "the text begins at the first row after the ones that were there");
-    show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Speaking))));
-    assert_eq!(view.read_with(cx, |view, cx| view.call_text_row(cx)), rows, "and the conversation going on does not move it");
+fn the_text_of_a_conversation_begins_at_the_first_message_said_into_it_and_nothing_written_or_run_before_it_is_taken_for_it(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("call-text-first");
+    let (_guard, handle, terminal, view) = thread_with_rows(cx, "Claude Code");
+    assert_eq!(text_row(cx, &view), None, "a Thread in no conversation has no text of one");
+    // The message that stands in the Thread when the conversation begins was said into an earlier one: it is no text of this.
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.keep_spoken_rows(&[1])));
+    show(cx, handle, &view, Some(model("Claude Code", snapshot(Phase::Idle))));
+    assert_eq!(text_row(cx, &view), None, "nothing has been said since the conversation began, and what an earlier one said stands before it");
+    // The person writes in the Thread, and the agent runs a tool and answers, before anything is said.
+    let written = [
+        user("and the second thing"),
+        Event::Started,
+        Event::ToolBegan { id: "c1".into(), title: "cargo test".into(), kind: "execute".into(), parent: None, agent: None, args: None },
+        Event::ToolEnded { id: "c1".into(), title: "cargo test".into(), ok: true, details: Vec::new(), stopped: false },
+        said("Done."),
+        Event::Done { how: How::Fine, words: "done".into(), secs: 3 },
+    ];
+    the_thread_is_told(cx, handle, &terminal, &view, &written);
+    assert_eq!(text_row(cx, &view), None, "what was written and what the agent did are no text of a conversation in which nothing was said");
+    // Then the person says something, by the road that a conversation uses, and the Thread shows the words.
+    cx.update(|cx| view.update(cx, |view, cx| view.say_by_voice("now by voice", false, cx))).expect("the words went");
+    let spoken = [user("now by voice"), Event::Started, said("Heard."), Event::Done { how: How::Fine, words: "done".into(), secs: 3 }];
+    the_thread_is_told(cx, handle, &terminal, &view, &spoken);
+    let first = terminal.read_with(cx, |terminal, _| {
+        terminal.chat().and_then(|log| log.items.iter().position(|item| matches!(item, crate::chat::Item::User { text, .. } if text == "now by voice")))
+    });
+    assert!(first.is_some(), "the Thread shows the words that were said");
+    assert_eq!(text_row(cx, &view), first, "the text begins at the first message that was said into the conversation");
+    show(cx, handle, &view, Some(model("Claude Code", snapshot(Phase::Speaking))));
+    assert_eq!(text_row(cx, &view), first, "and the conversation going on does not move it");
     show(cx, handle, &view, None);
-    assert_eq!(view.read_with(cx, |view, cx| view.call_text_row(cx)), None, "it is no one's when the conversation is over");
+    assert_eq!(text_row(cx, &view), None, "it is no one's when the conversation is over");
 }
 
 #[gpui_kit::test]
