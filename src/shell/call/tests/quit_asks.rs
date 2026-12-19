@@ -49,13 +49,9 @@ fn time_goes_by(s: &Scene, cx: &mut TestAppContext, by: Duration) {
     s.o.shell.update(cx, |shell, cx| shell.local().update(cx, |workspace, _| workspace.age_quit_confirm_for_test(by)));
 }
 
-/// The yes that the person said to the question was said `by` earlier than it was.
+/// The yes that the person said to the question was said `by` earlier than it was: the window keeps it with its questions (`Workspace::call_yes`), and they age together.
 fn the_yes_is_older(s: &Scene, cx: &mut TestAppContext, by: Duration) {
-    s.o.shell.update(cx, |shell, _| {
-        if let Some((_, at)) = shell.talk.seat.as_mut().and_then(|seat| seat.let_go.as_mut()) {
-            *at -= by;
-        }
-    });
+    time_goes_by(s, cx, by);
 }
 
 /// The words that the conversation holds and has not sent, as the window would ask about them.

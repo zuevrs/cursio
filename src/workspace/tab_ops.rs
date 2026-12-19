@@ -248,9 +248,17 @@ impl Workspace {
             .sum()
     }
 
+    /// Time goes by for the questions that the same press answers, and for the yes that was said to the words of a call (`call_yes`), which lapses with them.
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn age_quit_confirm_for_test(&mut self, by: Duration) {
         self.closing_pinned.age_for_test(by);
+        self.call_yes = self.call_yes.map(|(key, at)| (key, at.checked_sub(by).unwrap_or(at)));
+    }
+
+    /// The press on the close of the pane `pane` (`repeated`: the second of a double click), for a test of the shell: it asks what a person's press asks, where `close_pane_of_test` closes at once.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn request_close_pane_for_test(&mut self, pane: PaneId, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.request_close_pane(pane, repeated, window, cx);
     }
 
     /// How many of `panes` hold something that ending the sessions would stop: an agent that works or waits for an answer, a Thread that is up (idle as well: its agent and its
@@ -466,6 +474,10 @@ impl Workspace {
         let Some(ix) = self.tabs.iter().position(|tab| self.float.holds(tab, id)) else {
             return;
         };
+        // The words of a call that were not sent are asked about first, whatever else closing asks (`closing_waits_for_call`).
+        if self.closing_waits_for_call(&[id], repeated, cx) {
+            return;
+        }
         let panes = self.float.panes(&self.tabs[ix]).len();
         let tab_id = self.tabs[ix].id;
         let held = self.held_of(&self.tabs[ix]);
@@ -599,6 +611,9 @@ impl Workspace {
         let doomed: Vec<PaneId> = self.float.panes(&self.tabs[ix]).into_iter().filter(|pane| *pane != keep).collect();
         if doomed.is_empty() {
             self.say_here(tr!("No other pane to close").to_string(), true, cx);
+            return;
+        }
+        if self.closing_waits_for_call(&doomed, false, cx) {
             return;
         }
         let busy = self.busy_to_ask(&doomed, cx);
@@ -1141,6 +1156,9 @@ impl Workspace {
         let id = tab.id;
         let held = self.held_of(tab);
         let leaves = self.float.panes(tab);
+        if self.closing_waits_for_call(&leaves, repeated, cx) {
+            return;
+        }
         let busy = self.busy_to_ask(&leaves, cx);
         let started_busy = self.busy_children_to_ask(&leaves, cx);
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
@@ -1177,6 +1195,9 @@ impl Workspace {
             .filter_map(|id| self.tabs.iter().find(|tab| tab.id == *id))
             .flat_map(|tab| self.float.panes(tab))
             .collect();
+        if self.closing_waits_for_call(&panes, false, cx) {
+            return;
+        }
         let busy = self.busy_to_ask(&panes, cx);
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
         // The tabs of a locked project that are among the doomed ask as a pinned tab does; an agent that is busy is said first.
@@ -1245,6 +1266,10 @@ impl Workspace {
             self.say_here(tr_f!("All the tabs are of {name}: closing them would leave none", name = name), true, cx);
             return;
         }
+        let panes: Vec<PaneId> = doomed.iter().filter_map(|id| self.tabs.iter().find(|tab| tab.id == *id)).flat_map(|tab| self.float.panes(tab)).collect();
+        if self.closing_waits_for_call(&panes, false, cx) {
+            return;
+        }
         if !self.closing_project.press(root.clone(), Instant::now(), false) {
             let words = project_lock::project_asks(doomed.len(), &name, self.is_project_locked(&root));
             self.put_question(words, cx);
@@ -1274,6 +1299,10 @@ impl Workspace {
         }
         if ids.len() >= self.tabs.len() {
             self.say_here(tr!("All the tabs are chosen: closing them would leave none").to_string(), true, cx);
+            return;
+        }
+        let leaves: Vec<PaneId> = ids.iter().filter_map(|id| self.tabs.iter().find(|tab| tab.id == *id)).flat_map(|tab| self.float.panes(tab)).collect();
+        if self.closing_waits_for_call(&leaves, repeated, cx) {
             return;
         }
         let words = {

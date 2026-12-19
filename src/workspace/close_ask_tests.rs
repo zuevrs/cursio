@@ -25,6 +25,8 @@ mod place;
 mod card_gone;
 // `Close other tabs` asks by the same card as the cross of one tab.
 mod others;
+// The words of a spoken call that were not sent are asked about before the Thread that they were said to is closed, by every way of closing it.
+mod call_words;
 
 // Numbers that no other test gives a pane.
 const FIRST: PaneId = 9900;

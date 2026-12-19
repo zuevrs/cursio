@@ -21,8 +21,6 @@ use crate::voice::call::{self, Unavailable};
 use crate::voice::turns::{Config, Fix, Lack, Look, Mode, Phase, Place as Where, Ready, Reading, Refusal, Submission, Submitted, TurnId, Turns};
 #[cfg(test)]
 use crate::voice::turns::Snapshot;
-// How long a yes that Quit's question was given stands is the window's own time for every such question, written once in `workspace/confirm.rs`.
-use crate::workspace::confirm::KEPT_FOR;
 use std::time::SystemTime;
 
 /// How often the conversation is looked after while it lasts: the devices are asked what happened and time goes on for it.
@@ -90,9 +88,6 @@ struct Seat {
     handed: Vec<Handed>,
     /// How many reports of helpers the Thread held when it was last looked at: what comes after is news for the person, and is told once (`Workspace::voice_helper_news`).
     helpers: usize,
-    /// The words of the message that the person said yes to letting go of, when the end of the window asked about it (`call_message_waits`), and when they said it. The yes stands for those words
-    /// for as long as a question does, so that the question that follows it in the same end does not bring this one back; other words, or a lapse of time, ask about them anew.
-    let_go: Option<(String, Instant)>,
     /// The voice of the window is the conversation's for as long as the seat is (see `HasTheVoice`).
     _voice: HasTheVoice,
 }
@@ -220,7 +215,6 @@ impl Shell {
             gear: None,
             handed: Vec::new(),
             helpers: 0,
-            let_go: None,
             _voice: HasTheVoice::new(),
         });
         if let Some(reading) = reading {
@@ -434,6 +428,7 @@ impl Shell {
                     workspace.voice_keep_unsent(seat.pane, words, cx);
                 }
             });
+            self.call_hold_nothing(&seat.workspace, cx);
         }
         self.talk.task = None;
         self.talk.checking = None;
@@ -797,6 +792,7 @@ impl Shell {
 
     /// The Thread gets what the conversation says of itself, for its strip.
     fn call_refresh(&mut self, now: Instant, cx: &mut Context<Self>) {
+        self.call_hold_unsent(cx);
         self.call_gear_refresh(now, cx);
         // The clock of a conversation that is over stops where it ended.
         let over = self.talk.turns.as_ref().and_then(|turns| turns.snapshot(now)).is_some_and(|snapshot| matches!(snapshot.phase, Phase::Ended(_)));
@@ -925,6 +921,7 @@ impl Shell {
         }
         if let Some(seat) = self.talk.seat.take() {
             seat.workspace.update(cx, |workspace, cx| workspace.voice_set_bar(seat.pane, None, cx));
+            self.call_hold_nothing(&seat.workspace, cx);
         }
         self.talk.task = None;
         self.talk.beating = false;
@@ -936,23 +933,34 @@ impl Shell {
     /// the first press names the call and the end waits, the same press again, after the time to read it, goes on (`Workspace::ask_before_dropping_call_message`). A press that is not the answer, or one
     /// that is left to lapse, changes nothing: the words stay in the conversation with the same Thread, unsent, and nothing is handed over, moved or kept. Words that may have gone are no part of it
     /// (`KeptWhy::Uncertain`: the Thread's own book has them), and neither is a window that is only put away. It asks in a run that is scripted too. A yes stands for those words for as long as a question
-    /// does (`Seat::let_go`), so that the question that comes after it in the same end, which also waits for its own yes, does not ask about them again. True when it asked and the end waits.
+    /// does (`Workspace::call_yes`), so that the question that comes after it in the same end, which also waits for its own yes, does not ask about them again. True when it asked and the end waits.
     pub(super) fn call_message_waits(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(words) = self.talk.turns.as_ref().and_then(Turns::unsent) else { return false };
-        let Some((pane, agent, said)) = self.talk.seat.as_ref().map(|seat| (seat.pane, seat.agent.clone(), seat.let_go.clone())) else { return false };
-        let now = Instant::now();
-        if said.is_some_and(|(held, at)| held == words && now.saturating_duration_since(at) < KEPT_FOR) {
-            return false;
-        }
+        let Some((pane, agent)) = self.talk.seat.as_ref().map(|seat| (seat.pane, seat.agent.clone())) else { return false };
         // The question is put in the window in front, where it is read: the Thread of the call may be in another tab, or on another computer.
         let front = self.workspace().unwrap_or_else(|| self.local());
-        if !front.update(cx, |workspace, cx| workspace.ask_before_dropping_call_message(pane, &agent, &words, cx)) {
-            return true;
+        !front.update(cx, |workspace, cx| workspace.ask_before_dropping_call_message(pane, &agent, &words, false, cx))
+    }
+
+    /// The windows that ask before they drop the words that the conversation has not sent are told what it holds now (`Workspace::voice_hold_unsent`): the one that has its Thread, which asks before the Thread
+    /// or its tab is closed, and the first window of the app where that is another, which asks before the restart for an update. Said at every look, so it is what the conversation holds and no older.
+    fn call_hold_unsent(&self, cx: &mut Context<Self>) {
+        let Some((workspace, pane, agent)) = self.talk.seat.as_ref().map(|seat| (seat.workspace.clone(), seat.pane, seat.agent.clone())) else { return };
+        let words = self.talk.turns.as_ref().and_then(Turns::unsent);
+        workspace.update(cx, |workspace, _| workspace.voice_hold_unsent(Some(pane), &agent, words.as_deref()));
+        let local = self.local();
+        if local != workspace {
+            local.update(cx, |local, _| local.voice_hold_unsent(None, &agent, words.as_deref()));
         }
-        if let Some(seat) = self.talk.seat.as_mut() {
-            seat.let_go = Some((words, now));
+    }
+
+    /// The conversation is over, or is gone with its window: the windows are told it holds nothing (`call_hold_unsent`), whatever words it had were asked about or are the Thread's now.
+    fn call_hold_nothing(&self, workspace: &Entity<Workspace>, cx: &mut Context<Self>) {
+        workspace.update(cx, |workspace, _| workspace.voice_hold_unsent(None, "", None));
+        let local = self.local();
+        if local != *workspace {
+            local.update(cx, |local, _| local.voice_hold_unsent(None, "", None));
         }
-        false
     }
 
     /// Whether a spoken conversation is going on with the Thread of `pane` on this Mac: work that its assistant hands out while one is on may have been asked for in speech, so it is shown to be

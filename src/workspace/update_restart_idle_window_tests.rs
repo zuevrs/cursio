@@ -68,8 +68,9 @@ fn the_wait_names_what_holds_it_and_the_question_of_an_agent_comes_before_a_turn
 
 #[test]
 fn the_agents_hold_back_a_turn_and_a_question_and_nothing_else() {
-    // Mended to the new fact: a fifth reason (review comments that only the window holds) stands in `Busy`, and it is the window's and no agent's, so it is not among what the agents hold back here.
-    let all = Busy { working: true, asking: true, running: true, touched: true, unsent: true };
+    // Mended to the new fact: a fifth reason (review comments that only the window holds) and a sixth (the words of a spoken call that were not sent) stand in `Busy`, and they are the window's and no agent's,
+    // so they are not among what the agents hold back here (the card's wait counts them apart: `update_agents_busy`).
+    let all = Busy { working: true, asking: true, running: true, touched: true, unsent: true, call: true };
     assert_eq!(all.agents_only(), Busy { working: true, asking: true, ..Busy::default() });
     let others = Busy { running: true, touched: true, ..Busy::default() };
     assert!(others.agents_only().idle(), "a program that an agent left running and the person's keys are no agent at work");

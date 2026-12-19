@@ -1885,6 +1885,9 @@ mod update_busy_tests;
 // Review comments that no prompt has taken hold that update back too: it waits until they are added to a prompt or put away.
 #[cfg(all(test, feature = "offscreen"))]
 mod update_comments_tests;
+// The words that a spoken conversation has not sent hold that update back too, and a press on `Restart` asks about them before the quit that would drop them.
+#[cfg(all(test, feature = "offscreen"))]
+mod update_call_tests;
 // `Update when idle` on the card of an update that is ready: it waits for the agents alone, says what for, and can be cancelled.
 #[cfg(all(test, feature = "offscreen"))]
 mod update_restart_idle_window_tests;
@@ -3620,6 +3623,12 @@ pub struct Workspace {
     /// The spoken conversation of this window that stands still, and the Thread it is held in (`tab_call.rs`): taken from the strip that the Thread is given, so that the tab of a Thread out of
     /// sight can say that it waits. In memory, never saved.
     call_held: Option<tab_call::Held>,
+    /// The words that a spoken conversation holds and has not sent, as the conversation last told this window (`voice_call.rs`): what closing the Thread of the call and the restart for an update ask
+    /// about before they drop them. In memory, never saved.
+    call_unsent: Option<voice_call::Unsent>,
+    /// The words of a call that the person said yes to dropping, and when: the yes stands for those words for as long as a question does (`confirm::KEPT_FOR`), so that the question that follows it
+    /// on the same way out does not bring this one back. In memory, never saved.
+    call_yes: Option<(u64, Instant)>,
     /// The tabs that were closed lately, the latest first (see `tabs::remember`): "Reopen Closed Tab" brings one back.
     closed: Vec<crate::config::ClosedTab>,
     /// A pinned tab that was asked to be closed, and when: asking again soon enough closes it.

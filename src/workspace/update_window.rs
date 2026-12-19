@@ -478,7 +478,7 @@ impl Workspace {
     /// the next press, which answers it; a restart that ends the panes shows what it ends in the card's own sentence, so its press is the answer. What ends is read again at each press and compared item by item
     /// with what was shown, so a Thread that began since asks again whatever the count. This comes before anything is moved: the new app is put in place of this one and the helper that opens it is started in
     /// ways that a quit that is refused afterwards cannot take back. Review comments that no prompt has taken are asked about after that, in the window's own words for them
-    /// (`ask_before_dropping_comments`), as a quit asks.
+    /// (`ask_before_dropping_comments`), as a quit asks, and the words of a spoken call that were not sent after them (`restart_waits_for_call`).
     fn update_inside_may_leave(&mut self, end_panes: bool, cx: &mut Context<Self>) -> bool {
         let impact = self.restart_impact(end_panes, cx);
         let now = crate::widgets::clock_elapsed();
@@ -492,9 +492,13 @@ impl Workspace {
             Leave::Go => {
                 // The comments are kept by this window alone, and the quit that comes of this restart is told nothing (`update_is_leaving`), so the press that begins it is where they are asked about. The yes
                 // to a program stands while they are, so that the card does not put its own question a second time.
-                // Text that was changed in a file and not saved is kept by this window alone too, and goes with the quit: it is asked about before the comments.
+                // Text that was changed in a file and not saved is kept by this window alone too, and goes with the quit: it is asked about before the comments. The words that a spoken conversation has not
+                // sent come last (`restart_waits_for_call`): the yes to the two before them lets those go, so neither comes back, and a press that leaves this one unanswered drops nothing of the call.
                 let (texts, waiting) = (self.unsaved_texts(), self.comments_waiting());
-                if (texts == 0 || self.ask_before_dropping_texts(texts, None, cx)) && (waiting == 0 || self.ask_before_dropping_comments(waiting, cx)) {
+                if (texts == 0 || self.ask_before_dropping_texts(texts, None, cx))
+                    && (waiting == 0 || self.ask_before_dropping_comments(waiting, cx))
+                    && !self.restart_waits_for_call(cx)
+                {
                     return true;
                 }
                 if let Some(inside) = self.update.inside.as_mut() {
@@ -744,6 +748,9 @@ pub(super) struct Busy {
     /// Review comments wait that no prompt has taken: the window holds them and nothing else does, so the restart would put them away with nobody there to be asked (`Workspace::comments_waiting`).
     /// It is the window's own, not a pane's, so it is set once for the window and never by `pane_busy`.
     pub(super) unsent: bool,
+    /// A spoken conversation holds words that it has not sent: the window holds them and nothing else does, so the restart would drop them with nobody there to be asked (`Workspace::call_unsent`). Set once
+    /// for the window and never by `pane_busy`, as `unsent` is.
+    pub(super) call: bool,
 }
 
 impl Busy {
@@ -760,6 +767,7 @@ impl Busy {
             running: self.running || other.running,
             touched: self.touched || other.touched,
             unsent: self.unsent || other.unsent,
+            call: self.call || other.call,
         }
     }
 
@@ -786,12 +794,15 @@ pub(super) const WAIT_ASKED: &str = tr_const!("Cursio restarts when you have ans
 pub(super) const WAIT_WORKS: &str = tr_const!("Cursio restarts when the agents at work have stopped.");
 /// The same while review comments that no prompt has taken are what holds it: they are kept by the window alone, and the person is the one who adds them to a prompt or puts them away.
 pub(super) const WAIT_COMMENTS: &str = tr_const!("Cursio restarts when your review comments are added to a prompt or put away.");
+/// The same while the words of a spoken conversation that it has not sent are what holds it: the window holds them alone, and the person is the one who sends them or puts them away.
+pub(super) const WAIT_CALL: &str = tr_const!("Cursio restarts when the message of your voice call is sent or put away.");
 /// The same where no agent holds it but something else of the window does (the palette's wait, which also waits for the person to be away).
 pub(super) const WAIT_QUIET: &str = tr_const!("Cursio restarts when nothing is running and you have been away for a few minutes.");
 /// The same for the instant between the last agent stopping and the next look.
 pub(super) const WAIT_NEXT: &str = tr_const!("Cursio restarts in a moment.");
 
-/// What the card says it waits for, from what the agents hold back now. A question comes before a turn: it is the one wait that only the person can end. Review comments come after the agents.
+/// What the card says it waits for, from what the agents hold back now. A question comes before a turn: it is the one wait that only the person can end. Review comments come after the agents, and the
+/// words of a call that were not sent after them.
 pub(super) fn wait_words(agents: Busy, quiet: Quiet) -> &'static str {
     if agents.asking {
         tr!(WAIT_ASKED)
@@ -799,6 +810,8 @@ pub(super) fn wait_words(agents: Busy, quiet: Quiet) -> &'static str {
         tr!(WAIT_WORKS)
     } else if agents.unsent {
         tr!(WAIT_COMMENTS)
+    } else if agents.call {
+        tr!(WAIT_CALL)
     } else if quiet == Quiet::Everything {
         tr!(WAIT_QUIET)
     } else {
@@ -879,7 +892,14 @@ impl Workspace {
     pub(super) fn update_busy(&self, cx: &gpui_kit::App) -> Busy {
         // A program of the quick terminal ends with the restart, as a command of an agent does: the start that goes by itself waits for it, and never asks.
         // Review comments that no prompt has taken are kept by the window that holds them alone: a restart that nobody is at would put them away unasked, so it waits for them too (`unsent`).
-        let mut busy = Busy { touched: touched_lately(since_touch()), running: self.update_ends_a_program(cx), unsent: self.comments_waiting_everywhere(cx) > 0, ..Busy::default() };
+        // The words that a conversation has not sent are kept by the window alone as well, and a restart that nobody is at would drop them unasked: it waits for them too (`call`).
+        let mut busy = Busy {
+            touched: touched_lately(since_touch()),
+            running: self.update_ends_a_program(cx),
+            unsent: self.comments_waiting_everywhere(cx) > 0,
+            call: self.call_unsent.is_some(),
+            ..Busy::default()
+        };
         busy = self.update_busy_in_panes(busy, cx);
         // An agent in a window of its own ends with the restart as one in a tab does.
         for window in self.agent_window_workspaces() {
@@ -905,9 +925,9 @@ impl Workspace {
     }
 
     /// What the agents of the window hold back now: `update_busy` without the person's last key or click and without the look at what runs in a Thread's processes, so it is cheap enough for the card to
-    /// ask at every frame it is drawn. The review comments that no prompt has taken are kept: even a start that the person asked for waits for the agents alone must not put away what only the window holds.
+    /// ask at every frame it is drawn. The review comments that no prompt has taken are kept, and the words that a conversation has not sent: even a start that the person asked for waits for the agents alone must not put away what only the window holds.
     pub(super) fn update_agents_busy(&self, cx: &gpui_kit::App) -> Busy {
-        let mut busy = Busy { unsent: self.comments_waiting_everywhere(cx) > 0, ..Busy::default() };
+        let mut busy = Busy { unsent: self.comments_waiting_everywhere(cx) > 0, call: self.call_unsent.is_some(), ..Busy::default() };
         busy = self.update_agents_busy_in_panes(busy, cx);
         for window in self.agent_window_workspaces() {
             busy = window.read(cx).update_agents_busy_in_panes(busy, cx);

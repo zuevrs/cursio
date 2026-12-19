@@ -74,6 +74,7 @@ fn nothing_holds_the_update_back_only_when_each_reason_is_absent() {
         ("a command", Busy { running: true, ..Busy::default() }),
         ("the person", Busy { touched: true, ..Busy::default() }),
         ("review comments", Busy { unsent: true, ..Busy::default() }),
+        ("the message of a call", Busy { call: true, ..Busy::default() }),
     ];
     for (name, busy) in reasons {
         assert!(!busy.idle(), "{name} holds the update back");

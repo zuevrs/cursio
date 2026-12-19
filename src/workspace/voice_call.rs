@@ -24,6 +24,17 @@ fn call_message_asked(pane: PaneId, agent: &str, words: &str) -> u64 {
     CALL_MESSAGE_ASKED | (hasher.finish() & ((1_u64 << 58) - 1))
 }
 
+/// The words that a spoken conversation holds and has not sent, as the window that asks before something drops them was last told (`Workspace::voice_hold_unsent`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Unsent {
+    /// The Thread of the conversation, where this window holds it. None where the Thread is in the window of another Computer or of an agent: the numbers of panes of those are not this window's,
+    /// so only what ends the whole app (the restart for an update) asks about them.
+    pub(super) pane: Option<PaneId>,
+    /// The agent, as the strip of the conversation names it.
+    pub(super) agent: String,
+    pub(super) words: String,
+}
+
 impl Workspace {
     /// The Thread of `pane` as a conversation can be held with it, or why it cannot. The identity in it (`Binding`) is the number of the pane, the computer, the agent, the account that the
     /// agent runs on and which run of the agent it is: the pane keeps its number through a switch of the agent in it and through a restart, and the run is what changes then.
@@ -230,16 +241,60 @@ impl Workspace {
         true
     }
 
-    /// Whether the end of the window may go on while the conversation with the Thread of `pane` (`agent` is its name) holds `words` that it has not sent (`Turns::unsent`): the first press says that
-    /// they go and the window stays, the same press again, after the time to read it, says yes (`confirm.rs`), and only for the words that the question named (`call_message_asked`). The question
-    /// moves, sends and keeps nothing: a press that is not its answer leaves the words where they are, in the conversation, for the Thread that they were said to.
-    pub(crate) fn ask_before_dropping_call_message(&mut self, pane: PaneId, agent: &str, words: &str, cx: &mut Context<Self>) -> bool {
-        if !self.closing_pinned.press(call_message_asked(pane, agent, words), Instant::now(), false) {
+    /// The conversation holds `words` that it has not sent (`Turns::unsent`), or holds none now, with the Thread of `pane` (`agent` is its name; no `pane` where the Thread is in the window of
+    /// another Computer or of an agent, whose numbers of panes are not this window's). The conversation says it at every beat and at every press of its strip, and when it is over, so that what is
+    /// here is what it holds: closing its Thread (`closing_waits_for_call`) and the restart for an update (`restart_waits_for_call`) ask about it, and nothing here moves, sends or keeps it.
+    pub(crate) fn voice_hold_unsent(&mut self, pane: Option<PaneId>, agent: &str, words: Option<&str>) {
+        let told = match (&self.call_unsent, words) {
+            (Some(held), Some(words)) => held.pane == pane && held.agent == agent && held.words == words,
+            (None, None) => true,
+            _ => false,
+        };
+        if !told {
+            self.call_unsent = words.map(|words| Unsent { pane, agent: agent.to_string(), words: words.to_string() });
+        }
+    }
+
+    /// What this window was told that the conversation holds and has not sent: where its Thread is, the agent and the words, for a test.
+    #[cfg(test)]
+    pub(crate) fn unsent_for_test(&self) -> Option<(Option<PaneId>, String, String)> {
+        self.call_unsent.as_ref().map(|held| (held.pane, held.agent.clone(), held.words.clone()))
+    }
+
+    /// Whether what the person did may drop the `words` that the conversation with the Thread of `pane` (`agent` is its name) holds and has not sent (`Turns::unsent`): the first press says that they go and
+    /// what was asked for waits, the same press again, after the time to read it, says yes (`confirm.rs`), and only for the words that the question named (`call_message_asked`). A double click and a key
+    /// that is held (`repeated`) are no answer. The question moves, sends and keeps nothing: a press that is not its answer leaves the words where they are, in the conversation, for the Thread that they
+    /// were said to. The yes stands for those words for as long as a question does (`call_yes`), so that the question that comes after it on the same way out (a card of what runs, a pin, the sessions that
+    /// Quit ends), which waits for its own yes and keeps none of this one, does not bring this one back. True when the way out may go on.
+    pub(crate) fn ask_before_dropping_call_message(&mut self, pane: PaneId, agent: &str, words: &str, repeated: bool, cx: &mut Context<Self>) -> bool {
+        let key = call_message_asked(pane, agent, words);
+        let now = Instant::now();
+        if self.call_yes.is_some_and(|(said, at)| said == key && now.saturating_duration_since(at) < confirm::KEPT_FOR) {
+            return true;
+        }
+        if !self.closing_pinned.press(key, now, repeated) {
             self.put_question(tr_f!("Discard the unsent message of the voice call with {agent}? Do it again to confirm", agent = agent), cx);
             return false;
         }
         self.question_over(cx);
+        self.call_yes = Some((key, now));
         true
+    }
+
+    /// Whether closing the panes `leaves` (a pane, a tab, the others of a tab, the tabs of a project, the tabs that were chosen) waits for the answer to a question: the conversation holds words that it has not
+    /// sent and its Thread is among them. It is asked before anything else that closing asks (what runs, a pin, a lock, what was not looked at), so that a press that is for one of those is never taken for
+    /// the answer to this one. While the question stands nothing is closed, and the conversation goes on with its Thread and its words as they were; the press that answers it closes the Thread, and
+    /// the conversation is over with it (`Turns::thread_closed`) and lets go of the words it was asked about.
+    pub(super) fn closing_waits_for_call(&mut self, leaves: &[PaneId], repeated: bool, cx: &mut Context<Self>) -> bool {
+        let Some(Unsent { pane: Some(pane), agent, words }) = self.call_unsent.clone() else { return false };
+        leaves.contains(&pane) && !self.ask_before_dropping_call_message(pane, &agent, &words, repeated, cx)
+    }
+
+    /// Whether the restart for an update waits for the answer to a question: a conversation, in whichever window it is, holds words that it has not sent, and the quit that comes of the restart asks
+    /// nothing (`update_is_leaving`), so they would go with it unasked. The press that begins the restart is where they are asked about, after the text that was changed and the review comments, as they are.
+    pub(super) fn restart_waits_for_call(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(Unsent { pane, agent, words }) = self.call_unsent.clone() else { return false };
+        !self.ask_before_dropping_call_message(pane.unwrap_or_default(), &agent, &words, false, cx)
     }
 }
 
