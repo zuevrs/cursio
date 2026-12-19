@@ -15,6 +15,7 @@ fn the_answer_for_a_program_names_a_worktree_whose_folder_is_not_text_and_does_n
         cwd: top.join("sub"),
         from: "main at abc123456".into(),
         commit: "abc123456".into(),
+        base: format!("abc123456{}", "0".repeat(31)),
         left_behind: None,
         copied: Vec::new(),
         notes: Vec::new(),

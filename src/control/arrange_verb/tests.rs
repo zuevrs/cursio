@@ -259,6 +259,7 @@ fn a_worktree() -> Made {
         cwd: "/work/app-worktrees/tests/src".into(),
         from: "main at abc123456".into(),
         commit: "abc1234567890".into(),
+        base: format!("abc1234567890{}", "0".repeat(27)),
         left_behind: Some(2),
         copied: vec![".env".into()],
         notes: Vec::new(),

@@ -309,8 +309,11 @@ pub struct Made {
     pub cwd: PathBuf,
     /// What it was made from, as the answer says it: `main at abc123456`, or the checked-out commit where `HEAD` is detached.
     pub from: String,
-    /// The commit it began at.
+    /// The commit it began at, as the answer says it: the first nine characters of its name.
     pub commit: String,
+    /// The whole name of the commit it began at, as git gave it. It is what is kept to read the Worktree against later, and never `commit`: the start of a
+    /// name can come to name two objects, and what reads a Worktree takes a whole name only.
+    pub base: String,
     /// How many files with changes that are not committed the Folder has, which the Worktree does not: none said where git did not say.
     pub left_behind: Option<usize>,
     /// The files that were carried over from the project for it to run (`.env`).
@@ -425,7 +428,8 @@ pub fn make(project: &Project, ready: &Ready, folder: &Path, called: &Called, co
             Some(branch) => format!("{branch} at {commit}"),
             None => format!("the checked-out commit {commit}"),
         };
-        return Ok(Made { name: plan.name, branch: made.branch, path: made.path, cwd, from, commit, left_behind: ready.changed, copied: made.carried.copied, notes });
+        let base = plan.base_commit;
+        return Ok(Made { name: plan.name, branch: made.branch, path: made.path, cwd, from, commit, base, left_behind: ready.changed, copied: made.carried.copied, notes });
     }
     Err(why)
 }

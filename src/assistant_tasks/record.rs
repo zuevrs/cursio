@@ -91,6 +91,8 @@ pub struct Place {
     pub cwd: String,
     /// What it was made from: the branch, and the commit.
     pub from: String,
+    /// The whole name of the commit it began at, as git gave it when the Worktree was made: what the files of the task are counted against. A record that was
+    /// written when only nine characters of it were kept still holds those, and is never read by them: the commit is not guessed from the start of its name.
     pub commit: String,
 }
 

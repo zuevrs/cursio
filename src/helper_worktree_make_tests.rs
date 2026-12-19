@@ -113,6 +113,24 @@ fn a_helper_s_worktree_is_a_task_s_beside_the_project_on_a_branch_of_its_own_wit
 }
 
 #[test]
+fn a_helper_s_worktree_keeps_the_whole_name_of_the_commit_it_began_at_and_the_answer_only_the_start_of_it() {
+    let (dir, top) = repository("base");
+    let (project, ready) = ready(&top);
+    let made = make(&project, &ready, &top, &Called::default(), &plain()).unwrap();
+    let head = git(&top, &["rev-parse", "HEAD"]);
+    assert_eq!(made.base, head, "what a task reads its Worktree against is the name that git gave, whole");
+    assert!(matches!(made.base.len(), 40 | 64) && made.base.bytes().all(|byte| byte.is_ascii_hexdigit()), "{}", made.base);
+    assert_eq!(made.commit, made.base[..9], "the answer and `--json` say the start of it, as they always did");
+    assert!(made.from.ends_with(&made.commit), "{}", made.from);
+    // The project goes on: its branch moves and the name that was kept does not, and it is still where the Worktree began.
+    fs::write(top.join("README"), "two\n").unwrap();
+    git(&top, &["commit", "-q", "-a", "-m", "second"]);
+    assert_ne!(git(&top, &["rev-parse", "HEAD"]), made.base);
+    assert_eq!(git(&made.path, &["rev-parse", "HEAD"]), made.base);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_helper_that_starts_in_a_subfolder_starts_in_the_same_place_of_its_worktree_or_at_its_top_when_git_has_no_such_place() {
     let (dir, top) = repository("sub");
     let (project, ready) = ready(&top);

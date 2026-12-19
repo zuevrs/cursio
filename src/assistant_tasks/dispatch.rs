@@ -370,7 +370,8 @@ impl Dispatcher<'_> {
             path: made.path.to_string_lossy().into_owned(),
             cwd: made.cwd.to_string_lossy().into_owned(),
             from: made.from,
-            commit: made.commit,
+            // The whole name, as git gave it: the files of the task are read against it, and a word that only begins one is no name for it.
+            commit: made.base,
         };
         Ok((made.cwd, Some(place)))
     }

@@ -91,7 +91,7 @@ pub enum Why {
     NoWorktree,
     /// The Worktree is not there any more: it was removed, or never made.
     Gone,
-    /// The Worktree was made from a commit that was not recorded, so what is the task's cannot be told from what was there.
+    /// The Worktree was made from a commit that was not recorded whole (an older record holds nine characters of its name, which can name two objects), so what is the task's cannot be told from what was there.
     NoBase,
     /// The assistant may not be used for the task's folder any more, or nothing was said that it may.
     Revoked { words: String },
@@ -152,6 +152,8 @@ mod flag_tests;
 mod ledger_tests;
 #[cfg(test)]
 mod look_tests;
+#[cfg(test)]
+mod made_tests;
 #[cfg(test)]
 mod reopen_tests;
 #[cfg(test)]
