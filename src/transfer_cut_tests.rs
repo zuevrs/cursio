@@ -26,6 +26,11 @@ fn sum_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// Whether words have a sum in them, the 64 hex digits that the far end prints for a file, wherever in the words they stand.
+fn says_a_sum(said: &str) -> bool {
+    said.split_whitespace().any(|word| word.len() == 64 && word.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
 /// What a send gives the far end for `file`: the sum on a line, and then the file.
 fn what_is_sent(file: &[u8]) -> Vec<u8> {
     let mut sent = format!("{}\n", sum_hex(file)).into_bytes();
@@ -34,7 +39,8 @@ fn what_is_sent(file: &[u8]) -> Vec<u8> {
 }
 
 /// An ssh that runs what it is told in the far home of `world`, and cuts a move off when the world says so: with a file `cut-receive` it carries that many bytes of what a receive is sent, and with `cut-read`
-/// that many of what a read prints, and then it ends as ssh ends a connection that is lost. What a receive was given is kept in `came`, and what a read let go in `went`.
+/// that many of what a read prints, and then it ends as ssh ends a connection that is lost (or, where a file `ends` says `far-fails`, as the far program ends with words of its own, and where it says `silent`, as
+/// ssh ends with no word). What a receive was given is kept in `came`, and what a read let go in `went`.
 fn lossy(world: &World) -> crate::remote::Over {
     let script = r##"for last; do :; done
 case "$last" in
@@ -46,6 +52,10 @@ case "$last" in
   *'exec cat --'*)
     if [ -f 'ROOT/cut-read' ]; then
       HOME='ROOT/home' sh -c "$last" | head -c "$(cat 'ROOT/cut-read')" | tee 'ROOT/went'
+      case "$(cat 'ROOT/ends' 2>/dev/null)" in
+        far-fails) echo 'cat: a.bin: Input/output error' >&2; exit 5;;
+        silent) exit 255;;
+      esac
       echo 'client_loop: send disconnect: Broken pipe' >&2; exit 255
     fi;;
 esac
@@ -185,6 +195,7 @@ fn a_download_cut_off_after_some_bytes_leaves_the_file_here_and_a_second_try_is_
     });
     let Err(Failure::Said(said)) = &outcome else { panic!("a connection that was cut off is a failure that is said: {outcome:?}") };
     assert!(said.contains("Broken pipe"), "what the connection said: {said}");
+    assert!(!says_a_sum(said), "the far end's line of the sum is not for the person: {said}");
     let went = std::fs::read(world.root.join("went")).unwrap();
     let got = received.lock().unwrap().clone();
     assert!(got.len() == CUT && got == went && got[..] == new[..CUT], "what came here is what the far end let go, the first bytes of the file: {} bytes of {CUT}", got.len());
@@ -213,6 +224,32 @@ fn a_download_cut_off_after_some_bytes_leaves_the_file_here_and_a_second_try_is_
     assert!(second[0] < *cut_at.last().unwrap(), "counted from the start again, and not from where the first try stopped: {second:?} after {cut_at:?}");
     assert!(std::fs::read(&dest).unwrap() == new, "the file that comes now is whole");
     assert_eq!(world.left(), ["here:a.bin", "there:inbox/a.bin"]);
+}
+
+#[test]
+fn a_download_that_ends_part_way_says_what_ended_it_and_never_the_sum_that_was_printed_first() {
+    // The far program fails with words of its own, and ssh ends with no word at all: what is said is the failure, and the line of the sum, which the far end prints before the file, is not in it.
+    for (ends, name) in [("far-fails", "fail-fetch"), ("silent", "silent-fetch")] {
+        let world = World::new(name);
+        let over = lossy(&world);
+        std::fs::write(world.there("inbox/a.bin"), bytes(6, SIZE)).unwrap();
+        let dest = world.here("a.bin");
+        std::fs::write(&dest, OLD).unwrap();
+        let before = mark(&dest);
+        let plan = prepare_fetch(&over, HOST, "~/inbox/a.bin", &world.root.join("here")).unwrap();
+        std::fs::write(world.root.join("cut-read"), CUT.to_string()).unwrap();
+        std::fs::write(world.root.join("ends"), ends).unwrap();
+        let outcome = fetch(&over, HOST, &plan, &NOT, &mut |_| {});
+        let Err(Failure::Said(said)) = &outcome else { panic!("{ends}: a move that ends part way is a failure that is said: {outcome:?}") };
+        assert!(!said.trim().is_empty(), "{ends}: something is said");
+        assert!(!says_a_sum(said), "{ends}: the far end's line of the sum is not for the person: {said}");
+        if ends == "far-fails" {
+            assert!(said.contains("Input/output error"), "what the far program said: {said}");
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), OLD, "{ends}: the file that was here is as it was");
+        assert_eq!(mark(&dest), before, "{ends}: and it is that very file");
+        assert_eq!(world.left(), ["here:a.bin", "there:inbox/a.bin"], "{ends}: no part is left");
+    }
 }
 
 #[test]

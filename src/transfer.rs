@@ -859,6 +859,12 @@ fn sum_said(stderr: &str) -> Option<String> {
     stderr.lines().filter_map(|line| line.trim().strip_prefix("sum ")).map(str::trim).rfind(|text| is_sum(text)).map(str::to_ascii_lowercase)
 }
 
+/// What a fetch that failed said, less the line in which the far end gave the sum of the file (`read_script` prints it first, before the file goes): it is a number that tells a person nothing of why the
+/// fetch failed, and a connection that was cut off part way had it among its words.
+fn without_sum_line(said: &str) -> String {
+    said.lines().filter(|line| !line.trim().strip_prefix("sum ").is_some_and(|text| is_sum(text.trim()))).collect::<Vec<_>>().join("\n")
+}
+
 /// Fetches the file of `plan`: it is written beside the place it goes to, under a name of its own, summed as it comes, and renamed when it has all
 /// come and is what the far end said it is.
 pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &mut dyn FnMut(u64)) -> Result<(), Failure> {
@@ -914,7 +920,12 @@ fn fetch_onto(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell:
     drop(sink);
     let said = match done {
         Err(_) if cancel.load(Ordering::SeqCst) => return Err(gone(Failure::Cancelled)),
-        Err(said) => return Err(gone(Failure::Said(refused.unwrap_or(said)))),
+        Err(said) => {
+            let said = without_sum_line(&said);
+            // A connection that ended with nothing else said is told as every other is.
+            let said = if said.trim().is_empty() { crate::remote::explain("", host) } else { said.trim().to_string() };
+            return Err(gone(Failure::Said(refused.unwrap_or(said))));
+        }
         Ok(done) if done.code == CHANGED => {
             return Err(gone(Failure::Said(tr_f!(
                 "{path} changed on {host} while you looked: it was not fetched. Fetch it again to see what it is now.",
@@ -925,7 +936,7 @@ fn fetch_onto(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell:
         Ok(done) if done.code == ELSEWHERE => {
             return Err(gone(Failure::Said(tr_f!("{host} is not the computer that was asked about any more: nothing was fetched.", host = host))));
         }
-        Ok(done) if done.code != 0 => return Err(gone(Failure::Said(failed(host, &done)))),
+        Ok(done) if done.code != 0 => return Err(gone(Failure::Said(failed(host, &Executed { stderr: without_sum_line(&done.stderr), ..done })))),
         Ok(done) => done.stderr,
     };
     if let Err(error) = flushed {

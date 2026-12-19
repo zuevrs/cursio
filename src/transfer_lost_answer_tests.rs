@@ -107,7 +107,7 @@ fn an_answer_lost_for_good_says_that_the_place_could_not_be_looked_at_and_leaves
     std::fs::write(world.here("a.txt"), b"the new words").unwrap();
     let plan = prepare_send(&over, "me@devbox", &world.here("a.txt"), "~/inbox/a.txt").unwrap();
     let Err(Failure::Said(said)) = send(&over, "me@devbox", &plan, &NOT, &mut |_| {}) else { panic!("an answer that cannot be looked for is no success") };
-    assert!(said.contains("could not be looked at") && said.contains("The file may be in place"), "{said}");
+    assert!(said.contains("could not be looked at") && said.contains("The file may or may not be in place"), "{said}");
     assert!(said.contains("A send asks first where a file is."), "{said}");
     assert_eq!(counted(&world, "receives"), 1, "nothing was sent again to find out");
     assert_eq!(world.left(), ["here:a.txt"]);
