@@ -3,7 +3,12 @@
 //! Return is: the Project that the card begins with is only the one that the person is in, shown ticked, and a card that is put away allows nothing. The assistant's Thread opens as soon as the
 //! Project is allowed, with the keyboard in its message field and nothing sent. What was typed in the Thread that the person was in stays where it was.
 //!
-//! Where the Project cannot be allowed (the folder is gone, or is the home folder) the card says why in ONE line and stays, so that another Project is chosen and nothing is typed again.
+//! A personal assistant that is allowed nowhere may also work in none of them: `No Project` stands first, as it does in the sheet, and chosen with `Allow & open` it gives the assistant a folder of its own
+//! that reaches none of the person's Projects (`assistants::sheet::settle_home`). The folder is made then and not before, no Project that was taken back from the assistant comes back with it, and its
+//! Thread opens at once, with no detour by the sheet.
+//!
+//! Where the Project cannot be allowed (the folder is gone, or is the home folder) the card says why in ONE line and stays, so that another Project is chosen and nothing is typed again. A folder of its own
+//! that cannot be made says why the same way.
 
 use super::*;
 use crate::assistants::id::AssistantId;
@@ -37,6 +42,15 @@ pub(super) fn place_of(folder: &Path, home: Option<&Path>, most: usize) -> Strin
     crate::graphemes::middle(&place, most)
 }
 
+/// Which row of the card a press is on.
+#[derive(Clone, Copy)]
+enum Chosen {
+    /// The folder of its own: no Project.
+    Own,
+    /// The Project at this place in the list.
+    Project(usize),
+}
+
 /// The card while it is open.
 pub(super) struct Card {
     id: AssistantId,
@@ -48,6 +62,10 @@ pub(super) struct Card {
     /// Why the last press of the button was refused, in one line; gone with the next pick.
     pub(super) fault: Option<String>,
     focus: FocusHandle,
+    /// Whether the assistant may work in a folder of its own and in no Project (`logic::may_settle_home`): the row that says so stands first in the card.
+    pub(super) own: bool,
+    /// Whether that row is the pick: it and a Project are never both.
+    pub(super) own_picked: bool,
 }
 
 impl Card {
@@ -71,7 +89,8 @@ impl Card {
 
 impl Workspace {
     /// Opens the card for `id`, over the point `anchor` where there is one. False where the window lists no Project to choose from: a press on the assistant works in a folder of its own then
-    /// (`assistant_do`), and the sheet is the way to a folder that the window does not list.
+    /// (`assistant_do`), and the sheet is the way to a folder that the window does not list. Where there are Projects to choose from, a personal assistant is offered its folder of its own as well, as the
+    /// first row, and none of the two is picked for the person.
     pub(super) fn open_assistant_allow(
         &mut self,
         id: AssistantId,
@@ -79,7 +98,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(name) = self.assistants.store.read().get(&id).map(|one| one.name.clone()) else { return false };
+        let Some((name, own)) = self.assistants.store.read().get(&id).map(|one| (one.name.clone(), logic::may_settle_home(one))) else { return false };
         let folders = self.known_projects();
         if folders.is_empty() {
             return false;
@@ -88,7 +107,7 @@ impl Workspace {
         let picked = Card::begin_at(&folders, here.as_ref());
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.assistants.allow = Some(Card { id, name, folders, picked, anchor, fault: None, focus });
+        self.assistants.allow = Some(Card { id, name, folders, picked, anchor, fault: None, focus, own, own_picked: false });
         cx.notify();
         true
     }
@@ -108,21 +127,41 @@ impl Workspace {
             && at < card.folders.len()
         {
             card.picked = Some(at);
+            card.own_picked = false;
             card.fault = None;
             cx.notify();
         }
     }
 
-    /// `Allow & open`: the Project that is picked is allowed to the assistant, and its Thread opens. Without a Project picked the card says so and stays.
+    /// Picks the folder of its own, in place of the Project that was. It is only picked: nothing is made or allowed until `Allow & open`.
+    fn assistant_allow_pick_own(&mut self, cx: &mut Context<Self>) {
+        if let Some(card) = self.assistants.allow.as_mut()
+            && card.own
+        {
+            card.picked = None;
+            card.own_picked = true;
+            card.fault = None;
+            cx.notify();
+        }
+    }
+
+    /// `Allow & open`: the Project that is picked is allowed to the assistant, or, where the folder of its own is picked, that folder is made and allowed to it and to it alone, and its Thread opens.
+    /// Without a pick the card says so and stays, and so it does where the folder or the Project cannot be had.
     pub(super) fn assistant_allow_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(card) = self.assistants.allow.as_mut() else { return };
-        let Some(folder) = card.picked_folder().cloned() else {
-            card.fault = Some(tr!("Choose the Project it works in").to_string());
+        let Some(card) = self.assistants.allow.as_ref() else { return };
+        let (id, own, folder) = (card.id.clone(), card.own_picked, card.picked_folder().cloned());
+        let allowed = if own {
+            logic::settle_home(&self.assistants.store, &id)
+        } else if let Some(folder) = folder {
+            logic::allow(&self.assistants.store, &id, &folder).map(|_| true)
+        } else {
+            if let Some(card) = self.assistants.allow.as_mut() {
+                card.fault = Some(tr!("Choose the Project it works in").to_string());
+            }
             cx.notify();
             return;
         };
-        let id = card.id.clone();
-        match logic::allow(&self.assistants.store, &id, &folder) {
+        match allowed {
             Ok(_) => {
                 self.assistants.forget();
                 self.assistants.allow = None;
@@ -152,19 +191,65 @@ impl Workspace {
             }
             key @ ("up" | "down") => {
                 cx.stop_propagation();
-                let last = card.folders.len().saturating_sub(1);
-                let to = match (card.picked, key) {
+                // The rows as they stand: the folder of its own first where it is offered, then the Projects.
+                let lead = usize::from(card.own);
+                let last = (lead + card.folders.len()).saturating_sub(1);
+                let at = if card.own_picked { Some(0) } else { card.picked.map(|at| at + lead) };
+                let to = match (at, key) {
                     (None, "down") => 0,
                     (None, _) => last,
                     (Some(at), "down") => (at + 1).min(last),
                     (Some(at), _) => at.saturating_sub(1),
                 };
-                card.picked = Some(to);
+                card.own_picked = to < lead;
+                card.picked = to.checked_sub(lead);
                 card.fault = None;
                 cx.notify();
             }
             _ => {}
         }
+    }
+
+    /// One row of the card, drawn the same for a Project and for the folder of its own: the glyph of a folder, a name with a line under it, and the tick of the one that is picked.
+    fn assistant_allow_row(&self, which: Chosen, words: (String, String), picked: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let (id, ink) = match which {
+            Chosen::Own => ("assistant-allow-own".to_string(), theme.text_faint),
+            Chosen::Project(at) => (format!("assistant-allow-folder-{at}"), theme.text_dim),
+        };
+        let (title, under) = words;
+        let shown = div()
+            .id(SharedString::from(id.clone()))
+            .w_full()
+            .h(px(ROW))
+            .px(px(design::SM))
+            .flex()
+            .items_center()
+            .gap(px(design::SM))
+            .shaped(design::Form::Control)
+            .cursor_pointer()
+            .map(|row| controls::fade_fill(row, design::hover(&theme, Tone::Floating)))
+            .when(picked, |row| row.bg(design::hover(&theme, Tone::Floating)))
+            .child(glyph(assets::FOLDER, controls::ICON, ink))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .child(div().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(title)))
+                    .child(div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(under))),
+            )
+            .child(div().flex_none().w(px(controls::ICON_SMALL)).h(px(controls::ICON_SMALL)).children(picked.then(|| glyph(assets::CHECK, controls::ICON_SMALL, theme.text))))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                match which {
+                    Chosen::Own => this.assistant_allow_pick_own(cx),
+                    Chosen::Project(at) => this.assistant_allow_pick(at, cx),
+                }
+            }));
+        probe::named(shown, move || id).into_any_element()
     }
 
     /// The card, or nothing while none is open: over the line that asked where there is one, else at the top as a sheet is.
@@ -177,43 +262,17 @@ impl Workspace {
         let (width, height) = size;
         let wide = (width - 2.0 * INSET).clamp(0.0, WIDTH);
         let home = crate::procinfo::home();
-        let rows: Vec<gpui_kit::AnyElement> = card
-            .folders
-            .iter()
-            .enumerate()
-            .map(|(at, folder)| {
-                let id = format!("assistant-allow-folder-{at}");
-                let picked = card.picked == Some(at);
-                let row = div()
-                    .id(SharedString::from(id.clone()))
-                    .w_full()
-                    .h(px(ROW))
-                    .px(px(design::SM))
-                    .flex()
-                    .items_center()
-                    .gap(px(design::SM))
-                    .shaped(design::Form::Control)
-                    .cursor_pointer()
-                    .map(|row| controls::fade_fill(row, design::hover(&theme, Tone::Floating)))
-                    .when(picked, |row| row.bg(design::hover(&theme, Tone::Floating)))
-                    .child(glyph(assets::FOLDER, controls::ICON, theme.text_dim))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .justify_center()
-                            .child(div().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(self.config.project_label(folder))))
-                            .child(div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(place_of(folder, home.as_deref(), PLACE_MOST)))),
-                    )
-                    .child(div().flex_none().w(px(controls::ICON_SMALL)).h(px(controls::ICON_SMALL)).children(picked.then(|| glyph(assets::CHECK, controls::ICON_SMALL, theme.text))))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.assistant_allow_pick(at, cx);
-                    }));
-                probe::named(row, move || id).into_any_element()
-            })
+        // The folder of its own stands first where it is offered, as `No Project` does in the sheet; the Projects follow in the order the window lists them.
+        let own = card.own.then(|| {
+            let words = (tr!("No Project").to_string(), tr!("It works in a folder of its own").to_string());
+            self.assistant_allow_row(Chosen::Own, words, card.own_picked, cx)
+        });
+        let rows: Vec<gpui_kit::AnyElement> = own
+            .into_iter()
+            .chain(card.folders.iter().enumerate().map(|(at, folder)| {
+                let words = (self.config.project_label(folder), place_of(folder, home.as_deref(), PLACE_MOST));
+                self.assistant_allow_row(Chosen::Project(at), words, card.picked == Some(at), cx)
+            }))
             .collect();
         let list = div().id("assistant-allow-rows").flex().flex_col().max_h(px(ROW * SHOWN)).overflow_y_scroll().children(rows);
 

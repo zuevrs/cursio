@@ -64,7 +64,7 @@ pub(super) enum Act {
     Begin { name: String, id: AssistantId, entry: catalogue::Entry, line: String, cleared: Cleared, talks: Seat },
     /// It was put away: it is brought back, and nothing opens.
     Restore { id: AssistantId, revision: u64 },
-    /// It is allowed in no Project: the card asks which one, and the Thread opens once it is allowed.
+    /// It is allowed in no Project: the card asks which one, or whether it works in a folder of its own, and the Thread opens once that is allowed.
     Allow(AssistantId),
     /// Its agent cannot be used: what is the matter, and the one thing to do about it.
     Repair { words: String, id: AssistantId, next: Next, key: String },
@@ -554,8 +554,8 @@ impl Workspace {
             }
             Act::Allow(id) => {
                 // It has no Project to work in: a card over the line that was pressed asks which one, and its Thread opens once the person has allowed it. The sheet that changes it is not opened: the
-                // person asked for the conversation and not for a change. Where the window lists no Project there is nothing to choose: a personal assistant works in a folder of its own then, as one that
-                // was made with no Project does, and its Thread opens there.
+                // person asked for the conversation and not for a change. The card offers a personal assistant a folder of its own beside the Projects, so that a person who allows none still gets the
+                // conversation. Where the window lists no Project there is nothing to choose: it works in a folder of its own then, as one that was made with no Project does, and its Thread opens there.
                 let anchor = self.assistants.asked_at.take();
                 if self.open_assistant_allow(id.clone(), anchor, window, cx) {
                     Said::Shown

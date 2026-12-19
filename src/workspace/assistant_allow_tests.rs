@@ -1,16 +1,18 @@
 //! The card that asks which Project an assistant may work in, where a person presses one that is allowed in none (`assistant_allow.rs`): two folders of one name are told apart, nothing is allowed
-//! until `Allow & open` is pressed, leaving the card allows nothing, a folder that is gone is said in one line, and what the person had in the window stays. A real window of GPUI's test platform
-//! with stand-in panes; the assistants are kept in a file of the test's own and no agent is started.
+//! until `Allow & open` is pressed, leaving the card allows nothing, a folder that is gone is said in one line, and what the person had in the window stays. A personal assistant is also offered a
+//! folder of its own beside the Projects: it is made only by `Allow & open`, brings back no Project that was taken back, and opens the Thread at once with no sheet. A real window of GPUI's test
+//! platform with stand-in panes; the assistants are kept in a file of the test's own and no agent is started.
 
-use super::assistants_tests::{changed, counts, found_agents, scene, with};
+use super::assistants_tests::{changed, counts, found_agents, scene, tie, with};
 use super::popover_kit::{arrived, click, spots};
 use super::profile_tab::NoProgramsOnPath;
 use super::*;
-use crate::assistants::id::AssistantId;
-use crate::assistants::store::Store;
+use crate::assistants::id::{AssistantId, ProjectId};
+use crate::assistants::store::{Store, is_home};
 use crate::projects::Recents;
 use crate::testkit::assistants::personal;
-use gpui_kit::TestAppContext;
+use gpui_kit::{AnyWindowHandle, Keystroke, TestAppContext};
+use std::path::Path;
 
 // Numbers that no other test gives a pane: what the window knows of what an agent does is kept for each pane number for the whole run.
 const TAB: PaneId = 9781;
@@ -151,4 +153,168 @@ fn with_no_project_to_offer_the_press_opens_no_card_and_the_assistant_works_in_a
     assert!(own.len() == 1 && crate::assistants::store::is_home(&own[0]), "it is allowed in a folder of its own and in no Project: {own:?}");
     assert_eq!(counts(cx, &ws), (before.0 + 1, before.1 + 1), "and its Thread is opened there");
     assert_eq!(ws.read_with(cx, |ws, cx| ws.assistant_in_front(cx)), Some(wren), "in front");
+}
+
+/// What the card holds of the folder of its own: whether it is offered, whether it is the pick, and the Project that is picked (never both).
+fn picks(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Option<(bool, bool, Option<usize>)> {
+    ws.read_with(cx, |ws, _| ws.assistants.allow.as_ref().map(|card| (card.own, card.own_picked, card.picked_at())))
+}
+
+/// The Project at `folder` was allowed to the assistant once, a conversation was tied to it, and the Project was taken back since: the assistant is allowed nowhere and the conversation is no tie of
+/// it any more, as an older assistant is that its person took its Project from. Says that Project.
+fn taken_back_once(store: &Store, id: &AssistantId, folder: &Path) -> ProjectId {
+    crate::assistants::sheet::allow(store, id, folder).expect("allowed once");
+    tie(store, id, folder, "claude", "conv-before");
+    let project = store.read().get(id).and_then(|one| one.allowed.first().map(|have| have.project.clone())).expect("it is allowed now");
+    store
+        .change(|snapshot, now| {
+            let seen = snapshot.get(id).map(|one| one.revision).expect("it is kept");
+            snapshot.revoke(id, seen, &project, now)
+        })
+        .expect("taken back");
+    project
+}
+
+/// One key where the keyboard is: the card has it from the moment that it opens.
+fn press_key(cx: &mut TestAppContext, handle: AnyWindowHandle, key: &'static str) {
+    handle.update(cx, |_, window, cx| window.dispatch_keystroke(Keystroke::parse(key).expect("a key"), cx)).expect("the window is open");
+    cx.run_until_parked();
+}
+
+// The dead end that an older assistant had: it was allowed nowhere, the window listed Projects, and the card asked for one of them, so that a person who allowed none could not talk to it without
+// going by the sheet. The card offers its folder of its own beside the Projects now, and that way on is the same card and the same button.
+#[gpui_kit::test]
+fn an_older_assistant_allowed_nowhere_works_in_a_folder_of_its_own_from_the_card_with_no_sheet_and_no_taken_back_project_returning(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "allow-own", &[(TAB, "one"), (OTHER, "two")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude"]);
+    let (one, two, wren) = twins(cx, "allow-own-twins", &store, &ws);
+    let taken = taken_back_once(&store, &wren, &one);
+    changed(cx, &ws);
+    with(cx, handle, &ws, |ws, window, cx| ws.select_tab_at(0, window, cx));
+    let before = counts(cx, &ws);
+    let home = store.home_of(&wren, "Wren");
+    assert!(allowed_in(&store, &wren).is_empty(), "it is allowed nowhere, though the window still lists the Project that it had");
+
+    // The press asks: the folder of its own is offered beside both Projects, none of the three is picked for the person, and nothing is made, allowed or opened by asking.
+    with(cx, handle, &ws, |ws, window, cx| {
+        ws.talk_to_assistant(wren.as_str(), window, cx);
+    });
+    arrived(cx, handle, "assistant-allow");
+    let seen = spots(cx, handle, "assistant-allow");
+    for name in ["assistant-allow-own", "assistant-allow-folder-0", "assistant-allow-folder-1", "assistant-allow-go"] {
+        assert!(seen.contains_key(name), "{name} is drawn: {:?}", seen.keys().collect::<Vec<_>>());
+    }
+    assert_eq!(picks(cx, &ws), Some((true, false, None)), "offered, and not the pick");
+    assert!(allowed_in(&store, &wren).is_empty() && !home.exists() && counts(cx, &ws) == before, "nothing was made, allowed or opened by asking");
+
+    // It is picked, and that allows nothing yet: the button is the approval, as it is for a Project.
+    click(cx, handle, "assistant-allow", "assistant-allow-own");
+    assert_eq!(picks(cx, &ws), Some((true, true, None)), "the folder of its own is the pick, and no Project is");
+    assert!(allowed_in(&store, &wren).is_empty() && !home.exists() && counts(cx, &ws) == before, "a pick makes and allows nothing");
+
+    // `Allow & open`: the folder is made and is the one place it is allowed, the card is gone, and its Thread opens there at once, with no sheet opened on the way.
+    click(cx, handle, "assistant-allow", "assistant-allow-go");
+    assert!(card(cx, &ws).is_none(), "the card is gone");
+    let roots = allowed_in(&store, &wren);
+    assert!(roots.len() == 1 && is_home(&roots[0]), "allowed in the folder of its own and nowhere else: {roots:?}");
+    assert!(home.is_dir(), "and the folder is there");
+    let kept = store.read().get(&wren).cloned().expect("kept");
+    assert!(!kept.allowed.iter().any(|have| have.project == taken), "the Project that was taken back is not allowed again");
+    assert!(!kept.bindings.iter().any(|binding| binding.is_active() && binding.project == taken), "and the conversation that was tied to it stays ended");
+    assert_eq!(counts(cx, &ws), (before.0 + 1, before.1 + 1), "its Thread is opened");
+    assert_eq!(ws.read_with(cx, |ws, cx| ws.assistant_in_front(cx)), Some(wren.clone()), "in front");
+    assert!(ws.read_with(cx, |ws, _| ws.assistants.sheet.is_none()), "with no sheet opened to get there");
+    let listed = ws.read_with(cx, |ws, _| ws.known_projects());
+    assert!(listed.contains(&one) && listed.contains(&two), "the Projects of the person are listed as they were: {listed:?}");
+    assert!(!listed.iter().any(|folder| is_home(&folder.to_string_lossy())), "and the folder of its own is none of them: {listed:?}");
+
+    // A press on it from another tab brings the conversation back, and asks nothing again.
+    with(cx, handle, &ws, |ws, window, cx| ws.select_tab_at(0, window, cx));
+    let after = counts(cx, &ws);
+    with(cx, handle, &ws, |ws, window, cx| {
+        ws.talk_to_assistant(wren.as_str(), window, cx);
+    });
+    assert!(card(cx, &ws).is_none() && counts(cx, &ws) == after, "no card, and no second Thread");
+    assert_eq!(allowed_in(&store, &wren).len(), 1, "and nothing more is allowed");
+}
+
+// Approval: leaving the card after the pick makes nothing, and a folder that cannot be made is said in one line while the card and the pick stay, so that the next press of the button goes through
+// when the place is clear.
+#[gpui_kit::test]
+fn the_folder_of_its_own_is_made_only_by_allow_and_open_and_one_that_cannot_be_made_is_said_in_one_line(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "allow-own-leave", &[(TAB, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude"]);
+    let (_one, _two, wren) = twins(cx, "allow-own-leave-twins", &store, &ws);
+    let before = counts(cx, &ws);
+    let home = store.home_of(&wren, "Wren");
+
+    with(cx, handle, &ws, |ws, window, cx| {
+        ws.talk_to_assistant(wren.as_str(), window, cx);
+    });
+    click(cx, handle, "assistant-allow", "assistant-allow-own");
+    with(cx, handle, &ws, |ws, window, cx| ws.leave_assistant_allow(window, cx));
+    assert!(card(cx, &ws).is_none(), "Esc: the card is gone");
+    assert!(allowed_in(&store, &wren).is_empty() && !home.exists() && counts(cx, &ws) == before, "and the pick made, allowed and opened nothing");
+
+    // A file stands where the folders of the assistants' own places are made: the folder cannot be made, and that is said in one line over the card, which stays with its pick.
+    let homes = home.parent().and_then(Path::parent).expect("the folder that holds every home").to_path_buf();
+    std::fs::write(&homes, b"not a folder").expect("a file stands there");
+    with(cx, handle, &ws, |ws, window, cx| {
+        ws.talk_to_assistant(wren.as_str(), window, cx);
+    });
+    click(cx, handle, "assistant-allow", "assistant-allow-own");
+    click(cx, handle, "assistant-allow", "assistant-allow-go");
+    let (_, picked, fault) = card(cx, &ws).expect("the card stays, so that nothing is typed again");
+    assert_eq!((picked, picks(cx, &ws).map(|(_, own, _)| own)), (None, Some(true)), "the pick is kept");
+    assert!(fault.is_some_and(|words| !words.contains('\n')), "said in one line");
+    assert!(allowed_in(&store, &wren).is_empty() && counts(cx, &ws) == before, "nothing is allowed and no Thread is opened");
+
+    // The place is clear again: the same button goes through, with no second form.
+    std::fs::remove_file(&homes).expect("cleared");
+    click(cx, handle, "assistant-allow", "assistant-allow-go");
+    assert!(card(cx, &ws).is_none(), "the card is gone");
+    let roots = allowed_in(&store, &wren);
+    assert!(roots.len() == 1 && is_home(&roots[0]), "allowed in the folder of its own: {roots:?}");
+    assert_eq!(counts(cx, &ws), (before.0 + 1, before.1 + 1), "and its Thread is opened");
+}
+
+// The keys walk the rows as they stand: the folder of its own, then the Projects as the window lists them, and Return is the button.
+#[gpui_kit::test]
+fn the_arrows_walk_the_folder_of_its_own_first_and_then_the_projects_and_return_allows_the_pick(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "allow-own-keys", &[(TAB, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude"]);
+    let (_one, _two, wren) = twins(cx, "allow-own-keys-twins", &store, &ws);
+    let before = counts(cx, &ws);
+    with(cx, handle, &ws, |ws, window, cx| {
+        ws.talk_to_assistant(wren.as_str(), window, cx);
+    });
+    arrived(cx, handle, "assistant-allow");
+    assert_eq!(picks(cx, &ws), Some((true, false, None)), "none is picked for the person");
+
+    let walk = [
+        ("down", (true, None), "the first Down is the first row there is: the folder of its own"),
+        ("down", (false, Some(0)), "then the first Project"),
+        ("down", (false, Some(1)), "then the second"),
+        ("down", (false, Some(1)), "and it stops at the last"),
+        ("up", (false, Some(0)), "Up goes back to the first Project"),
+        ("up", (true, None), "and to the folder of its own"),
+        ("up", (true, None), "where it stops"),
+    ];
+    for (key, (own, project), why) in walk {
+        press_key(cx, handle, key);
+        assert_eq!(picks(cx, &ws), Some((true, own, project)), "{key}: {why}");
+    }
+    assert!(allowed_in(&store, &wren).is_empty() && counts(cx, &ws) == before, "walking allows and opens nothing");
+
+    press_key(cx, handle, "enter");
+    assert!(card(cx, &ws).is_none(), "Return is the button: the card is gone");
+    let roots = allowed_in(&store, &wren);
+    assert!(roots.len() == 1 && is_home(&roots[0]), "the pick was the folder of its own, and that is what is allowed: {roots:?}");
+    assert_eq!(counts(cx, &ws), (before.0 + 1, before.1 + 1), "and its Thread is opened");
 }

@@ -5,7 +5,7 @@ use super::Fault;
 use super::fixtures::{place, store_at};
 use super::record::Scope;
 use super::id::AssistantId;
-use super::sheet::{Fields, Form, Missing, Reach, allow, consequences, save, settle_home};
+use super::sheet::{Fields, Form, Missing, Reach, allow, consequences, may_settle_home, save, settle_home};
 use super::store::is_home;
 use std::path::PathBuf;
 
@@ -141,6 +141,30 @@ fn a_folder_of_its_own_is_made_only_for_a_personal_assistant_in_use_that_is_allo
     assert!(store.read().get(&away).unwrap().allowed.is_empty());
     let nobody = AssistantId::parse(&format!("asst-{}", "9".repeat(32))).expect("the shape of an id");
     assert!(matches!(settle_home(&store, &nobody), Err(Fault::Unknown(_))), "and none that is not there");
+}
+
+// An older assistant whose person took its Project back is allowed nowhere. The folder of its own is the one place it is given then: the Project stays taken back, and the assistant is given no
+// second folder of its own once it has one.
+#[test]
+fn a_folder_of_its_own_brings_back_no_project_that_was_taken_back() {
+    let (one, _) = folders("home-taken");
+    let store = store_at(&place("home-taken"));
+    let id = save(&store, &Form::New, &fields(Reach::Personal, &[&one]), "").unwrap();
+    let held = store.read().get(&id).unwrap().clone();
+    let project = held.allowed[0].project.clone();
+    assert!(!may_settle_home(&held), "allowed in a Project, it has a place to work");
+
+    let edit = Form::Edit { id: id.clone(), seen: held.revision };
+    save(&store, &edit, &Fields { folders: Vec::new(), ..Fields::of(&held) }, "").unwrap();
+    let nowhere = store.read().get(&id).unwrap().clone();
+    assert!(nowhere.allowed.is_empty() && may_settle_home(&nowhere), "taken back, it is allowed nowhere and may be given a folder of its own");
+
+    assert!(settle_home(&store, &id).unwrap(), "a folder is made for it");
+    let kept = store.read().get(&id).unwrap().clone();
+    assert!(kept.allowed.len() == 1 && is_home(&kept.allowed[0].root), "allowed in that folder and in no other: {:?}", kept.allowed);
+    assert!(!kept.allowed.iter().any(|have| have.project == project), "the Project that was taken back is not allowed again");
+    assert!(store.read().usable_in("", &one).is_empty(), "and it may not be used there");
+    assert!(!may_settle_home(&kept), "it has a place to work now: no second folder is made");
 }
 
 #[test]
