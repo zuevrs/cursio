@@ -143,6 +143,10 @@ pub static SPEC: VendorSpec = VendorSpec {
     // The adapter says `mcpCapabilities.http` (`http yes, sse no`: read with 2.3.0 on 2026-10-29 08:47 and said the same by 2.6.0, by 2.12.1 and by the 2.13.0 that is pinned now): it takes a tool
     // server at an address, and it starts programs all the same (`refuses_programs` stays false, so the person's Library programs go beside the
     // address). The address is the one way in that leads back to the Thread, and the question tool is only there.
+    // What the address lists is read when Codex starts the server for a session, and not again: Codex takes `notifications/tools/list_changed` only with its own flag `mcp_tool_list_changed`, which is off
+    // (read from its source on 2026-12-19), the door answers each POST with one JSON answer and opens no stream to push one on, and `/mcp reconnect` keeps a connected server whose settings are the same (the
+    // adapter's `McpCommand`). The adapter reloads the servers of an idle session on a repeated `session/resume` only from 2.16.0 (its #900), and this pin is older. So a tool that a Thread's server lists
+    // later (the window of a share) does not reach a Codex that is already running: it works that window by the command that its briefing names, and a pin that moves to 2.16.0 or later is where a refresh of the door is built.
     tools_door: super::ToolsDoor::Http,
     // Codex has a tool that asks the person in its PLAN collaboration mode only (`request_user_input`, which the adapter passes on as a card: C67
     // of 2026-11-03); in its DEFAULT mode the model has none, and its turn ends with no question asked (row 13 of the real checks). So Cursio gives
