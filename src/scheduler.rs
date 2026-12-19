@@ -287,7 +287,7 @@ impl Slot {
         if self.used {
             return None;
         }
-        first_due(runs, &self.spec, &self.zone, &self.schedule, now, remember)
+        first_due(runs, &self.spec, &self.zone, &self.schedule, now, remember, None)
     }
 }
 
@@ -301,9 +301,39 @@ fn armed_map() -> &'static Mutex<BTreeMap<String, Unix>> {
     ARMED_AT.get_or_init(|| Mutex::new(BTreeMap::new()))
 }
 
+/// Where the table of marks is kept: one file for every program that writes or reads it (the server, `cursio schedule`, a window).
 #[cfg(not(test))]
-fn armed_path() -> PathBuf {
-    crate::config::data_dir().join("schedule-armed.json")
+fn armed_path() -> Option<PathBuf> {
+    Some(crate::config::data_dir().join("schedule-armed.json"))
+}
+
+/// A test has no such file unless it names one (`marks_in_test`): the tests of a run would otherwise write one table.
+#[cfg(test)]
+fn armed_path() -> Option<PathBuf> {
+    ARMED_FILE.with(|file| file.borrow().clone())
+}
+
+#[cfg(test)]
+thread_local! {
+    static ARMED_FILE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// What `marks_in_test` hands out: dropping it puts the thread of the test back to having no file of marks.
+#[cfg(test)]
+pub(crate) struct MarksInTest;
+
+#[cfg(test)]
+impl Drop for MarksInTest {
+    fn drop(&mut self) {
+        ARMED_FILE.with(|file| *file.borrow_mut() = None);
+    }
+}
+
+/// For as long as the result is held, the marks of this test's thread are kept in `path` as a program keeps them: `save_armed` writes there, and `armed_at` and a start of the server read there.
+#[cfg(test)]
+pub(crate) fn marks_in_test(path: &Path) -> MarksInTest {
+    ARMED_FILE.with(|file| *file.borrow_mut() = Some(path.to_path_buf()));
+    MarksInTest
 }
 
 /// Records in memory that `name` was armed from `at` so `schedule_cmd::next_due` agrees with `Engine`.
@@ -311,11 +341,25 @@ pub fn note_armed(name: &str, at: Unix) {
     lock(armed_map()).insert(name.to_string(), at);
 }
 
-/// Records that `name` was armed from `at` both in memory and on disk for CLI and window readers.
+/// The table of marks in `path`: empty where there is no file, where it cannot be read and where it is no table of times.
+fn read_armed(path: &Path) -> BTreeMap<String, Unix> {
+    std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+/// What the file of marks says, which is what every program has of the others' marks.
+fn stored_marks() -> BTreeMap<String, Unix> {
+    armed_path().map(|path| read_armed(&path)).unwrap_or_default()
+}
+
+/// Records that `name` was armed from `at` both in memory and on disk for CLI and window readers. The file is every program's: it is read again and only `name` is put in it, because a program that
+/// began later holds none of the others' marks in its memory, and writing its own table over the file would take them away.
 pub fn save_armed(name: &str, at: Unix) {
     note_armed(name, at);
-    #[cfg(not(test))]
-    let _ = write_armed(&armed_path(), &lock(armed_map()));
+    if let Some(path) = armed_path() {
+        let mut stored = read_armed(&path);
+        stored.insert(name.to_string(), at);
+        let _ = write_armed(&path, &stored);
+    }
 }
 
 /// Puts the table of armed schedules in `path`, whole or not at all: a write that is cut (a full disk, a folder that cannot be written
@@ -326,18 +370,10 @@ fn write_armed(path: &Path, armed: &BTreeMap<String, Unix>) -> std::io::Result<(
     crate::scrollsave::write_atomic_file(path, text.as_bytes(), 0o600)
 }
 
-/// When `name` was last armed from `now` (for instance when re-enabled after being off).
+/// When `name` was last armed from `now` (for instance when re-enabled after being off): what this program noted, else what the file of marks says.
 pub fn armed_at(name: &str) -> Option<Unix> {
-    if let Some(at) = lock(armed_map()).get(name).copied() {
-        return Some(at);
-    }
-    #[cfg(not(test))]
-    if let Ok(text) = std::fs::read_to_string(armed_path())
-        && let Ok(map) = serde_json::from_str::<BTreeMap<String, Unix>>(&text)
-    {
-        return map.get(name).copied();
-    }
-    None
+    let noted = lock(armed_map()).get(name).copied();
+    noted.or_else(|| stored_marks().get(name).copied())
 }
 
 /// Whether a run of `name` is the run of the moment `at`: one that began at its time (`schedule`) or that made it up (`catch-up`), and began at or after it.
@@ -359,11 +395,18 @@ pub(crate) fn once_ran(schedule: &ScheduleConfig, runs: &[Run]) -> bool {
     schedule::instant_of(&spec, &zone).is_some_and(|at| runs.iter().any(|run| is_run_of_moment(run, &schedule.name, at)))
 }
 
+/// Whether the time `at` of a moment came before `mark`, when the Automation was armed (switched on again, or made new): it came while the Automation was off, or before it was there. A moment that is
+/// behind that is not run, by a server that goes on (`reload` arms what is still ahead) nor by one that starts after it, and it is not due in the list that tells when each is next. A mark that is ahead
+/// of the clock (put back since) says nothing.
+pub(crate) fn behind_the_mark(at: Unix, mark: Option<Unix>, now: Unix) -> bool {
+    mark.is_some_and(|armed| armed <= now && at <= armed)
+}
+
 /// When a moment is due. Never once it has been used (`once_ran`). At the start of the server (`remember`) it is the moment itself, also when that
-/// is behind (`start_due` makes it up inside `CATCH_UP`, and says that it was missed after it); on a new config it is what is still ahead.
-fn once_due(runs: &[Run], spec: &Spec, zone: &Zone, schedule: &ScheduleConfig, now: Unix, remember: bool) -> Option<Unix> {
+/// is behind (`start_due` makes it up inside `CATCH_UP`, and says that it was missed after it), unless it is behind the `mark` that the start finds (`behind_the_mark`); on a new config it is what is still ahead.
+fn once_due(runs: &[Run], spec: &Spec, zone: &Zone, schedule: &ScheduleConfig, now: Unix, remember: bool, mark: Option<Unix>) -> Option<Unix> {
     let at = schedule::instant_of(spec, zone)?;
-    if once_ran(schedule, runs) {
+    if once_ran(schedule, runs) || behind_the_mark(at, mark, now) {
         return None;
     }
     (remember || at > now).then_some(at)
@@ -375,14 +418,20 @@ pub(crate) fn last_began(runs: &[Run], name: &str, now: Unix) -> Option<Unix> {
     runs.iter().filter(|run| run.schedule == name && (run.why == "schedule" || run.why == "catch-up")).map(|run| run.started.min(now)).max()
 }
 
-/// When a schedule is next due, from when it last ran and not from now on a restart, so that what was due while the
-/// server was not running is found and made up. Nothing for an event.
-fn first_due(runs: &[Run], spec: &Spec, zone: &Zone, schedule: &ScheduleConfig, now: Unix, remember: bool) -> Option<Unix> {
+/// Where an Automation that repeats goes on from: the later of when it last began a run (`last_began`) and `mark`, when it was armed (switched on again, or changed). What was due before the mark came
+/// while it was off or was another one, and is not owed. A mark that is ahead of the clock says nothing. It is what a start of the server and the list that tells when each is next (`schedule_cmd::next_due`) both go on from.
+pub(crate) fn counted_from(runs: &[Run], name: &str, now: Unix, mark: Option<Unix>) -> Option<Unix> {
+    last_began(runs, name, now).into_iter().chain(mark.filter(|armed| *armed <= now)).max()
+}
+
+/// When a schedule is next due, from when it last ran (or was armed, `counted_from`) and not from now on a restart, so that what was due while the
+/// server was not running is found and made up. `mark` is the one that the file says, which only a start of the server asks. Nothing for an event.
+fn first_due(runs: &[Run], spec: &Spec, zone: &Zone, schedule: &ScheduleConfig, now: Unix, remember: bool, mark: Option<Unix>) -> Option<Unix> {
     if matches!(spec, Spec::Once { .. }) {
-        return once_due(runs, spec, zone, schedule, now, remember);
+        return once_due(runs, spec, zone, schedule, now, remember, mark);
     }
-    let last = remember.then(|| last_began(runs, &schedule.name, now)).flatten();
-    schedule::next_after(spec, last.unwrap_or(now), zone)
+    let after = remember.then(|| counted_from(runs, &schedule.name, now, mark)).flatten();
+    schedule::next_after(spec, after.unwrap_or(now), zone)
 }
 
 pub struct Engine {
@@ -473,6 +522,9 @@ impl Engine {
     }
 
     fn arm(&mut self, config: Config, now: Unix, remember: bool) {
+        // A start goes on from the history and from the marks that the file has, read once: what an earlier life of the server in this program noted is forgotten, and the file is left as it is, for
+        // the marks are the file's (it is the one place where a program that began later, and the list, find when an Automation was switched on again).
+        let stored = if remember { stored_marks() } else { BTreeMap::new() };
         if remember {
             let mut map = lock(armed_map());
             for schedule in &config.schedules.list {
@@ -496,7 +548,7 @@ impl Engine {
                     if !remember && schedule.enabled {
                         save_armed(&schedule.name, now);
                     }
-                    (first_due(&self.runs, &spec, &zone, schedule, now, remember), false, None, None, None, None)
+                    (first_due(&self.runs, &spec, &zone, schedule, now, remember, stored.get(&schedule.name).copied()), false, None, None, None, None)
                 }
             };
             let local = schedule.tz.as_deref().is_none_or(|tz| tz.trim().is_empty()) && matches!(spec, Spec::At(_) | Spec::Once { .. });
@@ -2090,6 +2142,9 @@ mod used_tests;
 
 #[cfg(test)]
 mod spent_live_tests;
+
+#[cfg(test)]
+mod reenable_tests;
 
 #[cfg(test)]
 mod tests {

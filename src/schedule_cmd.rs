@@ -117,17 +117,20 @@ pub(crate) fn next_due(schedule: &ScheduleConfig, history: &[Run], now: Unix) ->
     let spec = schedule.spec().ok()?;
     let zone = schedule.zone().ok()?;
     // A moment has one time: it is due until it has run, and not after it. What was missed while the server was off is made up within the same
-    // twelve hours as the other automations, and a moment that is later than that is only told as missed when the server starts.
+    // twelve hours as the other automations, and a moment that is later than that is only told as missed when the server starts. One that came before
+    // the Automation was switched on again is not due: the server that goes on and the one that starts again do not run it either.
+    let mark = scheduler::armed_at(&schedule.name);
     if matches!(spec, schedule::Spec::Once { .. }) {
         if scheduler::once_ran(schedule, history) {
             return None;
         }
         let at = schedule::instant_of(&spec, &zone)?;
+        if scheduler::behind_the_mark(at, mark, now) {
+            return None;
+        }
         return (at + scheduler::CATCH_UP >= now).then_some(at);
     }
-    let last = scheduler::last_began(history, &schedule.name, now);
-    let armed = scheduler::armed_at(&schedule.name).filter(|at| *at <= now);
-    let after = last.into_iter().chain(armed).max().unwrap_or(now);
+    let after = scheduler::counted_from(history, &schedule.name, now, mark).unwrap_or(now);
     schedule::next_after(&spec, after, &zone)
 }
 
@@ -326,15 +329,23 @@ fn history(rest: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
+/// The name under which a switch leaves its mark (`scheduler::save_armed`): the entry's own, as the file compares names, and only where an entry that was off is switched on. One that was on already is not
+/// armed again, for the server reads the file again only where it changed and goes on from the time that it holds: a mark that moved would tell another next time in the list.
+pub(crate) fn mark_of_switch(list: &[ScheduleConfig], typed: &str, on: bool) -> Option<String> {
+    let entry = list.iter().find(|one| config::rig_held(&one.name) == config::rig_held(typed))?;
+    (on && !entry.enabled).then(|| entry.name.clone())
+}
+
 fn switch(rest: &[String], on: bool) -> Result<i32, String> {
     let args = Args::read(rest, &[], &[])?;
     let [name] = args.words.as_slice() else {
         return Err(format!("which schedule? `cursio schedule {} NAME`", if on { "enable" } else { "disable" }));
     };
     let change = Change::SetInEntry { array: "schedule", name: name.clone(), key: "enabled", value: Setting::Bool(on) };
+    let mark = mark_of_switch(&Config::load().0.schedules.list, name, on);
     config_edit::save(&[change])?;
-    if on {
-        scheduler::save_armed(name, unix_now());
+    if let Some(entry) = mark {
+        scheduler::save_armed(&entry, unix_now());
     }
     println!("{name}: {} (the session server reads the config again by itself, within a second)", if on { "on" } else { "off" });
     Ok(0)
@@ -442,3 +453,5 @@ mod hostile_times_tests;
 mod listing_words_tests;
 #[cfg(test)]
 mod unread_history_tests;
+#[cfg(test)]
+mod switch_mark_tests;
