@@ -24,6 +24,12 @@ fn size_said(cx: &mut TestAppContext, opened: &Opened) -> Option<u64> {
     opened.2.read_with(cx, |ws, _| ws.files.card.preview.as_ref().map(|preview| preview.size))
 }
 
+/// The file that the viewer is on. A file that is asked for and not opened (`preview_root` turns away what lies in no project that the open card shows) leaves it where it was, so a test that opens a
+/// file again says where the viewer is before it says what was drawn.
+fn viewing(cx: &mut TestAppContext, opened: &Opened) -> Option<PathBuf> {
+    at(cx, opened).map(|(path, _)| path)
+}
+
 #[gpui_kit::test]
 fn a_picture_that_is_written_again_while_it_is_open_is_drawn_from_what_it_is_now(cx: &mut TestAppContext) {
     let folder = Folder::new("picture-again");
@@ -129,14 +135,19 @@ fn a_picture_that_was_written_to_while_another_file_was_open_is_drawn_as_it_is_w
     write_picture(&picture, 6, 4, 1);
     write(&text, "words\n", 1);
     let opened = open(cx, &folder.0);
+    // The first frame of the open card would put the tree of the pane's folder in the place of the test's, and a file that lies in no project that the card shows is not opened at all
+    // (`preview_root`): the picture would never be opened again, and the cache never asked of it.
+    keep_the_tree(cx, &opened);
     show(cx, &opened, &picture);
     frames(cx, &opened);
     assert_eq!(drawn_size(cx, &picture), Some((6, 4)));
 
     // The viewer is on another file, and an agent writes the picture: the cache still holds what it drew of the file.
     show(cx, &opened, &text);
+    assert_eq!(viewing(cx, &opened), Some(text.clone()), "the viewer is on the other file");
     write_picture(&picture, 9, 5, 2);
     show(cx, &opened, &picture);
+    assert_eq!(viewing(cx, &opened), Some(picture.clone()), "and on the picture again: it was opened, and not left where it was");
     frames(cx, &opened);
     assert_eq!(drawn_size(cx, &picture), Some((9, 5)), "the file is not what the cache held of it, so it is drawn from what it is now");
 }
@@ -148,12 +159,16 @@ fn a_picture_that_was_not_written_to_is_drawn_from_what_the_cache_holds_when_it_
     write_picture(&picture, 6, 4, 1);
     write(&text, "words\n", 1);
     let opened = open(cx, &folder.0);
+    // As in the test above: the viewer is to be on each file in turn.
+    keep_the_tree(cx, &opened);
     show(cx, &opened, &picture);
     frames(cx, &opened);
     let first = held(cx, &picture);
 
     show(cx, &opened, &text);
+    assert_eq!(viewing(cx, &opened), Some(text.clone()), "the viewer is on the other file");
     show(cx, &opened, &picture);
+    assert_eq!(viewing(cx, &opened), Some(picture.clone()), "and on the picture again: it was opened, and not left where it was");
     frames(cx, &opened);
     assert!(Arc::ptr_eq(&first, &held(cx, &picture)), "nothing was written, so nothing is read again and the picture does not blink");
 }
