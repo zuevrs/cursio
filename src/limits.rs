@@ -15,6 +15,7 @@
 //! the disk take the place they work in. Times are Unix seconds throughout.
 
 use crate::sessions::Product;
+use fresh::{newer, newest, told_when};
 use login::Logins;
 use serde_json::{Value, json};
 use std::fs::{self, File};
@@ -435,8 +436,9 @@ fn last_codex(path: &Path, len: u64, modified: i64) -> std::io::Result<Option<Li
 }
 
 /// What Codex said last of its limits, out of the newest few rollouts under `sessions` (the one that was told last
-/// wins), with a window that has reset left out. Nothing when no rollout has a limit in it: an account with none
-/// writes `null`. Each rollout tail is cached by `(path, mtime, len)` so unchanged files are not re-read on every poll.
+/// wins, by the clock `now`: a time that no clock could have told yet is not the last, `fresh`), with a window that has
+/// reset left out. Nothing when no rollout has a limit in it: an account with none writes `null`. Each rollout tail is
+/// cached by `(path, mtime, len)` so unchanged files are not re-read on every poll.
 pub fn newest_codex(sessions: &Path, now: i64) -> Option<Limits> {
     let mut stamped: Vec<(SystemTime, u64, PathBuf)> = rollouts(sessions)
         .into_iter()
@@ -467,7 +469,7 @@ pub fn newest_codex(sessions: &Path, now: i64) -> Option<Limits> {
             limits
         })
         .filter_map(|limits| limits.live(now))
-        .max_by_key(|limits| limits.seen_at)
+        .max_by_key(|limits| told_when(limits.seen_at, now))
 }
 
 // ---- what Claude Code told ----------------------------------------------------------------
@@ -1024,7 +1026,7 @@ pub fn reads_plan_usage(name: &str) -> bool {
 fn read(now: i64, logins: &Logins) -> Shown {
     let claude = read_claude_for(&usage_dir(), now, logins);
     let from_files = codex_files(now, logins);
-    let codex = newer(from_files, codex_ask::asked(now));
+    let codex = newer(from_files, codex_ask::asked(now), now);
     Shown {
         claude,
         codex,
@@ -1039,10 +1041,14 @@ fn read(now: i64, logins: &Logins) -> Shown {
 /// plans are. What an account told is kept in its own folder too (the status line and a Thread's engine put it there), so the account in use has its last reading to show where the file names another
 /// (the person turned to it, or a Thread of another account told last), as Codex has its own sessions: the later of the two is its.
 fn read_claude_for(usage: &Path, now: i64, logins: &Logins) -> Option<Limits> {
-    let in_use = logins.of(Product::Claude.name());
+    read_claude_in(usage, login::store().as_deref(), now, logins.of(Product::Claude.name()))
+}
+
+/// `read_claude_for` with the store of accounts (none where nothing is known of it) and the login in use handed in: a test has a store and a login of its own.
+fn read_claude_in(usage: &Path, store: Option<&Path>, now: i64, in_use: Option<&str>) -> Option<Limits> {
     let shared = read_claude_of(usage, now).and_then(|(told, whose)| login::belongs(whose.as_deref(), in_use).then_some(told));
-    let own = login::store().zip(in_use).and_then(|(base, login)| claude_in_account_folder(&base, login, now));
-    newer(shared, own)
+    let own = store.zip(in_use).and_then(|(base, login)| claude_in_account_folder(base, login, now));
+    newer(shared, own, now)
 }
 
 /// What Claude Code told on the account `login` of the store in `base`, as its own folder keeps it, which is one account's by where it is. None for the person's own login, which has no folder in the store.
@@ -1064,27 +1070,6 @@ fn codex_files(now: i64, logins: &Logins) -> Option<Limits> {
     newest_codex(&homes.codex.join("sessions"), now)
 }
 
-/// Of two readings of one agent's limits, the one that was told later (the second, where they were told at the same time: it is the one that was asked for).
-fn newer(first: Option<Limits>, second: Option<Limits>) -> Option<Limits> {
-    match (first, second) {
-        (Some(first), Some(second)) => Some(if second.seen_at >= first.seen_at { second } else { first }),
-        (first, None) => first,
-        (None, second) => second,
-    }
-}
-
-/// Of two readings of every agent, the one that was told later (the second, where they were told at the same time).
-fn newest(first: Shown, second: Shown) -> Shown {
-    Shown {
-        claude: newer(first.claude, second.claude),
-        codex: newer(first.codex, second.codex),
-        antigravity: newer(first.antigravity, second.antigravity),
-        cursor: newer(first.cursor, second.cursor),
-        grok: newer(first.grok, second.grok),
-        omp: newer(first.omp, second.omp),
-    }
-}
-
 /// Puts what the last run kept (`last`) and what Claude Code's file says in the feed, before the first look: the lines of the agents that told then stand at once, with the age of their numbers. What was
 /// read or answered before this ran is later than what was kept, and stays; the first read and the first answers take the place of the rest. Only what the logins in use told is taken: a run on another
 /// login than the last one's starts with nothing of the last one's.
@@ -1094,7 +1079,7 @@ fn seed(feed: &Mutex<Feed>, usage: &Path, now: i64, logins: &Logins) {
     let mut feed = lock(feed);
     feed.settle(logins);
     let second = std::mem::take(&mut feed.shown);
-    feed.shown = newest(first, second);
+    feed.shown = newest(first, second, now);
 }
 
 /// The feed is seeded once, at the first look at it, and never in a test (a test has a feed of its own, and the person's folder is not its business).
@@ -1132,6 +1117,14 @@ impl Feed {
             self.shown.clear(name);
         }
         moved
+    }
+
+    /// Takes what the agent `name` answered when it was asked: it takes the place of what the feed holds of that agent unless that was told later by the clock `now` (`newer`), as a reading of the files that came
+    /// in while the question was out is. A held reading that says a time that no clock could have told yet (the clock stepped back since) is not the later one.
+    fn answered(&mut self, name: &str, told: Limits, now: i64) {
+        if let Some(slot) = self.shown.slot(name) {
+            *slot = newer(slot.take(), Some(told), now);
+        }
     }
 
     /// What the feed holds of the agent `who`, when it is of the account that a Thread runs on (`feed_is_of`).
@@ -1221,7 +1214,8 @@ pub fn shown_on(who: &str, account: Option<&str>) -> Option<Limits> {
 /// were not due; else what was found, which is also what `shown` says from now on.
 pub fn poll() -> Option<Shown> {
     let logins = Logins::now();
-    let found = poll_for(&FEED, in_front(), &logins, || read(now(), &logins))?;
+    let now = now();
+    let found = poll_at(&FEED, in_front(), &logins, now, || read(now, &logins))?;
     // What the agents that are asked said is kept for the first look of the next run (`last`), with the login each was told on; a file that cannot be written is no harm. A login that moved while the read
     // went on (an account was switched in another window) has its numbers left out: they are not kept beside what the new login told.
     #[cfg(not(test))]
@@ -1255,9 +1249,16 @@ fn poll_in(feed: &Mutex<Feed>, front: bool, read: impl FnOnce() -> Shown) -> Opt
     poll_for(feed, front, &Logins::none(), read)
 }
 
-/// `poll` on a feed that is handed in, with the answer to whether the window is in front, the logins that are in use and the read itself: a test has a feed and a read of its own. Before the read, the feed
-/// is settled to the logins (`Feed::settle`), and what an agent whose login moved was asked, and said, is let go of in the same way (`forget_asked`), so that the read finds nothing of the login that was left.
+/// `poll_at` by the clock of the machine, for the tests of the feed whose readings are all in the past of it.
+#[cfg(test)]
 fn poll_for(feed: &Mutex<Feed>, front: bool, logins: &Logins, read: impl FnOnce() -> Shown) -> Option<Shown> {
+    poll_at(feed, front, logins, now(), read)
+}
+
+/// `poll` on a feed that is handed in, with the answer to whether the window is in front, the logins that are in use, the time `now` that the readings are put in order by (`fresh`: the time of the read) and the read
+/// itself: a test has a feed, a clock and a read of its own. Before the read, the feed is settled to the logins (`Feed::settle`), and what an agent whose login moved was asked, and said, is let go of in the
+/// same way (`forget_asked`), so that the read finds nothing of the login that was left.
+fn poll_at(feed: &Mutex<Feed>, front: bool, logins: &Logins, now: i64, read: impl FnOnce() -> Shown) -> Option<Shown> {
     let moved = {
         let mut feed = lock(feed);
         if !due(front, feed.reading, feed.last, Instant::now()) {
@@ -1283,10 +1284,11 @@ fn poll_for(feed: &Mutex<Feed>, front: bool, logins: &Logins, read: impl FnOnce(
         read()
     };
     // What the window asked of an agent lives in the feed and in nothing else (`last` keeps it for the next run): a read that finds nothing of an agent, or what is older, leaves what the feed had of it, which
-    // is old by its own age. A window that has reset since is not shown whatever the feed holds (`said_by`). Claude Code's file is what it says and is read whole each time.
+    // is old by its own age. What is older is told by the clock `now` (`fresh`): a reading that says a time that no clock could have told yet, because the clock stepped back since, is older than a read that came
+    // after the step. A window that has reset since is not shown whatever the feed holds (`said_by`). Claude Code's file is what it says and is read whole each time.
     let mut held = lock(feed);
     let claude = found.claude.clone();
-    let found = Shown { claude, ..newest(std::mem::take(&mut held.shown), found) };
+    let found = Shown { claude, ..newest(std::mem::take(&mut held.shown), found, now) };
     held.shown = found.clone();
     Some(found)
 }
@@ -1818,13 +1820,15 @@ mod tests {
 
     #[test]
     fn what_codex_said_when_asked_and_what_its_files_say_are_two_readings_and_the_later_is_codexs() {
+        // The clock that `newer` puts the times by (`fresh`) stands a minute after the latest of them, so that every one is in reach of it and they are put in order as they say (the same facts as before the clock came in).
+        let now = TEN + 60;
         let reading = |used: f32, seen_at: i64| Limits { five_hour: Some(Window { used, resets_at: TEN + 3000 }), seen_at, ..Limits::default() };
-        assert_eq!(newer(Some(reading(10.0, TEN)), Some(reading(20.0, TEN + 5))).and_then(|told| told.five_hour).map(|window| window.used), Some(20.0), "the later wins");
-        assert_eq!(newer(Some(reading(10.0, TEN + 9)), Some(reading(20.0, TEN + 5))).and_then(|told| told.five_hour).map(|window| window.used), Some(10.0), "even when the files are the later");
-        assert_eq!(newer(Some(reading(10.0, TEN)), Some(reading(20.0, TEN))).and_then(|told| told.five_hour).map(|window| window.used), Some(20.0), "at one time, the one that was asked for");
-        assert_eq!(newer(Some(reading(10.0, TEN)), None).map(|told| told.seen_at), Some(TEN));
-        assert_eq!(newer(None, Some(reading(20.0, TEN))).map(|told| told.seen_at), Some(TEN));
-        assert_eq!(newer(None, None), None);
+        assert_eq!(newer(Some(reading(10.0, TEN)), Some(reading(20.0, TEN + 5)), now).and_then(|told| told.five_hour).map(|window| window.used), Some(20.0), "the later wins");
+        assert_eq!(newer(Some(reading(10.0, TEN + 9)), Some(reading(20.0, TEN + 5)), now).and_then(|told| told.five_hour).map(|window| window.used), Some(10.0), "even when the files are the later");
+        assert_eq!(newer(Some(reading(10.0, TEN)), Some(reading(20.0, TEN)), now).and_then(|told| told.five_hour).map(|window| window.used), Some(20.0), "at one time, the one that was asked for");
+        assert_eq!(newer(Some(reading(10.0, TEN)), None, now).map(|told| told.seen_at), Some(TEN));
+        assert_eq!(newer(None, Some(reading(20.0, TEN)), now).map(|told| told.seen_at), Some(TEN));
+        assert_eq!(newer(None, None, now), None);
     }
 
     #[test]
@@ -2585,6 +2589,8 @@ mod tests {
 
 // The earlier line of a limit: which windows of a plan are near their end, and which were told (`workspace/limit_near.rs` puts the line in the Thread).
 pub mod near;
+// Which of two readings of an agent's limits was told later, where the clock that stamped them may have stepped: what the feed and the kept file both ask (`fresh.rs`).
+mod fresh;
 // What the agents that are asked told in the last run, kept so that the first look of the next has their lines (`last.rs`).
 mod last;
 // Whose a reading of the limits is: the login that an agent is on, which the feed, the kept readings and the questions put to the agents all go by (`login.rs`).
@@ -2757,3 +2763,8 @@ mod moved_tests;
 /// taken away in the middle leave neither a wrong figure nor a half-written file.
 #[cfg(test)]
 mod writers_tests;
+
+/// A clock that stepped back leaves readings dated in the future, and the feed does not keep them in the place of what the clock tells next: at a poll, in an answer, in a read that comes late, at the first look,
+/// across a switch of the account and in what the files of Codex and of Claude Code say.
+#[cfg(test)]
+mod rollback_tests;

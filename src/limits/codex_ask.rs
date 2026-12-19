@@ -170,7 +170,7 @@ pub(super) fn forget() {
 /// that test's own thread.
 #[cfg(test)]
 pub(super) fn beside(shown: super::Shown) -> super::Shown {
-    super::Shown { codex: super::newer(shown.codex, kept()), ..shown }
+    super::Shown { codex: super::newer(shown.codex, kept(), super::now()), ..shown }
 }
 
 /// Starts asking Codex, in a thread of its own so that the window goes on; the card reads `ask_state` at each frame and says what it finds. False when the agent cannot be
@@ -222,23 +222,23 @@ pub(super) fn settle(outcome: Result<Limits, Failure>, now: i64, asked_on: &str)
         Ok(told) => {
             let told = Limits { seen_at: if told.seen_at > 0 { told.seen_at } else { now }, ..told };
             keep(Some(told.clone()));
-            put_in_the_feed(told);
+            put_in_the_feed(told, now);
             with_standing(|standing| *standing = Standing::Idle);
         }
         Err(failure) => with_standing(|standing| *standing = Standing::Failed(failure.words(), Instant::now())),
     }
 }
 
-/// The shared feed (the rail, the card and the chips read it) takes it at once, so that nothing waits for the next read of the files.
+/// The shared feed (the rail, the card and the chips read it) takes it at once, so that nothing waits for the next read of the files. It takes the place of what the feed holds unless that was told later by the
+/// clock `now` (`Feed::answered`).
 #[cfg(not(test))]
-fn put_in_the_feed(told: Limits) {
-    let mut feed = super::feed();
-    feed.shown.codex = super::newer(feed.shown.codex.take(), Some(told));
+fn put_in_the_feed(told: Limits, now: i64) {
+    super::feed().answered(crate::sessions::Product::Codex.name(), told, now);
 }
 
 /// A test never writes the shared feed (`beside` puts what it asked for on top of it, for its own thread).
 #[cfg(test)]
-fn put_in_the_feed(_: Limits) {}
+fn put_in_the_feed(_: Limits, _: i64) {}
 
 /// The question, on the Codex that this computer has, on the account that is in use (`on`).
 #[cfg(not(test))]

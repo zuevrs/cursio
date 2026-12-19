@@ -15,6 +15,7 @@
 //! same words for both, and the numbers of the one that was left must not stand under the other's name. What was kept before logins were named has no such word, and is the person's own login's. Nothing
 //! but that name is kept of an account.
 
+use super::fresh::told_when;
 use super::login::{self, Logins};
 use super::{Limits, Shown, Window, at_hand, percent, seconds};
 use serde_json::{Map, Value, json};
@@ -101,16 +102,6 @@ pub(super) fn read_text(text: &str, now: i64, logins: &Logins) -> Shown {
 /// What the last run kept, in the folder `usage`, at `now`, of the logins that are in use.
 pub(super) fn kept(usage: &Path, now: i64, logins: &Logins) -> Shown {
     read_text(&std::fs::read_to_string(usage.join(FILE)).unwrap_or_default(), now, logins)
-}
-
-/// How far ahead of the clock a reading may say that it was told before its time is no longer taken as it is: a clock that stepped back (a person set it, a computer woke with a wrong one) leaves what it
-/// told in the future, and that must not stand over what the clock tells next. Within this a time is taken as it is, so a clock that is a little behind another window's does not turn its readings away.
-const AHEAD: i64 = 600;
-
-/// When a reading was told, as far as it puts readings in order: a time that is further ahead of the clock than `AHEAD` comes after no time that the clock could have told, and among such times the later is
-/// the later one, as they were told by the same clock before it stepped.
-fn told_when(seen_at: i64, now: i64) -> (bool, i64) {
-    (seen_at <= now.saturating_add(AHEAD), seen_at)
 }
 
 /// Whether the entry that the file has of an agent stays in the place of `told`, which this window has of it (on `login`): it is of the same login, it can still be read (`told_of`: it has an age and a window
