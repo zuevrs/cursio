@@ -157,9 +157,15 @@ impl Workspace {
             terms: self.config.voice_terms.clone(),
             send_words: self.config.voice.send_words.clone(),
             machine: self.machine.clone(),
-            project_removed: project.as_deref().is_some_and(|root| self.config.project_removed(root)),
+            project_removed: project.as_deref().is_some_and(|root| self.project_taken_out(self.machine.as_deref(), root)),
             project: project.map(|root| root.to_string_lossy().into_owned()),
         }
+    }
+
+    /// Whether the project at `root` on `machine` is taken out of the list (Settings, Projects). The tables of `[projects]` are the folders of this computer: the folder of another computer that has
+    /// the same path is another project, one that this file never lists or takes out (`known_projects`), so what the file says of the folder here is no word about it.
+    fn project_taken_out(&self, machine: Option<&str>, root: &std::path::Path) -> bool {
+        machine.is_none() && self.config.project_removed(root)
     }
 
     /// `This project` or `All projects` was pressed on the offer of a Thread: the entries are read again, and the entry is written only if the offer still says what is kept (the same place has
@@ -169,7 +175,7 @@ impl Workspace {
         let here = crate::dictation::terms::Here {
             machine: machine.as_deref(),
             project: project.as_deref(),
-            project_removed: project.as_deref().is_some_and(|root| self.config.project_removed(std::path::Path::new(root))),
+            project_removed: project.as_deref().is_some_and(|root| self.project_taken_out(machine.as_deref(), std::path::Path::new(root))),
         };
         let (terms, send_words) = (&self.config.voice_terms, &self.config.voice.send_words);
         let again = crate::dictation::terms::learn::offer(&offer.correction, offer.scope, terms, here, send_words);

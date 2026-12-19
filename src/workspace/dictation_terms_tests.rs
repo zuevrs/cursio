@@ -1,6 +1,7 @@
 //! The corrected words of a person at the window's level (`dictation_target.rs`): which entries a Thread is given by the project and the computer it is in, what the program of a terminal is never given,
-//! what a press on the offer to keep a word writes, and a word that was kept and is used again after a restart, in the project it was kept for and in no other. The window is GPUI's test window over
-//! panes that no server knows, the speech is the test's own words, nothing is heard and no agent runs, and the config file is a scratch file.
+//! what a press on the offer to keep a word writes (and never writes: an offer that the settings have outgrown, a project of another computer that has the path of one taken out here), and a word that was
+//! kept and is used again after a restart, after Settings changed it or took it out, in the project it was kept for and in no other. The window is GPUI's test window over panes that no server knows,
+//! the speech is the test's own words, nothing is heard and no agent runs, and the config file is a scratch file.
 
 use super::dictation_target::Arrival;
 use super::dictation_target_tests::{Scene, another_tab, arrive, begin, bytes_of, draft_of, go_to, say, say_and_send, scene};
@@ -91,6 +92,18 @@ fn type_over(cx: &mut TestAppContext, s: &Scene, text: &str) {
 fn stand_still(cx: &mut TestAppContext) {
     cx.executor().advance_clock(Duration::from_millis(1500));
     cx.run_until_parked();
+}
+
+/// The words that a talk of `pane` wrote, and none of what stood in the field before them.
+fn written_in(cx: &mut TestAppContext, s: &Scene, pane: PaneId, talk: u64, words: &str) -> String {
+    let before = draft_of(cx, s, pane);
+    let (_, after) = said_in(cx, s, pane, talk, words);
+    after.strip_prefix(before.as_str()).expect("the words are written after what stood there").to_string()
+}
+
+/// What the offer over the field of the Thread of `pane` says: the words heard, the words to type, and whether it can keep them for the project and for all projects.
+fn offered_in(cx: &mut TestAppContext, s: &Scene, pane: PaneId) -> Option<(String, String, bool, bool)> {
+    cx.update(|cx| s.workspace.read(cx).panes[&pane].chat.as_ref().expect("the Thread").read(cx).term_offer_for_test())
 }
 
 /// The press of `All projects` or `This project` on the offer over the field of the Thread of `pane`.
@@ -260,4 +273,132 @@ fn a_thread_that_moves_to_another_project_keeps_the_offer_for_the_project_the_wo
     assert_eq!(*asked.borrow(), [TermEdit::Add(VoiceTerm { heard: "курсио".into(), text: "Cursio".into(), project: Some(APP.into()), machine: None })]);
     // The next talk is in the new project, and that project's entries are the ones it is given.
     assert_eq!(said_in(cx, &s, s.thread, 2, "аппа").1, "открой Cursio Other ");
+}
+
+#[gpui_kit::test]
+fn the_same_folder_on_another_computer_is_not_taken_out_of_the_list_by_what_the_file_says_of_the_folder_here(cx: &mut TestAppContext) {
+    let _store = no_accounts("dictation-terms-far");
+    let s = scene(cx, 72700);
+    in_project(cx, &s, s.thread, APP);
+    let (asked, _sub) = listen(cx, &s);
+    // The folder here is taken out of the list. The computer `box` has a project at that path too, which this file never lists and so never takes out: its entry stands.
+    settings(
+        cx,
+        &s,
+        "[projects.\"/w/app\"]\nremoved = true\n\n[[voice_term]]\nheard = \"бокс\"\ntext = \"Box\"\nproject = \"/w/app\"\nmachine = \"box\"\n",
+    );
+    cx.update(|cx| s.workspace.update(cx, |ws, _| ws.machine = Some("box".to_string())));
+    assert_eq!(written_in(cx, &s, s.thread, 1, "открой бокс"), "открой Box ", "the entry of the project on that computer is used");
+    assert_eq!(written_in(cx, &s, s.thread, 2, "и курсио"), "и курсио ");
+    let at = draft_of(cx, &s, s.thread).rfind("курсио").expect("the name");
+    select(cx, &s, s.thread, at..at + "курсио".len());
+    type_over(cx, &s, "Cursio");
+    stand_still(cx);
+    assert_eq!(offered_in(cx, &s, s.thread), Some(("курсио".into(), "Cursio".into(), true, true)), "that project can be offered the word, as well as every project");
+    keep(cx, &s, s.thread, false);
+    assert_eq!(
+        *asked.borrow(),
+        [TermEdit::Add(VoiceTerm { heard: "курсио".into(), text: "Cursio".into(), project: Some(APP.into()), machine: Some("box".into()) })],
+        "it is kept for that folder on that computer, and for no folder here"
+    );
+    // On this computer the same word is in a project that is taken out: only every project is offered it.
+    asked.borrow_mut().clear();
+    cx.update(|cx| s.workspace.update(cx, |ws, _| ws.machine = None));
+    assert_eq!(written_in(cx, &s, s.thread, 3, "и курсио"), "и курсио ", "the entry of the computer `box` is not one of this computer");
+    let at = draft_of(cx, &s, s.thread).rfind("курсио").expect("the name");
+    select(cx, &s, s.thread, at..at + "курсио".len());
+    type_over(cx, &s, "Cursio");
+    stand_still(cx);
+    assert_eq!(offered_in(cx, &s, s.thread), Some(("курсио".into(), "Cursio".into(), false, true)), "a project that is taken out of the list here has none for itself");
+    assert!(asked.borrow().is_empty(), "and nothing is kept until it is pressed");
+}
+
+#[gpui_kit::test]
+fn words_kept_for_a_project_and_for_all_follow_a_change_and_a_removal_in_settings_through_a_restart_and_never_leave_their_place(cx: &mut TestAppContext) {
+    let _store = no_accounts("dictation-terms-settings");
+    let s = scene(cx, 72600);
+    let [_, other] = another_tab(cx, &s, 72610, "two");
+    in_project(cx, &s, s.thread, APP);
+    in_project(cx, &s, other, OTHER);
+    let (asked, _sub) = listen(cx, &s);
+    let dir = crate::testkit::scratch::fresh("dictation-terms-settings-file");
+    let path = dir.join("config.toml");
+    std::fs::write(&path, "# my settings\n").unwrap();
+    // What Settings does with an edit of the list, and a start of the window after it: the file is written by the same door, and read again.
+    let restart = |cx: &mut TestAppContext, edits: Vec<TermEdit>| {
+        for edit in edits {
+            save_in(&path, &Pick::VoiceTerm(edit).changes()).unwrap();
+        }
+        settings(cx, &s, &std::fs::read_to_string(&path).unwrap());
+    };
+    // Two corrections are put right in the Thread of the first project: one is kept for that project, the other for all of them.
+    assert_eq!(written_in(cx, &s, s.thread, 1, "ask open ai now"), "ask open ai now ", "nothing is kept yet");
+    select(cx, &s, s.thread, 4..4 + "open ai".len());
+    type_over(cx, &s, "OpenAI");
+    stand_still(cx);
+    keep(cx, &s, s.thread, false);
+    assert_eq!(written_in(cx, &s, s.thread, 2, "see git hub"), "see git hub ");
+    let at = draft_of(cx, &s, s.thread).rfind("git hub").expect("the name");
+    select(cx, &s, s.thread, at..at + "git hub".len());
+    type_over(cx, &s, "GitHub");
+    stand_still(cx);
+    keep(cx, &s, s.thread, true);
+    let project_term = VoiceTerm { heard: "open ai".into(), text: "OpenAI".into(), project: Some(APP.into()), machine: None };
+    let global_term = VoiceTerm { heard: "git hub".into(), text: "GitHub".into(), project: None, machine: None };
+    assert_eq!(*asked.borrow(), [TermEdit::Add(project_term.clone()), TermEdit::Add(global_term.clone())], "one entry with the folder, one with none");
+    let kept: Vec<TermEdit> = asked.borrow_mut().drain(..).collect();
+    restart(cx, kept);
+    assert_eq!(written_in(cx, &s, s.thread, 3, "open ai and git hub"), "OpenAI and GitHub ", "after the restart the project has both");
+    assert_eq!(written_in(cx, &s, other, 4, "open ai and git hub"), "open ai and GitHub ", "another project has the one for all, and not the one that was kept for the first");
+    // Settings puts other words in the entry of the project: after the next start they are the ones used there, and no other project is given them.
+    let changed = VoiceTerm { text: "Open AI".into(), ..project_term.clone() };
+    restart(cx, vec![TermEdit::Replace { was: project_term, now: changed.clone() }]);
+    assert_eq!(written_in(cx, &s, s.thread, 5, "open ai"), "Open AI ");
+    assert_eq!(written_in(cx, &s, other, 6, "open ai"), "open ai ");
+    // Settings takes the entry for all projects out: no project has it, and the one of the first stays where it was.
+    restart(cx, vec![TermEdit::Remove(global_term)]);
+    assert_eq!(written_in(cx, &s, other, 7, "git hub"), "git hub ");
+    assert_eq!(written_in(cx, &s, s.thread, 8, "git hub and open ai"), "git hub and Open AI ");
+    // And the entry of the project: the last one takes the list with it, and what else the file says stays.
+    restart(cx, vec![TermEdit::Remove(changed)]);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.starts_with("# my settings\n") && !text.contains("voice_term"), "{text}");
+    assert_eq!(written_in(cx, &s, s.thread, 9, "open ai"), "open ai ");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn an_offer_that_the_settings_have_outgrown_is_never_kept_in_a_wider_place_nor_over_an_entry_that_is_gone(cx: &mut TestAppContext) {
+    let _store = no_accounts("dictation-terms-outgrown");
+    let s = scene(cx, 72800);
+    in_project(cx, &s, s.thread, APP);
+    let (asked, _sub) = listen(cx, &s);
+    let one = Correction { heard: "курсио".into(), text: "Cursio".into() };
+    let made = |terms: &[VoiceTerm], scope| learn::offer(&one, scope, terms, here_in(APP), &[]).expect("an offer");
+    let press = |cx: &mut TestAppContext, offer: &learn::Offer, project: Option<&str>| {
+        cx.update(|cx| s.workspace.update(cx, |ws, cx| ws.keep_term(s.thread, offer, None, project.map(str::to_string), cx)));
+        cx.run_until_parked();
+    };
+    let for_project = made(&[], Scope::Project);
+    let for_all = made(&[], Scope::AllProjects);
+    // The project is taken out of the list while its offer stands: nothing is kept, and the offer for the project is not turned into one for all of them.
+    settings(cx, &s, "[projects.\"/w/app\"]\nremoved = true\n");
+    press(cx, &for_project, Some(APP));
+    assert!(asked.borrow().is_empty(), "a project that is taken out of the list has no entries of its own to be kept");
+    // A press that carries no project is no press for a project either.
+    settings(cx, &s, "# no words\n");
+    press(cx, &for_project, None);
+    assert!(asked.borrow().is_empty(), "the offer for the project is not the one for all of them when the place it was made in is not known");
+    // The project got other words for these words while the offer for all projects stood: that offer said that it had none.
+    settings(cx, &s, "[[voice_term]]\nheard = \"курсио\"\ntext = \"Курсио\"\nproject = \"/w/app\"\n");
+    press(cx, &for_all, Some(APP));
+    assert!(asked.borrow().is_empty(), "the offer for all projects said nothing of the words of this project, which the project uses before it");
+    // An offer to change an entry does not put the entry back when Settings took it out meanwhile.
+    let changes = made(&cx.update(|cx| s.workspace.read(cx).config.voice_terms.clone()), Scope::Project);
+    settings(cx, &s, "# no words\n");
+    press(cx, &changes, Some(APP));
+    assert!(asked.borrow().is_empty(), "the entry that the offer was to change is gone, and what it says is a new one");
+    // None of that refuses everything: the offer that still says what is kept is kept, once.
+    press(cx, &for_project, Some(APP));
+    assert_eq!(*asked.borrow(), [TermEdit::Add(VoiceTerm { heard: "курсио".into(), text: "Cursio".into(), project: Some(APP.into()), machine: None })]);
 }
