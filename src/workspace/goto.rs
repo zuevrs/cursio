@@ -238,6 +238,12 @@ impl Goto {
         self.sessions_accounts.as_ref().is_some_and(|read| *read != accounts_in_use())
     }
 
+    /// What was read of the sessions is let go of: none of it is offered, and the next look reads them again whatever its age.
+    pub(super) fn forget_sessions(&mut self) {
+        self.sessions = None;
+        self.sessions_accounts = None;
+    }
+
     /// The search of the words of the Threads is off (or Cursio was told to forget them): what was read is let go of, and the index that is
     /// kept on the disk is taken away, so that no word of any Thread stays there. The next time it is turned on it is built again.
     pub(super) fn forget_words(&mut self) {
@@ -479,10 +485,23 @@ impl Workspace {
     fn found_is_gone(&mut self, hit: &session_index::Hit, account_judged: bool) -> Option<String> {
         let out_of_the_scope = self.words_scope().is_some_and(|scope| !(if account_judged { scope.lets_apart_from_the_account(hit) } else { scope.lets(hit) }));
         if out_of_the_scope || (!account_judged && self.is_of_another_account(hit)) {
-            return Some(tr!("That Thread is not in a place that this window looks through any more.").to_string());
+            return Some(not_looked_through());
         }
         let there = crate::stuck_disk::exists_in("found", &hit.file).unwrap_or(true);
         (!there).then(|| tr!("That Thread is not there any more.").to_string())
+    }
+
+    /// Why a session of the one search cannot be gone back to, when it cannot: its file lies with another account than the one that its agent works on now (`is_of_another_account`). The rows of the
+    /// sessions are as old as the last look at the store (`words_follow_the_account` asks it once a second), and a press that comes before that look is turned away here, as a press on a message is
+    /// (`found_is_gone`): nothing is opened or brought to the front in its place, and the sessions are read again at the next look. A session that has no file to say whose it is (an agent that keeps none)
+    /// is not judged, and one that lies with no account is the login's own and is gone back to whichever account is in use.
+    pub(super) fn session_is_gone(&mut self, past: &sessions::Past) -> Option<String> {
+        let file = past.file.as_deref()?;
+        if !crate::assistant_find::access::is_of_another_account(past.product, &past.cwd.to_string_lossy(), file) {
+            return None;
+        }
+        self.goto.forget_sessions();
+        Some(not_looked_through())
     }
 
     /// Whether the Thread of `hit` lies positively with another account than the one that its agent works on now (`assistant_find::access::is_of_another_account`: the store as the window may read it, no
@@ -914,6 +933,11 @@ impl Workspace {
     }
 }
 
+/// What a line says of a Thread that the search listed and that this window does not look through now: the project was taken out of the lists, or the account that is in use is another's.
+fn not_looked_through() -> String {
+    tr!("That Thread is not in a place that this window looks through any more.").to_string()
+}
+
 /// What the store of accounts says is in use, for each agent that has accounts: the folder of that account, None where the agent is on its own login.
 type AccountsInUse = Vec<(sessions::Product, Option<PathBuf>)>;
 
@@ -1140,6 +1164,10 @@ mod goto_time_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "goto_search_tests.rs"]
 mod goto_search_tests;
+// The same search when the account in use turns after its rows were listed: a session and a message of the account that was left are turned away by every key, and Back after a turn and a turn back.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "goto_turned_tests.rs"]
+mod goto_turned_tests;
 // A session of any project that the window lists is found, and its row says which project it is of.
 #[cfg(test)]
 #[path = "goto_everywhere_tests.rs"]

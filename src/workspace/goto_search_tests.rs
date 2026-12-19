@@ -43,7 +43,7 @@ fn here_of(accounts: Vec<(Product, PathBuf)>, projects: Vec<(PathBuf, Vec<PathBu
     Here { accounts, projects, begun: std::collections::HashSet::new() }
 }
 
-fn tell_lines(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (Rc<RefCell<Vec<String>>>, gpui_kit::Subscription) {
+pub(super) fn tell_lines(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (Rc<RefCell<Vec<String>>>, gpui_kit::Subscription) {
     let heard = Rc::new(RefCell::new(Vec::<String>::new()));
     let ears = heard.clone();
     let listening = cx.update(|cx| {
@@ -62,11 +62,11 @@ fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
     cx.run_until_parked();
 }
 
-fn tabs_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> usize {
+pub(super) fn tabs_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> usize {
     cx.update(|cx| workspace.read(cx).tabs.len())
 }
 
-fn said_by_the_search(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<String> {
+pub(super) fn said_by_the_search(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<String> {
     cx.update(|cx| workspace.read(cx).palette.as_ref().map(|palette| palette.read(cx).describe(cx)))
 }
 
@@ -286,15 +286,15 @@ const ACCOUNTS_AT: i64 = 1_790_000_000;
 
 /// Claude with the accounts `first` (in use) and `second` in a store of the test's own, a Thread kept in the folder of the first, and one that lies with no account: the login's own. The store is the one that a thread
 /// asks while the guard of `accounts_dir_for_test` is held, and the folders go with the stand. No agent is started and no account is signed in.
-struct TwoAccounts {
+pub(super) struct TwoAccounts {
     top: PathBuf,
-    store: PathBuf,
-    first: PathBuf,
-    own: PathBuf,
+    pub(super) store: PathBuf,
+    pub(super) first: PathBuf,
+    pub(super) own: PathBuf,
 }
 
 impl TwoAccounts {
-    fn new(tag: &str) -> TwoAccounts {
+    pub(super) fn new(tag: &str) -> TwoAccounts {
         let top = std::env::temp_dir().join(format!("cursio-search-account-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&top);
         let store = top.join("accounts");
@@ -314,17 +314,17 @@ impl TwoAccounts {
         TwoAccounts { top, store, first, own }
     }
 
-    fn turn_to(&self, account: &str) {
+    pub(super) fn turn_to(&self, account: &str) {
         crate::accounts::use_profile_in(&self.store, Product::Claude, account, ACCOUNTS_AT).unwrap();
     }
 
     /// `Remove` of the account in use on the Agents page, the one way that Claude is on its own login again (the folder of the account goes with it).
-    fn back_to_the_login(&self, account: &str) {
+    pub(super) fn back_to_the_login(&self, account: &str) {
         crate::accounts::remove_in_a_click(&self.store, Product::Claude, account).unwrap();
     }
 
     /// A Thread file kept in the folder of the second account.
-    fn second(&self) -> PathBuf {
+    pub(super) fn second(&self) -> PathBuf {
         let home = crate::accounts::profile_dir_in(&self.store, Product::Claude, "second");
         std::fs::create_dir_all(&home).unwrap();
         let file = home.join("thread.jsonl");
@@ -333,7 +333,7 @@ impl TwoAccounts {
     }
 
     /// A folder for the work of the Threads, and its name as a record has it.
-    fn work(&self) -> (PathBuf, String) {
+    pub(super) fn work(&self) -> (PathBuf, String) {
         let work = self.top.join("work");
         std::fs::create_dir_all(&work).unwrap();
         let name = work.to_string_lossy().into_owned();
@@ -348,7 +348,7 @@ impl Drop for TwoAccounts {
 }
 
 /// The Thread kept in `file`, begun in `cwd`, as the index of the words has it, and its message that says `cache`.
-fn thread_at(file: &Path, id: &str, cwd: &str) -> (Arc<Index>, Hit) {
+pub(super) fn thread_at(file: &Path, id: &str, cwd: &str) -> (Arc<Index>, Hit) {
     let thread = Record { file: file.to_path_buf(), ..record(id, cwd, vec![spoken(Who::You, "please clear the cache"), spoken(Who::Agent, "the cache is cleared")]) };
     let index = Arc::new(Index::build(vec![Arc::new(thread)]));
     let hit = hit_for(&index, "cache");
@@ -365,7 +365,7 @@ fn goes_to(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<
 }
 
 /// The window is told that the Threads were read a moment ago in the folders of `files`, for the work in `work`: the scope that it goes by, whichever account is in use when a message is gone to.
-fn reads_the_threads_in(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, files: &[PathBuf], work: &Path) {
+pub(super) fn reads_the_threads_in(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, files: &[PathBuf], work: &Path) {
     let homes: Vec<(Product, PathBuf)> = files.iter().map(|file| (Product::Claude, file.parent().unwrap().to_path_buf())).collect();
     let place = work.to_path_buf();
     run(cx, handle, workspace, move |ws, _, _| {
@@ -376,12 +376,12 @@ fn reads_the_threads_in(cx: &mut TestAppContext, handle: AnyWindowHandle, worksp
 }
 
 /// Whether the next search reads the Threads again at once: what a message that was turned away for its account says of the scope that it was turned away by.
-fn is_read_again(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
+pub(super) fn is_read_again(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
     cx.update(|cx| workspace.read(cx).goto.words_at.is_none())
 }
 
 /// The search of the words opened over `index`, and its one message picked with Option and Return: the Thread is gone to in a tab of its own, and the search is kept for Back.
-fn picks_the_message_of(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, index: Arc<Index>) {
+pub(super) fn picks_the_message_of(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, index: Arc<Index>) {
     run(cx, handle, workspace, move |ws, _, _| ws.goto.set_test_words(index));
     run(cx, handle, workspace, |ws, window, cx| ws.open_one("\"cache", window, cx));
     drawn(cx, handle, "palette-");
@@ -390,7 +390,7 @@ fn picks_the_message_of(cx: &mut TestAppContext, handle: AnyWindowHandle, worksp
     assert!(cx.update(|cx| workspace.read(cx).nav.search_return.is_some()), "a message was gone to: the search is kept for Back");
 }
 
-fn goes_back(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
+pub(super) fn goes_back(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
     run(cx, handle, workspace, |ws, window, cx| ws.nav_go(false, window, cx));
 }
 

@@ -1640,8 +1640,12 @@ impl Workspace {
                 self.open_tab(cwd, Some(format!("{}\r", setup.command())), window, cx);
             }
             // As the card's row of it (`session_route`): in a tab of its own, as the Thread where the agent has one (the Terminal where its person chose that) and with ⌥ in the other form;
-            // ⌘ puts it beside this pane.
+            // ⌘ puts it beside this pane. The row may be of an account that was left since the sessions were read: that one opens nothing, and no pane that holds it comes to the front (`session_is_gone`).
             Choice::Session(past) => {
+                if let Some(gone) = self.session_is_gone(&past) {
+                    cx.emit(WorkspaceEvent::Tell(gone));
+                    return;
+                }
                 let as_chat = self.session_goes_as_thread(&past, other);
                 self.resume_found(&past, as_chat, alternate, window, cx)
             }
