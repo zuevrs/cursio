@@ -353,6 +353,7 @@ mod tests {
             seats: Vec::new(),
             note: note.map(str::to_string),
             read: false,
+            spent: None,
         }
     }
 
@@ -455,3 +456,6 @@ mod dates_tests;
 
 #[cfg(test)]
 mod summary_tests;
+
+#[cfg(test)]
+mod spent_tests;

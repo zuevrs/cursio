@@ -7,7 +7,7 @@ use std::collections::HashSet;
 const ENDINGS: [Ending; 7] = [Ending::Running, Ending::NeedsYou, Ending::Said, Ending::Quiet, Ending::Failed, Ending::Missed, Ending::Skipped];
 
 fn run(status: Status, why: &str) -> Run {
-    Run { id: 1, schedule: "nightly".into(), started: 100, finished: status.over().then_some(160), status, why: why.into(), seats: Vec::new(), note: None, read: false }
+    Run { id: 1, schedule: "nightly".into(), started: 100, finished: status.over().then_some(160), status, why: why.into(), seats: Vec::new(), note: None, read: false, spent: None }
 }
 
 #[test]

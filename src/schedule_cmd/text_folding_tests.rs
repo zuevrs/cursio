@@ -16,6 +16,7 @@ fn run_of(name: &str) -> Run {
         seats: vec![Seat { pane: 1 << 20, name: "x/run".into(), machine: None, watch: true }],
         note: None,
         read: false,
+        spent: None,
     }
 }
 

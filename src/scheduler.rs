@@ -72,6 +72,10 @@ mod rescue;
 mod held;
 use held::Held;
 
+/// What the agent of a run used, as its own session file says it, and how the host comes to that file.
+mod used;
+use used::Said;
+
 // ---- what a run starts ---------------------------------------------------------------------
 
 /// What one run starts: a pane named after the run (`nightly-7/run`).
@@ -248,6 +252,11 @@ pub trait Host {
     }
     /// The config that is in force now, told when the thread has read it again: the computers and the other words that the host looks things up in. A host that looks nothing up in it ignores it.
     fn config_read(&mut self, _config: &Config) {}
+    /// What the agent `agent` used in the seats of a run that has just ended, as it recorded it (`runs::Spent`): asked once, as the run ends. What is not known is none, and it is never made up: not from a time,
+    /// nor from a price. A host that has no way to know says none.
+    fn spent(&mut self, _agent: &str, _seats: &[Seat]) -> Option<runs::Spent> {
+        None
+    }
 }
 
 struct Slot {
@@ -669,6 +678,14 @@ impl Engine {
         self.runs.iter().rev().find(|run| run.schedule == name && !run.status.over())
     }
 
+    /// What the agent of the run at `at` used, as the host knows it: asked of a run of an Automation that starts an agent, and of none that starts a program (it has no session to read). An Automation that is
+    /// not in the config any more has no agent to ask of, and what it used is not known.
+    fn spent_of(&self, at: usize, host: &mut dyn Host) -> Option<runs::Spent> {
+        let run = &self.runs[at];
+        let agent = self.slots.iter().find(|slot| slot.schedule.name == run.schedule)?.schedule.agent_name()?;
+        host.spent(agent, &run.seats)
+    }
+
     /// How long a run of `name` may go on: what the Automation says now, or what it said when it was last in the config.
     fn max_minutes(&self, name: &str) -> u32 {
         let named = self.slots.iter().find(|slot| slot.schedule.name == name).map(|slot| slot.schedule.max_minutes);
@@ -698,6 +715,7 @@ impl Engine {
             seats: Vec::new(),
             note: None,
             read: false,
+            spent: None,
         };
         let job = job_for(&schedule, id).map(|job| github::with_event(job, &schedule, why));
         let asked = match (&job, schedule.only_if_text()) {
@@ -748,6 +766,7 @@ impl Engine {
             seats: Vec::new(),
             note: Some(note),
             read: true,
+            spent: None,
         });
         self.trim();
         self.touch(id);
@@ -967,13 +986,17 @@ impl Engine {
             let age = now - self.runs[at].started - self.slept.get(&id).copied().unwrap_or(0);
             let looks = host.look(id, &self.runs[at].seats, age);
             let (status, note) = judge(&looks, age, max);
+            let changed = self.runs[at].status != status || self.runs[at].note != note;
+            // What the agent used is asked once, as the run ends: a run that goes on has not used what it will.
+            let spent = if changed && status.over() { self.spent_of(at, host) } else { None };
             let run = &mut self.runs[at];
-            if run.status != status || run.note != note {
+            if changed {
                 run.status = status;
                 run.note = note;
                 run.read = false;
                 if status.over() {
                     run.finished = Some(now);
+                    run.spent = spent;
                 }
                 self.touch(id);
             }
@@ -1120,6 +1143,8 @@ pub struct Live {
     servers: HashMap<String, u64>,
     /// The server that gave the pane of each seat that this host started, by Computer, number and name: a seat is the pane of that number on that server and on no other.
     held: Held,
+    /// The session that the pane of each seat last said it was in: what a run's agent used is read from the file of that session when the run is over, and its pane may be gone by then.
+    said: Said,
     serials: HashMap<u32, u64>,
     turned: Vec<String>,
     /// The panes whose agent stopped because something went wrong since `failures` was last asked, the newest last (`rescue::MOST_TOLD` of them are kept: nobody may be waiting for them).
@@ -1324,6 +1349,7 @@ impl Live {
             listed: HashMap::new(),
             servers: HashMap::new(),
             held: Held::default(),
+            said: Said::default(),
             serials: HashMap::new(),
             turned: Vec::new(),
             failed: Vec::new(),
@@ -1360,6 +1386,10 @@ impl Host for Live {
         self.held.retain(|machine, pane, began| {
             !(servers.get(machine) == Some(&began) && listed.get(machine).is_some_and(|panes| panes.iter().all(|listed| listed.id != pane)))
         });
+        // What the seats' panes say of their sessions is noted now: a run is seen to be over after its pane may be gone, and what its agent used is read from the session's file.
+        if let (Some(panes), Some(server)) = (self.listed.get(""), self.servers.get("").copied()) {
+            self.said.note(server, panes, &self.held);
+        }
         // The first time a pane is seen is what it already said: only what it says after is a turn that ended.
         if let Some(panes) = self.listed.get(&String::new()) {
             let (done, failed) = news_of(&mut self.serials, panes);
@@ -1404,6 +1434,21 @@ impl Host for Live {
 
     fn failures(&mut self) -> Vec<String> {
         std::mem::take(&mut self.failed)
+    }
+
+    /// What the agent used, from the file of the session that each seat's pane last said it was in. An agent that keeps no files that are read here, a seat on another Computer (its files are there), a pane that
+    /// said no session and a file that is not found are no number: what the run used is told only where every seat can be.
+    fn spent(&mut self, agent: &str, seats: &[Seat]) -> Option<runs::Spent> {
+        let product = crate::sessions::Product::try_from(crate::vendors::by_name(agent)?).ok().filter(|product| product.keeps_files())?;
+        let digests: Vec<Option<crate::sessions::Digest>> = seats
+            .iter()
+            .map(|seat| {
+                let (session, cwd) = self.said.of(seat).filter(|_| seat.machine.as_deref().unwrap_or_default().is_empty())?;
+                crate::sessions::digest(&crate::sessions::past_here(product, Path::new(cwd.unwrap_or_default()), session)?)
+            })
+            .collect();
+        seats.iter().for_each(|seat| self.said.release(seat));
+        used::of_seats(&digests)
     }
 
     fn start(&mut self, job: &Job) -> Result<Vec<Seat>, String> {
@@ -2036,6 +2081,15 @@ mod thread_tests;
 mod repeating_tests;
 
 #[cfg(test)]
+mod spent_tests;
+
+#[cfg(test)]
+mod used_tests;
+
+#[cfg(test)]
+mod spent_live_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -2118,6 +2172,7 @@ mod tests {
             seats: Vec::new(),
             note: None,
             read: true,
+            spent: None,
         }
     }
 

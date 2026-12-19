@@ -2809,6 +2809,7 @@ mod tests {
                 seats: vec![crate::runs::Seat { pane: 1 << 20, name: "nightly-4/run".into(), machine: None, watch: true }],
                 note: Some("exit 3".into()),
                 read: false,
+                spent: None,
             }]),
             Reply::Runs(Vec::new()),
             Reply::Refused { parent: 7, message: "refused: pane 7 already started 6 agents; raise `orchestration.max_children`".into() },

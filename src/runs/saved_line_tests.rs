@@ -15,6 +15,7 @@ fn run(id: u64, status: Status, why: &str) -> Run {
         seats: Vec::new(),
         note: None,
         read: false,
+        spent: None,
     }
 }
 
@@ -63,6 +64,7 @@ fn a_line_that_an_older_release_wrote_with_fewer_keys_is_read_and_so_is_one_with
         seats: Vec::new(),
         note: None,
         read: false,
+        spent: None,
     };
     assert_eq!(runs_in(old.as_bytes()), vec![plain], "a run with none of the keys that are left out when empty");
     let seated = r#"{"id":5,"schedule":"x","started":1760000000,"status":"running","why":"manual","seats":[{"pane":7,"name":"x-5/run"}]}"#;

@@ -187,6 +187,7 @@ fn a_full_history_forgets_the_oldest_quiet_run_first_and_keeps_the_one_just_made
         seats: Vec::new(),
         note: None,
         read: true,
+        spent: None,
     };
     let text = "[[schedule]]\nname = \"tests\"\nwhen = \"every 10m\"\ntz = \"UTC\"\ncommand = \"cargo test\"\nproject = \"/tmp\"\nonly_if = \"true\"\n";
     let started = |history: Vec<Run>| {

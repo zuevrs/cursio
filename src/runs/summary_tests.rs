@@ -22,6 +22,7 @@ fn run(id: u64, name: &str, status: Status, ago: i64, took: Option<i64>) -> Run 
         seats: Vec::new(),
         note: None,
         read: true,
+        spent: None,
     }
 }
 

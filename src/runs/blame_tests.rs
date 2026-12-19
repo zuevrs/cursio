@@ -73,6 +73,7 @@ fn failed_with(id: u64, note: &str) -> Run {
         seats: Vec::new(),
         note: Some(note.into()),
         read: true,
+        spent: None,
     }
 }
 

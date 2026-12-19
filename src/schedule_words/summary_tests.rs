@@ -19,6 +19,7 @@ fn run(id: u64, status: Status, took: Option<i64>, note: Option<&str>) -> Run {
         seats: Vec::new(),
         note: note.map(str::to_string),
         read: true,
+        spent: None,
     }
 }
 

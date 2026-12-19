@@ -13,7 +13,7 @@ fn entry(more: &str) -> ScheduleConfig {
 }
 
 fn ran(at: i64, why: &str) -> Run {
-    Run { id: 1, schedule: "deploy".into(), started: at, finished: Some(at + 5), status: Status::Done, why: why.into(), seats: Vec::new(), note: None, read: true }
+    Run { id: 1, schedule: "deploy".into(), started: at, finished: Some(at + 5), status: Status::Done, why: why.into(), seats: Vec::new(), note: None, read: true, spent: None }
 }
 
 #[test]

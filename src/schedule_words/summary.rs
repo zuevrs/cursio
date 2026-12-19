@@ -4,7 +4,7 @@
 
 use super::{blame_words, ending_word};
 use crate::elapsed::took_secs;
-use crate::runs::summary::{Period, Summary};
+use crate::runs::summary::{Measure, Period, Summary};
 use crate::runs::{Blame, Ending, MOST_RUNS};
 
 /// What a choice of a period says on the row that offers it.
@@ -72,13 +72,39 @@ pub fn summary_lines(summary: &Summary) -> Vec<String> {
             Some(total) if time.is_whole() => tr_f!("run time {time}", time = took_secs(total)),
             Some(total) => tr_f!("run time {time}, known for {covered} of {of} runs", time = took_secs(total), covered = time.covered, of = time.of),
         };
-        // No line of the history holds tokens or a cost, and none is made out of a time.
-        lines.push(tr_f!("Used: {time} \u{b7} {rest}", time = run_time, rest = tr!("tokens and cost are not recorded")));
+        // What the agents recorded is told of the runs whose lines hold it, and the rest is said as not recorded: none is made out of a time, and none of it is a zero.
+        let rest = match (tokens_words(summary.usage.tokens), cost_words(summary.usage.cost)) {
+            (None, None) => tr!("tokens and cost are not recorded").to_string(),
+            (Some(tokens), None) => format!("{tokens} \u{b7} {}", tr!("cost is not recorded")),
+            (None, Some(cost)) => format!("{} \u{b7} {cost}", tr!("tokens are not recorded")),
+            (Some(tokens), Some(cost)) => format!("{tokens} \u{b7} {cost}"),
+        };
+        lines.push(tr_f!("Used: {time} \u{b7} {rest}", time = run_time, rest = rest));
     }
     if summary.may_be_less {
         lines.push(tr_f!("The history keeps the newest {n} runs of all Automations, so more may have happened.", n = MOST_RUNS));
     }
     lines
+}
+
+/// The tokens that the runs used, where any run's line says: `tokens 12,400`, and, where the rest of the runs recorded none, `tokens 12,400, known for 2 of 3 runs`. None where no run says, which is not zero.
+fn tokens_words(measure: Measure) -> Option<String> {
+    let sum = crate::diff::thousands_en(usize::try_from(measure.total?).unwrap_or(usize::MAX));
+    Some(if measure.is_whole() {
+        tr_f!("tokens {tokens}", tokens = sum)
+    } else {
+        tr_f!("tokens {tokens}, known for {covered} of {of} runs", tokens = sum, covered = measure.covered, of = measure.of)
+    })
+}
+
+/// The cost that the agents recorded for the runs, in dollars, where any run's line says, with how many runs it is told of when it is not all of them. A recorded zero is `$0.00`; none is none.
+fn cost_words(measure: Measure) -> Option<String> {
+    let sum = crate::figures::money_words(measure.total? as f64 / 1_000_000_000.0, Some("$"), "");
+    Some(if measure.is_whole() {
+        tr_f!("cost {cost}", cost = sum)
+    } else {
+        tr_f!("cost {cost}, known for {covered} of {of} runs", cost = sum, covered = measure.covered, of = measure.of)
+    })
 }
 
 /// How many runs were made, and how many of them ended each way.

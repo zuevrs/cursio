@@ -9,7 +9,7 @@ fn entry(enabled: bool) -> ScheduleConfig {
 }
 
 fn line(id: u64, status: Status, why: &str) -> Run {
-    Run { id, schedule: "nightly".into(), started: 9_000 + id as i64, finished: Some(9_005 + id as i64), status, why: why.into(), seats: Vec::new(), note: Some("exit 3".into()), read: true }
+    Run { id, schedule: "nightly".into(), started: 9_000 + id as i64, finished: Some(9_005 + id as i64), status, why: why.into(), seats: Vec::new(), note: Some("exit 3".into()), read: true, spent: None }
 }
 
 #[test]

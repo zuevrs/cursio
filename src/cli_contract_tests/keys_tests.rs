@@ -79,7 +79,7 @@ fn a_changed_file_says_every_key_whether_it_is_staged_new_renamed_or_in_conflict
 
 #[test]
 fn a_run_in_the_history_says_every_key_whether_it_ended_had_a_note_or_started_a_pane() {
-    let running = Run { id: 1, schedule: "nightly".into(), started: 100, finished: None, status: Status::Running, why: "manual".into(), seats: vec![], note: None, read: false };
+    let running = Run { id: 1, schedule: "nightly".into(), started: 100, finished: None, status: Status::Running, why: "manual".into(), seats: vec![], note: None, read: false, spent: None };
     let ended = Run {
         id: 2,
         finished: Some(160),

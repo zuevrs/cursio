@@ -96,6 +96,7 @@ fn seated(id: u64, schedule: &str) -> Run {
         seats: vec![Seat { pane: 1_048_580, name: format!("{schedule}-{id}/run"), machine: None, watch: true }],
         note: None,
         read: false,
+        spent: None,
     }
 }
 

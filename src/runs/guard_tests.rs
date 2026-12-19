@@ -15,6 +15,7 @@ fn line(id: u64, schedule: &str, status: Status) -> Run {
         seats: Vec::new(),
         note: None,
         read: true,
+        spent: None,
     }
 }
 

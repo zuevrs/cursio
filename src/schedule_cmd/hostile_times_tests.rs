@@ -37,6 +37,7 @@ fn a_history_with_times_that_no_clock_holds_is_told_for_the_runs_that_are_read_a
             seats: Vec::new(),
             note: None,
             read: false,
+            spent: None,
         };
         runs::record(&path, &run).unwrap();
     }

@@ -103,7 +103,7 @@ fn the_time_that_the_clocks_say_twice_and_the_one_that_goes_on_from_its_last_run
     // An `every` of an Automation that is changed counts from its last run, as the scheduler does, and a new one from now.
     let every = base("every 6h", "tz = \"UTC\"");
     let began = now() - 2 * 3600;
-    let history = [Run { id: 1, schedule: NAMED.into(), started: began, finished: Some(began + 60), status: Status::Done, why: "schedule".into(), seats: Vec::new(), note: None, read: true }];
+    let history = [Run { id: 1, schedule: NAMED.into(), started: began, finished: Some(began + 60), status: Status::Done, why: "schedule".into(), seats: Vec::new(), note: None, read: true, spent: None }];
     let typed = Draft { name: "nightly".into(), ..draft("every 6h") };
     let from_the_last = card(&typed, Some(&every), &history, now());
     assert!(from_the_last.times[0].contains("(in 4h)") && from_the_last.times[1].contains("(in 10h)"), "{:?}", from_the_last.times);

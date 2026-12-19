@@ -31,6 +31,9 @@ pub(super) struct Quiet {
     pub(super) refuse: Option<String>,
     pub(super) look: Option<Look>,
     pub(super) configs: usize,
+    /// What its agents used, as it says when it is asked (`Host::spent`), and the agents and seats that it was asked about.
+    pub(super) spent: Option<runs::Spent>,
+    pub(super) asked: Vec<(String, usize)>,
 }
 
 impl Quiet {
@@ -77,6 +80,11 @@ impl Host for Quiet {
     fn config_read(&mut self, _: &Config) {
         self.configs += 1;
     }
+
+    fn spent(&mut self, agent: &str, seats: &[Seat]) -> Option<runs::Spent> {
+        self.asked.push((agent.to_string(), seats.len()));
+        self.spent
+    }
 }
 
 pub(super) fn entry(name: &str, when: &str, more: &str) -> String {
@@ -85,7 +93,7 @@ pub(super) fn entry(name: &str, when: &str, more: &str) -> String {
 
 /// A run of an earlier life of the server, over, as its history has it.
 pub(super) fn old_run(id: u64, name: &str, started: Unix) -> Run {
-    Run { id, schedule: name.into(), started, finished: Some(started + 60), status: Status::Done, why: "schedule".into(), seats: Vec::new(), note: None, read: true }
+    Run { id, schedule: name.into(), started, finished: Some(started + 60), status: Status::Done, why: "schedule".into(), seats: Vec::new(), note: None, read: true, spent: None }
 }
 
 /// The files of one test: the config in `conf/` and the history in `state/`, each in a folder of its own, so that a test can shut away the one without the other.
@@ -723,6 +731,7 @@ fn only_a_run_with_a_pane_of_this_computer_is_noted_and_the_newest_are_held_as_t
         seats: vec![Seat { pane: 100 + id as u32, name: format!("nightly-{id}/run"), machine: machine.map(str::to_string), watch: true }],
         note: None,
         read: false,
+        spent: None,
     };
     note_known(&history, &run(1, Some("devbox")));
     note_known(&history, &Run { seats: Vec::new(), ..run(2, None) });

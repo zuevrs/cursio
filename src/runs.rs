@@ -127,6 +127,18 @@ fn yes() -> bool {
     true
 }
 
+/// What the agent of a run used, as the file that it keeps of its session said when the run ended (`Host::spent`). Each part is told only where the agent recorded it: it is not worked out from a time, a price list or a model,
+/// and a part that was not recorded is none and never zero. A zero that the agent recorded is a zero.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Spent {
+    /// What the agent was given that was new, and what it wrote (`sessions::Usage::total`); what it read again from its cache is not in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<u64>,
+    /// What the agent itself recorded as the cost of the session, in billionths of a dollar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_nanos: Option<u64>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Run {
     pub id: u64,
@@ -147,6 +159,10 @@ pub struct Run {
     /// The person has seen how it ended.
     #[serde(default)]
     pub read: bool,
+    /// What its agent used, written when the run ended and kept with the run: none where it was not known (a run from before this was kept, one whose agent kept no file that says it, one that ended
+    /// with the server).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spent: Option<Spent>,
 }
 
 impl Run {
@@ -593,6 +609,8 @@ mod sessions_tests;
 mod saved_line_tests;
 #[cfg(test)]
 mod summary_tests;
+#[cfg(test)]
+mod spent_tests;
 
 #[cfg(test)]
 mod tests {
@@ -611,6 +629,7 @@ mod tests {
             seats: vec![Seat { pane: 1 << 20, name: format!("{schedule}-{id}/review"), machine: None, watch: true }],
             note: None,
             read: false,
+            spent: None,
         }
     }
 

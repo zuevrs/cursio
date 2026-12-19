@@ -15,8 +15,10 @@
 //!   not some. What a note says in words is never read for a finding.
 //! - Usage is told per measure, each in its own unit, with how many of the runs it was told of (`Measure`). A run's time is its end less its start,
 //!   where it has both, and, in a period back from `now`, where the end is not after `now`: an end that a clock which was ahead wrote is no time that
-//!   has gone by, so that run is counted by its start and its time is told when `now` reaches the end. Tokens and cost are recorded by no line, so
-//!   they are told of no run, and a time is never turned into either.
+//!   has gone by, so that run is counted by its start and its time is told when `now` reaches the end. Tokens and cost are told of the runs whose line
+//!   holds them (`Run::spent`: what the agent recorded when the run ended), each of its own runs as the others, and a sum is of those runs alone. A run
+//!   that was skipped or whose check printed nothing started no agent and is not one that they could be told of; one that goes on, one from before the
+//!   line held them and one whose agent recorded none are told of nothing, which is not zero. A time is never turned into either.
 
 use super::{Blame, MOST_RUNS, Run, Status};
 use std::collections::HashMap;
@@ -175,11 +177,6 @@ pub struct Measure {
 }
 
 impl Measure {
-    /// A measure that no run records.
-    fn unrecorded(of: usize) -> Measure {
-        Measure { total: None, covered: 0, of }
-    }
-
     fn add(&mut self, value: u64) {
         self.total = Some(self.total.unwrap_or(0).saturating_add(value));
         self.covered += 1;
@@ -197,9 +194,9 @@ pub struct Usage {
     /// How long they ran, in seconds: a run's end less its start, told of the runs whose end is not before their start and, in a period back from now, not
     /// after now. Runs that overlap each add their own time, as two agents at work each use theirs.
     pub time: Measure,
-    /// Tokens that the agents counted. No run records them.
+    /// Tokens that the agents counted, of the runs whose line holds them. A run that goes on or has none recorded is not covered.
     pub tokens: Measure,
-    /// What the agents said it cost. No run records it, and it is not worked out from a time or from tokens.
+    /// What the agents themselves recorded as the cost, in billionths of a dollar, of the runs whose line holds it. It is not worked out from a time, from tokens or from a price.
     pub cost: Measure,
 }
 
@@ -283,10 +280,19 @@ impl Summary {
             if let Some(end) = run.finished.filter(|end| *end >= run.started && gone_by(*end)) {
                 summary.usage.time.add((end - run.started) as u64);
             }
+            // What the agent recorded is a fact of the run, whenever it was written; a recorded zero is told as a zero, and what was not recorded is not told.
+            if let Some(spent) = run.spent {
+                if let Some(tokens) = spent.tokens {
+                    summary.usage.tokens.add(tokens);
+                }
+                if let Some(nanos) = spent.cost_nanos {
+                    summary.usage.cost.add(nanos);
+                }
+            }
         }
         summary.usage.time.of = started;
-        summary.usage.tokens = Measure::unrecorded(started);
-        summary.usage.cost = Measure::unrecorded(started);
+        summary.usage.tokens.of = started;
+        summary.usage.cost.of = started;
         summary
     }
 

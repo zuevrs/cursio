@@ -6,7 +6,7 @@ use super::*;
 use crate::runs::{Run, Seat, Status};
 
 fn ran(id: u64, schedule: &str, status: Status) -> Run {
-    Run { id, schedule: schedule.to_string(), started: 1, finished: Some(2), status, why: "manual".into(), seats: Vec::new(), note: None, read: false }
+    Run { id, schedule: schedule.to_string(), started: 1, finished: Some(2), status, why: "manual".into(), seats: Vec::new(), note: None, read: false, spent: None }
 }
 
 /// One rule that starts an agent, and one that runs a command.

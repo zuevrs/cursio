@@ -11,7 +11,7 @@ use std::io::Write as _;
 
 /// The Computer that the runs are on, and the number that its server gives to the first pane that it starts: a server that was started again gives it again.
 const FAR: &str = "box";
-const FIRST: u32 = 1 << 20;
+pub(super) const FIRST: u32 = 1 << 20;
 /// A second Computer, whose server gives the same first number.
 const OTHER: &str = "lab";
 
@@ -40,7 +40,7 @@ fn welcome(id: u64) -> Reply {
 }
 
 /// A line to a stand-in server that says `id` in its welcome and lists `panes`, answers a start with the pane `FIRST` and a close with `Ok`, and puts down the panes that it is told to close.
-fn server_of(id: u64, panes: Vec<PaneInfo>) -> (Line, Closed) {
+pub(super) fn server_of(id: u64, panes: Vec<PaneInfo>) -> (Line, Closed) {
     let (client, server) = UnixStream::pair().unwrap();
     let closed: Closed = Arc::default();
     let told = closed.clone();
@@ -120,7 +120,7 @@ fn serving(name: &str, ids: Vec<u64>, panes: Vec<PaneInfo>) -> (PathBuf, Told) {
 }
 
 /// A pane of that number whose program goes on: an agent at work, or anything else that is running there.
-fn running(number: u32, name: &str, program: &str) -> PaneInfo {
+pub(super) fn running(number: u32, name: &str, program: &str) -> PaneInfo {
     PaneInfo { process: program.into(), name: Some(name.into()), ..pane_info_for_test(number) }
 }
 

@@ -297,7 +297,7 @@ fn a_change_shows_what_it_changes_and_an_entry_that_changed_meanwhile_is_not_wri
 
 /// A run of `schedule` that started `ago` seconds before `now`, and ran for a minute.
 fn made_at(id: u64, schedule: &str, now: i64, ago: i64, status: Status) -> Run {
-    Run { id, schedule: schedule.to_string(), started: now - ago, finished: Some(now - ago + 60), status, why: "schedule".into(), seats: Vec::new(), note: None, read: false }
+    Run { id, schedule: schedule.to_string(), started: now - ago, finished: Some(now - ago + 60), status, why: "schedule".into(), seats: Vec::new(), note: None, read: false, spent: None }
 }
 
 #[gpui_kit::test]

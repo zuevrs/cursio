@@ -24,7 +24,7 @@ fn config(when: &str) -> Config {
 /// A run of `schedule` that began `from_now` seconds from now, for the reason `why`.
 fn run(id: u64, schedule: &str, why: &str, from_now: i64) -> Run {
     let started = now() + from_now;
-    Run { id, schedule: schedule.to_string(), started, finished: Some(started + 60), status: Status::Done, why: why.to_string(), seats: Vec::new(), note: None, read: true }
+    Run { id, schedule: schedule.to_string(), started, finished: Some(started + 60), status: Status::Done, why: why.to_string(), seats: Vec::new(), note: None, read: true, spent: None }
 }
 
 #[test]

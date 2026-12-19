@@ -239,6 +239,7 @@ fn a_run(status: crate::runs::Status) -> crate::runs::Run {
         seats: Vec::new(),
         note: None,
         read: false,
+        spent: None,
     }
 }
 

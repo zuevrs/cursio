@@ -194,6 +194,7 @@ mod tests {
             seats: Vec::new(),
             note: None,
             read: false,
+            spent: None,
         }
     }
 

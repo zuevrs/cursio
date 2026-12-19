@@ -125,7 +125,7 @@ fn the_list_says_ran_once_for_a_moment_that_has_a_run_in_the_history(cx: &mut Te
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &once(&format!("at {yesterday} 09:00"), ""));
     let spec = crate::schedule::Spec::parse(&format!("at {yesterday} 09:00")).unwrap();
     let at = crate::schedule::instant_of(&spec, &Zone::local()).expect("an instant");
-    let run = Run { id: 1, schedule: "remind".into(), started: at, finished: Some(at + 7), status: Status::Done, why: "schedule".into(), seats: Vec::new(), note: None, read: true };
+    let run = Run { id: 1, schedule: "remind".into(), started: at, finished: Some(at + 7), status: Status::Done, why: "schedule".into(), seats: Vec::new(), note: None, read: true, spent: None };
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.set_schedule_history(vec![run]))).expect("the window is open");
     drawn(cx, handle);
     let told = said(cx, &view);

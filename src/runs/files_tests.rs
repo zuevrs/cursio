@@ -14,6 +14,7 @@ fn run(id: u64, schedule: &str) -> Run {
         seats: Vec::new(),
         note: None,
         read: false,
+        spent: None,
     }
 }
 

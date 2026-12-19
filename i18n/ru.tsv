@@ -4865,6 +4865,12 @@ run time not known for any of {n} runs	время работы неизвест�
 run time {time}	время работы {time}
 run time {time}, known for {covered} of {of} runs	время работы {time}, известно для {covered} из {of} запусков
 tokens and cost are not recorded	токены и стоимость не записываются
+tokens are not recorded	токены не записываются
+cost is not recorded	стоимость не записывается
+tokens {tokens}	токены {tokens}
+tokens {tokens}, known for {covered} of {of} runs	токены {tokens}, известны для {covered} из {of} запусков
+cost {cost}	стоимость {cost}
+cost {cost}, known for {covered} of {of} runs	стоимость {cost}, известна для {covered} из {of} запусков
 Used: {time} · {rest}	Использовано: {time} · {rest}
 The history keeps the newest {n} runs of all Automations, so more may have happened.	История хранит {n} последних запусков всех Автоматизаций, поэтому на деле их могло быть больше.
 

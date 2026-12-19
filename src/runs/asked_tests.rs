@@ -18,6 +18,7 @@ fn one_run(id: u64) -> Run {
         seats: Vec::new(),
         note: None,
         read: false,
+        spent: None,
     }
 }
 
