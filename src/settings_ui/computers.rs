@@ -380,6 +380,13 @@ struct Listing {
     items: Vec<(String, bool)>,
 }
 
+/// A far end that no one answers for: what a window test asks about folders, so that nothing is dialled.
+#[cfg(test)]
+fn no_far(name: &str) -> Arc<Far> {
+    let dial: crate::far::Dial = Arc::new(|| Err(std::io::Error::other("no computer stands behind this test")));
+    Far::over(name.to_string(), Duration::from_secs(3600), dial)
+}
+
 /// Whether the settings are redrawn now and then for the computers: while a block is open (the state of a forward changes by
 /// itself), while an update runs (`updating` is how many) and while a file is on its way. Not while all are at rest: a window of
 /// the settings that is left open would be drawn twice a second for nothing.
@@ -409,6 +416,9 @@ pub(super) struct Extras {
     far: Option<(String, Arc<Far>)>,
     home: HashMap<String, String>,
     listing: Option<Listing>,
+    /// A window test dials no computer: the connection that asks one about its folders is then a far end that nobody answers for (`no_far_end`), whichever computer it is made for.
+    #[cfg(test)]
+    dials_nothing: bool,
     /// Redraws now and then while a block is open: the states of forwards change by themselves.
     watching: Option<Task<()>>,
     /// In-memory ring of the last 10 load readings per computer (and `THIS_MAC_KEY`).
@@ -500,6 +510,8 @@ impl Extras {
             far: None,
             home: HashMap::new(),
             listing: None,
+            #[cfg(test)]
+            dials_nothing: false,
             watching: None,
             meters,
             meters_in_flight: HashSet::new(),
@@ -589,6 +601,7 @@ impl Extras {
             self.renaming = None;
             self.rename_note = None;
         }
+        self.let_go_far(name);
         self.let_go_moving(name);
     }
 
@@ -615,6 +628,37 @@ impl Extras {
             cancel.store(true, Ordering::SeqCst);
         }
         self.moving = None;
+    }
+
+    /// `name` is not on the list any more, or is reached another way: the connection that asked it about folders, the home that it said and the folder that it listed are of the computer that was there. They are let go,
+    /// so that the computer that stands under the name next is asked for itself and the sheet does not offer it the files of the other.
+    pub(super) fn let_go_far(&mut self, name: &str) {
+        if self.far.as_ref().is_some_and(|(far, _)| far == name) {
+            self.far = None;
+        }
+        if self.listing.as_ref().is_some_and(|listing| listing.machine == name) {
+            self.listing = None;
+        }
+        self.home.remove(name);
+    }
+
+    /// What the far end said of the folder that was asked about (`ask`: the Computer and the folder), through `through`. It is taken only while that connection is the one that the Computer is reached by:
+    /// a Computer that was taken off the list, or that is reached another way since, has let it go (`let_go_far`), and what it says now is of a computer that does not stand under the name any more.
+    /// Whether it was taken.
+    fn listed(&mut self, through: &Arc<Far>, ask: &(String, String), home: Option<String>, items: Option<Vec<(String, bool)>>) -> bool {
+        if !self.far.as_ref().is_some_and(|(name, now)| *name == ask.0 && Arc::ptr_eq(now, through)) {
+            return false;
+        }
+        if let Some(home) = home {
+            self.home.insert(ask.0.clone(), home);
+        }
+        if let (Some(listing), Some(items)) = (&mut self.listing, items)
+            && listing.machine == ask.0
+            && listing.folder == ask.1
+        {
+            listing.items = items;
+        }
+        true
     }
 
     /// `name` is reached another way than it was when its file was asked about (another host, other options of ssh, another command): the computer that was looked at is not the one that is there. A question
@@ -645,8 +689,19 @@ impl Extras {
     /// end that no one answers for, so that nothing is dialled.
     #[cfg(test)]
     pub(super) fn no_far_end(&mut self, name: &str) {
-        let dial: crate::far::Dial = Arc::new(|| Err(std::io::Error::other("no computer stands behind this test")));
-        self.far = Some((name.to_string(), Far::over(name.to_string(), Duration::from_secs(3600), dial)));
+        self.dials_nothing = true;
+        self.far = Some((name.to_string(), no_far(name)));
+    }
+
+    /// The connection that asks `spec` about its folders: a window test dials nothing, also for a connection that is made anew after the old one was let go (`let_go_far`).
+    #[cfg(not(test))]
+    fn far_to(&self, spec: &MachineConfig) -> Arc<Far> {
+        Far::new(spec)
+    }
+
+    #[cfg(test)]
+    fn far_to(&self, spec: &MachineConfig) -> Arc<Far> {
+        if self.dials_nothing { no_far(&spec.name) } else { Far::new(spec) }
     }
 
     /// A window test that answers a check on its own: the computer that answered is asked for its load next, which is a connection of its own, and no test makes one. A computer that is
@@ -1134,6 +1189,7 @@ impl SettingsView {
         cx.notify();
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<Result<u64, Result<(), transfer::Failure>>>();
         let job = plan.clone();
+        let host = machine.host.clone();
         cx.background_executor()
             .spawn(async move {
                 let ssh = remote::over(&machine);
@@ -1151,7 +1207,7 @@ impl SettingsView {
         cx.spawn(async move |this, cx| {
             while let Some(news) = rx.next().await {
                 let last = news.is_err();
-                if this.update(cx, |this, cx| this.moved(op, &name, &plan, news, cx)).is_err() || last {
+                if this.update(cx, |this, cx| this.moved(op, &name, &host, &plan, news, cx)).is_err() || last {
                     break;
                 }
             }
@@ -1160,8 +1216,8 @@ impl SettingsView {
     }
 
     /// What the job of the file numbered `op` says: how much has gone, or how it ended. Only the file that is on its way takes its news: a job that was let go (its computer was edited or taken off the list, the sheet
-    /// was put away) may still say how it ended, and that is no word about the file that stands here now.
-    fn moved(&mut self, op: u64, name: &str, plan: &transfer::Plan, news: Result<u64, Result<(), transfer::Failure>>, cx: &mut Context<Self>) {
+    /// was put away) may still say how it ended, and that is no word about the file that stands here now. `host` is the one that the file was sent to, as it was written when the far end was asked.
+    fn moved(&mut self, op: u64, name: &str, host: &str, plan: &transfer::Plan, news: Result<u64, Result<(), transfer::Failure>>, cx: &mut Context<Self>) {
         if !matches!(&self.computers.moving, Some(Moving::Underway { op: going, .. }) if *going == op) {
             return;
         }
@@ -1177,7 +1233,12 @@ impl SettingsView {
                         // One whole sentence for each way, with the file, its size and where it went as holes: the verb is not a word to put into a sentence of another shape.
                         let (from, size) = (base_name(&plan.from), crate::figures::size_words(plan.size));
                         let said = match plan.direction {
-                            transfer::Direction::Send => tr_f!("Sent {} ({}) to {to}.", from, size, to = format!("{name}:{}", plan.to)),
+                            transfer::Direction::Send => {
+                                // The Computer is named while it is reached the way it was when the far end was asked. One that was edited since was told to stop, and a file that had all gone could not be
+                                // stopped: it is at the host that was asked, and a name that means another host now would say that it is there.
+                                let went = if self.machine_named(name).is_some_and(|now| transfer::target_of(&now) == plan.target) { name } else { host };
+                                tr_f!("Sent {} ({}) to {to}.", from, size, to = format!("{went}:{}", plan.to))
+                            }
                             transfer::Direction::Fetch => tr_f!("Fetched {} ({}) to {to}.", from, size, to = plan.to),
                         };
                         (said, false)
@@ -1225,13 +1286,15 @@ impl SettingsView {
         let far = match &self.computers.far {
             Some((name, far)) if *name == machine => far.clone(),
             _ => {
-                let far = Far::new(&spec);
+                let far = self.computers.far_to(&spec);
                 self.computers.far = Some((machine.clone(), far.clone()));
                 far
             }
         };
         self.computers.listing = Some(Listing { machine: machine.clone(), folder: folder.clone(), items: Vec::new() });
         let home = self.computers.home.get(&machine).cloned();
+        // What it says is taken only while this connection is still the Computer's (`Extras::listed`).
+        let asked_through = far.clone();
         cx.spawn(async move |this, cx| {
             let ask = (machine.clone(), folder.clone());
             let (home, told) = cx
@@ -1244,17 +1307,11 @@ impl SettingsView {
                     (home, told)
                 })
                 .await;
+            let items: Option<Vec<(String, bool)>> = told.ok().map(|told| told.items.iter().map(|item| (item.name.clone(), item.dir)).collect());
             let _ = this.update(cx, |this, cx| {
-                if let Some(home) = home {
-                    this.computers.home.insert(ask.0.clone(), home);
+                if this.computers.listed(&asked_through, &ask, home, items) {
+                    cx.notify();
                 }
-                if let (Some(listing), Ok(told)) = (&mut this.computers.listing, told)
-                    && listing.machine == ask.0
-                    && listing.folder == ask.1
-                {
-                    listing.items = told.items.iter().map(|item| (item.name.clone(), item.dir)).collect();
-                }
-                cx.notify();
             });
         })
         .detach();

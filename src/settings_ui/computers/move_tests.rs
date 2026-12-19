@@ -4,7 +4,7 @@
 //! in a state and give it the news: no ssh is run and no computer is asked.
 
 use super::*;
-use crate::settings_ui::window_tests::settings_window;
+use crate::settings_ui::window_tests::{drawn, settings_window};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 fn machine(name: &str, host: &str) -> MachineConfig {
@@ -120,19 +120,19 @@ fn the_end_of_an_older_transfer_does_not_end_a_newer_one(cx: &mut TestAppContext
         let plan = asked_of(&studio);
         // The second transfer (2) is on the sheet; the first (1) was told to stop and is still saying what it did.
         view.computers.moving = Some(underway(&studio, 2).0);
-        view.moved(1, "studio", &plan, Ok(99), cx);
+        view.moved(1, "studio", "me@studio", &plan, Ok(99), cx);
         assert!(matches!(&view.computers.moving, Some(Moving::Underway { done: 3, op: 2, .. })), "the count of the first is not the count of the second");
         for end in [Ok(()), Err(transfer::Failure::Cancelled), Err(transfer::Failure::Said("it broke".into()))] {
-            view.moved(1, "studio", &plan, Err(end), cx);
+            view.moved(1, "studio", "me@studio", &plan, Err(end), cx);
             assert!(matches!(&view.computers.moving, Some(Moving::Underway { op: 2, .. })), "the end of the first does not end the second");
         }
         // The second one's own news is taken.
-        view.moved(2, "studio", &plan, Ok(7), cx);
+        view.moved(2, "studio", "me@studio", &plan, Ok(7), cx);
         assert!(matches!(&view.computers.moving, Some(Moving::Underway { done: 7, op: 2, .. })));
-        view.moved(2, "studio", &plan, Err(Ok(())), cx);
+        view.moved(2, "studio", "me@studio", &plan, Err(Ok(())), cx);
         assert!(matches!(&view.computers.moving, Some(Moving::Finished { failed: false, .. })), "its own end is told");
         // And once it has ended nothing that comes later changes what the sheet says.
-        view.moved(2, "studio", &plan, Err(Err(transfer::Failure::Said("late".into()))), cx);
+        view.moved(2, "studio", "me@studio", &plan, Err(Err(transfer::Failure::Said("late".into()))), cx);
         assert!(matches!(&view.computers.moving, Some(Moving::Finished { failed: false, .. })));
     });
 }
@@ -259,4 +259,141 @@ fn a_door_that_fills_the_boxes_leaves_a_transfer_that_is_on_its_way_alone(cx: &m
             });
         }
     }
+}
+
+/// What the sheet has learned of the folders of a Computer: the connection that asked it, the home that it said and the folder that it listed.
+fn knows_folders_of(extras: &mut Extras, name: &str) {
+    extras.far = Some((name.to_string(), no_far(name)));
+    extras.home.insert(name.to_string(), "/home/me".to_string());
+    extras.listing = Some(Listing { machine: name.to_string(), folder: "~/inbox/".to_string(), items: vec![("notes.txt".to_string(), false)] });
+}
+
+fn knows_no_folders(extras: &Extras) -> bool {
+    extras.far.is_none() && extras.home.is_empty() && extras.listing.is_none()
+}
+
+#[gpui_kit::test]
+fn a_name_that_is_given_again_does_not_inherit_the_folders_of_the_computer_that_had_it(cx: &mut TestAppContext) {
+    let studio = machine("studio", "me@studio");
+    let (_guard, handle, view) = window(cx, &[studio.clone()]);
+    // `Remove` on its line: what the far end said of its folders goes with it.
+    with_view(cx, handle, &view, |view, _, cx| {
+        knows_folders_of(&mut view.computers, "studio");
+        view.forget_machine("studio".into(), cx);
+        assert!(knows_no_folders(&view.computers), "the folder that was listed is of the Computer that was removed");
+    });
+    // The file lost it by hand: the same.
+    with_view(cx, handle, &view, |view, _, cx| {
+        view.show(&file_of(&[studio.clone()]), ThemeChoice::Auto, cx);
+        knows_folders_of(&mut view.computers, "studio");
+        view.show(&file_of(&[]), ThemeChoice::Auto, cx);
+        assert!(knows_no_folders(&view.computers), "and so is what was listed of one that the file does not list any more");
+    });
+}
+
+#[gpui_kit::test]
+fn a_computer_that_is_reached_another_way_does_not_keep_the_folders_of_the_old_one(cx: &mut TestAppContext) {
+    let (studio, other) = (machine("studio", "me@studio"), machine("other", "me@other"));
+    let (_guard, handle, view) = window(cx, &[studio.clone(), other.clone()]);
+    with_view(cx, handle, &view, |view, _, cx| {
+        // Something else of it was edited: it is the same Computer, and what its far end said of its folders stays.
+        knows_folders_of(&mut view.computers, "studio");
+        view.show(&file_of(&[MachineConfig { watch: true, ..studio.clone() }, other.clone()]), ThemeChoice::Auto, cx);
+        assert!(!knows_no_folders(&view.computers), "a Computer that was only told to be watched is the same Computer");
+        // Another Computer is pointed elsewhere: what was listed of `studio` is not touched.
+        view.show(&file_of(&[MachineConfig { watch: true, ..studio.clone() }, machine("other", "me@third")]), ThemeChoice::Auto, cx);
+        assert!(!knows_no_folders(&view.computers), "the folders of `studio` are not the folders of the Computer that was pointed elsewhere");
+        // `studio` itself is: its folders are asked of what is there now.
+        view.show(&file_of(&[machine("studio", "me@another"), machine("other", "me@third")]), ThemeChoice::Auto, cx);
+        assert!(knows_no_folders(&view.computers), "the folder that was listed is of the host that was asked");
+    });
+}
+
+#[gpui_kit::test]
+fn what_a_far_end_says_of_a_folder_after_its_computer_was_changed_is_not_taken(cx: &mut TestAppContext) {
+    let studio = machine("studio", "me@studio");
+    let (_guard, handle, view) = window(cx, &[studio.clone()]);
+    with_view(cx, handle, &view, |view, _, _| {
+        let extras = &mut view.computers;
+        let ask = ("studio".to_string(), "~/inbox/".to_string());
+        let listed_of = |name: &str| Listing { machine: "studio".to_string(), folder: "~/inbox/".to_string(), items: vec![(name.to_string(), false)] };
+        // The connection that asked is the Computer's still: what it says is taken.
+        let first = no_far("studio");
+        extras.far = Some(("studio".to_string(), first.clone()));
+        extras.listing = Some(Listing { items: Vec::new(), ..listed_of("") });
+        assert!(extras.listed(&first, &ask, Some("/home/old".to_string()), Some(vec![("old.txt".to_string(), false)])));
+        assert_eq!(extras.listing.as_ref().map(|listing| listing.items.clone()), Some(listed_of("old.txt").items));
+        assert_eq!(extras.home.get("studio").map(String::as_str), Some("/home/old"));
+        // The Computer is reached another way: the connection is let go, and the folder is asked again through a connection of the new one.
+        extras.let_go_far("studio");
+        let second = no_far("studio");
+        extras.far = Some(("studio".to_string(), second.clone()));
+        extras.listing = Some(Listing { items: Vec::new(), ..listed_of("") });
+        // What the first connection says now is of the old host, and is put on no sheet.
+        assert!(!extras.listed(&first, &ask, Some("/home/old".to_string()), Some(vec![("old.txt".to_string(), false)])));
+        assert!(extras.listing.as_ref().is_some_and(|listing| listing.items.is_empty()), "no file of the old host is offered");
+        assert!(extras.home.is_empty(), "and the home of the old host is not the home of the new one");
+        // What the second one says is taken.
+        assert!(extras.listed(&second, &ask, Some("/home/new".to_string()), Some(vec![("new.txt".to_string(), false)])));
+        assert_eq!(extras.listing.as_ref().map(|listing| listing.items.clone()), Some(listed_of("new.txt").items));
+        assert_eq!(extras.home.get("studio").map(String::as_str), Some("/home/new"));
+        // A connection that was let go for good (the Computer is gone) is told nothing either.
+        extras.let_go_far("studio");
+        assert!(!extras.listed(&second, &ask, Some("/home/new".to_string()), None));
+        assert!(knows_no_folders(extras));
+    });
+}
+
+#[gpui_kit::test]
+fn a_file_that_went_to_the_host_that_was_asked_says_so_when_its_name_means_another_host_now(cx: &mut TestAppContext) {
+    let studio = machine("studio", "me@studio");
+    let (_guard, handle, view) = window(cx, &[studio.clone()]);
+    let plan = asked_of(&studio);
+    let said = |view: &SettingsView| match &view.computers.moving {
+        Some(Moving::Finished { words, failed, .. }) => Some((words.clone(), *failed)),
+        _ => None,
+    };
+    // Reached as it was when the far end was asked: the Computer is named.
+    with_view(cx, handle, &view, |view, _, cx| {
+        view.computers.moving = Some(underway(&studio, 1).0);
+        view.moved(1, "studio", "me@studio", &plan, Err(Ok(())), cx);
+        let (words, failed) = said(&*view).expect("the end is told");
+        assert!(!failed);
+        assert!(words.contains("studio:/home/me/inbox/notes.txt") && !words.contains("me@studio"), "{words}");
+    });
+    // The Computer is pointed at another host while the last of the file goes: the job is told to stop, cannot be stopped, and the file is at the host that was asked. The sheet does not say that
+    // the Computer that the name means now has it.
+    with_view(cx, handle, &view, |view, _, cx| {
+        view.computers.moving = Some(underway(&studio, 2).0);
+        view.show(&file_of(&[machine("studio", "me@other")]), ThemeChoice::Auto, cx);
+        view.moved(2, "studio", "me@studio", &plan, Err(Ok(())), cx);
+        let (words, failed) = said(&*view).expect("the end is told");
+        assert!(!failed, "the file did go: it is not told as a failure");
+        assert!(words.contains("me@studio:/home/me/inbox/notes.txt"), "the host that has the file is named: {words}");
+        assert!(!words.contains("me@other"), "{words}");
+    });
+}
+
+#[gpui_kit::test]
+fn the_files_of_the_computer_that_had_the_name_are_not_offered_under_the_one_that_took_it(cx: &mut TestAppContext) {
+    let studio = machine("studio", "me@studio");
+    let (_guard, handle, view) = window(cx, &[studio.clone()]);
+    // The folder of `studio` was listed, and its file is offered under the box of the place there.
+    with_view(cx, handle, &view, |view, window, cx| {
+        view.show_computer("studio", Computing::Send, window, cx);
+        view.type_field("path-there", "~/inbox/", window, cx);
+        knows_folders_of(&mut view.computers, "studio");
+    });
+    cx.run_until_parked();
+    assert!(drawn(cx, handle).has("far-offer-0"), "the file of the listed folder is offered");
+    // `Remove`, and the name is given to a Computer at another host: what its folder holds is not what the old one held.
+    with_view(cx, handle, &view, |view, window, cx| {
+        view.forget_machine("studio".into(), cx);
+        view.show(&file_of(&[]), ThemeChoice::Auto, cx);
+        view.show(&file_of(&[machine("studio", "me@other")]), ThemeChoice::Auto, cx);
+        view.show_computer("studio", Computing::Send, window, cx);
+        view.type_field("path-there", "~/inbox/", window, cx);
+    });
+    cx.run_until_parked();
+    assert!(!drawn(cx, handle).has("far-offer-0"), "no file of the old Computer is offered under the new one");
 }

@@ -244,7 +244,7 @@ impl SettingsView {
     }
 
     /// The list of computers was read again: a computer that points somewhere else than it did is not the one that was asked, so what the window knew of it and what is on its way
-    /// to it are let go, and so is the file that was asked about for it. (A computer is changed in the settings file, or by hand.)
+    /// to it are let go, and so is the file that was asked about for it and what it said of its folders. (A computer is changed in the settings file, or by hand.)
     pub(super) fn computers_retargeted(&mut self, before: &[MachineConfig], cx: &mut Context<Self>) {
         let mut moved = false;
         for machine in &self.config.machines.clone() {
@@ -258,16 +258,19 @@ impl SettingsView {
                 continue;
             }
             self.computers.checks.forget(name);
+            self.computers.let_go_far(name);
             self.standing.remove(name);
             self.builds.remove(name);
             self.computers.heard.remove(name);
             moved = true;
         }
-        // A computer that the file does not list any more takes its file with it: what is on its way to it is told to stop, and the sheet is free for the others.
+        // A computer that the file does not list any more takes its file with it: what is on its way to it is told to stop, and the sheet is free for the others. What it listed of its folders goes too, so that a
+        // computer that is given its name later is asked for itself.
         for older in before {
             let name = older.name.trim();
             if !self.config.machines.iter().any(|machine| machine.name.trim() == name) {
                 self.computers.let_go_moving(name);
+                self.computers.let_go_far(name);
             }
         }
         if moved {
