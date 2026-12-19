@@ -6,7 +6,8 @@
 //! 2. `stage` opens the dmg (`hdiutil attach -nobrowse -readonly`), copies the one app in it out beside the others in Cursio's own folder (`ditto`), and lets the image go.
 //! 3. `check` reads the `Info.plist` of the copy, asks its program who it is (`win_install::says`, the one question and the one comparison of the language that Windows asks) and
 //!    takes the copy away when it is not the build that was meant.
-//! 4. `replace` puts the copy in the place of the app that runs, in one exchange where the disk can, and keeps the old app for a way back (`updates/install/previous`); `undo` puts it back.
+//! 4. `replace` puts the copy in the place of the app that runs, in one exchange where the disk can, and keeps the old app for a way back (`updates/install/previous`); `undo` puts it back. The window looks
+//!    first that the place still holds the app that runs (`still_stands`): an app that was moved or another one put there is not exchanged.
 //! 5. `relaunch::start` starts a small detached `sh` that waits for this window to end, opens the new app, and, if the new build does not say that it came up, puts the old one back
 //!    and leaves a sentence for the next start of the old build to tell.
 //!
@@ -29,6 +30,7 @@ pub mod place;
 mod relaunch;
 mod running;
 pub mod standing;
+mod stands;
 mod swap;
 #[cfg(test)]
 mod check_tests;
@@ -42,6 +44,8 @@ mod offer_tests;
 mod place_tests;
 #[cfg(test)]
 mod plist_tests;
+#[cfg(all(test, unix))]
+mod relaunch_changes_tests;
 #[cfg(test)]
 mod relaunch_tests;
 #[cfg(test)]
@@ -50,6 +54,8 @@ mod reopen_tests;
 mod running_tests;
 #[cfg(test)]
 mod standing_tests;
+#[cfg(all(test, unix))]
+mod stands_tests;
 #[cfg(test)]
 mod swap_tests;
 #[cfg(all(test, target_os = "macos"))]
@@ -62,6 +68,8 @@ pub use image::{Programs, stage};
 pub use relaunch::{came_up, open_again, start, take_note};
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use running::{Running, here, running};
+#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+pub use stands::still_stands;
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use swap::{Replaced, replace, undo};
 

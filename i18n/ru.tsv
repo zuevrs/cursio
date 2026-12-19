@@ -9717,6 +9717,8 @@ the new Cursio could not be put in place ({why}), so the old one stays	новы�
 the new Cursio could not be put in place ({why}); the old one is in {place}	новый Cursio не удалось поставить на место ({why}); старый лежит в {place}
 the old Cursio could not be put back ({why}); it is in {place}	старый Cursio не удалось вернуть ({why}); он лежит в {place}
 the new build did not start, so the old one was put back	новая сборка не запустилась, поэтому возвращена старая
+the app that runs is not at {place} any more, so nothing was replaced	запущенного приложения больше нет по адресу {place}, поэтому ничего не заменено
+the app at {place} is not the one that runs any more, so nothing was replaced	приложение по адресу {place} уже не то, которое запущено, поэтому ничего не заменено
 # src/win_install (the update of a PC: the words of what stopped it, besides those of the card in src/workspace/update_window.rs)
 the zip holds nothing	в zip-архиве ничего нет
 the zip names {count} files, which no release does	в zip-архиве названо файлов: {count}, а в выпусках их столько не бывает

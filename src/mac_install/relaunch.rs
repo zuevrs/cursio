@@ -8,6 +8,7 @@
 //! system's own folders for its PATH. It waits at most two minutes for this process to end (and then does nothing: the new app is in place, and the next start of Cursio is it), runs `open -n APP`, and waits for
 //! the new build to take away the marker `pending` that `start` made (`came_up`, which the new build calls at its start). A start that fails, or a marker that stays, means the new build did not come up: the
 //! new app goes back to its stage, the old one back to its place, a note with a sentence is left (`take_note`, which the old build reads at its next start and tells on the card), and the old app is opened.
+//! Where the place no longer holds the new app by then (it was moved, or another app was put there), nothing is moved and no note is left: what stands there is the person's.
 
 use super::{Programs, Replaced, note_file, pending_file, staged};
 use crate::atomic_file::{self, Mode};
@@ -21,7 +22,12 @@ const UP_WITHIN_SECONDS: u64 = 60;
 /// The helper. Parameters: this window's process, the program that opens an app, the app, the marker, the old app that was kept, the note, the version, where the new app goes back to, how many seconds the
 /// new build has, and the sentence of the note. The old app is kept at the very place where the new one goes back to when the exchange could not move it into `previous` (`swap::replace`): `mv` of one folder
 /// onto another that is there puts it INSIDE, so then the two change places through a name that is free.
+///
+/// What it finds when it comes to put the old app back is not always what it left. It writes down which folder the new app is (`placed`: the number of its folder, taken as the helper begins, while the app in
+/// the place is the one that `replace` put there), and a place that holds another folder at the end is not the new build's any more (the person moved the app, or put another copy in its place, newer or not):
+/// that is theirs, and the helper moves nothing and tells nothing of it. The folder that the new app is to go back to (`aside`) is made again where an update that began another try has swept the stage.
 const SCRIPT: &str = r#"pid=$1; open=$2; app=$3; pending=$4; backup=$5; note=$6; version=$7; aside=$8; up=$9; why=${10}
+placed=$(ls -di "$app" 2>/dev/null | awk '{print $1}')
 n=0
 while kill -0 "$pid" 2>/dev/null; do
   n=$((n + 1))
@@ -38,6 +44,9 @@ if "$open" -n "$app" >/dev/null 2>&1; then
   if [ ! -e "$pending" ]; then exit 0; fi
 fi
 rm -f "$pending"
+now=$(ls -di "$app" 2>/dev/null | awk '{print $1}')
+if [ -n "$placed" ] && [ "$now" != "$placed" ]; then exit 0; fi
+mkdir -p "${aside%/*}" || exit 1
 if [ "$backup" = "$aside" ]; then
   moving="$aside.moving"
   rm -rf "$moving"

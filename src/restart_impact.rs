@@ -3,8 +3,8 @@
 //! A restart that keeps the panes (the new build speaks the language of the session server) ends nothing but what the app holds itself: the program of the quick terminal's shell. A restart that
 //! ends the panes, or one of a window that holds its panes itself (no server outlives it), ends every Thread and every program that runs. Each of those is an `Item` with the identity of its
 //! pane, so that what the person was shown is compared item by item and never by how many there were: one Thread that ended and another that began leave the count as it was and the risk new.
-//! An impact that cannot be read (the link to the server is down, and the server may hold more than this window knows of) is `Impact::Unknown`, which is its own warning: a person who was told
-//! that more may end has been told of whatever ends then.
+//! An impact that cannot be read (the link to the server is down, and the server may hold more than this window knows of) is `Impact::Unknown`, which is its own warning, and only of that: it names
+//! nothing. A person who was told that more may end has been told that it may, not what, so the first list that can be read and has something on it is asked about once, and is held as any list is.
 
 use std::collections::BTreeSet;
 
@@ -61,11 +61,13 @@ impl Impact {
         matches!(self, Impact::Known(items) if items.is_empty())
     }
 
-    /// Whether what the person was shown (`self`) holds everything that `now` ends. A shown impact that was unknown warned that more may end, so it holds whatever ends now; a known one holds an impact that
-    /// is known and has no item that it does not name, and never one that is unknown now. The same number of items is not enough: one that ended and another that began are not the one that was shown.
+    /// Whether what the person was shown (`self`) holds everything that `now` ends. A shown impact that was unknown warned that more may end and named none of it: it holds an impact that is still unknown
+    /// and one that ends nothing, but not a list that can be read now, which is asked about once and held after that. A known one holds an impact that is known and has no item that it does not name, and
+    /// never one that is unknown now. The same number of items is not enough: one that ended and another that began are not the one that was shown.
     pub fn covers(&self, now: &Impact) -> bool {
         match (self, now) {
-            (Impact::Unknown, _) => true,
+            (Impact::Unknown, Impact::Unknown) => true,
+            (Impact::Unknown, Impact::Known(now)) => now.is_empty(),
             (Impact::Known(_), Impact::Unknown) => false,
             (Impact::Known(shown), Impact::Known(now)) => now.is_subset(shown),
         }
@@ -119,7 +121,7 @@ pub enum Told {
     Nothing,
     /// Something ends and the person was shown all of it.
     All,
-    /// Something ends that the person was not shown: it is new, or it cannot be read. The person is asked again.
+    /// Something ends that the person was not shown: it is new, it cannot be read, or it can be read now and was only said to be unreadable before. The person is asked again.
     More,
 }
 
@@ -182,13 +184,16 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_impact_is_its_own_warning_and_covers_what_can_be_read_later() {
+    fn an_unknown_impact_is_its_own_warning_and_the_first_list_that_can_be_read_is_asked_about_once() {
         let known_now = known(&[(Kind::Thread, "1")]);
         assert!(!known_now.covers(&Impact::Unknown), "what was shown by name does not warn of what cannot be read");
         assert_eq!(told(Some(&known_now), &Impact::Unknown), Told::More);
         assert!(Impact::Unknown.covers(&Impact::Unknown), "the person was told that more may end, and more may");
-        assert!(Impact::Unknown.covers(&known_now), "and what can be named now is within it");
-        assert_eq!(told(Some(&Impact::Unknown), &known_now), Told::All);
+        // Mended to the new fact (it said `covers` and `Told::All`): a warning that named nothing does not hold the Thread that can be named now.
+        assert!(!Impact::Unknown.covers(&known_now), "a Thread that is up was not named by a warning that named none");
+        assert_eq!(told(Some(&Impact::Unknown), &known_now), Told::More, "the first list that can be read is asked about");
+        assert_eq!(told(Some(&known_now), &known_now), Told::All, "and, once shown, the same list is not asked about again");
+        assert_eq!(told(Some(&Impact::Unknown), &Impact::nothing()), Told::Nothing, "a list with nothing on it needs no word");
         assert_eq!(told(Some(&Impact::Unknown), &Impact::Unknown), Told::All);
         assert_eq!(told(None, &known_now), Told::More, "nothing shown: whatever ends is asked about");
     }

@@ -78,15 +78,21 @@ fn a_restart_that_ends_the_panes_is_answered_by_the_press_on_what_the_card_showe
 }
 
 #[test]
-fn a_restart_that_ends_the_panes_asks_when_nothing_was_shown_or_what_ends_cannot_be_read() {
+fn a_restart_that_ends_the_panes_asks_when_nothing_was_shown_or_what_ends_cannot_be_read_or_is_read_for_the_first_time() {
     let some = impact(&[(Kind::Thread, "/1")]);
     assert_eq!(press_step(Some(&ends()), true, None, None, at(1), some.clone()).leave, Leave::Ask, "nothing was shown");
     let unread = press_step(Some(&ends()), true, Some(&some), None, at(1), Impact::Unknown);
     assert_eq!((unread.leave, unread.shown.as_ref()), (Leave::Ask, Some(&Impact::Unknown)), "an impact that cannot be read is a new risk");
     let told_so = press_step(Some(&ends()), true, unread.shown.as_ref(), None, at(2), Impact::Unknown);
     assert_eq!(told_so.leave, Leave::Go, "and a person who was told that more may end has been told");
-    let named_later = press_step(Some(&ends()), true, Some(&Impact::Unknown), None, at(2), some);
-    assert_eq!(named_later.leave, Leave::Go);
+    // Mended to the new fact (it went on): the card said that more may end, and a Thread that can be read now is what it did not name.
+    let named_later = press_step(Some(&ends()), true, Some(&Impact::Unknown), None, at(2), some.clone());
+    assert_eq!((named_later.leave, named_later.shown.as_ref()), (Leave::Ask, Some(&some)), "the first list that can be read is shown and asked about");
+    assert_eq!(named_later.asked, None, "the card of a restart that ends the panes keeps no clock: its next press is the answer");
+    let answered = press_step(Some(&ends()), true, named_later.shown.as_ref(), None, at(3), some);
+    assert_eq!((answered.leave, answered.asked), (Leave::Go, None), "the same list is not asked about again");
+    let emptied = press_step(Some(&ends()), true, Some(&Impact::Unknown), None, at(3), Impact::nothing());
+    assert_eq!((emptied.leave, emptied.asked), (Leave::Go, None), "and a list with nothing on it goes on at once");
 }
 
 #[test]

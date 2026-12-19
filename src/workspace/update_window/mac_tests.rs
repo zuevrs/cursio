@@ -29,6 +29,9 @@ const REPO: &str = "cursio-dev/cursio";
 const INSTALLED: &str = "0.1.0-alpha.1";
 const NEWEST: &str = "0.1.0-alpha.2";
 
+// What the window does where the place or the disk is no longer as it was when the card was ready: the tests of it use the kit and the stand-ins of this file.
+mod recover;
+
 /// What the dmg that the download kept holds.
 enum Image {
     /// One app of the version that was meant, speaking the language numbered so.

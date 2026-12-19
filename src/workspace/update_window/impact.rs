@@ -2,8 +2,8 @@
 //!
 //! The press of a restart that keeps the panes asks first where something would still end (the quick terminal's program, or, in a window that holds its panes itself, every Thread and program that
 //! runs); the press of a restart that ends the panes is the answer to the card's own sentence, which says what it ends. Either way the impact is read again at the press and again at the last look
-//! before anything is moved (`update_boundary_holds`), and each is compared with what the person was shown item by item: a Thread that began since, or an impact that can no longer be read, is
-//! asked about anew, with the count the same or not.
+//! before anything is moved (`update_boundary_holds`), and each is compared with what the person was shown item by item: a Thread that began since, an impact that can no longer be read, or one that
+//! can be read after the card said it could not, is asked about anew, with the count the same or not. The first list that can be read is shown once, and a press after it is the answer.
 
 use super::*;
 use crate::restart_impact::{self, Impact, Item, Kind, QUICK_TERMINAL, Told};

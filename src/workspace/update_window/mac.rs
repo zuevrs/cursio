@@ -76,7 +76,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `Restart to update` on a Mac (`update_inside_leave`): the copy is put in the place of the app in the background, and then, here, the panes are ended or the layout is saved, the helper that opens the new
+    /// `Restart to update` on a Mac (`update_inside_leave`): where the place still holds the app that runs (otherwise the update stops with words and nothing is moved), the copy is put in the place of the app in
+    /// the background, and then, here, the panes are ended or the layout is saved, the helper that opens the new
     /// app is started, and this window quits.
     pub(super) fn update_inside_leave_mac(&mut self, end_panes: bool, cx: &mut Context<Self>) {
         let Some(app) = self.update.mac.clone() else { return };
@@ -84,10 +85,17 @@ impl Workspace {
         let version = inside.version.clone();
         inside.phase = Phase::Leaving;
         cx.notify();
-        let root = self.update.root();
+        let (root, installed) = (self.update.root(), self.update.installed.clone());
         let task = cx.spawn(async move |this, cx| {
             let (staging, place, wanted) = (root, app.clone(), version.clone());
-            let replaced = cx.background_executor().spawn(async move { mac_install::replace(&staging, &place, &wanted) }).await;
+            // The place is looked at again before anything moves: the press may come long after the window chose it (`still_stands`).
+            let replaced = cx
+                .background_executor()
+                .spawn(async move {
+                    mac_install::still_stands(&place, &installed)?;
+                    mac_install::replace(&staging, &place, &wanted)
+                })
+                .await;
             let _ = this.update(cx, |this, cx| match replaced {
                 Ok(replaced) => this.update_inside_go_mac(&app, &version, replaced, end_panes, cx),
                 Err(words) => this.update_inside_failed(words, cx),
