@@ -106,6 +106,21 @@ impl Frame {
     }
 }
 
+/// What a picture of a frame has to hide before it may be given: the elements that are protected, and, for a frame of the whole display, anything at all, because no
+/// list of its elements tells all that a display can show. The picture is given only with the backend's word that it was hidden.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Hide {
+    pub ids: Vec<String>,
+    pub display: bool,
+}
+
+impl Hide {
+    /// Whether the picture has to come with the backend's word that what is protected was hidden.
+    pub(super) fn needs_a_word(&self) -> bool {
+        self.display || !self.ids.is_empty()
+    }
+}
+
 /// The frames of one Thread that are remembered, the newest last.
 #[derive(Debug, Default)]
 pub(super) struct Frames {
@@ -136,17 +151,21 @@ impl Frames {
         Ok(frame)
     }
 
-    /// Counts one more picture of a frame and hands back the ids that the picture has to hide, or says that the frame has been pictured enough.
-    pub(super) fn picture(&mut self, id: &str, window: Option<&str>, generation: Option<&str>, most: u32) -> Result<Vec<String>, Refused> {
-        self.of(id, window, generation)?;
-        let Some(frame) = self.kept.iter_mut().find(|frame| frame.id == id) else {
-            return Err(Refused::new("look_first", "no tree of that frame was given to you in this Thread: preview first"));
-        };
+    /// Whether a picture of a frame may be asked for, and what it has to hide: the frame has to be this Thread's, of this window and generation, and not pictured
+    /// `most` times. Nothing is counted here: a picture is counted when one was given (`pictured`), so that one that failed leaves the frame as it was.
+    pub(super) fn picture(&self, id: &str, window: Option<&str>, generation: Option<&str>, most: u32) -> Result<Hide, Refused> {
+        let frame = self.of(id, window, generation)?;
         if frame.pictures >= most {
             return Err(Refused::new("enough_pictures", format!("that frame has been pictured {most} times: the tree is what is left to read")));
         }
-        frame.pictures += 1;
-        Ok(frame.protected())
+        Ok(Hide { ids: frame.protected(), display: frame.scope == Scope::Display })
+    }
+
+    /// Counts a picture of a frame that was given.
+    pub(super) fn pictured(&mut self, id: &str) {
+        if let Some(frame) = self.kept.iter_mut().find(|frame| frame.id == id) {
+            frame.pictures += 1;
+        }
     }
 
     /// What was looked at is not trusted after the window was given back or paused: the agent looks again.

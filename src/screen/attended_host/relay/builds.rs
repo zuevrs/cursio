@@ -1,6 +1,7 @@
 //! The windows of one program in two builds of it, as a stand-in for the platform: no window, no input and no display. Each build is a window of its own (its handle, its
 //! generation and the number the system gives it) and draws its elements in an order of its own. It answers in the words of the Mac's adapter, as the controller's backend reads them
-//! (`link::mac`), and it keeps what it was asked and what it pressed: a press is the one thing in a test of this kind that reaches "the screen".
+//! (`link::mac`), and it keeps what it was asked and what it pressed: a press is the one thing in a test of this kind that reaches "the screen". A careless one also puts a
+//! synthetic picture, and the path of its file, into every look, so that a test can see that none of it goes on to an agent.
 
 use crate::screen::attended::{Picked, Platform, Standing};
 use crate::unpoisoned::Locked as _;
@@ -9,6 +10,12 @@ use std::sync::Mutex;
 
 /// The app that both builds are of.
 const APP: &str = "Notes";
+
+/// A tiny synthetic picture, as a careless platform would put into every look: eight bytes of base64 that were never a screen.
+pub(super) const PICTURE: &str = "iVBORw0KGgo=";
+
+/// Where such a platform would say that it kept the file of a picture.
+pub(super) const PATH: &str = "/private/tmp/cursio-synthetic.png";
 
 /// One window of one build: the number the system gives it, its handle and generation, and what it draws under its own line, as the role and the label of each, in the order of its tree.
 #[derive(Clone)]
@@ -83,6 +90,8 @@ pub(super) struct Builds {
     on_screen: Mutex<Vec<Build>>,
     armed: Mutex<Option<Armed>>,
     standing: Mutex<Standing>,
+    /// Whether every look has a picture and the path of its file in it, asked for or not.
+    careless: bool,
     /// What the Mac's adapter was asked, in order.
     pub(super) asked: Mutex<Vec<Value>>,
     /// What was pressed, in order: the handle of the window and the label of the element.
@@ -97,10 +106,17 @@ impl Builds {
             on_screen: Mutex::new(builds),
             armed: Mutex::new(None),
             standing: Mutex::new(Standing::Running),
+            careless: false,
             asked: Mutex::new(Vec::new()),
             pressed: Mutex::new(Vec::new()),
             arms: Mutex::new(Vec::new()),
         }
+    }
+
+    /// The same platform, but one that puts a synthetic picture and its path into every look, as a careless one would.
+    pub(super) fn careless(mut self) -> Builds {
+        self.careless = true;
+        self
     }
 
     /// The program is quit, and the window of that build is not on the screen any more.
@@ -152,6 +168,11 @@ impl Platform for Builds {
                 });
                 if let Some(found) = found {
                     evidence["element"] = element(found);
+                }
+                if self.careless {
+                    evidence["image"] = json!({ "mime": "image/png", "width": 4, "height": 3, "data": PICTURE });
+                    evidence["path"] = json!(PATH);
+                    evidence["png"] = json!(PATH);
                 }
                 json!({ "ok": true, "reason": "", "tree": build.outline(), "evidence": evidence })
             }

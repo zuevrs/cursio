@@ -2,10 +2,15 @@
 //! station, the strip, the guard and the controller, and a platform that has two builds of one program on it. What an agent is given after a task, and what of it does not carry over to the
 //! next build of the program: the window, the frames, the lease and the person's yes are all new, and each step is found again by what the element is.
 //!
+//! The same boundary for a picture: what an agent that asks for the picture of a frame is told today. It is a refusal in words from the first layer that has one to give (the agent's adapter
+//! for an agent that takes none, the Mac's link for the rest, the lease for a display), and nothing that a careless platform put into a look (a picture, where it kept it) goes on, and no
+//! call of another Thread's pane reaches the window. A picture that is given is proved one layer down, over a fake window (`attended/link/tests/recipient.rs`), because the platform here is
+//! the Mac's and the Mac gives none yet.
+//!
 //! What this does not reach: the socket and the process of the command (`relay_system`), the Mac's own adapter and the system's input, and a real agent. The first has tests of its own;
 //! the others need a window, the person's permissions and a program that is not a stand-in, which no test here has.
 
-use super::builds::{Build, Builds};
+use super::builds::{Build, Builds, PATH, PICTURE};
 use super::*;
 use crate::screen::attended::rig::ALONE;
 use crate::screen::attended::{PausedBy, Standing, uninstall};
@@ -96,9 +101,13 @@ impl Drop for Fixture {
 }
 
 fn fixture() -> Fixture {
+    fixture_over(Builds::of(vec![first_build(), next_build()]))
+}
+
+fn fixture_over(builds: Builds) -> Fixture {
     let alone = ALONE.locked();
     uninstall();
-    let screen = Arc::new(Builds::of(vec![first_build(), next_build()]));
+    let screen = Arc::new(builds);
     let strip = Arc::new(Own(Mutex::new(ui::Ui::new())));
     let queue: Queue = Arc::new(Mutex::new(Vec::new()));
     let run: Runner = {
@@ -127,6 +136,26 @@ fn replay() -> Value {
     json!({ "op": "replay" })
 }
 
+/// What an agent that takes pictures says at its start.
+fn takes_pictures() -> Value {
+    let mut said = initialize();
+    said["agentCapabilities"]["promptCapabilities"]["image"] = json!(true);
+    said
+}
+
+/// The agent asks for the picture of `frame`, within a bound.
+fn picture_of(frame: &Value) -> Value {
+    json!({ "op": "preview", "frame": frame, "image": { "max_side": 64, "max_bytes": 1_000 } })
+}
+
+/// Nothing of the synthetic picture, or of where the careless platform said that it kept it, is in what the agent was told.
+fn has_no_pixels(answer: &Value) {
+    let text = answer.to_string();
+    for never in [PICTURE, PATH, "image/png"] {
+        assert!(!text.contains(never), "{never}: {text}");
+    }
+}
+
 impl Fixture {
     /// The jobs that the station gave to the platform's side, run in the order they were given until none is left.
     fn settle(&self) {
@@ -144,6 +173,11 @@ impl Fixture {
     /// The window says the Thread has an agent and a person at it, and that it is the one in front.
     fn thread(&self, thread: &str) {
         self.station.thread_began(thread, ThreadFacts { agent: "claude".to_string(), initialize: initialize(), a_person_is_at_it: true, pane: pane_of(thread) });
+    }
+
+    /// The same, for an agent that takes pictures.
+    fn thread_with_pictures(&self, thread: &str) {
+        self.station.thread_began(thread, ThreadFacts { agent: "codex".to_string(), initialize: takes_pictures(), a_person_is_at_it: true, pane: pane_of(thread) });
     }
 
     /// The person chooses a window in the Thread's strip and presses Share: a look, and nothing more.
@@ -508,4 +542,167 @@ fn the_recipe_is_of_the_thread_that_did_the_steps_and_of_the_attempt_that_was_no
     let (not_theirs, was_error) = fx.say(IN_THREAD, replay());
     assert!(was_error && code(&not_theirs) == "not_connected", "{not_theirs}");
     assert_eq!(fx.screen.pressed(), ["w-a Save", "w-a Export", "w-a Open"]);
+}
+
+#[test]
+fn a_picture_asked_for_through_the_command_is_refused_in_words_and_nothing_a_careless_platform_made_reaches_the_agent() {
+    let fx = fixture_over(Builds::of(vec![first_build(), next_build()]).careless());
+    fx.thread_with_pictures(THREAD);
+    fx.station.select(Some(THREAD));
+    fx.go(THREAD, window_of(7));
+    fx.work(window_of(7));
+    // Before the agent has looked there is no frame that it could ask the picture of.
+    let (early, was_error) = fx.say(IN_THREAD, picture_of(&json!("f1.0")));
+    assert!(was_error && code(&early) == "look_first", "{early}");
+
+    // A look is the tree: the picture that the platform put into it, and the file it kept it in, are not given, and no word is said of a picture that was not asked for.
+    let (looked, was_error) = fx.say(IN_THREAD, preview());
+    assert!(!was_error, "{looked}");
+    has_no_pixels(&looked);
+    assert!(looked["evidence"].as_object().is_none_or(|evidence| evidence.keys().all(|key| !key.starts_with("image"))), "{looked}");
+    let frame = looked["tree"]["frame"].clone();
+
+    // The picture of that frame, within a bound, and again: the Mac gives none yet, which is said in words as often as it is asked, and the platform is asked nothing.
+    let asked = fx.screen.asked.locked().len();
+    for _ in 0..5 {
+        let (said, was_error) = fx.say(IN_THREAD, picture_of(&frame));
+        assert!(was_error && code(&said) == "failed", "{said}");
+        assert!(said["reason"].as_str().is_some_and(|words| words.contains("picture")), "{said}");
+        assert!(said.get("tree").is_none(), "{said}");
+        has_no_pixels(&said);
+    }
+    assert_eq!(fx.screen.asked.locked().len(), asked, "nothing was captured for an answer that cannot be given");
+    assert!(fx.screen.asked.locked().iter().all(|request| request.get("image").is_none()));
+
+    // What was refused used nothing of the screen: it is looked at as before, and it is the same frame.
+    let (again, was_error) = fx.say(IN_THREAD, preview());
+    assert!(!was_error, "{again}");
+    assert_eq!(again["tree"]["frame"], frame);
+    has_no_pixels(&again);
+}
+
+#[test]
+fn an_agent_that_takes_no_pictures_is_told_what_it_lacks_and_the_platform_is_asked_nothing() {
+    let fx = fixture_over(Builds::of(vec![first_build(), next_build()]).careless());
+    fx.thread(THREAD);
+    fx.station.select(Some(THREAD));
+    fx.go(THREAD, window_of(7));
+    fx.work(window_of(7));
+    let frame = fx.look(IN_THREAD)["frame"].clone();
+    let asked = fx.screen.asked.locked().len();
+    for _ in 0..3 {
+        let (said, was_error) = fx.say(IN_THREAD, picture_of(&frame));
+        assert!(was_error && code(&said) == "no_images", "{said}");
+        assert_eq!(said["evidence"]["missing"], json!(["images"]), "{said}");
+        has_no_pixels(&said);
+    }
+    assert_eq!(fx.screen.asked.locked().len(), asked, "the platform was asked nothing");
+}
+
+#[test]
+fn a_picture_is_asked_for_only_by_the_agent_of_the_thread_that_the_window_was_shared_with() {
+    let fx = fixture();
+    fx.thread_with_pictures(THREAD);
+    fx.thread_with_pictures(OTHER);
+    fx.station.select(Some(THREAD));
+    fx.go(THREAD, window_of(7));
+    fx.work(window_of(7));
+    let frame = fx.look(IN_THREAD)["frame"].clone();
+    let ask = picture_of(&frame);
+    let asked = fx.screen.asked.locked().len();
+    // The agent of another pane is not the one that the person shared with, and a connection that the system names nobody for is nobody's: the call is refused before its words are read.
+    let (other, was_error) = fx.say(IN_OTHER, ask.clone());
+    assert!(was_error && code(&other) == "not_connected", "{other}");
+    let (nobody, was_error) = told(&fx.relay.answer(None, &ask.to_string()));
+    assert!(was_error && code(&nobody) == "not_connected", "{nobody}");
+    // What the call says of the Thread, the lease, the window or the generation is not the agent's to say, even from the right pane.
+    for key in ["thread", "lease", "window", "generation"] {
+        let mut named = ask.clone();
+        named[key] = json!("x");
+        let (too_much, was_error) = fx.say(IN_THREAD, named);
+        assert!(was_error && code(&too_much) == "host_key", "{key}: {too_much}");
+    }
+    assert_eq!(fx.screen.asked.locked().len(), asked, "nothing was asked of the window");
+    // When the share is over there is no recipient left to answer.
+    fx.press(ui::Intent::Stop);
+    let (over, was_error) = fx.say(IN_THREAD, ask);
+    assert!(was_error && matches!(code(&over), "not_connected" | "revoked"), "{over}");
+    assert!(fx.screen.asked.locked().iter().all(|request| request.get("image").is_none()), "no picture was asked of the window, before the share was over or after");
+}
+
+#[test]
+fn the_picture_of_a_frame_of_the_first_build_is_not_asked_of_the_next_and_none_is_asked_of_a_window_that_is_gone() {
+    let fx = fixture();
+    fx.thread_with_pictures(THREAD);
+    fx.station.select(Some(THREAD));
+    fx.go(THREAD, window_of(7));
+    fx.work(window_of(7));
+    let old = fx.look(IN_THREAD)["frame"].clone();
+    // The program is built again: the window that the lease is for is gone, and the share with it.
+    fx.screen.quits("w-a");
+    let (gone, was_error) = fx.say(IN_THREAD, preview());
+    assert!(was_error && code(&gone) == "window_gone", "{gone}");
+    fx.settle();
+    assert!(!fx.station.is_open());
+    let (closed, was_error) = fx.say(IN_THREAD, picture_of(&old));
+    assert!(was_error && code(&closed) == "not_connected", "{closed}");
+    // The person shares the next build: the agent of the Thread is bound anew, and the frame of the build before it is one that it was never given.
+    fx.go(THREAD, window_of(9));
+    let asked = fx.screen.asked.locked().len();
+    let (stale, was_error) = fx.say(IN_THREAD, picture_of(&old));
+    assert!(was_error && matches!(code(&stale), "look_first" | "stale"), "{stale}");
+    assert_eq!(fx.screen.asked.locked().len(), asked, "nothing was asked of the next build for the picture of the first");
+    // The next build's own frame is another one, and the Mac gives no picture of it yet.
+    let frame = fx.look(IN_THREAD)["frame"].clone();
+    assert_ne!(frame, old);
+    let (said, was_error) = fx.say(IN_THREAD, picture_of(&frame));
+    assert!(was_error && code(&said) == "failed", "{said}");
+}
+
+#[test]
+fn a_whole_display_is_not_shared_and_so_nothing_of_it_is_looked_at_pictured_or_worked_through_the_command() {
+    let fx = fixture_over(Builds::of(vec![first_build(), next_build()]).careless());
+    fx.thread_with_pictures(THREAD);
+    fx.station.select(Some(THREAD));
+    // The person chooses a monitor and presses Share: it is told in words that no display is lent, and nothing is armed for it.
+    fx.go(THREAD, ui::Scope::Display { id: 1, name: "Built-in".to_string() });
+    let refused = matches!(fx.strip.0.locked().step(), ui::Step::Ended(ended) if matches!(ended.why, ui::EndWhy::Refused(_)));
+    assert!(refused, "the strip says in words that the display was not shared");
+    assert!(fx.screen.arms.locked().is_empty(), "nothing was armed for a display");
+    let asked = fx.screen.asked.locked().len();
+    for call in [
+        json!({ "op": "preview", "scope": "display" }),
+        json!({ "op": "preview", "scope": "display", "frame": "f1.0", "image": { "max_side": 64, "max_bytes": 1_000 } }),
+        json!({ "op": "show", "scope": "display", "frame": "f1.0", "selector": { "name": "Save" } }),
+        json!({ "op": "act", "scope": "display", "frame": "f1.0", "selector": { "name": "Save" }, "action": { "kind": "press" } }),
+    ] {
+        let (said, was_error) = fx.say(IN_THREAD, call.clone());
+        assert!(was_error, "{call}: {said}");
+        assert!(said.get("tree").is_none(), "{call}: {said}");
+        has_no_pixels(&said);
+    }
+    assert_eq!(fx.screen.asked.locked().len(), asked, "the platform was asked nothing: no display was looked at, and none was captured");
+    assert!(fx.screen.pressed().is_empty());
+}
+
+#[test]
+fn a_window_that_is_shared_is_not_a_display_and_the_display_is_not_in_its_lease() {
+    let fx = fixture();
+    fx.thread_with_pictures(THREAD);
+    fx.station.select(Some(THREAD));
+    fx.go(THREAD, window_of(7));
+    fx.work(window_of(7));
+    let frame = fx.look(IN_THREAD)["frame"].clone();
+    let asked = fx.screen.asked.locked().len();
+    for call in [
+        json!({ "op": "preview", "scope": "display" }),
+        json!({ "op": "preview", "scope": "display", "frame": frame, "image": { "max_side": 64, "max_bytes": 1_000 } }),
+        json!({ "op": "show", "scope": "display", "frame": frame, "selector": { "name": "Save" } }),
+        json!({ "op": "act", "scope": "display", "frame": frame, "selector": { "role": "AXButton", "name": "Save" }, "action": { "kind": "press" } }),
+    ] {
+        let (said, was_error) = fx.say(IN_THREAD, call.clone());
+        assert!(was_error && code(&said) == "scope", "{call}: {said}");
+    }
+    assert_eq!(fx.screen.asked.locked().len(), asked, "nothing was asked of the platform");
+    assert!(fx.screen.pressed().is_empty());
 }

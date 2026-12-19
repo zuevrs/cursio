@@ -83,6 +83,21 @@ impl Used {
     }
 }
 
+/// The side, in pixels, and the weight, in bytes, that a picture is kept to: what the agent that asked for it said it can take.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImageBound {
+    pub side: u32,
+    pub bytes: u64,
+}
+
+/// What was asked of the picture of a look: the bound the agent named (none when it named none), and whether the screen has to say that it hid what is protected before
+/// a picture of it goes on, as a whole display has to (no list of its elements tells all that it can show).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Asked {
+    pub bound: Option<ImageBound>,
+    pub hidden: bool,
+}
+
 /// What goes on to the agent of one reply.
 #[derive(Debug, Default)]
 pub(super) struct Shaped {
@@ -91,14 +106,16 @@ pub(super) struct Shaped {
     pub picture: bool,
 }
 
-/// The tree and the evidence of a reply, as an agent may have them. A picture stays only when `asked` for it and it is a picture of a size that is allowed.
-pub(super) fn shape(tree: Option<Value>, evidence: Option<Value>, asked: bool) -> Shaped {
+/// The tree and the evidence of a reply, as an agent may have them. A picture stays only when it was `asked` for and it is one that may go on: a picture, no larger than the
+/// bound that was asked, and, where the screen has to say it hid what is protected, with that word. One that does not stay is not counted.
+pub(super) fn shape(tree: Option<Value>, evidence: Option<Value>, asked: Option<Asked>) -> Shaped {
     let tree = tree.and_then(|tree| tidy_tree(&tree));
     let Some(Value::Object(mut evidence)) = evidence else {
         return Shaped { tree, evidence: None, picture: false };
     };
+    let said_hidden = evidence.get("masked").and_then(Value::as_bool) == Some(true);
     let picture = evidence.remove("image");
-    let (picture, dropped) = admit(picture, asked);
+    let (picture, dropped) = admit(picture, asked, said_hidden);
     let mut kept = Map::new();
     for (key, value) in evidence {
         if !PLACES.contains(&key.as_str()) {
@@ -117,17 +134,28 @@ pub(super) fn shape(tree: Option<Value>, evidence: Option<Value>, asked: bool) -
 
 /// The picture that may go on, and why one that was sent does not. A picture that was asked for and never came is said too: what an agent asks for is given
 /// or told as not given, and a look is never a yes that is silent about it.
-fn admit(picture: Option<Value>, asked: bool) -> (Option<Value>, Option<&'static str>) {
-    let Some(picture) = picture.filter(|picture| !picture.is_null()) else { return (None, asked.then_some("no picture came")) };
-    if !asked {
-        return (None, Some("no picture was asked for"));
-    }
+fn admit(picture: Option<Value>, asked: Option<Asked>, said_hidden: bool) -> (Option<Value>, Option<&'static str>) {
+    let Some(picture) = picture.filter(|picture| !picture.is_null()) else { return (None, asked.map(|_| "no picture came")) };
+    let Some(asked) = asked else { return (None, Some("no picture was asked for")) };
     let data = picture.get("data").and_then(Value::as_str);
     let mime = picture.get("mime").and_then(Value::as_str);
     match (mime, data) {
         (Some(mime), Some(data)) if mime.starts_with("image/") => {
             if data.len() > MOST_IMAGE_BYTES {
                 return (None, Some("the picture is too large"));
+            }
+            // What the agent can take is what it asked for, and a picture of more is not one that was given: it is not counted, so that the screen can be pictured again.
+            if let Some(bound) = asked.bound {
+                let within = |key: &str| picture.get(key).and_then(Value::as_u64).is_some_and(|side| (1..=u64::from(bound.side)).contains(&side));
+                if !(within("width") && within("height")) {
+                    return (None, Some("the picture has no size, or one larger than was asked"));
+                }
+                if weight_of(data) > bound.bytes {
+                    return (None, Some("the picture is heavier than was asked"));
+                }
+            }
+            if asked.hidden && !said_hidden {
+                return (None, Some("the screen was not said to be hidden of what is protected"));
             }
             // Only what a picture is: nothing else rides along with it.
             let mut clean = Map::new();
@@ -142,6 +170,12 @@ fn admit(picture: Option<Value>, asked: bool) -> (Option<Value>, Option<&'static
         }
         _ => (None, Some("that is not a picture")),
     }
+}
+
+/// What a text of base64 weighs as a file, by its length and its padding. A text that is not base64 is for the agent's adapter to refuse; here it only has to weigh what it says.
+fn weight_of(data: &str) -> u64 {
+    let padding = data.bytes().rev().take_while(|byte| *byte == b'=').count().min(2);
+    (data.len() / 4 * 3).saturating_sub(padding) as u64
 }
 
 /// Whether an element is a field that holds what a person keeps secret.

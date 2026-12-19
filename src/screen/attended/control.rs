@@ -650,10 +650,11 @@ impl Controller {
             }
             let epoch = desk.epoch;
             if let Some(live) = desk.lease.as_mut() {
-                live.used.look(now)?;
+                // A picture that is not to be given is refused before it takes a look of the minute, and a look that is refused is not a picture given.
                 if let (true, Some(frame)) = (request.image, request.frame.as_deref()) {
                     live.used.may_picture(frame)?;
                 }
+                live.used.look(now)?;
             }
             return Ok((lease, epoch));
         }
@@ -714,7 +715,9 @@ impl Controller {
                         // The picture would be of a screen that the tree the agent read is not of.
                         return Refusal::new(Code::Stale, "the screen changed since the tree you read: look again, then ask for the picture").into();
                     }
-                    let said = self.told(&lease, seen, request.image);
+                    // What is asked of a picture goes with it: the bound the agent named, and, for a whole display, that it says it hid what is protected.
+                    let asked = request.image.then_some(budget::Asked { bound: request.image_bound, hidden: lease.scope == Scope::Display });
+                    let said = self.told(&lease, seen, asked);
                     // A look with nothing in it to look at is not a look that was done: a screen that tells no tree is looked at by its picture, and when
                     // that did not go on, the agent is told so and is not given a yes that is empty.
                     let pictured = said.evidence.as_ref().is_some_and(|evidence| evidence.get("image").is_some());
@@ -735,7 +738,7 @@ impl Controller {
             return refusal.into();
         }
         if !found.ok {
-            return self.told(&lease, found, false);
+            return self.told(&lease, found, None);
         }
         if found.generation.as_deref() != Some(lease.generation.as_str()) {
             return Refusal::new(Code::Stale, "that is not the window as it is now: look again").into();
@@ -797,7 +800,7 @@ impl Controller {
                         }
                     });
                 }
-                self.told(&lease, done, false)
+                self.told(&lease, done, None)
             }
             Err(refusal) => refusal.into(),
         }
@@ -822,7 +825,7 @@ impl Controller {
     }
 
     /// The reply of the backend as the agent is given it, with the lease's own words beside it.
-    fn told(&self, lease: &Lease, mut reply: Response, asked_picture: bool) -> Response {
+    fn told(&self, lease: &Lease, mut reply: Response, asked_picture: Option<budget::Asked>) -> Response {
         if reply.ok {
             // What goes on to the agent is what the budget lets through, and only while the lease is still the one that was asked.
             let shaped = budget::shape(reply.tree.take(), reply.evidence.take(), asked_picture);

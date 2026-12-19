@@ -58,12 +58,16 @@ fn weight_of(data: &str) -> Option<u64> {
 }
 
 /// The picture that the core handed back, when it is one that may go on: a kind of picture, a width and a height within the side that was allowed, data that
-/// is base64 and no heavier than was allowed, and, where the frame has an element that is protected (`hides`), the core's own word that it hid them (`evidence.masked`).
-/// Only the keys of a picture go on.
+/// is base64 and no heavier than was allowed, and, where the frame has an element that is protected or is of the whole display (`hides`), the core's own word that it
+/// hid what is protected (`evidence.masked`). Only the keys of a picture go on. Where the core held a picture back, what it said of why (`evidence.image_dropped`)
+/// goes on with the refusal, so that an agent is told what was wrong with the one that it asked for.
 pub(super) fn vet(said: &Value, bound: Bound, hides: bool) -> Result<Value, Refused> {
     let bad = |what: &str| Refused::new("bad_image", format!("the window gave a picture that {what}"));
     let evidence = said.get("evidence").and_then(Value::as_object).ok_or_else(|| bad("is not in the evidence"))?;
-    let image = evidence.get("image").and_then(Value::as_object).ok_or_else(|| bad("is not there"))?;
+    let image = evidence.get("image").and_then(Value::as_object).ok_or_else(|| match evidence.get("image_dropped").and_then(Value::as_str) {
+        Some(why) => bad(&format!("is not there ({})", crate::graphemes::head(why, 120))),
+        None => bad("is not there"),
+    })?;
     let kind = image.get("mime").and_then(Value::as_str).filter(|kind| KINDS.contains(kind)).ok_or_else(|| bad("is not a png, a jpeg or a webp"))?;
     let side = |key: &str| image.get(key).and_then(Value::as_u64).filter(|side| (1..=u64::from(bound.side)).contains(side));
     let (Some(width), Some(height)) = (side("width"), side("height")) else {
@@ -75,7 +79,7 @@ pub(super) fn vet(said: &Value, bound: Bound, hides: bool) -> Result<Value, Refu
         return Err(bad("is heavier than was allowed"));
     }
     if hides && evidence.get("masked").and_then(Value::as_bool) != Some(true) {
-        return Err(Refused::new("protected_in_view", "the frame has a protected element and the window did not say that it hid it: no picture is given"));
+        return Err(Refused::new("protected_in_view", "the window did not say that it hid what is protected in the picture: no picture is given"));
     }
     let mut out = Map::new();
     out.insert("mime".into(), kind.into());

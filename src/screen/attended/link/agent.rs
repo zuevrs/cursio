@@ -7,7 +7,8 @@
 //!
 //! What the adapter says and the controller does not: an element by its `id` (the controller's `ref`: the window's own handle for the element, alone), `press`
 //! (`click`), `set_value` (`type`), `explain` (not carried: the person's question is in the controller's words and in no one else's), `image` as bounds (a picture
-//! asked for) and `mask`. What the controller says and the adapter needs: a tree as `{window, generation, frame, root}` with an `id` on every element.
+//! asked for: the bounds go on to the controller, which keeps the picture to them) and `mask`. What the controller says and the adapter needs: a tree as
+//! `{window, generation, frame, root}` with an `id` on every element.
 //! `replay` is the adapter's own (it makes a recipe and asks nothing), `select` and `scroll` have no word in the controller yet, and a picture of a frame that
 //! has protected elements in it is not asked for: the controller has no mask to give, and the adapter would not give such a picture on.
 
@@ -109,15 +110,23 @@ fn translate(op: Op, said: &Map<String, Value>) -> Result<Map<String, Value>, Re
         out.insert("action".to_string(), action_of(action)?);
     }
     if let Some(image) = said.get("image") {
-        if !image.is_object() {
-            return Err(bad("an image is a bound on a picture"));
-        }
+        let Value::Object(bound) = image else { return Err(bad("an image is a bound on a picture")) };
         if said.get("mask").and_then(Value::as_array).is_some_and(|ids| !ids.is_empty()) {
             return Err(Refusal::new(Code::Protected, "the window has a protected field that a picture would show: the tree says what is in it"));
         }
-        out.insert("image".to_string(), json!(true));
+        out.insert("image".to_string(), bound_of(bound));
     }
     Ok(out)
+}
+
+/// The bound that the agent's adapter put on a picture, as the controller reads it, so that a backend cuts to it and a picture of more is not given on. Where the adapter
+/// said none (or one that is not a size and a weight), the picture is asked for as it is and is kept to the controller's own limits alone.
+fn bound_of(said: &Map<String, Value>) -> Value {
+    let number = |key: &str| said.get(key).and_then(Value::as_u64).filter(|number| *number >= 1);
+    match (number("max_side").and_then(|side| u32::try_from(side).ok()), number("max_bytes")) {
+        (Some(side), Some(bytes)) => json!({ "max_side": side, "max_bytes": bytes }),
+        _ => json!(true),
+    }
 }
 
 fn selector_of(selector: &Value) -> Result<Value, Refusal> {

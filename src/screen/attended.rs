@@ -184,6 +184,8 @@ mod lifetime_tests;
 #[cfg(test)]
 mod live_tests;
 #[cfg(test)]
+mod picture_tests;
+#[cfg(test)]
 mod replay_tests;
 #[cfg(test)]
 mod route_tests;
@@ -197,7 +199,7 @@ mod state_tests;
 mod tests;
 
 pub use approval::APPROVAL_MS;
-pub use budget::{MOST_IMAGE_BYTES, MOST_IMAGES, MOST_LOOKS_PER_MINUTE, Stats};
+pub use budget::{ImageBound, MOST_IMAGE_BYTES, MOST_IMAGES, MOST_LOOKS_PER_MINUTE, Stats};
 pub use control::{Controller, DOUBLE_ESC_MS, Grant, Heard, Mic, Signal};
 pub use ears::{Ears, Hearing, Told, thread_name};
 pub use lease::{Ended, Pause};
@@ -532,6 +534,8 @@ pub struct Request {
     pub recipe: Option<Vec<Step>>,
     /// A `preview` that also asks for a picture of the screen it holds the frame of; the tree is the way to look, and a picture is the exception.
     pub image: bool,
+    /// The side and the weight that the picture is kept to, when the agent that asked for it said what it can take: a backend cuts to it, and a picture of more is not given.
+    pub image_bound: Option<ImageBound>,
 }
 
 /// The keys of a request; any other is refused.
@@ -726,6 +730,7 @@ impl Request {
             scope: Scope::Window,
             recipe: None,
             image: false,
+            image_bound: None,
         }
     }
 
@@ -767,10 +772,19 @@ impl Request {
             Some(Value::Array(steps)) if steps.len() <= MOST_STEPS => Some(steps.iter().map(Step::parse).collect::<Result<_, _>>()?),
             Some(_) => return Err(Refusal::bad(format!("recipe is a list of at most {MOST_STEPS} steps"))),
         };
-        let image = match map.get("image") {
-            None | Some(Value::Null) => false,
-            Some(Value::Bool(image)) => *image,
-            Some(_) => return Err(Refusal::bad("image is true or false")),
+        let (image, image_bound) = match map.get("image") {
+            None | Some(Value::Null) => (false, None),
+            Some(Value::Bool(image)) => (*image, None),
+            Some(Value::Object(bound)) => {
+                only_keys(bound, &["max_side", "max_bytes"], "image")?;
+                let side = bound.get("max_side").and_then(Value::as_u64).and_then(|side| u32::try_from(side).ok()).filter(|side| *side >= 1);
+                let bytes = bound.get("max_bytes").and_then(Value::as_u64).filter(|bytes| *bytes >= 1);
+                match (side, bytes) {
+                    (Some(side), Some(bytes)) => (true, Some(ImageBound { side, bytes })),
+                    _ => return Err(Refusal::bad("image has a max_side and a max_bytes, each a whole number from 1")),
+                }
+            }
+            Some(_) => return Err(Refusal::bad("image is true, false or a bound")),
         };
         let request = Request {
             op,
@@ -784,6 +798,7 @@ impl Request {
             scope,
             recipe,
             image,
+            image_bound,
         };
         request.shaped()?;
         Ok(request)
@@ -799,7 +814,8 @@ impl Request {
         };
         let held = |request: &Request| -> Result<(), Refusal> {
             has(request.lease.is_some(), "lease")?;
-            has(request.window.is_some(), "window")?;
+            // The host names no window for a lease of the display, and the scope says which it is: the lease is what such a request is held to.
+            has(request.window.is_some() || request.scope == Scope::Display, "window")?;
             has(request.generation.is_some(), "generation")?;
             has(request.frame.is_some(), "frame")
         };
@@ -872,7 +888,9 @@ impl Request {
         if self.scope != Scope::Window {
             map.insert("scope".to_string(), json!(self.scope.word()));
         }
-        if self.image {
+        if let Some(bound) = self.image_bound {
+            map.insert("image".to_string(), json!({ "max_side": bound.side, "max_bytes": bound.bytes }));
+        } else if self.image {
             map.insert("image".to_string(), json!(true));
         }
         if let Some(recipe) = &self.recipe {

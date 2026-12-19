@@ -76,7 +76,12 @@ pub(super) fn from_core(said: &Value) -> Value {
     let reason = map.get("reason").and_then(Value::as_str).unwrap_or("");
     let reason = if !ok && reason.trim().is_empty() { "refused" } else { reason };
     let evidence = match map.get("evidence") {
-        Some(Value::Object(evidence)) => tidy_map(evidence, 1),
+        Some(Value::Object(evidence)) => {
+            let mut kept = tidy_map(evidence, 1);
+            // Pixels reach an agent only as the picture it asked for, which the adapter vets and puts in itself (`images::vet`): never as what a core left in an answer.
+            kept.remove("image");
+            kept
+        }
         _ => Map::new(),
     };
     answer(ok, reason, evidence)

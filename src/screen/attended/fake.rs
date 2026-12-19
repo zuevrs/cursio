@@ -58,6 +58,8 @@ struct Inner {
     tree: Option<Value>,
     /// The picture it puts into every look, asked for or not.
     picture: Option<Value>,
+    /// Whether it says that it hid what is protected in a picture (`evidence.masked`), in the look that asked for one.
+    masked: bool,
     /// What it says of the element it marked, `evidence.target` of the reply to a point, as a window that draws its own mark does.
     marked: Option<Value>,
     seen: Vec<Value>,
@@ -104,6 +106,7 @@ impl Fake {
                 steady: false,
                 tree: None,
                 picture: None,
+                masked: false,
                 marked: None,
                 seen: Vec::new(),
                 clicks: Vec::new(),
@@ -147,6 +150,12 @@ impl Fake {
     /// A backend that puts a picture of `chars` characters into every look, as a careless one does.
     pub fn with_picture(self, chars: usize) -> Fake {
         locked(&self.inner).picture = Some(json!({ "mime": "image/png", "width": 4, "height": 3, "data": "A".repeat(chars), "note": "extra" }));
+        self
+    }
+
+    /// A backend that says that it hid what is protected in the pictures it makes, as one that is asked for a picture of a whole display has to.
+    pub fn with_masked(self) -> Fake {
+        locked(&self.inner).masked = true;
         self
     }
 
@@ -337,6 +346,9 @@ impl Inner {
         }
         if let Some(picture) = &self.picture {
             evidence["image"] = picture.clone();
+            if self.masked && request.get("image").is_some() {
+                evidence["masked"] = json!(true);
+            }
         }
         self.with_seen(json!({ "v": 1, "ok": true, "reason": "seen", "tree": self.tree(), "evidence": evidence }))
     }

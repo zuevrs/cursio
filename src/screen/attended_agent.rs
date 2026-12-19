@@ -212,8 +212,9 @@ impl Attended {
         }
     }
 
-    /// A picture of a frame whose tree was handed over, when the agent takes pictures: cut to a size, counted for the frame, and given only when what is protected in
-    /// the frame was hidden.
+    /// A picture of a frame whose tree was handed over, when the agent takes pictures: cut to a size, given only when what is protected in the frame was hidden (and for
+    /// a frame of the whole display, only with the backend's word that it was), and counted for the frame once it was given and not before: an ask that comes to no
+    /// picture leaves the frame as it was.
     fn picture(&self, request: &Request, ask: &ImageAsk) -> Value {
         let Some(frame) = request.frame.as_deref() else {
             return reply::refusal(&Refused::new("look_first", "a picture is of a frame whose tree you have: give the frame"));
@@ -225,29 +226,32 @@ impl Attended {
             }
             return reply::missing(&Refused::new("no_images", "the agent of this Thread takes no pictures: the tree says what the window shows"), &lacks);
         }
-        let hidden = {
-            let mut threads = self.threads();
-            let Some(held) = threads.get_mut(&request.thread) else {
+        let hide = {
+            let threads = self.threads();
+            let Some(held) = threads.get(&request.thread) else {
                 return reply::refusal(&unbound());
             };
             match held.frames.picture(frame, request.window.as_deref(), request.generation.as_deref(), images::MOST_PER_FRAME) {
-                Ok(hidden) => hidden,
+                Ok(hide) => hide,
                 Err(refused) => return reply::refusal(&refused),
             }
         };
         let bound = images::Bound::of(ask);
         let mut asked = to_core(request, None);
         asked.insert("image".into(), json!({ "max_side": bound.side, "max_bytes": bound.bytes }));
-        if !hidden.is_empty() {
-            asked.insert("mask".into(), hidden.iter().map(|id| Value::from(id.as_str())).collect::<Vec<_>>().into());
+        if !hide.ids.is_empty() {
+            asked.insert("mask".into(), hide.ids.iter().map(|id| Value::from(id.as_str())).collect::<Vec<_>>().into());
         }
         let said = self.ask_core(asked);
         let mut out = reply::from_core(&said);
         if out.get("ok").and_then(Value::as_bool) != Some(true) {
             return out;
         }
-        match images::vet(&said, bound, !hidden.is_empty()) {
+        match images::vet(&said, bound, hide.needs_a_word()) {
             Ok(image) => {
+                if let Some(held) = self.threads().get_mut(&request.thread) {
+                    held.frames.pictured(frame);
+                }
                 self.tally().pictures += 1;
                 let cut = images::Bound::cuts(ask);
                 if let Some(map) = out.as_object_mut() {

@@ -225,7 +225,8 @@ fn a_picture_is_asked_for_only_when_nothing_protected_has_to_be_hidden() {
     let plain = door.ask(&core(&grant, "preview", json!({ "frame": frame, "image": image })));
     assert_eq!(plain["ok"], true, "{plain}");
     let asked = rig.fake.seen().into_iter().rev().find(|request| request["op"] == "preview").expect("asked");
-    assert_eq!(asked["image"], true);
+    // Mended to the new fact: the bound that the agent's adapter put on the picture goes on to the backend, which was asked for `true` and so cut to nothing.
+    assert_eq!(asked["image"], image);
 }
 
 #[test]

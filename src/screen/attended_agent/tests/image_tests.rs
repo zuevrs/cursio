@@ -1,8 +1,9 @@
 //! Pictures: asked for after the tree, cut to a size, given a few times for a frame, held to the same bounds on the way back, and not of what is protected.
 
-use super::kit::{Rig, THREAD, held};
-use super::super::Origin;
-use super::super::images::{DEFAULT_BYTES, DEFAULT_SIDE, MOST_BYTES, MOST_PER_FRAME, MOST_SIDE};
+use super::kit::{GENERATION, LEASE, Rig, THREAD, WINDOW, held, initialize, said, small_picture};
+use super::super::images::{self, Bound, DEFAULT_BYTES, DEFAULT_SIDE, MOST_BYTES, MOST_PER_FRAME, MOST_SIDE};
+use super::super::mcp::{self, Host};
+use super::super::{Attended, Origin};
 use serde_json::{Value, json};
 use std::sync::atomic::Ordering;
 
@@ -96,15 +97,21 @@ fn a_picture_that_the_desk_gives_wrongly_is_not_passed_on() {
         (json!({ "mime": "image/png", "width": 8, "height": 8 }), "no data"),
         (json!("a picture"), "no object"),
     ];
+    // Mended to the new fact: an ask that came to no picture is not one of the frame's few, so all of these are asked of one frame (each was of a frame that was
+    // looked at just before, while an ask counted whatever came of it), and the frame is still pictured twice after them.
+    let (frame, _) = rig.look();
     for (image, why) in cases {
         *held(&rig.desk.picture) = image;
-        // An ask counts as a picture of its frame whatever comes of it, so each is made of a frame that was looked at just before.
-        let (frame, _) = rig.look();
         let said = rig.call(json!({ "op": "preview", "frame": frame, "image": { "max_side": 512, "max_bytes": 100 } }));
         assert_eq!((said["ok"].clone(), code(&said)), (json!(false), "bad_image"), "{why}: {said}");
         assert!(said["evidence"].get("image").is_none());
     }
     assert_eq!(rig.attended.counts().pictures, 0);
+    *held(&rig.desk.picture) = small_picture();
+    for _ in 0..MOST_PER_FRAME {
+        assert_eq!(rig.call(picture(&frame, json!({ "max_side": 512, "max_bytes": 100_000 })))["ok"], true);
+    }
+    assert_eq!(code(&rig.call(picture(&frame, json!({})))), "enough_pictures");
 }
 
 #[test]
@@ -138,4 +145,84 @@ fn a_frame_of_another_build_is_not_pictured() {
     rig.new_build("gen-2", "window-2");
     assert_eq!(code(&rig.call(picture(&frame, json!({})))), "stale");
     assert_eq!(rig.desk.asked("preview").len(), 1);
+}
+
+#[test]
+fn a_picture_that_was_refused_is_not_one_of_the_few_a_frame_is_given() {
+    let rig = Rig::new();
+    let (frame, _) = rig.look();
+    rig.desk.hides.store(false, Ordering::SeqCst);
+    for _ in 0..=MOST_PER_FRAME {
+        assert_eq!(code(&rig.call(picture(&frame, json!({})))), "protected_in_view", "refused as often as it is asked");
+    }
+    rig.desk.hides.store(true, Ordering::SeqCst);
+    for _ in 0..MOST_PER_FRAME {
+        assert_eq!(rig.call(picture(&frame, json!({})))["ok"], true, "the frame was not used up by what was refused");
+    }
+    assert_eq!(code(&rig.call(picture(&frame, json!({})))), "enough_pictures");
+    // The look, each ask that was refused, and each that was given: the one over the cap never reached the desk.
+    assert_eq!(rig.desk.asked("preview").len(), 1 + (MOST_PER_FRAME as usize + 1) + MOST_PER_FRAME as usize);
+}
+
+#[test]
+fn a_picture_of_the_display_is_asked_for_without_a_window_and_given_only_with_the_desks_word() {
+    let mut rig = Rig::new();
+    // The host names no window for a lease of the display, and nothing in a tree of it is protected, which says nothing of what is on it.
+    rig.host.window = None;
+    *held(&rig.desk.root) = json!({ "id": "d", "role": "display", "name": "Screen 1" });
+    let looked = rig.call(json!({ "op": "preview", "scope": "display" }));
+    assert_eq!(looked["ok"], true, "{looked}");
+    assert_eq!(looked["tree"]["scope"], "display");
+    assert!(looked["evidence"].get("image").is_none(), "a look at the display is not a picture of it: {looked}");
+    let frame = looked["tree"]["frame"].as_str().unwrap_or("").to_string();
+    let ask = || rig.call(json!({ "op": "preview", "scope": "display", "frame": frame, "image": { "max_side": 512, "max_bytes": 100_000 } }));
+
+    rig.desk.hides.store(false, Ordering::SeqCst);
+    let held_back = ask();
+    assert_eq!((held_back["ok"].clone(), code(&held_back)), (json!(false), "protected_in_view"), "{held_back}");
+    assert!(held_back["evidence"].get("image").is_none());
+    assert_eq!(rig.attended.counts().pictures, 0);
+
+    rig.desk.hides.store(true, Ordering::SeqCst);
+    let given = ask();
+    assert_eq!(given["ok"], true, "{given}");
+    assert_eq!((given["evidence"]["image"]["width"].as_u64(), given["evidence"]["bound"]["side"].as_u64()), (Some(64), Some(512)));
+    // What the desk was asked is the display's own: a scope and no window, and no mask, for no element of it is named.
+    let asked = rig.desk.asked("preview");
+    let last = asked.last().expect("the desk was asked for the picture");
+    assert_eq!((last["scope"].as_str(), last.get("window").is_none(), last.get("mask").is_none()), (Some("display"), true, true), "{last}");
+    assert_eq!(rig.attended.counts().pictures, 1);
+}
+
+#[test]
+fn a_picture_that_a_core_leaves_in_an_answer_that_is_not_a_picture_is_not_passed_on() {
+    let attended = Attended::new();
+    // A careless core: a picture in every answer, asked for or not.
+    attended.connect(|request: &Value| match request["op"].as_str() {
+        Some("preview") => json!({
+            "ok": true, "reason": "seen",
+            "tree": { "window": WINDOW, "generation": GENERATION, "frame": "f1", "root": { "id": "w", "role": "window", "name": "Fixture" } },
+            "evidence": { "image": small_picture(), "kept": "yes" },
+        }),
+        _ => json!({ "ok": true, "reason": "done", "evidence": { "image": small_picture() } }),
+    });
+    assert!(attended.bind(THREAD, "codex", &initialize(true), Origin::Person).is_ok());
+    let host = Host { thread: THREAD.into(), lease: LEASE.into(), window: Some(WINDOW.into()), generation: GENERATION.into() };
+    let looked = said(&mcp::call_with(&attended, &host, &json!({ "op": "preview" }))).0;
+    assert_eq!(looked["ok"], true, "{looked}");
+    assert!(looked["evidence"].get("image").is_none(), "{looked}");
+    assert_eq!(looked["evidence"]["kept"], "yes", "the rest of the evidence goes on");
+    let paused = said(&mcp::call_with(&attended, &host, &json!({ "op": "pause" }))).0;
+    assert!(paused["evidence"].get("image").is_none(), "{paused}");
+}
+
+#[test]
+fn what_the_core_said_of_a_picture_it_held_back_goes_on_with_the_refusal() {
+    let bound = Bound { side: 512, bytes: 1_000 };
+    let said = json!({ "ok": true, "reason": "seen", "evidence": { "image_dropped": "the picture is heavier than was asked" } });
+    let refused = images::vet(&said, bound, false).expect_err("no picture came");
+    assert_eq!(refused.code, "bad_image");
+    assert!(refused.reason.contains("heavier than was asked"), "{}", refused.reason);
+    let silent = images::vet(&json!({ "ok": true, "reason": "seen", "evidence": {} }), bound, false).expect_err("no picture came");
+    assert!(silent.reason.ends_with("is not there"), "{}", silent.reason);
 }
