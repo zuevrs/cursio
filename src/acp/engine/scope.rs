@@ -1,12 +1,13 @@
 //! What a Thread may do, as its agent last said it, and what becomes of that when a session is made again for the same Thread.
 //!
-//! A session that is made again for a Thread (the agent begun again for another account, woken or restarted for an update, or the Thread opened again from the list) comes up with the
-//! access that the agent gives it. Codex's adapter matches the permissions that the saved session had to one of its modes, and a profile that the saved session had and the agent does not
-//! offer now (renamed, removed, or forbidden by a policy) is its default mode, with no word of it. The chip says the new mode and nothing else does, and the next message would go out
-//! with rights that the person never gave the Thread.
+//! A session that is made again for a Thread (the agent begun again for another account, woken or restarted for an update, the Thread opened again from the list, or a new session begun in the place of
+//! one that the agent would not open) comes up with the access that the agent gives it. Codex's adapter matches the permissions that the saved session had to one of its modes, and a profile that the
+//! saved session had and the agent does not offer now (renamed, removed, or forbidden by a policy) is its default mode, with no word of it. The chip says the new mode and nothing else does, and the
+//! next message would go out with rights that the person never gave the Thread.
 //!
 //! The access is the agent's `mode` setting, or where the agent names its mode by an id of its own (Droid's `autonomy_level`) the setting of the category `mode`. What the Thread had is the value
-//! that the agent last said of it (`Guard::seen`), and for a Thread that is opened again the one that was kept on disk under its session (`scopes/`). When the new session is up and what was asked of it again has been answered, the value that it says is compared with the one the Thread had: by
+//! that the agent last said of it (`Guard::seen`), and for a Thread that is opened again, or begun in a new session in the place of the one it asked for, the one that was kept on disk under that session
+//! (`scopes/`). When the new session is up and what was asked of it again has been answered, the value that it says is compared with the one the Thread had: by
 //! the id, and by what the card of the agent says of that id (`vendors::power::mode_row`), never by the name, which the agent may change, and never by a guess. What an agent says of its options
 //! before it has answered the request for its session is said of a session that is not up (Devin does, for the session it loads and for one it begins): it is no word of what the Thread has, and
 //! is not kept as that (`Guard::begun`). A value that is wider, or that is not known to be as narrow (an id that no row names, or none said at all), holds what would be sent: the messages stay
@@ -74,6 +75,9 @@ pub(super) struct Guard {
     /// The answer to the request that makes the session was taken (`scope_begin`) and no other session has been asked for since (`scope_asked`). What an agent says of its options before that answer is
     /// said of a session that is not up: Devin tells its options, and the mode it is in, before it answers the request that begins a session or goes back to one (`before_answer`).
     begun: bool,
+    /// The session that the Thread went back to and the agent would not open, while a new one is begun in its place (`scope_gives_up`): what the Thread had is what was kept for that one, and the new
+    /// session is judged by it when it comes up, once.
+    given_up: Option<String>,
 }
 
 /// The words of a value that the person reads: its name, and its id where the agent gave none.
@@ -139,9 +143,17 @@ impl Engine {
         }
     }
 
+    /// The agent would not open the session that the Thread went back to, and a new one is begun in its place (`session.rs`): the Thread was in the access that was kept for the session it asked for,
+    /// and the new session, whatever it comes up with, is judged by that as one that a Thread is opened again in. What was asked for is given up and no longer the Thread's session, so it is said here.
+    pub(super) fn scope_gives_up(&mut self, session: Option<String>) {
+        self.scope.given_up = session;
+    }
+
     /// A session is about to say its settings, for a Thread that has had one: what the Thread had is what is judged against. `carrying` is for the agent that is begun again or woken, which has it
-    /// in memory; a Thread that is opened again from its list has it on disk, where the session that is asked for was kept. A Thread that has none of either is a new one, and takes what it is given.
+    /// in memory; a Thread that is opened again from its list has it on disk, where the session that is asked for was kept, and so has one that is begun in the place of a session that the agent would not
+    /// open (`scope_gives_up`). A Thread that has none of either is a new one, and takes what it is given.
     pub(super) fn scope_begin(&mut self, carrying: bool) {
+        let given_up = self.scope.given_up.take();
         self.scope.begun = true;
         self.scope.restoring = None;
         self.scope.ready = false;
@@ -153,10 +165,15 @@ impl Engine {
         self.scope.restoring = if carrying {
             self.scope.seen.clone()
         } else if self.opts.fork.is_none() {
-            self.opts.resume.clone().and_then(|session| self.scope_read(&session))
+            self.opts.resume.clone().or_else(|| given_up.clone()).and_then(|session| self.scope_read(&session))
         } else {
             None
         };
+        // What the Thread had goes with it to the new session: one that is closed before the person has said anything is judged by it when it is opened again, and not by what the new session came up with.
+        if given_up.is_some() && !carrying && self.scope.restoring.is_some() {
+            self.scope.seen = self.scope.restoring.clone();
+            self.scope_write();
+        }
     }
 
     /// A session is asked for: the agent is started, begun again, woken, or asked for another session. What it says of its options until it answers is not what the Thread has: it was taken for that

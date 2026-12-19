@@ -948,8 +948,9 @@ impl Engine {
             // An agent that can neither load a session nor go on from one cannot be gone back to after the app was closed. A Thread that a window shows begins a new session and says so,
             // quietly, in the place of the rows it could not be told of: the rows that the window already holds stay (`Event::PreviewKept`, as for an agent that could not tell the
             // session). It never begins a new one without saying; a program with no window to say it to ends, as it did. A return that the window holds the rows of says nothing here: the window
-            // finds that the session it asked for is not the one it has, and says so itself.
-            self.opts.resume = None;
+            // finds that the session it asked for is not the one it has, and says so itself. What the Thread had in the session it asked for is what the new one is judged by (`scope.rs`).
+            let asked = self.opts.resume.take();
+            self.scope_gives_up(asked);
             if !std::mem::take(&mut self.rows_held) {
                 self.replay_failed = Some(tr_f!("Started a new session: {} cannot go back to an earlier one", self.who));
             }
@@ -1355,12 +1356,14 @@ impl Engine {
         // A return to a session of which the window holds every row (`rows_held`) that the agent would not open is no end of the Thread: a new session is begun in its place, and nothing is said here. The window
         // knows it from the session that it is told it has (`Event::Hello` names another than the one that it asked for), and says so in its own words, and tells the new session all that was said.
         // A return to a session that nobody ever spoke in (`Options::unspoken`) is no more the end of the Thread: the agent has not filed what it was never told (most agents write a session at the
-        // first message, and a server that was restarted has lost the one that an agent of the person's own kept in its memory), and a new session loses nothing.
+        // first message, and a server that was restarted has lost the one that an agent of the person's own kept in its memory), and a new session loses nothing. What the Thread may do is not lost with it:
+        // the new session is judged by what was kept for the one that was asked for (`scope.rs`), as it is for a Thread that is opened again.
         if (self.rows_held || self.opts.unspoken) && self.opts.resume.is_some() && self.opts.fork.is_none() && !self.waking && !failure.wants_signing_in() {
             self.rows_held = false;
             self.replaying = false;
             self.opts.unspoken = false;
-            self.opts.resume = None;
+            let asked = self.opts.resume.take();
+            self.scope_gives_up(asked);
             return self.new_session(out);
         }
         // A fork at a message that the bridge could not place (no message has that text, or not so many of them) is never made into a fork of the whole session, which would keep what the person
