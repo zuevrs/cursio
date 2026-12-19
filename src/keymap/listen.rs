@@ -26,7 +26,7 @@ use super::taps::Taps;
 use super::{edit, live};
 use crate::actions::{EnterKeyMode, KeyModeLeave};
 use crate::widgets;
-use gpui_kit::{AnyWindowHandle, App, Global, KeyContext, Keystroke, Subscription, Window};
+use gpui_kit::{AnyWindowHandle, App, Global, KeyContext, Keystroke, Modifiers, Subscription, Window};
 use std::cell::{Cell, RefCell};
 use std::time::Instant;
 
@@ -47,6 +47,13 @@ struct Wait {
     tapped_in: Option<AnyWindowHandle>,
 }
 
+/// The key that `Explain a shortcut` explained, as it came, and the window it was pressed in (`take_repeats_of`).
+struct Explained {
+    window: AnyWindowHandle,
+    key: String,
+    modifiers: Modifiers,
+}
+
 /// The key mode that is on (`modes.rs`) and the window it was turned on in: a mode belongs to that window, so a press in another is not its business.
 #[derive(Default)]
 struct On {
@@ -63,6 +70,8 @@ thread_local! {
     static GIVING_BACK: Cell<bool> = const { Cell::new(false) };
     /// The window that heard the last press: where a key mode is turned on by a key when the platform cannot say which window has the keyboard (a test).
     static LAST: Cell<Option<AnyWindowHandle>> = const { Cell::new(None) };
+    /// The key that was explained last, for as long as the hand may still be on it: its repeats are taken (`take_repeats_of`).
+    static EXPLAINED: RefCell<Option<Explained>> = const { RefCell::new(None) };
 }
 
 /// A window that is recording a key is not listened to for as long as this is held: the page that records hears a double tap of the modifier
@@ -85,6 +94,33 @@ impl Drop for Hold {
             }
         });
     }
+}
+
+/// The press `press` in `window` was explained and is run by nobody. The hand is on the key still, and a key that stays down is sent again and again by the system: those repeats are the
+/// explanation's too, and are taken here (`heard`), before a key mode, a sequence or a command of the keymap can hear them and before the pane does. It is the repeats only: `key_repeat` tells
+/// them from a press of a hand, which goes where it goes, and so does the first press of another key, which ends this.
+pub fn take_repeats_of(window: AnyWindowHandle, press: &Keystroke) {
+    EXPLAINED.with(|explained| *explained.borrow_mut() = Some(Explained { window, key: press.key.clone(), modifiers: press.modifiers }));
+}
+
+/// Whether `keystroke` is a repeat of the key that was explained last (`take_repeats_of`). Anything else that is not a modifier by itself ends it.
+fn explained_repeat(keystroke: &Keystroke, window: &Window) -> bool {
+    EXPLAINED.with(|explained| {
+        let mut explained = explained.borrow_mut();
+        let Some(was) = explained.as_ref() else { return false };
+        if chains::is_modifier(&keystroke.key) {
+            return false;
+        }
+        if was.window == window.window_handle()
+            && was.key == keystroke.key
+            && was.modifiers == keystroke.modifiers
+            && crate::key_repeat::repeats(window, keystroke)
+        {
+            return true;
+        }
+        *explained = None;
+        false
+    })
 }
 
 /// What the chip lists: the chords that were pressed (the prefix, or the first chord of a sequence, and the ones after it), and what each key that
@@ -237,6 +273,10 @@ fn heard(keystroke: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
     // A press that is being given back goes on as it was pressed: this listener has had it.
     if GIVING_BACK.with(Cell::get) {
         return false;
+    }
+    // The system's repeat of a key that was just explained is no press of anybody.
+    if explained_repeat(keystroke, window) {
+        return true;
     }
     // A key mode that is on hears the press before the prefix, the sequences and the keymap do, except the key that goes on a wait: a prefix or
     // the first chord of a sequence has been pressed and its time is not over, so what comes next is theirs.
@@ -474,4 +514,5 @@ pub fn reset() {
     WAIT.with(|wait| *wait.borrow_mut() = Wait::default());
     MODE.with(|on| *on.borrow_mut() = On::default());
     LAST.with(|last| last.set(None));
+    EXPLAINED.with(|explained| *explained.borrow_mut() = None);
 }

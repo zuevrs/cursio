@@ -11,12 +11,13 @@ use super::edit::{self, Token};
 use super::layout::Layout;
 use super::table::{self, Row};
 use crate::config::KeysConfig;
-use gpui_kit::{KeyContext, Keymap, Keystroke};
+use gpui_kit::{Action, KeyContext, Keymap, Keystroke};
 
 /// The key context of the palette, spelled with `stringify!` as `table::CHAT` is: a name of the keymap that nobody reads as words.
 const PALETTE: &str = stringify!(Palette);
 
-/// What has the keyboard, as far as a press that no command has is concerned: the one that is given it then.
+/// What has the keyboard, as far as a press that no command has is concerned: the one that is given it then. The first three are what a pane has at rest; the others are what it has in a state of its own, where it
+/// reads the press itself (`Reads`) and the program or the field is not given it the way it is at rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Where {
     /// A Terminal pane: the shell or the program in it.
@@ -25,6 +26,25 @@ pub enum Where {
     Thread,
     /// Any other pane or panel: whatever it keeps its keyboard for.
     Other,
+    /// A Terminal pane in copy mode: every key moves its cursor over what the pane keeps, or does nothing, and the program hears none.
+    CopyMode,
+    /// A Terminal pane at the prompt of a shell that Tab asks what the line can be completed with.
+    Completion,
+    /// A Terminal pane in which Option is Alt: the program is given an Escape before the key.
+    AltKey,
+    /// A Terminal pane in which Option types what the keyboard makes of the key: the program is given that text.
+    OptionText,
+    /// A Thread with a question that waits, whose card has the keyboard.
+    Question,
+}
+
+/// What a pane says of a press that it reads by itself, in the state it is in: the part of the answer that the keymap cannot give.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reads {
+    /// The press is a command of the pane's own, which no row of the table has: its words and its place.
+    Command(String, Place),
+    /// The press is not the program's or the field's at rest: this is who gets it.
+    GivenTo(Where),
 }
 
 /// Where a command's key works, as the table has it.
@@ -119,11 +139,30 @@ pub struct Said {
 /// `keys` is what the file says of the keys, `layout` the keyboard in use where the system can say it (the key that stands for a chord is told from it), `armed` what the window listens for besides
 /// chords, and `here` what has the keyboard.
 pub fn said(press: &Keystroke, stack: &[KeyContext], keymap: &Keymap, keys: &KeysConfig, layout: Option<&Layout>, armed: &Armed, here: Where) -> Said {
+    said_with(press, stack, keymap, keys, layout, armed, here, &|_| true)
+}
+
+/// `said` for a pane that leaves the press of a command's key to what is behind it in some states: `takes` says, for the action of each binding, whether its handler takes the press as the pane
+/// stands now. A handler that passes the press on is no holder of it, and is not told as one: the press goes to the next binding, and where there is none to the pane.
+#[allow(clippy::too_many_arguments)]
+pub fn said_with(
+    press: &Keystroke,
+    stack: &[KeyContext],
+    keymap: &Keymap,
+    keys: &KeysConfig,
+    layout: Option<&Layout>,
+    armed: &Armed,
+    here: Where,
+    takes: &dyn Fn(&dyn Action) -> bool,
+) -> Said {
     let chord = Chord::new(edit::mods_of(press), &press.key);
     let (found, _) = keymap.bindings_for_input(std::slice::from_ref(press), stack);
     let mut holders: Vec<Holder> = Vec::new();
     for binding in &found {
         let action = binding.action();
+        if !takes(action) {
+            continue;
+        }
         let row = table::all().iter().find(|row| row.action().partial_eq(action));
         let holder = match row {
             Some(row) => Holder { title: row.title().to_string(), place: place_in(row, stack), bound: stands_for(row, keys, &chord, layout) },
@@ -234,6 +273,16 @@ impl Said {
         self
     }
 
+    /// The pane reads the press in a way of its own, as it stands now (`Reads`): a command of its own, which is the last place the press goes to like the keys a Thread reads (`read_by_the_pane`), or a
+    /// recipient other than the one it has at rest. A recipient is told only where no command has the press and no listener of the window took it first: there is nobody else to say it of.
+    pub fn read_by(self, reads: Reads) -> Said {
+        match reads {
+            Reads::Command(what, place) => self.read_by_the_pane(&what, place),
+            Reads::GivenTo(who) if self.starts.is_none() && self.goes_to.is_some() => Said { goes_to: Some(who), ..self },
+            Reads::GivenTo(_) => self,
+        }
+    }
+
     /// The whole answer in one line, in the order a person asks: what the key does, and then what is behind it.
     pub fn words(&self) -> String {
         let keys = self.received.as_str();
@@ -251,6 +300,11 @@ impl Said {
             }
             (None, None, Some(Where::Terminal)) => tr_f!("{keys} is no key of a command here, so the shell or program in this pane gets it", keys = keys),
             (None, None, Some(Where::Thread)) => tr_f!("{keys} is no key of a command here, so the message field of this Thread gets it", keys = keys),
+            (None, None, Some(Where::CopyMode)) => tr_f!("{keys} is no key of a command here, so copy mode takes it and the program in this pane is not given it", keys = keys),
+            (None, None, Some(Where::Completion)) => tr_f!("{keys} is no key of a command here, so this pane asks the shell what the line can be completed with: with two answers or more a list opens, and with fewer the shell is given the Tab", keys = keys),
+            (None, None, Some(Where::AltKey)) => tr_f!("{keys} is no key of a command here, so the shell or program in this pane gets it as Alt: an Escape before the key", keys = keys),
+            (None, None, Some(Where::OptionText)) => tr_f!("{keys} is no key of a command here, so this pane types what the key makes on this keyboard, and the shell or program gets that text", keys = keys),
+            (None, None, Some(Where::Question)) => tr_f!("{keys} is no key of a command here, so the card of the question that waits gets it", keys = keys),
             (None, None, _) => tr_f!("{keys} is no key of a command here, so this pane gets it", keys = keys),
         };
         // A press that arrived as another key than the command's own (its twin on this keyboard): the key the command is written under.
@@ -264,3 +318,6 @@ impl Said {
         [Some(first), stands_for, behind, self.cost.clone()].into_iter().flatten().collect::<Vec<_>>().join(". ")
     }
 }
+
+#[cfg(test)]
+mod reads_tests;

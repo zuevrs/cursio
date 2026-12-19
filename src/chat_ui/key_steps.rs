@@ -29,78 +29,99 @@ pub(super) fn opens_everything(look: ModeLook, setting_id: &str, value: &str) ->
     super::mode_rows::kind_of(look, setting_id, value) == Some(ModeKind::FullAccess)
 }
 
+/// What a key that steps a setting asks of the agent, worked out before it asks: the key does it (`take_step`), and `Explain a shortcut` asks whether it would, with nothing done.
+pub(super) enum Step {
+    /// The switch of the plan, where it is an option of its own beside the mode.
+    Plan(super::access::PlanSwitch),
+    /// The mode that follows, as the menu of the mode asks for it (`access_pick`).
+    Mode { id: String, value: String, called: Called },
+    /// Another setting that goes to its next value (`set`), with the note that the menu's pick leaves where it leaves one.
+    Set { id: String, value: String, called: Option<Called> },
+}
+
 impl ChatView {
-    /// Shift-Tab in the field: the agent is asked for the mode that follows the one that is on in its list, as the menu of the mode asks for it (`access_pick`). It says whether it asked: where
-    /// the agent lists no mode, or none but the one that is on, the key is for what it was before.
-    pub(super) fn step_mode(&mut self, cx: &mut Context<Self>) -> bool {
+    /// Shift-Tab in the field: the mode that follows the one that is on in the agent's list. None where the agent lists no mode, or none but the one that is on: the key is for what it was before.
+    pub(super) fn mode_step(&self, cx: &App) -> Option<Step> {
         let setup = self.setup_for_count(cx);
         // Where the plan is an option of its own beside the mode (Codex's collaboration mode), the key is the switch of the plan, as it is on the agent's own screen; a plan that is a value of the
         // mode itself (Claude's) is one of the values that the walk below goes through.
         if let Some(switch) = super::access::plan_of(&setup.who, &setup.footer, None).and_then(|plan| plan.plan).filter(|switch| !switch.in_mode) {
-            self.access_plan(&switch, None, cx);
-            return true;
+            return Some(Step::Plan(switch));
         }
         // omp's approval mode stands where a mode does, but a key that is pressed again and again, and without looking, never walks it: it is chosen from the menu.
-        let Some(control) = setup.footer.mode.as_ref().filter(|control| control.id != omp_approval::ID) else {
-            return false;
-        };
+        let control = setup.footer.mode.as_ref().filter(|control| control.id != omp_approval::ID)?;
         let look = super::mode_rows::look_of(&setup.who);
         let at = control.rows.iter().position(|row| row.current);
-        let Some(next) = after(control.rows.len(), at, |place| opens_everything(look, &control.id, &control.rows[place].value)) else {
-            return false;
-        };
+        let next = after(control.rows.len(), at, |place| opens_everything(look, &control.id, &control.rows[place].value))?;
         let row = &control.rows[next];
-        let called = Called { what: WHAT_MODE, title: row.title.clone() };
-        let (id, value) = (control.id.clone(), row.value.clone());
-        self.access_pick(id, value, Some(called), cx);
-        true
+        Some(Step::Mode { id: control.id.clone(), value: row.value.clone(), called: Called { what: WHAT_MODE, title: row.title.clone() } })
     }
 
-    /// Option-P in the field: the agent is asked for the model that follows the one that is on in its list, going round to the first after the last, as the menu of the model asks for it (`set`,
-    /// with the note that a pick there leaves). It says whether it asked: where the agent lists no model, or none but the one that is on, the key is for what it was.
-    pub(super) fn step_model(&mut self, cx: &mut Context<Self>) -> bool {
+    /// Option-P in the field: the model that follows the one that is on in the agent's list, going round to the first after the last. None where the agent lists no model, or none but the one that is on,
+    /// and the key is for what it was.
+    pub(super) fn model_step(&self, cx: &App) -> Option<Step> {
         let setup = self.setup_for_count(cx);
-        let Some(control) = setup.footer.model.as_ref() else {
-            return false;
-        };
+        let control = setup.footer.model.as_ref()?;
         let at = control.rows.iter().position(|row| row.current);
-        let Some(next) = after(control.rows.len(), at, |_| false) else {
-            return false;
-        };
+        let next = after(control.rows.len(), at, |_| false)?;
         let row = &control.rows[next];
-        let called = Called { what: WHAT_MODEL, title: row.title.clone() };
-        let (id, value) = (control.id.clone(), row.value.clone());
-        self.set(id, value, Some(called), cx);
-        true
+        Some(Step::Set { id: control.id.clone(), value: row.value.clone(), called: Some(Called { what: WHAT_MODEL, title: row.title.clone() }) })
     }
 
-    /// Option-T in the field: the agent is asked for the level of how much it thinks that follows the one that is on, going round. Where the agent lists none (a level that its own settings force has no
-    /// list either) or has only the one that is on, the key is for what it was.
-    pub(super) fn step_thinking(&mut self, cx: &mut Context<Self>) -> bool {
+    /// Option-T in the field: the level of how much the agent thinks that follows the one that is on, going round. None where the agent lists none (a level that its own settings force has no list
+    /// either) or has only the one that is on, and the key is for what it was.
+    pub(super) fn thinking_step(&self, cx: &App) -> Option<Step> {
         let setup = self.setup_for_count(cx);
-        let Some((control, id)) = setup.footer.model.as_ref().and_then(|control| control.levels_id.clone().map(|id| (control, id))) else {
-            return false;
-        };
+        let (control, id) = setup.footer.model.as_ref().and_then(|control| control.levels_id.clone().map(|id| (control, id)))?;
         let at = control.levels.iter().position(|row| row.current);
-        let Some(next) = after(control.levels.len(), at, |_| false) else {
-            return false;
-        };
+        let next = after(control.levels.len(), at, |_| false)?;
         let row = &control.levels[next];
-        let called = Called { what: WHAT_THINKING, title: row.label.clone() };
-        let value = row.value.clone();
-        self.set(id, value, Some(called), cx);
+        Some(Step::Set { id, value: row.value.clone(), called: Some(Called { what: WHAT_THINKING, title: row.label.clone() }) })
+    }
+
+    /// Option-O in the field: fast mode the other way, as the switch in the menu of the model does it (and with no note, as that row leaves none). None where the agent has no fast mode, and the key is
+    /// for what it was.
+    pub(super) fn fast_step(&self, cx: &App) -> Option<Step> {
+        let setup = self.setup_for_count(cx);
+        let switch = chat_offer::fast_switch(&setup.footer)?;
+        let value = if switch.on { switch.off_value } else { switch.on_value };
+        Some(Step::Set { id: switch.id, value, called: None })
+    }
+
+    /// Asks the agent for what a key stepped (`Step`).
+    fn take_step(&mut self, step: Step, cx: &mut Context<Self>) {
+        match step {
+            Step::Plan(switch) => self.access_plan(&switch, None, cx),
+            Step::Mode { id, value, called } => self.access_pick(id, value, Some(called), cx),
+            Step::Set { id, value, called } => self.set(id, value, called, cx),
+        }
+    }
+
+    /// Shift-Tab in the field: the agent is asked for the next mode of its list. It says whether it asked.
+    pub(super) fn step_mode(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(step) = self.mode_step(cx) else { return false };
+        self.take_step(step, cx);
         true
     }
 
-    /// Option-O in the field: fast mode is asked for the other way, as the switch in the menu of the model does it (and with no note, as that row leaves none). Where the agent has no fast mode the key is
-    /// for what it was.
+    /// Option-P in the field: the agent is asked for the next model of its list, as the menu of the model asks for it (with the note that a pick there leaves). It says whether it asked.
+    pub(super) fn step_model(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(step) = self.model_step(cx) else { return false };
+        self.take_step(step, cx);
+        true
+    }
+
+    /// Option-T in the field: the agent is asked for the next level of how much it thinks. It says whether it asked.
+    pub(super) fn step_thinking(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(step) = self.thinking_step(cx) else { return false };
+        self.take_step(step, cx);
+        true
+    }
+
+    /// Option-O in the field: fast mode is asked for the other way. It says whether it asked.
     pub(super) fn switch_fast(&mut self, cx: &mut Context<Self>) -> bool {
-        let setup = self.setup_for_count(cx);
-        let Some(switch) = chat_offer::fast_switch(&setup.footer) else {
-            return false;
-        };
-        let value = if switch.on { switch.off_value } else { switch.on_value };
-        self.set(switch.id, value, None, cx);
+        let Some(step) = self.fast_step(cx) else { return false };
+        self.take_step(step, cx);
         true
     }
 

@@ -7,18 +7,20 @@
 //! (`listen::mode_would`), and a Thread reads some keys of its own that no command of the table has (`ChatView::reads_by_itself`).
 //!
 //! The wait is only what the person asked for, and it ends on the first of:
-//! - the press, which is explained (a modifier alone is not one: it goes on, and the wait with it);
+//! - the press, which is explained (a modifier alone is not one: it goes on, and the wait with it). A key that stays down is sent again and again by the system, and each repeat is a press that the
+//!   explanation was not for: the window's own hearing takes the repeats of the key that was explained (`listen::take_repeats_of`), until it is let go of or the first press of another key comes;
 //! - Esc, which is taken and not given to the pane either;
 //! - eight seconds with no key;
 //! - the window losing the keyboard of the system, or the keyboard leaving the pane it was in (a press that finds either has ended the wait first, and goes where it would have gone);
 //! - secure input: the command is not offered a password prompt, Secure Keyboard Entry turned on, or either coming on during the wait. The pane's program is typing something that no one else may read.
 //!
-//! Nothing here listens to the system, writes down what is typed or keeps anything: the wait is a subscription of the window that is dropped when it ends, and no event is guessed (a key that the
-//! system never delivers is not heard). The line that asks for the press and the line that answers are said at the foot and are not put in the list of notices (`tell_to_read_unlisted`), which
+//! Nothing here listens to the system or writes down what is typed: the wait is a subscription of the window that is dropped when it ends, and no event is guessed (a key that the
+//! system never delivers is not heard). The only thing kept after the press is the name of the key that was explained and its modifiers, so that its repeats are told from a press of a hand; it goes at the
+//! first press of another key. The line that asks for the press and the line that answers are said at the foot and are not put in the list of notices (`tell_to_read_unlisted`), which
 //! keeps what the foot says: the answer names the key that was pressed, and a letter that was typed is not written down.
 
 use super::*;
-use crate::keymap::explain::{self, Place, Where};
+use crate::keymap::explain::{self, Where};
 use crate::keymap::{listen, live};
 use gpui_kit::KeystrokeEvent;
 
@@ -105,6 +107,17 @@ impl Workspace {
         }
     }
 
+    /// What the pane reads of the press by itself, as it stands now, after the commands of the keymap have had it: a Terminal in copy mode, at a prompt that Tab asks, or with a list open; a Thread with a
+    /// question that waits. None where the press goes to the program or to the field as it does at rest.
+    fn pane_reads(&self, pane: PaneId, press: &gpui_kit::Keystroke, window: &Window, cx: &gpui_kit::App) -> Option<explain::Reads> {
+        let held = self.panes.get(&pane)?;
+        match self.explain_where(pane) {
+            Where::Thread => held.chat.as_ref()?.read(cx).key_reads(press, window, cx),
+            Where::Terminal => held.view.read(cx).reads_by_itself(press, cx),
+            _ => None,
+        }
+    }
+
     /// A press while the window waits for one. Whether the wait took it, so that nothing else hears it.
     fn explain_heard(&mut self, event: &KeystrokeEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(pane) = self.explaining.as_ref().map(|waiting| waiting.pane) else { return false };
@@ -129,21 +142,25 @@ impl Workspace {
         }
         let layout = crate::app::keyboard_layout(cx);
         let here = self.explain_where(pane);
+        // A Thread leaves the press of some commands' keys to what is behind them where it has nothing to do for them (a mode to step, a model to switch to): those are no holders of the press then.
+        let thread = self.panes.get(&pane).filter(|_| here == Where::Thread).and_then(|held| held.chat.clone());
         let mut said = {
             let keymap = cx.key_bindings();
             let keymap = keymap.borrow();
-            explain::said(press, &event.context_stack, &keymap, &live::keys(), layout.as_ref(), &live::armed(), here)
+            let takes = |action: &dyn gpui_kit::Action| thread.as_ref().is_none_or(|thread| thread.read(cx).takes_the_key_of(action, press, cx));
+            explain::said_with(press, &event.context_stack, &keymap, &live::keys(), layout.as_ref(), &live::armed(), here, &takes)
         };
-        // What the window's own hearing does first is held back while the wait is on (`listen::hold`), so it is asked: the key mode that is on takes the press before anything else does. And a Thread
-        // reads some keys by itself after the keymap has had its turn.
+        // What the window's own hearing does first is held back while the wait is on (`listen::hold`), so it is asked: the key mode that is on takes the press before anything else does. And the pane
+        // reads some keys by itself after the keymap has had its turn, in the state it is in (a Terminal in copy mode, a Thread with a question that waits).
         if let Some((mode, does)) = listen::mode_would(window.window_handle(), press, &event.context_stack) {
             said = said.in_key_mode(&mode, &does);
-        } else if here == Where::Thread
-            && let Some(what) = crate::chat_ui::ChatView::reads_by_itself(press)
-        {
-            said = said.read_by_the_pane(what, Place::Thread);
+        } else if let Some(reads) = self.pane_reads(pane, press, window, cx) {
+            said = said.read_by(reads);
         }
+        // The wait is over. The hand is on the key still, and the system sends it again and again: those repeats are the explanation's too, and the window's own hearing takes them before any
+        // key mode, sequence or command can (`listen::take_repeats_of`). A press of a hand after the key was let go of goes where it goes.
         self.explaining = None;
+        listen::take_repeats_of(window.window_handle(), press);
         self.tell_to_read_unlisted(said.words(), cx);
         true
     }

@@ -1272,6 +1272,9 @@ mod explain_key_window_tests;
 // What the answer says against where the press really goes: Russian presses, the keyboard moving between a Terminal and a Thread, two commands on one key, a key mode, and what is kept.
 #[cfg(all(test, feature = "offscreen"))]
 mod explain_key_recipient_window_tests;
+// The same for the states a pane has of its own (copy mode, Option held with a letter, a permission that waits and a card that has the keyboard), and for the repeats of a key that was explained and is held.
+#[cfg(all(test, feature = "offscreen"))]
+mod explain_key_modes_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod key_mode_palette_tests;
 // The window as the editor of a colour scheme sees it: the preview and the way back (`build185_rex_theme_editor`).

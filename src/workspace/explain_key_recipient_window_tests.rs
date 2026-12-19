@@ -20,7 +20,7 @@ use std::rc::Rc;
 gpui_kit::actions!(explain_key_recipient_tests, [ProbedDeep, ProbedWide]);
 
 /// The press of the key of the Latin `place` on a Russian keyboard, as the Mac hands it to GPUI.
-fn russian(place: &str, held: Mods) -> Keystroke {
+pub(super) fn russian(place: &str, held: Mods) -> Keystroke {
     let layout = nine().into_iter().find(|(name, _)| *name == "Russian").expect("the nine layouts have a Russian one").1;
     let at = POSITIONS.iter().position(|(_, legend)| *legend == place).expect("a key of the main block");
     let arrived = layout.delivered(at, held);
@@ -33,7 +33,7 @@ fn russian(place: &str, held: Mods) -> Keystroke {
 }
 
 /// A press that is made by hand, as the keyboard makes it, through the window's own input path.
-fn press_as(cx: &mut TestAppContext, scene: &Scene, keystroke: Keystroke) {
+pub(super) fn press_as(cx: &mut TestAppContext, scene: &Scene, keystroke: Keystroke) {
     settle(cx, scene);
     cx.dispatch_keystroke(scene.handle, keystroke);
     cx.run_until_parked();
@@ -53,7 +53,7 @@ fn a_thread() -> [crate::chat::Event; 6] {
 }
 
 /// The window of two panes with the keyboard in the first: the pane 100 is a Terminal and the pane 101 a Thread.
-fn scene_of_a_terminal_and_a_thread(cx: &mut TestAppContext, keys: &KeysConfig) -> Scene {
+pub(super) fn scene_of_a_terminal_and_a_thread(cx: &mut TestAppContext, keys: &KeysConfig) -> Scene {
     let scene = scene_with(cx, keys);
     let events = a_thread();
     cx.update(|cx| {
@@ -82,18 +82,18 @@ fn scene_of_a_terminal_and_a_thread(cx: &mut TestAppContext, keys: &KeysConfig) 
 }
 
 /// The keyboard goes to `pane`, as a press on it takes it there.
-fn give_the_keyboard_to(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) {
+pub(super) fn give_the_keyboard_to(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) {
     cx.update_window(scene.handle, |_, window, cx| scene.ws.update(cx, |ws, cx| ws.focus_pane(pane, window, cx))).expect("the window is open");
     settle(cx, scene);
 }
 
 /// What the Terminal pane `pane` was asked to send, one entry for each time.
-fn sent_to(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Vec<Vec<u8>> {
+pub(super) fn sent_to(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Vec<Vec<u8>> {
     cx.update(|cx| scene.ws.read(cx).panes[&pane].terminal.read(cx).written_bytes())
 }
 
 /// The words in the field of the Thread `pane`.
-fn draft_of(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> String {
+pub(super) fn draft_of(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> String {
     cx.update(|cx| scene.ws.read(cx).panes[&pane].chat.as_ref().map(|chat| chat.read(cx).draft(cx)).unwrap_or_default())
 }
 
@@ -106,7 +106,7 @@ fn find_is_open(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> bool {
     cx.update(|cx| scene.ws.read(cx).panes[&pane].chat.as_ref().is_some_and(|chat| chat.read(cx).find_is_open()))
 }
 
-fn default_keys() -> KeysConfig {
+pub(super) fn default_keys() -> KeysConfig {
     KeysConfig::default()
 }
 
@@ -141,7 +141,7 @@ fn a_cyrillic_letter_is_said_to_be_the_panes_in_a_terminal_and_in_a_thread_in_tu
     assert_eq!(draft_of(cx, &scene, 101), "л", "the next press of it is typed in the field of the Thread, as the line said");
 }
 
-fn chars_as_bytes(text: &str) -> Vec<u8> {
+pub(super) fn chars_as_bytes(text: &str) -> Vec<u8> {
     text.as_bytes().to_vec()
 }
 

@@ -12403,6 +12403,22 @@ On this keyboard {keys} stands for {bound}	На этой клавиатуре {k
 {command} has the same key and never gets it	У команды {command} та же клавиша, но она её не получает
 When no next key comes, {command} runs	Если следующей клавиши нет, запускается {command}
 {keys} runs {command} in the key mode {mode}, and the pane is not given it	{keys} запускает {command} в режиме клавиш «{mode}», и панель её не получает
+{keys} is no key of a command here, so copy mode takes it and the program in this pane is not given it	{keys} здесь не клавиша команды, поэтому её берёт режим копирования, а программа в этой панели её не получает
+{keys} is no key of a command here, so this pane asks the shell what the line can be completed with: with two answers or more a list opens, and with fewer the shell is given the Tab	{keys} здесь не клавиша команды, поэтому эта панель спрашивает у оболочки, чем можно дополнить строку: при двух ответах и больше открывается список, а при меньшем числе Tab отдаётся оболочке
+{keys} is no key of a command here, so the shell or program in this pane gets it as Alt: an Escape before the key	{keys} здесь не клавиша команды, поэтому оболочка или программа в этой панели получает её как Alt: Escape перед клавишей
+{keys} is no key of a command here, so this pane types what the key makes on this keyboard, and the shell or program gets that text	{keys} здесь не клавиша команды, поэтому эта панель печатает то, что клавиша даёт на этой клавиатуре, а оболочка или программа получает этот текст
+{keys} is no key of a command here, so the card of the question that waits gets it	{keys} здесь не клавиша команды, поэтому её получает карточка вопроса, который ждёт ответа
+Scroll the history up a page	Прокрутить историю на страницу вверх
+Scroll the history down a page	Прокрутить историю на страницу вниз
+Scroll to the oldest line	Прокрутить к самой старой строке
+Scroll to the newest line	Прокрутить к самой новой строке
+Take the rest of the suggestion	Принять остаток подсказки
+Take the next word of the suggestion	Принять следующее слово подсказки
+Move in the list that Tab opened	Двигаться по списку, который открыл Tab
+Take the chosen word of the list that Tab opened	Взять выбранное слово из списка, который открыл Tab
+Bring the keyboard to the card that asks	Перевести клавиатуру на карточку вопроса
+Pick row {number} of the question that waits	Выбрать строку {number} вопроса, который ждёт ответа
+Hide or show the card of the question that waits	Скрыть или показать карточку вопроса, который ждёт ответа
 Show or hide the plan	Показать или скрыть план
 Pick the access	Выбрать доступ
 A password is being typed here, so no key is listened for	Здесь вводят пароль, поэтому клавиши не слушаются

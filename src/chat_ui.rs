@@ -649,6 +649,8 @@ mod tips;
 mod shell_line;
 // The two chords of the field that Cursor's Composer has for its menus: the next level of how much the agent thinks, and the menu of the access (b3291).
 mod field_keys;
+// What the Thread does with a press by itself in the state it is in, asked as a dry run for `Explain a shortcut`.
+mod key_reads;
 // A failed turn that wrote something offers `Continue` beside `Try again`: what the turn wrote is read off the Thread's rows (b3290).
 mod failed_continue;
 // `Mark as unread` on a Thread: where the read mark stands goes back over the work of the last turn, so that its `New` line comes back (b3289).

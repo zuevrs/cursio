@@ -1057,6 +1057,8 @@ mod foot_card_press_beside;
 mod key_steps;
 // The three keys that switch what the footer shows from the field: Option-P the model, Option-T how much it thinks, Option-O fast mode; only where the agent lists the thing.
 mod model_keys;
+// What `Explain a shortcut` asks of a Thread, in the states that change where a press goes, against what the press then does.
+mod key_reads;
 // Shift-Tab in a Codex Thread turns the plan on and off, as Codex's own screen does, and asks for no other setting.
 mod codex_plan_key;
 // Find in the plan: the steps of the open plan that say what the Thread's find looks for are lit (b3569).

@@ -1344,12 +1344,23 @@ impl ChatView {
         card_takes(Keyboard::Card { used: self.ask.draft.keys }, Moment::Return { held })
     }
 
+    /// Whether the ask that waits is a permission that is drawn open and was made for this conversation: the card that Tab brings the keyboard to (`ask_take_keyboard`).
+    fn card_has_room_for_the_keyboard(&self, ask: &Ask, spec: &Spec) -> bool {
+        spec.permits() && !self.ask.draft.shut && self.ask.of == Some(place_of(ask))
+    }
+
+    /// Whether Tab would bring the keyboard into the card that asks, as `ask_take_keyboard` would, with nothing done: for `Explain a shortcut`.
+    pub(super) fn ask_would_take_keyboard(&self, cx: &App) -> bool {
+        let Some((ask, ix)) = self.ask_now(cx) else { return false };
+        self.card_has_room_for_the_keyboard(&ask, &self.ask_spec(&ask, ix, cx))
+    }
+
     /// Tab (or Shift-Tab) with a permission waiting and the keyboard elsewhere in the chat: the keyboard goes into the card, to the
     /// primary button, or to the first when it was Shift-Tab, and the ring is drawn there. Whether the card took it.
     pub(super) fn ask_take_keyboard(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((ask, ix)) = self.ask_now(cx) else { return false };
         let spec = self.ask_spec(&ask, ix, cx);
-        if !spec.permits() || self.ask.draft.shut || self.ask.of != Some(place_of(&ask)) {
+        if !self.card_has_room_for_the_keyboard(&ask, &spec) {
             return false;
         }
         let count = spec.permit_acts().len();
