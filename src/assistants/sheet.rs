@@ -186,14 +186,15 @@ pub fn may_settle_home(one: &Assistant) -> bool {
 /// Gives a personal assistant that is allowed in nothing a folder of its own to work in (`Store::home_of`): made now, empty, and allowed to it alone, so that it can be talked to with no Project and
 /// reaches none of the person's. It is no Project that anyone named (`is_home`: the sheet does not show it and a change of the Projects leaves it). It allows nothing else: a Project that was taken back
 /// from the assistant stays taken back, and what was tied to it stays ended. An assistant that has any allowance, and one that is a Project's own, is left as it is (`may_settle_home`). Says whether a
-/// folder was made.
+/// folder was made. Where it cannot be made the answer is `Fault::Home` with the reason, and nothing is allowed: the assistant stays as it was, allowed nowhere, no Project of the person's is put in
+/// its place, and the same call goes on from there once the folder can be made.
 pub fn settle_home(store: &Store, id: &AssistantId) -> Result<bool, Fault> {
     let one = store.read().get(id).cloned().ok_or_else(|| Fault::Unknown(id.clone()))?;
     if !may_settle_home(&one) {
         return Ok(false);
     }
     let home = store.home_of(id, &one.name);
-    crate::atomic_file::make_private_folders(&home).map_err(|error| Fault::Disk(crate::io_words::why(&error)))?;
+    crate::atomic_file::make_private_folders(&home).map_err(|error| Fault::Home(crate::io_words::why_at(&home, &error)))?;
     allow(store, id, &home)?;
     Ok(true)
 }

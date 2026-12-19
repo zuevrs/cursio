@@ -586,16 +586,26 @@ impl Workspace {
                 // It has no Project to work in: a card over the line that was pressed asks which one, and its Thread opens once the person has allowed it. The sheet that changes it is not opened: the
                 // person asked for the conversation and not for a change. The card offers a personal assistant a folder of its own beside the Projects, so that a person who allows none still gets the
                 // conversation. Where the window lists no Project there is nothing to choose: it works in a folder of its own then, as one that was made with no Project does, and its Thread opens there.
+                // Where that folder cannot be made, what is said is why: no Project is asked for, for none is what is wrong, and the next press is the retry, of the same assistant.
                 let anchor = self.assistants.asked_at.take();
                 if self.open_assistant_allow(id.clone(), anchor, window, cx) {
                     Said::Shown
-                } else if self.assistant_settle_home(&id) {
-                    match self.assistant_act(id.as_str(), cx) {
-                        Act::Allow(_) => self.assistant_cannot(tr!("No Project yet: open a folder first").to_string(), cx),
-                        act => self.assistant_do(act, window, cx),
-                    }
                 } else {
-                    self.assistant_cannot(tr!("No Project yet: open a folder first").to_string(), cx)
+                    match self.assistant_settle_home(&id) {
+                        Ok(true) => match self.assistant_act(id.as_str(), cx) {
+                            Act::Allow(_) => self.assistant_cannot(tr!("No Project yet: open a folder first").to_string(), cx),
+                            act => self.assistant_do(act, window, cx),
+                        },
+                        Ok(false) => self.assistant_cannot(tr!("No Project yet: open a folder first").to_string(), cx),
+                        Err(fault) => {
+                            let name = self.assistants.store.read().get(&id).map(|one| one.name.clone()).unwrap_or_default();
+                            let words = match &fault {
+                                crate::assistants::Fault::Home(why) => tr_f!("{name}'s own folder could not be made: {why}", name = name, why = why),
+                                other => format!("{name}: {}", super::assistant_sheet::fault_words(other)),
+                            };
+                            self.assistant_cannot(words, cx)
+                        }
+                    }
                 }
             }
             Act::Repair { words, id, next, key } => {

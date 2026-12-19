@@ -12244,6 +12244,8 @@ From {title}, message {n}	Из {title}, сообщение {n}
 In {project} on this Computer, for this assistant alone	В Проекте {project} на этом Компьютере, только для этого помощника
 In its own folder on this Computer, for this assistant alone	В своей папке на этом Компьютере, только для этого помощника
 Its own folder	Своя папка
+Its own folder could not be made: {why}	Папку помощника не удалось создать: {why}
+{name}'s own folder could not be made: {why}	Папку помощника {name} не удалось создать: {why}
 It cannot run now: {why}	Сейчас он не может запуститься: {why}
 What it was turned on for has changed: {what}	Изменилось то, для чего вы его включили: {what}
 Last: {what}, {when}	Последнее: {what}, {when}

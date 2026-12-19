@@ -84,6 +84,8 @@ pub(crate) mod fixtures;
 #[cfg(test)]
 mod handover_tests;
 #[cfg(test)]
+mod home_refused_tests;
+#[cfg(test)]
 mod journey_tests;
 #[cfg(test)]
 mod lifecycle_tests;
@@ -146,6 +148,9 @@ pub enum Fault {
     NoBinding(id::BindingId),
     /// The binding is not for the use that was asked of it.
     Binding(binding::Mismatch),
+    /// The folder of its own that a personal assistant works in could not be made (the words of `io_words::why_at` say why): the assistant is kept as it is, allowed nowhere, and the same
+    /// call is made again once the folder can be made, for the assistant is the same one.
+    Home(String),
 }
 
 impl std::fmt::Display for Fault {
@@ -168,6 +173,7 @@ impl std::fmt::Display for Fault {
             Fault::Place(denied) => denied.fmt(out),
             Fault::NoBinding(_) => out.write_str("the assistant has no such binding: it may have been let go of"),
             Fault::Binding(mismatch) => mismatch.fmt(out),
+            Fault::Home(why) => write!(out, "a folder of its own could not be made for it: {why}"),
         }
     }
 }

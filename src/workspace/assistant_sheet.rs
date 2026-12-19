@@ -8,8 +8,9 @@
 //! WHAT IT SAYS BEFORE IT SAVES is the standing of the agent that was chosen where it is not simply ready (signed out, not installed, not here, with the one thing to do about it), and, for one
 //! that is changed, what the change does to the conversations it already has (`assistants::sheet::consequences`). It says one thing about what is wrong at a time, and never `Ready` for an agent
 //! that was only found. A NEW assistant needs no Project: the one of the folder that the person is in is already chosen where the window lists it, and the agent of the Thread in front too, and
-//! with none chosen it works in a folder of its own that is none of the person's (`assistants::sheet::settle_home`); a folder that is no listed Project is chosen with the system's own dialog,
-//! as a separate step. The list of the Projects of one that is changed is a set of ticks: it has its own `Done`, and a press anywhere else in the sheet, or Esc, puts it away before the sheet itself
+//! with none chosen it works in a folder of its own that is none of the person's (`assistants::sheet::settle_home`), and where that folder cannot be made the sheet stays with what was typed, says
+//! why, and the next press of Save goes on with the same assistant (`Sheet::retry`); a folder that is no listed Project is chosen with the system's own dialog, as a separate step. The list of the
+//! Projects of one that is changed is a set of ticks: it has its own `Done`, and a press anywhere else in the sheet, or Esc, puts it away before the sheet itself
 //! is left. `Create & open` makes the assistant and opens its Thread with the keyboard in the message field and nothing sent: no task is given and no message is made for the person. What the sheet
 //! asks and how it saves is `crate::assistants::sheet`; this file draws it and takes the keys.
 //!
@@ -130,6 +131,9 @@ pub(super) struct Sheet {
     pub(super) fault: Option<String>,
     /// The part that is refused, for the field to say it.
     refused: Option<Stop>,
+    /// Once a press of Save has written the assistant and its folder of its own could not be made, the form that the next press saves with: the same assistant, at the revision that press left. Without it a
+    /// sheet that makes an assistant would make a second one, and one that changes an assistant would be refused as out of date.
+    retry: Option<Which>,
     /// What has the keyboard where none of the fields does, so that a key is never typed into the pane under the sheet.
     focus: FocusHandle,
     stop: Stop,
@@ -390,6 +394,7 @@ pub(super) fn fault_words(fault: &crate::assistants::Fault) -> String {
         Fault::Stale { .. } => tr!("It was changed somewhere else meanwhile: close this and open it again").to_string(),
         Fault::Archived(_) => tr!("It was put away meanwhile: bring it back from the list first").to_string(),
         Fault::Unknown(_) => tr!("That assistant is not there any more").to_string(),
+        Fault::Home(why) => tr_f!("Its own folder could not be made: {why}", why = why),
         other => {
             let said = other.to_string();
             let mut letters = said.chars();
@@ -563,6 +568,7 @@ impl Workspace {
             scroll: ScrollHandle::new(),
             fault: None,
             refused: None,
+            retry: None,
             focus,
             stop: Stop::Name,
             more,
@@ -645,14 +651,31 @@ impl Workspace {
             self.assistant_sheet_go(stop, window, cx);
             return;
         }
-        let (form, fields) = (sheet.form.clone(), sheet.fields.clone());
+        // What the sheet was opened for decides what comes after the save; what a press writes is the assistant that an earlier press went half through with, where there was one (`Sheet::retry`).
+        let (asked, form, fields) = (sheet.form.clone(), sheet.retry.clone().unwrap_or_else(|| sheet.form.clone()), sheet.fields.clone());
         let host = self.machine.clone().unwrap_or_default();
         match logic::save(&self.assistants.store, &form, &fields, &host) {
             Ok(id) => {
                 self.assistants.forget();
+                // An assistant that is left allowed in no Project is given its folder of its own. Where that cannot be done it was written all the same: the sheet stays with what was typed and says why,
+                // and the next press goes on with THIS assistant, so that no second one is made and no Project that the person did not name is allowed in its place.
+                if let Err(fault) = self.assistant_settle_home(&id) {
+                    if matches!(asked, Which::Edit { .. }) {
+                        // What the change took back is gone from the file, and what waited on it goes too, as it does when the change is whole.
+                        self.delegate_withdraw_lost(cx);
+                        self.mend_waiting_hand_offs();
+                    }
+                    let seen = self.assistants.store.read().get(&id).map(|one| one.revision);
+                    if let Some(sheet) = self.assistants.sheet.as_mut() {
+                        sheet.retry = seen.map(|seen| Which::Edit { id: id.clone(), seen });
+                        sheet.fault = Some(fault_words(&fault));
+                        sheet.refused = None;
+                    }
+                    cx.notify();
+                    return;
+                }
                 self.assistants.sheet = None;
-                self.assistant_settle_home(&id);
-                match form {
+                match asked {
                     // `Create & open`: its Thread opens with the keyboard in the message field, and nothing is sent. Where its agent cannot be started the assistant is made all the same and
                     // the window says what is the matter, so that what was typed is not lost.
                     Which::New => {
@@ -685,14 +708,14 @@ impl Workspace {
     }
 
     /// A personal assistant that is allowed in no Project (a new one with none chosen, or one that was changed to none) is given a folder of its own to work in (`assistants::sheet::settle_home`), so that it
-    /// can be talked to with no Project and reaches none of the person's. Where the folder cannot be made nothing is said here: the assistant is made all the same, and a press on it asks for a Project.
-    /// Says whether a folder was made.
-    pub(super) fn assistant_settle_home(&mut self, id: &AssistantId) -> bool {
-        let made = crate::assistants::sheet::settle_home(&self.assistants.store, id).unwrap_or(false);
+    /// can be talked to with no Project and reaches none of the person's. Says whether a folder was made, or why it could not be (`Fault::Home`): the assistant is kept all the same, and what the caller
+    /// says is that reason, not a request for a Project, for no Project is what is wrong. The same call is the retry.
+    pub(super) fn assistant_settle_home(&mut self, id: &AssistantId) -> Result<bool, crate::assistants::Fault> {
+        let made = crate::assistants::sheet::settle_home(&self.assistants.store, id)?;
         if made {
             self.assistants.forget();
         }
-        made
+        Ok(made)
     }
 
     /// The standing of the agent that the sheet has chosen for a part, as it is now.
