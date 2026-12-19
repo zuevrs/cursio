@@ -11,6 +11,12 @@
 //! build's refuses the WHOLE zip, and nothing has been written; only then is it opened (`extract`), into a folder of its own that nothing runs from, which holds nothing
 //! but plain files and folders that the list named when it is done (`only_what_was_named`: a link in a zip is no file of a build). `tar` itself, asked to open and not
 //! to keep a path as it is, refuses a `..` and an absolute path as well: that is the second wall, and this list is the first.
+//!
+//! A place goes to `tar` as a word of its command line only where the ANSI page of the computer holds every letter of it (`told_as_it_is`). Windows gives a program its words in that page, and a letter that
+//! the page has not arrives as the nearest one that it has (a letter with an accent as the plain letter, so that the name is the name of another folder, and a `-C` into that one goes through) or as `?` (`tar`
+//! cannot open the zip, or cannot go into the folder). A place with such a letter is given another way, which Windows takes as it is: the zip is the file that `tar` reads from its input, and the folder that
+//! `tar` writes into is the folder that it is started in. Where that cannot be done (the zip cannot be opened, the folder is not there, or its path is too long to start a program in) `tar` is not started and
+//! nothing is written.
 
 use super::{EXE, is_device};
 use crate::io_words;
@@ -32,13 +38,80 @@ pub(super) fn tar_program() -> PathBuf {
     }
 }
 
-/// Runs `tar` with these words and gives what it wrote to its output, or in words why it did not end well: `failed` makes the sentence of what it said of it (first line only).
-fn run(words: &[&OsStr], failed: fn(&[u8]) -> String) -> Result<Vec<u8>, String> {
-    let output = crate::os_exec::command(tar_program()).args(words).stdin(Stdio::null()).output().map_err(|error| io_words::not_started("tar", &error))?;
+/// What `tar` is given of a zip, and of the folder it writes into, where no word of its command line can say them (`told_as_it_is`).
+#[derive(Clone, Copy)]
+struct Given<'a> {
+    /// The zip: the file that `tar` reads from its input.
+    zip: &'a Path,
+    /// The folder that `tar` writes into, which is the folder that it is started in; none for a list, which writes nothing.
+    into: Option<&'a Path>,
+}
+
+/// Runs `tar` with these words and gives what it wrote to its output, or in words why it did not end well: `failed` makes the sentence of what it said of it (first line only). With a `Given`, `tar` is
+/// started in the folder it is to write into and reads the zip from its input: a zip that cannot be opened, and a folder that `tar` cannot be started in (it is not there, is no folder, or its path is longer
+/// than Windows starts a program in) end the run here with `tar` not started, and `tar` is never started in another folder instead.
+fn run(words: &[&OsStr], given: Option<Given<'_>>, failed: fn(&[u8]) -> String) -> Result<Vec<u8>, String> {
+    let mut command = crate::os_exec::command(tar_program());
+    command.args(words);
+    match given {
+        None => command.stdin(Stdio::null()),
+        Some(given) => {
+            let zip = std::fs::File::open(given.zip).map_err(|error| could_not_read(format!("{}: {}", io_words::why(&error), given.zip.display()).as_bytes()))?;
+            if let Some(into) = given.into {
+                command.current_dir(into);
+            }
+            command.stdin(Stdio::from(zip))
+        }
+    };
+    let output = command.output().map_err(|error| {
+        let error = match given.and_then(|given| given.into) {
+            Some(into) => io_words::start_failure_in(into, error),
+            None => error,
+        };
+        io_words::not_started("tar", &error)
+    })?;
     if output.status.success() {
         return Ok(output.stdout);
     }
     Err(failed(&output.stderr))
+}
+
+/// Whether the system's `tar` is told `place` by a word of its command line as it is: where every letter of it is in the ANSI page of the computer and comes back from it as it was (a plain path always
+/// does). Windows gives a program its words in that page, and what is not in it is turned into the nearest letter that is (the name of another folder) or into `?`. Nothing else does it: a Unix gives `tar` the letters as they are.
+#[cfg(windows)]
+fn told_as_it_is(place: &Path) -> bool {
+    place.to_str().is_some_and(|text| text.is_ascii() || ansi_page_holds(text))
+}
+
+#[cfg(not(windows))]
+fn told_as_it_is(_: &Path) -> bool {
+    true
+}
+
+/// Whether the ANSI page of this computer has every letter of `text` as a letter of its own: `text` goes into the page with the best fit off (a letter that the page has not is then no likeness of another one) and what
+/// comes back out of it is `text` itself. A page that cannot be asked so (the system speaks UTF-8) holds nothing here: a place with a letter outside ASCII is then given to `tar` the way that needs no page.
+#[cfg(windows)]
+fn ansi_page_holds(text: &str) -> bool {
+    /// The number that `WideCharToMultiByte` is given for the ANSI page of the computer.
+    const CP_ACP: u32 = 0;
+    /// The flag that keeps a letter that the page has not from being turned into the nearest letter that it has.
+    const WC_NO_BEST_FIT_CHARS: u32 = 0x0400;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn WideCharToMultiByte(page: u32, flags: u32, from: *const u16, from_len: i32, to: *mut u8, to_len: i32, default: *const u8, used_default: *mut i32) -> i32;
+    }
+
+    let letters: Vec<u16> = text.encode_utf16().collect();
+    let Ok(from_len) = i32::try_from(letters.len()) else { return false };
+    // No page takes more than four bytes for a letter.
+    let mut bytes = vec![0u8; letters.len().saturating_mul(4)];
+    let Ok(room) = i32::try_from(bytes.len()) else { return false };
+    let mut used_default = 0i32;
+    // SAFETY: the call reads `from_len` letters of `letters`, writes at most `room` bytes into `bytes`, which is the room that it has, and sets the one number `used_default`.
+    let made = unsafe { WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, letters.as_ptr(), from_len, bytes.as_mut_ptr(), room, std::ptr::null(), &mut used_default) };
+    let Some(made) = usize::try_from(made).ok().filter(|made| *made > 0) else { return false };
+    used_default == 0 && in_ansi_page(&bytes[..made]).as_deref() == Some(text)
 }
 
 /// What `tar` wrote, as text. It names a path in the ANSI page of the computer (a profile folder with a Russian name comes in the bytes of windows-1251), which is no UTF-8 and, read as UTF-8, is a row of
@@ -97,7 +170,11 @@ pub(super) fn could_not_unpack(stderr: &[u8]) -> String {
 
 /// The names that the zip holds, as `tar` lists them (in the ANSI page, as it writes all it says, so read by `tar_text`): one for each entry.
 pub(super) fn names_of(zip: &Path) -> Result<Vec<String>, String> {
-    let listing = run(&[OsStr::new("-t"), OsStr::new("-f"), zip.as_os_str()], could_not_read)?;
+    let listing = if told_as_it_is(zip) {
+        run(&[OsStr::new("-t"), OsStr::new("-f"), zip.as_os_str()], None, could_not_read)?
+    } else {
+        run(&[OsStr::new("-t"), OsStr::new("-f"), OsStr::new("-")], Some(Given { zip, into: None }), could_not_read)?
+    };
     Ok(tar_text(&listing).lines().map(|line| line.trim_end_matches('\r').to_string()).filter(|line| !line.is_empty()).collect())
 }
 
@@ -140,9 +217,15 @@ pub(super) fn check_names(version: &str, names: &[String]) -> Result<(), String>
     Ok(())
 }
 
-/// Opens the zip into `into`, which is empty and is the folder of this try alone. Nothing that is already there is written over.
+/// Opens the zip into `into`, which is empty and is the folder of this try alone. Nothing that is already there is written over. Where the zip or `into` has a letter that a word of the command line cannot
+/// carry (`told_as_it_is`) neither is named to `tar`: it reads the zip from its input and is started in `into`, and an `into` that is not there writes nothing, neither there nor in a folder that its name might be read as.
 pub(super) fn extract(zip: &Path, into: &Path) -> Result<(), String> {
-    run(&[OsStr::new("-x"), OsStr::new("-k"), OsStr::new("-f"), zip.as_os_str(), OsStr::new("-C"), into.as_os_str()], could_not_unpack).map(|_| ())
+    let done = if told_as_it_is(zip) && told_as_it_is(into) {
+        run(&[OsStr::new("-x"), OsStr::new("-k"), OsStr::new("-f"), zip.as_os_str(), OsStr::new("-C"), into.as_os_str()], None, could_not_unpack)
+    } else {
+        run(&[OsStr::new("-x"), OsStr::new("-k"), OsStr::new("-f"), OsStr::new("-")], Some(Given { zip, into: Some(into) }), could_not_unpack)
+    };
+    done.map(|_| ())
 }
 
 /// Whether what `tar` wrote into `dir` is what the list named and nothing else, and all of it plain files and plain folders: a link (or anything else that is neither) is
@@ -181,3 +264,6 @@ fn walk(dir: &Path, within: &str, named: &std::collections::BTreeSet<String>) ->
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod outside_page_tests;
