@@ -167,6 +167,8 @@ mod scene;
 // What the shell does for changing a plugin with an agent: the copies' scenes in the card, the review a choice of one leads to, and the background that goes back when a copy cannot give its scene.
 mod plugin_change;
 #[cfg(all(test, feature = "offscreen"))]
+mod plugin_change_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod scene_tests;
 // The key that takes a picture of the window in front, of any app, onto the line of the Thread that has the focus (b2604). Written as `not(all(windows, not(test)))`,
 // which is `any(not(windows), test)`: the lint of the clocks takes a file whose `mod` line has the bare word `test` for a test's file, and this one is the program's.

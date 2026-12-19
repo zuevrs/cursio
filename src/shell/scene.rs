@@ -18,6 +18,14 @@ pub(super) struct OpenCard {
     _events: Subscription,
 }
 
+impl Drop for OpenCard {
+    /// The card goes by being put away, and also with its window: what it tried and the scenes of copies that it listed are taken off for the windows that stay, whichever way it went.
+    fn drop(&mut self) {
+        backdrops::set_preview(None);
+        backdrops::set_trials(Vec::new());
+    }
+}
+
 impl Shell {
     /// Opens the card over the window in front, on the background that stands. With the card open already the keyboard comes back to it.
     pub(super) fn open_scene_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {

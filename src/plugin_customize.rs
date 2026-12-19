@@ -27,6 +27,8 @@ mod prompt_tests;
 #[cfg(test)]
 mod record_tests;
 #[cfg(test)]
+mod revert_tests;
+#[cfg(test)]
 mod start_tests;
 #[cfg(test)]
 mod support;
