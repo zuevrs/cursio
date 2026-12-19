@@ -66,6 +66,8 @@ struct Saved {
 
 /// One open sheet.
 pub(super) struct Sheet {
+    /// Which sheet of the window this is: each one that is opened has the next number, so that what the system's panel answers late is for the sheet that asked it and for no other.
+    id: u64,
     focus: FocusHandle,
     stage: Stage,
     parts: Vec<Part>,
@@ -85,6 +87,8 @@ pub(super) struct Transfer {
     sheet: Option<Sheet>,
     /// The settings file and the folder of the way back that a test of the window gave the sheet, so that it never reads or writes the files of whoever runs the tests; none is the window's own.
     files: Option<(PathBuf, PathBuf)>,
+    /// How many sheets the window has opened (`Sheet::id`).
+    opened: u64,
 }
 
 impl Transfer {
@@ -138,6 +142,11 @@ fn own_file_words(refusal: Refusal) -> String {
     }
 }
 
+/// Whether the rows that are ticked set shortcuts: the shortcuts are then not what the Keyboard page last left, and the Undo that its row still offers would write over them.
+fn sets_keys(preview: &Preview) -> bool {
+    preview.selected().any(|row| matches!(row.what, What::Keys { .. }))
+}
+
 /// The file of the parts picked, made from this computer's settings as they are now.
 fn made_from_here(config_file: &Path, picked: &[Section]) -> Result<file::Made, String> {
     let text = apply::read_destination(config_file)?;
@@ -185,8 +194,10 @@ impl SettingsView {
         self.row(tr!(TITLE), tr!(ABOUT), WORDS, div().flex().items_center().gap(px(controls::XS)).child(export).child(import))
     }
 
-    fn transfer_blank(&self, cx: &mut Context<Self>) -> Sheet {
+    fn transfer_blank(&mut self, cx: &mut Context<Self>) -> Sheet {
+        self.transfer.opened += 1;
         Sheet {
+            id: self.transfer.opened,
             focus: cx.focus_handle(),
             stage: Stage::Export,
             parts: Vec::new(),
@@ -229,14 +240,19 @@ impl SettingsView {
 
     /// `Save…`: the system's panel for a new file (a script answers it with `answer_save`); what it answers is `transfer_saved_to`.
     fn transfer_ask_where(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.transfer.sheet.as_ref().is_some_and(|sheet| sheet.stage == Stage::Export && sheet.parts.iter().any(|part| part.ticked)) {
+        let Some(asking) = self.transfer.sheet.as_ref().filter(|sheet| sheet.stage == Stage::Export && sheet.parts.iter().any(|part| part.ticked)).map(|sheet| sheet.id) else {
             return;
-        }
+        };
         let dir = crate::os_paths::home_var().map(std::path::PathBuf::from).filter(|dir| dir.is_dir()).unwrap_or_else(std::env::temp_dir);
         let asked = cx.prompt_for_new_path(&dir, Some(FILE_NAME));
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(path))) = asked.await {
-                let _ = this.update_in(cx, |this, _, cx| this.transfer_saved_to(&path, cx));
+                // The panel may answer after the sheet that asked it was put away and another opened, which has parts ticked of its own: the place is for the first one only.
+                let _ = this.update_in(cx, |this, _, cx| {
+                    if this.transfer.sheet.as_ref().is_some_and(|sheet| sheet.id == asking) {
+                        this.transfer_saved_to(&path, cx);
+                    }
+                });
             }
         })
         .detach();
@@ -360,6 +376,9 @@ impl SettingsView {
             Ok(done) => {
                 sheet.applied = Some(done);
                 sheet.stage = Stage::Applied;
+                if sets_keys(preview) {
+                    self.keys_page.undo = None;
+                }
             }
             Err(fault) => {
                 sheet.problem = fault.words();
@@ -377,6 +396,9 @@ impl SettingsView {
             Ok(done) => {
                 sheet.undone = Some(done);
                 sheet.stage = Stage::Undone;
+                if sheet.preview.as_ref().is_some_and(sets_keys) {
+                    self.keys_page.undo = None;
+                }
             }
             Err(Fault::NothingToUndo) => {
                 sheet.problem = Fault::NothingToUndo.words();

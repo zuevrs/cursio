@@ -11,14 +11,14 @@ use crate::testkit::pc_keys::as_a_pc;
 use std::path::{Path, PathBuf};
 
 /// A window on General with a settings file of its own for the sheet, holding `own` (none: the person has no file yet).
-struct Room {
+pub(super) struct Room {
     _guard: WindowGuard,
-    handle: AnyWindowHandle,
-    view: Entity<SettingsView>,
-    place: Place,
+    pub(super) handle: AnyWindowHandle,
+    pub(super) view: Entity<SettingsView>,
+    pub(super) place: Place,
 }
 
-fn the_room(cx: &mut TestAppContext, own: Option<&str>) -> Room {
+pub(super) fn the_room(cx: &mut TestAppContext, own: Option<&str>) -> Room {
     let place = Place::new(own);
     let (guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let (settings, way_back) = (place.config.clone(), place.data.clone());
@@ -27,26 +27,26 @@ fn the_room(cx: &mut TestAppContext, own: Option<&str>) -> Room {
 }
 
 /// A press on a control of the window, and what it does run to its end.
-fn press(cx: &mut TestAppContext, room: &Room, name: &str) {
+pub(super) fn press(cx: &mut TestAppContext, room: &Room, name: &str) {
     click(cx, room.handle, name);
     cx.run_until_parked();
     drawn(cx, room.handle);
 }
 
-fn hit_key(cx: &mut TestAppContext, room: &Room, name: &'static str) {
+pub(super) fn hit_key(cx: &mut TestAppContext, room: &Room, name: &'static str) {
     cx.update_window(room.handle, move |_, window, cx| window.dispatch_keystroke(gpui_kit::Keystroke::parse(name).expect("a key"), cx)).expect("the window is open");
     cx.run_until_parked();
     drawn(cx, room.handle);
 }
 
 /// The fold More of General opened and the sheet's export side opened by its button, as a hand does.
-fn open_export(cx: &mut TestAppContext, room: &Room) {
+pub(super) fn open_export(cx: &mut TestAppContext, room: &Room) {
     open_more(cx, room.handle, &room.view, general_page::MORE_ID);
     press(cx, room, "transfer-export");
 }
 
 /// The file that the panel for a file would answer: what the sheet does with it is what a script's `answer_paths` does.
-fn choose(cx: &mut TestAppContext, room: &Room, path: &Path) {
+pub(super) fn choose(cx: &mut TestAppContext, room: &Room, path: &Path) {
     let path = path.to_path_buf();
     cx.update_window(room.handle, |_, window, cx| room.view.update(cx, |view, cx| view.transfer_file_chosen(&path, window, cx))).expect("the window is open");
     cx.run_until_parked();
@@ -62,12 +62,12 @@ fn save_to(cx: &mut TestAppContext, room: &Room, path: &Path) {
 }
 
 /// The folder of the test's own where the settings file stands, and where the files that come from "another computer" are made.
-fn folder(room: &Room) -> PathBuf {
+pub(super) fn folder(room: &Room) -> PathBuf {
     room.place.config.parent().expect("a folder").to_path_buf()
 }
 
 /// A settings file as `from` made it out of `config`, written in the folder of the test.
-fn file_from(room: &Room, name: &str, config: &str, from: Platform) -> PathBuf {
+pub(super) fn file_from(room: &Room, name: &str, config: &str, from: Platform) -> PathBuf {
     let made = file::export(Some(config), from, &Section::ALL).expect("a file is made");
     let path = folder(room).join(name);
     std::fs::write(&path, made.text).expect("the file is written");
@@ -75,7 +75,7 @@ fn file_from(room: &Room, name: &str, config: &str, from: Platform) -> PathBuf {
 }
 
 /// The tick of a row of the preview, by the name of its setting, as a press on it does.
-fn untick(cx: &mut TestAppContext, room: &Room, id: &str) {
+pub(super) fn untick(cx: &mut TestAppContext, room: &Room, id: &str) {
     cx.update_window(room.handle, |_, _, cx| room.view.update(cx, |view, cx| view.transfer_tick(id, false, cx))).expect("the window is open");
     cx.run_until_parked();
     drawn(cx, room.handle);
@@ -87,7 +87,7 @@ fn mac_settings() -> String {
     fixtures::MAC.replace("my-own-look-SENTINEL", "nord")
 }
 
-fn sheet_says(cx: &mut TestAppContext, room: &Room) -> String {
+pub(super) fn sheet_says(cx: &mut TestAppContext, room: &Room) -> String {
     said(cx, &room.view)
 }
 

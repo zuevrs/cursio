@@ -897,6 +897,9 @@ mod trackpad_gestures_row;
 // The sheet `Move settings` (General, More): what is saved to a file, what a file from another computer would change, and what Apply and Undo write.
 mod transfer_flows;
 
+// The same sheet where two rows meet over a key and the warning comes and goes, where the keyboard stands when a button goes with its press, and where the system's panel answers late.
+mod transfer_conflicts;
+
 // The row `Show window on launch`: whether the window opens when Cursio starts, a Mac's (b3493).
 mod show_window_row;
 
