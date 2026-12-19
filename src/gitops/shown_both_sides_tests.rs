@@ -3,7 +3,7 @@
 //! and a text that says enough is read as it is when it stands in one line. What a file's lines say of their encoding is the words that they have, each counted where it first stands in the file.
 
 use super::shown::diff;
-use encoding_rs::{BIG5, EUC_KR, Encoding, GBK, SHIFT_JIS, WINDOWS_1251, WINDOWS_1252};
+use encoding_rs::{BIG5, EUC_KR, Encoding, GBK, IBM866, KOI8_R, SHIFT_JIS, WINDOWS_1251, WINDOWS_1252};
 
 const LF: &[u8] = b"\n";
 const CRLF: &[u8] = b"\r\n";
@@ -71,7 +71,8 @@ fn shapes(changed: &[Vec<u8>]) -> [(&'static str, Vec<Vec<u8>>); 4] {
 }
 
 /// Texts that say too little of their encoding for a window to read them, as the bytes that a file has. The first five are of `shown_tests`, where each is shown as it always was in one line of a hunk; the others
-/// are a word or two of the languages that old files are in, which were shown as the letters of another encoding when they stood on both sides of a change (Hebrew for a Russian word, Cyrillic for a Korean one).
+/// are a word or two of the languages that old files are in, which were shown as the letters of another encoding when they stood on both sides of a change (Hebrew for a Russian word, Cyrillic for a Korean one,
+/// Chinese for a Russian one of KOI8-R).
 fn too_little() -> Vec<(&'static str, Vec<u8>)> {
     vec![
         ("one letter of GBK", b"\xB0\xA1".to_vec()),
@@ -84,6 +85,9 @@ fn too_little() -> Vec<(&'static str, Vec<u8>)> {
         ("a word of seven letters of Windows-1251", encoded(WINDOWS_1251, "таймаут")),
         ("a word of EUC-KR", encoded(EUC_KR, "데이터")),
         ("five characters of GBK", encoded(GBK, "初始化数据")),
+        ("a word of eight letters of KOI8-R", encoded(KOI8_R, "субагент")),
+        ("a word of seven letters of IBM866", encoded(IBM866, "Быстрая")),
+        ("two words of Windows-1251, eight letters", encoded(WINDOWS_1251, "Ваш ответ")),
     ]
 }
 
@@ -185,5 +189,84 @@ fn the_words_of_a_change_that_differ_add_up_to_what_a_file_needs_to_be_read() {
                 assert_eq!(shown, lossy(&bytes), "{what}, with {kind}: the words say too little");
             }
         }
+    }
+}
+
+/// A line of a hunk with the comment `text` after the words of source that stand in front of a comment.
+fn commented(sign: u8, text: &[u8]) -> Vec<u8> {
+    [&[sign][..], &b"    // "[..], text].concat()
+}
+
+/// The diffs of a change that has `word` on both sides, each with another line that has `other`: a line that stays above the change, one that stays below it, and one that another change puts in, in a hunk of its own.
+fn with_another_line(word: &[u8], other: &[u8], end: End) -> [(&'static str, Vec<u8>); 3] {
+    let change = number_beside(word);
+    [
+        ("a line that stays above", diff_of(&[vec![commented(b' ', other)], change.clone()].concat(), end)),
+        ("a line that stays below", diff_of(&[change.clone(), vec![commented(b' ', other)]].concat(), end)),
+        ("a line that another change puts in", [TOP.to_vec(), hunk_of(1, &change, end), hunk_of(40, &[commented(b'+', other)], end)].concat()),
+    ]
+}
+
+/// What a change repeats says what it says once, and the other lines of the file are no repeat of it: a word that both sides have is too little for a guess (`too_little`), the words of another line say what they say
+/// besides it, and the two are enough together. The text is read as the letters that it has, with the other line above the change, below it and in another hunk, and with every end.
+#[test]
+fn a_word_that_both_sides_repeat_is_read_with_the_words_that_other_lines_of_the_file_have() {
+    // The encoding, the word that both sides of the change have, and the word of the other line: each is too little by itself, and together they are twelve bytes beyond ASCII or more.
+    let files: [(&str, &'static Encoding, &str, &str); 4] = [
+        ("Windows-1251", WINDOWS_1251, "Авто", "Ответить"),
+        ("KOI8-R", KOI8_R, "субагент", "ошибка"),
+        ("EUC-KR", EUC_KR, "데이터", "연결을"),
+        ("GBK", GBK, "初始化数据", "超时"),
+    ];
+    let mut wrong = Vec::new();
+    for (name, encoding, repeated, other) in files {
+        let alone = diff_of(&number_beside(&encoded(encoding, repeated)), |_| LF);
+        if diff(&alone) != lossy(&alone) {
+            wrong.push(format!("{name}, the word alone: {:?}", diff(&alone)));
+        }
+        for (kind, end) in ENDS {
+            let as_file = with_another_line(&encoded(encoding, repeated), &encoded(encoding, other), end);
+            let as_utf8 = with_another_line(repeated.as_bytes(), other.as_bytes(), end);
+            for ((place, bytes), (_, wanted)) in as_file.into_iter().zip(as_utf8) {
+                let (shown, letters) = (diff(&bytes), lossy(&wanted));
+                if shown != letters {
+                    wrong.push(format!("{name}, {place}, {kind}: {shown:?} and not {letters:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} hunks:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A line that stays says no more of a word than a line of a change does: a word that stands on a line that stays and on both sides of a change says what it says once, with one such line and with three, and is shown as it
+/// always was. Counted each time that it stands it was shown as the letters of another encoding (Hebrew for a Russian word, Cyrillic for a Korean one).
+#[test]
+fn a_word_that_a_line_that_stays_repeats_says_what_it_says_once() {
+    let words: [(&str, &'static Encoding, &str); 4] =
+        [("Windows-1251", WINDOWS_1251, "таймаут"), ("EUC-KR", EUC_KR, "데이터"), ("GBK", GBK, "初始化数据"), ("Windows-1252", WINDOWS_1252, "Größe")];
+    for (name, encoding, word) in words {
+        let word = encoded(encoding, word);
+        let (change, stays) = (number_beside(&word), commented(b' ', &word));
+        // One line that stays above the change, and three: two above it and one below it.
+        let one = [vec![stays.clone()], change.clone()].concat();
+        let three = [vec![stays.clone(); 2], change, vec![stays]].concat();
+        for (lines, rows) in [(1, one), (3, three)] {
+            for (kind, end) in ENDS {
+                let bytes = diff_of(&rows, end);
+                assert_eq!(diff(&bytes), lossy(&bytes), "{name}: the word on {lines} lines that stay and on both sides of a change, with {kind}");
+            }
+        }
+    }
+}
+
+/// The thresholds are as they were: a word that both sides of a change have adds once, so that a guess of Windows-1251 has the twelve bytes beyond ASCII that it needs from the one side. Eleven are shown as they
+/// always were, and twelve are read.
+#[test]
+fn eleven_bytes_that_both_sides_repeat_are_too_little_and_twelve_are_enough() {
+    for (kind, end) in ENDS {
+        let eleven = diff_of(&number_beside(&encoded(WINDOWS_1251, "подключение")), end);
+        assert_eq!(diff(&eleven), lossy(&eleven), "eleven bytes, with {kind}");
+        let twelve = diff_of(&number_beside(&encoded(WINDOWS_1251, "пользователь")), end);
+        assert_eq!(diff(&twelve), lossy(&diff_of(&number_beside("пользователь".as_bytes()), end)), "twelve bytes, with {kind}");
     }
 }
