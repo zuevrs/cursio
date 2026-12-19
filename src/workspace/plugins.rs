@@ -1106,10 +1106,15 @@ impl Workspace {
         match what {
             PluginDo::Enable(id) => {
                 self.plugin_state.turn_on_asked(&id, Instant::now());
-                self.session.request(&Request::PluginSetEnabled { id, enabled: true, from_pane: false });
+                self.session.request(&Request::PluginSetEnabled { id, enabled: true, from_pane: false, reviewed: None });
+            }
+            // The yes of a card that was made from a list with a pin: the host is told which folder the card showed, and refuses one that is not that now (`plugin_problem` reads the refusal).
+            PluginDo::EnableReviewed { id, reviewed } => {
+                self.plugin_state.turn_on_asked(&id, Instant::now());
+                self.session.request(&Request::PluginSetEnabled { id, enabled: true, from_pane: false, reviewed: Some(reviewed) });
             }
             PluginDo::Disable(id) => {
-                self.session.request(&Request::PluginSetEnabled { id, enabled: false, from_pane: false });
+                self.session.request(&Request::PluginSetEnabled { id, enabled: false, from_pane: false, reviewed: None });
             }
             PluginDo::Reload(id) => self.session.request(&Request::PluginReload { id }),
             PluginDo::ReloadAll => {

@@ -108,6 +108,18 @@ fn the_press_on_turn_on_is_what_the_window_waits_on_for_the_refusal(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+fn the_press_that_names_the_folder_the_card_showed_is_waited_on_for_the_refusal_as_the_other_is(cx: &mut TestAppContext) {
+    // The host holds such a yes to the folder that was shown and refuses one that was written again since, in the words that the other is refused in: so this press is remembered, and its refusal answers it.
+    let (_guard, handle, view) = window(cx, quiet_with_a_tab());
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |ws, cx| ws.plugin_do(PluginDo::EnableReviewed { id: "demo".to_string(), reviewed: "m1:r1".to_string() }, window, cx))
+    })
+    .unwrap();
+    let waiting = view.read_with(cx, |ws, _| ws.plugin_state.turning_on.iter().map(|(plugin, _)| plugin.clone()).collect::<Vec<_>>());
+    assert_eq!(waiting, vec!["demo".to_string()], "an answer that names the plugin is for this yes");
+}
+
+#[gpui_kit::test]
 fn a_plugin_that_was_taken_away_is_said_so_for_its_own_yes_and_no_command_is_blamed(cx: &mut TestAppContext) {
     let (_guard, handle, view) = window(cx, quiet_with_a_tab());
     let told = listen(cx, &view);

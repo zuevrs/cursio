@@ -81,8 +81,10 @@ fn the_request_to_remove_is_asked_for_by_its_own_word_that_the_greeting_lists_af
     let words = wire::reads();
     let at = words.iter().position(|word| word == wire::READS_PLUGIN_REMOVE).expect("the greeting lists it");
     assert_eq!(at.checked_sub(1).and_then(|before| words.get(before)).map(String::as_str), Some(wire::READS_WAKE_MODE), "a new word goes at the end of the list");
-    let turn_on = Request::PluginSetEnabled { id: "demo".into(), enabled: true, from_pane: false };
+    let turn_on = Request::PluginSetEnabled { id: "demo".into(), enabled: true, from_pane: false, reviewed: None };
     assert_eq!(turn_on.needs_read(), None, "what came before is not asked for by a word");
+    let held = Request::PluginSetEnabled { id: "demo".into(), enabled: true, from_pane: false, reviewed: Some("0a1b:2c3d".into()) };
+    assert_eq!(held.needs_read(), None, "a yes that says what it was given for is a key on the request that came before, so a server that does not read the key is not asked for a word either");
 }
 
 #[test]

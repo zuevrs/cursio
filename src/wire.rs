@@ -629,6 +629,11 @@ pub enum Request {
         enabled: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         from_pane: bool,
+        /// The `pin` of the plugin in the list (`PluginSummary::pin`) that the person was shown when they said yes to turning it on: the host turns it on only while its folder is still that one, and says
+        /// that the plugin changed since you looked at it otherwise, so that the window shows it again. None when the request turns a plugin off, and from a window or a command that does not say (an older
+        /// Cursio's): the host then holds the yes as it always did. A server that does not read the key takes the request as it always did.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reviewed: Option<String>,
     },
     /// Reloads an enabled, approved plugin. Answered with `Plugins` or `Error`.
     PluginReload {
@@ -3120,7 +3125,7 @@ mod tests {
         assert!(read_raw(&mut &header[..]).is_err());
     }
 
-    /// One request of each kind that names a plugin (the enabling and the opener twice): the round trip below, and the gate test, which fails for a kind that has none here.
+    /// One request of each kind that names a plugin (the enabling three times and the opener twice, one enabling with the pin of what the person read): the round trip below, and the gate test, which fails for a kind that has none here.
     pub(super) fn plugin_requests() -> Vec<Request> {
         vec![
             Request::PluginList,
@@ -3128,11 +3133,19 @@ mod tests {
                 id: "git-pulse".into(),
                 enabled: true,
                 from_pane: false,
+                reviewed: None,
             },
             Request::PluginSetEnabled {
                 id: "git-pulse".into(),
                 enabled: true,
                 from_pane: true,
+                reviewed: None,
+            },
+            Request::PluginSetEnabled {
+                id: "git-pulse".into(),
+                enabled: true,
+                from_pane: false,
+                reviewed: Some("0a1b:2c3d".into()),
             },
             Request::PluginReload {
                 id: "git-pulse".into(),
@@ -3251,6 +3264,7 @@ mod tests {
             board_sections: vec![crate::plugin_host::board_sections::Spec { id: "waiting".into(), title: "Waiting".into(), description: String::new(), api: 1 }],
             // Not the default, so that the round trip shows that the word travels.
             data_only: true,
+            pin: Some("0a1b:2c3d".into()),
         };
         let replies = [
             Reply::Plugins {
@@ -3339,8 +3353,16 @@ mod tests {
                 id: "git-pulse".into(),
                 enabled: false,
                 from_pane: false,
+                reviewed: None,
             }
         );
+        // What a window or a command of the build before the pin says is read as a yes that says nothing of what it was given for, and one that says nothing is written without the key, so that a
+        // server of that build reads what it always read.
+        let unsaid = Request::PluginSetEnabled { id: "git-pulse".into(), enabled: true, from_pane: false, reviewed: None };
+        assert_eq!(serde_json::to_string(&unsaid).unwrap(), r#"{"PluginSetEnabled":{"id":"git-pulse","enabled":true}}"#);
+        let said = Request::PluginSetEnabled { id: "git-pulse".into(), enabled: true, from_pane: false, reviewed: Some("0a1b:2c3d".into()) };
+        assert_eq!(serde_json::to_string(&said).unwrap(), r#"{"PluginSetEnabled":{"id":"git-pulse","enabled":true,"reviewed":"0a1b:2c3d"}}"#);
+        assert_eq!(serde_json::from_str::<Request>(r#"{"PluginSetEnabled":{"id":"git-pulse","enabled":true}}"#).unwrap(), unsaid);
         let older_run_cmd: Request =
             serde_json::from_str(r#"{"PluginRunCommand":{"id":"git-pulse","command":"refresh"}}"#)
                 .unwrap();
@@ -3358,6 +3380,7 @@ mod tests {
             assert_eq!(plugins.len(), 1);
             assert_eq!(plugins[0].id, "git-pulse");
             assert_eq!(plugins[0].status, crate::plugin_proto::PluginStatus::Off);
+            assert_eq!(plugins[0].pin, None, "a server of the build before the pin lists none, and a window then asks for nothing to be held");
         } else {
             panic!("expected Reply::Plugins");
         }

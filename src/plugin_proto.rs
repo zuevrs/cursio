@@ -2058,6 +2058,11 @@ pub struct PluginSummary {
     /// that an older server lists keeps the warning that code gets.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub data_only: bool,
+    /// What a yes to turning the plugin on would approve, as one word: the digests of its manifest and of its program as the host looked at the folder last (`plugin_host::DiscoveredPlugin::pin`). A window keeps it with
+    /// the card that it shows a person and gives it back with their yes (`Request::PluginSetEnabled`, `reviewed`), and the host turns the plugin on only while the folder is still that one. None for a folder whose
+    /// manifest was not read, and for a server that does not say: a yes to a plugin of such a server is held to what that server listed last, as it always was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin: Option<String>,
 }
 
 /// Provenance written to `<data_dir>/plugins/<id>/source.json` by `install`, `update`, and `rollback`.

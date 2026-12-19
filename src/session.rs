@@ -4634,7 +4634,7 @@ mod tests {
     fn plugin_requests() -> Vec<Request> {
         vec![
             Request::PluginList,
-            Request::PluginSetEnabled { id: "stand".into(), enabled: true, from_pane: false },
+            Request::PluginSetEnabled { id: "stand".into(), enabled: true, from_pane: false, reviewed: None },
             Request::PluginReload { id: "stand".into() },
             Request::PluginRunCommand { id: "stand".into(), command: "hello".into(), pane: Some(1) },
             Request::PluginSetting { id: "stand".into(), key: "n".into(), value: serde_json::json!(3) },

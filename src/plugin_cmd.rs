@@ -415,10 +415,21 @@ fn invalid_manifest(id: &str, reason: &str) -> String {
 }
 
 /// What the person read is what they turn on: the words that refuse the turn-on when the manifest or the program differs between the lines that were shown (`read`) and the folder as it is when the person has said yes (`now`).
-/// The host approves the folder as it finds it, so a plugin that is written again while its lines are read, or one that another plugin replaces under the same name, would be approved unread.
+/// The host approves the folder as it finds it, so a plugin that is written again while its lines are read, or one that another plugin replaces under the same name, would be approved unread. This look is the early one, before
+/// the host is asked; the host is given what was read (`DiscoveredPlugin::pin`) and holds the turn-on to it at its own look, which is later (`host_refusal`).
 fn changed_since_read(id: &str, read: &plugin_host::DiscoveredPlugin, now: &plugin_host::DiscoveredPlugin) -> Option<String> {
     let same = read.manifest_sha256 == now.manifest_sha256 && read.run_sha256 == now.run_sha256;
-    (!same).then(|| format!("plugin `{id}` changed while you were reading it, so it was not enabled: read it again with `cursio plugin enable {id}`"))
+    (!same).then(|| changed_while_reading(id))
+}
+
+fn changed_while_reading(id: &str) -> String {
+    format!("plugin `{id}` changed while you were reading it, so it was not enabled: read it again with `cursio plugin enable {id}`")
+}
+
+/// What the host said to a turn-on, as the command line says it: a plugin that the host found written again since it was read is told in the words of `changed_since_read` and not in the host's, whose
+/// "look at it again" is for a window; any other word is the host's own.
+fn host_refusal(id: &str, message: String) -> String {
+    if plugin_host::refused_for(&message).is_some() { changed_while_reading(id) } else { message }
 }
 
 fn enable(rest: &[String]) -> Result<i32, String> {
@@ -497,6 +508,8 @@ fn enable(rest: &[String]) -> Result<i32, String> {
                 id: id.clone(),
                 enabled: true,
                 from_pane: false,
+                // The host turns on the folder that these lines were made from. The look above leaves the moments before the host's own look, in which the folder may be written again.
+                reviewed: disc.pin(),
             })
             .map_err(|e| control::server_words(&e))?
         {
@@ -504,7 +517,7 @@ fn enable(rest: &[String]) -> Result<i32, String> {
                 println!("{id}: enabled");
                 Ok(0)
             }
-            Reply::Error { message, .. } => Err(message),
+            Reply::Error { message, .. } => Err(host_refusal(id, message)),
             _ => Err("the session server answered something else".to_string()),
         },
         Err(_) => {
@@ -552,6 +565,7 @@ fn enable_included(id: &str) -> Result<i32, String> {
                 id: id.to_string(),
                 enabled: true,
                 from_pane: false,
+                reviewed: None,
             })
             .map_err(|e| control::server_words(&e))?
         {
@@ -582,6 +596,7 @@ fn disable(rest: &[String]) -> Result<i32, String> {
                 id: id.clone(),
                 enabled: false,
                 from_pane,
+                reviewed: None,
             })
             .map_err(|e| control::server_words(&e))?
         {

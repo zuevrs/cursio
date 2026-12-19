@@ -954,6 +954,14 @@ pub struct DiscoveredPlugin {
     pub manifest: Result<PluginManifest, String>,
 }
 
+impl DiscoveredPlugin {
+    /// What a yes to turning this folder on approves, as one word (`listed::Look::pin`): a person who is shown the folder keeps it and gives it back with the yes (`PluginSummary::pin`, `Handle::set_enabled_reviewed`), so
+    /// that the host turns on the folder that was shown and not one that was written again since. None where the manifest was not read.
+    pub fn pin(&self) -> Option<String> {
+        listed::Look { manifest: self.manifest_sha256.as_deref(), run: self.run_sha256.as_deref() }.pin()
+    }
+}
+
 /// Scans `plugins_dir` for `*` subdirectories and reads `<dir>/plugin.toml`.
 /// Any folder whose manifest is missing, unreadable, or invalid still appears with `manifest: Err(reason)`.
 pub fn discover_plugins(root: &Path) -> Vec<DiscoveredPlugin> {
@@ -2003,6 +2011,8 @@ impl PluginSlot {
                     message_actions: m.message_actions.clone(),
                     draft_transforms: m.draft_transforms.clone(),
                     data_only: m.is_data_only(),
+                    // The folder as the last look found it: what a person is shown on a card, and what the host holds their yes to when the window gives it back (`listed`).
+                    pin: listed::Look { manifest: self.manifest_sha256.as_deref(), run: self.run_sha256.as_deref() }.pin(),
                 }
             }
             Err(reason) => PluginSummary {
@@ -2046,6 +2056,8 @@ impl PluginSlot {
                 draft_transforms: Vec::new(),
                 // A manifest that cannot be read says nothing of what it holds, so it is not called data only.
                 data_only: false,
+                // Nothing is shown for a person to say yes to, so there is nothing to hold a yes to.
+                pin: None,
             },
         }
     }
@@ -3837,6 +3849,8 @@ enum ControlMsg {
         enabled: bool,
         from_pane: bool,
         via: String,
+        /// The pin of the folder as the person was shown it (`PluginSummary::pin`), when the one who asks says so: the turn-on is for that folder and no other (`listed::refusal_of_pin`).
+        reviewed: Option<String>,
         reply: Sender<Result<Vec<PluginSummary>, String>>,
     },
     Reload {
@@ -3995,8 +4009,16 @@ impl Handle {
         rx.recv_timeout(wait).ok()
     }
 
-    /// Enables or disables a plugin. Refuses enabling when `from_pane` is true.
+    /// Enables or disables a plugin for a caller that says nothing of what it was given for, as a window or a command of the build before the pin does: refuses enabling when `from_pane` is true, holds a window to
+    /// the list that the host last gave it and the command line to nothing (`listed`).
+    #[cfg(test)]
     pub fn set_enabled(&self, id: &str, enabled: bool, from_pane: bool, via: &str) -> Result<Vec<PluginSummary>, String> {
+        self.set_enabled_reviewed(id, enabled, from_pane, via, None)
+    }
+
+    /// Enables or disables a plugin. Refuses enabling when `from_pane` is true. `reviewed` is the pin of the folder as the person was shown it (`PluginSummary::pin`, `DiscoveredPlugin::pin`), and a plugin whose
+    /// folder is not that one now is not turned on, whichever list the host gave since; without it the yes is held as `listed` says.
+    pub fn set_enabled_reviewed(&self, id: &str, enabled: bool, from_pane: bool, via: &str, reviewed: Option<&str>) -> Result<Vec<PluginSummary>, String> {
         if enabled && from_pane {
             return Err("only a person outside an agent pane may turn a plugin on".to_string());
         }
@@ -4007,6 +4029,7 @@ impl Handle {
                 enabled,
                 from_pane,
                 via: via.to_string(),
+                reviewed: reviewed.map(str::to_string),
                 reply: tx,
             })
             .map_err(|_| "plugin host is not running".to_string())?;
@@ -4424,6 +4447,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                 enabled,
                 from_pane,
                 via,
+                reviewed,
                 reply,
             }) => {
                 if enabled && from_pane {
@@ -4451,15 +4475,23 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                         let _ = reply.send(Err(refusal));
                         continue;
                     }
-                    // A window asks a person on the list that the host last gave it, so its yes is for the plugin as that list had it: a folder that was written again since is looked at again and is not approved
-                    // on that yes (`listed`). The command line reads the folder itself and holds it to what it read.
-                    let stale = (via == "window" && !crate::plugin_included::holds(&disc.dir))
-                        .then(|| engine.slots.get(&id))
-                        .flatten()
-                        .and_then(|slot| {
+                    // A yes is for the folder that the person was shown. One that says which (`reviewed`, the pin of the card or of the lines that were read) is held to that folder as it is now, whatever the host
+                    // listed since: a look that a refusal makes would otherwise make the next yes for the new files as good as one that was read. One that says nothing is an older Cursio's, which a window asks
+                    // on the list that the host last gave it, so its yes is for the plugin as that list had it, and the command line reads the folder itself and holds it to what it read (`listed`). A folder that
+                    // was written again since is looked at again at once, so that every window shows what is there, and is not approved on the yes.
+                    let now_look = listed::Look { manifest: disc.manifest_sha256.as_deref(), run: disc.run_sha256.as_deref() };
+                    let stale = if crate::plugin_included::holds(&disc.dir) {
+                        None
+                    } else if let Some(reviewed) = reviewed.as_deref() {
+                        listed::refusal_of_pin(&id, reviewed, now_look)
+                    } else if via == "window" {
+                        engine.slots.get(&id).and_then(|slot| {
                             let was = listed::Look { manifest: slot.manifest_sha256.as_deref(), run: slot.run_sha256.as_deref() };
-                            listed::refusal(&id, was, listed::Look { manifest: disc.manifest_sha256.as_deref(), run: disc.run_sha256.as_deref() })
-                        });
+                            listed::refusal(&id, was, now_look)
+                        })
+                    } else {
+                        None
+                    };
                     if let Some(words) = stale {
                         let effects = resync_all(&mut engine, &mut approvals, &setup, now);
                         apply_effects(effects, &mut engine, &mut procs, &mut pending_cmd_replies, &setup, &self_tx, now);

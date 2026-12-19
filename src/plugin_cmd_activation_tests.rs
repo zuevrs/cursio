@@ -45,3 +45,30 @@ fn a_plugin_that_is_gone_or_cannot_be_read_any_more_is_not_turned_on() {
     std::fs::write(dir.join("plugin.toml"), "this is not a manifest [[[\n").unwrap();
     assert!(changed_since_read("demo", &read, &plugin_host::discover_one("demo", &dir)).is_some(), "nor is a folder that holds none that reads");
 }
+
+#[test]
+fn the_turn_on_that_the_command_line_asks_for_names_the_folder_that_it_read_and_the_host_holds_it_to_that() {
+    let (_scratch, dir) = plugin("enable-pin");
+    let read = plugin_host::discover_one("demo", &dir);
+    let pin = read.pin().expect("a folder whose manifest was read has a pin");
+    assert_eq!(plugin_host::discover_one("demo", &dir).pin().as_deref(), Some(pin.as_str()), "a folder that was left alone says what it said");
+
+    // The host looks at the folder after the command line did, so a program that is written again in between is a pin that is not the one that was read, and a manifest is the same.
+    std::fs::write(dir.join("run.sh"), "#!/bin/sh\necho the program was written again\n").unwrap();
+    assert_ne!(plugin_host::discover_one("demo", &dir).pin().as_deref(), Some(pin.as_str()));
+    std::fs::write(dir.join("run.sh"), "#!/bin/sh\necho one\n").unwrap();
+    assert_eq!(plugin_host::discover_one("demo", &dir).pin().as_deref(), Some(pin.as_str()), "the program is back as it was read");
+    std::fs::write(dir.join("plugin.toml"), manifest("0.2.0 and a longer word")).unwrap();
+    assert_ne!(plugin_host::discover_one("demo", &dir).pin().as_deref(), Some(pin.as_str()));
+}
+
+#[test]
+fn a_host_that_found_the_plugin_written_again_is_told_as_the_command_line_tells_it_and_every_other_word_is_the_hosts() {
+    let host = "plugin `demo` changed since you looked at it, so it was not turned on: look at it again";
+    let said = host_refusal("demo", host.to_string());
+    assert_eq!(said, changed_while_reading("demo"));
+    assert!(said.contains("read it again with `cursio plugin enable demo`"), "the words say what to do here, and not what a window does: {said}");
+    for other in ["no plugin is called `demo`", "plugin `demo` has an invalid manifest (line 1)", "failed to save approval: no space left"] {
+        assert_eq!(host_refusal("demo", other.to_string()), other);
+    }
+}

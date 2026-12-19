@@ -42,6 +42,9 @@ pub enum PluginDo {
     Change(String),
     /// A new look is made from the template for an agent to work on, with the draft for it on the line of a new Thread, not sent.
     Look,
+    /// Turn it on, as `Enable` does, for the folder that the card showed: `reviewed` is the `pin` that the list had for the plugin when the card was made (`PluginSummary::pin`), and the host turns it on only while its
+    /// folder is still that one. A card that was made from a list that has no pin (an older server's) sends `Enable`.
+    EnableReviewed { id: String, reviewed: String },
 }
 
 /// How a removal that the person said yes to stands, on the card of its plugin: the card's `Remove` waits while the host takes the plugin away
@@ -79,6 +82,10 @@ pub(super) struct PluginsPage {
     pub(super) asking: Option<String>,
     /// What the card of `asking` showed when it opened (`plugins_review::Facts`): a list that says other words of that plugin puts the card away, so that a yes is for what was shown.
     pub(super) asked: Option<plugins_review::Facts>,
+    /// The `pin` that the list had for `asking` when its card was made (`PluginSummary::pin`): the yes on the card is for the folder that it names, and it goes to the host with the yes (`PluginDo::EnableReviewed`), which
+    /// turns the plugin on only while its folder is that one. A list that gives the plugin another pin does not change it, for the card has not been read again: the yes is refused and the card comes back
+    /// (`plugin_read_again`). None where the list has no pin to give (an older server's), and a yes is then held as it always was.
+    pub(super) asked_pin: Option<String>,
     /// The plugin whose card was put up again because the host would not take a yes on it: the plugin was written again after the card was read (`plugin_read_again`). That card says so, in the
     /// same place for the same plugin, and no other card does; a card that a person opens is a new review and never carries it.
     pub(super) changed: Option<Reread>,
@@ -307,6 +314,7 @@ impl SettingsView {
         }
         if self.plugins.asking.is_none() {
             self.plugins.asked = None;
+            self.plugins.asked_pin = None;
             self.plugins.changed = None;
         }
         // A card that asks about taking a plugin away has nothing to ask once the plugin is gone from the list.
@@ -368,7 +376,9 @@ impl SettingsView {
             if self.plugins.asking.as_deref() != Some(id) {
                 self.plugins.changed = None;
             }
-            self.plugins.asked = self.plugins.list.iter().find(|plugin| plugin.id == id).map(plugins_review::Facts::of);
+            let shown = self.plugins.list.iter().find(|plugin| plugin.id == id);
+            self.plugins.asked = shown.map(plugins_review::Facts::of);
+            self.plugins.asked_pin = shown.and_then(|plugin| plugin.pin.clone());
             self.plugins.asking = Some(id.to_string());
             self.plugins.removing = None;
             self.scroll.set_offset(point(px(0.0), px(0.0)));
@@ -376,6 +386,7 @@ impl SettingsView {
         } else {
             self.plugins.asking = None;
             self.plugins.asked = None;
+            self.plugins.asked_pin = None;
             self.plugins.changed = None;
             self.plugin_do(PluginDo::Disable(id.to_string()), cx);
         }
@@ -395,6 +406,7 @@ impl SettingsView {
             return;
         }
         self.plugins.asked = Some(plugins_review::Facts::of(plugin));
+        self.plugins.asked_pin = plugin.pin.clone();
         self.plugins.asking = Some(id.to_string());
         self.plugins.changed = Some(Reread { plugin: id.to_string(), at: crate::widgets::now() });
         self.scroll.set_offset(point(px(0.0), px(0.0)));
@@ -411,8 +423,16 @@ impl SettingsView {
         }
         self.plugins.asked = None;
         self.plugins.changed = None;
+        let reviewed = self.plugins.asked_pin.take();
         if let Some(id) = self.plugins.asking.take() {
-            self.plugin_do(PluginDo::Enable(id), cx);
+            // The yes is for the folder that the card was made from: the host turns the plugin on only while its folder is that one, and the card comes back for one that was written again since.
+            self.plugin_do(
+                match reviewed {
+                    Some(reviewed) => PluginDo::EnableReviewed { id, reviewed },
+                    None => PluginDo::Enable(id),
+                },
+                cx,
+            );
         }
         cx.notify();
     }
@@ -420,6 +440,7 @@ impl SettingsView {
     fn plugin_cancel(&mut self, cx: &mut Context<Self>) {
         self.plugins.asking = None;
         self.plugins.asked = None;
+        self.plugins.asked_pin = None;
         self.plugins.changed = None;
         cx.notify();
     }

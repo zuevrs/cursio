@@ -5938,9 +5938,9 @@ impl Server {
                     None => client.reply(&Reply::Error { pane: None, message: PLUGIN_HOST_SILENT.to_string() }),
                 };
             }
-            Request::PluginSetEnabled { id, enabled, from_pane } => {
+            Request::PluginSetEnabled { id, enabled, from_pane, reviewed } => {
                 let via = if client.outside { "window" } else { "cli" };
-                match self.plugin_host().set_enabled(&id, enabled, from_pane, via) {
+                match self.plugin_host().set_enabled_reviewed(&id, enabled, from_pane, via, reviewed.as_deref()) {
                     Ok(plugins) => client.reply(&Reply::Plugins { plugins }),
                     Err(message) => client.reply(&Reply::Error { pane: None, message }),
                 };

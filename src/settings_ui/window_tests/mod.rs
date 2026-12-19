@@ -534,6 +534,8 @@ mod project_workers;
 mod plugin_review;
 // The card of a plugin that the host would not turn on, because it was written again after the card was read, comes back as the plugin is now and says so.
 mod plugin_read_again;
+// The yes on that card names the folder that the card was made from, so that the host turns on that folder and no other.
+mod plugin_pin;
 mod project_tools_card;
 mod row_in_sight;
 mod lit_rows_walk;

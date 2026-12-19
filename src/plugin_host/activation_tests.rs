@@ -1,8 +1,8 @@
 //! The turn-on of a plugin, traced through the one supervisor that serves it: what an install leaves is off and approved by nobody; a turn-on that comes from an agent's pane is refused and writes nothing; a name that
 //! is no plugin is refused with nothing written; a person's turn-on approves the files as they are and records the choice; code that is written again after that asks again while the choice stays; a turn-on that cannot
 //! be written to the settings leaves the approvals as they were; a removal takes the approval and the choice away, so that a plugin that comes back under the name is off and approved by nobody, and a name that was left
-//! in the settings is still no start without an approval; a host that is started again keeps what the person chose and turns nothing else on. The plugins are Luau code: the host lists such a plugin as running and
-//! starts no program for it, so nothing runs here.
+//! in the settings is still no start without an approval; a host that is started again keeps what the person chose and turns nothing else on; a yes that says which folder the person was shown (`reviewed`, the pin
+//! of the list) is held to that folder at every press, and a fresh look at the list is the way back. The plugins are Luau code: the host lists such a plugin as running and starts no program for it, so nothing runs here.
 
 use super::*;
 use crate::plugin_install::{InstallOptions, MAX_SINGLE_FILE_BYTES, MAX_TOTAL_BYTES, install_plugin};
@@ -143,7 +143,7 @@ fn a_plugin_that_was_just_installed_is_turned_on_by_a_person_only_and_asks_again
     // An agent's pane may not turn a plugin on: the handle says no, and so does the supervisor when it is asked by the message itself.
     assert!(live.host.set_enabled("code", true, true, "cli").unwrap_err().contains("agent pane"));
     let (reply, answer) = mpsc::channel();
-    live.host.tx.send(ControlMsg::SetEnabled { id: "code".into(), enabled: true, from_pane: true, via: "cli".into(), reply }).unwrap();
+    live.host.tx.send(ControlMsg::SetEnabled { id: "code".into(), enabled: true, from_pane: true, via: "cli".into(), reviewed: None, reply }).unwrap();
     let refused = answer.recv_timeout(crate::testkit::slack_for(Duration::from_secs(10))).expect("the supervisor answers").unwrap_err();
     assert!(refused.contains("agent pane"), "{refused}");
     // A name that is no plugin is refused, whoever asks.
@@ -279,4 +279,89 @@ fn a_window_turns_on_a_plugin_as_it_was_listed_and_not_one_that_was_written_agai
     assert_eq!(record.via, "window");
     assert!(record.run_sha256.is_some(), "the code that was there is pinned at once");
     assert!(live.kept.on.lock().unwrap().contains("code"));
+}
+
+#[test]
+fn the_list_carries_a_pin_of_the_manifest_and_the_code_that_changes_when_the_code_does_and_nothing_else_the_list_says_does() {
+    let scratch = Scratch::new("activation-live-pin");
+    let root = scratch.create().to_path_buf();
+    let (plugins, data) = (root.join("plugins"), root.join("data"));
+    install(&luau_source(&root, "code", "return 1"), &plugins, &data);
+    let live = Live::start(&root, &plugins, &data);
+
+    let before = live.listed("code").expect("what was installed is listed");
+    let pin = before.pin.clone().expect("a folder whose manifest was read has a pin");
+    assert_eq!(live.listed("code").unwrap().pin.as_deref(), Some(pin.as_str()), "a look at a folder that was left alone says the same");
+    assert_eq!(discover_one("code", &plugins.join("code")).pin().as_deref(), Some(pin.as_str()), "the command line reads the same word from the same folder");
+
+    // Code that is written again with a manifest that is as it was: every word that a card shows is the same, and the pin is the one thing in the list that says the code is not.
+    std::fs::write(plugins.join("code").join("init.luau"), "return 2 -- written again").unwrap();
+    let after = live.listed("code").expect("it is listed");
+    assert_ne!(after.pin, before.pin, "the code is not the code that was read");
+    let without_pin = |mut summary: PluginSummary| {
+        summary.pin = None;
+        summary
+    };
+    assert_eq!(without_pin(after), without_pin(before), "nothing else of the list is different, so a window cannot tell it of itself");
+}
+
+#[test]
+fn a_yes_for_the_code_that_was_read_is_refused_for_code_written_again_at_every_press_and_a_fresh_look_is_the_way_back() {
+    let scratch = Scratch::new("activation-live-pinned");
+    let root = scratch.create().to_path_buf();
+    let (plugins, data) = (root.join("plugins"), root.join("data"));
+    install(&luau_source(&root, "code", "return 1"), &plugins, &data);
+    let live = Live::start(&root, &plugins, &data);
+    let read = live.listed("code").expect("what was installed is listed").pin.expect("with a pin");
+
+    // The card was read, and the code was written again before the yes came.
+    std::fs::write(plugins.join("code").join("init.luau"), "return 2 -- written again").unwrap();
+
+    // Every refusal makes the host look at the folder again, so what the host last listed is the new code from the first press on. A yes that is held to that is the host's own look and not the person's, and its
+    // second press would turn on code that nobody read: this one is held to what was read, and is refused at every press.
+    for press in 1..=3 {
+        let why = live.host.set_enabled_reviewed("code", true, false, "window", Some(&read)).unwrap_err();
+        assert!(why.contains("`code` changed since you looked at it") && why.contains("was not turned on"), "press {press}: {why}");
+        assert_eq!(refused_for(&why), Some("code"), "a window reads the plugin back from the words, and puts its card up again");
+        assert!(!ApprovalStore::path(&data).exists() && live.kept.on.lock().unwrap().is_empty(), "press {press}: nothing was approved and nothing was chosen");
+    }
+    let told = live.listed("code").unwrap();
+    assert_eq!((told.status, told.enabled, told.approved), (PluginStatus::Off, false, false), "the plugin is where it was");
+
+    // The way back is a fresh look: the card is made again from the list as it is now, and a yes with the pin that it has is for the code that is there, which is what is pinned.
+    let now = told.pin.clone().expect("the list carries the pin of what is there now");
+    assert_ne!(now, read, "the card that is read again is of the new code");
+    live.host.set_enabled_reviewed("code", true, false, "window", Some(&now)).expect("a yes for what was read is a turn-on");
+    let record = ApprovalStore::load(&data).plugins["code"].clone();
+    assert_eq!(record.via, "window");
+    assert_eq!(record.run_sha256, discover_one("code", &plugins.join("code")).run_sha256, "what is pinned is the code that the person was shown");
+    assert!(live.kept.on.lock().unwrap().contains("code"));
+    let code = live.listed("code").unwrap();
+    assert!(code.enabled && code.approved && let_through(&code), "{:?}", code.status);
+}
+
+#[test]
+fn a_yes_for_the_folder_that_is_still_there_is_a_turn_on_whatever_the_host_looked_at_since_and_the_command_line_is_held_by_what_it_read() {
+    let scratch = Scratch::new("activation-live-pin-kept");
+    let root = scratch.create().to_path_buf();
+    let (plugins, data) = (root.join("plugins"), root.join("data"));
+    install(&luau_source(&root, "code", "return 1"), &plugins, &data);
+    install(&luau_source(&root, "second", "return 1"), &plugins, &data);
+    let live = Live::start(&root, &plugins, &data);
+
+    // The host looked at the folders again after the card was made (every question for the list is a look), and the code is as it was: the yes is not refused for what the host did.
+    let read = live.listed("code").expect("listed").pin.expect("with a pin");
+    let _ = live.listed("second");
+    live.host.set_enabled_reviewed("code", true, false, "window", Some(&read)).expect("the folder is as the card showed it");
+    assert!(live.kept.on.lock().unwrap().contains("code"));
+
+    // The command line reads the folder itself and says what it read: the host looks at the folder later than the command line did, and holds the turn-on to what was read.
+    let read = discover_one("second", &plugins.join("second"));
+    std::fs::write(plugins.join("second").join("init.luau"), "return 2 -- written again").unwrap();
+    let why = live.host.set_enabled_reviewed("second", true, false, "cli", read.pin().as_deref()).unwrap_err();
+    assert_eq!(refused_for(&why), Some("second"), "{why}");
+    assert!(!ApprovalStore::load(&data).plugins.contains_key("second") && !live.kept.on.lock().unwrap().contains("second"), "nothing was approved and nothing was chosen");
+    let again = discover_one("second", &plugins.join("second"));
+    live.host.set_enabled_reviewed("second", true, false, "cli", again.pin().as_deref()).expect("what it reads again is what it turns on");
+    assert!(live.kept.on.lock().unwrap().contains("second"));
 }
