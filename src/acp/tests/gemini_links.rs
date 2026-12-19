@@ -9,13 +9,19 @@ use super::dialect_helpers::thread_of;
 use super::gemini_dialect::{hello, session};
 use super::*;
 use crate::vendors::VendorId;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The first eight bytes of a PNG, which is what the engine reads of a file to know that it is a picture.
-const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+pub(super) const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+
+/// A path as the plain address writes it after `file://`: on Windows a slash for each backslash, and on any other system as it is.
+pub(super) fn slashed(path: &Path) -> String {
+    let spelled = path.to_string_lossy().into_owned();
+    if cfg!(windows) { spelled.replace('\\', "/") } else { spelled }
+}
 
 /// A Thread of `vendor` that is up: Gemini CLI with its own answers, any other card with the stand-in's.
-fn up_as(vendor: VendorId) -> Talk {
+pub(super) fn up_as(vendor: VendorId) -> Talk {
     let mut talk = Talk::new(thread_of(vendor));
     if vendor == VendorId::Gemini {
         talk.ev(Ev::Start);
@@ -41,7 +47,7 @@ fn files_of(index: usize) -> (PathBuf, PathBuf) {
 }
 
 /// The blocks of the prompt that `vendor`'s Thread sent for the words "read these" and the files `files`.
-fn blocks_sent(vendor: VendorId, files: &[&PathBuf]) -> Vec<Value> {
+pub(super) fn blocks_sent(vendor: VendorId, files: &[&PathBuf]) -> Vec<Value> {
     let mut talk = up_as(vendor);
     talk.says(chat::Input::Say { text: "read these".into(), files: files.iter().map(|file| file.to_string_lossy().into_owned()).collect() });
     let prompt = talk.sent.iter().rev().find(|frame| frame["method"] == "session/prompt").map_or(Value::Null, |frame| frame["params"]["prompt"].clone());
@@ -55,7 +61,7 @@ fn gemini_is_given_the_path_of_an_attached_file_as_it_is_after_the_scheme_and_no
     assert_eq!(blocks[0], json!({"type": "text", "text": "read these"}), "{blocks:?}");
     assert_eq!(
         blocks[1],
-        json!({"type": "resource_link", "uri": format!("file://{}", note.display()), "name": "notes \u{e9}.txt", "size": 10, "mimeType": "text/plain"}),
+        json!({"type": "resource_link", "uri": format!("file://{}", slashed(&note)), "name": "notes \u{e9}.txt", "size": 10, "mimeType": "text/plain"}),
         "{blocks:?}"
     );
     let uri = blocks[1]["uri"].as_str().unwrap();
@@ -89,11 +95,10 @@ fn only_the_card_of_gemini_cli_asks_for_the_path_as_it_is() {
 #[test]
 fn the_plain_address_is_the_path_after_two_slashes_and_the_same_as_the_escaped_one_where_nothing_needs_escaping() {
     use crate::acp::wire::plain_file_uri;
-    use std::path::Path;
-    assert_eq!(plain_file_uri(Path::new("/work/my app/\u{e9}.png")), "file:///work/my app/\u{e9}.png");
-    assert_eq!(plain_file_uri(Path::new("/work/100%/a#b.txt")), "file:///work/100%/a#b.txt");
+    assert_eq!(plain_file_uri(Path::new("/work/my app/\u{e9}.png")).as_deref(), Some("file:///work/my app/\u{e9}.png"));
+    assert_eq!(plain_file_uri(Path::new("/work/100%/a#b.txt")).as_deref(), Some("file:///work/100%/a#b.txt"));
     for path in ["/work/notes.txt", "/Users/me/src/a_b-c/main.rs", "/tmp/x"] {
-        assert_eq!(plain_file_uri(Path::new(path)), crate::acp::file_uri(Path::new(path)), "{path}");
+        assert_eq!(plain_file_uri(Path::new(path)), Some(crate::acp::file_uri(Path::new(path))), "{path}");
     }
 }
 
@@ -101,9 +106,8 @@ fn the_plain_address_is_the_path_after_two_slashes_and_the_same_as_the_escaped_o
 #[test]
 fn the_plain_address_of_a_path_of_windows_keeps_its_drive_and_takes_slashes() {
     use crate::acp::wire::plain_file_uri;
-    use std::path::Path;
-    assert_eq!(plain_file_uri(Path::new(r"C:\work\my app\a.png")), "file://C:/work/my app/a.png");
-    assert_eq!(plain_file_uri(Path::new(r"\\?\C:\work\a.png")), "file://C:/work/a.png");
-    assert_eq!(plain_file_uri(Path::new(r"\\server\share\a.png")), "file:////server/share/a.png");
-    assert_eq!(plain_file_uri(Path::new(r"\\?\UNC\server\share\a.png")), "file:////server/share/a.png");
+    assert_eq!(plain_file_uri(Path::new(r"C:\work\my app\a.png")).as_deref(), Some("file://C:/work/my app/a.png"));
+    assert_eq!(plain_file_uri(Path::new(r"\\?\C:\work\a.png")).as_deref(), Some("file://C:/work/a.png"));
+    assert_eq!(plain_file_uri(Path::new(r"\\server\share\a.png")).as_deref(), Some("file:////server/share/a.png"));
+    assert_eq!(plain_file_uri(Path::new(r"\\?\UNC\server\share\a.png")).as_deref(), Some("file:////server/share/a.png"));
 }

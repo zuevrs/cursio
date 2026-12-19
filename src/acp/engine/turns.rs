@@ -1498,18 +1498,16 @@ impl Engine {
         let name = file.file_name()?.to_string_lossy().into_owned();
         let size = std::fs::metadata(file).ok().filter(|meta| meta.is_file())?.len();
         let mime = mime_of(&name);
-        // An adapter that opens the address of a link as the path after `file://` (`VendorAcpQuirks::plain_link_address`) is given the path as it is: the escaped spelling is a name that is not on its disk.
+        // An adapter that opens the address of a link as the path after `file://` (`VendorAcpQuirks::plain_link_address`) is given the path as it is: the escaped spelling is a name that is not on its disk. A path that
+        // no such address tells as it is has none (`plain_file_uri`) and goes in words, as it does to an agent whose link loses its address, and not as the address of another file.
         let plain = self.vendor().is_some_and(|card| card.acp_quirks.plain_link_address());
         let link = |takes: dialect::Takes, mime: Option<&str>| {
-            if !takes.link_keeps_address {
-                return json!({"type": "text", "text": format!("Attached file: {path}")});
-            }
-            let address = if plain { plain_file_uri(file) } else { file_uri(file) };
-            let mut link = json!({"type": "resource_link", "uri": address, "name": name, "size": size});
-            if let Some(mime) = mime {
-                link["mimeType"] = json!(mime);
-            }
-            link
+            let address = match (takes.link_keeps_address, plain) {
+                (false, _) => None,
+                (true, true) => plain_file_uri(file),
+                (true, false) => Some(file_uri(file)),
+            };
+            link_block(path, address, &name, size, mime)
         };
         match dialect::shape_of(mime, size, file.starts_with(chat::context_dir()), takes) {
             dialect::Shape::Left => None,

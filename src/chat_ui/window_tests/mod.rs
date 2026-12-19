@@ -920,8 +920,7 @@ mod format_bar_room;
 // Lines pasted into the draft, and a draft that came back: the same bytes, one step of undo, nothing of it taken away.
 mod format_paste_restore;
 // The draft drawn as what it says (needs the text field's `kit-styles`): the caret and the keys that go by a letter, what Backspace, Delete, Copy and Cut take, and an input method that is let alone.
-#[cfg(feature = "kit-styles")]
-mod draft_styles_keys;
+#[cfg(feature = "kit-styles")] mod draft_styles_keys;
 // The picture of a page that the agent took, under its answer when the row that took it is in a shut run, and nowhere else.
 mod page_picture;
 // The models that the person left out of an agent's list of models (`[model_hidden]`): no row for a hidden model, and the model in use keeps its row.

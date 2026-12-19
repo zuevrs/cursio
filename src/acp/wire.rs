@@ -395,6 +395,19 @@ pub(super) fn mime_of(name: &str) -> Option<&'static str> {
     })
 }
 
+/// The block of a prompt that stands for a file that is there: a link, with the address given and the name, the size and the kind where they are known. Where there is no address to give (the agent's links
+/// lose their address, or no address tells the path as it is: `plain_file_uri`) it is the path in words, as the person attached it, and no address of another file goes in its place.
+pub(super) fn link_block(path: &str, address: Option<String>, name: &str, size: u64, mime: Option<&str>) -> Value {
+    let Some(address) = address else {
+        return json!({"type": "text", "text": format!("Attached file: {path}")});
+    };
+    let mut link = json!({"type": "resource_link", "uri": address, "name": name, "size": size});
+    if let Some(mime) = mime {
+        link["mimeType"] = json!(mime);
+    }
+    link
+}
+
 /// Where a file is, as an address: what is not a letter, a digit, or one of a few marks is written as its bytes. A path of Windows is
 /// written as an address of a file is there (`file:///C:/work/a.png`: slashes for the backslashes, one more before the drive and the
 /// colon of the drive as it is), because the reader of an address looks for that form and not for a drive written as bytes.
@@ -439,17 +452,31 @@ fn drive_and_rest(path: &Path) -> (String, Vec<u8>) {
 /// Where a file is, as the path itself after `file://`: no byte of it is written as `%XX`, which is how `file_uri` writes one. It is for an adapter that cuts `file://` off the address of a
 /// link and opens what is left as a path without undoing the `%XX` (Gemini CLI, `VendorAcpQuirks::plain_link_address`): a name with a space or a letter beyond ASCII is looked for by its
 /// escaped spelling there and never found. A path of Windows keeps its drive and takes a slash for each backslash, and a share of a network begins with two (`file:////server/share/a.png`).
-pub(crate) fn plain_file_uri(path: &Path) -> String {
-    let spelled = path.to_string_lossy().into_owned();
-    if !cfg!(windows) {
-        return format!("file://{spelled}");
-    }
-    let spelled = spelled.replace('\\', "/");
-    let plain = match spelled.strip_prefix("//?/UNC/") {
-        Some(share) => format!("//{share}"),
-        None => spelled.strip_prefix("//?/").map(str::to_string).unwrap_or(spelled),
+/// None where no address tells the path as it is (`plain_windows_path`; a name that is not text): the path goes in words then (`link_block`), and never as the address of another file.
+pub(crate) fn plain_file_uri(path: &Path) -> Option<String> {
+    let spelled = path.to_str()?;
+    let plain = if cfg!(windows) { plain_windows_path(spelled)? } else { spelled.to_string() };
+    Some(format!("file://{plain}"))
+}
+
+/// A path of Windows as what follows `file://`: a slash for each backslash, and the long prefix left off (`\\?\C:\a` is `C:/a`, `\\?\UNC\server\share\a` is `//server/share/a`). A name is taken as it stands by whoever opens
+/// a path with the prefix, and cleaned by whoever opens one without it (a name that ends in a dot or a space loses it, and `.` and `..` are places), so the prefix is left off only where nothing of that is in the path. And it is
+/// left off only where a drive or a share follows it: a volume that has no letter (`\\?\Volume{GUID}\a`), the tree of the devices and a pipe would be left as a path of the folder that the agent works in, which is another file
+/// than the one that was attached. None for those.
+pub(crate) fn plain_windows_path(path: &str) -> Option<String> {
+    let slashed = path.replace('\\', "/");
+    let Some(long) = slashed.strip_prefix("//?/") else { return Some(slashed) };
+    let share = long.get(..4).filter(|head| head.eq_ignore_ascii_case("UNC/")).map(|_| &long[4..]);
+    let drive = matches!(long.as_bytes(), [letter, b':'] | [letter, b':', b'/', ..] if letter.is_ascii_alphabetic());
+    let (plain, names) = match (share, drive) {
+        (Some(share), _) => (format!("//{share}"), share),
+        (None, true) => (long.to_string(), &long[2..]),
+        (None, false) => return None,
     };
-    format!("file://{plain}")
+    if names.split('/').any(|name| name.ends_with(['.', ' '])) {
+        return None;
+    }
+    Some(plain)
 }
 
 pub(super) fn refuse(id: &Value, code: i64, message: &str) -> String {

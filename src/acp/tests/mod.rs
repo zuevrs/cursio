@@ -1197,6 +1197,8 @@ mod dialect_helpers;
 mod gemini_dialect;
 // The address that an attached file goes in: Gemini CLI opens it as a path as it is, every other agent is given an address.
 mod gemini_links;
+// The same address for the names that are hard (a space, letters beyond ASCII, an `@`, the marks of a pattern), for two files of one name, and for a message that is combined or sent again; a path of Windows that no address tells goes in words.
+mod gemini_links_names;
 // Gemini CLI 0.68.0 against the engine with the lines that the real program said: its handshake, two turns and its ask; and the list of sessions that it does not give.
 mod gemini_real_list;
 mod gemini_real_wires;
@@ -1536,8 +1538,7 @@ mod photos_sent;
 // What an extension that the person gave omp says the context is made of, by its status line: told as a fact for the session and the model omp is in, never a note, and nothing when it is late or shut out.
 mod omp_context_channel;
 // The program that the next Thread of Claude Code is handed is the copy that an update changed, or the one that the row says it left (`agent_update_run::in_place`, `cli::own_program_env`).
-#[cfg(unix)]
-mod update_identity;
+#[cfg(unix)] mod update_identity;
 // What a Thread may do, as its agent says it, when a session is made again for it (an agent woken or begun again, another account, a Thread opened again): a wider access, or one that is not known to be as narrow, holds what waits for the
 // person's word, by the ids and the rows of the card and never by a name (`engine/scope.rs`).
 mod access_scope;
