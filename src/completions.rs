@@ -398,17 +398,29 @@ fn flag_name(flag: &str) -> &str {
     flag.trim_start_matches('-')
 }
 
-/// What the script of a shell says, for every verb.
+/// The verbs that are offered on the system that `windows` says (`win_help::runs`): every one on a Mac and on Linux, and on Windows the ones that `main` does not refuse. A script that named `cursio screen`
+/// there would offer a word that ends in "not available on Windows yet", and `cursio actions` would list it.
+pub fn offered(windows: bool) -> Vec<&'static Verb> {
+    VERBS.iter().filter(|verb| crate::win_help::runs(verb.name, windows)).collect()
+}
+
+/// What the script of a shell says, for every verb that is offered here.
 pub fn script(shell: Shell) -> String {
+    script_for(shell, crate::win_help::here())
+}
+
+/// `script` for the system that `windows` says, so that a test reads the script of Windows on any system (`win_help::here` is never Windows in a test).
+fn script_for(shell: Shell, windows: bool) -> String {
+    let verbs = offered(windows);
     match shell {
-        Shell::Zsh => zsh(),
-        Shell::Bash => bash(),
-        Shell::Fish => fish(),
-        Shell::PowerShell => powershell(),
+        Shell::Zsh => zsh(&verbs),
+        Shell::Bash => bash(&verbs),
+        Shell::Fish => fish(&verbs),
+        Shell::PowerShell => powershell(&verbs),
     }
 }
 
-fn bash() -> String {
+fn bash(verbs: &[&Verb]) -> String {
     let mut text = String::from(
         "# bash completion for cursio.\n\
          # Made by `cursio completions bash`; `cursio completions install bash` puts it where bash can find it.\n\
@@ -439,7 +451,7 @@ fn bash() -> String {
          \x20   COMPREPLY=()\n\
          \x20   if [ \"$COMP_CWORD\" -eq 1 ]; then\n",
     );
-    let names: Vec<&str> = VERBS.iter().map(|verb| verb.name).collect();
+    let names: Vec<&str> = verbs.iter().map(|verb| verb.name).collect();
     text.push_str(&format!("        COMPREPLY=( $(compgen -W \"{}\" -- \"$cur\") )\n        return 0\n    fi\n", words(&names)));
     // What follows a flag that takes a name is that name, for every verb.
     text.push_str("    case \"${COMP_WORDS[COMP_CWORD-1]}\" in\n");
@@ -449,7 +461,7 @@ fn bash() -> String {
     }
     text.push_str("    esac\n");
     text.push_str("    verb=\"${COMP_WORDS[1]}\"\n    case \"$verb\" in\n");
-    for verb in VERBS
+    for verb in verbs
         .iter()
         .filter(|verb| !verb.flags.is_empty() || !verb.then.is_empty() || !verb.more.words().is_empty() || pointing_of(verb.name).next().is_some())
     {
@@ -489,7 +501,7 @@ fn bash() -> String {
     text
 }
 
-fn zsh() -> String {
+fn zsh(verbs: &[&Verb]) -> String {
     let mut text = String::from(
         "#compdef cursio\n\
          # zsh completion for cursio.\n\
@@ -527,7 +539,7 @@ fn zsh() -> String {
          \x20       local -a verbs\n\
          \x20       verbs=(\n",
     );
-    for verb in VERBS {
+    for verb in verbs {
         text.push_str(&format!("            {}\n", single_quoted(&format!("{}:{}", verb.name, verb.about))));
     }
     text.push_str("        )\n        _describe -t commands 'cursio command' verbs\n        return\n    fi\n");
@@ -539,7 +551,7 @@ fn zsh() -> String {
     }
     text.push_str("    esac\n");
     text.push_str("    case \"${words[2]}\" in\n");
-    for verb in VERBS
+    for verb in verbs
         .iter()
         .filter(|verb| !verb.flags.is_empty() || !verb.then.is_empty() || verb.more != More::Nothing || pointing_of(verb.name).next().is_some())
     {
@@ -589,7 +601,7 @@ fn zsh() -> String {
     text
 }
 
-fn fish() -> String {
+fn fish(verbs: &[&Verb]) -> String {
     let mut text = String::from(
         "# fish completion for cursio.\n\
          # Made by `cursio completions fish`; `cursio completions install fish` puts it where fish can find it.\n\
@@ -620,7 +632,7 @@ fn fish() -> String {
          end\n\
          complete -c cursio -f\n",
     );
-    for verb in VERBS {
+    for verb in verbs {
         if verb.name.starts_with("--") {
             text.push_str(&format!(
                 "complete -c cursio -n '__fish_use_subcommand' -l {} -d {}\n",
@@ -642,7 +654,7 @@ fn fish() -> String {
             ));
         }
     }
-    for verb in VERBS.iter().filter(|verb| !verb.name.starts_with("--")) {
+    for verb in verbs.iter().filter(|verb| !verb.name.starts_with("--")) {
         let here = format!("__fish_seen_subcommand_from {}", verb.name);
         if !verb.then.is_empty() {
             text.push_str(&format!(
@@ -776,7 +788,7 @@ const POWERSHELL_ENGINE: &str = r#"    # A word that was begun in quotes comes w
 }
 "#;
 
-fn powershell() -> String {
+fn powershell(verbs: &[&Verb]) -> String {
     let mut text = String::from(
         "# PowerShell completion for cursio.\n\
          # Made by `cursio completions powershell`; `cursio completions install powershell` writes it to a file and says the line for your profile that loads it.\n\
@@ -785,11 +797,11 @@ fn powershell() -> String {
          \x20   param($wordToComplete, $commandAst, $cursorPosition)\n\
          \x20   $verbs = @(\n",
     );
-    for verb in VERBS {
+    for verb in verbs {
         text.push_str(&format!("        ,@({}, {})\n", powershell_quoted(verb.name), powershell_quoted(verb.about)));
     }
     text.push_str("    )\n    $table = @{\n");
-    for verb in VERBS
+    for verb in verbs
         .iter()
         .filter(|verb| !verb.flags.is_empty() || !verb.then.is_empty() || !verb.more.words().is_empty() || pointing_of(verb.name).next().is_some())
     {
@@ -1181,6 +1193,8 @@ mod parser_flags_tests;
 mod agents_tests;
 #[cfg(test)]
 mod long_flags_tests;
+#[cfg(test)]
+mod windows_screen_tests;
 
 #[cfg(test)]
 mod tests {

@@ -392,7 +392,24 @@ struct Asked {
     serve: Vec<String>,
 }
 
+/// What the tests of the words of `install` read: `read_on` for putting tools on, on the system that the test runs as (never Windows: `win_help::here`).
+#[cfg(test)]
 fn read(args: &[String]) -> Result<Asked, String> {
+    read_on(args, false, crate::win_help::here())
+}
+
+/// What `install` and `config` say where the options ask for tools that the system has not (`Options::asks_for_unserved_on`), said before anything is written or printed, for what they would say next is that the tools are on an
+/// agent's list. Nothing where they ask for no such tool.
+fn refused_on(options: &Options, windows: bool) -> Result<(), String> {
+    if options.asks_for_unserved_on(windows) {
+        return Err(format!("{}: leave out --screen, --screen-only and the scope `screen` (--all gives every tool that Windows has)", crate::mcp::SCREEN_NOT_SERVED));
+    }
+    Ok(())
+}
+
+/// `read` for the system that `windows` says, and for taking tools off (`remove`) or putting them on. Putting them on is refused where the options ask for tools that the system has not: the words that were asked for are not
+/// made into the other tools (`Options::parse_on` keeps them), which would put on a set that is not the one that was asked for, and say that it is done. Taking them off needs no tools, and is let be.
+fn read_on(args: &[String], remove: bool, windows: bool) -> Result<Asked, String> {
     let mut agents = Vec::new();
     let mut dry = false;
     let mut serve = Vec::new();
@@ -424,7 +441,10 @@ fn read(args: &[String]) -> Result<Asked, String> {
         }
     }
     // What the tools are, as will be started, is told now, not found out when an agent starts it.
-    let options = Options::parse(&serve)?;
+    let options = Options::parse_on(&serve, windows)?;
+    if !remove {
+        refused_on(&options, windows)?;
+    }
     let all = agents.is_empty();
     if all {
         agents.extend(Agent::all().iter().copied());
@@ -645,7 +665,7 @@ impl Line {
 
 /// `cursio mcp install` and `uninstall`: the second says `remove`.
 pub fn change(remove: bool, args: &[String]) -> i32 {
-    let asked = match read(args) {
+    let asked = match read_on(args, remove, crate::win_help::here()) {
         Ok(asked) => asked,
         Err(message) => {
             eprintln!("cursio: mcp: {message}");
@@ -806,9 +826,16 @@ pub fn status() -> i32 {
     0
 }
 
+/// The options of `cursio mcp config` for the system that `windows` says: the tools that were asked for, or why they are not given (`refused_on`), so that no entry is printed for tools that the system has not.
+fn config_options_on(args: &[String], windows: bool) -> Result<Options, String> {
+    let options = Options::parse_on(args, windows)?;
+    refused_on(&options, windows)?;
+    Ok(options)
+}
+
 /// `cursio mcp config`: for an agent that is set up by hand.
 pub fn config(args: &[String]) -> i32 {
-    let options = match Options::parse(args) {
+    let options = match config_options_on(args, crate::win_help::here()) {
         Ok(options) => options,
         Err(message) => {
             eprintln!("cursio: mcp: {message}");
@@ -833,6 +860,9 @@ pub fn config(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod scope_tests;
+
+#[cfg(test)]
+mod windows_screen_tests;
 
 #[cfg(test)]
 mod status_words_tests;

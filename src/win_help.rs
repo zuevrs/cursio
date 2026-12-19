@@ -15,6 +15,13 @@ pub(crate) fn here() -> bool {
     cfg!(windows) && !cfg!(test)
 }
 
+/// Whether the verb `verb` is run on the system that `windows` says: every verb is on a Mac and on Linux, and on Windows every one that `doctor::windows::NOT_YET` does not refuse (`main` leaves with 3 for
+/// those). What is offered of a verb (its words in the scripts of the shells, its row of `cursio actions`, the tools of `cursio mcp` that run it) is held to this, so that no list offers what `main` refuses.
+/// The system is a value for the reason that `here` gives.
+pub(crate) fn runs(verb: &str, windows: bool) -> bool {
+    !windows || !NOT_YET.iter().any(|row| row.verb == Some(verb))
+}
+
 /// The phrases of the usage that name the Mac, each with the one that stands for it on Windows. A phrase is found once in the Mac's text, and not at all in
 /// Windows': a test holds each to that, so that a word of the usage that changes does not leave a phrase here that nothing says.
 pub(crate) const PHRASES: &[(&str, &str)] = &[

@@ -89,6 +89,12 @@ impl ToolScope {
     /// Parses a single or comma-separated tool scope string (`none`, `read`, `panes`, `browser`, `git`, `all`,
     /// or combinations like `read,browser,git`).
     pub fn parse(spec: &str) -> Result<Self, String> {
+        Self::parse_on(spec, crate::win_help::here())
+    }
+
+    /// `parse` for the system that `windows` says: the scope `screen`, said by name, is refused where the screen's tools are not served (`mcp::screen_served`), as `cursio mcp install` refuses `--screen`: a chat that was
+    /// begun with it would be told of tools that its list does not have. `all` is every tool that the system has (`cursio mcp --all`).
+    pub fn parse_on(spec: &str, windows: bool) -> Result<Self, String> {
         let trimmed = spec.trim();
         if trimmed.is_empty() {
             return Err("`--tools` wants a scope (none, read, panes, browser, git, all)".to_string());
@@ -136,6 +142,9 @@ impl ToolScope {
                 return Err("`none` cannot be combined with other tool scopes".to_string());
             }
             return Ok(Self::none());
+        }
+        if chosen.contains(&ScopeGroup::Screen) && !crate::mcp::screen_served(windows) {
+            return Err(format!("{}: leave `screen` out of the scope (`all` gives every tool that Windows has)", crate::mcp::SCREEN_NOT_SERVED));
         }
         let groups: Vec<ScopeGroup> = if all {
             vec![
@@ -651,5 +660,30 @@ mod tests {
             parsed.tool_scope().serve_args().unwrap(),
             vec!["mcp", "--read-only", "--browser", "--git"]
         );
+    }
+
+    #[test]
+    fn the_scope_screen_is_refused_where_the_screen_is_not_served_and_all_is_what_the_system_has() {
+        // Windows: `screen`, said by name alone or among others, is told no with the reason, and no scope is made of it; the other systems take it as they did.
+        for spec in ["screen", "SCREEN", "read,screen", "panes, screen", "all,screen"] {
+            let refused = ToolScope::parse_on(spec, true).err().unwrap_or_else(|| panic!("`{spec}` is taken on Windows"));
+            assert!(refused.contains("not available on Windows") && refused.contains("leave `screen` out"), "{spec}: {refused}");
+            assert!(ToolScope::parse_on(spec, false).is_ok(), "`{spec}` is taken where the screen is served");
+        }
+        // What does not name it is the same scope on both, and `all` is `cursio mcp --all`, which Windows reads as the tools that it has.
+        for spec in ["none", "read", "panes", "browser", "git", "all", "read,browser,git", "panes,git", "plugins,publish"] {
+            let (windows, elsewhere) = (ToolScope::parse_on(spec, true).expect(spec), ToolScope::parse_on(spec, false).expect(spec));
+            assert_eq!(windows.serve_args(), elsewhere.serve_args(), "{spec}");
+            if let Some(args) = windows.serve_args() {
+                let options = crate::mcp::Options::parse_on(&args[1..], true).expect(spec);
+                assert!(!options.asks_for_unserved_on(true), "{spec} asks for what Windows lacks: {args:?}");
+            }
+        }
+        // The words that are wrongly said are told alike on both systems.
+        for spec in ["", "  ", "none,screen", "everything", "read,,screen"] {
+            assert_eq!(ToolScope::parse_on(spec, true).err(), ToolScope::parse_on(spec, false).err(), "`{spec}`");
+        }
+        // What the window and the briefing ask (`scope_gives_tools`, `scope_reads_threads`) is read as a test is run, as a Mac is.
+        assert!(scope_gives_tools("screen") && !scope_gives_tools("none") && ToolScope::parse("screen").is_ok());
     }
 }

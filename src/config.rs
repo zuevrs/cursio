@@ -3722,11 +3722,16 @@ pub enum ToolsSet {
 impl ToolsSet {
     /// How `cursio mcp` is started for an agent that is given them.
     pub fn options(self) -> crate::mcp::Options {
+        self.options_on(crate::win_help::here())
+    }
+
+    /// `options` for the system that `windows` says: the third level is every group that the system serves (`Group::served_on`), so that on Windows what is written to the list of an agent has no `--screen` in it.
+    pub fn options_on(self, windows: bool) -> crate::mcp::Options {
         let options = crate::mcp::Options::default();
         match self {
             ToolsSet::Panes => options,
             ToolsSet::Look => crate::mcp::Options { read_only: true, ..options },
-            ToolsSet::Screen => crate::mcp::Options { groups: crate::mcp::Group::ALL.to_vec(), ..options },
+            ToolsSet::Screen => crate::mcp::Options { groups: crate::mcp::Group::served_on(windows), ..options },
         }
     }
 }

@@ -65,7 +65,32 @@ usage: cursio mcp [--read-only] [--panes] [--browser] [--project] [--screen [--s
 /// The usage text, as it is printed: the agents that the two lines of `install` and `uninstall` name (`{agents}` in `USAGE`) are the cards that can have Cursio's
 /// tools put on their list, and `all` (`completions::mcp_agents`), so that a card that gains the door is named here with no edit of the text.
 pub fn usage() -> String {
-    USAGE.replace("{agents}", &crate::completions::mcp_agents().join("|"))
+    usage_on(crate::win_help::here())
+}
+
+/// What is said where the screen's tools are asked for and the system has none (`screen_served`): the words of `cursio screen` there (`main::windows_refusal`). The callers go on with what each does about it.
+pub(crate) const SCREEN_NOT_SERVED: &str = "the screen's tools are not available on Windows yet (`cursio screen` is refused there too)";
+
+/// The sentence that stands in the usage where the Mac's says what the screen's tools are and need.
+const SCREEN_NOT_ON_WINDOWS: &str = "The screen's tools are not on Windows yet (`cursio screen` is refused there).\n  ";
+
+/// `usage` for the system that `windows` says. Where the screen's tools are not served (`screen_served`) the words that choose them or say what they need are not said, as `cursio --help` leaves out the
+/// verbs that Windows refuses (`win_help`): the option in the first line, the screen in the count and in the list of scopes, and the paragraph about them, which a sentence stands for.
+pub fn usage_on(windows: bool) -> String {
+    let text = USAGE.replace("{agents}", &crate::completions::mcp_agents().join("|"));
+    if screen_served(windows) {
+        return text;
+    }
+    let mut text = text
+        .replace(" [--screen [--screen-only APP]]", "")
+        .replace("--all is all six", "--all is all five")
+        .replace("project, screen, publish,", "project, publish,");
+    if let Some(from) = text.find("The screen's (screen_*")
+        && let Some(to) = text[from..].find("The publishing tools").map(|at| from + at)
+    {
+        text.replace_range(from..to, SCREEN_NOT_ON_WINDOWS);
+    }
+    text
 }
 
 /// The versions of the protocol that are spoken, newest first. What the tools
@@ -131,6 +156,18 @@ impl Group {
     fn usual(self) -> bool {
         matches!(self, Group::Panes | Group::Browser | Group::Project | Group::Plugins)
     }
+
+    /// The groups that `--all`, the scope `all` and the third level of the tools stand for on the system that `windows` says: every one, but the screen's where it is not served (`screen_served`). A set that
+    /// said all of them on Windows would be written to the list of an agent with `--screen` in it, and be started with tools that Windows has not.
+    pub fn served_on(windows: bool) -> Vec<Group> {
+        Group::ALL.into_iter().filter(|group| *group != Group::Screen || screen_served(windows)).collect()
+    }
+}
+
+/// Whether the screen's tools are served on the system that `windows` says: each is `cursio screen` run for an agent (`screen_tools`), and Windows refuses that verb (`win_help::runs`, which is the list that
+/// `cursio doctor` says what does not work there yet by). Any other system serves them as it did, when they are asked for.
+pub(crate) fn screen_served(windows: bool) -> bool {
+    crate::win_help::runs("screen", windows)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,6 +192,12 @@ impl Default for Options {
 
 impl Options {
     pub fn parse(args: &[String]) -> Result<Options, String> {
+        Options::parse_on(args, crate::win_help::here())
+    }
+
+    /// `parse` for the system that `windows` says: `--all` is the groups that are served there (`Group::served_on`). What names the screen (`--screen`, `--screen-only`, the scope `screen`) is kept as it was said, and
+    /// `asks_for_unserved_on` tells where that is more than the system has: the options are not made into other tools, which would be a broader set (nothing but the defaults) than the one that was asked for.
+    pub fn parse_on(args: &[String], windows: bool) -> Result<Options, String> {
         let mut chosen: Vec<Group> = Vec::new();
         let mut options = Options::default();
         let mut items = args.iter();
@@ -171,13 +214,13 @@ impl Options {
                 "--project" | "--git" => chosen.push(Group::Project),
                 "--publish" => chosen.push(Group::Publish),
                 "--plugins" => chosen.push(Group::Plugins),
-                "--all" => chosen.extend(Group::ALL),
+                "--all" => chosen.extend(Group::served_on(windows)),
                 "--scope" | "--tools" => {
                     let value = match inline {
                         Some(value) => value,
                         None => items.next().cloned().ok_or_else(|| format!("{name} wants a scope"))?,
                     };
-                    if let Some(scoped) = Options::from_scope(&value)? {
+                    if let Some(scoped) = Options::from_scope_on(&value, windows)? {
                         if scoped.read_only {
                             options.read_only = true;
                         }
@@ -229,7 +272,15 @@ impl Options {
     /// Parses a granular tool scope specification (`none`, `read`, `panes`, `browser`, `git`, `all`, or
     /// comma-separated combinations like `read,browser,git`) into `Options` for `cursio mcp`, or `Ok(None)` when
     /// the scope is `none`.
+    ///
+    /// What the tests read, for the system that they are run as (never Windows: `win_help::here`); the program asks `parse`, which asks `from_scope_on`.
+    #[cfg(test)]
     pub fn from_scope(spec: &str) -> Result<Option<Options>, String> {
+        Options::from_scope_on(spec, crate::win_help::here())
+    }
+
+    /// `from_scope` for the system that `windows` says: `all` is the groups that are served there (`Group::served_on`), and a group that is named stays in, served or not.
+    pub fn from_scope_on(spec: &str, windows: bool) -> Result<Option<Options>, String> {
         let trimmed = spec.trim();
         if trimmed.is_empty() {
             return Err("scope is empty".to_string());
@@ -265,7 +316,8 @@ impl Options {
         }
         let mut options = Options { read_only, ..Options::default() };
         if saw_all {
-            options.groups = Group::ALL.to_vec();
+            let served = Group::served_on(windows);
+            options.groups = Group::ALL.into_iter().filter(|group| served.contains(group) || chosen.contains(group)).collect();
         } else if !chosen.is_empty() {
             options.groups = Group::ALL.into_iter().filter(|group| chosen.contains(group)).collect();
         }
@@ -340,6 +392,12 @@ impl Options {
     /// (`Server::new`).
     pub fn starts_agents(&self) -> bool {
         self.groups.contains(&Group::Panes) && !self.read_only
+    }
+
+    /// Whether these options ask for tools that the system that `windows` says has not: the screen's, where they are not served (`screen_served`). A server that is started with them serves the rest and says so
+    /// (`Server::new_on`); what is written for an agent to start, or printed for a person to write down (`cursio mcp install`, `config`), is refused, for it would say that the tools are there and the agent would never see them.
+    pub fn asks_for_unserved_on(&self, windows: bool) -> bool {
+        self.groups.contains(&Group::Screen) && !screen_served(windows)
     }
 }
 
@@ -2740,9 +2798,18 @@ fn first_sentence(text: &str) -> String {
 
 /// Every built-in tool of the server, from the table that the server lists and calls them by (`all_tools`, and so `cursio mcp tools --all` and
 /// `tools/list`): the tools that plugins add while they run come and go with the plugins and are not in it.
+///
+/// What the tests read, for the system that they are run as (never Windows: `win_help::here`); `cursio actions` asks `listing_on`.
+#[cfg(test)]
 pub fn listing() -> Vec<Listed> {
+    listing_on(crate::win_help::here())
+}
+
+/// `listing` for the system that `windows` says: without the screen's tools where they are not served (`screen_served`), as `Server::new_on` does not give them.
+pub fn listing_on(windows: bool) -> Vec<Listed> {
     all_tools(&Options::default())
         .iter()
+        .filter(|tool| tool.group != Group::Screen || screen_served(windows))
         .map(|tool| Listed {
             name: tool.name,
             title: tool.title,
@@ -3465,9 +3532,17 @@ fn tab_panes_meant(tabs: &Value, wanted: &str) -> Option<Vec<u64>> {
 
 impl Server {
     pub fn new(options: &Options, runner: Box<dyn Runner>) -> Server {
+        Server::new_on(crate::win_help::here(), options, runner)
+    }
+
+    /// `new` for the system that `windows` says: the screen's tools are not given where they are not served (`screen_served`), asked for or not, and each is withheld with the words of why, as one that was not asked for is.
+    /// A list of an agent that was written for a Mac (`--screen`, or `--all` before this knew) leaves a PC with the other tools, and not with none.
+    pub fn new_on(windows: bool, options: &Options, runner: Box<dyn Runner>) -> Server {
         let (mut tools, mut withheld) = (Vec::new(), Vec::new());
         for tool in all_tools(options) {
-            if !options.groups.contains(&tool.group) {
+            if tool.group == Group::Screen && !screen_served(windows) {
+                withheld.push((tool.name, format!("{} is not one of this server's tools: {SCREEN_NOT_SERVED}", tool.name)));
+            } else if !options.groups.contains(&tool.group) {
                 let why = match tool.group {
                     Group::Publish => "committing, pushing and opening pull requests are only given at the `all` level of tools",
                     Group::Screen => "the screen's tools are only given at the `all` level of tools",
@@ -4302,6 +4377,7 @@ pub fn command(args: &[String]) -> i32 {
         Some("config") => crate::mcp_setup::config(&args[1..]),
         Some("tools") => match Options::parse(&args[1..]) {
             Ok(options) => {
+                note_unserved(&options);
                 let server = Server::new(&options, Box::new(NoRunner));
                 // The level is the one of `chat_tools` and of `cursio acp --tools` that first has the tool.
                 for tool in server.tools() {
@@ -4329,6 +4405,7 @@ pub fn command(args: &[String]) -> i32 {
         _ => match Options::parse(args) {
             Ok(options) => match Spawner::new() {
                 Ok(spawner) => {
+                    note_unserved(&options);
                     let server = Arc::new(Server::new(&options, Box::new(spawner)));
                     serve(&server, std::io::stdin().lock(), Box::new(std::io::stdout()), Duration::from_millis(300));
                     0
@@ -4343,6 +4420,14 @@ pub fn command(args: &[String]) -> i32 {
                 2
             }
         },
+    }
+}
+
+/// Says on the error output that the screen's tools that were asked for are not given here and the rest are: the list of an agent may have been written for a Mac, and the person who reads the agent's log finds why
+/// there are no windows to see. Nothing where the options ask for nothing that the system has not (`Options::asks_for_unserved_on`).
+fn note_unserved(options: &Options) {
+    if options.asks_for_unserved_on(crate::win_help::here()) {
+        eprintln!("cursio: mcp: {SCREEN_NOT_SERVED}; the other tools are served");
     }
 }
 
@@ -4382,6 +4467,9 @@ mod secret_tests;
 /// The words that `Options::words` gives back for the options that were asked for.
 #[cfg(test)]
 mod scope_words_tests;
+/// What the options, the server and the lists of tools say where the system has no screen tools (Windows).
+#[cfg(test)]
+mod windows_screen_tests;
 /// What `pane_close` and `tab_close` refuse: a program or an agent at work in a pane that the caller did not start.
 #[cfg(test)]
 mod ending_tests;

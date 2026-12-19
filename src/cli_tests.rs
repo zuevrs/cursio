@@ -3,6 +3,7 @@
 //! test keeps the name it had where it came from.
 
 mod action_list_tests;
+mod action_windows_tests;
 mod hooks_tests;
 mod plugin_teaching_tests;
 mod server_words_tests;

@@ -1554,6 +1554,11 @@ const CURSIO_SUBCOMMANDS: &[(&str, &str)] = &[
 ];
 
 fn complete_cursio(dir: &Path, home: &Path, args: &[String], word: &str) -> Vec<Candidate> {
+    complete_cursio_on(crate::win_help::here(), dir, home, args, word)
+}
+
+/// `complete_cursio` for the system that `windows` says: a verb that Windows refuses (`win_help::runs`) is not offered after `cursio`, and nothing is offered after it, as for a word that is no verb.
+fn complete_cursio_on(windows: bool, dir: &Path, home: &Path, args: &[String], word: &str) -> Vec<Candidate> {
     let subcmd = args.iter().find(|a| !a.starts_with('-')).map(String::as_str);
     let Some(sub) = subcmd else {
         if word.starts_with('-') {
@@ -1568,13 +1573,14 @@ fn complete_cursio(dir: &Path, home: &Path, args: &[String], word: &str) -> Vec<
         return arrange(
             CURSIO_SUBCOMMANDS
                 .iter()
-                .filter(|(name, _)| name.starts_with(word))
+                .filter(|(name, _)| name.starts_with(word) && crate::win_help::runs(name, windows))
                 .map(|(name, note)| Candidate::with_group(name, note, "cursio commands", false))
                 .collect(),
         );
     };
 
     let items: &[(&str, &str)] = match sub {
+        refused if !crate::win_help::runs(refused, windows) => &[],
         // Every verb that `gitops/cli.rs` takes: `complete::git_verbs_tests` reads its arms and fails when a verb is missing here or is not one.
         "git" => &[
             ("status", "show working tree status"),
@@ -1973,6 +1979,8 @@ mod mode_tests;
 mod git_verbs_tests;
 #[cfg(test)]
 mod cursio_verbs_tests;
+#[cfg(test)]
+mod windows_verbs_tests;
 #[cfg(test)]
 mod shell_words_tests;
 #[cfg(test)]

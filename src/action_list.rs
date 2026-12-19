@@ -41,10 +41,16 @@ fn takes_a_computer(name: &str, flags: &[&str]) -> bool {
         || (crate::control::run_known(name) && !NO_COMPUTER.contains(&name))
 }
 
-/// The verbs of this build, in the order of the table of the completions.
+/// The verbs of this build, as the tests read them: for the system that they are run as (never Windows: `win_help::here`). `cursio actions` asks `verbs_on`.
+#[cfg(test)]
 pub fn verbs() -> Vec<Verb> {
-    crate::completions::VERBS
-        .iter()
+    verbs_on(crate::win_help::here())
+}
+
+/// The verbs of the system that `windows` says, in the order of the table of the completions, without the ones that Windows refuses (`completions::offered`).
+pub fn verbs_on(windows: bool) -> Vec<Verb> {
+    crate::completions::offered(windows)
+        .into_iter()
         .map(|verb| Verb {
             name: verb.name,
             about: verb.about,
@@ -85,21 +91,31 @@ fn tool_value(tool: &crate::mcp::Listed) -> Value {
 
 /// What `cursio actions --json` prints: the verbs, then the tools.
 pub fn list_json() -> Value {
+    list_json_on(crate::win_help::here())
+}
+
+/// `list_json` for the system that `windows` says.
+pub fn list_json_on(windows: bool) -> Value {
     json!({
         "version": env!("CARGO_PKG_VERSION"),
-        "verbs": verbs().iter().map(verb_value).collect::<Vec<_>>(),
-        "tools": crate::mcp::listing().iter().map(tool_value).collect::<Vec<_>>(),
+        "verbs": verbs_on(windows).iter().map(verb_value).collect::<Vec<_>>(),
+        "tools": crate::mcp::listing_on(windows).iter().map(tool_value).collect::<Vec<_>>(),
     })
 }
 
 /// What `cursio actions` prints for a person: a line for each verb and for each tool.
 pub fn list_text() -> String {
+    list_text_on(crate::win_help::here())
+}
+
+/// `list_text` for the system that `windows` says.
+pub fn list_text_on(windows: bool) -> String {
     let mut out = String::from("Verbs of the command line (cursio VERB --help says more):\n");
-    for verb in verbs() {
+    for verb in verbs_on(windows) {
         out.push_str(&format!("  {:<14} {}\n", verb.name, verb.about));
     }
     out.push_str("\nTools of the MCP server (cursio mcp tools):\n");
-    for tool in crate::mcp::listing() {
+    for tool in crate::mcp::listing_on(windows) {
         out.push_str(&format!("  {:<20} {}\n", tool.name, tool.about));
     }
     out

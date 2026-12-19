@@ -136,7 +136,8 @@ fn the_text_names_every_verb_and_every_tool_on_a_line_of_its_own() {
     for verb in verbs() {
         assert!(lines.iter().any(|line| line.starts_with(&format!("{} ", verb.name)) && line.ends_with(verb.about)), "{}", verb.name);
     }
-    for tool in crate::mcp::listing() {
+    // Compare the command with the tools served on this system, as the command now does.
+    for tool in crate::mcp::listing_on(crate::win_help::here()) {
         assert!(lines.iter().any(|line| line.starts_with(&format!("{} ", tool.name))), "{}", tool.name);
     }
 }
