@@ -2,8 +2,8 @@
 //! (`reply`), and the two together (`driver`). The stand-ins (`fixtures`) are for whatever tests the conversation where it is taken up. The microphone is not opened while the voice can be
 //! heard (`playback`), and the Windows input and voice are tried with the conversation, end to end and over stand-ins for the PC (`windows_talk`, and `windows_limits` for what is said before
 //! anyone speaks). That what a Thread reads of a PC is what its microphone then gets is `windows_seam`, and what a person who chose the recognizer on this computer is told is `local_choice`.
-//! Where a word can be lost between the person and the engine is tried over the real adapter of the microphone and a recognizer that is a script (`capture`), and the order of a talk that the
-//! key still holds when its recognizer is over is `held`. What an open microphone makes of the sentence that the voice is tried by when the room gives it back is `sample_echo`. A second
+//! Where a word can be lost between the person and the engine is tried over the real adapter of the microphone and a recognizer that is a script (`capture`), and that adapter when it is opened for
+//! its level alone and handed on to a talk is `watch_mic`. The order of a talk that the key still holds when its recognizer is over is `held`. What an open microphone makes of the sentence that the voice is tried by when the room gives it back is `sample_echo`. A second
 //! spoken turn with each of the three agents, and what must not disturb it (a late end of the first reading, a stopped turn, an agent that is started again), is `second_turn`.
 //! What a conversation that lets a person speak over the voice does where it ends, when the system says nothing of the route, for a short word and for the button is `cut_in_ends`.
 
@@ -34,6 +34,7 @@ mod sample_echo;
 mod sample_interrupted;
 mod second_turn;
 mod speech_kinds;
+mod watch_mic;
 mod windows_limits;
 mod windows_seam;
 #[cfg(feature = "offscreen")]

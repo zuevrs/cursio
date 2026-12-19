@@ -16,7 +16,8 @@ fn heard_of(events: Vec<MicEvent>) -> Vec<Heard> {
         .into_iter()
         .filter_map(|event| match event {
             MicEvent::Heard(_, heard) => Some(heard),
-            MicEvent::Access(_) => None,
+            // The port of Windows tells a microphone that went as a failure (`Trouble::DeviceLost`), and never as this.
+            MicEvent::Access(_) | MicEvent::Lost(..) => None,
         })
         .collect()
 }

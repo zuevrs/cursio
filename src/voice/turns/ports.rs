@@ -17,6 +17,9 @@ pub enum MicEvent {
     Heard(CaptureId, Heard),
     /// The system's answer to the question that `ask` raised.
     Access(Result<(), String>),
+    /// The microphone went away from under a capture that was still listening (the input was pulled out, or the default one was changed), and the words that say so. The capture is let go of
+    /// with this, nothing is opened in its place, and it is told once: a recognizer that failed or a room that is quiet is never this.
+    Lost(CaptureId, String),
 }
 
 /// The microphone and the recognizer that listens to it: the system's own, the one that ordinary dictation uses.
@@ -47,9 +50,10 @@ pub trait Microphone {
     fn processing(&self) -> Processing {
         Processing::Unknown
     }
-    /// Opens the microphone for its level alone, for `id`: no recognizer is started and nothing it hears is kept, recognized or sent. What comes of it is `Heard::Level` for `id`
-    /// from `poll`, and `Heard::Failed` if it is lost. It is only asked for while a reply is said, after the person asked for it (`barge`), and the system's own sign of an open
-    /// microphone shows while it is open: it is the microphone, opened, and no meter that reads a device without a stream. Only a port that says `can_watch` is asked.
+    /// Opens the microphone for its level alone, for `id`: no recognizer is started and nothing it hears is recognized or sent, and what it keeps is the last moments in memory, for `adopt`.
+    /// What comes of it is `Heard::Level` for `id` from `poll`, and `Heard::Failed` or `MicEvent::Lost` if it is lost: the conversation takes both the same way. It is only asked for while a
+    /// reply is said, after the person asked for it (`barge`), and the system's own sign of an open microphone shows while it is open: it is the microphone, opened, and no meter that reads
+    /// a device without a stream. Only a port that says `can_watch` is asked.
     fn watch(&mut self, id: CaptureId) -> Result<(), String> {
         let _ = id;
         Err(String::new())
@@ -60,9 +64,10 @@ pub trait Microphone {
     }
     /// Turns the watch into the talk `id`: the recognizer is given the sound from `preroll` before now, and what comes after, from the very microphone that is open, so that the first
     /// words of a person who spoke over the voice are not lost and no second microphone is opened. What is kept of the sound before is held in memory for this alone, is never written
-    /// anywhere, and goes with the watch when it is not wanted. A port that cannot, or whose microphone went, says why, and the person is told.
-    fn adopt(&mut self, watch: CaptureId, id: CaptureId, preroll: Duration) -> Result<(), String> {
-        let _ = (watch, id, preroll);
+    /// anywhere, and goes with the watch when it is not wanted. The talk listens in `language` (empty: the system's) as `open` would have it. A port that cannot, or whose microphone went,
+    /// says why, and the person is told.
+    fn adopt(&mut self, watch: CaptureId, id: CaptureId, preroll: Duration, language: &str, on_device: bool) -> Result<(), String> {
+        let _ = (watch, id, preroll, language, on_device);
         Err(String::new())
     }
 }

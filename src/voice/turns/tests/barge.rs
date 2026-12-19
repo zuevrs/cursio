@@ -90,7 +90,7 @@ impl Microphone for Watchful {
         self.log.borrow_mut().shut.push(id);
     }
 
-    fn adopt(&mut self, watch: CaptureId, id: CaptureId, preroll: Duration) -> Result<(), String> {
+    fn adopt(&mut self, watch: CaptureId, id: CaptureId, preroll: Duration, _language: &str, _on_device: bool) -> Result<(), String> {
         let mut log = self.log.borrow_mut();
         if let Some(why) = log.refuse_adopt.clone() {
             return Err(why);

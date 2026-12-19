@@ -353,6 +353,7 @@ impl Turns {
             inputs.push(match event {
                 MicEvent::Heard(capture, heard) => self.overheard(capture, heard),
                 MicEvent::Access(answer) => Input::Access(answer),
+                MicEvent::Lost(capture, why) => Input::MicLost { capture, why },
             });
         }
         for (speech, how) in self.speaker.poll() {
@@ -482,7 +483,7 @@ impl Turns {
                         if let Some(ears) = self.ears.as_mut() {
                             ears.opened(id, preroll);
                         }
-                        if let Err(why) = self.mic.adopt(watch, id, preroll) {
+                        if let Err(why) = self.mic.adopt(watch, id, preroll, &self.language, self.on_device) {
                             queue.push_back(Input::OpenFailed { capture: id, why });
                         }
                     }

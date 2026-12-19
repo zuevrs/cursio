@@ -33,6 +33,11 @@ const NO_SPEECH: &str = tr_const!("Heard nothing");
 pub const INTERRUPTED: &str = tr_const!("Speech recognition was interrupted: try again");
 pub const DICTATION_OFF: &str = tr_const!("Dictation is off: turn it on in System Settings, Keyboard");
 
+/// What an open microphone says when the system took its stream away (the input was pulled out, or the default one was changed, and the engine stopped): the words of `Ear::lost`. It is a fact of
+/// the device, and not a failure of the recognizer, so it has no `Trouble` of its own.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub const MIC_GONE: &str = tr_const!("The microphone was unplugged or changed while it was listening");
+
 /// What a failure of the recognizer, once it listens, comes to: the three that a window treats each in its own way, and the rest.
 ///
 /// macOS names a failure by a domain and a code together, and one code means another thing in another domain, so the pair is read as one and never the code alone. The window is told the
@@ -104,7 +109,25 @@ pub trait Ear {
     fn stop(&self);
     /// Closes the microphone and drops what was heard.
     fn cancel(&self);
+    /// Whether the microphone went away from under this ear while it was open (the input was pulled out, or the default one was changed, and the system stopped the stream), and the words that say
+    /// so. Asked once a beat, for as long as the ear listens: an ear that cannot tell, or whose microphone is where it was, says nothing. It never opens anything again: what the person does
+    /// about it is theirs.
+    fn lost(&self) -> Option<String> {
+        None
+    }
 }
+
+/// A microphone that is open for its level alone, with no recognizer behind it: what a conversation holds open while a reply is said, to hear a person begin to speak over it
+/// (`Microphone::watch`). Its levels come as `Heard::Level` on the channel that it was opened with, and nothing else does: it recognizes nothing and sends nothing. What it hears is held in
+/// memory for the last moments only, for the talk that may begin in it (`adopt`), and never written anywhere. Closing it with `cancel`, or dropping it, lets go of the microphone.
+pub trait Eye: Ear {
+    /// Becomes the ear of a talk, on the very microphone that is open: the recognizer is begun for `settings` and given the sound of the last `preroll` that was held, and what comes after
+    /// it comes from the same microphone, with its levels and its words on `sink`. A second microphone is never opened. Where it cannot, why in words, and nothing is left open.
+    fn adopt(self: Box<Self>, preroll: std::time::Duration, settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String>;
+}
+
+/// How a microphone is opened for its level alone (`watch`), for a port that has a way.
+pub type Watch = fn(Sink) -> Result<Box<dyn Eye>, String>;
 
 /// Whether the system lets Cursio listen.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,6 +147,10 @@ pub mod windows;
 
 /// The recognizer that runs on this computer, an option that is offered only where a result shows it is worth having (`local.rs`).
 pub mod local;
+
+/// The last stretch of what a watch heard, held in memory for the talk that may begin in it.
+#[cfg(any(target_os = "macos", test))]
+mod preroll;
 
 /// What dictation would do on this Mac, for `cursio --voice`: asks the system
 /// nothing it would show a dialog for.
@@ -333,6 +360,17 @@ pub fn listen_local(settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, Str
     local::live::open(host, &language, sink, move |stream| system::open_microphone(stream, keep)).map(|ear| Counted::on(&OPEN, ear))
 }
 
+/// Opens the microphone for its level alone, the way a conversation does while a reply is said, so that a person who speaks over it can be heard begin (`Eye`). Nothing is recognized and nothing
+/// is kept but the last moments of what it hears, in memory. It counts as an open microphone for as long as it is held, as a talk does, and it is never opened but when a conversation asks.
+#[cfg(target_os = "macos")]
+pub fn watch(sink: Sink) -> Result<Box<dyn Eye>, String> {
+    // A stand-in for a voice is no microphone, and a window that is drawn for a test has none to open.
+    if pretend().is_some() || cfg!(feature = "offscreen") {
+        return Err(tr!("There is no microphone in a test window").to_string());
+    }
+    system::watch(sink).map(|eye| CountedEye::on(&OPEN, Box::new(eye)))
+}
+
 /// How many microphones this program holds open. Dictation, a conversation and the test of the settings each hold one while they listen, and a part of the program that is about to open one looks first
 /// (`listening`), so that no two listen at once.
 static OPEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -410,11 +448,75 @@ impl Ear for Counted {
     fn cancel(&self) {
         self.ear.cancel();
     }
+
+    fn lost(&self) -> Option<String> {
+        self.ear.lost()
+    }
 }
 
 impl Drop for Counted {
     fn drop(&mut self) {
         self.count.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// One more open microphone for as long as it is held.
+#[cfg(target_os = "macos")]
+struct Held(&'static std::sync::atomic::AtomicUsize);
+
+#[cfg(target_os = "macos")]
+impl Held {
+    fn on(count: &'static std::sync::atomic::AtomicUsize) -> Held {
+        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Held(count)
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// A microphone that is open for its level alone, counted while it is held as a talk is, and counted as the talk when it becomes one: the count never goes to nothing in between, so that nothing
+/// else that looks before it opens a microphone finds this one free.
+#[cfg(target_os = "macos")]
+struct CountedEye {
+    eye: Box<dyn Eye>,
+    held: Held,
+}
+
+#[cfg(target_os = "macos")]
+impl CountedEye {
+    fn on(count: &'static std::sync::atomic::AtomicUsize, eye: Box<dyn Eye>) -> Box<dyn Eye> {
+        Box::new(CountedEye { eye, held: Held::on(count) })
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Ear for CountedEye {
+    fn stop(&self) {
+        self.eye.stop();
+    }
+
+    fn cancel(&self) {
+        self.eye.cancel();
+    }
+
+    fn lost(&self) -> Option<String> {
+        self.eye.lost()
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Eye for CountedEye {
+    fn adopt(self: Box<Self>, preroll: std::time::Duration, settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
+        let CountedEye { eye, held } = *self;
+        let count = held.0;
+        // The talk counts itself from here, and this count goes when the call ends: where the microphone could not become a talk, it is the watch's count that was the last.
+        let ear = eye.adopt(preroll, settings, sink)?;
+        Ok(Counted::on(count, ear))
     }
 }
 
@@ -570,9 +672,10 @@ mod system {
         SFSpeechAudioBufferRecognitionRequest, SFSpeechRecognitionResult, SFSpeechRecognitionTask,
         SFSpeechRecognitionTaskHint, SFSpeechRecognizer, SFSpeechRecognizerAuthorizationStatus,
     };
-    use std::cell::Cell;
+    use super::preroll::Preroll;
+    use std::cell::{Cell, RefCell};
     use std::ptr::NonNull;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex, PoisonError};
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
     const SPEECH_KEY: &str = "NSSpeechRecognitionUsageDescription";
@@ -990,6 +1093,19 @@ mod system {
             // SAFETY: the task is live.
             unsafe { self.task.cancel() };
         }
+
+        /// An engine that was not closed here and is not running any more was stopped by the system: the input was pulled out or changed, and no sound comes through the tap again. The engine
+        /// is never started again from here.
+        fn lost(&self) -> Option<String> {
+            if self.closed.get() {
+                return None;
+            }
+            // SAFETY: reads a flag of a live engine.
+            if unsafe { self.engine.isRunning() } {
+                return None;
+            }
+            Some(tr!(MIC_GONE).to_string())
+        }
     }
 
     impl Drop for Listening {
@@ -999,7 +1115,16 @@ mod system {
         }
     }
 
-    pub fn listen(settings: &Settings, sink: Sink) -> Result<Listening, String> {
+    /// A recognizer that was begun, and takes the sound that is appended to its request: the same for the talk that `listen` opens and for the one that a watch becomes (`Eye::adopt`).
+    struct Recognizing {
+        recognizer: Retained<SFSpeechRecognizer>,
+        request: Retained<SFSpeechAudioBufferRecognitionRequest>,
+        task: Retained<SFSpeechRecognitionTask>,
+        handler: RcBlock<dyn Fn(*mut SFSpeechRecognitionResult, *mut NSError)>,
+    }
+
+    /// Begins the recognizer for `settings`, whose words and failures come on `sink`. No microphone is touched: what it hears is what is appended to the request.
+    fn begin(settings: &Settings, sink: &Sink) -> Result<Recognizing, String> {
         if !may_ask() {
             return Err(tr!(NOT_BUNDLED).to_string());
         }
@@ -1043,6 +1168,11 @@ mod system {
         });
         // SAFETY: the request and the block are live; the task holds the block.
         let task = unsafe { recognizer.recognitionTaskWithRequest_resultHandler(&request, &handler) };
+        Ok(Recognizing { recognizer, request, task, handler })
+    }
+
+    pub fn listen(settings: &Settings, sink: Sink) -> Result<Listening, String> {
+        let Recognizing { recognizer, request, task, handler } = begin(settings, &sink)?;
 
         // SAFETY: the engine is made, tapped and started on this thread; the
         // tap runs on the audio thread and does nothing but hand the sound on.
@@ -1101,6 +1231,202 @@ mod system {
             over,
         })
     }
+
+    /// How much of the last of the sound a watch holds: more than a talk that begins in it asks for (`Onset` asks for two seconds at most).
+    const KEPT: std::time::Duration = std::time::Duration::from_millis(2500);
+
+    /// Where the tap of a watch puts the sound that it takes.
+    enum Tapped {
+        /// The microphone is open for its level alone: the sound is held for a moment, in memory, and the oldest of it is let go of.
+        Held(Preroll<Retained<AVAudioPCMBuffer>>),
+        /// The watch became a talk: the sound goes to its recognizer.
+        Fed(Retained<SFSpeechAudioBufferRecognitionRequest>),
+    }
+
+    /// What the tap of a watch reads and what changes when the watch becomes a talk: where the sound goes, and where its level is told.
+    struct Taps {
+        sound: Tapped,
+        levels: Sink,
+    }
+
+    /// The open microphone that a watch holds and that the talk it becomes takes over.
+    struct Mic {
+        engine: Retained<AVAudioEngine>,
+        tap: RcBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)>,
+        taps: Arc<Mutex<Taps>>,
+        /// Tells the tap, which runs on another thread, to take nothing more.
+        over: Arc<AtomicBool>,
+    }
+
+    impl Mic {
+        /// Closes the microphone: the tap is told to take nothing more, the engine is stopped and the tap is taken off the input.
+        fn close(&self) {
+            self.over.store(true, Ordering::SeqCst);
+            // SAFETY: the engine and its input are live; the tap is the one that was installed.
+            unsafe {
+                self.engine.stop();
+                self.engine.inputNode().removeTapOnBus(0);
+            }
+        }
+    }
+
+    /// A microphone that is open for its level alone (`Eye`): its tap tells how loud it is and holds the last moments of the sound in memory, and no recognizer is behind it.
+    pub struct Watching {
+        mic: RefCell<Option<Mic>>,
+    }
+
+    impl Ear for Watching {
+        fn stop(&self) {
+            self.cancel();
+        }
+
+        fn cancel(&self) {
+            let mic = self.mic.borrow_mut().take();
+            if let Some(mic) = mic {
+                mic.close();
+            }
+        }
+
+        /// As a talk's: an engine that was not closed here and is not running any more was stopped by the system. It is never started again from here.
+        fn lost(&self) -> Option<String> {
+            let mic = self.mic.borrow();
+            let mic = mic.as_ref()?;
+            // SAFETY: reads a flag of a live engine.
+            if unsafe { mic.engine.isRunning() } {
+                return None;
+            }
+            Some(tr!(MIC_GONE).to_string())
+        }
+    }
+
+    impl Drop for Watching {
+        fn drop(&mut self) {
+            // The microphone is never left open.
+            self.cancel();
+        }
+    }
+
+    impl Eye for Watching {
+        fn adopt(self: Box<Self>, preroll: std::time::Duration, settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
+            let Some(mic) = self.mic.borrow_mut().take() else {
+                return Err(tr!(MIC_GONE).to_string());
+            };
+            // A microphone that the system took away is not one to begin a talk on.
+            // SAFETY: reads a flag of a live engine.
+            if !unsafe { mic.engine.isRunning() } {
+                mic.close();
+                return Err(tr!(MIC_GONE).to_string());
+            }
+            let Recognizing { recognizer, request, task, handler } = match begin(settings, &sink) {
+                Ok(recognizing) => recognizing,
+                Err(why) => {
+                    mic.close();
+                    return Err(why);
+                }
+            };
+            {
+                // What was heard before goes first and what is heard after follows it, in one step that the tap waits for, so that none of it is out of order.
+                let mut taps = mic.taps.lock().unwrap_or_else(PoisonError::into_inner);
+                if let Tapped::Held(held) = &mut taps.sound {
+                    for piece in held.take(preroll) {
+                        // SAFETY: the request takes buffers from any thread.
+                        unsafe { request.appendAudioPCMBuffer(&piece) };
+                    }
+                }
+                taps.sound = Tapped::Fed(request.clone());
+                taps.levels = sink;
+            }
+            Ok(Box::new(Listening {
+                engine: mic.engine,
+                request,
+                task,
+                _recognizer: recognizer,
+                _tap: mic.tap,
+                _handler: handler,
+                closed: Cell::new(false),
+                over: mic.over,
+            }))
+        }
+    }
+
+    /// A copy of the sound that the tap took, to hold: the buffer is the engine's and is not to be kept past the call. None for sound that is not float samples laid out by channel (which is
+    /// what the input of a Mac gives), and for none at all.
+    fn copy_of(buffer: &AVAudioPCMBuffer) -> Option<(Retained<AVAudioPCMBuffer>, std::time::Duration)> {
+        // SAFETY: the buffer is live for the call, and `frameLength` samples are valid in each of its channels, which are laid out apart when the format is not interleaved. The copy has the same
+        // format and room for as many frames, and is written here alone.
+        unsafe {
+            let frames = buffer.frameLength();
+            let format = buffer.format();
+            let rate = format.sampleRate();
+            let channels = format.channelCount() as usize;
+            let from = buffer.floatChannelData();
+            if from.is_null() || frames == 0 || rate <= 0.0 || channels == 0 || format.isInterleaved() {
+                return None;
+            }
+            let copy = AVAudioPCMBuffer::initWithPCMFormat_frameCapacity(AVAudioPCMBuffer::alloc(), &format, frames)?;
+            let to = copy.floatChannelData();
+            if to.is_null() {
+                return None;
+            }
+            copy.setFrameLength(frames);
+            for channel in 0..channels {
+                std::ptr::copy_nonoverlapping(from.add(channel).read().as_ptr(), to.add(channel).read().as_ptr(), frames as usize);
+            }
+            Some((copy, std::time::Duration::from_secs_f64(frames as f64 / rate)))
+        }
+    }
+
+    /// Opens the microphone for its level alone: no recognizer is begun, and what it hears is told as a level and held in memory for the last moments only (`Eye`).
+    pub fn watch(sink: Sink) -> Result<Watching, String> {
+        if !may_ask() {
+            return Err(tr!(NOT_BUNDLED).to_string());
+        }
+        // SAFETY: as in `listen`: the engine is made, tapped and started on this thread; the tap runs on the audio thread and does nothing but keep the sound or hand it on.
+        let engine = unsafe { AVAudioEngine::new() };
+        let taps = Arc::new(Mutex::new(Taps { sound: Tapped::Held(Preroll::new(KEPT)), levels: sink }));
+        let over = Arc::new(AtomicBool::new(false));
+        let count = AtomicU32::new(0);
+        let (shared, finished) = (taps.clone(), over.clone());
+        let tap = RcBlock::new(move |buffer: NonNull<AVAudioPCMBuffer>, _: NonNull<AVAudioTime>| {
+            if finished.load(Ordering::SeqCst) {
+                return;
+            }
+            // SAFETY: the buffer is live for the call.
+            let buffer = unsafe { buffer.as_ref() };
+            let mut taps = shared.lock().unwrap_or_else(PoisonError::into_inner);
+            match &mut taps.sound {
+                Tapped::Held(held) => {
+                    if let Some((piece, length)) = copy_of(buffer) {
+                        held.push(piece, length);
+                    }
+                }
+                // SAFETY: the request takes buffers from any thread.
+                Tapped::Fed(request) => unsafe { request.appendAudioPCMBuffer(buffer) },
+            }
+            // About fifteen times a second.
+            if count.fetch_add(1, Ordering::Relaxed).is_multiple_of(3) {
+                let _ = taps.levels.unbounded_send(Heard::Level(loudness(buffer)));
+            }
+        });
+        // SAFETY: as above; the block is kept for as long as the tap is.
+        let started = unsafe {
+            let input = engine.inputNode();
+            let format = input.outputFormatForBus(0);
+            if format.sampleRate() <= 0.0 || format.channelCount() == 0 {
+                return Err(tr!("There is no microphone to listen to").to_string());
+            }
+            let block: *const DynBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)> = &*tap;
+            input.installTapOnBus_bufferSize_format_block(0, 1024, Some(&format), block.cast_mut());
+            engine.prepare();
+            engine.startAndReturnError()
+        };
+        if let Err(error) = started {
+            // SAFETY: undoing what was done.
+            unsafe { engine.inputNode().removeTapOnBus(0) };
+            return Err(tr_f!("The microphone would not open: {why}", why = error.localizedDescription()));
+        }
+        Ok(Watching { mic: RefCell::new(Some(Mic { engine, tap, taps, over })) })
+    }
 }
 
 #[cfg(test)]
@@ -1131,6 +1457,98 @@ mod tests {
         ear.stop();
         assert_eq!(COUNT.load(std::sync::atomic::Ordering::SeqCst), 1, "a microphone that was told to stop is held until its holder lets go");
         drop(ear);
+        assert_eq!(COUNT.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    /// An ear whose microphone went, as the system says it.
+    struct Unplugged;
+
+    impl Ear for Unplugged {
+        fn stop(&self) {}
+        fn cancel(&self) {}
+        fn lost(&self) -> Option<String> {
+            Some(tr!(MIC_GONE).to_string())
+        }
+    }
+
+    #[test]
+    fn the_counted_ear_that_listen_hands_out_passes_on_what_its_microphone_did() {
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let ear = Counted::on(&COUNT, Box::new(Unplugged));
+        assert_eq!(ear.lost().as_deref(), Some("The microphone was unplugged or changed while it was listening"), "every ear of a conversation is a counted one: the loss must get through it");
+    }
+
+    #[test]
+    fn an_ear_that_cannot_tell_never_says_that_its_microphone_went() {
+        let (sink, _heard) = futures::channel::mpsc::unbounded();
+        assert_eq!(Pretending::unpaced("one two", sink).lost(), None);
+    }
+
+    /// A microphone that is open for its level alone, which says how much of the program's count it saw while it was becoming a talk, and whether it was to be able to.
+    #[cfg(target_os = "macos")]
+    struct Staring {
+        count: &'static std::sync::atomic::AtomicUsize,
+        during: std::rc::Rc<std::cell::Cell<usize>>,
+        refuse: bool,
+    }
+
+    #[cfg(target_os = "macos")]
+    impl Ear for Staring {
+        fn stop(&self) {}
+        fn cancel(&self) {}
+        fn lost(&self) -> Option<String> {
+            Some(tr!(MIC_GONE).to_string())
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    impl Eye for Staring {
+        fn adopt(self: Box<Self>, _: Duration, _: &Settings, _: Sink) -> Result<Box<dyn Ear>, String> {
+            self.during.set(self.count.load(std::sync::atomic::Ordering::SeqCst));
+            if self.refuse {
+                return Err("it would not go on".into());
+            }
+            Ok(Box::new(Unplugged))
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_watch_counts_as_an_open_microphone_and_the_talk_it_becomes_takes_the_count_over_with_no_gap() {
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let during = std::rc::Rc::new(std::cell::Cell::new(99));
+        let eye = CountedEye::on(&COUNT, Box::new(Staring { count: &COUNT, during: during.clone(), refuse: false }));
+        assert_eq!(COUNT.load(std::sync::atomic::Ordering::SeqCst), 1, "a program that looks before it opens a microphone finds this one taken");
+        assert_eq!(eye.lost().as_deref(), Some("The microphone was unplugged or changed while it was listening"), "what a watch says of its microphone gets through the count");
+        let (sink, _heard) = futures::channel::mpsc::unbounded();
+        let settings = Settings { language: "ru-RU".into(), on_device: true, keep: None };
+        let talk = eye.adopt(Duration::from_millis(300), &settings, sink).expect("it becomes a talk");
+        assert_eq!(during.get(), 1, "while it is becoming a talk it is still the one that is counted");
+        assert_eq!(COUNT.load(std::sync::atomic::Ordering::SeqCst), 1, "after it, the talk is: one microphone, as before");
+        drop(talk);
+        assert_eq!(COUNT.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_watch_that_cannot_become_a_talk_leaves_no_microphone_counted() {
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let during = std::rc::Rc::new(std::cell::Cell::new(99));
+        let eye = CountedEye::on(&COUNT, Box::new(Staring { count: &COUNT, during: during.clone(), refuse: true }));
+        let (sink, _heard) = futures::channel::mpsc::unbounded();
+        let settings = Settings { language: String::new(), on_device: false, keep: None };
+        assert_eq!(eye.adopt(Duration::from_millis(300), &settings, sink).err().as_deref(), Some("it would not go on"));
+        assert_eq!(COUNT.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_watch_that_is_dropped_leaves_no_microphone_counted() {
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let during = std::rc::Rc::new(std::cell::Cell::new(99));
+        let eye = CountedEye::on(&COUNT, Box::new(Staring { count: &COUNT, during, refuse: false }));
+        assert_eq!(COUNT.load(std::sync::atomic::Ordering::SeqCst), 1);
+        drop(eye);
         assert_eq!(COUNT.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 

@@ -7,7 +7,7 @@
 
 use super::super::*;
 use super::fixtures::*;
-use crate::speech::{Access, Ear, Heard, Settings, Sink, Trouble};
+use crate::speech::{Access, Ear, Heard, MIC_GONE, Settings, Sink, Trouble};
 use crate::voice::Senses;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -43,11 +43,15 @@ struct Ears {
     patience: Option<u64>,
     /// How long after the last word that it took it ends by itself, with its last words, while the microphone is still open (none: it never does).
     ends_by_itself: Option<u64>,
+    /// How loud a room is where nobody speaks: a live room reads about this, and a microphone that is muted, or that the system will not give to the program, reads exact zeros.
+    floor: f32,
+    /// There is no input on this computer at all: no microphone can be opened.
+    no_input: bool,
 }
 
 impl Default for Ears {
     fn default() -> Self {
-        Ears { start: 120, lag: 250, last: 500, enough: 70, patience: None, ends_by_itself: None }
+        Ears { start: 120, lag: 250, last: 500, enough: 70, patience: None, ends_by_itself: None, floor: 0.03, no_input: false }
     }
 }
 
@@ -60,6 +64,8 @@ struct Open {
     cancelled: bool,
     ended: bool,
     told: usize,
+    /// The input went away from under it (it was pulled out, or the default one was changed): no sound comes of it again, and the system says so when it is asked.
+    gone: bool,
     sink: Sink,
 }
 
@@ -71,6 +77,12 @@ struct Room {
     said: Vec<Word>,
     opens: Vec<Open>,
     languages: Vec<String>,
+    /// What the system says of Cursio's leave to listen: yes, unless a test is about the leave.
+    access: Access,
+    /// The question that the system put to the person, which the person's answer goes to.
+    question: Option<Sink>,
+    /// How many times the system was asked to put its question.
+    asked: u32,
 }
 
 thread_local! {
@@ -106,15 +118,24 @@ impl Ear for Mouth {
     fn cancel(&self) {
         self.room.borrow_mut().opens[self.at].cancelled = true;
     }
+
+    fn lost(&self) -> Option<String> {
+        let room = self.room.borrow();
+        let open = &room.opens[self.at];
+        (open.gone && !open.cancelled).then(|| tr!(MIC_GONE).to_string())
+    }
 }
 
 fn listen(settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
     let room = room();
     let at = {
         let mut inside = room.borrow_mut();
+        if inside.ears.no_input {
+            return Err(tr!("There is no microphone to listen to").to_string());
+        }
         let opened = inside.now;
         inside.languages.push(settings.language.clone());
-        inside.opens.push(Open { opened, stopped: None, stops: 0, cancelled: false, ended: false, told: 0, sink });
+        inside.opens.push(Open { opened, stopped: None, stops: 0, cancelled: false, ended: false, told: 0, gone: false, sink });
         inside.opens.len() - 1
     };
     Ok(Box::new(Mouth { room, at }))
@@ -123,7 +144,17 @@ fn listen(settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
 impl Room {
     /// A room with nobody in it, at the moment `t0`, and as for time: it is the test's, and goes on only when the test says.
     fn new(t0: Instant, ears: Ears) -> Rc<RefCell<Room>> {
-        let room = Rc::new(RefCell::new(Room { t0, now: 0, ears, said: Vec::new(), opens: Vec::new(), languages: Vec::new() }));
+        let room = Rc::new(RefCell::new(Room {
+            t0,
+            now: 0,
+            ears,
+            said: Vec::new(),
+            opens: Vec::new(),
+            languages: Vec::new(),
+            access: Access::Ready,
+            question: None,
+            asked: 0,
+        }));
         ROOM.with(|slot| *slot.borrow_mut() = Some(room.clone()));
         room
     }
@@ -134,7 +165,8 @@ impl Room {
         let ears = self.ears;
         // What has not begun to be said is not in the room yet.
         let said: Vec<Word> = self.said.iter().copied().filter(|word| word.from <= t).collect();
-        for open in self.opens.iter_mut().filter(|open| !open.cancelled && !open.ended) {
+        // A microphone that went takes no more sound and says no more: what it had said stands.
+        for open in self.opens.iter_mut().filter(|open| !open.cancelled && !open.ended && !open.gone) {
             let from = open.opened + ears.start;
             let to = open.stopped.unwrap_or(u64::MAX);
             // What was taken of a word is the part of it that fell inside the time that the microphone was open and taking sound.
@@ -153,7 +185,7 @@ impl Room {
             // How loud it is, fifteen times a second, for as long as the microphone takes sound.
             if t >= from && t <= to && t % 60 == 0 {
                 let speaking = said.iter().any(|word| word.from <= t && t <= word.to);
-                open.sink.unbounded_send(Heard::Level(if speaking { 0.4 } else { 0.03 })).ok();
+                open.sink.unbounded_send(Heard::Level(if speaking { 0.4 } else { ears.floor })).ok();
             }
             if let Some(stopped) = open.stopped {
                 if t >= stopped + ears.last {
@@ -183,6 +215,24 @@ fn granted() -> Access {
     Access::Ready
 }
 
+/// What the system says of the leave to listen, as the room has it.
+fn room_access() -> Access {
+    room().borrow().access.clone()
+}
+
+/// The system is asked to put its question to the person: it keeps the place where the answer goes.
+fn room_ask(sink: Sink) {
+    let room = room();
+    let mut room = room.borrow_mut();
+    room.asked += 1;
+    room.question = Some(sink);
+}
+
+/// What the adapter tells of a microphone that went, in the words that a person reads.
+fn gone() -> String {
+    tr!(MIC_GONE).to_string()
+}
+
 fn not_asked(_: Sink) {}
 
 /// A conversation over the synthetic capture path, and a person who does what the test says.
@@ -201,7 +251,7 @@ impl Stage {
         let clock = Clock::new();
         let room = Room::new(clock.at(0), ears);
         let voice = Rc::new(RefCell::new(VoiceState::default()));
-        let senses = Senses { access: granted, ask: not_asked, listen };
+        let senses = Senses { access: room_access, ask: room_ask, listen };
         let mut turns = Turns::new(Box::new(SenseMic::with_clock(senses, room_clock)), Box::new(FakeVoice(voice.clone())));
         turns.start(binding(Agent::Claude), config, open_look(Agent::Claude), clock.at(0)).expect("the conversation begins");
         Stage { turns, voice, room, clock, now: 0, sent: Vec::new() }
@@ -292,6 +342,31 @@ impl Stage {
         if let Some(submission) = self.turns.listen(at) {
             self.took(submission);
         }
+    }
+
+    /// The person presses Resume on a call that stands still.
+    fn resume(&mut self, ms: u64) {
+        self.run_to(ms);
+        let at = self.at(ms);
+        if let Some(submission) = self.turns.resume(at) {
+            self.took(submission);
+        }
+    }
+
+    /// The person says yes to the question that the system put to them.
+    fn allows(&mut self, ms: u64) {
+        self.run_to(ms);
+        let mut room = self.room.borrow_mut();
+        room.access = Access::Ready;
+        if let Some(question) = room.question.take() {
+            question.unbounded_send(Heard::Access(Ok(()))).ok();
+        }
+    }
+
+    /// The input that the `index`th microphone listens to is pulled out at `ms`.
+    fn unplug(&mut self, ms: u64, index: usize) {
+        self.run_to(ms);
+        self.room.borrow_mut().opens[index].gone = true;
     }
 
     /// The agent answers the last message, as its adapter tells it.
@@ -656,6 +731,170 @@ fn the_end_of_a_hands_free_call_lets_go_of_the_microphone_that_listens() {
     assert_eq!(stage.opened(), 1, "nothing was opened again");
 }
 
+// ---- the leave to listen, before anything is opened -----------------------------------------------------------------------------------------------
+
+#[test]
+fn a_leave_that_was_not_asked_for_yet_is_asked_once_and_nothing_is_opened_until_the_person_presses_again() {
+    let mut stage = Stage::by_key(Ears::default());
+    stage.says(&[(PRIVET, 7300, 7800)]);
+    stage.room.borrow_mut().access = Access::Undecided;
+    stage.hold(0, 500);
+    stage.run_to(1000);
+    assert_eq!(stage.room.borrow().asked, 1, "the system was asked to put its own question");
+    assert_eq!(stage.snapshot().notice, Some(Notice::AccessAsked));
+    assert_eq!(stage.opened(), 0, "and nothing was opened while the question stands");
+    stage.allows(1500);
+    stage.run_to(1800);
+    assert_eq!(stage.snapshot().notice, Some(Notice::AccessGiven), "the person is told that the leave was given");
+    stage.run_to(7000);
+    assert_eq!(stage.opened(), 0, "a leave that was given opens nothing by itself: the key that asked for it is not held any more");
+    // The next press listens, and the system is not asked again.
+    stage.hold(7000, 8000);
+    stage.run_to(11_000);
+    assert_eq!(stage.texts(), vec![PRIVET.to_string()]);
+    assert_eq!(stage.room.borrow().asked, 1);
+    assert!(stage.all_shut());
+}
+
+#[test]
+fn a_leave_that_the_system_refuses_is_told_in_its_words_opens_nothing_and_asks_nobody_until_it_is_given_and_the_call_resumed() {
+    let mut stage = Stage::new(Config { language: "ru-RU".into(), hands_free: true, ..Config::default() }, Ears::default());
+    let why = "Microphone access is off in System Settings".to_string();
+    stage.room.borrow_mut().access = Access::Refused(why.clone());
+    let at = stage.at(0);
+    stage.turns.listen(at);
+    stage.run_to(200);
+    let shown = stage.snapshot();
+    assert_eq!(shown.phase, Phase::Paused(Pause::Permission), "the call stands still where the way to the leave is in view");
+    assert_eq!(shown.notice, Some(Notice::Failed(why)));
+    assert_eq!((stage.opened(), stage.room.borrow().asked), (0, 0), "nothing was opened, and nobody was asked: the leave is in System Settings");
+    stage.run_to(8000);
+    assert_eq!(stage.opened(), 0, "and it is not tried again behind the person's back");
+    // The person gives the leave in System Settings and resumes the call.
+    stage.room.borrow_mut().access = Access::Ready;
+    stage.says(&[(KAK, 9500, 9900)]);
+    stage.resume(9000);
+    stage.run_to(16_000);
+    assert_eq!(stage.texts(), vec![KAK.to_string()]);
+    assert_eq!(stage.opened(), 1);
+}
+
+// ---- a microphone that goes away, one that is not there, and what each is told as ------------------------------------------------------------------
+
+#[test]
+fn an_input_that_is_pulled_out_under_a_held_key_is_told_as_that_and_the_next_press_starts_clean() {
+    let mut stage = Stage::by_key(Ears::default());
+    stage.says(&[(PRIVET, 300, 800), (STOP, 5300, 5600)]);
+    stage.key_down(0);
+    stage.unplug(1000, 0);
+    stage.run_to(1200);
+    let shown = stage.snapshot();
+    assert_eq!(shown.notice, Some(Notice::Failed(gone())), "the person is told what became of the microphone, and not that nothing was heard");
+    assert_eq!(shown.phase, Phase::Idle);
+    assert!(stage.all_shut(), "the microphone that went is let go of at once");
+    stage.key_up(1500);
+    stage.run_to(4500);
+    assert!(stage.texts().is_empty(), "a talk that was cut off by the loss of its microphone is not sent as if it were whole");
+    assert_eq!(stage.opened(), 1, "nothing opened a microphone in its place behind the person's back");
+    // The next press is a talk of its own, on the input that is there now.
+    stage.hold(5000, 5800);
+    stage.run_to(9000);
+    assert_eq!(stage.texts(), vec![STOP.to_string()]);
+    assert_eq!(stage.opened(), 2);
+    assert!(stage.all_shut());
+}
+
+#[test]
+fn a_hands_free_call_whose_input_went_stands_still_and_listens_again_only_when_it_is_resumed() {
+    // The recognizer gives up on the silence every five seconds and is begun again, as hands-free does; the input is pulled out after longer than the quiet that it listens through is told by.
+    let mut stage = Stage::hands_free(Ears { patience: Some(5000), ..Ears::default() });
+    stage.says(&[(PRIVET, 22_300, 22_800), (STOP, 28_300, 28_700)]);
+    stage.unplug(3000, 0);
+    stage.run_to(3200);
+    let shown = stage.snapshot();
+    assert_eq!(shown.phase, Phase::Paused(Pause::Device), "the call stands still where the way back is in view");
+    assert_eq!(shown.notice, Some(Notice::Failed(gone())));
+    assert!(stage.all_shut(), "and nothing holds the microphone");
+    // Nothing listens behind the person's back, however long they are away and whatever is said meanwhile.
+    stage.run_to(25_000);
+    assert_eq!(stage.opened(), 1, "no microphone was opened in its place");
+    assert!(stage.texts().is_empty(), "what was said while nothing listened is not heard");
+    assert_eq!(stage.snapshot().phase, Phase::Paused(Pause::Device));
+    // Resume is the recovery: the call listens again, on a microphone that is opened now.
+    stage.resume(26_000);
+    stage.run_to(26_200);
+    assert_eq!((stage.snapshot().phase, stage.all_shut()), (Phase::Listening, false));
+    assert_eq!(stage.opened(), 2);
+    stage.run_to(36_000);
+    assert_eq!(stage.texts(), vec![STOP.to_string()], "the word that is said after it was resumed is heard, and the one before is not");
+    // The end lets go of what listens, and nothing opens it after.
+    stage.end(37_000);
+    assert!(stage.all_shut());
+    let opened = stage.opened();
+    stage.run_to(50_000);
+    assert_eq!(stage.opened(), opened);
+}
+
+#[test]
+fn what_was_half_heard_when_the_input_went_is_dropped_and_never_sent() {
+    let mut stage = Stage::hands_free(Ears::default());
+    stage.says(&[(PRIVET, 300, 800), (KAK, 900, 1300)]);
+    stage.run_to(1200);
+    assert_eq!(stage.snapshot().words, PRIVET, "a part of the phrase had been heard");
+    stage.unplug(1200, 0);
+    stage.run_to(1400);
+    assert_eq!(stage.snapshot().phase, Phase::Paused(Pause::Device));
+    stage.run_to(8000);
+    assert!(stage.texts().is_empty(), "a part of a phrase that nobody finished is not a message");
+    assert!(stage.all_shut());
+}
+
+#[test]
+fn a_call_that_is_begun_with_no_input_at_all_says_so_opens_nothing_and_listens_when_one_is_there_and_it_is_asked() {
+    let mut stage = Stage::hands_free(Ears { no_input: true, ..Ears::default() });
+    stage.says(&[(PRIVET, 9300, 9800)]);
+    stage.run_to(200);
+    let shown = stage.snapshot();
+    assert_eq!(shown.notice, Some(Notice::Failed(tr!("There is no microphone to listen to").to_string())), "told as what it is: there is none");
+    assert_ne!(shown.notice, Some(Notice::NoSound), "which is not a microphone that gave no sound");
+    assert_eq!((shown.phase, shown.listening), (Phase::Idle, false));
+    stage.run_to(8000);
+    assert_eq!(stage.opened(), 0, "an open that was refused is not tried again behind the person's back");
+    // An input is plugged in, and the person asks again.
+    stage.room.borrow_mut().ears.no_input = false;
+    stage.start_listening(9000);
+    assert_eq!(stage.snapshot().phase, Phase::Listening);
+    stage.run_to(16_000);
+    assert_eq!(stage.texts(), vec![PRIVET.to_string()]);
+    assert_eq!(stage.opened(), 1);
+}
+
+#[test]
+fn a_quiet_room_a_microphone_that_gives_nothing_a_failed_recognizer_and_a_lost_input_are_four_different_things() {
+    // Hands-free listens for as long as it waits (thirty seconds) to a room where nobody speaks, and tells what it was; a notice that is not sticky is shown for a few seconds.
+    let told = |ears: Ears, then: &dyn Fn(&mut Stage)| -> (Phase, Option<Notice>) {
+        let mut stage = Stage::hands_free(ears);
+        then(&mut stage);
+        let shown = stage.snapshot();
+        (shown.phase, shown.notice)
+    };
+    let quiet = told(Ears::default(), &|stage| stage.run_to(31_500));
+    let zeros = told(Ears { floor: 0.0, ..Ears::default() }, &|stage| stage.run_to(31_500));
+    let failed = told(Ears::default(), &|stage| {
+        stage.run_to(3000);
+        stage.fails(0, "The recognizer would not go on");
+        stage.run_to(3200);
+    });
+    let lost = told(Ears::default(), &|stage| {
+        stage.unplug(3000, 0);
+        stage.run_to(3200);
+    });
+    assert_eq!(quiet, (Phase::Idle, Some(Notice::Silence)), "sound, and nobody spoke in it");
+    assert_eq!(zeros, (Phase::Idle, Some(Notice::NoSound)), "exact zeros: nothing came from the microphone");
+    assert_eq!(failed, (Phase::Idle, Some(Notice::Failed("The recognizer would not go on".into()))), "the system's own words for what the recognizer did");
+    assert_eq!(lost, (Phase::Paused(Pause::Device), Some(Notice::Failed(gone()))), "the microphone itself went");
+}
+
 // ---- the adapter of the microphone alone -------------------------------------------------------------------------------------------------------
 
 /// The adapter over a room whose time the test sets, and one microphone opened in it.
@@ -703,4 +942,49 @@ fn a_talk_that_is_cancelled_while_its_microphone_waits_out_the_tail_is_never_ask
     assert_eq!(room.borrow().opens[0].stops, 0);
     assert!(room.borrow().opens[0].cancelled, "it was let go of at once");
     assert!(!mic.busy());
+}
+
+#[test]
+fn a_microphone_that_went_from_under_a_capture_is_told_once_and_let_go_of_at_once() {
+    let (mut mic, id, room) = adapter();
+    set(&room, 500);
+    assert!(mic.poll().is_empty(), "a microphone that is where it was says nothing");
+    room.borrow_mut().opens[0].gone = true;
+    assert_eq!(mic.poll(), vec![MicEvent::Lost(id, gone())]);
+    assert!(room.borrow().opens[0].cancelled, "the stream is closed with the loss, and not left to the recognizer to find out");
+    assert!(!mic.busy(), "and nothing is waited for any more");
+    assert!(mic.poll().is_empty(), "it is told once");
+    mic.cancel(id);
+    assert_eq!(room.borrow().opens.len(), 1, "no other microphone was opened by the loss, or by what came after it");
+}
+
+#[test]
+fn what_the_recognizer_said_before_the_microphone_went_is_told_first() {
+    let (mut mic, id, room) = adapter();
+    room.borrow().opens[0].sink.unbounded_send(Heard::Words("one".into())).expect("the channel is open");
+    room.borrow_mut().opens[0].gone = true;
+    assert_eq!(mic.poll(), vec![MicEvent::Heard(id, Heard::Words("one".into())), MicEvent::Lost(id, gone())]);
+}
+
+#[test]
+fn a_recognizer_that_ended_as_the_microphone_went_is_told_as_it_ended_and_not_as_a_loss() {
+    let (mut mic, id, room) = adapter();
+    room.borrow().opens[0].sink.unbounded_send(Heard::Failed("The recognizer would not go on".into())).expect("the channel is open");
+    room.borrow_mut().opens[0].gone = true;
+    assert_eq!(mic.poll(), vec![MicEvent::Heard(id, Heard::Failed("The recognizer would not go on".into()))], "what it says of itself is not hidden by what became of the device");
+    assert!(!mic.busy());
+}
+
+#[test]
+fn a_microphone_that_goes_once_the_talk_was_asked_to_stop_is_no_loss_of_what_was_said() {
+    let (mut mic, id, room) = adapter();
+    set(&room, 1000);
+    mic.stop(id);
+    room.borrow_mut().opens[0].gone = true;
+    set(&room, 1100);
+    assert!(mic.poll().is_empty(), "the end of a talk is not a loss: the recognizer has the sound that it took");
+    set(&room, 1300);
+    assert!(mic.poll().is_empty());
+    assert_eq!(room.borrow().opens[0].stops, 1, "and it is asked for its last words as it always is");
+    assert!(mic.busy(), "and they are waited for");
 }
