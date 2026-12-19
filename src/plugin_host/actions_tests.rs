@@ -126,7 +126,7 @@ fn the_word_is_one_that_cursio_keeps_and_a_line_is_known_by_its_plugin_its_kind_
     assert!(is_action_id("by_row2") && !is_action_id("by-row") && !is_action_id("Row") && !is_action_id("_row") && !is_action_id(""));
     let line = needs::actions_line(&parse_manifest(&text(""), "demo").expect("a manifest")).expect("a plugin that declares the word is told what it lets it do");
     assert!(line.starts_with("Actions: ") && line.contains("nothing is changed, copied or sent until you say yes"), "{line}");
-    let undeclared = parse_manifest(&head("kind = \"luau\"\n", "", "", ""), "demo").expect("a manifest");
+    let undeclared = parse_manifest(&head("kind = \"luau\"\n", "", &format!("engines = {{ cursio = \"{ACTIONS_SINCE}\" }}\n"), ""), "demo").expect("a manifest");
     assert_eq!(needs::actions_line(&undeclared), None);
 }
 
@@ -299,7 +299,8 @@ fn the_example_plugins_register_their_lines_as_the_guide_says_and_are_offered_to
 #[test]
 fn the_catalog_says_of_each_example_what_its_manifest_says() {
     let root = crate::testkit::tree::root();
-    let index: toml::Value = std::fs::read_to_string(root.join("plugins/index.toml")).expect("the catalog").parse().expect("the catalog is toml");
+    // The catalog is a document: a `Table` reads one, where a `Value` reads a single value.
+    let index: toml::Table = std::fs::read_to_string(root.join("plugins/index.toml")).expect("the catalog").parse().expect("the catalog is toml");
     for id in ["bug-report", "plan-to-task"] {
         let entry = index["plugin"].as_array().expect("entries").iter().find(|entry| entry["id"].as_str() == Some(id)).unwrap_or_else(|| panic!("{id} is in the catalog"));
         let raw = std::fs::read_to_string(root.join("plugins").join(id).join("plugin.toml")).expect("the example's manifest");
