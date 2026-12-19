@@ -509,6 +509,13 @@ fn the_card_of_the_agents_stands_over_the_question_of_a_rule_and_neither_covers_
     yes(cx, &world);
     assert!(cx.update(|cx| world.ws.read(cx).delegation_of(MINE, cx)).keep.is_some(), "the question of a rule stands");
 
+    // The helper that the yes began takes its turn, as a begun helper does at once. The chip of the agents is for what works, asks, failed or is not yet told, and it goes while every helper
+    // is idle (`AgentsFacts::is_settled`), so with a helper that never took its turn there is no chip to press; this fixture left that out from the day the chip began to go.
+    hears(cx, &world, CHILD, &[Event::User { text: "go".into(), queued: false, files: Vec::new() }, Event::Started]);
+    for _ in 0..2 {
+        settle(cx, world.handle);
+    }
+
     // The card of the agents opens with the helper that the yes began, over the row where the question of a rule already stands.
     super::super::popover_kit::open_chip(cx, world.handle, "chat-foot-chip-agents", "chat-family-card");
     for _ in 0..3 {

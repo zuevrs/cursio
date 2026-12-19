@@ -4,7 +4,7 @@
 //! write down what they were asked, so that no agent is started, no check is run and nothing is sent anywhere.
 
 use super::*;
-use crate::assistant_tasks::evidence::{Gap, Link as Spot, Standing};
+use crate::assistant_tasks::evidence::{Currency, Gap, Link as Spot, Outcome as CheckOutcome, Standing};
 use crate::chat::Detail;
 use crate::chat_ui::{EvidenceAct, Evidenced};
 use std::process::Command;
@@ -461,7 +461,14 @@ fn a_task_with_no_worktree_says_what_its_thread_ran_and_no_files(cx: &mut TestAp
 
     let told = told_of(cx, &world, CHILD).expect("a line");
     assert_eq!(told.result.summary.files.files, 0, "a task that only reads has no files of its own");
-    assert_eq!(told.result.summary.checks.failed, 1, "and the command of its Thread that ended with a code is a check");
+    // MENDED TO THE FACT: this said `failed == 1`, which the engine never gave a task with no Worktree (its rule is a day older than the pin). A task that only reads has no Worktree, so the
+    // command of its Thread is tied to no files (`Currency::Unplaced`), and what is tied to none is counted as older than them (`stale`), never as a failure, a pass or an unknown
+    // (`evidence::tally`, pinned there). The fault the pin stands for, a command of the Thread that is lost, stays pinned: it is the one check, it is listed, and its row says it failed.
+    let checks = &told.result.summary.checks;
+    assert_eq!((checks.failed, checks.stale, checks.counted()), (0, 1, 0), "the command of its Thread that ended with a code is a check that was seen and is tied to no files: {checks:?}");
+    let rows = &told.result.details.checks.rows;
+    assert_eq!(rows.len(), 1, "it is listed once, and no other command is: {rows:?}");
+    assert_eq!((rows[0].check.outcome, &rows[0].check.currency), (CheckOutcome::Failed, &Currency::Unplaced), "with how it ended, which was badly: {:?}", rows[0].check);
     assert!(matches!(told.result.summary.standing, Standing::Unavailable { .. }), "{:?}", told.result.summary.standing);
     let at = reports(cx, &world)[0];
     let drawn = lines(cx, &world);
