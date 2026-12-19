@@ -97,12 +97,9 @@ impl Scene {
         self.at(cx, ms);
     }
 
-    /// A conversation begins at `ms` where the Thread already had one that ended, with stand-ins of its own for the devices.
-    fn begin_again(&mut self, cx: &mut TestAppContext, ms: u64) {
-        let (turns, mic, voice) = fixtures::devices();
-        self.o.shell.update(cx, |shell, _| shell.talk.devices = Some(turns));
-        self.mic = mic;
-        self.voice = voice;
+    /// A conversation begins at `ms` where the Thread already had one that ended. The window keeps the engine of a conversation that ended (`Shell::end_call`) with the microphone and the voice that it was
+    /// made with, and the next conversation is heard and said by those: `self.mic` and `self.voice` stay the stand-ins that tell what it did, and others handed to the window now would be opened by no one.
+    fn begin_again(&self, cx: &mut TestAppContext, ms: u64) {
         self.set_time(ms);
         self.go_to(cx, PANE);
         ask(cx, &self.o, move |shell, window, cx| {
@@ -161,7 +158,8 @@ fn the_words_that_say_where_a_call_began_are_not_among_the_words_that_the_thread
     assert!(call_note::opening(text).is_some(), "the line tells where the call began, for a Thread that is opened again: {text:?}");
     let shown = call_note::shown(text);
     assert_eq!(shown, call_note::words(Ended { secs: 65, messages: 2 }), "what the person reads, hears and finds is the words of the line and nothing else");
-    assert!(!shown.contains(':'), "no place and no digest: {shown:?}");
+    // The clock of the line has the one colon that its words have (`1:05`); a place and the two digests are written with colons of their own, so any of them among the words is one more.
+    assert_eq!(shown.matches(':').count(), 1, "no place and no digest: {shown:?}");
 }
 
 // ---- the Thread is opened again -------------------------------------------------------------------------------------------------------------------
@@ -195,7 +193,7 @@ fn a_thread_that_is_told_as_it_was_finds_the_first_message_again_and_one_that_is
 
 #[gpui_kit::test]
 fn each_of_two_calls_in_one_thread_goes_back_to_its_own_first_message(cx: &mut TestAppContext) {
-    let mut s = scene(cx, "Codex", true);
+    let s = scene(cx, "Codex", true);
     s.begin(cx, false);
     s.a_spoken_turn(cx, Agent::Codex, "begin the first call", 1000);
     s.press(cx, 20_000, CallPanelEvent::End);
@@ -220,7 +218,7 @@ fn each_of_two_calls_in_one_thread_goes_back_to_its_own_first_message(cx: &mut T
 
 #[gpui_kit::test]
 fn a_call_with_no_spoken_message_has_no_way_back_whether_it_was_silent_or_only_wrote(cx: &mut TestAppContext) {
-    let mut s = scene(cx, "Codex", true);
+    let s = scene(cx, "Codex", true);
     s.begin(cx, false);
     s.at(cx, 4000);
     s.press(cx, 9000, CallPanelEvent::End);
