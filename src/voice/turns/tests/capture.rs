@@ -190,9 +190,9 @@ impl Room {
                 open.sink.unbounded_send(Heard::Words(known.join(" "))).ok();
             }
             // How loud it is, fifteen times a second, for as long as the microphone takes sound.
-            if t >= from && t <= to && t % 60 == 0 && !dropouts.iter().any(|&(begins, ends)| begins <= t && t <= ends) {
+            if t >= from && t <= to && t % 60 == 0 && !dropouts.iter().any(|&(begins, ends)| (begins..=ends).contains(&t)) {
                 let speaking = said.iter().any(|word| word.from <= t && t <= word.to);
-                let loudest = noise.iter().filter(|&&(begins, ends, _)| begins <= t && t <= ends).map(|&(_, _, level)| level).fold(if speaking { 0.4 } else { ears.floor }, f32::max);
+                let loudest = noise.iter().filter(|&&(begins, ends, _)| (begins..=ends).contains(&t)).map(|&(_, _, level)| level).fold(if speaking { 0.4 } else { ears.floor }, f32::max);
                 open.sink.unbounded_send(Heard::Level(loudest)).ok();
             }
             if let Some(stopped) = open.stopped {
@@ -984,7 +984,7 @@ fn run_with(mic: &mut SenseMic, room: &Rc<RefCell<Room>>, from: u64, to: u64, le
     for tens in (from / 10 + 1)..=(to / 10) {
         let t = tens * 10;
         set(room, t);
-        if t % 60 == 0 {
+        if t.is_multiple_of(60) {
             let opened = room.borrow().opens.len();
             for index in 0..opened {
                 if let Some(level) = levels(index, t) {
@@ -992,7 +992,7 @@ fn run_with(mic: &mut SenseMic, room: &Rc<RefCell<Room>>, from: u64, to: u64, le
                 }
             }
         }
-        if t % 100 == 0 {
+        if t.is_multiple_of(100) {
             mic.poll();
         }
     }
@@ -1005,7 +1005,7 @@ fn run(mic: &mut SenseMic, room: &Rc<RefCell<Room>>, from: u64, to: u64, levels:
 
 /// A room where a person speaks from `from` to `to`, and it is quiet before and after.
 fn speaking_in(from: u64, to: u64) -> impl Fn(u64) -> Option<f32> {
-    move |t| Some(if from <= t && t <= to { 0.4 } else { 0.03 })
+    move |t| Some(if (from..=to).contains(&t) { 0.4 } else { 0.03 })
 }
 
 fn asked_for_last_words_at(room: &Rc<RefCell<Room>>) -> Option<u64> {
@@ -1034,7 +1034,7 @@ fn a_person_who_is_still_speaking_when_the_tail_is_over_is_waited_for_a_moment()
 fn a_person_who_goes_on_speaking_is_waited_for_no_longer_than_the_most() {
     let (mut mic, id, room) = adapter();
     // Speech that does not end, and swings as speech does.
-    let levels = |t: u64| Some(if (t / 60) % 2 == 0 { 0.5 } else { 0.2 });
+    let levels = |t: u64| Some(if (t / 60).is_multiple_of(2) { 0.5 } else { 0.2 });
     run(&mut mic, &room, 0, 2000, &levels);
     mic.stop(id);
     run(&mut mic, &room, 2000, 2600, &levels);
@@ -1125,7 +1125,7 @@ fn a_recognizer_that_is_gone_is_told_as_one_that_ended_without_saying_why() {
 fn speech_in_the_first_only(index: usize, t: u64) -> Option<f32> {
     Some(if index != 0 {
         0.03
-    } else if (t / 60) % 2 == 0 {
+    } else if (t / 60).is_multiple_of(2) {
         0.5
     } else {
         0.2
