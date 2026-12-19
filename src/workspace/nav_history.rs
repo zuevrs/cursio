@@ -159,8 +159,8 @@ pub(super) struct Nav {
     restoring: bool,
     /// What the capsule of Back and Forward keeps (`nav_buttons.rs`): the run of steps that its badge counts, and the half that is held down.
     pub(super) buttons: super::nav_buttons::Buttons,
-    /// The pane that the chip of a quote was pressed in and the pane that it took the keyboard to (`open_quote_source`): a tab holds both, and a step from one pane to another is no place
-    /// of the history, so Back goes to the first by this while the keyboard is still in the second (`quote_way_back`).
+    /// The pane that the chip of a quote was pressed in, or that a task found by the search was gone to from (`keep_the_way_back`), and the pane that it took the keyboard to (`open_quote_source`): a tab
+    /// holds both, and a step from one pane to another is no place of the history, so Back goes to the first by this while the keyboard is still in the second (`quote_way_back`).
     pub(super) quote_return: Option<(PaneId, PaneId)>,
     /// The search that a message was picked in (the page, whole, with its words, its filters, its row and how far it was scrolled), the pane that the Thread of that message came to, and the message: Back brings
     /// the search in front again, once, while the keyboard is still in that pane (`search_way_back`) and the Thread of the message is not another account's than the one in use now (`nav_go`).
@@ -189,6 +189,17 @@ impl Workspace {
         let (from, to) = self.nav.quote_return?;
         let focused = self.tabs.get(self.active)?.focused;
         (focused == to && from != to && self.tabs.iter().any(|tab| self.float.holds(tab, from))).then_some(from)
+    }
+
+    /// A task that the search found took the keyboard from the pane `from` (its tab with it, as it was before the jump) to another pane of the same tab. The history does not note a step from pane to pane as a
+    /// place, so Back is told where the person was, once, while the keyboard is still where the jump took it (`quote_way_back`). A jump to another tab is a place of the history already, and one that moved
+    /// nobody (a task that was refused, or whose Thread is the pane that had the keyboard) leaves nothing to go back to.
+    pub(super) fn keep_the_way_back(&mut self, from: Option<(u64, PaneId)>) {
+        let Some((was_tab, was_pane)) = from else { return };
+        let Some((now_tab, now_pane)) = self.tabs.get(self.active).map(|tab| (tab.id, tab.focused)) else { return };
+        if now_tab == was_tab && now_pane != was_pane {
+            self.nav.quote_return = Some((was_pane, now_pane));
+        }
     }
 
     /// The search that Back brings in front: the one that a message was picked in, while the keyboard is still in the pane that the message's Thread came to and nothing else is in front.

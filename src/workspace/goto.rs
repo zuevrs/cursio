@@ -875,8 +875,16 @@ impl Workspace {
         .detach();
     }
 
-    /// The door has judged the task again: the Thread opens where it says, or a line says why not.
+    /// The door has judged the task again: the Thread opens where it says, or a line says why not. Where the Thread was gone to by a step from one pane of this tab to another, which the history does not
+    /// note as a place, Back is told where the person was (`keep_the_way_back`); a task that was refused moved nobody, so it keeps nothing.
     fn task_opened(&mut self, opened: Result<crate::task_find::hit::Source, crate::task_find::hit::Gone>, own_screen: bool, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let from = self.tabs.get(self.active).map(|tab| (tab.id, tab.focused));
+        self.go_to_task(opened, own_screen, beside, window, cx);
+        self.keep_the_way_back(from);
+    }
+
+    /// `task_opened` without the way back: the Thread opens where the door says, or a line says why not.
+    fn go_to_task(&mut self, opened: Result<crate::task_find::hit::Source, crate::task_find::hit::Gone>, own_screen: bool, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
         use crate::task_find::hit::{Gone, Source};
         let gone = match opened {
             // The door judged the account of the task a moment ago, against the account in use now (`Tasks::open`).
