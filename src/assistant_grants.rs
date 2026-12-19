@@ -71,3 +71,5 @@ mod rig;
 mod rules_tests;
 #[cfg(test)]
 mod scope_tests;
+#[cfg(all(test, windows))]
+mod worktree_windows_tests;

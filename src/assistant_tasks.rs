@@ -96,6 +96,8 @@ mod parallel_tests;
 #[cfg(test)]
 mod phase_tests;
 #[cfg(test)]
+mod place_spelling_tests;
+#[cfg(test)]
 mod propose_tests;
 #[cfg(test)]
 mod record_tests;
