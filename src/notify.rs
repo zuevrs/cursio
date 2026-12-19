@@ -1201,6 +1201,18 @@ impl Notifier {
         Some((offer.actions.list().iter().map(|action| action.label()).collect(), offer.said.as_deref()))
     }
 
+    /// Where the numbers of the asks of this run begin (`waiting::Queue::starting_at`). A banner of an ask is named after the ask (`ask`), and the system may keep a banner after
+    /// the run that told it is gone and hand a press on it to the next run, by its name: a name that this run gave to another ask would be taken for that one. So for a run that
+    /// tells the system the numbers begin from the clock, in microseconds, as those of the other banners begin from it in milliseconds (`Ledger::new`), which they never meet.
+    /// A run that tells nobody (a script's) has nothing left behind it, and numbers its asks from nought, as they always were.
+    pub fn first_ask_number(&self) -> u64 {
+        if !self.system {
+            return 0;
+        }
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        now.as_micros() as u64
+    }
+
     /// Tells the system of an ask under the ask's own name (`waiting::Id`). A new ask is a banner, and the notification of the pane
     /// that it takes the place of is taken away. The same ask told again, in other words, is an update under the same name, which the
     /// system shows without a banner and without a sound. Whether anything was told.
@@ -1739,3 +1751,6 @@ mod address_tests;
 mod place_tests;
 #[cfg(test)]
 mod route_tests;
+// The name of an ask's banner and a press that comes after the run that told it (`Notifier::first_ask_number`).
+#[cfg(test)]
+mod ask_names_tests;

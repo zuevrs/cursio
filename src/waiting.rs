@@ -479,6 +479,13 @@ pub struct Queue {
 }
 
 impl Queue {
+    /// A queue whose asks are numbered from `serial` on: the first it raises is `serial + 1` (`Id`), where `Queue::default()` begins from nought. The caller says where, as it
+    /// says the time: what an ask is called by names the notification that tells of it (`notify::Notifier::ask`), and a notification can outlast the run that told it and be
+    /// pressed in the next, so a run that tells the system begins its numbers where no run before it got to (`notify::Notifier::first_ask_number`).
+    pub fn starting_at(serial: u64) -> Queue {
+        Queue { serial, ..Queue::default() }
+    }
+
     /// Takes what every source says now (all of it: what is not said is no longer asked), and says what that changed.
     pub fn sync(&mut self, items: Vec<Item>, now: Instant) -> Vec<Change> {
         // By pane, in the order the panes first appear, and one word per source for each.
@@ -1384,3 +1391,7 @@ mod tests {
 #[cfg(test)]
 #[path = "waiting_trust_tests.rs"]
 mod trust_tests;
+
+#[cfg(test)]
+#[path = "waiting_names_tests.rs"]
+mod names_tests;

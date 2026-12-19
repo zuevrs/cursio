@@ -681,6 +681,8 @@ impl Shell {
         let config_over_fullscreen = config.hotkey.over_fullscreen;
         // What the system is told of a banner hides what is private from the first one on, as the windows do (`apply_config` says it again when the file changes).
         let mut notifier = Notifier::new(!scripted);
+        // An ask is named after what the queue calls it, and a banner of an earlier run can be pressed in this one: the numbers of the asks begin where no earlier run got to.
+        let asks = crate::waiting::Queue::starting_at(notifier.first_ask_number());
         notifier.set_hidden(config.hide_private);
         // The rail's windows are given their Spaces as they open: they are to know what the file says by then.
         #[cfg(target_os = "macos")]
@@ -824,7 +826,7 @@ impl Shell {
             waiting_problem: None,
             waiting_jumped: rail::Jumped::default(),
             dock: crate::dock_menu::Kept::default(),
-            asks: crate::waiting::Queue::default(),
+            asks,
             rail_asked: None,
             rail_asked_as: None,
             asks_counted: 0,
