@@ -5,7 +5,7 @@
 //! The panes are the server's test panes (no program, no terminal), the windows are queues that the test reads, and the config and the history of runs are files of a folder of the test's own: the person's own
 //! config is only read, as every test of the server reads it (for the names of agents), and never written. No agent runs, and nothing starts when a card is said yes to: only the config file of the test changes.
 
-use super::automation::{FACT, MOST_COMMAND, MOST_PROMPT, MOST_WORD, NO, ROW, YES, card_of, is_yes, not_shown_as_it_stands, seat_of_a_run, too_long_for_the_card, wrap};
+use super::automation::{FACT, MOST_COMMAND, MOST_PROMPT, MOST_WORD, NO, ROW, YES, card_of, is_yes, not_shown_as_it_stands, runs_to_go_by, seat_of_a_run, too_long_for_the_card, wrap};
 use super::power_cap::set_test_words;
 use super::*;
 use crate::config::Config;
@@ -22,6 +22,9 @@ const HELPER: u32 = 5922;
 const SHELL: u32 = 5923;
 const RUN_SEAT: u32 = 5924;
 const RUN_CHILD: u32 = 5925;
+/// A pane that the child of the seat started, for the climb of more than one step, and the name that the run of `the_run` gives the pane of its seat.
+const RUN_GRANDCHILD: u32 = 5927;
+const SEAT_NAME: &str = "nightly-1/run";
 
 const SAFE: &[&str] = &["claude", "--permission-mode", "plan"];
 const PLAN: &str = "claude --permission-mode plan";
@@ -92,7 +95,9 @@ impl Desk {
             server.add_test_pane(RUN_SEAT, None, "claude", None),
             server.add_test_pane(RUN_CHILD, Some(RUN_SEAT), "claude", None),
         ];
-        set_test_words(MAKER, SAFE);
+        for pane in [MAKER, RUN_SEAT, RUN_CHILD, RUN_GRANDCHILD] {
+            set_test_words(pane, SAFE);
+        }
         let window = match windows {
             Windows::Drawing => Some(seat(&server, 1, true)),
             Windows::Older => Some(seat(&server, 1, false)),
@@ -100,7 +105,16 @@ impl Desk {
         };
         let dir = Scratch::new("automation-asks");
         std::fs::write(dir.create().join("config.toml"), CONFIG).expect("the config of the test is written");
-        Desk { server, window, dir, _panes: panes }
+        let desk = Desk { server, window, dir, _panes: panes };
+        // The pane of the seat is called what the run called it, as the scheduler names it: a seat is its number and its name (`runs_to_go_by`).
+        desk.called(RUN_SEAT, SEAT_NAME);
+        desk
+    }
+
+    /// Gives a pane of the desk a name, as a program that names its pane (`cursio name`) or the scheduler does.
+    fn called(&self, pane: u32, name: &str) {
+        let pane = self.server.pane(pane).expect("the pane is on the desk");
+        lock(&pane.inner).name = Some(name.to_string());
     }
 
     fn config_file(&self) -> std::path::PathBuf {
@@ -405,6 +419,8 @@ fn a_run_that_ended_long_ago_is_no_place_that_a_pane_of_the_same_number_belongs_
     let desk = Desk::new();
     // Pane numbers begin again with the server, so the seat of a run of three days ago is a number and no more.
     crate::runs::record(&desk.history_file(), &the_run(1, "nightly", &[MAKER], Some(now() - 72 * 3600))).expect("the history is written");
+    // MENDED to the new fact: a seat of the file is a pane that is called what the run called it (`runs_to_go_by`), so the pane is called so here, and the age of the run is what lets it through.
+    desk.called(MAKER, SEAT_NAME);
     desk.asked(add("more", starting("daily 09:00", PLAN)), Some(MAKER));
 }
 
@@ -430,6 +446,167 @@ fn the_climb_to_a_seat_of_a_run_is_bounded_and_counts_only_what_is_on_this_compu
     let mut elsewhere = run(5, "remote", 10, None);
     elsewhere.seats[0].machine = Some("devbox".into());
     assert_eq!(seat_of_a_run(&[elsewhere], at, &[10], &family), None);
+}
+
+// ---- who is taken for part of a run when the history is old, cannot be read or could not be written (the stand has no scheduler: the runs are lines that the test wrote and runs that it says the scheduler made) -----------
+
+/// What the guard says to an ask for a new Automation that nothing else would stop, from the pane `from`: the words that refuse it, or none when it went on to the person, whose card is then answered with Not now
+/// so that the next ask finds the door open.
+fn refused_for_a_run(desk: &Desk, from: u32) -> Option<String> {
+    match desk.ask(add("more", starting("daily 09:00", PLAN)), Some(from), false) {
+        Reply::Error { message, .. } => {
+            assert!(message.starts_with("refused: ") && message.contains("does not make automations"), "pane {from}: {message}");
+            Some(message)
+        }
+        Reply::Automation { by_person: false, .. } => {
+            let (number, ..) = desk.card().expect("a card was drawn");
+            desk.answer(number, PromptAnswer::Picked { ids: vec![NO.into()], text: None });
+            None
+        }
+        other => panic!("pane {from}: {other:?}"),
+    }
+}
+
+/// Makes the history of the desk one that the disk will not give: a folder where the file is (0), or a file longer than a history ever is (1, `runs::try_load`).
+fn spoil_history(desk: &Desk, how: usize) {
+    let path = desk.history_file();
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(&path);
+    match how {
+        0 => std::fs::create_dir(&path).expect("a folder stands where the file was"),
+        _ => std::fs::File::create(&path).and_then(|file| file.set_len((16 << 20) + 1)).expect("a file longer than a history is made"),
+    }
+    assert!(crate::runs::try_load(&path).is_err(), "{how}: the disk will not give it");
+}
+
+#[test]
+fn a_seat_of_a_run_from_before_the_server_started_again_is_no_reason_to_refuse_the_pane_that_has_its_number_now() {
+    let desk = Desk::new();
+    // The server counts its panes from the same place each time it starts, so MAKER, an agent of the person's, has the number that the seat of a run of an earlier life had. That run is in the file as it was left: going
+    // (the line that ended it was never written), or ended by the start itself (`Engine::new`). The seat is called what the run called it, which MAKER is not.
+    for finished in [None, Some(now() - 3600)] {
+        crate::runs::record(&desk.history_file(), &the_run(1, "nightly", &[MAKER], finished)).expect("the history is written");
+        assert_eq!(refused_for_a_run(&desk, MAKER), None, "{finished:?}");
+    }
+    // The pane that carries the name that the run gave its seat is the seat, as before.
+    desk.called(MAKER, SEAT_NAME);
+    assert!(refused_for_a_run(&desk, MAKER).is_some_and(|words| words.contains("nightly")));
+    // The pane that the scheduler of this life made is its seat by its number, whatever it is called now: what a run made does not become a person's by a program naming its pane again. By the file alone
+    // a pane that is called another name is not a seat, and by what the scheduler made it is.
+    desk.called(MAKER, "my terminal");
+    assert_eq!(refused_for_a_run(&desk, MAKER), None);
+    crate::scheduler::note_known(&desk.history_file(), &the_run(1, "nightly", &[MAKER], None));
+    assert!(refused_for_a_run(&desk, MAKER).is_some_and(|words| words.contains("nightly")));
+}
+
+#[test]
+fn a_history_that_cannot_be_read_is_no_proof_of_a_run_and_no_reason_to_refuse_and_what_the_scheduler_made_still_counts() {
+    let desk = Desk::new();
+    // No file, and a file that holds no run, are no runs: a pane of the person's goes on to the person.
+    assert_eq!(refused_for_a_run(&desk, MAKER), None);
+    std::fs::write(desk.history_file(), "").expect("an empty history is written");
+    assert_eq!(refused_for_a_run(&desk, MAKER), None);
+    // A history that the disk will not give is the same to a pane that nothing shows to be a run's: it is asked as any agent is, and not refused for what the file might have said.
+    for how in 0..2 {
+        spoil_history(&desk, how);
+        assert_eq!(refused_for_a_run(&desk, MAKER), None, "{how}");
+        assert_eq!(refused_for_a_run(&desk, RUN_CHILD), None, "{how}: nothing shows that the pane belongs to a run");
+    }
+    // The scheduler made the run and knows its seat, so the pane and the pane that it started are refused whatever the file is, and the person's own agent still goes on.
+    crate::scheduler::note_known(&desk.history_file(), &the_run(1, "nightly", &[RUN_SEAT], None));
+    for how in 0..2 {
+        spoil_history(&desk, how);
+        for from in [RUN_SEAT, RUN_CHILD] {
+            assert!(refused_for_a_run(&desk, from).is_some_and(|words| words.contains("nightly")), "{how}: pane {from}");
+        }
+        assert_eq!(refused_for_a_run(&desk, MAKER), None, "{how}");
+    }
+}
+
+#[test]
+fn a_run_number_that_is_used_again_stands_for_the_newer_run_and_what_the_scheduler_made_is_the_newer_word() {
+    let desk = Desk::new();
+    desk.called(MAKER, SEAT_NAME);
+    crate::runs::record(&desk.history_file(), &the_run(1, "nightly", &[MAKER], None)).expect("the history is written");
+    assert!(refused_for_a_run(&desk, MAKER).is_some_and(|words| words.contains("nightly")));
+    // A start that could not read the history numbers its runs from 1 again, and the last line of a number is the run: run 1 is now of another Automation, and its seat is another pane. The seat of the run that its
+    // line took the place of is no pane of anything that goes on.
+    desk.called(RUN_SEAT, "weekly-1/run");
+    crate::runs::record(&desk.history_file(), &the_run(1, "weekly", &[RUN_SEAT], None)).expect("the history is written");
+    assert_eq!(refused_for_a_run(&desk, MAKER), None);
+    assert!(refused_for_a_run(&desk, RUN_SEAT).is_some_and(|words| words.contains("weekly")));
+    // What the scheduler made is the newer word of its number again: its run 1 is the first one.
+    crate::scheduler::note_known(&desk.history_file(), &the_run(1, "nightly", &[MAKER], None));
+    assert!(refused_for_a_run(&desk, MAKER).is_some_and(|words| words.contains("nightly")));
+    assert_eq!(refused_for_a_run(&desk, RUN_SEAT), None);
+}
+
+#[test]
+fn a_pane_that_a_seat_started_in_any_depth_is_refused_when_the_seat_is_closed_and_a_pane_of_another_family_is_not() {
+    let desk = Desk::new();
+    let _deep = desk.server.add_test_pane(RUN_GRANDCHILD, Some(RUN_CHILD), "claude", None);
+    crate::runs::record(&desk.history_file(), &the_run(1, "nightly", &[RUN_SEAT], None)).expect("the history is written");
+    for from in [RUN_SEAT, RUN_CHILD, RUN_GRANDCHILD] {
+        assert!(refused_for_a_run(&desk, from).is_some_and(|words| words.contains("nightly")), "pane {from}");
+    }
+    // The seat is closed and the panes that it started go on: they are what a pane of the run started still, though no name is left to look at.
+    lock(&desk.server.panes).remove(&RUN_SEAT);
+    for from in [RUN_CHILD, RUN_GRANDCHILD] {
+        assert!(refused_for_a_run(&desk, from).is_some(), "pane {from}, with the seat not there");
+    }
+    // A pane of another family is not, and neither is the helper that the person's own agent started.
+    assert_eq!(refused_for_a_run(&desk, MAKER), None);
+    assert_eq!(refused_for_a_run(&desk, HELPER), None);
+}
+
+#[test]
+fn an_ask_that_is_made_again_is_judged_again_by_the_history_as_it_is_then() {
+    let desk = Desk::new();
+    // The history cannot be read, and nothing shows that the child of the seat belongs to a run: its ask goes on to the person, who says no.
+    spoil_history(&desk, 0);
+    assert_eq!(refused_for_a_run(&desk, RUN_CHILD), None);
+    // The history is put right (the folder is taken away and the line of the run is there): the same ask is refused now, and a pane that no run began is asked as before.
+    std::fs::remove_dir(desk.history_file()).expect("the folder is taken away");
+    crate::runs::record(&desk.history_file(), &the_run(1, "nightly", &[RUN_SEAT], None)).expect("the history is written");
+    assert!(refused_for_a_run(&desk, RUN_CHILD).is_some_and(|words| words.contains("nightly")));
+    assert_eq!(refused_for_a_run(&desk, MAKER), None);
+    // The run ended long ago (its line is the last of its number): the same ask goes on to the person again. Nothing is remembered of the refusal.
+    crate::runs::record(&desk.history_file(), &the_run(1, "nightly", &[RUN_SEAT], Some(now() - 72 * 3600))).expect("the history is written");
+    assert_eq!(refused_for_a_run(&desk, RUN_CHILD), None);
+}
+
+#[test]
+fn a_yes_that_comes_after_the_history_changed_is_the_persons_own_and_is_written_as_it_was_shown() {
+    let desk = Desk::new();
+    spoil_history(&desk, 0);
+    let number = desk.asked(add("morning", starting("daily 09:00", PLAN)), Some(MAKER));
+    // The history is put right meanwhile, and a run is in it whose seat is another pane: the card that stands is of an agent that no run began, and a yes writes what the card showed.
+    std::fs::remove_dir(desk.history_file()).expect("the folder is taken away");
+    crate::runs::record(&desk.history_file(), &the_run(1, "nightly", &[RUN_SEAT], None)).expect("the history is written");
+    desk.yes(number);
+    assert_eq!(desk.names(), ["nightly", "morning"]);
+    // A pane that the history shows to be a run's is refused before a card is drawn, so there is no click of its that could come late.
+    assert!(refused_for_a_run(&desk, RUN_SEAT).is_some());
+    assert!(desk.card().is_none());
+}
+
+#[test]
+fn a_seat_of_the_file_is_a_pane_that_is_called_what_the_run_called_it_where_the_pane_is_there_and_what_the_scheduler_made_is_by_number() {
+    let names: HashMap<u32, Option<String>> = [(30, Some("NIGHTLY-7/Run".to_string())), (31, Some("my terminal".to_string())), (32, None), (33, Some("n".repeat(40)))].into_iter().collect();
+    let panes = |runs: &[Run]| -> Vec<Vec<u32>> { runs.iter().map(|run| run.seats.iter().map(|seat| seat.pane).collect()).collect() };
+    // 30 is called what the run called it (in other letters, as names are compared), 31 is called another name, 32 has none, and 40 is not there at all, which says nothing against its number.
+    let file = [the_run(7, "nightly", &[30, 31, 32, 40], None)];
+    assert_eq!(panes(&runs_to_go_by(&file, &[], &names)), [vec![30, 40]]);
+    // The seat of another computer is not a pane of this one, and is left as it is.
+    let mut elsewhere = the_run(8, "nightly", &[31], None);
+    elsewhere.seats[0].machine = Some("devbox".into());
+    assert_eq!(panes(&runs_to_go_by(&[elsewhere], &[], &names)), [vec![31]]);
+    // A name that the server cut is the name that the run gave, as the server keeps a name (`wire::tidy_name`).
+    assert_eq!(panes(&runs_to_go_by(&[the_run(9, &"n".repeat(60), &[33], None)], &[], &names)), [vec![33]]);
+    // What the scheduler made is taken by its number, whatever the pane is called now, and is the word of its number where the file has a line of it.
+    let made = [the_run(7, "nightly", &[31], None)];
+    assert_eq!(panes(&runs_to_go_by(&file, &made, &names)), [vec![31]]);
+    assert_eq!(panes(&runs_to_go_by(&[the_run(6, "nightly", &[31], None)], &made, &names)), [Vec::<u32>::new(), vec![31]], "a line of another number is the file's, and is looked at by name");
 }
 
 #[test]

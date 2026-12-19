@@ -3,7 +3,8 @@
 //! An Automation starts programs by itself, with no person at the keys, so an agent never makes one by writing the config: it ASKS, and the person says yes on a card. The server decides what only it can:
 //!
 //! - Who asks (`Server::arranger`: an agent's pane, a shell that an agent typed in, or the MCP server for an agent). A person's own command is told that nothing is asked, and writes the file itself.
-//! - That the maker is not part of a run that an Automation started (a pane that a run began, or one that a pane of a run began): an Automation never makes another, so a loop of them cannot grow.
+//! - That the maker is not part of a run that an Automation started (a pane that a run began, or one that a pane of a run began): an Automation never makes another, so a loop of them cannot grow. What shows it is the
+//!   runs that the scheduler of this process made, which no disk can keep from being known, and the history file; a pane that neither shows to be a run's is no run's, and goes on to the person.
 //! - That the change is one that the config would keep (`config_edit::apply` on a copy of the text: nothing is written), so the person is never asked to say yes to what cannot be made.
 //! - That what it would start is no more than the maker may start itself (`Server::check_power`, on the line that the scheduler would type): a start by an Automation has no parent pane, so it is a person's
 //!   start to the door of the server, and only here is the maker's power what holds it.
@@ -284,7 +285,8 @@ impl Server {
         if !who.by_agent {
             return Reply::Automation { by_person: true, said: String::new() };
         }
-        if let Some(run) = self.run_behind(&crate::runs::load(history_file), from, &who) {
+        // A history that cannot be read gives no run, and is no proof that there is none: what the scheduler made is known to it whatever the disk says (`run_behind`).
+        if let Some(run) = self.run_behind(&crate::runs::load(history_file), &crate::scheduler::runs_known(history_file), from, &who) {
             return refused(format!("this is part of a run that the automation {} started, and an automation does not make automations: ask the person to make it", crate::config::rig_word(&run)));
         }
         if let Some(why) = too_long_for_the_card(&what).or_else(|| not_shown_as_it_stands(&what)) {
@@ -364,13 +366,19 @@ impl Server {
         }
     }
 
-    /// The name of the Automation whose run the caller belongs to, if it does: a pane that a run of the history began and is there still, or a pane that one of those began, in any depth. The caller is the pane it
-    /// runs in, and the agent whose hands a plain shell is. The seats of another computer are not panes of this server.
-    fn run_behind(&self, history: &[crate::runs::Run], from: Option<u32>, who: &super::arranging::Arranger) -> Option<String> {
+    /// The name of the Automation whose run the caller belongs to, if it does: a pane that a run began and is there still, or a pane that one of those began, in any depth. The caller is the pane it runs in, and the agent
+    /// whose hands a plain shell is. The runs are those of the history file (`file`) and those that the scheduler of this process made (`known`), as `runs_to_go_by` takes them. The seats of another computer are not
+    /// panes of this server.
+    fn run_behind(&self, file: &[crate::runs::Run], known: &[crate::runs::Run], from: Option<u32>, who: &super::arranging::Arranger) -> Option<String> {
         let mine: Vec<u32> = [from, who.root].into_iter().flatten().collect();
-        let parents: std::collections::HashMap<u32, Option<u32>> = lock(&self.panes).values().map(|pane| (pane.id, pane.parent())).collect();
+        let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
+        let parents: std::collections::HashMap<u32, Option<u32>> = panes.iter().map(|pane| (pane.id, pane.parent())).collect();
+        // What the panes that the lines of the file give a seat to are called, asked of those panes alone and with no other lock held while each pane's is taken.
+        let numbered: std::collections::HashSet<u32> = file.iter().flat_map(|run| run.seats.iter().map(|seat| seat.pane)).collect();
+        let names: std::collections::HashMap<u32, Option<String>> =
+            panes.iter().filter(|pane| numbered.contains(&pane.id)).map(|pane| (pane.id, lock(&pane.inner).name.clone())).collect();
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64);
-        seat_of_a_run(history, now, &mine, &parents)
+        seat_of_a_run(&runs_to_go_by(file, known, &names), now, &mine, &parents)
     }
 
     /// A window answered the question that the server asked for itself: a yes writes the change that was judged, while the file still has the entry as the card showed it (an entry that changed meanwhile is not written over, and a change that the file no longer allows is not made: the person is told). Any other
@@ -448,4 +456,30 @@ pub(super) fn seat_of_a_run(history: &[crate::runs::Run], now: i64, mine: &[u32]
         }
     }
     None
+}
+
+/// The runs that the guard goes by, from the lines of the history file (`file`) and the runs that the scheduler of this process made (`known`), with what each pane that is there is called (`names`: none for a pane that is not).
+/// A run that the scheduler made is the newer word where the file has a line of the same number, and its seats are panes of this life of the server, whose numbers are no other pane's: a seat of it is its number, and
+/// stays its seat when a program names its pane again (`cursio name`). A seat of a line that only the file has may carry the number of another pane now: a server that is started again counts its panes from the same
+/// place, and a run that was going when it was, or ended not long before, is in the file with the numbers that its panes had. What the run called the pane is part of what the seat is (`Run::began`, and `scheduler::Held` for
+/// the same reason), so such a seat whose number is a pane that is there, called something else, is no seat of that run. A pane that is not there says nothing against its number: the panes that it started may be there still.
+pub(super) fn runs_to_go_by(file: &[crate::runs::Run], known: &[crate::runs::Run], names: &std::collections::HashMap<u32, Option<String>>) -> Vec<crate::runs::Run> {
+    let made: std::collections::HashSet<u64> = known.iter().map(|run| run.id).collect();
+    let mut runs: Vec<crate::runs::Run> = file
+        .iter()
+        .filter(|run| !made.contains(&run.id))
+        .map(|run| {
+            let mut run = run.clone();
+            run.seats.retain(|seat| seat.machine.is_some() || names.get(&seat.pane).is_none_or(|name| name.as_deref().is_some_and(|name| is_called(seat, name))));
+            run
+        })
+        .collect();
+    runs.extend(known.iter().cloned());
+    runs
+}
+
+/// Whether a pane that is called `name` is the one that a run gave the name of `seat`: that name, or the name as the server keeps it (`wire::tidy_name` cuts a long one, so the pane of an Automation with a long name is
+/// called a part of what its run called it).
+fn is_called(seat: &crate::runs::Seat, name: &str) -> bool {
+    seat.name.eq_ignore_ascii_case(name) || crate::wire::tidy_name(&seat.name).is_some_and(|kept| kept.eq_ignore_ascii_case(name))
 }

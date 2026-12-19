@@ -2,7 +2,8 @@
 //! read, and with a write of the history or of the config that fails. A file that cannot be read says nothing of what is to run, a run that cannot be written down is written later, and a mark that
 //! cannot be written is written later into the entry that it was decided for, and into no other that the person has put there since. A moment that has run is not run again when only one of its two
 //! words (the key of the entry, the line of the history) can be written, with a clock that is put back and a start of the server after it, and when neither can be: then only the thread that has
-//! it in memory is kept from it, and the end of that thread is the limit. No real agent, no socket, no server.
+//! it in memory is kept from it, and the end of that thread is the limit. The runs that it made are known to those who ask which panes a run began (`note_known`) whether their lines can be written or not, and
+//! only until the server starts again. No real agent, no socket, no server.
 
 use super::*;
 use crate::testkit::scratch::fresh;
@@ -680,4 +681,59 @@ fn a_run_by_hand_is_made_each_time_it_is_asked_for_when_nothing_can_be_written_a
     let mut later = Quiet::default();
     files.begin(moment() + 7200).turn(moment() + 7200, &mut later);
     assert!(later.started.is_empty());
+}
+
+// ---- the panes that the runs of this life began ---------------------------------------------
+
+#[test]
+fn a_run_is_known_for_its_panes_when_its_line_cannot_be_written_and_until_the_server_starts_again() {
+    let files = Files::new("thread-known", &entry("deploy", WHEN, ""));
+    runs::record(&files.history(), &old_run(1, "nightly", moment() - DAY)).unwrap();
+    let mut host = Quiet::default();
+    let mut thread = files.begin(moment() - 3600);
+    assert!(runs_known(&files.history()).is_empty(), "the run of an earlier life is a line of the file and no more");
+    files.take_history_away();
+    thread.turn(moment(), &mut host);
+    // The line cannot be written, and the folder cannot be read either: the file says nothing of the run, and the thread has it with the pane that it began.
+    assert!(files.runs().is_empty());
+    let known = runs_known(&files.history());
+    assert_eq!(known.iter().map(|run| (run.id, run.schedule.as_str())).collect::<Vec<_>>(), [(2, "deploy")]);
+    assert_eq!(known[0].seats.iter().map(|seat| (seat.pane, seat.name.as_str())).collect::<Vec<_>>(), [(120, "deploy-2/run")]);
+    // The folder comes back and the line is written: the thread still has the run, as it stands.
+    files.give_history_back();
+    thread.turn(moment() + RETRY_EVERY, &mut host);
+    assert!(thread.unsaved.runs.is_empty());
+    assert_eq!(runs_known(&files.history()).len(), 1);
+    // A start of the server begins with none: the panes of the life before went with it, and its run is a line of the file again.
+    drop(thread);
+    let _again = files.begin(moment() + 3600);
+    assert!(runs_known(&files.history()).is_empty());
+}
+
+#[test]
+fn only_a_run_with_a_pane_of_this_computer_is_noted_and_the_newest_are_held_as_they_last_stood() {
+    let history = fresh("thread-known-bound").join("history.jsonl");
+    let run = |id: u64, machine: Option<&str>| Run {
+        id,
+        schedule: "nightly".into(),
+        started: T0,
+        finished: None,
+        status: Status::Running,
+        why: "schedule".into(),
+        seats: vec![Seat { pane: 100 + id as u32, name: format!("nightly-{id}/run"), machine: machine.map(str::to_string), watch: true }],
+        note: None,
+        read: false,
+    };
+    note_known(&history, &run(1, Some("devbox")));
+    note_known(&history, &Run { seats: Vec::new(), ..run(2, None) });
+    assert!(runs_known(&history).is_empty(), "a pane of another computer is no pane of this one, and a run with none has no seat to be known by");
+    for id in 1..=runs::MOST_RUNS as u64 + 3 {
+        note_known(&history, &run(id, None));
+    }
+    let held = runs_known(&history);
+    assert_eq!((held.len(), held[0].id, held[held.len() - 1].id), (runs::MOST_RUNS, 4, runs::MOST_RUNS as u64 + 3), "the oldest are let go, as the history lets them");
+    // A run that changed is held as it changed, and the history of another place has runs of its own.
+    note_known(&history, &Run { status: Status::Done, finished: Some(T0 + 60), ..run(503, None) });
+    assert_eq!(runs_known(&history).last().map(|run| (run.id, run.status)), Some((503, Status::Done)));
+    assert!(runs_known(&history.with_file_name("other.jsonl")).is_empty());
 }

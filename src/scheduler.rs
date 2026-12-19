@@ -1737,6 +1737,39 @@ struct Unsaved {
     marks_at: Unix,
 }
 
+/// The runs with a pane on this computer that the scheduler thread of this process has made, as each last stood, by the history that the thread writes them to. The history is what a start of the server reads again,
+/// and a place that has to know at once which panes a run began (the guard of the Automations that an agent asks for, `server_automation`) cannot count on it: a line that could not be written (a full disk, a folder that
+/// is not the person's) is not in it, and a file that cannot be read gives nothing. The thread knows what it started, and says so here. In memory only, and of this process only: a start of the server begins with none,
+/// as the panes of the runs that went on are gone with it, so that what is held here is always a pane of the server that asks.
+static KNOWN: OnceLock<Mutex<HashMap<PathBuf, BTreeMap<u64, Run>>>> = OnceLock::new();
+
+fn known_map() -> &'static Mutex<HashMap<PathBuf, BTreeMap<u64, Run>>> {
+    KNOWN.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Notes `run` as the thread that writes `history` has it now. A run with no pane on this computer is of no use to the one who asks, and how many are held is bounded as the history is.
+pub(crate) fn note_known(history: &Path, run: &Run) {
+    if run.seats.iter().all(|seat| seat.machine.is_some()) {
+        return;
+    }
+    let mut known = lock(known_map());
+    let held = known.entry(history.to_path_buf()).or_default();
+    held.insert(run.id, run.clone());
+    while held.len() > runs::MOST_RUNS {
+        held.pop_first();
+    }
+}
+
+/// The runs that the thread that writes `history` has made, oldest first: none for a history that no thread of this process writes.
+pub(crate) fn runs_known(history: &Path) -> Vec<Run> {
+    lock(known_map()).get(history).map(|held| held.values().cloned().collect()).unwrap_or_default()
+}
+
+/// Lets go of what the thread that wrote `history` held, when a thread begins on it: those runs are of a life that is over.
+fn forget_known(history: &Path) {
+    lock(known_map()).remove(history);
+}
+
 /// Whether a try that is to be made at `at` still waits at `now`. A clock that was put back leaves `at` further off than a wait is long, and that wait is over: a retry is never put off by the hours that the clock lost.
 fn waits(at: Unix, now: Unix) -> bool {
     now < at && at - now <= RETRY_EVERY
@@ -1762,6 +1795,7 @@ struct Thread {
 impl Thread {
     /// A thread for `setup` that begins at `now`, and the config its engine began with (the host is made from it). A config that cannot be read at the start is the defaults, and is looked at again at each turn.
     fn begin(setup: Setup, now: Unix) -> (Thread, Config) {
+        forget_known(&setup.history);
         // The stamp is taken before the file is read, so that a change that is made while it is being read is seen at the next turn.
         let seen = stamp(setup.watched.as_deref());
         let (config, unread) = match (setup.config)() {
@@ -1818,10 +1852,11 @@ impl Thread {
     }
 
     /// Writes what the engine has to be written: the runs that changed into the history, then the moments that came and the Automations that the guard switched off into the config. What cannot be written is
-    /// kept and tried again (`RETRY_EVERY`), and what is written is not written again.
+    /// kept and tried again (`RETRY_EVERY`), and what is written is not written again. A run that changed is noted for those who ask which panes a run began (`note_known`) whether it can be written or not.
     fn save(&mut self, now: Unix) {
         for run in self.engine.take_changed() {
             let run = self.engine.as_written(run);
+            note_known(&self.setup.history, &run);
             self.unsaved.runs.insert(run.id, run);
         }
         while self.unsaved.runs.len() > runs::MOST_RUNS {
