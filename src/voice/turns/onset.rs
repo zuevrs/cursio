@@ -8,8 +8,18 @@
 //! What it cannot do: a level says how loud, not what. A person who speaks over a voice that leaks cannot be told from it, a person who is already talking when the watch opens looks
 //! like a leak and is treated as one, and loud music that begins and swings like speech can pass for a person. It is a guard for a sound path that already keeps the voice out (`barge`),
 //! not a way to cut in without one. Its numbers are those of a first guess, checked against synthetic levels only; they are to be tuned on real equipment before any way is proven.
+//!
+//! `Talking` is the other use of the same level: not whether a person begins to speak over a voice, but whether a person's own sound is still coming in a microphone that is open for a talk, so
+//! that the end of the talk does not cut off a word or a phrase that is being said. It is as ready to take a short word for speech as `Onset` is slow to, because what it costs when it is
+//! wrong is a moment of waiting, and what a word that is cut off costs is the word.
+//!
+//! Both are told the level a frame at a time, and both are made to live with what a real path does to it: levels that come together after the window looked away, and levels that never come.
 
 use std::time::{Duration, Instant};
+
+/// How far apart the microphone hands on its levels: the tap gives one for every third buffer of a thousand and twenty-four samples, about fifteen a second. Levels that come together were read
+/// one frame apart, the last of them when they came, and not all at once.
+pub const FRAME: Duration = Duration::from_millis(66);
 
 /// The numbers of the guard.
 #[derive(Clone, Debug)]
@@ -77,7 +87,10 @@ pub enum Sight {
 
 /// A stretch of levels above the room.
 struct Stretch {
+    /// The first frame above the room that was seen.
     began: Instant,
+    /// Where a person who made the stretch is told to have begun: `began`, or the last frame that was seen before it where levels never came in between, since the first word may be in the hole.
+    onset: Instant,
     last_hot: Instant,
     /// The frames above the room, and all the frames from the first of them to the last that is looked at.
     frames: u32,
@@ -87,6 +100,34 @@ struct Stretch {
     /// The sum of the levels, for what the new room is if the stretch turns out to be steady.
     sum: f32,
     count: u32,
+}
+
+impl Stretch {
+    fn begin(level: f32, now: Instant, onset: Instant) -> Stretch {
+        Stretch { began: now, onset, last_hot: now, frames: 1, seen: 1, low: level, high: level, sum: level, count: 1 }
+    }
+
+    /// A frame above the room.
+    fn add(&mut self, level: f32, now: Instant) {
+        self.last_hot = now;
+        self.frames += 1;
+        self.seen += 1;
+        self.low = self.low.min(level);
+        self.high = self.high.max(level);
+        self.sum += level;
+        self.count += 1;
+    }
+
+    /// A frame inside the stretch that is not above the room.
+    fn skip(&mut self, level: f32) {
+        self.seen += 1;
+        self.low = self.low.min(level);
+    }
+
+    /// Whether the stretch has stayed this level for `lasted` and does not swing: a hum, and not speech.
+    fn steady(&self, now: Instant, lasted: Duration, swing: f32) -> bool {
+        now.saturating_duration_since(self.began) >= lasted && self.high < self.low.max(0.01) * swing
+    }
 }
 
 pub struct Onset {
@@ -125,7 +166,17 @@ impl Onset {
     /// Takes the next level.
     pub fn feed(&mut self, level: f32, now: Instant) -> Sight {
         let level = if level.is_finite() { level.clamp(0.0, 1.0) } else { 0.0 };
-        let dt = self.last.map_or(Duration::ZERO, |last| now.saturating_duration_since(last));
+        let before = self.last;
+        // Levels that come together were read a frame apart: no time between two of them is one frame and not none, which is for the very first alone (it sets the floor to itself).
+        let dt = before.map_or(Duration::ZERO, |last| {
+            let dt = now.saturating_duration_since(last);
+            if dt.is_zero() { FRAME } else { dt }
+        });
+        // Levels that never came leave a hole, and no stretch that was begun goes across it.
+        let unseen = before.filter(|_| dt >= self.tuning.gap);
+        if unseen.is_some() {
+            self.stretch = None;
+        }
         self.last = Some(now);
         let settling = now.saturating_duration_since(self.opened) < self.tuning.settle;
         let hot = !settling && level > self.floor * self.tuning.ratio + self.tuning.margin;
@@ -138,10 +189,9 @@ impl Onset {
             return Sight::Leak;
         }
         if hot {
-            self.extend(level, now);
+            self.extend(level, now, unseen);
         } else if let Some(stretch) = &mut self.stretch {
-            stretch.seen += 1;
-            stretch.low = stretch.low.min(level);
+            stretch.skip(level);
             if now.saturating_duration_since(stretch.last_hot) >= self.tuning.gap {
                 self.stretch = None;
             }
@@ -154,7 +204,7 @@ impl Onset {
                     && stretch.last_hot.saturating_duration_since(stretch.began) >= self.tuning.confirm
                     && stretch.high >= stretch.low.max(0.01) * self.tuning.swing =>
             {
-                Sight::Person { began: stretch.began }
+                Sight::Person { began: stretch.onset }
             }
             _ => Sight::Nothing,
         }
@@ -166,25 +216,19 @@ impl Onset {
         self.floor += (level - self.floor) * share;
     }
 
-    fn extend(&mut self, level: f32, now: Instant) {
+    /// A frame above the room. `unseen` is the last frame that was seen before a hole in the levels that this one comes after, if it does.
+    fn extend(&mut self, level: f32, now: Instant, unseen: Option<Instant>) {
         match &mut self.stretch {
-            Some(stretch) => {
-                stretch.last_hot = now;
-                stretch.frames += 1;
-                stretch.seen += 1;
-                stretch.low = stretch.low.min(level);
-                stretch.high = stretch.high.max(level);
-                stretch.sum += level;
-                stretch.count += 1;
-            }
-            None => self.stretch = Some(Stretch { began: now, last_hot: now, frames: 1, seen: 1, low: level, high: level, sum: level, count: 1 }),
+            Some(stretch) => stretch.add(level, now),
+            // After a hole the first word may be anywhere in it: the onset is the last frame that was seen, so that what is kept of the sound reaches back to it.
+            None => self.stretch = Some(Stretch::begin(level, now, unseen.unwrap_or(now))),
         }
     }
 
     /// A stretch that stays this level for long and does not swing is a hum that began: it is the room now.
     fn settle_a_steady_stretch(&mut self, now: Instant) {
         let Some(stretch) = &self.stretch else { return };
-        if now.saturating_duration_since(stretch.began) >= self.tuning.steady && stretch.high < stretch.low.max(0.01) * self.tuning.swing {
+        if stretch.steady(now, self.tuning.steady, self.tuning.swing) {
             self.floor = stretch.sum / stretch.count.max(1) as f32;
             self.stretch = None;
         }
@@ -202,12 +246,116 @@ impl Onset {
     }
 }
 
+/// How far above the room a level is for `Talking`: more than this many times the floor and more than the margin over it. It asks less than the guard does, so that a short word and a quiet voice are heard.
+const VOICE_RATIO: f32 = 2.5;
+const VOICE_MARGIN: f32 = 0.05;
+/// What the room is taken for until it has been heard: a quiet one, so that a person who is already talking when the microphone opens is above it from the first frame.
+const VOICE_FIRST_FLOOR: f32 = 0.05;
+/// How quickly the floor falls to a quieter room and how slowly it rises to a louder one: a room that goes quiet is known at once, and speech does not become the room.
+const VOICE_FALL: Duration = Duration::from_millis(300);
+const VOICE_RISE: Duration = Duration::from_millis(3000);
+/// A stretch is over when it is this long since a frame above the room, and levels that never came for this long are a hole that no stretch goes across.
+const VOICE_GAP: Duration = Duration::from_millis(250);
+/// The least that a stretch is made of to be a person's sound: two frames, which a short word has and a click has not.
+const VOICE_FRAMES: u32 = 2;
+/// The share of the frames of a stretch that must be above the room: speech is loud in most of its frames, and keys pressed in a row are loud in a few.
+const VOICE_DENSITY: f32 = 0.6;
+/// How long a stretch may stay at one level before it is the room, and how little it may swing to be one.
+const VOICE_STEADY: Duration = Duration::from_millis(1500);
+const VOICE_SWING: f32 = 1.6;
+/// How long after the last frame of a person's sound they are still taken to be speaking: more than the dip between two syllables, and less than a pause between two phrases.
+const LINGER: Duration = Duration::from_millis(200);
+
+/// What the levels of a microphone that is open for a talk say of a person's own sound in it, as they come. It keeps nothing of the sound: only the shape of the levels.
+#[derive(Default)]
+pub struct Talking {
+    floor: f32,
+    last: Option<Instant>,
+    stretch: Option<Stretch>,
+    /// The last frame of a stretch that was taken for a person's sound.
+    heard: Option<Instant>,
+}
+
+impl Talking {
+    /// The levels that came together at `now`, in the order that they were read. They were read a frame apart, the last of them at `now`, and none of them before the level that came before them:
+    /// a window that looked away for a while is not told that the sound it missed was all at the moment that it looked back.
+    pub fn frames(&mut self, levels: &[f32], now: Instant) {
+        let count = levels.len() as u32;
+        for (index, level) in levels.iter().enumerate() {
+            let back = FRAME * (count - 1 - index as u32);
+            let mut at = now.checked_sub(back).unwrap_or(now);
+            if let Some(last) = self.last {
+                at = at.max(last + Duration::from_millis(1));
+            }
+            self.feed(*level, at);
+        }
+    }
+
+    /// Takes the next level, read at `at`.
+    pub fn feed(&mut self, level: f32, at: Instant) {
+        let level = if level.is_finite() { level.clamp(0.0, 1.0) } else { 0.0 };
+        let before = self.last;
+        if before.is_some_and(|last| at < last) {
+            return;
+        }
+        let dt = before.map_or(Duration::ZERO, |last| at.saturating_duration_since(last));
+        self.last = Some(at);
+        // Levels that never came leave a hole: nothing is known of what was in it, and no stretch is added up across it.
+        if before.is_some() && dt >= VOICE_GAP {
+            self.stretch = None;
+        }
+        if before.is_none() {
+            self.floor = level.min(VOICE_FIRST_FLOOR);
+        }
+        let hot = level > self.floor * VOICE_RATIO + VOICE_MARGIN;
+        if before.is_some() {
+            let step = if dt.is_zero() { FRAME } else { dt };
+            if level < self.floor {
+                self.floor += (level - self.floor) * share(step, VOICE_FALL);
+            } else if !hot && self.stretch.is_none() {
+                self.floor += (level - self.floor) * share(step, VOICE_RISE);
+            }
+        }
+        if hot {
+            match &mut self.stretch {
+                Some(stretch) => stretch.add(level, at),
+                None => self.stretch = Some(Stretch::begin(level, at, at)),
+            }
+        } else if let Some(stretch) = &mut self.stretch {
+            stretch.skip(level);
+            if at.saturating_duration_since(stretch.last_hot) >= VOICE_GAP {
+                self.stretch = None;
+            }
+        }
+        // A noise that stays one level is the room once it has lasted, and then a person is heard over it or not at all.
+        if let Some(stretch) = &self.stretch
+            && stretch.steady(at, VOICE_STEADY, VOICE_SWING)
+        {
+            self.floor = stretch.sum / stretch.count.max(1) as f32;
+            self.stretch = None;
+        }
+        if let Some(stretch) = &self.stretch
+            && stretch.frames >= VOICE_FRAMES
+            && stretch.frames as f32 >= stretch.seen as f32 * VOICE_DENSITY
+        {
+            self.heard = Some(stretch.last_hot);
+        }
+    }
+
+    /// Whether a person's sound was seen within a moment before `now`. A microphone that gave no levels lately is not waited for.
+    pub fn speaking(&self, now: Instant) -> bool {
+        self.heard.is_some_and(|heard| now.saturating_duration_since(heard) < LINGER)
+    }
+}
+
+/// How much of the way to a level the floor goes in `step`, for a time constant of `pace`.
+fn share(step: Duration, pace: Duration) -> f32 {
+    1.0 - (-step.as_secs_f32() / pace.as_secs_f32()).exp()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// About fifteen frames a second, as the microphone gives them.
-    const FRAME: Duration = Duration::from_millis(66);
 
     struct Feeder {
         onset: Onset,
@@ -241,6 +389,11 @@ mod tests {
 
         fn since_open(&self) -> Duration {
             self.at - self.base
+        }
+
+        /// The microphone gives no level for `ms`, as one that was stalled or lost frames does.
+        fn skip(&mut self, ms: u64) {
+            self.at += Duration::from_millis(ms);
         }
     }
 
@@ -364,5 +517,209 @@ mod tests {
         let began = feed.base + Duration::from_secs(1);
         assert_eq!(feed.onset.preroll(began, began + Duration::from_millis(300)), Duration::from_millis(600));
         assert_eq!(feed.onset.preroll(began, began + Duration::from_secs(5)), Duration::from_millis(2000));
+    }
+
+    #[test]
+    fn a_stretch_is_not_made_of_levels_on_both_sides_of_a_hole() {
+        let mut feed = Feeder::new();
+        feed.quiet(1.0);
+        // Speech that swings, a hole of a second in which no level came, and one more frame above the room: two stretches, and neither is a person.
+        assert_eq!(feed.levels(&[0.5, 0.3, 0.6]), Sight::Nothing);
+        feed.skip(1000);
+        assert_eq!(feed.levels(&[0.45]), Sight::Nothing, "a level after a hole is not the fourth frame of what came before it");
+    }
+
+    #[test]
+    fn a_person_who_is_first_seen_after_a_hole_is_told_to_have_begun_where_the_room_was_last_seen_quiet() {
+        let mut feed = Feeder::new();
+        feed.quiet(1.0);
+        let last_quiet = feed.at;
+        feed.skip(500);
+        match feed.levels(&SPEECH) {
+            Sight::Person { began } => assert_eq!(began, last_quiet, "the first word may be anywhere in the hole"),
+            other => panic!("expected a person, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn levels_that_come_together_do_not_move_the_floor_to_the_last_of_them() {
+        let mut feed = Feeder::new();
+        feed.quiet(1.0);
+        // The window looked away and three levels come at once: the last is only a little above the room, and it is not the room.
+        feed.at += FRAME;
+        for level in [0.02, 0.02, 0.13] {
+            feed.onset.feed(level, feed.at);
+        }
+        let first_frame = feed.at + FRAME;
+        match feed.levels(&SPEECH) {
+            Sight::Person { began } => assert_eq!(began, first_frame, "a floor that had jumped to the last of the three would not have counted the first frame of the speech"),
+            other => panic!("expected a person, got {other:?}"),
+        }
+    }
+
+    /// A microphone that a `Talking` listens to, and the moment that it is asked.
+    struct Hearer {
+        talking: Talking,
+        at: Instant,
+    }
+
+    impl Hearer {
+        fn new() -> Hearer {
+            Hearer { talking: Talking::default(), at: Instant::now() }
+        }
+
+        /// Levels one frame apart.
+        fn levels(&mut self, levels: &[f32]) {
+            for level in levels {
+                self.at += FRAME;
+                self.talking.feed(*level, self.at);
+            }
+        }
+
+        fn quiet(&mut self, frames: usize) {
+            self.levels(&vec![0.02; frames]);
+        }
+
+        /// Whether a person is heard speaking `ms` after the last level.
+        fn speaking_after(&self, ms: u64) -> bool {
+            self.talking.speaking(self.at + Duration::from_millis(ms))
+        }
+    }
+
+    /// A short word of Russian: a syllable or two, over before a stretch of the guard could be sure of it.
+    const WORD: [f32; 4] = [0.15, 0.45, 0.50, 0.30];
+
+    #[test]
+    fn a_quiet_room_has_nobody_speaking_in_it() {
+        let mut hear = Hearer::new();
+        hear.quiet(75);
+        assert!(!hear.speaking_after(0));
+    }
+
+    #[test]
+    fn a_short_word_is_speech_while_it_is_said_and_for_a_moment_after_it_and_then_it_is_over() {
+        let mut hear = Hearer::new();
+        hear.quiet(16);
+        hear.levels(&WORD);
+        assert!(hear.speaking_after(0));
+        assert!(hear.speaking_after(150), "the dip between two syllables is no end");
+        assert!(!hear.speaking_after(250), "a moment of quiet is the end");
+    }
+
+    #[test]
+    fn a_click_two_clicks_apart_and_keys_pressed_in_a_row_are_nobody_speaking() {
+        let mut hear = Hearer::new();
+        hear.quiet(16);
+        hear.levels(&[0.9]);
+        assert!(!hear.speaking_after(0), "one frame is a click");
+        hear.quiet(10);
+        hear.levels(&[0.9, 0.02, 0.02, 0.9]);
+        assert!(!hear.speaking_after(0), "two clicks that are three frames apart are two clicks");
+        hear.quiet(10);
+        let typing: Vec<f32> = (0..45).map(|frame| if frame % 3 == 0 { 0.5 } else { 0.02 }).collect();
+        hear.levels(&typing);
+        assert!(!hear.speaking_after(0), "a key every third frame is mostly quiet");
+    }
+
+    #[test]
+    fn two_loud_frames_in_a_row_are_taken_for_a_word_because_a_short_word_is_no_longer() {
+        let mut hear = Hearer::new();
+        hear.quiet(16);
+        hear.levels(&[0.5, 0.4]);
+        assert!(hear.speaking_after(0));
+    }
+
+    #[test]
+    fn a_noise_that_stays_one_level_is_waited_for_a_while_and_then_it_is_the_room() {
+        let mut hear = Hearer::new();
+        hear.quiet(16);
+        hear.levels(&[0.30; 10]);
+        assert!(hear.speaking_after(0), "a fan that was just switched on cannot yet be told from speech");
+        hear.levels(&[0.30; 50]);
+        assert!(!hear.speaking_after(0), "once it has lasted it is the room, and nothing is waited for");
+        hear.quiet(10);
+        hear.levels(&WORD);
+        assert!(hear.speaking_after(0), "a person who speaks when it is switched off is heard: the floor falls as quickly as the room does");
+    }
+
+    #[test]
+    fn a_person_who_is_already_talking_when_the_microphone_opens_is_heard() {
+        let mut hear = Hearer::new();
+        hear.levels(&[0.5, 0.5, 0.4, 0.55, 0.2]);
+        assert!(hear.speaking_after(0), "the first frame is not taken for the room");
+    }
+
+    #[test]
+    fn speech_over_a_room_that_is_not_quiet_is_heard_and_so_is_a_quiet_voice_in_a_quiet_room() {
+        let mut hear = Hearer::new();
+        hear.levels(&[0.06, 0.05, 0.07, 0.06].repeat(6));
+        hear.levels(&[0.35, 0.45, 0.40, 0.20, 0.40]);
+        assert!(hear.speaking_after(0));
+        let mut hush = Hearer::new();
+        hush.levels(&[0.015; 16]);
+        hush.levels(&[0.12, 0.20, 0.18, 0.10, 0.22]);
+        assert!(hush.speaking_after(0));
+    }
+
+    #[test]
+    fn levels_that_come_two_at_a_time_tell_what_the_same_levels_a_frame_apart_do() {
+        let mut apart = Hearer::new();
+        apart.quiet(16);
+        apart.levels(&SPEECH);
+        let start = Instant::now();
+        let mut together = Talking::default();
+        let mut now = start + FRAME * 16;
+        together.frames(&[0.02; 16], now);
+        for pair in SPEECH.chunks(2) {
+            now += FRAME * 2;
+            together.frames(pair, now);
+        }
+        assert!(apart.speaking_after(0));
+        assert!(together.speaking(now));
+        assert!(!together.speaking(now + Duration::from_millis(250)));
+    }
+
+    #[test]
+    fn levels_that_were_read_before_a_stall_are_not_sound_that_is_going_on_now() {
+        let mut talking = Talking::default();
+        let start = Instant::now();
+        talking.frames(&[0.02; 15], start + Duration::from_secs(1));
+        // The window looked away for two seconds, and what came meanwhile is twenty levels: six of speech, and then a room that was quiet again.
+        let now = start + Duration::from_secs(3);
+        let mut stalled = vec![0.4_f32; 6];
+        stalled.extend([0.03; 14]);
+        talking.frames(&stalled, now);
+        assert!(!talking.speaking(now), "the speech was over a second ago, whatever moment the window saw it at");
+    }
+
+    #[test]
+    fn a_sound_is_not_added_up_across_a_hole_in_the_levels() {
+        let mut hear = Hearer::new();
+        hear.quiet(16);
+        hear.levels(&[0.5]);
+        hear.at += Duration::from_millis(600);
+        hear.levels(&[0.5]);
+        assert!(!hear.speaking_after(0), "one frame, none for a while, and one more are two clicks and not a word");
+    }
+
+    #[test]
+    fn a_person_who_speaks_again_after_a_hole_is_heard_again() {
+        let mut hear = Hearer::new();
+        hear.quiet(16);
+        hear.levels(&SPEECH);
+        assert!(hear.speaking_after(0));
+        hear.at += Duration::from_millis(1500);
+        hear.quiet(10);
+        assert!(!hear.speaking_after(0), "nothing that came before the hole is going on after it");
+        hear.levels(&WORD);
+        assert!(hear.speaking_after(0));
+    }
+
+    #[test]
+    fn a_level_that_is_not_a_number_is_no_sound() {
+        let mut hear = Hearer::new();
+        hear.quiet(16);
+        hear.levels(&[f32::NAN, f32::INFINITY, -3.0, f32::NEG_INFINITY]);
+        assert!(!hear.speaking_after(0));
     }
 }

@@ -11,10 +11,12 @@
 //! about the microphone) is not asked here.
 
 use super::ids::CaptureId;
+use super::onset::Talking;
 use super::ports::{MicEvent, Microphone};
 use crate::speech::{Access, Ear, Eye, Heard, Settings, Watch};
 use crate::voice::Senses;
 use futures::channel::mpsc::{TryRecvError, UnboundedReceiver, unbounded};
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 /// The microphone and recognizers of Windows, with the few things that a conversation asks of them (all of it but the calls of the system is built for the tests of every platform).
@@ -33,9 +35,14 @@ pub fn system() -> Box<dyn Microphone> {
     Box::new(SenseMic::system())
 }
 
-/// How long the microphone of a talk stays open after it was asked to stop, so that the end of the last word is not cut off with it: a person lets go of the key a moment before they have done.
+/// How long the microphone of a talk stays open after it was asked to stop, at the least, so that the end of the last word is not cut off with it: a person lets go of the key a moment before they have done.
 /// The recognizer is asked for its last words when this is over, and the sound of the time between is part of what it recognizes.
 const RELEASE_TAIL: Duration = Duration::from_millis(250);
+
+/// The most that a talk is kept open after it was asked to stop, when a person's sound is still coming in it: the end of a word that the key was let go of too early, or of a phrase whose end was
+/// decided a moment before the person went on, is not cut off. It is a small part of the time that the conversation waits for the last words (`Timing::finalize`), because that time is counted from
+/// the ask, and the recognizer needs most of it.
+const MOST_TAIL: Duration = Duration::from_millis(700);
 
 pub struct SenseMic {
     senses: Senses,
@@ -61,10 +68,58 @@ struct Open {
     id: CaptureId,
     ear: Box<dyn Ear>,
     heard: UnboundedReceiver<Heard>,
-    /// The talk was asked to stop: when its recognizer is asked for its last words, unless it was let go of before.
-    stop_at: Option<Instant>,
+    /// What came from the recognizer and has not gone on yet, in the order that it came. It is read as it is taken in: the levels in it say whether a person is still speaking.
+    queue: VecDeque<Heard>,
+    /// The recognizer said its last, or the way to it closed: nothing is taken in after it.
+    over: bool,
+    /// A person's own sound in the levels that came: the end of a talk waits for it, for a moment.
+    talking: Talking,
+    /// When the talk was asked to stop: its recognizer is asked for its last words when the tail is over, unless it was let go of before.
+    asked: Option<Instant>,
     /// The recognizer was asked for its last words, once: it is not asked again.
     stopped: bool,
+}
+
+impl Open {
+    fn new(id: CaptureId, ear: Box<dyn Ear>, heard: UnboundedReceiver<Heard>) -> Open {
+        Open { id, ear, heard, queue: VecDeque::new(), over: false, talking: Talking::default(), asked: None, stopped: false }
+    }
+
+    /// Takes in what has come, and reads the levels in it at the moment that they were taken in.
+    fn take_in(&mut self, now: Instant) {
+        if self.over {
+            return;
+        }
+        let mut levels = Vec::new();
+        loop {
+            match self.heard.try_recv() {
+                Ok(heard) => {
+                    if let Heard::Level(level) = &heard {
+                        levels.push(*level);
+                    }
+                    let last = matches!(heard, Heard::Said(_) | Heard::Failed(_));
+                    self.queue.push_back(heard);
+                    if last {
+                        self.over = true;
+                        break;
+                    }
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Closed) => {
+                    self.queue.push_back(Heard::Failed(String::new()));
+                    self.over = true;
+                    break;
+                }
+            }
+        }
+        self.talking.frames(&levels, now);
+    }
+
+    /// Whether the tail of a talk that was asked to stop at `asked` is over: a moment at the least, and a little longer for as long as a person's sound is still coming, but never longer than the most.
+    fn tail_over(&self, asked: Instant, now: Instant) -> bool {
+        let waited = now.saturating_duration_since(asked);
+        waited >= MOST_TAIL || (waited >= RELEASE_TAIL && !self.talking.speaking(now))
+    }
 }
 
 impl SenseMic {
@@ -110,7 +165,7 @@ impl Microphone for SenseMic {
     fn open(&mut self, id: CaptureId, language: &str, on_device: bool) -> Result<(), String> {
         let (sink, heard) = unbounded();
         let ear = (self.senses.listen)(&settings(language, on_device), sink)?;
-        self.open.push(Open { id, ear, heard, stop_at: None, stopped: false });
+        self.open.push(Open::new(id, ear, heard));
         Ok(())
     }
 
@@ -146,14 +201,14 @@ impl Microphone for SenseMic {
         let Watched { eye, .. } = self.eyes.remove(at);
         let (sink, heard) = unbounded();
         let ear = eye.adopt(preroll, &settings(language, on_device), sink)?;
-        self.open.push(Open { id, ear, heard, stop_at: None, stopped: false });
+        self.open.push(Open::new(id, ear, heard));
         Ok(())
     }
 
     fn stop(&mut self, id: CaptureId) {
-        let due = (self.clock)() + RELEASE_TAIL;
+        let now = (self.clock)();
         if let Some(open) = self.open.iter_mut().find(|open| open.id == id && !open.stopped) {
-            open.stop_at.get_or_insert(due);
+            open.asked.get_or_insert(now);
         }
     }
 
@@ -167,14 +222,23 @@ impl Microphone for SenseMic {
 
     fn poll(&mut self) -> Vec<MicEvent> {
         let mut events = Vec::new();
-        // A talk whose tail is over has its recognizer asked for its last words.
         let now = (self.clock)();
+        // What has come is read first, so that the end of a talk is told from the sound that is heard now and not from the sound of a beat ago.
         for open in &mut self.open {
-            if open.stop_at.is_some_and(|at| now >= at) {
-                open.stop_at = None;
-                open.stopped = true;
-                open.ear.stop();
+            open.take_in(now);
+        }
+        // A talk whose tail is over has its recognizer asked for its last words.
+        for open in &mut self.open {
+            let Some(asked) = open.asked else { continue };
+            // A recognizer that said its last has nothing more to be asked for.
+            if open.over || !open.tail_over(asked, now) {
+                continue;
             }
+            open.asked = None;
+            open.stopped = true;
+            open.ear.stop();
+            // What it said at once goes on in this beat.
+            open.take_in(now);
         }
         if let Some(asking) = &mut self.asking {
             let mut answered = false;
@@ -188,44 +252,27 @@ impl Microphone for SenseMic {
                 self.asking = None;
             }
         }
-        let mut over = Vec::new();
-        for (at, open) in self.open.iter_mut().enumerate() {
-            let ended = over.len();
-            loop {
-                match open.heard.try_recv() {
-                    Ok(Heard::Access(answer)) => events.push(MicEvent::Access(answer)),
-                    Ok(heard) => {
-                        let last = matches!(heard, Heard::Said(_) | Heard::Failed(_));
-                        events.push(MicEvent::Heard(open.id, heard));
-                        if last {
-                            over.push(at);
-                            break;
-                        }
-                    }
-                    Err(TryRecvError::Empty) => break,
-                    Err(TryRecvError::Closed) => {
-                        events.push(MicEvent::Heard(open.id, Heard::Failed(String::new())));
-                        over.push(at);
-                        break;
-                    }
+        for open in &mut self.open {
+            while let Some(heard) = open.queue.pop_front() {
+                match heard {
+                    Heard::Access(answer) => events.push(MicEvent::Access(answer)),
+                    heard => events.push(MicEvent::Heard(open.id, heard)),
                 }
             }
             // What the recognizer said before the microphone went is told first. A capture that is still listening and whose microphone went is told so, once, and let go of at once: it is not a
             // failure of the recognizer and not a quiet room, and nothing is opened in its place. One that was asked to stop is not asked: its last words are those of the sound that it had taken.
-            if over.len() == ended
-                && open.stop_at.is_none()
+            if !open.over
+                && open.asked.is_none()
                 && !open.stopped
                 && let Some(why) = open.ear.lost()
             {
                 events.push(MicEvent::Lost(open.id, why));
                 open.ear.cancel();
-                over.push(at);
+                open.over = true;
             }
         }
         // A capture that has said its last, or lost its microphone, is let go: its microphone closes with it.
-        for at in over.into_iter().rev() {
-            self.open.remove(at);
-        }
+        self.open.retain(|open| !open.over);
         // A microphone that is open for its level alone says how loud it is, and nothing else. When the system took it away it says so once and is let go of: nothing is opened in its place.
         let mut gone = Vec::new();
         for (at, seen) in self.eyes.iter_mut().enumerate() {
@@ -278,5 +325,18 @@ fn settings(language: &str, on_device: bool) -> Settings {
         #[cfg(any(target_os = "macos", windows, test))]
         on_device,
         keep: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::state::Timing;
+    use super::*;
+
+    #[test]
+    fn a_talk_that_waits_for_a_person_is_kept_open_for_a_small_part_of_the_time_that_the_last_words_have() {
+        // That time is counted from the ask: a recognizer that is asked late is given up on with what was said before, and a part of a phrase is no phrase.
+        let finalize = Timing::default().finalize;
+        assert!(RELEASE_TAIL < MOST_TAIL && MOST_TAIL * 3 < finalize, "{RELEASE_TAIL:?} {MOST_TAIL:?} {finalize:?}");
     }
 }

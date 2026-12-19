@@ -83,6 +83,10 @@ struct Room {
     question: Option<Sink>,
     /// How many times the system was asked to put its question.
     asked: u32,
+    /// Sounds that are in the room and are no word (a door, keys, a fan): from, to, and how loud.
+    noise: Vec<(u64, u64, f32)>,
+    /// Stretches of time in which the microphone hands on no loudness, though it goes on taking sound: levels that never come.
+    dropouts: Vec<(u64, u64)>,
 }
 
 thread_local! {
@@ -154,6 +158,8 @@ impl Room {
             access: Access::Ready,
             question: None,
             asked: 0,
+            noise: Vec::new(),
+            dropouts: Vec::new(),
         }));
         ROOM.with(|slot| *slot.borrow_mut() = Some(room.clone()));
         room
@@ -163,6 +169,7 @@ impl Room {
     fn step(&mut self, t: u64) {
         self.now = t;
         let ears = self.ears;
+        let (noise, dropouts) = (self.noise.clone(), self.dropouts.clone());
         // What has not begun to be said is not in the room yet.
         let said: Vec<Word> = self.said.iter().copied().filter(|word| word.from <= t).collect();
         // A microphone that went takes no more sound and says no more: what it had said stands.
@@ -183,9 +190,10 @@ impl Room {
                 open.sink.unbounded_send(Heard::Words(known.join(" "))).ok();
             }
             // How loud it is, fifteen times a second, for as long as the microphone takes sound.
-            if t >= from && t <= to && t % 60 == 0 {
+            if t >= from && t <= to && t % 60 == 0 && !dropouts.iter().any(|&(begins, ends)| begins <= t && t <= ends) {
                 let speaking = said.iter().any(|word| word.from <= t && t <= word.to);
-                open.sink.unbounded_send(Heard::Level(if speaking { 0.4 } else { ears.floor })).ok();
+                let loudest = noise.iter().filter(|&&(begins, ends, _)| begins <= t && t <= ends).map(|&(_, _, level)| level).fold(if speaking { 0.4 } else { ears.floor }, f32::max);
+                open.sink.unbounded_send(Heard::Level(loudest)).ok();
             }
             if let Some(stopped) = open.stopped {
                 if t >= stopped + ears.last {
@@ -893,6 +901,209 @@ fn a_quiet_room_a_microphone_that_gives_nothing_a_failed_recognizer_and_a_lost_i
     assert_eq!(zeros, (Phase::Idle, Some(Notice::NoSound)), "exact zeros: nothing came from the microphone");
     assert_eq!(failed, (Phase::Idle, Some(Notice::Failed("The recognizer would not go on".into()))), "the system's own words for what the recognizer did");
     assert_eq!(lost, (Phase::Paused(Pause::Device), Some(Notice::Failed(gone()))), "the microphone itself went");
+}
+
+// ---- the end of a talk, and a person who is still saying it ------------------------------------------------------------------------------------
+
+#[test]
+fn a_word_that_goes_on_after_the_key_is_let_go_is_heard_whole_by_a_recognizer_that_needs_all_of_it() {
+    // The end of the word is what the person has not said yet when they let go, and what a recognizer that makes a word out only of the whole of it needs.
+    let mut stage = Stage::by_key(Ears { enough: 100, ..Ears::default() });
+    stage.says(&[(PRIVET, 300, 1100)]);
+    stage.hold(0, 700);
+    stage.run_to(4000);
+    assert_eq!(stage.texts(), vec![PRIVET.to_string()], "the key was let go at 700 and the word went on to 1100");
+    assert!(stage.all_shut());
+}
+
+#[test]
+fn a_person_who_goes_on_speaking_after_levels_went_missing_for_a_moment_is_still_waited_for() {
+    let mut stage = Stage::by_key(Ears { enough: 100, ..Ears::default() });
+    stage.says(&[(STOP, 300, 1500)]);
+    // The microphone hands on no loudness between 700 and 900, though it goes on taking sound.
+    stage.room.borrow_mut().dropouts.push((700, 900));
+    stage.hold(0, 1000);
+    stage.run_to(4000);
+    assert_eq!(stage.texts(), vec![STOP.to_string()], "the word ended after the key was let go, and after the loudness came back");
+}
+
+#[test]
+fn a_short_first_phrase_and_a_second_after_a_natural_pause_go_as_one_message() {
+    let mut stage = Stage::hands_free(Ears::default());
+    stage.says(&[(PRIVET, 700, 1200), (KAK, 2100, 2400), (DELA, 2450, 2900)]);
+    stage.run_to(12_000);
+    assert_eq!(stage.texts(), vec![format!("{PRIVET} {KAK} {DELA}")], "a pause of less than a second is no end of what is said");
+    assert!(stage.all_shut());
+}
+
+#[test]
+fn a_second_phrase_that_begins_as_the_pause_after_the_first_comes_to_its_end_is_not_cut_off() {
+    let mut stage = Stage::hands_free(Ears::default());
+    // The first phrase is sent in the end when nothing follows it for two seconds and more; the second begins just before that, and is said into the microphone as it is let go of.
+    stage.says(&[(PRIVET, 700, 1200), (KAK, 4500, 4800), (DELA, 4850, 5300)]);
+    stage.run_to(12_000);
+    assert_eq!(stage.texts(), vec![format!("{PRIVET} {KAK} {DELA}")], "one message, and the whole of it");
+    assert!(stage.all_shut());
+}
+
+/// A hands-free phrase said alone in a room with `noise` in it: the moment that its recognizer was asked for its last words, and what was sent.
+fn one_phrase_in(noise: &[(u64, u64, f32)]) -> (u64, Vec<String>) {
+    let mut stage = Stage::hands_free(Ears::default());
+    stage.says(&[(PRIVET, 700, 1200)]);
+    stage.room.borrow_mut().noise.extend_from_slice(noise);
+    stage.run_to(12_000);
+    let asked = stage.room.borrow().opens[0].stopped.expect("the recognizer was asked for its last words");
+    (asked, stage.texts())
+}
+
+#[test]
+fn a_door_that_slams_as_a_phrase_ends_delays_its_end_by_a_moment_and_is_no_word() {
+    let (plain, sent) = one_phrase_in(&[]);
+    assert_eq!(sent, vec![PRIVET.to_string()]);
+    let (slammed, sent) = one_phrase_in(&[(4850, 5000, 0.9)]);
+    assert_eq!(sent, vec![PRIVET.to_string()], "a noise is no word: what was said goes once, as it was");
+    assert!(slammed > plain, "the last of the noise was waited for: {slammed} after {plain}");
+    assert!(slammed - plain <= 600, "and for no longer than the most: {slammed} after {plain}");
+}
+
+#[test]
+fn keys_a_door_and_a_fan_in_a_room_where_nobody_speaks_send_nothing_and_end_nothing() {
+    let mut stage = Stage::hands_free(Ears::default());
+    stage.room.borrow_mut().noise.extend_from_slice(&[(2000, 2100, 0.9), (4000, 4060, 0.8), (6000, 9000, 0.3), (12_000, 12_200, 0.9)]);
+    stage.run_to(20_000);
+    assert!(stage.texts().is_empty(), "no word was said, and none is made of a noise");
+    assert!(stage.room.borrow().opens.iter().all(|open| open.stops == 0), "no phrase was ended by one");
+    assert_eq!(stage.snapshot().phase, Phase::Listening, "and the call goes on listening");
+}
+
+// ---- the tail of a talk, in the adapter alone --------------------------------------------------------------------------------------------------
+
+/// Time goes on in the room from `from` to `to`: the microphone hands on a level every sixty milliseconds, as `levels` says (none: it hands on nothing then), and the window
+/// looks at the adapter every hundred, as its beat does.
+fn run(mic: &mut SenseMic, room: &Rc<RefCell<Room>>, from: u64, to: u64, levels: &dyn Fn(u64) -> Option<f32>) {
+    for tens in (from / 10 + 1)..=(to / 10) {
+        let t = tens * 10;
+        set(room, t);
+        if t % 60 == 0
+            && let Some(level) = levels(t)
+        {
+            room.borrow().opens[0].sink.unbounded_send(Heard::Level(level)).ok();
+        }
+        if t % 100 == 0 {
+            mic.poll();
+        }
+    }
+}
+
+/// A room where a person speaks from `from` to `to`, and it is quiet before and after.
+fn speaking_in(from: u64, to: u64) -> impl Fn(u64) -> Option<f32> {
+    move |t| Some(if from <= t && t <= to { 0.4 } else { 0.03 })
+}
+
+fn asked_for_last_words_at(room: &Rc<RefCell<Room>>) -> Option<u64> {
+    room.borrow().opens[0].stopped
+}
+
+#[test]
+fn a_person_who_is_still_speaking_when_the_tail_is_over_is_waited_for_a_moment() {
+    let (mut mic, id, room) = adapter();
+    let levels = speaking_in(1000, 1500);
+    run(&mut mic, &room, 0, 1100, &levels);
+    mic.stop(id);
+    run(&mut mic, &room, 1100, 1400, &levels);
+    assert_eq!(asked_for_last_words_at(&room), None, "the least of the tail is over, and the person is still speaking");
+    run(&mut mic, &room, 1400, 2500, &levels);
+    let at = asked_for_last_words_at(&room).expect("it was asked in the end");
+    assert!((1600..=1800).contains(&at), "a moment after the last of the speech: {at}");
+}
+
+#[test]
+fn a_person_who_goes_on_speaking_is_waited_for_no_longer_than_the_most() {
+    let (mut mic, id, room) = adapter();
+    // Speech that does not end, and swings as speech does.
+    let levels = |t: u64| Some(if (t / 60) % 2 == 0 { 0.5 } else { 0.2 });
+    run(&mut mic, &room, 0, 2000, &levels);
+    mic.stop(id);
+    run(&mut mic, &room, 2000, 2600, &levels);
+    assert_eq!(asked_for_last_words_at(&room), None, "a person who is speaking is waited for");
+    run(&mut mic, &room, 2600, 3000, &levels);
+    assert_eq!(asked_for_last_words_at(&room), Some(2700), "and the most that is waited is 700 milliseconds");
+}
+
+#[test]
+fn a_quiet_room_and_a_click_do_not_make_the_tail_longer() {
+    let (mut mic, id, room) = adapter();
+    let levels = |t: u64| Some(if t == 1500 { 0.9 } else { 0.03 });
+    run(&mut mic, &room, 0, 1400, &levels);
+    mic.stop(id);
+    run(&mut mic, &room, 1400, 2000, &levels);
+    assert_eq!(asked_for_last_words_at(&room), Some(1700), "the tail was the least of it, and a click that fell in it did not lengthen it");
+}
+
+#[test]
+fn a_noise_that_went_on_for_long_does_not_make_the_tail_longer() {
+    let (mut mic, id, room) = adapter();
+    let levels = |t: u64| Some(if t >= 500 { 0.3 } else { 0.03 });
+    run(&mut mic, &room, 0, 4000, &levels);
+    mic.stop(id);
+    run(&mut mic, &room, 4000, 4600, &levels);
+    assert_eq!(asked_for_last_words_at(&room), Some(4300), "a fan is the room, and nobody waits for it");
+}
+
+#[test]
+fn a_microphone_that_gave_no_levels_lately_is_not_waited_for() {
+    let (mut mic, id, room) = adapter();
+    let levels = |t: u64| if t > 1500 { None } else { Some(if t >= 1000 { 0.4 } else { 0.03 }) };
+    run(&mut mic, &room, 0, 2500, &levels);
+    mic.stop(id);
+    run(&mut mic, &room, 2500, 3000, &levels);
+    assert_eq!(asked_for_last_words_at(&room), Some(2800), "nothing is known of what the microphone hears, and the tail is the ordinary one");
+}
+
+#[test]
+fn a_person_who_is_heard_again_after_levels_that_never_came_is_waited_for_as_any_is() {
+    let (mut mic, id, room) = adapter();
+    let levels = |t: u64| {
+        if (1560..2940).contains(&t) {
+            None
+        } else {
+            Some(if (1000..=1500).contains(&t) || (3000..=3500).contains(&t) { 0.4 } else { 0.03 })
+        }
+    };
+    run(&mut mic, &room, 0, 3300, &levels);
+    mic.stop(id);
+    run(&mut mic, &room, 3300, 4200, &levels);
+    let at = asked_for_last_words_at(&room).expect("it was asked in the end");
+    assert!((3650..=3900).contains(&at), "the speech that came after the hole is waited for, and the plain tail would have ended at 3600: {at}");
+}
+
+#[test]
+fn what_the_recognizer_tells_goes_on_in_the_order_that_it_came_and_a_capture_that_said_its_last_is_let_go() {
+    let (mut mic, id, room) = adapter();
+    let sink = room.borrow().opens[0].sink.clone();
+    set(&room, 500);
+    for heard in [Heard::Level(0.1), Heard::Words(PRIVET.into()), Heard::Level(0.2), Heard::Said(PRIVET.into()), Heard::Level(0.3)] {
+        sink.unbounded_send(heard).ok();
+    }
+    assert_eq!(
+        mic.poll(),
+        vec![
+            MicEvent::Heard(id, Heard::Level(0.1)),
+            MicEvent::Heard(id, Heard::Words(PRIVET.into())),
+            MicEvent::Heard(id, Heard::Level(0.2)),
+            MicEvent::Heard(id, Heard::Said(PRIVET.into())),
+        ],
+        "nothing is held back, and nothing that comes after the last words goes"
+    );
+    assert!(!mic.busy(), "and its microphone is let go of");
+}
+
+#[test]
+fn a_recognizer_that_is_gone_is_told_as_one_that_ended_without_saying_why() {
+    let (mut mic, id, room) = adapter();
+    room.borrow_mut().opens.clear();
+    assert_eq!(mic.poll(), vec![MicEvent::Heard(id, Heard::Failed(String::new()))]);
+    assert!(!mic.busy());
 }
 
 // ---- the adapter of the microphone alone -------------------------------------------------------------------------------------------------------
