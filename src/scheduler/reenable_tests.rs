@@ -140,6 +140,43 @@ fn a_mark_that_is_older_than_the_last_run_or_that_the_clock_has_not_reached_chan
 }
 
 #[test]
+fn an_automation_that_was_armed_and_never_ran_goes_on_from_that_time_at_a_start_as_the_list_says() {
+    let name = "reenable-new";
+    let files = Files::new(name, &entry(name, "daily 09:00", ""));
+    let _marks = marks_beside(&files);
+    let nine = utc(2026, 11, 2, 9, 0);
+    // It was made at eight, with the server going, and the server was not there at nine: the list says it is due, and a start makes the time up once, as it does for one that ran before.
+    save_armed(name, nine - 3600);
+    assert_eq!(read_by_another(&files, name, nine + 3600).0, Some(nine));
+    let mut host = Quiet::default();
+    let mut started = files.begin(nine + 3600);
+    assert_eq!(started.engine.slots[0].due, Some(nine));
+    started.turn(nine + 3601, &mut host);
+    assert_eq!(host.started.len(), 1);
+    assert_eq!(files.runs().iter().map(|run| run.why.as_str()).collect::<Vec<_>>(), ["catch-up"]);
+    // One that has no mark and no run has nothing to go on from: it is armed from the start, as it was.
+    let bare = "reenable-bare";
+    let files = Files::new(bare, &entry(bare, "daily 09:00", ""));
+    let _bare_marks = marks_beside(&files);
+    assert_eq!(files.begin(nine + 3600).engine.slots[0].due, Some(nine + DAY));
+}
+
+#[test]
+fn a_moment_is_behind_a_mark_that_has_come_and_is_not_behind_one_that_is_before_it_or_ahead_of_the_clock() {
+    // (the time of the moment, the mark, now, whether it is behind): a mark at the second of the moment is behind it, as a reload in that second arms what is still ahead and the moment is not.
+    let table = [
+        (100, None, 200, false),
+        (100, Some(100), 200, true),
+        (100, Some(150), 200, true),
+        (100, Some(99), 200, false),
+        (100, Some(150), 120, false),
+    ];
+    for (row, (at, mark, now, behind)) in table.into_iter().enumerate() {
+        assert_eq!(behind_the_mark(at, mark, now), behind, "row {row}");
+    }
+}
+
+#[test]
 fn a_moment_that_came_before_it_was_switched_on_again_is_not_run_by_a_start_and_is_not_due_in_the_list() {
     let name = "reenable-moment";
     let when = "at 2026-11-06 09:00";
