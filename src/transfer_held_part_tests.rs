@@ -460,6 +460,52 @@ fn a_retry_that_names_the_far_file_in_another_case_asks_about_the_file_that_is_t
     assert_eq!(now, every, "what is in the folder: {:?}", names_in(world.dir()));
 }
 
+#[test]
+fn a_far_name_that_windows_keeps_for_a_device_is_refused_on_every_try_before_anything_is_written_and_the_same_file_under_a_name_is_fetched_next() {
+    let (gone, gone_too) = (2_000_000_001_u32, 2_000_000_005_u32);
+    let world = World::empty("fetch-held-device");
+    // The long spelling of the folder, in which no name is read as a device: this test reaches none, whatever a try comes to.
+    let into = std::fs::canonicalize(world.dir()).unwrap();
+    // What earlier tries left, each of a process that does not run: the part of the file that is refused, and the part of the file that is fetched next.
+    let (refused_part, wanted_part) = (format!(".nul.txt.cursio-part-{gone}-3"), format!(".report.txt.cursio-part-{gone_too}-4"));
+    for left in [&refused_part, &wanted_part] {
+        std::fs::write(world.dir().join(left), b"half").unwrap();
+    }
+    let before = names_in(world.dir());
+    // Each try is turned away at the plan, the same way, and the folder is as it was: nothing is made, and no part of an earlier try is taken away either.
+    for _ in 0..3 {
+        let planned = prepare_fetch(&Has("/home/me/nul.txt"), "me@devbox", "/home/me/nul.txt", &into);
+        assert!(planned.is_err(), "a plan was made for a name that Windows keeps for a device: {planned:?}");
+        assert_eq!(names_in(world.dir()), before, "the folder is as it was");
+    }
+    // The same bytes under a name that is one: planned, fetched, and the part that an earlier try of it left is taken away. The part of the refused name is nobody's to take.
+    let typed = "/home/me/report.txt";
+    let mut plan = prepare_fetch(&Has(typed), "me@devbox", typed, &into).expect("a plan for a name that is one");
+    plan.size = NEW.len() as u64;
+    fetch(&Far { body: NEW, between: &|| {}, ends: Ends::Whole }, "me@devbox", &plan, &AtomicBool::new(false), &mut |_| {}).expect("a fetch that nothing holds");
+    assert_eq!(std::fs::read(world.dir().join("report.txt")).unwrap(), NEW);
+    let mut every: Vec<String> = World::neighbours().into_iter().map(|(file, _)| file).collect();
+    every.extend(["report.txt".to_string(), refused_part]);
+    every.sort();
+    assert_eq!(names_in(world.dir()), every, "the file is under its name, the part of its earlier try is gone, and the part of the refused name stays where it was");
+}
+
+#[test]
+fn a_fetch_whose_place_has_a_name_that_windows_keeps_for_a_device_is_turned_away_before_the_folder_is_touched() {
+    let gone = 2_000_000_001_u32;
+    for name in ["nul", "Con.txt", "COM3.log", "aux.tar.gz"] {
+        let mut world = World::empty("fetch-held-device-place");
+        // The long spelling of the folder, in which no name is read as a device.
+        world.target = std::fs::canonicalize(world.dir()).unwrap().join(name);
+        // The part that an earlier try of this file left: a fetch that is turned away takes nothing away, and one that goes on takes this away.
+        std::fs::write(world.dir().join(format!(".{name}.cursio-part-{gone}-3")), b"half").unwrap();
+        let before = names_in(world.dir());
+        let done = world.fetch(NEW, NEW.len(), &|| {}, Ends::Whole, &AtomicBool::new(false));
+        assert!(matches!(done, Err(Failure::Said(_))), "{name}: a place that no file can be put at is turned away in words, and it came to {done:?}");
+        assert_eq!(names_in(world.dir()), before, "{name}: nothing was made, and the part of the earlier try was not taken away");
+    }
+}
+
 /// The variable that says that a process of the test below is the one that does the work.
 const CHILD: &str = "CURSIO_TRANSFER_HELD_PART_CHILD";
 

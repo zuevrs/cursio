@@ -392,6 +392,13 @@ pub fn is_file_name(name: &str) -> bool {
         && name.len() <= 255
 }
 
+/// Whether this system keeps `name` for one of its devices, so that no file is made under it: on Windows `nul`, `con`, `prn`, `aux`, `com0` to `com9` and `lpt0` to `lpt9`, in any case and with any ending
+/// after a dot (`nul.txt` is `nul`). It is the table that the places which name a file or a folder from a word ask (`os_fs::names_a_device`). A Mac or a Linux keeps no name for a device, and there every
+/// name is a name.
+fn is_kept_for_a_device(name: &str) -> bool {
+    cfg!(windows) && crate::os_fs::names_a_device(name)
+}
+
 fn base_of(path: &str) -> &str {
     path.trim_end_matches('/').rsplit('/').next().unwrap_or("")
 }
@@ -503,7 +510,8 @@ pub fn prepare_fetch(ssh: &dyn Ssh, host: &str, typed: &str, into: &Path) -> Res
         Kind::Other => return Err(tr_f!("{path} is not a file there.", path = found.path)),
     };
     let name = base_of(&found.path);
-    if !is_file_name(name) {
+    // A name that this system keeps for a device is no name for a file either: it is refused as the others are, before the person is asked anything and before anything is made here.
+    if !is_file_name(name) || is_kept_for_a_device(name) {
         return Err(tr_f!("{path} has a name that cannot be a file here.", path = found.path));
     }
     // The far end only puts the home folder in front of what was typed, so the last name is the one that was typed. One that answers
@@ -863,7 +871,8 @@ fn make_part(folder: &Path, start: &str) -> io::Result<(PathBuf, File)> {
 /// `fetch` with what the part of the file is written to: the file that was made for it, or a stand-in for a disk that has no room left (a test's).
 fn fetch_onto(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &mut dyn FnMut(u64), disk: &dyn Fn(File) -> Box<dyn Write>) -> Result<(), Failure> {
     let target = PathBuf::from(&plan.to);
-    let (Some(folder), Some(name)) = (target.parent(), target.file_name().and_then(|name| name.to_str())) else {
+    // A place that no file can be put at (no folder, no name, a name that the system keeps for a device) is turned away before the folder is touched: no part is made, and none that an earlier try left is taken away.
+    let (Some(folder), Some(name)) = (target.parent(), target.file_name().and_then(|name| name.to_str()).filter(|name| !is_kept_for_a_device(name))) else {
         return Err(Failure::Said(tr_f!("{path} is not a place a file can go to.", path = plan.to)));
     };
     // The part of an earlier fetch of this file that was cut off with its process (a kill, a crash, a power cut) is nobody's now, and stays in the person's folder for good.

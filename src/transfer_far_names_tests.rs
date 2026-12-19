@@ -3,7 +3,7 @@
 //! a Linux keeps every such name as a name, for it is one there. And what it prints of a place is read to the last letter of the path, for a blank at the end of a name is a letter of it.
 
 use super::*;
-use crate::testkit::scratch::Scratch;
+use crate::testkit::scratch::{Scratch, names_in};
 
 /// A far end that answers every question as if the file asked about were `path`.
 struct Says(&'static str);
@@ -63,6 +63,38 @@ fn a_file_whose_name_is_a_place_here_is_not_fetched_and_one_whose_name_is_one_na
             assert_eq!(plan.to, folder.join(typed).to_string_lossy(), "{typed}");
         }
     }
+}
+
+#[test]
+fn a_far_name_that_windows_keeps_for_a_device_is_refused_there_and_is_a_name_on_a_mac_or_a_linux_and_a_name_that_only_looks_like_one_is_fetched_everywhere() {
+    // Windows makes no file under the name of a device (`nul.txt` is `nul`), so the file is refused as the one whose name is a place is, before anything is made. A Mac or a Linux keeps no such names.
+    // The folder is named by its long spelling, in which no name is read as a device: this test reaches none, whatever a plan comes to.
+    let scratch = Scratch::new("transfer-far-devices");
+    let folder = std::fs::canonicalize(scratch.create()).unwrap();
+    let before = names_in(&folder);
+    let devices = [
+        "/home/me/nul", "/home/me/NUL", "/home/me/Nul.txt", "/home/me/nul.tar.gz", "/home/me/con", "/home/me/CON.log", "/home/me/prn.md", "/home/me/aux", "/home/me/AUX.c", "/home/me/COM1", "/home/me/com9.log",
+        "/home/me/LPT1", "/home/me/lpt0.x", "/home/me/COM0",
+    ];
+    let looking_alike = [
+        "/home/me/nullable", "/home/me/console.log", "/home/me/com10", "/home/me/COM10.txt", "/home/me/lpt", "/home/me/LPT10", "/home/me/aux1", "/home/me/my.nul", "/home/me/.nul", "/home/me/x.con.txt",
+        "/home/me/prnt", "/home/me/unul", "/home/me/nul_",
+    ];
+    for answer in devices {
+        let planned = prepare_fetch(&Says(answer), "me@devbox", answer, &folder);
+        if cfg!(windows) {
+            assert!(planned.is_err(), "{answer}: a plan was made for a name that Windows keeps for a device: {planned:?}");
+        } else {
+            let plan = planned.unwrap_or_else(|why| panic!("{answer}: {why}"));
+            assert_eq!(Path::new(&plan.to), folder.join(base_of(answer)), "{answer}");
+        }
+    }
+    for answer in looking_alike {
+        let plan = prepare_fetch(&Says(answer), "me@devbox", answer, &folder).unwrap_or_else(|why| panic!("{answer}: {why}"));
+        assert_eq!(Path::new(&plan.to), folder.join(base_of(answer)), "{answer}");
+        assert!(plan.confirm.is_empty(), "{answer}");
+    }
+    assert_eq!(names_in(&folder), before, "a plan makes nothing in the folder");
 }
 
 #[test]
