@@ -374,7 +374,7 @@ impl Workspace {
         })
     }
 
-    /// Whose Thread `pane` is, where it is an assistant's: the assistant's name and the Project the Thread works in, for the line over the Thread and the words of its empty field
+    /// Whose Thread `pane` is, where it is an assistant's: the assistant's name and role and the Project the Thread works in, for the line over the Thread and the words of its empty field
     /// (`chat_ui::addressee`). None for every other Thread, and in a window of another Computer, which has no assistants.
     pub(super) fn addressee_of(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<crate::chat_ui::Addressee> {
         if self.machine.is_some() {
@@ -382,12 +382,15 @@ impl Workspace {
         }
         let look = self.assistants_seen();
         let id = self.assistant_of_pane(pane, &look.snapshot, cx)?;
-        let name = look.snapshot.get(&id)?.name.clone();
+        let one = look.snapshot.get(&id)?;
+        let name = one.name.clone();
+        // What it is for is the few words that its person gave it, if they gave any: a role of nothing but space is none.
+        let role = Some(one.role.trim().to_string()).filter(|role| !role.is_empty());
         let project = self.panes.get(&pane)?.terminal.read(cx).cwd.as_deref().map(|cwd| {
             let root = self.memory_key_of(Some(cwd)).unwrap_or_else(|| cwd.to_path_buf());
             self.config.project_label(&root)
         });
-        Some(crate::chat_ui::Addressee { name, project })
+        Some(crate::chat_ui::Addressee { name, role, project })
     }
 
     /// What the assistant whose Thread `pane` is is told of who it is, with the first message that the person says in it (`chat_ui::standing`): the note of its name and its role as they are now, so

@@ -55,6 +55,7 @@ fn a_thread_tied_to_an_assistant_names_it_and_its_project_and_no_other_thread_do
     let told = ws.read_with(cx, |ws, cx| ws.addressee_of(HELD, cx));
     let one = told.expect("the Thread that holds Mira's conversation is hers");
     assert_eq!(one.name, "Mira", "it says whose it is");
+    assert_eq!(one.role.as_deref(), Some("reviews diffs"), "and what it is for, as its person wrote it");
     assert!(one.project.is_some(), "and where it works");
     assert_eq!(ws.read_with(cx, |ws, cx| ws.addressee_of(BLANK, cx)), None, "a Thread that holds no assistant's conversation is nobody's");
     cx.update(|cx| ws.update(cx, |ws, _| ws.machine = Some("far".to_string())));

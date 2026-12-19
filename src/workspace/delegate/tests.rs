@@ -21,6 +21,8 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 mod background;
 mod evidence;
 mod late_turn;
+mod next_question;
+mod owed;
 mod withdraw;
 mod spoken_turn;
 mod spoken;

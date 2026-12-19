@@ -11,7 +11,7 @@ fn a_thread_that_an_update_puts_back_asks_that_update_nothing_until_it_is_over_a
     let hello = vec![Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, hello);
     // The window, as far as the Thread is concerned: the entity whose update puts the Thread back, and which the answer to whom the Thread is with is read from.
-    let window_is = cx.update(|cx| cx.new(|_| Addressee { name: "ada".into(), project: Some("cursio".into()) }));
+    let window_is = cx.update(|cx| cx.new(|_| Addressee { name: "ada".into(), role: None, project: Some("cursio".into()) }));
     let asked = Rc::new(Cell::new(0u32));
     cx.update(|cx| {
         let (from, asked) = (window_is.clone(), asked.clone());

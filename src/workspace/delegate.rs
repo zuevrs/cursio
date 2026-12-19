@@ -430,8 +430,9 @@ pub(super) struct Delegate {
     watching: bool,
     /// The results that were shown in a Thread, by the key of the notice and what it was told that it was shown as: a notice that comes again is the same row.
     shown: HashMap<String, String>,
-    /// The conversations that were looked at once for results that they are owed and for children that they handed work to: a look is made when a Thread first says its conversation.
-    told: HashSet<String>,
+    /// The conversation that each Thread was looked at for, for results that it is owed and for children that it handed work to: a look is made when a Thread says its conversation. A Thread that is made
+    /// anew for a conversation that was open before (a tab that was closed and is opened again) has its look of its own, for the Thread that held it before is gone and took with it what was tied to it.
+    told: HashMap<gpui_kit::EntityId, String>,
     /// What was made of the tasks whose results were told in a Thread: the line under a result (`evidence.rs`).
     evidence: evidence::Looked,
     /// The stops that were made, by the key of each: a stop that comes again is that one, and cancels nothing a second time.
@@ -461,7 +462,7 @@ impl Delegate {
             live: Vec::new(),
             watching: false,
             shown: HashMap::new(),
-            told: HashSet::new(),
+            told: HashMap::new(),
             evidence: evidence::Looked::default(),
             stopped: HashSet::new(),
             restored: false,
@@ -1260,6 +1261,13 @@ impl Workspace {
                     events.push((one.link.clone(), DelegateEvent::Closed { request: request.clone() }));
                     one.asked = None;
                 }
+                // The question that waited was taken and another one waits, between two looks (two that were asked together, or one that was answered in the Thread and the next that came at once): the
+                // new one is the task's, and the old one is not waited for any more. It is raised first, so that the task does not seem to go on for a moment between the two.
+                (Some(before), Some((request, words))) if *before != request => {
+                    events.push((one.link.clone(), DelegateEvent::Asked { request: request.clone(), words }));
+                    events.push((one.link.clone(), DelegateEvent::Closed { request: before.clone() }));
+                    one.asked = Some(request);
+                }
                 _ => {}
             }
             // How it ended: a turn that came out well is done, one that failed failed, one that was stopped could not go on, and a Thread that is over with no turn that ended (one that was cut says what it had said, and is
@@ -1324,15 +1332,17 @@ impl Workspace {
         .detach();
     }
 
-    /// A Thread said its conversation for the first time in this window: the children that it handed work to are tied to it again (a restart left the window knowing none of it), the first look at the
-    /// tasks of this window is made, and a result that was owed to this conversation, because it was not open when the work ended, is told now that it is.
+    /// A Thread said its conversation, and it was not looked at for that one yet: the children that it handed work to are tied to it again (a restart, or a tab that was closed and is opened again,
+    /// left the window knowing none of it), the first look at the tasks of this window is made, and a result that was owed to this conversation, because it was not open when the work ended, is told
+    /// now that it is.
     pub(super) fn delegate_thread_told(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) else { return };
+        let entity = terminal.entity_id();
         let session = match terminal.read(cx).session() {
-            Some(session) if !self.delegate.told.contains(session) => session.to_string(),
+            Some(session) if self.delegate.told.get(&entity).map(String::as_str) != Some(session) => session.to_string(),
             _ => return,
         };
-        self.delegate.told.insert(session.clone());
+        self.delegate.told.insert(entity, session.clone());
         if self.delegate_relink(&session, pane, cx) {
             self.delegate_watch(window, cx);
         }
@@ -1367,29 +1377,38 @@ impl Workspace {
         .detach();
     }
 
-    /// The Threads of the tasks that the conversation `session` handed out, as far as they are open here, are the helpers of the Thread in `parent` again, and those that were at work are looked after
-    /// again. Says whether there are any to look after.
-    fn delegate_relink(&mut self, session: &str, parent: PaneId, cx: &mut Context<Self>) -> bool {
-        let mine: Vec<(OperationId, Link, bool)> = self
+    /// The Threads of the tasks that the conversation `session` is a part of, as far as they are open here, are tied again, and those that were at work are looked after again. The Thread in `pane` is
+    /// either the one that handed work out, and the Threads that did it are its helpers, or the one that did it, and it is a helper of the Thread that handed it out where that is open: whichever of
+    /// the two says its conversation first, the other is found when it does. Says whether there are any to look after.
+    fn delegate_relink(&mut self, session: &str, pane: PaneId, cx: &mut Context<Self>) -> bool {
+        // Each task that the conversation is a part of: its Thread, whether it is at work, whether `session` is the one that handed it out, and the conversation that did.
+        let mine: Vec<(OperationId, Link, bool, bool, String)> = self
             .delegate
             .stores
             .tasks
             .read()
             .all()
             .iter()
-            .filter(|task| task.caller.thread == session)
             .filter_map(|task| {
                 let child = task.child.as_ref()?;
+                let handed = task.caller.thread == session;
+                // A Thread that this window holds is of this Computer: a task of another one has a Thread that no pane here is.
+                if !handed && !(child.native == session && task.host.is_empty()) {
+                    return None;
+                }
                 let link = Link { host: task.host.clone(), agent: task.executor.agent.clone(), thread: child.native.clone() };
-                Some((task.id.clone(), link, matches!(task.phase, Phase::Running | Phase::NeedsAnswer)))
+                Some((task.id.clone(), link, matches!(task.phase, Phase::Running | Phase::NeedsAnswer), handed, task.caller.thread.clone()))
             })
             .collect();
         let mut watch = false;
-        for (id, link, live) in mine {
-            let Some(pane) = self.delegate_pane_of(&link.thread, cx) else { continue };
-            self.session.note_parent_pane(pane, parent);
+        for (id, link, live, handed, caller) in mine {
+            let (parent, helper) = if handed { (Some(pane), self.delegate_pane_of(&link.thread, cx)) } else { (self.delegate_pane_of(&caller, cx), Some(pane)) };
+            let Some(helper) = helper else { continue };
+            if let Some(parent) = parent {
+                self.session.note_parent_pane(helper, parent);
+            }
             if live && !self.delegate.live.iter().any(|one| one.op == id) {
-                self.delegate.live.push(Live { op: id, pane, link, worked: false, asked: None, ended: false });
+                self.delegate.live.push(Live { op: id, pane: helper, link, worked: false, asked: None, ended: false });
                 watch = true;
             }
         }

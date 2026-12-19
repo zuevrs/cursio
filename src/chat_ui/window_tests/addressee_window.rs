@@ -10,7 +10,7 @@ fn hello() -> Vec<Event> {
 }
 
 fn ada() -> Addressee {
-    Addressee { name: "ada".into(), project: Some("cursio".into()) }
+    Addressee { name: "ada".into(), role: Some("reviews diffs".into()), project: Some("cursio".into()) }
 }
 
 /// What the empty field says and whether the line of the addressee was drawn, once the window `width` points wide has been drawn until it settled.
