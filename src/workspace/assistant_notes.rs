@@ -13,7 +13,7 @@
 //!
 //! Local windows share the decisions with hand-offs. A remote window never consults this computer’s store.
 
-use super::assistant_notes_background::{Making, Wake, Wakes, making_of};
+use super::assistant_notes_background::{Making, Unsent, Wake, Wakes, Whose, making_of, whose_of};
 use super::delegate::wake::{Engine, Look};
 use super::*;
 use crate::assistant_memory::Fault;
@@ -158,6 +158,11 @@ impl Card {
         making_of(&self.base, &self.id, self.work_place().map(|(project, _)| project))
     }
 
+    /// Whose the two lines of new background work are now: the assistant's, in the Project that work is made in, over the binding of its own Thread there. None where nothing can be added.
+    pub(super) fn whose_lines(&self) -> Option<Whose> {
+        whose_of(&self.base, &self.id, self.work_place().map(|(project, _)| project))
+    }
+
     /// The decisions that are shown: the proposals first, then the others, the newest first.
     pub(super) fn shown(&self) -> Vec<&Decision> {
         let mut rows: Vec<&Decision> = match self.project() {
@@ -180,6 +185,9 @@ pub(super) struct Notes {
     pub(super) card: Option<Card>,
     /// What was typed for a new decision when the card was left to go to the Thread that a decision came from: it is there again when the card is opened for the same assistant.
     kept: Option<(AssistantId, String)>,
+    /// What was typed in the two lines of new background work and not added, while the card gave way to a Thread or was opened over again: it is there again for the same assistant and the same
+    /// binding and for no other, and it is gone with what a person ended (`assistant_notes_background.rs`).
+    pub(super) unsent: Unsent,
     /// Whether this window steps the triggers that are on (`delegate/wake.rs`): the timer is made once, and ends when no trigger is on.
     pub(super) stepping: bool,
     /// Whether a step is on its worker now: the next does not begin before it is over.
@@ -191,7 +199,17 @@ pub(super) struct Notes {
 impl Notes {
     pub(super) fn new() -> Notes {
         let look = Rc::new(Look::default());
-        Notes { memory: Memory::here(), wake: Rc::new(Engine::here(look.clone())), look, card: None, kept: None, stepping: false, in_step: false, at: Rc::new(now) }
+        Notes {
+            memory: Memory::here(),
+            wake: Rc::new(Engine::here(look.clone())),
+            look,
+            card: None,
+            kept: None,
+            unsent: Unsent::default(),
+            stepping: false,
+            in_step: false,
+            at: Rc::new(now),
+        }
     }
 }
 
@@ -347,6 +365,8 @@ impl Workspace {
         let focus = cx.focus_handle();
         // The keyboard goes where the list has a place for it: the line of a new decision, and else the card itself, so that Escape still leaves from a list that has no line.
         let first = if view == View::Decisions && !places.is_empty() { draft.read(cx).focus.clone() } else { focus.clone() };
+        // A card that is open and is made over again keeps what was typed in its lines, for the assistant and the binding it was typed for.
+        self.notes_set_lines_aside(cx);
         self.assistants.notes.card = Some(Card {
             id,
             name: one.name.clone(),
@@ -367,15 +387,17 @@ impl Workspace {
             focus,
             _typing: typing,
         });
+        // What was typed in the two lines of new background work before is there again, for the assistant and the binding it was typed for and for no other.
+        self.notes_put_lines_back(window, cx);
         window.focus(&first, cx);
         cx.notify();
     }
 
-    /// The card goes and the keyboard goes back to where it was: the Thread that had it keeps its draft, its selection and its files. What was typed in the card is not kept.
+    /// The card goes and the keyboard goes back to where it was: the Thread that had it keeps its draft, its selection and its files. What was typed in the card is not kept, and nor is what was put
+    /// aside for this assistant before: this is the person's own ending (Close, Escape, a click away), and what a card gives way for is not it (`notes_open_source`).
     pub(super) fn leave_assistant_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.assistants.notes.card.take().is_none() {
-            return;
-        }
+        let Some(card) = self.assistants.notes.card.take() else { return };
+        self.assistants.notes.unsent.forget(&card.id);
         self.focus_current(window, cx);
         cx.notify();
     }
@@ -582,10 +604,11 @@ impl Workspace {
     }
 
     /// The Project whose decisions are shown. The keyboard goes to the line of a new decision, and to the card itself where the Project is one that the assistant may not work in any more and
-    /// there is no line.
+    /// there is no line. The two lines of new background work belong to a Project: what was typed in them waits for the one it was typed for, and the Project shown now has its own.
     pub(super) fn notes_pick_place(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let on_a_choice = self.notes_keyboard_on_a_choice(window, cx);
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        let lines_were = card.whose_lines();
         card.at = at;
         card.asked_to_clear = false;
         card.edit = None;
@@ -593,12 +616,14 @@ impl Workspace {
         if !on_a_choice {
             window.focus(&focus, cx);
         }
+        self.notes_follow_lines(lines_were, window, cx);
         cx.notify();
     }
 
     /// A press on the place that a decision came from: the Thread it names is gone to, by the agent and the conversation and nothing else. What was typed for a new decision is kept for this
-    /// assistant, and is in the line again when the card is next opened for it.
+    /// assistant, and is in the line again when the card is next opened for it; the two lines of new background work are kept for the assistant and the binding they were typed for.
     pub(super) fn notes_open_source(&mut self, agent: String, session: String, message: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
+        self.notes_set_lines_aside(cx);
         if let Some(card) = self.assistants.notes.card.take() {
             let words = card.draft.read(cx).text().to_string();
             if !words.trim().is_empty() {

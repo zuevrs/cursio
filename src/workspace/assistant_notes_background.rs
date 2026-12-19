@@ -13,6 +13,10 @@
 //! where the data layer refuses it. Making it is no yes to anything: the person tries it once, looks at what it did, and turns it on, each by a press of its own. What was made by mistake, or is more
 //! than Cursio keeps, is taken away again with `Remove`: what it ran stays in the history, and a run that goes or waits for a yes holds it until that is over.
 //!
+//! WHAT IS TYPED AND NOT ADDED is the person's until the card is left. A card that gives way to a Thread, or is opened over again, puts the two lines aside in the memory of the window (`Unsent`) and has
+//! them again when it is opened for the same assistant and the same binding; another Project shows its own lines and never the ones typed for the first. Close, Escape and a click away drop what was typed
+//! and what was put aside for that assistant, and nothing is ever written down.
+//!
 //! WHAT IT KEEPS APART is what is easily taken for one: a run that was LEFT (nothing changed, a limit was used, the Computer was asleep) is no failure and is never told as one; a LIMIT counts runs
 //! and is never money; and spend that nobody reported is NOT NONE.
 
@@ -28,7 +32,8 @@ use crate::assistant_triggers::preview::{Check, First, Preview, Waits, Who};
 use crate::assistant_triggers::record::{Pause, Stage, Stand, TriggerId};
 use crate::assistant_triggers::status::{Line, Said, Status};
 use crate::assistants::agent::Part;
-use crate::assistants::id::{AssistantId, ProjectId};
+use crate::assistants::binding::Binding;
+use crate::assistants::id::{AssistantId, BindingId, ProjectId};
 use crate::assistants::lines::agent_name;
 use crate::assistants::snapshot::Snapshot;
 use crate::design;
@@ -73,12 +78,66 @@ pub(super) enum Making {
     NotYet,
 }
 
+/// The binding of the assistant's own Thread in `project`, where it has had its first conversation there on this Computer: what background work is made from, and where what it finds is owed.
+fn own_thread<'a>(base: &'a Snapshot, who: &AssistantId, project: &ProjectId) -> Option<&'a Binding> {
+    base.binding_of(who, Part::Talks, project).filter(|binding| binding.who.host.is_empty() && binding.conversation.is_some())
+}
+
 /// Where background work can be added for `who` in `project`, as the assistants stand in `base`: only where the assistant has had its first conversation there, on this Computer.
 pub(super) fn making_of(base: &Snapshot, who: &AssistantId, project: Option<&ProjectId>) -> Making {
     let Some(project) = project else { return Making::NoProject };
-    match base.binding_of(who, Part::Talks, project) {
-        Some(binding) if binding.who.host.is_empty() && binding.conversation.is_some() => Making::Ready(project.clone()),
-        _ => Making::NotYet,
+    if own_thread(base, who, project).is_some() { Making::Ready(project.clone()) } else { Making::NotYet }
+}
+
+/// Whose two lines of new background work these are: the assistant's, in the Project that the work would be made in, over the binding of its own Thread there. What is typed for one is never given to
+/// another: not to another assistant, not to another Project, and not to a Thread that was begun over again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Whose {
+    assistant: AssistantId,
+    project: ProjectId,
+    binding: BindingId,
+}
+
+/// Whose the lines are for `who` in `project`, as the assistants stand in `base`: none where no background work can be added (`making_of`), and the lines are not drawn then.
+pub(super) fn whose_of(base: &Snapshot, who: &AssistantId, project: Option<&ProjectId>) -> Option<Whose> {
+    let project = project?;
+    let binding = own_thread(base, who, project)?;
+    Some(Whose { assistant: who.clone(), project: project.clone(), binding: binding.id.clone() })
+}
+
+/// The most sets of lines that are kept at once: a person types for a few Projects, and the oldest is let go of first.
+const MOST_UNSENT: usize = 8;
+
+/// What was typed in the two lines of new background work and not added, while the card is away for a moment: kept in the memory of this window and nowhere else, for whose it was typed, and given back
+/// to those once and to nothing else. A card that is left (Close, Escape, a click away) drops it, and so does a window that is closed: it is never written down.
+#[derive(Default)]
+pub(super) struct Unsent {
+    kept: Vec<(Whose, String, String)>,
+}
+
+impl Unsent {
+    /// Keeps the two lines for `whose`, in place of what was kept for them before. Two empty lines keep nothing, and let go of what was kept.
+    pub(super) fn set_aside(&mut self, whose: Whose, when: &str, what: &str) {
+        self.kept.retain(|(have, _, _)| *have != whose);
+        if when.trim().is_empty() && what.trim().is_empty() {
+            return;
+        }
+        if self.kept.len() == MOST_UNSENT {
+            self.kept.remove(0);
+        }
+        self.kept.push((whose, when.to_string(), what.to_string()));
+    }
+
+    /// What was kept for exactly `whose`, which is not kept after this.
+    pub(super) fn take(&mut self, whose: &Whose) -> Option<(String, String)> {
+        let at = self.kept.iter().position(|(have, _, _)| have == whose)?;
+        let (_, when, what) = self.kept.remove(at);
+        Some((when, what))
+    }
+
+    /// Lets go of all that was kept for `assistant`, in every Project: the person cancelled.
+    pub(super) fn forget(&mut self, assistant: &AssistantId) {
+        self.kept.retain(|(have, _, _)| &have.assistant != assistant);
     }
 }
 
@@ -540,6 +599,47 @@ impl Workspace {
         cx.notify();
     }
 
+    /// What stands in the two lines is put aside for whose it is, to be in them again when the card is next opened for the same assistant and the same binding. It is for the ways that the card gives
+    /// way without being sent away: a Thread is gone to, or the card is opened over again. The card itself is not touched, and what a person ended (`leave_assistant_notes`) is never put aside.
+    pub(super) fn notes_set_lines_aside(&mut self, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        let Some(whose) = card.whose_lines() else { return };
+        let (when, what) = (card.when.read(cx).text().to_string(), card.what.read(cx).text().to_string());
+        self.assistants.notes.unsent.set_aside(whose, &when, &what);
+    }
+
+    /// What was put aside for whose the lines are now is put in them, and they are emptied where nothing was: what stands in them is only ever what was typed for the Project they show. It is what a card
+    /// that was just made is given, for the assistant and the binding that it shows.
+    pub(super) fn notes_put_lines_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        let (when, what, whose) = (card.when.clone(), card.what.clone(), card.whose_lines());
+        match whose.and_then(|whose| self.assistants.notes.unsent.take(&whose)) {
+            Some((first, second)) => {
+                when.update(cx, |field, cx| field.preset(&first, window, cx));
+                what.update(cx, |field, cx| field.preset(&second, window, cx));
+            }
+            None => {
+                for line in [&when, &what] {
+                    line.update(cx, |field, cx| field.clear(window, cx));
+                }
+            }
+        }
+    }
+
+    /// Another Project is shown (`before` is whose the lines were until now): what was typed is put aside for the Project that it was typed for, and the lines hold what was put aside for the one that
+    /// is shown now. Nothing that was typed for one Project can be added in another.
+    pub(super) fn notes_follow_lines(&mut self, before: Option<Whose>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        if card.whose_lines() == before {
+            return;
+        }
+        let (when, what) = (card.when.read(cx).text().to_string(), card.what.read(cx).text().to_string());
+        if let Some(before) = before {
+            self.assistants.notes.unsent.set_aside(before, &when, &what);
+        }
+        self.notes_put_lines_back(window, cx);
+    }
+
     /// A press on one of the times that are asked for most: its words are put in the line, to be read, changed and refused like anything typed there.
     fn notes_preset_when(&mut self, words: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
@@ -608,3 +708,6 @@ mod make_tests;
 
 #[cfg(test)]
 mod remove_tests;
+
+#[cfg(test)]
+mod unsent_tests;

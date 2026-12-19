@@ -258,3 +258,34 @@ fn return_in_a_line_adds_what_the_lines_say_and_a_window_that_comes_up_later_fin
     assert!(!stepping(cx, &world), "the window waits for nothing that is off");
     assert_eq!((tasks_kept(&world), world.wires.begun().len()), (0, 0));
 }
+
+#[gpui_kit::test]
+fn lines_that_waited_through_a_card_made_over_again_are_added_switched_off_and_nothing_is_tried_or_turned_on(cx: &mut TestAppContext) {
+    let world = world(cx, "make-waited");
+    let (triggers, _) = quiet(cx, &world);
+    let (mira, source) = mira_of(cx, &world);
+    open_for(cx, &world, &mira);
+    type_lines(cx, &world, "every 1h", BRIEF);
+
+    // The card is made over again, as the menu of her row makes it: what was typed stands in the lines as it was, and waiting made nothing.
+    open_for(cx, &world, &mira);
+    assert_eq!(lines(cx, &world), ("every 1h".to_string(), BRIEF.to_string()), "the same words stand in the same lines");
+    assert!(kept(&triggers).is_empty(), "and waiting made nothing");
+
+    press_on_card(cx, &world, "assistant-notes-wake-add");
+    assert_eq!(said(cx, &world), None, "nothing was refused");
+    assert_eq!(kept(&triggers), [(State::Disabled, "every 1h".to_string(), BRIEF.to_string())], "one piece, switched off, as it was typed");
+    {
+        let book = triggers.read();
+        let one = &book.all()[0];
+        assert_eq!(one.source, source, "it is made from the Thread of the assistant that the card is of");
+        assert!(one.approved.is_none() && one.trial.is_none(), "neither allowed nor tried");
+    }
+    assert_eq!(buttons(cx, &world), ["assistant-notes-wake-0-try"], "it is listed with the press that tries it, and nothing to turn on");
+    assert_eq!((tasks_kept(&world), world.wires.begun().len()), (0, 0), "adding wrote no task and began no Thread");
+    assert_eq!(world.stores.grants.read().grants().len(), 0, "and asked for no yes");
+
+    // What was added is not put back in the lines when the card is made over again.
+    open_for(cx, &world, &mira);
+    assert_eq!(lines(cx, &world), (String::new(), String::new()), "the lines are empty");
+}
