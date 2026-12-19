@@ -108,15 +108,43 @@ pub(super) fn level_name(set: config::ToolsSet) -> &'static str {
 }
 
 /// What a Thread that was given Cursio's tools at `level` can do, in the words of the card of the levels (the tools rows of the `+` list of a Thread say them too, so that the page and the
-/// list never say it two ways). None for a Thread that has no tools, which is no level of the card.
+/// list never say it two ways) and as the system says them (`os_words::system_words`, as `level_row` does): the third level does not tell a PC what macOS asks, nor of windows that no tool of a
+/// PC reaches. None for a Thread that has no tools, which is no level of the card.
 pub(crate) fn what_a_level_gives(level: config::ChatTools) -> Option<&'static str> {
     let set = level_of_chat(level)?;
-    LEVELS.iter().find(|card| card.set == set).map(|card| tr!(card.what))
+    LEVELS.iter().find(|card| card.set == set).map(|card| tr!(crate::os_words::system_words(card.what)))
 }
 
 /// Which level an agent's list has, from what it starts `cursio mcp` with; none for a set that is none of the three.
 pub(super) fn level_of(serve: &[String]) -> Option<config::ToolsSet> {
-    LEVELS.iter().map(|level| level.set).find(|set| set.options().words() == serve)
+    level_of_on(serve, crate::win_help::here())
+}
+
+/// `level_of` for the system that `windows` says (a test is never run as Windows, `win_help::here`): the words of a level are the ones the system writes it with (`ToolsSet::options_on`), exactly, and a
+/// list that has a word more or less is none of them.
+pub(super) fn level_of_on(serve: &[String], windows: bool) -> Option<config::ToolsSet> {
+    LEVELS.iter().map(|level| level.set).find(|set| set.options_on(windows).words() == serve)
+}
+
+/// The level that a list was written as where it is no longer how the system writes the level: the third level has no `--screen` on Windows (`ToolsSet::options_on`, the server there gives no tool of the screen),
+/// and the lists that were put on an agent before that have it. Such a list is only named by its level and is never taken for it: it asks for what the system has not, so the page does not hold it (`stands_of`
+/// says `Other` of it, whichever level is chosen) and only a press of `Update` gives the agent a level again, the one that is chosen. The words of the level as it was written, exactly, as `level_of_on` takes
+/// them: a list that has a word more or less (`--read-only`, an app of the screen, a profile, another scope) is a set of its own, and nothing is taken from a list to make it a level. None where the system
+/// writes the level as it did (a Mac).
+pub(super) fn older_level_of_on(serve: &[String], windows: bool) -> Option<config::ToolsSet> {
+    LEVELS.iter().map(|level| level.set).find(|set| set.options_on(false).words() == serve && set.options_on(windows).words() != serve)
+}
+
+/// What a list starts `cursio mcp` with comes to on the system that `windows` says, as `Options`: the words as they are read (`Options::parse_on`), without the tools of the screen where the system has none (the
+/// server withholds them whatever the list asks for, `Server::new_on`), and so without the apps that they were kept to. None for words that are no options, and for a list that asks for nothing but what the system
+/// has not (`--screen` on Windows): it gives no tool, so nothing is said of what it can do. A list that asks for no group at all (`--scope none`) is as it is everywhere, and what a Mac reads is read as it is.
+fn served_options(serve: &[String], windows: bool) -> Option<Options> {
+    let asked = Options::parse_on(serve, windows).ok()?;
+    if !asked.asks_for_unserved_on(windows) {
+        return Some(asked);
+    }
+    let groups: Vec<crate::mcp::Group> = asked.groups.iter().copied().filter(|group| *group != crate::mcp::Group::Screen).collect();
+    (!groups.is_empty()).then(|| Options { groups, screen_only: Vec::new(), ..asked })
 }
 
 /// The level of the card that goes with what the Threads of a folder are given (`ChatTools::of` the other way round); none for a folder
@@ -279,15 +307,21 @@ impl Stands {
 
     /// The first sentence of what is behind the row, with the chosen level in it where it matters.
     pub(super) fn sentence(&self, wanted: config::ToolsSet) -> String {
+        self.sentence_on(wanted, crate::win_help::here())
+    }
+
+    /// `sentence` for the system that `windows` says. A list that was written as a level before the system wrote it otherwise (`older_level_of_on`) says which level that was, where it is not the one that is chosen; it
+    /// is `Other` all the same, and where it is the one that is chosen it is a set of its own, for it is not what Update would give.
+    pub(super) fn sentence_on(&self, wanted: config::ToolsSet, windows: bool) -> String {
         match self {
             Stands::Working => tr!("Working on it.").to_string(),
             Stands::NotHere => tr_f!("Not on {}.", controls::Host::ThisMac.in_a_sentence()),
             Stands::NoTools => tr!("It cannot use Cursio yet. Give puts the tools on its own list.").to_string(),
-            Stands::Holds(serve) => match level_of(serve) {
+            Stands::Holds(serve) => match level_of_on(serve, windows) {
                 Some(set) => tr_f!("It has the tools at \u{201c}{}\u{201d}.", level_name(set)),
                 None => tr!("It has the tools.").to_string(),
             },
-            Stands::Other(serve) => match level_of(serve) {
+            Stands::Other(serve) => match level_of_on(serve, windows).or_else(|| older_level_of_on(serve, windows)).filter(|set| *set != wanted) {
                 Some(set) => tr_f!(
                     "It has \u{201c}{}\u{201d}; you chose \u{201c}{}\u{201d}. Update gives it the one you chose.",
                     level_name(set),
@@ -304,10 +338,16 @@ impl Stands {
 
     /// The second line of what is behind the row: what the agent can do with the tools it has, or what Give would let it do.
     pub(super) fn can_line(&self, wanted: config::ToolsSet) -> Option<String> {
-        let says = |serve: &[String]| Options::parse(serve).ok().map(|options| options.can_in(|phrase| tr!(phrase).to_string()));
+        self.can_line_on(wanted, crate::win_help::here())
+    }
+
+    /// `can_line` for the system that `windows` says: what an agent can do is what the server gives it there (`served_options`), so a list that still asks for the screen (an older one) is not said to see or work a window
+    /// on a system that has no such tool, and one that asks for nothing else says no line.
+    pub(super) fn can_line_on(&self, wanted: config::ToolsSet, windows: bool) -> Option<String> {
+        let says = |serve: &[String]| served_options(serve, windows).map(|options| options.can_in(|phrase| tr!(phrase).to_string()));
         match self {
             Stands::Holds(serve) | Stands::Other(serve) => says(serve).map(|can| tr_f!("It can {can}.", can = can)),
-            Stands::NoTools => Some(tr_f!("At \u{201c}{}\u{201d} it could {}.", level_name(wanted), wanted.options().can_in(|phrase| tr!(phrase).to_string()))),
+            Stands::NoTools => Some(tr_f!("At \u{201c}{}\u{201d} it could {}.", level_name(wanted), wanted.options_on(windows).can_in(|phrase| tr!(phrase).to_string()))),
             Stands::Elsewhere { command, .. } => Some(tr_f!("It starts {command}.", command = command)),
             Stands::Working | Stands::NotHere | Stands::Cannot(_) | Stands::Apart(..) => None,
         }
