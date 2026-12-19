@@ -1128,6 +1128,8 @@ mod links_responsive;
 mod attachment_stall;
 // A message that waits for its moment, with a file in a folder that stops answering: the tick, the frames of its card and the press on `Send now` wait for none of it, and the files that answer keep their say.
 mod later_stall;
+// `Edit` of a message that waits for its moment and `Put in field` on the card of a message that may not have arrived, with a file in a folder that stops answering: the press is turned away with the file named and changes nothing, and the same press after the folder is back puts all of it once.
+mod later_edit_stall;
 mod shared_index;
 // Words typed on the page of a new pane that has no agent to give them to are kept in the field of the Thread.
 mod start_page_words;

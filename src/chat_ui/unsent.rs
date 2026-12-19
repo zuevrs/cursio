@@ -410,7 +410,8 @@ impl ChatView {
     }
 
     /// `Put in field`: the message goes at the END of the field, after what is written there (a blank line between), with its chips; the caret, the selection and the files of the draft stay as they
-    /// were; the files that went with the message are attached again as a person attaches them, and what is gone is told in the words that attaching a file that is gone has. Nothing is sent.
+    /// were; the files that went with the message are attached again as a person attaches them, and what is gone is told in the words that attaching a file that is gone has. Nothing is sent. The record is
+    /// let go of once the field has the message: where a file's folder does not answer the field is not touched and the card stays, to be pressed again when the folder is back.
     pub(super) fn unsent_put_back(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.who_now(cx);
         let Some(sent) = self.terminal.read(cx).sends().offered(&now).into_iter().find(|sent| sent.trace.id == id).cloned() else { return };
@@ -418,15 +419,29 @@ impl ChatView {
         if send_policy::may_put_back(&sent.trace.who, &now).is_err() {
             return;
         }
+        if !self.put_words_in_field(&sent.words, &sent.chips, &sent.files, window, cx) {
+            return;
+        }
         self.terminal.update(cx, |terminal, _| terminal.sends_mut().take_by_id(id));
-        self.put_words_in_field(&sent.words, &sent.chips, &sent.files, window, cx);
         self.sends_save_now(cx);
     }
 
     /// Words, their chips and the paths of their files are put at the END of the field, after what is written there (a blank line between): the caret, the selection and the files of the draft stay as
     /// they were, and the files are attached again as a person attaches them (what is gone is told in the words that attaching a file that is gone has). Nothing is sent. A message that was
     /// let go of comes back this way (`Put in field`, and `Edit` of a message that waits for a later moment).
-    pub(super) fn put_words_in_field(&mut self, words: &str, chips: &[SavedChip], files: &[String], window: &mut Window, cx: &mut Context<Self>) {
+    ///
+    /// Whether it was done. A file whose folder does not answer is neither known to be there nor known to be gone, and attaching it would drop it with a note while the caller let go of the only record
+    /// that holds it: so the files that the field does not hold yet are asked first, as attaching asks them (`metadata_in_time`), and where one does not answer the Thread says which, nothing is
+    /// changed (not the field, the files, the draft or the caret) and the answer is no. The caller keeps what it holds and the person presses again when the folder is back.
+    pub(super) fn put_words_in_field(&mut self, words: &str, chips: &[SavedChip], files: &[String], window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let fresh: Vec<&String> = files.iter().filter(|path| !self.files.iter().any(|file| &file.path == *path)).collect();
+        let silent = fresh.iter().copied().find(|path| metadata_in_time(Path::new(path.as_str())).is_err_and(|error| error.kind() == std::io::ErrorKind::TimedOut));
+        if let Some(path) = silent {
+            let said = tr_f!("{shown} is not answering.", shown = file_name(path));
+            self.terminal.update(cx, |terminal, cx| terminal.note(&said, cx));
+            cx.notify();
+            return false;
+        }
         let (text, field_chips, selected) = {
             let field = self.composer.read(cx);
             (field.value().to_string(), prompt_chips::kept(field.tokens(), 0), field.selected_range())
@@ -448,13 +463,14 @@ impl ChatView {
         self.empty = text.trim().is_empty();
         self.offering = None;
         self.draft_edited = true;
-        let paths: Vec<PathBuf> = files.iter().filter(|path| !self.files.iter().any(|file| &file.path == *path)).map(PathBuf::from).collect();
+        let paths: Vec<PathBuf> = fresh.into_iter().map(PathBuf::from).collect();
         if !paths.is_empty() {
             self.attach(&paths, cx);
         }
         self.draft_save_now(cx);
         self.focus.focus(window, cx);
         cx.notify();
+        true
     }
 
     /// `Send again`: the same words, chips and files go to the agent as a message of the person's, once. Every check is made again here, at the press: the Thread may have become another since the card

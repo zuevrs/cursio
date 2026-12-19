@@ -328,16 +328,21 @@ impl ChatView {
         }
     }
 
-    /// `Edit`: the message goes at the END of the field, after what is written there, with its chips and files, and is no longer set. Nothing is sent.
+    /// `Edit`: the message goes at the END of the field, after what is written there, with its chips and files, and is no longer set. Nothing is sent. The book and its file let go of the message only
+    /// once the field has it (`put_words_in_field`): where a file's folder does not answer, the Thread says which file, the field is not touched, and the message stays as it was with every file,
+    /// to be edited again when the folder is back.
     pub(super) fn later_edit(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        match self.at_time.book.take(id) {
-            Ok(later) => {
-                let files: Vec<String> = later.files.iter().map(|file| file.path.clone()).collect();
-                self.put_words_in_field(&later.words, &later.chips, &files, window, cx);
-                self.later_save_now(cx);
-            }
-            Err(TooLate::Sending) => self.terminal.update(cx, |terminal, cx| terminal.note(tr!(TOO_LATE), cx)),
-            Err(TooLate::Gone) => {}
+        let Some(later) = self.at_time.book.item().filter(|later| later.id == id).cloned() else { return };
+        if later.is_sending() {
+            self.terminal.update(cx, |terminal, cx| terminal.note(tr!(TOO_LATE), cx));
+            return;
+        }
+        let files: Vec<String> = later.files.iter().map(|file| file.path.clone()).collect();
+        if !self.put_words_in_field(&later.words, &later.chips, &files, window, cx) {
+            return;
+        }
+        if self.at_time.book.take(id).is_ok() {
+            self.later_save_now(cx);
         }
     }
 
