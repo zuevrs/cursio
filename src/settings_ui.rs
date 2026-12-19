@@ -2286,8 +2286,8 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Which scheme the sheet is drawn in, for the tests of the shell that say a sheet that is open turns with the Mac.
-    #[cfg(test)]
+    /// Which scheme the sheet is drawn in: the shell asks it to tell a window that wears the colours of a scheme sheet that is put away from one that wears another look,
+    /// and the tests of the shell say with it that a sheet that is open turns with the Mac.
     pub(crate) fn wears(&self) -> &'static str {
         self.theme.scheme
     }

@@ -412,6 +412,79 @@ fn a_look_that_the_settings_were_trying_when_the_sheet_opened_is_put_back_on_eve
     assert_eq!((worn(cx, &o).0, worn_at(cx, &o, 1)), ("nord", "nord"), "no computer is left in a look that nobody chose");
 }
 
+/// What the open settings are drawn in: the id of the look.
+fn settings_wear(cx: &mut TestAppContext, o: &Opened) -> &'static str {
+    o.shell.read_with(cx, |shell, cx| shell.settings_view().expect("the settings are open").read(cx).wears())
+}
+
+/// What the open settings are told by a pointer or a key: they are on this look (`Some`), or on none.
+fn settings_point(cx: &mut TestAppContext, o: &Opened, look: Option<ThemeChoice>) {
+    let settings = o.shell.read_with(cx, |shell, _| shell.settings_view()).expect("the settings are open");
+    cx.update(|cx| settings.update(cx, |_, cx| cx.emit(SettingsEvent::TryLook(look))));
+}
+
+/// A file is taken up while the sheet is open, and the sheet is put away without a save: the settings are not left in colours that were only tried.
+#[gpui_kit::test]
+fn the_settings_are_not_left_in_the_colours_of_the_sheet_when_a_file_is_taken_up_while_it_is_open_and_it_is_put_away(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
+    ask(cx, &o, |shell, window, cx| shell.open_theme_editor(false, window, cx));
+    typed(cx, &o, Well::Background, "#102030");
+    // Another window, or a hand, wrote a word of the file while the sheet is open: the file is taken up.
+    let config = Config { text_contrast: crate::config::TextContrast::Higher, ..Config::default() };
+    ask(cx, &o, |shell, window, cx| shell.apply_config(config, window, cx));
+    typed(cx, &o, Well::Background, "#304050");
+    ask(cx, &o, |shell, window, cx| shell.close_theme_editor(window, cx));
+    assert_eq!(worn(cx, &o).0, "nord", "the save is cancelled: the window is back in the look it wore");
+    assert_eq!(settings_wear(cx, &o), "nord", "and the settings are not left in colours that were only tried");
+}
+
+/// The window that wears the colours of the sheet is the one that is put back, whichever colours of the sheet it was given.
+#[gpui_kit::test]
+fn the_settings_that_wear_the_colours_of_the_sheet_are_put_back_in_the_look_when_it_is_put_away(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
+    ask(cx, &o, |shell, window, cx| shell.open_theme_editor(false, window, cx));
+    typed(cx, &o, Well::Background, "#102030");
+    let tried = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).theme);
+    let settings = o.shell.read_with(cx, |shell, _| shell.settings_view()).expect("the settings are open");
+    cx.update(|cx| settings.update(cx, |settings, cx| settings.set_theme(tried, cx)));
+    assert_eq!(settings_wear(cx, &o), TRYING_ID, "the settings were dressed in the colours of the sheet");
+    typed(cx, &o, Well::Background, "#304050");
+    ask(cx, &o, |shell, window, cx| shell.close_theme_editor(window, cx));
+    assert_eq!(settings_wear(cx, &o), "nord", "and they are in the look that the window is back in, though the sheet's colours moved after they were given");
+}
+
+/// A window that wears another look than the colours of the sheet was dressed by something else, which a sheet that is put away does not know about: it is left as it is.
+#[gpui_kit::test]
+fn the_settings_that_wear_another_look_than_the_colours_of_the_sheet_are_left_as_they_are_when_it_is_put_away(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
+    let at_rest = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).theme);
+    ask(cx, &o, |shell, window, cx| shell.open_theme_editor(false, window, cx));
+    typed(cx, &o, Well::Background, "#102030");
+    let settings = o.shell.read_with(cx, |shell, _| shell.settings_view()).expect("the settings are open");
+    let another = crate::theme::Theme { scheme: "dracula", ..at_rest };
+    cx.update(|cx| settings.update(cx, |settings, cx| settings.set_theme(another, cx)));
+    ask(cx, &o, |shell, window, cx| shell.close_theme_editor(window, cx));
+    assert_eq!(worn(cx, &o).0, "nord", "the window is back in the look it wore");
+    assert_eq!(settings_wear(cx, &o), "dracula", "the settings that wore another look are not put in the window's from under it");
+}
+
+/// The control of the two above, with no sheet: a look that the pointer is on stays on the window and on the settings when the file is taken up, and goes back when the pointer leaves.
+#[gpui_kit::test]
+fn a_look_that_the_settings_are_on_stays_on_when_the_file_is_taken_up_and_goes_back_when_they_leave(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
+    settings_point(cx, &o, Some(ThemeChoice::from_word("dracula")));
+    assert_eq!((worn(cx, &o).0, settings_wear(cx, &o)), ("dracula", "dracula"));
+    let config = Config { text_contrast: crate::config::TextContrast::Higher, ..Config::default() };
+    ask(cx, &o, |shell, window, cx| shell.apply_config(config, window, cx));
+    assert_eq!((worn(cx, &o).0, settings_wear(cx, &o)), ("dracula", "dracula"), "the file taken up does not end a look that the pointer is on");
+    settings_point(cx, &o, None);
+    assert_eq!((worn(cx, &o).0, settings_wear(cx, &o)), ("nord", "nord"), "and the pointer leaving puts back the look that was worn");
+}
+
 /// A frame is drawn, so that the window has the tree of what is on it: the place that the keyboard goes back to is looked for there.
 fn draw(cx: &mut TestAppContext, o: &Opened) {
     cx.run_until_parked();

@@ -88,7 +88,27 @@ impl Shell {
         open.on.update(cx, |workspace, cx| workspace.put_colours_back(window, cx));
         self.editor_gives_the_keyboard_back(open.back_to, &open.on, window, cx);
         self.take_up_the_side(open.flipped, window, cx);
+        self.put_back_the_windows_in_the_colours_of_the_sheet(cx);
         cx.notify();
+    }
+
+    /// The windows beside the sheet that wear its colours are put in the look the window is back in: the settings window and the sheet of Customize. A file taken up while the sheet was open
+    /// dressed them in the colours that were only being tried (`apply_config`), and a sheet that is put away without a save writes nothing that would take those colours from them. A window
+    /// that wears any other look is left as it is: something else dressed it, and this does not know what.
+    fn put_back_the_windows_in_the_colours_of_the_sheet(&mut self, cx: &mut Context<Self>) {
+        let theme = self.local().read(cx).theme;
+        self.in_settings_window(cx, |settings, _, cx| {
+            if settings.wears() == edit::TRYING_ID {
+                settings.set_theme(theme, cx);
+            }
+        });
+        if let Some(sheet) = &self.customize {
+            sheet.update(cx, |sheet, cx| {
+                if sheet.wears() == edit::TRYING_ID {
+                    sheet.set_theme(theme, cx);
+                }
+            });
+        }
     }
 
     /// The keyboard goes back to the place that had it when the sheet was opened, where the window can say that place is still there (a question of an agent that was waiting is not taken
@@ -123,6 +143,7 @@ impl Shell {
         open.on.update(cx, |workspace, cx| workspace.keep_saved_look(id, window, cx));
         self.editor_gives_the_keyboard_back(open.back_to, &open.on, window, cx);
         self.take_up_the_side(open.flipped, window, cx);
+        self.put_back_the_windows_in_the_colours_of_the_sheet(cx);
         cx.notify();
     }
 
