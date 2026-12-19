@@ -136,7 +136,7 @@ impl Preview {
             return;
         };
         let now_tokens = edit::tokens_of(command, &self.keys);
-        let incoming: Vec<Incoming> = chords.iter().map(|portable| Incoming { portable: portable.clone(), chord: portable.on(self.here) }).collect();
+        let incoming = incoming_of(chords, self.from, self.here);
         let wanted: Vec<Token> = incoming.iter().filter_map(|one| one.chord.clone()).map(Token::Chord).collect();
         if wanted.len() == incoming.len() && wanted == now_tokens {
             self.same += 1;
@@ -287,6 +287,23 @@ impl Preview {
         }
         changes
     }
+}
+
+/// The keys that a file gives a command, as the computer `here` says them, each key once. Command and Control of a Mac are the one Control of Windows, so two keys of a file can be one key there, and the
+/// keymap reads a key that is said twice as one key (`edit::tokens_of`), as the Keyboard page leaves it (`edit::with`). Of two keys that come to the same one, the key that comes by changing the
+/// modifier stays in the place of the first, so that the row says so and is not ticked for the person.
+fn incoming_of(chords: &[Portable], from: Platform, here: Platform) -> Vec<Incoming> {
+    let mut incoming: Vec<Incoming> = Vec::new();
+    for portable in chords {
+        let one = Incoming { portable: portable.clone(), chord: portable.on(here) };
+        let held = one.chord.as_ref().and_then(|chord| incoming.iter().position(|had| had.chord.as_ref() == Some(chord)));
+        match held {
+            Some(at) if one.portable.moves_a_modifier(from, here) && !incoming[at].portable.moves_a_modifier(from, here) => incoming[at] = one,
+            Some(_) => {}
+            None => incoming.push(one),
+        }
+    }
+    incoming
 }
 
 /// The words of a row of keys, as `config.toml` keeps them.

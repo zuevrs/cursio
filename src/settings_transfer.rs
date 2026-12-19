@@ -34,6 +34,8 @@ pub(crate) mod fixtures_tests;
 #[cfg(test)]
 mod keys_tests;
 #[cfg(test)]
+mod mixed_tests;
+#[cfg(test)]
 mod preview_tests;
 #[cfg(test)]
 mod target_tests;
