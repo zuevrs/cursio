@@ -21,6 +21,14 @@ use super::Fault;
 use std::path::Path;
 use std::path::PathBuf;
 
+/// The folder, beside the file, that holds a folder of its own for each assistant that works in no Project of the person's.
+const HOMES: &str = "assistant-homes";
+
+/// Whether `root`, the folder of an allowance, is the folder of its own of some assistant (`Store::home_of`): it is no Project that a person named, so it is not offered, shown or taken back as one.
+pub fn is_home(root: &str) -> bool {
+    Path::new(root).parent().and_then(Path::parent).and_then(Path::file_name).is_some_and(|name| name == std::ffi::OsStr::new(HOMES))
+}
+
 /// A handle on the file of the assistants. It holds no copy of what is in it: every call reads the file, so a window that was opened long ago sees what another changed since.
 #[derive(Clone, Debug)]
 pub struct Store {
@@ -43,6 +51,15 @@ impl Store {
     #[cfg(test)]
     pub fn with_clock(self, clock: fn() -> u64) -> Store {
         Store { clock, ..self }
+    }
+
+    /// The folder of its own that the assistant `id`, called `name`, works in where no Project is allowed to it: a place made for it alone, in Cursio's own folder beside the file, which is no Project
+    /// of the person's, so that nothing of theirs is within reach of its first conversation. The id is what no other assistant has; the leaf is the name, so that a card that says where it works reads it.
+    pub fn home_of(&self, id: &AssistantId, name: &str) -> PathBuf {
+        let leaf: String = name.chars().filter(|letter| letter.is_alphanumeric() || matches!(letter, ' ' | '-' | '_')).collect();
+        let leaf = leaf.trim();
+        let base = self.file.parent().map_or_else(|| PathBuf::from(HOMES), |dir| dir.join(HOMES));
+        base.join(id.as_str()).join(if leaf.is_empty() { "Assistant" } else { leaf })
     }
 
     /// What the file looks like from the outside, when it was written and how long it is, with nothing read of it: a window that holds a reading of the file looks at this to know that another

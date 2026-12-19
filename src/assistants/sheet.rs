@@ -13,7 +13,7 @@ use super::lifecycle::Edit;
 use super::names;
 use super::record::{Allowed, Assistant, Draft, Scope, Seat};
 use super::snapshot::Snapshot;
-use super::store::Store;
+use super::store::{Store, is_home};
 use std::path::{Path, PathBuf};
 
 /// Which assistant a sheet is for.
@@ -76,8 +76,8 @@ fn seat_of(agent: &str, model: &str) -> Seat {
 }
 
 impl Fields {
-    /// An empty sheet for an assistant of `reach`, with the Project of the folder that the person is in already named where there is one: they asked from there, and one that goes nowhere is the
-    /// thing they would have to name first.
+    /// An empty sheet for an assistant of `reach`, with the Project of the folder that the person is in already named where there is one: they asked from there. Where none is named a personal
+    /// assistant is made all the same, and works in a folder of its own (`settle_home`).
     pub fn empty(reach: Reach, folder: Option<PathBuf>) -> Fields {
         Fields { name: String::new(), role: String::new(), reach, agent: String::new(), model: String::new(), works_agent: String::new(), works_model: String::new(), folders: folder.into_iter().collect() }
     }
@@ -93,11 +93,13 @@ impl Fields {
             model: one.talks.model.clone().unwrap_or_default(),
             works_agent: works.map(|seat| seat.agent.clone()).unwrap_or_default(),
             works_model: works.and_then(|seat| seat.model.clone()).unwrap_or_default(),
-            folders: one.allowed.iter().map(|allowed| PathBuf::from(&allowed.root)).collect(),
+            // The folder of its own that a personal assistant works in where it has no Project (`settle_home`) is no Project that a person named: the sheet does not show it.
+            folders: one.allowed.iter().filter(|allowed| !is_home(&allowed.root)).map(|allowed| PathBuf::from(&allowed.root)).collect(),
         }
     }
 
-    /// The first thing that is missing, none when the sheet can be saved as far as what it holds goes (what the disk and the other assistants say is `save`'s).
+    /// The first thing that is missing, none when the sheet can be saved as far as what it holds goes (what the disk and the other assistants say is `save`'s). A Project's own assistant needs its
+    /// Project; a personal one needs none: where none is chosen it works in a folder of its own until one is allowed to it (`settle_home`).
     pub fn missing(&self) -> Option<Missing> {
         if self.name.trim().is_empty() {
             Some(Missing::Name)
@@ -108,12 +110,6 @@ impl Fields {
         } else {
             None
         }
-    }
-
-    /// The first thing that is missing for what `form` saves: what `missing` says, and for a NEW assistant of either kind a Project too, for one that is allowed nowhere cannot be opened and the
-    /// person would have to find that out afterwards. A change of one that has none is not refused for it: taking every Project back is a thing a person may mean.
-    pub fn missing_in(&self, form: &Form) -> Option<Missing> {
-        self.missing().or_else(|| (matches!(form, Form::New) && self.folders.is_empty()).then_some(Missing::Project))
     }
 
     /// The agent that it talks with and the one that does its work, where that is another one: the same agent with the same model is the one agent. A model typed for the work where «the same
@@ -181,6 +177,20 @@ pub fn allow(store: &Store, id: &AssistantId, folder: &Path) -> Result<Assistant
     })
 }
 
+/// Gives a personal assistant that is allowed in nothing a folder of its own to work in (`Store::home_of`): made now, empty, and allowed to it alone, so that it can be talked to with no Project and
+/// reaches none of the person's. It is no Project that anyone named (`is_home`: the sheet does not show it and a change of the Projects leaves it). An assistant that has any allowance, and one that is
+/// a Project's own, is left as it is. Says whether a folder was made.
+pub fn settle_home(store: &Store, id: &AssistantId) -> Result<bool, Fault> {
+    let one = store.read().get(id).cloned().ok_or_else(|| Fault::Unknown(id.clone()))?;
+    if !one.is_active() || one.scope != Scope::Personal || !one.allowed.is_empty() {
+        return Ok(false);
+    }
+    let home = store.home_of(id, &one.name);
+    crate::atomic_file::make_private_folders(&home).map_err(|error| Fault::Disk(crate::io_words::why(&error)))?;
+    allow(store, id, &home)?;
+    Ok(true)
+}
+
 /// The revision of the assistant `id` now: what the next step of a change is made from, for every step moves it.
 fn revision_of(snapshot: &Snapshot, id: &AssistantId, was: u64) -> u64 {
     snapshot.get(id).map_or(was, |one| one.revision)
@@ -212,6 +222,10 @@ fn change(snapshot: &mut Snapshot, id: &AssistantId, seen: u64, fields: &Fields,
     at = revision_of(snapshot, id, at);
     if before.scope == Scope::Personal {
         for have in &before.allowed {
+            // Its folder of its own is no Project that the sheet shows or the person named: a change of the Projects leaves it, and with it what is tied to it.
+            if is_home(&have.root) {
+                continue;
+            }
             if !wanted.iter().any(|want| want.project == have.project) {
                 snapshot.revoke(id, at, &have.project, now)?;
                 at = revision_of(snapshot, id, at);
@@ -273,7 +287,7 @@ pub fn consequences(snapshot: &Snapshot, form: &Form, fields: &Fields) -> Vec<Co
     }
     if one.scope == Scope::Personal {
         let wanted: Vec<_> = fields.folders.iter().filter_map(|folder| boundary::grant("", folder, 0).ok()).collect();
-        for have in &one.allowed {
+        for have in one.allowed.iter().filter(|have| !is_home(&have.root)) {
             if !wanted.iter().any(|want| want.project == have.project) {
                 said.push(Consequence::TakenBack { root: have.root.clone(), conversations: conversations(one, None, Some(&have.project)) });
             }

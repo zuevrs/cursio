@@ -131,10 +131,14 @@ fn leaving_the_card_allows_nothing_and_a_folder_that_is_gone_is_said_in_one_line
     assert_eq!(allowed_in(&store, &wren), [two.to_string_lossy().to_string()]);
 }
 
+// MENDED TO THE NEW FACT: with no Project to offer the press used to say so and open nothing, so that an assistant that was allowed nowhere could not be talked to at all. It works in a folder of its own
+// now, as one that is made with no Project does: no card is opened, it is allowed in that folder and in no Project, and its Thread opens there.
 #[gpui_kit::test]
-fn with_no_project_to_offer_the_press_says_so_and_opens_no_card(cx: &mut TestAppContext) {
+fn with_no_project_to_offer_the_press_opens_no_card_and_the_assistant_works_in_a_folder_of_its_own(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
     let (opened, store) = scene(cx, "allow-none", &[(TAB, "one")]);
     let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude"]);
     cx.update(|cx| ws.update(cx, |ws, _| ws.projects.recents = Recents::new(&[])));
     let wren = store.create(personal("Wren")).expect("made");
     changed(cx, &ws);
@@ -143,5 +147,8 @@ fn with_no_project_to_offer_the_press_says_so_and_opens_no_card(cx: &mut TestApp
         ws.talk_to_assistant(wren.as_str(), window, cx);
     });
     assert!(card(cx, &ws).is_none(), "a card with nothing to choose from is no card");
-    assert_eq!((allowed_in(&store, &wren), counts(cx, &ws)), (Vec::new(), before), "nothing was allowed or opened");
+    let own = allowed_in(&store, &wren);
+    assert!(own.len() == 1 && crate::assistants::store::is_home(&own[0]), "it is allowed in a folder of its own and in no Project: {own:?}");
+    assert_eq!(counts(cx, &ws), (before.0 + 1, before.1 + 1), "and its Thread is opened there");
+    assert_eq!(ws.read_with(cx, |ws, cx| ws.assistant_in_front(cx)), Some(wren), "in front");
 }

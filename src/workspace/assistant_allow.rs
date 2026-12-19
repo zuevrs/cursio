@@ -70,7 +70,8 @@ impl Card {
 }
 
 impl Workspace {
-    /// Opens the card for `id`, over the point `anchor` where there is one. False where the window lists no Project to choose from: the sheet is the way to a folder that it does not list.
+    /// Opens the card for `id`, over the point `anchor` where there is one. False where the window lists no Project to choose from: a press on the assistant works in a folder of its own then
+    /// (`assistant_do`), and the sheet is the way to a folder that the window does not list.
     pub(super) fn open_assistant_allow(
         &mut self,
         id: AssistantId,

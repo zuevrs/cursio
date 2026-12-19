@@ -554,10 +554,16 @@ impl Workspace {
             }
             Act::Allow(id) => {
                 // It has no Project to work in: a card over the line that was pressed asks which one, and its Thread opens once the person has allowed it. The sheet that changes it is not opened: the
-                // person asked for the conversation and not for a change. Where the window lists no Project there is nothing to choose, and that is said.
+                // person asked for the conversation and not for a change. Where the window lists no Project there is nothing to choose: a personal assistant works in a folder of its own then, as one that
+                // was made with no Project does, and its Thread opens there.
                 let anchor = self.assistants.asked_at.take();
-                if self.open_assistant_allow(id, anchor, window, cx) {
+                if self.open_assistant_allow(id.clone(), anchor, window, cx) {
                     Said::Shown
+                } else if self.assistant_settle_home(&id) {
+                    match self.assistant_act(id.as_str(), cx) {
+                        Act::Allow(_) => self.assistant_cannot(tr!("No Project yet: open a folder first").to_string(), cx),
+                        act => self.assistant_do(act, window, cx),
+                    }
                 } else {
                     self.assistant_cannot(tr!("No Project yet: open a folder first").to_string(), cx)
                 }

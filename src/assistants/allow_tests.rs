@@ -4,7 +4,9 @@
 use super::Fault;
 use super::fixtures::{place, store_at};
 use super::record::Scope;
-use super::sheet::{Fields, Form, Missing, Reach, allow, save};
+use super::id::AssistantId;
+use super::sheet::{Fields, Form, Missing, Reach, allow, consequences, save, settle_home};
+use super::store::is_home;
 use std::path::PathBuf;
 
 fn folders(tag: &str) -> (PathBuf, PathBuf) {
@@ -20,18 +22,18 @@ fn fields(reach: Reach, folders: &[&PathBuf]) -> Fields {
     Fields { name: "ada".into(), agent: "claude".into(), folders: folders.iter().map(|folder| (*folder).clone()).collect(), ..Fields::empty(reach, None) }
 }
 
+// MENDED TO THE NEW FACT: a new personal assistant needed a Project, for one that was allowed nowhere could not be opened. It needs none now: where none is chosen it works in a folder of its own
+// (`settle_home`), so it can be talked to with no Project, and a Project's own assistant still needs its Project.
 #[test]
-fn a_new_assistant_of_either_kind_needs_a_project_and_a_changed_one_does_not() {
+fn a_new_personal_assistant_needs_no_project_and_a_projects_own_needs_its_one() {
     let (one, _) = folders("missing");
+    assert_eq!(fields(Reach::Personal, &[]).missing(), None, "a personal one with no Project works in a folder of its own");
+    assert_eq!(fields(Reach::Project, &[]).missing(), Some(Missing::Project), "a Project's own needs the Project that it belongs to");
     for reach in [Reach::Personal, Reach::Project] {
-        assert_eq!(fields(reach, &[]).missing_in(&Form::New), Some(Missing::Project), "{reach:?}: one that is allowed nowhere cannot be opened");
-        assert_eq!(fields(reach, &[&one]).missing_in(&Form::New), None, "{reach:?}");
+        assert_eq!(fields(reach, &[&one]).missing(), None, "{reach:?}");
     }
-    let id = super::id::AssistantId::parse(&format!("asst-{}", "0".repeat(32))).expect("the shape of an id");
-    let edit = Form::Edit { id, seen: 1 };
-    assert_eq!(fields(Reach::Personal, &[]).missing_in(&edit), None, "taking every Project back is something a person may mean");
     let nameless = Fields { name: String::new(), ..fields(Reach::Personal, &[]) };
-    assert_eq!(nameless.missing_in(&Form::New), Some(Missing::Name), "the name is asked for first, as before");
+    assert_eq!(nameless.missing(), Some(Missing::Name), "the name is asked for first, as before");
 }
 
 #[test]
@@ -87,4 +89,71 @@ fn a_folder_that_is_gone_is_refused_and_writes_nothing() {
     std::fs::remove_dir_all(&one).unwrap();
     assert!(matches!(allow(&store, &id, &one), Err(Fault::Place(_))));
     assert_eq!(store.read().get(&id).unwrap().revision, before);
+}
+
+#[test]
+fn a_personal_assistant_with_no_project_gets_a_folder_of_its_own_that_the_sheet_does_not_show_and_a_change_leaves() {
+    let (one, _) = folders("home");
+    let store = store_at(&place("home"));
+    let id = save(&store, &Form::New, &fields(Reach::Personal, &[]), "").unwrap();
+    assert!(store.read().get(&id).unwrap().allowed.is_empty(), "saving allows it nowhere: its folder is made when it is asked for");
+
+    assert!(settle_home(&store, &id).unwrap(), "a folder is made for it");
+    let kept = store.read().get(&id).unwrap().clone();
+    assert_eq!(kept.allowed.len(), 1, "allowed in that folder and in no other");
+    assert!(is_home(&kept.allowed[0].root), "and it is said to be the folder of its own: {}", kept.allowed[0].root);
+    let home = PathBuf::from(&kept.allowed[0].root);
+    assert!(home.is_dir() && std::fs::read_dir(&home).unwrap().next().is_none(), "it is there, and empty");
+    let real_one = std::fs::canonicalize(&one).unwrap();
+    assert!(!home.starts_with(&real_one) && !real_one.starts_with(&home), "it lies in none of the person's folders");
+    assert!(store.read().usable_in("", &home).len() == 1 && store.read().usable_in("", &one).is_empty(), "it may be used there and in no Project");
+    assert!(!settle_home(&store, &id).unwrap(), "asked again, it has one: nothing is made");
+    assert_eq!(store.read().get(&id).unwrap().revision, kept.revision, "and nothing is written");
+
+    // The sheet of a change is made without it, and a change of the Projects leaves it where it is.
+    let sheet = Fields::of(&kept);
+    assert!(sheet.folders.is_empty(), "the sheet shows no Project: {:?}", sheet.folders);
+    let edit = Form::Edit { id: id.clone(), seen: kept.revision };
+    assert!(consequences(&store.read(), &edit, &sheet).is_empty(), "keeping what it has says nothing of its folder");
+    let with_one = Fields { folders: vec![one.clone()], ..sheet };
+    save(&store, &edit, &with_one, "").unwrap();
+    let after = store.read().get(&id).unwrap().clone();
+    assert_eq!(after.allowed.len(), 2, "the Project is allowed and its folder of its own stays");
+    assert!(after.allowed.iter().any(|have| is_home(&have.root)));
+    let again = Form::Edit { id: id.clone(), seen: after.revision };
+    save(&store, &again, &Fields { folders: Vec::new(), ..with_one }, "").unwrap();
+    let last = store.read().get(&id).unwrap().clone();
+    assert!(last.allowed.len() == 1 && is_home(&last.allowed[0].root), "the Project is taken back and its folder of its own stays: {:?}", last.allowed);
+}
+
+#[test]
+fn a_folder_of_its_own_is_made_only_for_a_personal_assistant_in_use_that_is_allowed_nowhere() {
+    let (one, _) = folders("home-kinds");
+    let store = store_at(&place("home-kinds"));
+    let own = save(&store, &Form::New, &fields(Reach::Project, &[&one]), "").unwrap();
+    assert!(!settle_home(&store, &own).unwrap(), "a Project's own has its Project");
+    let in_a_project = save(&store, &Form::New, &Fields { name: "ben".into(), ..fields(Reach::Personal, &[&one]) }, "").unwrap();
+    assert!(!settle_home(&store, &in_a_project).unwrap(), "one that is allowed in a Project needs none");
+    let away = save(&store, &Form::New, &Fields { name: "cy".into(), ..fields(Reach::Personal, &[]) }, "").unwrap();
+    let seen = store.read().get(&away).unwrap().revision;
+    store.archive(&away, seen).unwrap();
+    assert!(!settle_home(&store, &away).unwrap(), "one that was put away is not given anything");
+    assert!(store.read().get(&away).unwrap().allowed.is_empty());
+    let nobody = AssistantId::parse(&format!("asst-{}", "9".repeat(32))).expect("the shape of an id");
+    assert!(matches!(settle_home(&store, &nobody), Err(Fault::Unknown(_))), "and none that is not there");
+}
+
+#[test]
+fn a_folder_of_its_own_is_told_by_where_it_lies_and_is_named_by_the_name_without_its_separators() {
+    let store = store_at(&place("home-name"));
+    let id = AssistantId::parse(&format!("asst-{}", "1".repeat(32))).expect("the shape of an id");
+    for (name, leaf) in [("Ada", "Ada"), ("a/b", "ab"), ("..", "Assistant"), ("   ", "Assistant"), ("Ünï", "Ünï"), ("", "Assistant")] {
+        let home = store.home_of(&id, name);
+        assert!(is_home(&home.to_string_lossy()), "{name:?} gives a folder of its own: {home:?}");
+        assert_eq!(home.file_name().and_then(|found| found.to_str()), Some(leaf), "{name:?}");
+        assert_eq!(home.parent().and_then(|up| up.file_name()).and_then(|found| found.to_str()), Some(id.as_str()), "one folder under its id, whatever the name has in it");
+    }
+    for root in ["/home/me/Projects/cursio", "/x/assistant-homes/Ada", "/x/assistant-homes", ""] {
+        assert!(!is_home(root), "{root:?} is no folder of its own");
+    }
 }

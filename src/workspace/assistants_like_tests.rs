@@ -57,15 +57,14 @@ fn a_sheet_made_like_an_assistant_has_its_role_and_agent_and_none_of_its_ties_an
     with(cx, handle, &ws, |ws, window, cx| ws.save_assistant_sheet(window, cx));
     assert!(held(cx, &ws).is_some(), "a Project's assistant with no Project is refused, and the sheet stays");
     assert_eq!(store.read().all().len(), 1, "nothing was made by the refusal");
-    // MENDED TO THE NEW FACT: a personal assistant with no Project used to be made, and it could not be opened anywhere. A new assistant of either kind needs a Project now, so the same
-    // refusal stands for it, and what is made is made with the one Project that the person chose.
-    with(cx, handle, &ws, |ws, window, cx| {
+    // MENDED TO THE NEW FACT: a personal assistant with no Project used to be refused as well, because it could not be opened anywhere. It needs none now (it works in a folder of its own that is none
+    // of the person's), so a Project's own assistant is the only one that is refused for lacking one; the test goes on with a personal one that the person gives the one Project.
+    with(cx, handle, &ws, |ws, _, _| {
         let sheet = ws.assistants.sheet.as_mut().expect("the sheet is open");
         sheet.fields.reach = Reach::Personal;
-        ws.save_assistant_sheet(window, cx);
+        assert!(sheet.fields.missing().is_none(), "a personal assistant with no Project is not refused for that");
     });
-    assert!(held(cx, &ws).is_some(), "a personal assistant with no Project is refused as well, and the sheet stays");
-    assert_eq!(store.read().all().len(), 1, "nothing was made by that refusal either");
+    assert!(held(cx, &ws).is_some() && store.read().all().len() == 1, "and asking made nothing: the sheet stays");
     with(cx, handle, &ws, |ws, window, cx| {
         let sheet = ws.assistants.sheet.as_mut().expect("the sheet is open");
         sheet.fields.folders = vec![root.clone()];

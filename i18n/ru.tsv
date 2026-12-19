@@ -12456,7 +12456,9 @@ Allow & open	Разрешить и открыть
 Choose a Project for {name}	Выберите Проект для «{name}»
 Choose the Project it works in	Выберите Проект, в котором он работает
 Choose a Project	Выберите Проект
-None allowed yet	Пока ни один Проект не разрешён
+No Project	Без Проекта
+It works in a folder of its own	Работает в своей папке
+Another agent or model does its work	Работу выполняет другой агент или модель
 No agent is installed here yet	Здесь пока не установлен ни один агент
 {n} Project	{n} проект	{n} проекта	{n} проектов
 Check mic	Проверить микрофон

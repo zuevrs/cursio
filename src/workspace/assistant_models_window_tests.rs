@@ -118,7 +118,10 @@ fn a_model_is_picked_with_the_keys_or_typed_and_the_choice_of_the_agent_is_a_pic
     press_key(cx, handle, "enter");
     assert_eq!(held(cx, &ws), Some(("haiku".to_string(), String::new())));
 
-    // An id that no list has: typed, offered as the id to use, and taken as it was written.
+    // An id that no list has: typed, offered as the id to use, and taken as it was written. MENDED TO THE NEW FACT: the line of the model that does its work is shown once a person has said that another
+    // agent or model does it; an assistant has one pair of agent and model until then.
+    assert!(drawn(cx, handle, "assistant-sheet-works-model").is_empty(), "the model for the work is not on the sheet until a person asks for another");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-executor");
     click(cx, handle, "assistant-sheet", "assistant-sheet-works-model");
     type_in_sheet(cx, handle, &ws, "my-gateway/x-1");
     assert_eq!(rows_of(cx, handle, "assistant-sheet-works-model"), ["typed"], "nothing is found, and the id is offered");

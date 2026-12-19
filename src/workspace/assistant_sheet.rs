@@ -7,9 +7,11 @@
 //!
 //! WHAT IT SAYS BEFORE IT SAVES is the standing of the agent that was chosen where it is not simply ready (signed out, not installed, not here, with the one thing to do about it), and, for one
 //! that is changed, what the change does to the conversations it already has (`assistants::sheet::consequences`). It says one thing about what is wrong at a time, and never `Ready` for an agent
-//! that was only found. A NEW assistant needs a Project: the one of the folder that the person is in is already chosen where the window lists it, and the agent of the Thread in front too.
-//! `Create & open` makes the assistant and opens its Thread with the keyboard in the message field and nothing sent: no task is given and no message is made for the person. What the sheet asks
-//! and how it saves is `crate::assistants::sheet`; this file draws it and takes the keys.
+//! that was only found. A NEW assistant needs no Project: the one of the folder that the person is in is already chosen where the window lists it, and the agent of the Thread in front too, and
+//! with none chosen it works in a folder of its own that is none of the person's (`assistants::sheet::settle_home`); a folder that is no listed Project is chosen with the system's own dialog,
+//! as a separate step. The list of the Projects of one that is changed is a set of ticks: it has its own `Done`, and a press anywhere else in the sheet, or Esc, puts it away before the sheet itself
+//! is left. `Create & open` makes the assistant and opens its Thread with the keyboard in the message field and nothing sent: no task is given and no message is made for the person. What the sheet
+//! asks and how it saves is `crate::assistants::sheet`; this file draws it and takes the keys.
 //!
 //! The sheet reads the disk once, when it is opened. What the draw asks at each frame is what the window already holds.
 
@@ -73,6 +75,8 @@ pub(super) enum Stop {
     Model,
     WorksAgent,
     WorksModel,
+    /// The line that says whether another agent does its work: the one pair of agent and model is what an assistant has until a person sets another up.
+    Executor,
 }
 
 /// An agent that the sheet offers: the key of its card, its name and, where it is not simply ready, the one word that says how it stands.
@@ -130,9 +134,11 @@ pub(super) struct Sheet {
     focus: FocusHandle,
     stop: Stop,
     more: bool,
+    /// Whether another agent, or another model, does its work: off until a person sets it up, and on at once for an assistant that has one (what it has is kept).
+    executor: bool,
     /// The list under `Agent`, `Project` or one of the models that is open, where one is: a press on the line opens it and a pick, Return or Esc puts it away.
     open: Option<Stop>,
-    /// The Project that the arrows are on.
+    /// The Project that the arrows are on: the one that is chosen, and where none is the first.
     at: usize,
     agents: Vec<Offered>,
     folders: Vec<PathBuf>,
@@ -154,7 +160,10 @@ impl Sheet {
             if matches!(self.form, Which::New) {
                 stops.push(Stop::Reach);
             }
-            stops.extend([Stop::Model, Stop::WorksAgent, Stop::WorksModel]);
+            stops.extend([Stop::Model, Stop::Executor]);
+            if self.shows_executor() {
+                stops.extend([Stop::WorksAgent, Stop::WorksModel]);
+            }
         }
         stops
     }
@@ -268,6 +277,75 @@ impl Sheet {
             self.fields.folders.retain(|have| *have != folder);
         } else {
             self.fields.folders.push(folder);
+        }
+        self.fault = None;
+        self.refused = None;
+    }
+
+    /// The next or the previous of the Projects listed, as the arrows choose one, from the one that is chosen and not from the top of the list: where none is chosen Down chooses the first, and
+    /// Up from the first chooses none again for a personal assistant, as `No Project` stands before the rows of its list. A Project's own has no such row: Up stays on its first.
+    fn step_project(&mut self, forward: bool) {
+        if self.folders.is_empty() {
+            return;
+        }
+        let now = self.fields.folders.first().and_then(|chosen| self.folders.iter().position(|folder| folder == chosen));
+        let to = match (now, forward) {
+            (None, true) => Some(0),
+            (None, false) => None,
+            (Some(at), true) => Some((at + 1).min(self.folders.len() - 1)),
+            (Some(at), false) if at > 0 => Some(at - 1),
+            (Some(_), false) => (self.fields.reach == Reach::Project).then_some(0),
+        };
+        match to {
+            Some(at) => {
+                self.at = at;
+                self.fields.folders = vec![self.folders[at].clone()];
+            }
+            None => self.fields.folders.clear(),
+        }
+        self.fault = None;
+        self.refused = None;
+    }
+
+    /// No Project: the assistant works in a folder of its own. The list goes away with the pick.
+    fn choose_no_project(&mut self) {
+        self.fields.folders.clear();
+        self.open = None;
+        self.fault = None;
+        self.refused = None;
+    }
+
+    /// A folder that the system's dialog gave is one of the Projects of this sheet from then on: listed where it was not, and chosen as a pick of the list chooses (one that is allowed already stays
+    /// ticked where the Projects are a set).
+    fn take_folder(&mut self, folder: PathBuf) {
+        let at = match self.folders.iter().position(|have| *have == folder) {
+            Some(at) => at,
+            None => {
+                self.folders.push(folder);
+                self.folders.len() - 1
+            }
+        };
+        if self.one_project() || !self.is_allowed(at) {
+            self.toggle_folder(at);
+        } else {
+            self.at = at;
+        }
+    }
+
+    /// Whether the two lines of another agent's work are shown: once a person has switched them on, and for as long as anything is set in them (what an assistant has is shown, and is kept).
+    fn shows_executor(&self) -> bool {
+        self.executor || !self.fields.works_agent.is_empty() || !self.fields.works_model.is_empty()
+    }
+
+    /// Whether another agent, or another model, does its work. Off, what was set for it is gone with it: nothing but a person's own word sets another one up.
+    fn set_executor(&mut self, on: bool) {
+        self.executor = on;
+        if !on {
+            self.fields.works_agent.clear();
+            self.fields.works_model.clear();
+            if self.open == Some(Stop::WorksModel) {
+                self.open = None;
+            }
         }
         self.fault = None;
         self.refused = None;
@@ -466,7 +544,10 @@ impl Workspace {
                 fields.folders = folders.clone();
             }
         }
-        let more = !fields.model.is_empty() || !fields.works_agent.is_empty() || !fields.works_model.is_empty();
+        // What an assistant has for its work is kept as it is: another agent or model is shown, and is kept, where it has one; where it has none the sheet has none until a person sets one up.
+        let executor = !fields.works_agent.is_empty() || !fields.works_model.is_empty();
+        let more = !fields.model.is_empty() || executor;
+        let at = fields.folders.first().and_then(|chosen| folders.iter().position(|folder| folder == chosen)).unwrap_or(0);
         let focus = cx.focus_handle();
         let name_focus = name.read(cx).focus.clone();
         self.assistants.sheet = Some(Sheet {
@@ -485,8 +566,9 @@ impl Workspace {
             focus,
             stop: Stop::Name,
             more,
+            executor,
             open: None,
-            at: 0,
+            at,
             agents,
             folders,
             anchor: None,
@@ -552,7 +634,7 @@ impl Workspace {
     /// What the sheet has been given, as one press of Save would see it: the standing of the agent that was chosen, and why the save is refused where it is.
     pub(super) fn save_assistant_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(sheet) = self.assistants.sheet.as_mut() else { return };
-        if let Some(missing) = sheet.fields.missing_in(&sheet.form) {
+        if let Some(missing) = sheet.fields.missing() {
             let (stop, words) = match missing {
                 Missing::Name => (Stop::Name, tr!("Give it a name")),
                 Missing::Agent => (Stop::Agent, tr!("Choose the agent it talks with")),
@@ -569,6 +651,7 @@ impl Workspace {
             Ok(id) => {
                 self.assistants.forget();
                 self.assistants.sheet = None;
+                self.assistant_settle_home(&id);
                 match form {
                     // `Create & open`: its Thread opens with the keyboard in the message field, and nothing is sent. Where its agent cannot be started the assistant is made all the same and
                     // the window says what is the matter, so that what was typed is not lost.
@@ -599,6 +682,17 @@ impl Workspace {
                 cx.notify();
             }
         }
+    }
+
+    /// A personal assistant that is allowed in no Project (a new one with none chosen, or one that was changed to none) is given a folder of its own to work in (`assistants::sheet::settle_home`), so that it
+    /// can be talked to with no Project and reaches none of the person's. Where the folder cannot be made nothing is said here: the assistant is made all the same, and a press on it asks for a Project.
+    /// Says whether a folder was made.
+    pub(super) fn assistant_settle_home(&mut self, id: &AssistantId) -> bool {
+        let made = crate::assistants::sheet::settle_home(&self.assistants.store, id).unwrap_or(false);
+        if made {
+            self.assistants.forget();
+        }
+        made
     }
 
     /// The standing of the agent that the sheet has chosen for a part, as it is now.
@@ -644,6 +738,8 @@ impl Workspace {
                     cx.notify();
                 } else if stop == Stop::More && !typing {
                     self.assistant_sheet_more(window, cx);
+                } else if stop == Stop::Executor && !typing {
+                    self.assistant_sheet_executor(window, cx);
                 } else {
                     self.save_assistant_sheet(window, cx);
                 }
@@ -672,15 +768,7 @@ impl Workspace {
                     // Where the Project is ONE choice the arrows choose it, as they choose the agent; where the Projects are ticks the arrows walk and Space ticks.
                     Stop::Projects if sheet.one_project() => match key {
                         "space" => sheet.flip_list(Stop::Projects),
-                        _ => {
-                            let to = if forward { (sheet.at + 1).min(sheet.folders.len().saturating_sub(1)) } else { sheet.at.saturating_sub(1) };
-                            sheet.at = to;
-                            if let Some(folder) = sheet.folders.get(to).cloned() {
-                                sheet.fields.folders = vec![folder];
-                                sheet.fault = None;
-                                sheet.refused = None;
-                            }
-                        }
+                        _ => sheet.step_project(forward),
                     },
                     Stop::Projects => match key {
                         "up" => sheet.at = sheet.at.saturating_sub(1),
@@ -693,6 +781,10 @@ impl Workspace {
                     },
                     Stop::More if key == "space" => {
                         self.assistant_sheet_more(window, cx);
+                        return;
+                    }
+                    Stop::Executor if key == "space" => {
+                        self.assistant_sheet_executor(window, cx);
                         return;
                     }
                     _ => {}
@@ -792,6 +884,8 @@ impl Workspace {
             .children(lead)
             .child(words)
             .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_faint))
+            // The press on the line of a list is the click that opens or puts away: it is none of the presses away that put a list away before it.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.assistant_sheet_open_list(stop, window, cx);
@@ -855,11 +949,22 @@ impl Workspace {
 
     /// The card of a list that is open: over everything, as wide as the line it hangs from.
     fn assistant_pick_card(&self, name: &'static str, width: f32, rows: Vec<gpui_kit::AnyElement>) -> gpui_kit::AnyElement {
-        self.assistant_pick_card_of(name, width, None, None, FOLDER_ROWS, rows)
+        self.assistant_pick_card_of(name, width, None, None, FOLDER_ROWS, rows, None)
     }
 
-    /// The same with a head over the rows that stays where it is while they scroll, a scroll that the keys can move (`scroll`), and as many rows in sight as `shown` says.
-    fn assistant_pick_card_of(&self, name: &'static str, width: f32, head: Option<gpui_kit::AnyElement>, scroll: Option<&ScrollHandle>, shown: f32, rows: Vec<gpui_kit::AnyElement>) -> gpui_kit::AnyElement {
+    /// The same with a head over the rows that stays where it is while they scroll, a scroll that the keys can move (`scroll`), as many rows in sight as `shown` says, and a foot under them that stays
+    /// where it is as well (the `Done` of a set of ticks).
+    #[allow(clippy::too_many_arguments)]
+    fn assistant_pick_card_of(
+        &self,
+        name: &'static str,
+        width: f32,
+        head: Option<gpui_kit::AnyElement>,
+        scroll: Option<&ScrollHandle>,
+        shown: f32,
+        rows: Vec<gpui_kit::AnyElement>,
+        foot: Option<gpui_kit::AnyElement>,
+    ) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let list = div()
             .id(SharedString::from(format!("{name}-rows")))
@@ -877,7 +982,8 @@ impl Workspace {
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(head)
-            .child(list);
+            .child(list)
+            .children(foot.map(|foot| div().w_full().flex().justify_end().pt(px(design::XS)).child(foot)));
         let card = controls::mount(probe::named(card, move || name.to_string()), name);
         gpui_kit::deferred(gpui_kit::anchored().child(card).snap_to_window_with_margin(px(design::SM))).with_priority(crate::layers::Layer::PopupOver.level()).into_any_element()
     }
@@ -938,7 +1044,7 @@ impl Workspace {
             .child(model_search::field_row(&theme, &sheet.search, cx))
             .child(div().w_full().h(px(1.0)).mb(px(design::XS)).bg(design::line(&theme, Tone::Floating)))
             .into_any_element();
-        self.assistant_pick_card_of(name, width, Some(head), Some(&sheet.scroll), MODEL_ROWS, rows)
+        self.assistant_pick_card_of(name, width, Some(head), Some(&sheet.scroll), MODEL_ROWS, rows, None)
     }
 
     /// The sheet, or nothing while none is open.
@@ -1034,8 +1140,23 @@ impl Workspace {
         let named_folder = |at: usize| sheet.folders.get(at).map_or_else(String::new, |folder| self.config.project_label(folder));
         let fixed = editing && sheet.fields.reach == Reach::Project;
         let ticked: Vec<usize> = (0..sheet.folders.len()).filter(|at| sheet.is_allowed(*at)).collect();
+        // A personal assistant may work in none of the person's Projects: `No Project` stands first for it, then the Projects, and last the system's own dialog for a folder that none of them is.
+        let none_allowed = sheet.fields.reach == Reach::Personal;
         let project_list = (sheet.open == Some(Stop::Projects) && !fixed).then(|| {
-            let rows: Vec<gpui_kit::AnyElement> = (0..sheet.folders.len())
+            let none = none_allowed.then(|| {
+                self.assistant_pick_row(
+                    "assistant-sheet-folder-none".to_string(),
+                    Some(glyph(assets::FOLDER, controls::ICON, theme.text_faint).into_any_element()),
+                    SharedString::from(tr!("No Project")),
+                    Some(SharedString::from(tr!("It works in a folder of its own"))),
+                    None,
+                    sheet.fields.folders.is_empty(),
+                    false,
+                    |this, window, cx| this.assistant_sheet_pick_no_project(window, cx),
+                    cx,
+                )
+            });
+            let projects: Vec<gpui_kit::AnyElement> = (0..sheet.folders.len())
                 .map(|at| {
                     self.assistant_pick_row(
                         format!("assistant-sheet-folder-{at}"),
@@ -1050,14 +1171,31 @@ impl Workspace {
                     )
                 })
                 .collect();
-            if rows.is_empty() {
-                self.assistant_pick_card("assistant-sheet-folders", line_width, vec![note(tr!("No Project yet: open a folder first").to_string(), theme.text_dim)])
-            } else {
-                self.assistant_pick_card("assistant-sheet-folders", line_width, rows)
-            }
+            let other = self.assistant_pick_row(
+                "assistant-sheet-folder-other".to_string(),
+                Some(glyph(assets::FOLDER_PLUS, controls::ICON, theme.text_dim).into_any_element()),
+                SharedString::from(tr!("Choose another folder\u{2026}")),
+                None,
+                None,
+                false,
+                false,
+                |this, window, cx| this.assistant_sheet_choose_folder(window, cx),
+                cx,
+            );
+            let rows: Vec<gpui_kit::AnyElement> = none.into_iter().chain(projects).chain(std::iter::once(other)).collect();
+            // Projects that are ticked are a set, and a set is closed by a button of its own: a list that has no end to it but Esc is a list that people take for stuck.
+            let done = (!sheet.one_project()).then(|| {
+                let id = "assistant-sheet-folders-done";
+                let button = widgets::button(id, tr!("Done"), widgets::Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.assistant_sheet_put_list_away(window, cx);
+                }));
+                probe::named(button, || id.to_string()).into_any_element()
+            });
+            self.assistant_pick_card_of("assistant-sheet-folders", line_width, None, None, FOLDER_ROWS, rows, done)
         });
         let (project_title, project_place, project_ink) = match ticked.as_slice() {
-            [] if editing => (tr!("None allowed yet").to_string(), None, theme.warn),
+            [] if none_allowed => (tr!("No Project").to_string(), Some(tr!("It works in a folder of its own").to_string()), theme.text_dim),
             [] => (tr!("Choose a Project").to_string(), None, theme.text_faint),
             [one] => (named_folder(*one), Some(places[*one].clone()), theme.text),
             many => {
@@ -1068,8 +1206,8 @@ impl Workspace {
         let project_lead = Some(glyph(assets::FOLDER, controls::ICON, theme.text_dim).into_any_element());
         let project_line = self.assistant_pick(Stop::Projects, "assistant-sheet-project-pick", project_lead, SharedString::from(project_title), project_place.map(SharedString::from), project_ink, project_list, cx);
         let project_line = if fixed {
-            // A Project's own assistant has the Project it was made for: it is told, not chosen again.
-            let (title, place) = (named_folder(0), places.first().cloned().unwrap_or_default());
+            // A Project's own assistant has the Project it was made for: it is told, not chosen again. It is the one that the assistant holds, and not the first that the window lists.
+            let (title, place) = self.assistant_own_project_words(home.as_deref()).unwrap_or_default();
             div()
                 .flex_1()
                 .min_w_0()
@@ -1135,31 +1273,59 @@ impl Workspace {
         .into_any_element();
         let advanced: Vec<gpui_kit::AnyElement> = if sheet.more {
             let model = self.assistant_model_line(Stop::Model, "assistant-sheet-model", model_width, cx);
-            let works: Vec<gpui_kit::AnyElement> = std::iter::once(Offered { key: String::new(), name: tr!("The same agent").to_string(), word: None })
-                .chain(sheet.agents.iter().cloned())
-                .map(|offered| {
-                    let key = offered.key.clone();
-                    let id = format!("assistant-sheet-works-{}", if offered.key.is_empty() { "same" } else { offered.key.as_str() });
-                    let chip = controls::chip(SharedString::from(id.clone()), offered.name.clone(), theme)
-                        .on(Tone::Floating)
-                        .selected(sheet.fields.works_agent == offered.key)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.assistant_sheet_pick_works(&key, window, cx);
-                        }));
-                    probe::named(chip, move || id).into_any_element()
-                })
-                .collect();
-            let works_model = self.assistant_model_line(Stop::WorksModel, "assistant-sheet-works-model", model_width, cx);
+            // One pair of agent and model is what an assistant has. Another agent, or another model, for its work is a setting that a person switches on, and one that an assistant has is shown as it is.
+            let separate = sheet.shows_executor();
+            let executor_id = "assistant-sheet-executor";
+            let executor = probe::named(
+                div()
+                    .id(executor_id)
+                    .h(px(controls::ROW))
+                    .px(px(design::SM))
+                    .flex()
+                    .items_center()
+                    .gap(px(design::XS))
+                    .shaped(design::Form::Control)
+                    .cursor_pointer()
+                    .map(|row| controls::fade_fill(row, design::hover(&theme, Tone::Floating)))
+                    .when(mine(Stop::Executor), |row| row.bg(design::hover(&theme, Tone::Floating)))
+                    .text_size(px(12.5))
+                    .text_color(theme.text_dim)
+                    .child(div().flex_none().w(px(controls::ICON_SMALL)).h(px(controls::ICON_SMALL)).children(separate.then(|| glyph(assets::CHECK, controls::ICON_SMALL, theme.text))))
+                    .child(tr!("Another agent or model does its work"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.assistant_sheet_executor(window, cx);
+                    })),
+                || executor_id.to_string(),
+            )
+            .into_any_element();
             let mut parts = Vec::new();
             if !editing {
                 parts.push(reach_section);
             }
-            parts.extend([
-                section(label(tr!("Model it talks with"), Stop::Model), model),
-                section(label(tr!("Agent that does its work"), Stop::WorksAgent), div().flex().flex_wrap().gap(px(design::XS)).children(works).into_any_element()),
-                section(label(tr!("Model that does its work"), Stop::WorksModel), works_model),
-            ]);
+            parts.extend([section(label(tr!("Model it talks with"), Stop::Model), model), executor]);
+            if separate {
+                let works: Vec<gpui_kit::AnyElement> = std::iter::once(Offered { key: String::new(), name: tr!("The same agent").to_string(), word: None })
+                    .chain(sheet.agents.iter().cloned())
+                    .map(|offered| {
+                        let key = offered.key.clone();
+                        let id = format!("assistant-sheet-works-{}", if offered.key.is_empty() { "same" } else { offered.key.as_str() });
+                        let chip = controls::chip(SharedString::from(id.clone()), offered.name.clone(), theme)
+                            .on(Tone::Floating)
+                            .selected(sheet.fields.works_agent == offered.key)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.assistant_sheet_pick_works(&key, window, cx);
+                            }));
+                        probe::named(chip, move || id).into_any_element()
+                    })
+                    .collect();
+                let works_model = self.assistant_model_line(Stop::WorksModel, "assistant-sheet-works-model", model_width, cx);
+                parts.extend([
+                    section(label(tr!("Agent that does its work"), Stop::WorksAgent), div().flex().flex_wrap().gap(px(design::XS)).children(works).into_any_element()),
+                    section(label(tr!("Model that does its work"), Stop::WorksModel), works_model),
+                ]);
+            }
             parts
         } else {
             Vec::new()
@@ -1221,9 +1387,15 @@ impl Workspace {
             .max_h(px(room))
             .p(px(anatomy::SHEET_PAD))
             .gap(px(controls::MD))
-            // A press on the card is not a press on the pane under it, nor the click away that leaves.
+            // A press on the card is not a press on the pane under it, nor the click away that leaves. A list that is open is put away by a press anywhere on the card that is none of the list's own.
             .occlude()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.assistant_sheet_put_list_away(window, cx);
+                }),
+            );
         let inside = |left: f32| left.clamp(INSET, (width - wide - INSET).max(INSET));
         let card = match (at_foot, spot) {
             (Some((x, y)), _) => card.left(px(inside(x - ANCHOR_BACK))).bottom(px((height - y + design::LG + design::SM).max(INSET))),
@@ -1245,13 +1417,16 @@ impl Workspace {
                 .occlude()
                 .track_focus(&sheet.focus)
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.assistant_sheet_key(event, window, cx)))
-                // A click away is Cancel: what was typed is not kept. `prevent_default`, as `tasks/click_away_tests.rs` says: the layer tracks a focus handle, and GPUI gives the focus
-                // to such an element after its listeners ran, so the keyboard that `leave_assistant_sheet` puts back would go into the handle of the card that is gone.
+                // A click away is Cancel: what was typed is not kept. A list that is open is put away first, and the sheet is left by the next click: a press that means the list must not lose a name that
+                // was typed. `prevent_default`, as `tasks/click_away_tests.rs` says: the layer tracks a focus handle, and GPUI gives the focus to such an element after its listeners ran, so the keyboard
+                // that `leave_assistant_sheet` puts back would go into the handle of the card that is gone.
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _: &MouseDownEvent, window, cx| {
                         window.prevent_default();
-                        this.leave_assistant_sheet(window, cx);
+                        if !this.assistant_sheet_put_list_away(window, cx) {
+                            this.leave_assistant_sheet(window, cx);
+                        }
                     }),
                 )
                 .child(controls::mount(probe::named(card, || "assistant-sheet".to_string()), "assistant-sheet"))
@@ -1353,6 +1528,70 @@ impl Workspace {
             sheet.toggle_folder(at);
         }
         self.assistant_sheet_go(Stop::Projects, window, cx);
+    }
+
+    /// The words of the line of a Project's own assistant, which is told and not chosen: the name of the Project that it holds and where that stands. It is the Project that the assistant holds, and not
+    /// the first that the window lists: with two Projects listed, the line of the second one's assistant used to name the first.
+    pub(super) fn assistant_own_project_words(&self, home: Option<&std::path::Path>) -> Option<(String, String)> {
+        let folder = self.assistants.sheet.as_ref()?.fields.folders.first()?;
+        Some((self.config.project_label(folder), super::assistant_allow::place_of(folder, home, super::assistant_allow::PLACE_MOST_IN_FIELD)))
+    }
+
+    /// `No Project`: it works in a folder of its own, and no Project of the person's is allowed to it.
+    fn assistant_sheet_pick_no_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(sheet) = self.assistants.sheet.as_mut() {
+            sheet.choose_no_project();
+        }
+        self.assistant_sheet_go(Stop::Projects, window, cx);
+    }
+
+    /// `Another folder…`: the system's own dialog asks for one folder, as a step of its own, and what it answers goes to `assistant_sheet_take_folder`. A dialog that is closed with no folder changes
+    /// nothing, and nothing is allowed, made or written by the answer: the sheet is saved as before.
+    fn assistant_sheet_choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            return;
+        }
+        if let Some(sheet) = self.assistants.sheet.as_mut() {
+            sheet.open = None;
+        }
+        let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(tr!("Choose").into()) });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = asked.await
+                && let Some(folder) = paths.into_iter().next()
+            {
+                let _ = this.update_in(cx, |this, window, cx| this.assistant_sheet_take_folder(folder, window, cx));
+            }
+        })
+        .detach();
+        self.assistant_sheet_go(Stop::Projects, window, cx);
+    }
+
+    /// The folder that the dialog gave: a Project of the sheet from now on, and chosen. The one place that the answer of the dialog goes to, and where the tests of the window come.
+    pub(super) fn assistant_sheet_take_folder(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sheet) = self.assistants.sheet.as_mut() else { return };
+        sheet.take_folder(folder);
+        self.assistant_sheet_go(Stop::Projects, window, cx);
+    }
+
+    /// A press that is none of the open list's own puts the list away and leaves everything else as it was, and the keys go back to the line it hung from. False where no list was open: the press
+    /// is then one that means the sheet itself.
+    fn assistant_sheet_put_list_away(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(sheet) = self.assistants.sheet.as_mut() else { return false };
+        if sheet.open.take().is_none() {
+            return false;
+        }
+        let stop = sheet.stop;
+        self.assistant_sheet_go(stop, window, cx);
+        true
+    }
+
+    /// The line that says whether another agent, or another model, does its work: it shows the two lines of that work, or puts them away with what was set in them.
+    fn assistant_sheet_executor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(sheet) = self.assistants.sheet.as_mut() {
+            let on = !sheet.shows_executor();
+            sheet.set_executor(on);
+        }
+        self.assistant_sheet_go(Stop::Executor, window, cx);
     }
 
     /// The one thing to do about the agent that was chosen: the agent's own page of Settings. The sheet goes with it: what was typed is not kept, and the sheet is opened again when the agent is mended.
