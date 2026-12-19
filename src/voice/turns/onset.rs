@@ -722,4 +722,83 @@ mod tests {
         hear.levels(&[f32::NAN, f32::INFINITY, -3.0, f32::NEG_INFINITY]);
         assert!(!hear.speaking_after(0));
     }
+
+    /// The levels of a talk as a conversation takes them: a beat of a tenth of a second at a time, and the one or two levels that came in a beat are given one by one with the moment of the beat.
+    struct Beats {
+        talking: Talking,
+        start: Instant,
+        beat: u64,
+    }
+
+    impl Beats {
+        fn new() -> Beats {
+            Beats { talking: Talking::default(), start: Instant::now(), beat: 0 }
+        }
+
+        /// The next beat, with the levels that came in it.
+        fn give(&mut self, levels: &[f32]) {
+            self.beat += 1;
+            let now = self.now();
+            for level in levels {
+                self.talking.feed(*level, now);
+            }
+        }
+
+        /// Beats in which the microphone gave no level at all, and the window went on looking.
+        fn blank(&mut self, beats: u64) {
+            self.beat += beats;
+        }
+
+        fn now(&self) -> Instant {
+            self.start + Duration::from_millis(100 * self.beat)
+        }
+
+        fn speaking(&self) -> bool {
+            self.talking.speaking(self.now())
+        }
+    }
+
+    #[test]
+    fn levels_given_one_by_one_with_the_moment_of_their_beat_are_speech_for_a_beat_after_the_last_of_them() {
+        let mut beats = Beats::new();
+        for _ in 0..10 {
+            beats.give(&[0.03, 0.03]);
+        }
+        assert!(!beats.speaking(), "a quiet room");
+        for _ in 0..4 {
+            beats.give(&[0.45, 0.50]);
+            assert!(beats.speaking(), "two frames of a person that are given at one moment are two frames");
+        }
+        beats.give(&[0.03, 0.03]);
+        assert!(beats.speaking(), "a tenth of a second after the last of the speech they are still speaking");
+        beats.give(&[0.03, 0.03]);
+        assert!(!beats.speaking(), "and two tenths of a second after it they are not");
+    }
+
+    #[test]
+    fn what_came_before_beats_that_gave_no_level_does_not_go_on_after_them() {
+        let mut beats = Beats::new();
+        for _ in 0..10 {
+            beats.give(&[0.03, 0.03]);
+        }
+        for _ in 0..4 {
+            beats.give(&[0.45, 0.50]);
+        }
+        assert!(beats.speaking());
+        beats.blank(4);
+        assert!(!beats.speaking(), "what is not heard is not speech that goes on");
+        beats.give(&[0.5]);
+        assert!(!beats.speaking(), "the speech before the hole is not added to the one frame after it");
+        beats.give(&[0.5, 0.45]);
+        assert!(beats.speaking(), "and a person who speaks on is heard as any is");
+    }
+
+    #[test]
+    fn a_talk_that_opens_with_a_person_already_speaking_is_heard_from_its_first_beat_and_holds_nothing_of_another() {
+        let mut beats = Beats::new();
+        beats.give(&[0.5, 0.45]);
+        assert!(beats.speaking(), "the first frames are not taken for the room");
+        let another = Talking::default();
+        assert!(!another.speaking(beats.now()), "a talk that is begun after it has nothing of it");
+    }
 }

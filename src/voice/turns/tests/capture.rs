@@ -978,21 +978,29 @@ fn keys_a_door_and_a_fan_in_a_room_where_nobody_speaks_send_nothing_and_end_noth
 
 // ---- the tail of a talk, in the adapter alone --------------------------------------------------------------------------------------------------
 
-/// Time goes on in the room from `from` to `to`: the microphone hands on a level every sixty milliseconds, as `levels` says (none: it hands on nothing then), and the window
-/// looks at the adapter every hundred, as its beat does.
-fn run(mic: &mut SenseMic, room: &Rc<RefCell<Room>>, from: u64, to: u64, levels: &dyn Fn(u64) -> Option<f32>) {
+/// Time goes on in the room from `from` to `to`: each microphone that was opened hands on a level every sixty milliseconds, as `levels` says of the one that was opened `index`th (none: it hands
+/// on nothing then), and the window looks at the adapter every hundred, as its beat does. What is handed on to a microphone that was let go of has nowhere to go.
+fn run_with(mic: &mut SenseMic, room: &Rc<RefCell<Room>>, from: u64, to: u64, levels: &dyn Fn(usize, u64) -> Option<f32>) {
     for tens in (from / 10 + 1)..=(to / 10) {
         let t = tens * 10;
         set(room, t);
-        if t % 60 == 0
-            && let Some(level) = levels(t)
-        {
-            room.borrow().opens[0].sink.unbounded_send(Heard::Level(level)).ok();
+        if t % 60 == 0 {
+            let opened = room.borrow().opens.len();
+            for index in 0..opened {
+                if let Some(level) = levels(index, t) {
+                    room.borrow().opens[index].sink.unbounded_send(Heard::Level(level)).ok();
+                }
+            }
         }
         if t % 100 == 0 {
             mic.poll();
         }
     }
+}
+
+/// The same for the one microphone that `adapter` opened.
+fn run(mic: &mut SenseMic, room: &Rc<RefCell<Room>>, from: u64, to: u64, levels: &dyn Fn(u64) -> Option<f32>) {
+    run_with(mic, room, from, to, &|_, t| levels(t));
 }
 
 /// A room where a person speaks from `from` to `to`, and it is quiet before and after.
@@ -1002,6 +1010,11 @@ fn speaking_in(from: u64, to: u64) -> impl Fn(u64) -> Option<f32> {
 
 fn asked_for_last_words_at(room: &Rc<RefCell<Room>>) -> Option<u64> {
     room.borrow().opens[0].stopped
+}
+
+/// The same for the microphone that was opened `index`th.
+fn asked_at(room: &Rc<RefCell<Room>>, index: usize) -> Option<u64> {
+    room.borrow().opens[index].stopped
 }
 
 #[test]
@@ -1103,6 +1116,105 @@ fn a_recognizer_that_is_gone_is_told_as_one_that_ended_without_saying_why() {
     let (mut mic, id, room) = adapter();
     room.borrow_mut().opens.clear();
     assert_eq!(mic.poll(), vec![MicEvent::Heard(id, Heard::Failed(String::new()))]);
+    assert!(!mic.busy());
+}
+
+// ---- what is told of a person's speech belongs to the capture that it was heard in --------------------------------------------------------------
+
+/// Speech that does not end and swings as speech does in the microphone that was opened first, and a quiet room in every other.
+fn speech_in_the_first_only(index: usize, t: u64) -> Option<f32> {
+    Some(if index != 0 {
+        0.03
+    } else if (t / 60) % 2 == 0 {
+        0.5
+    } else {
+        0.2
+    })
+}
+
+#[test]
+fn the_speech_in_one_capture_does_not_hold_the_end_of_another_that_is_open_beside_it() {
+    let (mut mic, first, room) = adapter();
+    let second = CaptureId::new(Call::next(), 2);
+    mic.open(second, "ru-RU", false).expect("a second one opens");
+    run_with(&mut mic, &room, 0, 1400, &speech_in_the_first_only);
+    mic.stop(first);
+    mic.stop(second);
+    run_with(&mut mic, &room, 1400, 2300, &speech_in_the_first_only);
+    assert_eq!(asked_at(&room, 1), Some(1700), "the quiet one was asked for its last words after the plain tail");
+    assert_eq!(asked_at(&room, 0), Some(2100), "and the one that was spoken in after the most that is waited");
+}
+
+/// A person was speaking in a capture when it ended in the way that `end` says, and the microphone that is opened next is asked to stop at 1400 in a quiet room: the moment that its
+/// recognizer was asked for its last words.
+fn the_next_one_is_asked_at(end: fn(&mut SenseMic, CaptureId, &Rc<RefCell<Room>>)) -> Option<u64> {
+    let (mut mic, first, room) = adapter();
+    run_with(&mut mic, &room, 0, 1000, &speech_in_the_first_only);
+    end(&mut mic, first, &room);
+    let second = CaptureId::new(Call::next(), 2);
+    mic.open(second, "ru-RU", false).expect("the next microphone opens");
+    run_with(&mut mic, &room, 1000, 1400, &speech_in_the_first_only);
+    mic.stop(second);
+    run_with(&mut mic, &room, 1400, 2200, &speech_in_the_first_only);
+    asked_at(&room, 1)
+}
+
+fn end_by_cancel(mic: &mut SenseMic, id: CaptureId, _: &Rc<RefCell<Room>>) {
+    mic.cancel(id);
+}
+
+fn end_by_loss(mic: &mut SenseMic, id: CaptureId, room: &Rc<RefCell<Room>>) {
+    room.borrow_mut().opens[0].gone = true;
+    assert_eq!(mic.poll(), vec![MicEvent::Lost(id, gone())], "it is told once, and it is let go of");
+}
+
+#[test]
+fn a_capture_that_was_cancelled_while_a_person_spoke_holds_nothing_of_the_next_microphone() {
+    assert_eq!(the_next_one_is_asked_at(end_by_cancel), Some(1700), "the plain tail: nothing of the speech before it is in the microphone that is opened after");
+}
+
+#[test]
+fn a_capture_whose_microphone_went_while_a_person_spoke_holds_nothing_of_the_next_microphone() {
+    assert_eq!(the_next_one_is_asked_at(end_by_loss), Some(1700), "the plain tail: nothing of the speech before it is in the microphone that is opened after");
+}
+
+/// A recognizer that says something at once when it is asked for its last words: a level, and the last words after it.
+struct Blurts(Sink);
+
+impl Ear for Blurts {
+    fn stop(&self) {
+        self.0.unbounded_send(Heard::Level(0.2)).ok();
+        self.0.unbounded_send(Heard::Said(PRIVET.into())).ok();
+    }
+
+    fn cancel(&self) {}
+}
+
+/// Opens a recognizer that has said a level already.
+fn blurt(_: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
+    sink.unbounded_send(Heard::Level(0.1)).ok();
+    Ok(Box::new(Blurts(sink)))
+}
+
+#[test]
+fn what_a_recognizer_says_as_it_is_asked_for_its_last_words_goes_after_what_it_said_before_and_once() {
+    let room = Room::new(Clock::new().at(0), Ears::default());
+    let mut mic = SenseMic::with_clock(Senses { access: granted, ask: not_asked, listen: blurt }, room_clock);
+    let id = CaptureId::new(Call::next(), 1);
+    mic.open(id, "ru-RU", false).expect("the microphone opens");
+    set(&room, 1000);
+    mic.stop(id);
+    set(&room, 1300);
+    assert_eq!(
+        mic.poll(),
+        vec![
+            MicEvent::Heard(id, Heard::Level(0.1)),
+            MicEvent::Heard(id, Heard::Level(0.2)),
+            MicEvent::Heard(id, Heard::Said(PRIVET.into())),
+        ],
+        "what came before the ask, then what came with it, each once and in its order"
+    );
+    assert!(mic.poll().is_empty(), "and nothing again");
     assert!(!mic.busy());
 }
 

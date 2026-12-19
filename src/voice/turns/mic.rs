@@ -5,6 +5,11 @@
 //! A microphone is opened only when a capture asks for it, and is let go of with the capture: when it said its last, when it was cancelled, and when the system took the microphone away from
 //! under it (`MicEvent::Lost`, told once). Nothing here opens one again by itself: after a loss it is the person's next press, or resume, that does.
 //!
+//! What `poll` gives out for a capture is what its recognizer gave, in the order that it gave it and once each: its levels (`Heard::Level`, about fifteen a second) are the microphone's own and
+//! are never made up where none came, and nothing comes after its last words, after its loss or after it was cancelled. What is read of those levels here, to keep the end of a talk from cutting
+//! off a person who is still speaking, belongs to that capture alone: it begins with it and goes with it, and nothing of it is carried to the next microphone that is opened, or to the talk
+//! that a watch is handed on to (a watch reads none of it). A reader of the same levels that wants the same reading (`Talking`) keeps one for each capture and gives it the levels as they come.
+//!
 //! On Windows the microphone of a conversation is the port of `speech::windows` (`WindowsMic`), with the few things that a conversation asks of it that the port leaves to its caller
 //! (`WindowsInput`): the microphone counts as open for the whole program while a capture is, so that nothing else of it opens a second; a permission that is taken away while a capture
 //! goes on is told as what it is, a loss of leave, and not as a failure of the recognizer; and the person's yes to hearing online is passed on. What Windows asks of nobody (a question
