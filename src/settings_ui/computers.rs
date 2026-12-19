@@ -2,7 +2,7 @@
 //! make its ports ports of this Mac, send it a file and fetch one from it. The row of a computer is in the parent module;
 //! what is under it, and what the buttons do, is here.
 
-use super::computers_check::{Errand, Phase, Target, still_there};
+use super::computers_check::{Errand, Phase, Target, ends_the_press, still_there};
 use super::*;
 use crate::far::{Far, Question};
 use crate::loadmeter::{self, MeterState, Reading, Ring, Sampler};
@@ -274,7 +274,8 @@ pub(super) enum Updating {
     /// It is done; `reconnect` is whether what is open there still runs the build before.
     Done { words: String, reconnect: bool },
     Failed(String),
-    /// `Reconnect now` was pressed and the window has not said how it went. The number is which press it was, so that the time given to an earlier one never ends a later one.
+    /// `Reconnect now` was pressed and the window has not said how it went. The number is which press it was (an errand number, with the host that it asked kept beside it: `Errand::Reconnect`), so that
+    /// the time given to an earlier one never ends a later one.
     Reconnecting(u64),
 }
 
@@ -397,8 +398,6 @@ fn keeps_redrawing(open: bool, updating: usize, moving: bool) -> bool {
 /// What the settings keep for the computers' rows.
 pub(super) struct Extras {
     updates: HashMap<String, Updating>,
-    /// How many presses of `Reconnect now` there were: the number that `Updating::Reconnecting` carries.
-    reconnects: u64,
     /// The build that going back would run, for each computer that has one.
     previous: HashMap<String, String>,
     /// Why the packet of `Wake` could not leave this Mac, for the computer it was pressed for: said under its line until it is asked again.
@@ -499,7 +498,6 @@ impl Extras {
         }
         Extras {
             updates: HashMap::new(),
-            reconnects: 0,
             previous: HashMap::new(),
             wake_failed: HashMap::new(),
             open: None,
@@ -1099,29 +1097,47 @@ impl SettingsView {
     /// `Reconnect now`: the press is taken at once (the chip goes, and the row says that the connection is being made again), the window is asked, and the row ends with what the window
     /// answers or, when it answers nothing, with its own sentence after `RECONNECT_WITHIN`. It never stands as it was, with the same press offered over what that press did.
     fn reconnect_now(&mut self, name: &str, cx: &mut Context<Self>) {
-        self.computers.reconnects += 1;
-        let attempt = self.computers.reconnects;
-        self.computers.updates.insert(name.to_string(), Updating::Reconnecting(attempt));
+        let attempt = self.begin_reconnect(name);
         cx.emit(SettingsEvent::ReconnectMachine(name.to_string()));
         cx.notify();
         let name = name.to_string();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(RECONNECT_WITHIN).await;
-            let _ = this.update(cx, |this, cx| this.reconnect_ended(&name, Some(attempt), Reconnect::TookLong, cx));
+            let _ = this.update(cx, |this, cx| this.reconnect_ended(&name, Some(attempt), None, Reconnect::TookLong, cx));
         })
         .detach();
     }
 
-    /// The window tells how the connection to a computer that was asked for again ended. Said of a connection that nobody asked the settings for, it changes nothing here.
-    pub(crate) fn computer_reconnected(&mut self, name: &str, end: Reconnect, cx: &mut Context<Self>) {
-        self.reconnect_ended(name, None, end, cx);
+    /// A press of `Reconnect now` is taken: the row waits for the window to say how it went. The press has the number of an errand, and keeps the host that it asked (the computer as the list holds it now), so
+    /// that what the window tells of a computer that had the name before, taken off the list and given to another host, is no end of it (`computer_reconnected`). A name that the list does not hold has no
+    /// host to keep (a stand-in of the shell's tests), and its press takes the end that is told of the name.
+    fn begin_reconnect(&mut self, name: &str) -> u64 {
+        let attempt = match self.machine_named(name) {
+            Some(machine) => self.computers.checks.begin(Errand::Reconnect, name, Target::of(&machine), None),
+            None => self.computers.checks.number(),
+        };
+        self.computers.updates.insert(name.to_string(), Updating::Reconnecting(attempt));
+        attempt
     }
 
-    fn reconnect_ended(&mut self, name: &str, attempt: Option<u64>, end: Reconnect, cx: &mut Context<Self>) {
-        if let Some(next) = after_reconnect(self.computers.updates.get(name), attempt, name, end) {
-            self.computers.updates.insert(name.to_string(), next);
-            cx.notify();
+    /// The window tells how the connection to a computer that was asked for again ended. Said of a connection that nobody asked the settings for, it changes nothing here. `of` is where that connection
+    /// went, as the window held it: the end is the end of the press only when the press asked that host, so that what a computer that had the name before says, one that was taken off the list and given to
+    /// another host, ends nothing of the press on the one that has the name now. None where the window has no computer to name (nothing was open under the name): the name is all there is.
+    pub(crate) fn computer_reconnected(&mut self, name: &str, of: Option<&MachineConfig>, end: Reconnect, cx: &mut Context<Self>) {
+        self.reconnect_ended(name, None, of.map(Target::of), end, cx);
+    }
+
+    fn reconnect_ended(&mut self, name: &str, attempt: Option<u64>, of: Option<Target>, end: Reconnect, cx: &mut Context<Self>) {
+        if !ends_the_press(self.computers.checks.asked(Errand::Reconnect, name), of.as_ref()) {
+            return;
         }
+        let Some(next) = after_reconnect(self.computers.updates.get(name), attempt, name, end) else { return };
+        // The press has its end, and keeps nothing of the host that it asked.
+        if let Some(&Updating::Reconnecting(press)) = self.computers.updates.get(name) {
+            self.computers.checks.end(press);
+        }
+        self.computers.updates.insert(name.to_string(), next);
+        cx.notify();
     }
 
     /// An update that ended in a way that leaves what is open there on the build before: the row offers `Reconnect now`, as it does after the real thing (which needs a computer to reach).
@@ -1135,8 +1151,7 @@ impl SettingsView {
     /// The row of a computer stands as it does the moment after `Reconnect now` was pressed, for a test of the shell that must not start a connection.
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn wait_for_reconnect(&mut self, name: &str, cx: &mut Context<Self>) {
-        self.computers.reconnects += 1;
-        self.computers.updates.insert(name.to_string(), Updating::Reconnecting(self.computers.reconnects));
+        self.begin_reconnect(name);
         cx.notify();
     }
 
@@ -3441,6 +3456,8 @@ mod meter_tests;
 mod check_tests;
 #[cfg(test)]
 mod job_tests;
+#[cfg(test)]
+mod reconnect_tests;
 #[cfg(test)]
 mod tests {
     use super::{keeps_redrawing, says_how_it_stands, Standing};

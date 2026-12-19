@@ -41,8 +41,11 @@ fn reconnect_ends() -> Vec<(Reconnect, &'static str)> {
     ]
 }
 
+/// The window tells an end of its connection to `away`, as the shell does: with the host that the connection went to, which is the one that the press asked (a press and an end of two hosts are
+/// `computers/reconnect_tests.rs`).
 fn tell_reconnect(cx: &mut TestAppContext, view: &Entity<SettingsView>, end: Reconnect) {
-    cx.update(|cx| view.update(cx, |view, cx| view.computer_reconnected("away", end, cx)));
+    let went_to = machine("away", "me@away");
+    cx.update(|cx| view.update(cx, |view, cx| view.computer_reconnected("away", Some(&went_to), end, cx)));
 }
 
 #[gpui_kit::test]

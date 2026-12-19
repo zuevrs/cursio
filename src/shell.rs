@@ -1043,9 +1043,11 @@ impl Shell {
     ) {
         let Some(ix) = self.list.iter().position(|machine| machine.name == name) else {
             // Closed while it was being reached: what was reached is closed as it is dropped.
-            self.tell_reconnect(name, Reconnect::Closed, cx);
+            self.tell_reconnect(name, None, Reconnect::Closed, cx);
             return;
         };
+        // Where this connection went: what the settings are told it was of, so that a press on another host that has the name now does not take it for its own.
+        let went_to = self.list[ix].spec.clone();
         match outcome {
             Ok(session) => {
                 let session = session.take();
@@ -1100,7 +1102,7 @@ impl Shell {
                 } else if in_front {
                     workspace.update(cx, |workspace, cx| workspace.focus(window, cx));
                 }
-                self.tell_reconnect(name, Reconnect::Connected, cx);
+                self.tell_reconnect(name, went_to.as_ref(), Reconnect::Connected, cx);
             }
             Err(error) => {
                 // A choice that waited for this computer is not started in another place: the computer is shown as it is. Nor is a press on one of its agents kept for the next time it is reached.
@@ -1117,7 +1119,7 @@ impl Shell {
                     machines.set_told(name, Some(said), cx);
                     machines.set_status(name, Status::Failed, cx);
                 });
-                self.tell_reconnect(name, Reconnect::Failed(why), cx);
+                self.tell_reconnect(name, went_to.as_ref(), Reconnect::Failed(why), cx);
             }
         }
         // The ports that it was asked to forward are made while it is open.
@@ -1144,7 +1146,7 @@ impl Shell {
     fn reconnect_machine(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.list.iter().position(|machine| machine.name == name) else {
             // Nothing is open under that name, so there is nothing to let go of: the row that asked is told, and does not wait for a connection that no one makes.
-            self.tell_reconnect(name, Reconnect::NotOpen, cx);
+            self.tell_reconnect(name, None, Reconnect::NotOpen, cx);
             return;
         };
         let was_front = self.active == ix;
@@ -1152,13 +1154,15 @@ impl Shell {
         self.open_machine(name, was_front, window, cx);
         // A computer that is not in the list again was not opened (it left the file while it was open): no connection will end for the row to wait for.
         if !self.list.iter().any(|machine| machine.name == name) {
-            self.tell_reconnect(name, Reconnect::Closed, cx);
+            self.tell_reconnect(name, None, Reconnect::Closed, cx);
         }
     }
 
-    /// The settings are told how a `Reconnect now` ended. Their row says nothing of a connection that it did not ask for, so every end of a connection may be told.
-    fn tell_reconnect(&self, name: &str, end: Reconnect, cx: &mut Context<Self>) {
-        self.in_settings_window(cx, |settings, _, cx| settings.computer_reconnected(name, end, cx));
+    /// The settings are told how a `Reconnect now` ended. Their row says nothing of a connection that it did not ask for, so every end of a connection may be told. `of` is where that connection went (the
+    /// entry of the list that it was of): the row takes the end for its press only when the press asked that host, so that a computer that had the name before, and was taken off the list and given
+    /// to another host while it was held here, ends nothing of the press on the one that has the name now. None where nothing was open under the name, so that there is no host to name.
+    fn tell_reconnect(&self, name: &str, of: Option<&MachineConfig>, end: Reconnect, cx: &mut Context<Self>) {
+        self.in_settings_window(cx, |settings, _, cx| settings.computer_reconnected(name, of, end, cx));
     }
 
     /// A computer is called by another name (Settings, Computers, Rename) and the file says so: one that is open is let go of and opened again under the new name (its chip comes back
@@ -1244,11 +1248,11 @@ impl Shell {
         if ix == 0 {
             return;
         }
-        let Some(name) = self.list.get(ix).map(|machine| machine.name.clone()) else { return };
+        let Some((name, went_to)) = self.list.get(ix).map(|machine| (machine.name.clone(), machine.spec.clone())) else { return };
         // A choice or a press that waited for it to be reached is given up with it, and is not made good when it is opened for another reason.
         self.far.drop_waiting(&name);
         self.drop_machine(ix, window, cx);
-        self.tell_reconnect(&name, Reconnect::Closed, cx);
+        self.tell_reconnect(&name, went_to.as_ref(), Reconnect::Closed, cx);
     }
 
     /// What `close_machine` does to the window, without telling the settings: for a computer that is opened again at once (`reconnect_machine`, `machine_renamed`), whose end is

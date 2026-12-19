@@ -182,7 +182,7 @@ fn busy_on(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Option<Strin
     cx.update(|cx| view.read(cx).there_busy.as_ref().map(|(name, _)| name.clone()))
 }
 
-fn updating_of(cx: &mut TestAppContext, view: &Entity<SettingsView>, name: &str) -> Option<Updating> {
+pub(super) fn updating_of(cx: &mut TestAppContext, view: &Entity<SettingsView>, name: &str) -> Option<Updating> {
     cx.update(|cx| view.read(cx).computers.updates.get(name).cloned())
 }
 
@@ -195,7 +195,7 @@ fn outcome() -> remote_update::Outcome {
 }
 
 /// The name was given to another host by a hand: the file loses it, and later has it again for the new host.
-fn given_to_another_host(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, new: &MachineConfig) {
+pub(super) fn given_to_another_host(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, new: &MachineConfig) {
     reload(cx, handle, view, &[]);
     reload(cx, handle, view, std::slice::from_ref(new));
 }

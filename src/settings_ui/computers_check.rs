@@ -83,7 +83,7 @@ impl Target {
 }
 
 /// What can be on its way to a computer and come back later, each kind with a number of its own (the one count of `Ledger::number`): the question whether it answers, Cursio being put on it, a look at its
-/// agents, an agent being set up there or taken out, and Cursio there being brought up to date.
+/// agents, an agent being set up there or taken out, Cursio there being brought up to date, and a press of `Reconnect now` that waits for the window to say how it went.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Errand {
     Check,
@@ -91,6 +91,7 @@ pub(super) enum Errand {
     Look,
     Change,
     Update,
+    Reconnect,
 }
 
 /// One errand that is on its way.
@@ -130,6 +131,12 @@ impl Ledger {
     /// The computer an errand belongs to now, and what it was sent to, when the errand is the current one.
     pub(super) fn find(&self, ticket: u64) -> Option<(String, Target)> {
         self.runs.iter().find(|(_, run)| run.ticket == ticket).map(|((_, name), run)| (name.clone(), run.target.clone()))
+    }
+
+    /// What the errand of this kind that is on its way to `name` was sent to, when there is one. The end that the window tells of a `Reconnect now` has the name of the computer and no number, so it is
+    /// matched with the host that the press asked (`ends_the_press`).
+    pub(super) fn asked(&self, errand: Errand, name: &str) -> Option<&Target> {
+        self.runs.get(&(errand, name.to_string())).map(|run| &run.target)
     }
 
     /// The errand ends (an answer was taken, or it ran out of time).
@@ -176,6 +183,16 @@ impl Ledger {
 /// matched with, whatever errand it is of. It is not for any other computer, even one that has the name now, and not for the same one when the file points it somewhere else.
 pub(super) fn still_there(name: &str, asked: &Target, listed: &[MachineConfig]) -> Option<MachineConfig> {
     listed.iter().find(|machine| machine.name.trim() == name).filter(|machine| Target::of(machine) == *asked).cloned()
+}
+
+/// Whether what the window tells of a connection to the computer called `name` is the end of the press of `Reconnect now` that stands. The window says where its connection went (`ended`: none where it
+/// has no computer to name, as when nothing is open under the name) and the press kept the host that it asked (`asked`). Both known and not the same host: the end is of a computer that had the name
+/// before, which was taken off the list and given to another host, and it is no end of this press. Otherwise it is taken by the name, as every end always was.
+pub(super) fn ends_the_press(asked: Option<&Target>, ended: Option<&Target>) -> bool {
+    match (asked, ended) {
+        (Some(asked), Some(ended)) => asked == ended,
+        _ => true,
+    }
 }
 
 /// A computer that is asked before it is added.
