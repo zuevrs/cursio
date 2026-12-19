@@ -19,6 +19,9 @@ use serde_json::{Value, json};
 use std::sync::MutexGuard;
 use std::sync::atomic::AtomicBool;
 
+// What the strip does with a ring that an earlier point left, when the controller refuses the request that follows it.
+mod stale;
+
 /// Another Thread than the one that holds the strip.
 const OTHER: &str = "thread-2";
 
@@ -1393,5 +1396,34 @@ mod real_mac {
         assert!(!over.stage.state_and_cause().1, "the adapter holds no Escape for what the stop button did: {:?}", over.stage.state_and_cause());
         over.live.poll();
         assert_eq!(over.ended(), Some(ui::EndWhy::Person), "the poll that follows does not make it Escape: {:?}", over.strip.step());
+    }
+
+    #[test]
+    fn the_macs_word_that_the_screen_is_not_as_it_was_seen_takes_the_ring_off_and_a_refusal_that_says_nothing_of_the_screen_does_not() {
+        let over = over();
+        over.share();
+        let (frame, save) = over.look("Save");
+        assert_eq!(over.show(&frame, &save).0["ok"], true);
+        let rung = ring((120.0, 240.0, 80.0, 28.0), "Save");
+        assert_eq!(over.marking(), Some(rung.clone()));
+
+        // A lease for looking is refused a press for that, which says nothing of the screen: the ring of the point that was made stays where it was.
+        let (pressed, _) = over.call(json!({ "op": "act", "frame": frame, "selector": { "id": save }, "action": { "kind": "press" } }));
+        assert_eq!((pressed["ok"].clone(), pressed["evidence"]["code"].clone()), (json!(false), json!("view_only")), "{pressed}");
+        assert_eq!(over.marking(), Some(rung.clone()));
+
+        // A new build calls the element by another name under the agent, which points again with the look it has: the Mac says the screen is not as it was seen, and the ring that
+        // stood over the element is not left over what is there now.
+        over.stage.rename("Save", "Save as");
+        let (stale, _) = over.show(&frame, &save);
+        assert_eq!((stale["ok"].clone(), stale["evidence"]["code"].clone()), (json!(false), json!("stale")), "{stale}");
+        assert_eq!(over.marking(), None);
+
+        // The element has its name again: a look rings nothing, and the point after it rings where the element is, as a ring of its own and not the old one come back.
+        over.stage.rename("Save as", "Save");
+        let (frame, save) = over.look("Save");
+        assert_eq!(over.marking(), None);
+        assert_eq!(over.show(&frame, &save).0["ok"], true);
+        assert_eq!(over.marking(), Some(rung));
     }
 }

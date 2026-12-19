@@ -202,8 +202,17 @@ fn tell(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event) {
                 strip.needs(ui::Needs { authority: true, approval: false });
             }
         }
+        // A point or a press was refused because the window is not as the agent saw it, or the element it named is not there as it named it: the ring that stands was drawn for a screen that is gone
+        // and may be over another thing now, so it is taken off as it is for a point that names no place. A question that waits for the person is the controller's to take back, and stays.
+        Heard::Refused { code, .. } if outdates_ring(*code) => strip.apply(ui::Event::Unmarked),
         Heard::Looked { .. } | Heard::Refused { .. } => {}
     }
+}
+
+/// Whether a refusal says that the screen a ring was drawn for is not as the agent saw it (it changed, or the window is gone), or that the element the agent named is not there as it named it (gone, or
+/// there more than once). Any other refusal is about the request or what the lease allows, and says nothing of the screen, so the ring that stands is still right.
+fn outdates_ring(code: Code) -> bool {
+    matches!(code, Code::Stale | Code::WindowGone | Code::NotFound | Code::Ambiguous)
 }
 
 /// The strip's controller: what the person presses goes to window control, and what window control tells goes to the strip.
