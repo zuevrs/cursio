@@ -34,10 +34,12 @@
 //!
 //! The tree comes first. A picture of a window is made only when a `preview` asks for one (`image`), for the look whose tree the asker holds
 //! (`frame`), and only while the window shows no password field and macOS has let this record the screen (asking for that is the host's):
-//! any of those not so is a refusal and nothing is captured, and a look that does not ask never makes a picture. A screen is a lease of
-//! another kind: it is looked at, with a picture of it, and never worked on; the grant for it names the screen and the way the screens were
-//! set up, and a request for it says `scope: display`. Pictures go into a folder that only the person can open, the last few are kept, and a
-//! pause or the end of the lease takes them away.
+//! any of those not so is a refusal and nothing is captured, and a look that does not ask never makes a picture. A window is pictured by
+//! itself, by its number and never by an area of the screen, so that a window over it is left out of the picture; and the window is found
+//! again just before and just after the picture is made, so that one that was closed, handed to another process, moved or resized
+//! meanwhile is refused and what was made of it is taken away. A screen is a lease of another kind: it is looked at, with a picture of it, and never worked on;
+//! the grant for it names the screen and the way the screens were set up, and a request for it says `scope: display`. Pictures go into a
+//! folder that only the person can open, the last few are kept, and a pause, a press or the end of the lease takes them away.
 //!
 //! The person stays in charge. A lease that acts is armed only while the keyboard and the mouse can be listened to (a tap that only
 //! listens, which needs Input Monitoring: the host asks for it, this never does). A key, a click, a drag, a scroll or a long move of the
@@ -1555,7 +1557,7 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
     }
     // The tree comes first, and a picture of the window is made only when one was asked for, of the look that the agent holds the tree of: the window as it is
     // now must be that look, and show no password field, and macOS must have let this record. Any of those not so is a refusal, and nothing is captured: a look
-    // that was asked to give a picture is not a yes without one.
+    // that was asked to give a picture is not a yes without one. The window must be the same one when the picture is made, and after it.
     if request.image {
         if request.frame.as_deref() != Some(seen.frame.as_str()) {
             return Err(Refusal::Stale);
@@ -1563,7 +1565,7 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
         if shows_a_password(&seen.roots) {
             return Err(Refusal::SecretInView);
         }
-        evidence["image"] = picture(session, mac, Of::Window(&window))?;
+        evidence["image"] = picture_of_window(session, mac, &armed, &window)?;
     }
     if !interlock.unchanged_since(epoch) {
         session.pictures.forget_all();
@@ -1612,6 +1614,47 @@ const WIDEST_PICTURE: u32 = 1280;
 /// A picture of the window or of the screen, as it is given back (`image`): where the file is and how big it is. It is made only when
 /// macOS has let this record the screen, into a folder of its own, and the lease keeps the last few.
 fn picture(session: &mut Session, mac: &mut impl Mac, of: Of<'_>) -> Result<Value, Refusal> {
+    let made = make_picture(session, mac, of)?;
+    Ok(keep_picture(session, made))
+}
+
+/// A picture of the approved window, given only while the window is the one that was looked at. The system pictures a window by its number
+/// and gives whatever has that number at that moment, so the window is found again just before the picture is made and again just after it:
+/// the same process behind the number, the creation the host was given, and the place and size that the look had. A window that was closed,
+/// that came to be another process's, or that was moved or resized while its elements were read or its picture was made is not the window
+/// that was looked at: what was made of it is taken away at once, and nothing of it is kept or given.
+fn picture_of_window(session: &mut Session, mac: &mut impl Mac, armed: &Armed, window: &Window) -> Result<Value, Refusal> {
+    still_the_window(armed, mac, &session.registry, window)?;
+    let made = match make_picture(session, mac, Of::Window(window)) {
+        Ok(made) => made,
+        // A picture that the system could not make of a window that has gone is a refusal in the word for the window, and not the system's.
+        Err(Refusal::Platform(why)) => {
+            still_the_window(armed, mac, &session.registry, window)?;
+            return Err(Refusal::Platform(why));
+        }
+        Err(other) => return Err(other),
+    };
+    if let Err(why) = still_the_window(armed, mac, &session.registry, window) {
+        let _ = std::fs::remove_file(&made.path);
+        return Err(why);
+    }
+    Ok(keep_picture(session, made))
+}
+
+/// The approved window as it is now (`live_window`), and the one that was looked at: in the same place and of the same size.
+fn still_the_window(armed: &Armed, mac: &impl Mac, registry: &Registry, looked_at: &Window) -> Result<(), Refusal> {
+    let now = live_window(armed, mac, registry)?;
+    if same_place(&now, looked_at, 0.5) { Ok(()) } else { Err(Refusal::Stale) }
+}
+
+/// A picture that is made and not yet kept: nothing is given of it until the one who asked for it has judged it.
+struct Made {
+    path: PathBuf,
+    width: u32,
+    height: u32,
+}
+
+fn make_picture(session: &mut Session, mac: &mut impl Mac, of: Of<'_>) -> Result<Made, Refusal> {
     if !mac.can_record() {
         return Err(Refusal::NoRecording);
     }
@@ -1634,12 +1677,17 @@ fn picture(session: &mut Session, mac: &mut impl Mac, of: Of<'_>) -> Result<Valu
         let _ = std::fs::remove_file(&out);
         return Err(Refusal::Platform("the picture is not a PNG".into()));
     };
-    session.pictures.kept.push(out.clone());
+    Ok(Made { path: out, width, height })
+}
+
+/// The lease keeps a picture that was judged to be of what was asked for, and the oldest go when there are more than a few.
+fn keep_picture(session: &mut Session, made: Made) -> Value {
+    session.pictures.kept.push(made.path.clone());
     while session.pictures.kept.len() > Pictures::MOST {
         let oldest = session.pictures.kept.remove(0);
         let _ = std::fs::remove_file(oldest);
     }
-    Ok(json!({ "available": true, "path": out.to_string_lossy(), "width": width, "height": height }))
+    json!({ "available": true, "path": made.path.to_string_lossy(), "width": made.width, "height": made.height })
 }
 
 /// The size of a PNG in pixels, from the first bytes of its file.
@@ -1923,6 +1971,10 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
         return Err(if interlock.unchanged_since(epoch) { Refusal::Stale } else { Refusal::Interrupted });
     }
     session.ran.record(&armed.grant.thread, armed.identity);
+    // The press changed the window, so what was seen of it before is not on offer after it: the pictures of it go, and so does the mark that
+    // pointed into it. The next look is a new one.
+    session.pictures.forget_all();
+    *session.mark() = None;
     Ok(done(
         None,
         json!({
@@ -2407,6 +2459,8 @@ pub(crate) mod tests {
         /// What happens inside the next press, while the platform has the window and walks the path to the element, before it asks whether that is what was meant: the last moment
         /// there is for a person's hands (or a pause from the controller) to come in.
         while_the_path_is_walked: Option<Change>,
+        /// A change that comes while a picture of a window is being made: a window closed, moved, resized or given to another process under it.
+        while_pictured: Option<Change>,
     }
 
     /// Gives each fixture a folder of its own for pictures.
@@ -2505,6 +2559,7 @@ pub(crate) mod tests {
                 pressed_objects: Vec::new(),
                 after_the_last_check: None,
                 while_the_path_is_walked: None,
+                while_pictured: None,
             }
         }
 
@@ -2679,6 +2734,14 @@ pub(crate) mod tests {
         }
         fn window_picture(&mut self, window: &Window, out: &Path, widest: u32) -> Result<(), String> {
             self.pictured_ids.push(window.id);
+            if let Some(change) = self.while_pictured.take() {
+                change(self);
+            }
+            // The system gives no picture of a number that no window has.
+            if !self.windows.iter().any(|one| one.id == window.id) {
+                self.pictures_taken += 1;
+                return Err(format!("the window {} could not be pictured", window.id));
+            }
             let wide = (window.width.round() as u32).min(widest);
             self.write_picture(out, wide, (window.height * f64::from(wide) / window.width).round() as u32)
         }
@@ -4211,6 +4274,120 @@ pub(crate) mod tests {
         assert_eq!(reply["ok"], true, "{reply}");
         assert_eq!((rig.fixture.pictures_taken, rig.fixture.pictured_ids.clone()), (1, vec![FIXTURE_WINDOW]));
         only_the_approved_window_was_touched(&rig, "a picture that is given");
+    }
+
+    #[test]
+    fn a_picture_is_given_only_while_the_window_is_the_one_that_was_looked_at() {
+        // The system pictures a number and gives what has the number when it does: the window is found again after the picture is made, and what
+        // was made of one that is not the window that was looked at is taken away.
+        type Happens = fn(&mut Fixture);
+        let cases: [(&str, Happens, &str); 7] = [
+            ("it was closed", |f| f.windows.retain(|window| window.id != FIXTURE_WINDOW), "window_gone"),
+            (
+                "another process came to have its number",
+                |f| {
+                    f.windows[0].pid = 9100;
+                    f.started.insert(9100, FIXTURE_STARTED);
+                },
+                "window_gone",
+            ),
+            ("its process was started again under the same pid", |f| { f.started.insert(FIXTURE_PID, FIXTURE_STARTED + 5); }, "window_gone"),
+            ("it was made wider", |f| f.windows[0].width += 40.0, "stale_frame"),
+            ("it was made lower", |f| f.windows[0].height -= 40.0, "stale_frame"),
+            ("it was moved", |f| f.windows[0].x += 30.0, "stale_frame"),
+            (
+                "a window of the same app, title and place came",
+                |f| {
+                    let twin = Window { id: 61, ..f.windows[0].clone() };
+                    f.windows.push(twin);
+                },
+                "window_ambiguous",
+            ),
+        ];
+        for (what, happens, wanted) in cases {
+            let mut rig = Rig::armed(true);
+            a_canvas(&mut rig);
+            let frame = rig.frame();
+            rig.fixture.while_pictured = Some(Box::new(happens));
+            let reply = rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })));
+            assert_eq!((reply["ok"].clone(), code(&reply)), (json!(false), wanted), "{what}: {reply}");
+            assert!(reply["evidence"].get("image").is_none() && reply.get("tree").is_none_or(Value::is_null), "{what}: {reply}");
+            assert_eq!(rig.fixture.pictures_taken, 1, "{what}: it was asked for, and not given");
+            assert!(rig.session.pictures.kept.is_empty(), "{what}: none is kept");
+            assert_eq!(std::fs::read_dir(&rig.fixture.pictures_in).map(Iterator::count).unwrap_or(0), 0, "{what}: nothing is left on the disk");
+            only_the_approved_window_was_touched(&rig, what);
+        }
+        // A window that moved while its elements were read is found out before anything is made.
+        let mut rig = Rig::armed(true);
+        a_canvas(&mut rig);
+        let frame = rig.frame();
+        let reads = rig.fixture.windows_read.get();
+        rig.fixture.window_moves_at.set(Some(reads + 2));
+        let reply = rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })));
+        assert_eq!((reply["ok"].clone(), code(&reply)), (json!(false), "stale_frame"), "{reply}");
+        assert_eq!(rig.fixture.pictures_taken, 0, "nothing was made of a window that was not where it was looked at");
+        // Where it is now is where the next look finds it, and that look is pictured.
+        rig.fixture.window_moves_at.set(None);
+        rig.fixture.move_window(FIXTURE_WINDOW, 30.0);
+        let frame = rig.frame();
+        let reply = rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })));
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!((rig.fixture.pictures_taken, rig.session.pictures.kept.len()), (1, 1));
+    }
+
+    #[test]
+    fn a_window_that_is_covered_is_pictured_by_itself_and_is_not_pointed_at_or_pressed() {
+        let mut rig = Rig::armed(true);
+        rig.fixture.trees.insert(FIXTURE_WINDOW, vec![node("AXGroup", "", (100.0, 100.0, 500.0, 300.0)), button("Save", (120.0, 240.0, 80.0, 28.0))]);
+        // A window of another app over all of it.
+        rig.fixture.put_in_front(90, (100.0, 80.0, 600.0, 400.0), 1.0);
+        let frame = rig.frame();
+        let reply = rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })));
+        assert_eq!(reply["ok"], true, "{reply}");
+        let image = &reply["evidence"]["image"];
+        assert_eq!((image["width"].as_u64(), image["height"].as_u64()), (Some(600), Some(400)), "the window's own size, whatever is over it");
+        assert_eq!(rig.fixture.pictured_ids, vec![FIXTURE_WINDOW], "it is asked for by its number, and nothing else is pictured");
+        // What a person could not see is not pointed at, and is not pressed.
+        let save = json!({ "role": "AXButton", "label": "Save" });
+        let show = rig.request("show", json!({ "frame": frame, "selector": save }));
+        assert_eq!(code(&rig.ask(show)), "occluded");
+        assert_eq!(highlight_in(&rig.session, &rig.fixture), None);
+        let act = rig.request("act", json!({ "frame": frame, "selector": save, "action": "press" }));
+        assert_eq!(code(&rig.ask(act)), "occluded");
+        assert!(rig.fixture.pressed.is_empty());
+    }
+
+    #[test]
+    fn what_was_seen_of_a_window_before_a_press_is_not_on_offer_after_it() {
+        let mut rig = Rig::armed(true);
+        rig.fixture.trees.insert(FIXTURE_WINDOW, vec![node("AXGroup", "", (100.0, 100.0, 500.0, 300.0)), button("Save", (120.0, 240.0, 80.0, 28.0))]);
+        let save = json!({ "role": "AXButton", "label": "Save" });
+        let frame = rig.frame();
+        let before = rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })));
+        let old = PathBuf::from(before["evidence"]["image"]["path"].as_str().expect("a path"));
+        assert!(old.exists(), "{before}");
+        let show = rig.request("show", json!({ "frame": frame, "selector": save }));
+        assert_eq!(rig.ask(show)["ok"], true);
+        assert!(highlight_in(&rig.session, &rig.fixture).is_some());
+        let press = rig.request("act", json!({ "frame": frame, "selector": save, "action": "press" }));
+        let reply = rig.ask(press);
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(rig.fixture.pressed.len(), 1);
+        // The press is made: the window is not what the picture shows, and nothing points at what was pressed.
+        assert!(!old.exists(), "the picture from before the press is gone");
+        assert!(rig.session.pictures.kept.is_empty());
+        assert_eq!(highlight_in(&rig.session, &rig.fixture), None);
+        // The window shows something new. The look from before is no look to picture it by, and a new one is.
+        rig.fixture.trees.get_mut(&FIXTURE_WINDOW).expect("a tree").push(node("AXStaticText", "Saved", (120.0, 300.0, 80.0, 20.0)));
+        let stale = rig.request("preview", json!({ "frame": frame, "image": true }));
+        assert_eq!(code(&rig.ask(stale)), "stale_frame");
+        let fresh = rig.frame();
+        assert_ne!(fresh, frame);
+        let after = rig.ask(rig.request("preview", json!({ "frame": fresh, "image": true })));
+        assert_eq!(after["ok"], true, "{after}");
+        let new = PathBuf::from(after["evidence"]["image"]["path"].as_str().expect("a path"));
+        assert!(new.exists() && new != old);
+        assert_eq!(rig.session.pictures.kept, vec![new]);
     }
 
     #[test]
