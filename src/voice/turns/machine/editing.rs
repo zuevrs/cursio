@@ -164,7 +164,7 @@ impl Machine {
 
     /// The last words of a talk that was part of the message: they go into it, and nothing is sent by their coming.
     pub(super) fn merged(&mut self, words: Option<String>, now: Instant, fx: &mut Vec<Effect>) {
-        let echo = words.as_deref().is_some_and(|words| self.echo_of_reply(words, now));
+        let echo = words.as_deref().is_some_and(|words| self.echo_of_reply(words, now) || self.is_a_sentence_heard_back(words, now));
         match (&words, echo) {
             (None, _) => self.tell(Notice::HeardNothing, now),
             (Some(_), true) => self.tell(Notice::Echo, now),
@@ -188,7 +188,7 @@ impl Machine {
 
     /// What the microphone heard is the reply that was said aloud a moment ago.
     fn echo_of_reply(&self, words: &str, now: Instant) -> bool {
-        matches!(&self.spoken, Some(Spoken { text, until }) if until.is_none_or(|until| now <= until) && echo::is_echo(words, text))
+        matches!(&self.spoken, Some(Spoken { text, until, .. }) if until.is_none_or(|until| now <= until) && echo::is_echo(words, text))
     }
 
     /// A talk that was part of the message is gone without its words: the place that was kept for them is let go of, and a send that waited for them does not wait any longer.

@@ -3,7 +3,7 @@
 //! heard (`playback`), and the Windows input and voice are tried with the conversation, end to end and over stand-ins for the PC (`windows_talk`, and `windows_limits` for what is said before
 //! anyone speaks). That what a Thread reads of a PC is what its microphone then gets is `windows_seam`, and what a person who chose the recognizer on this computer is told is `local_choice`.
 //! Where a word can be lost between the person and the engine is tried over the real adapter of the microphone and a recognizer that is a script (`capture`), and the order of a talk that the
-//! key still holds when its recognizer is over is `held`.
+//! key still holds when its recognizer is over is `held`. What an open microphone makes of the sentence that the voice is tried by when the room gives it back is `sample_echo`.
 
 mod acoustic;
 mod adapters;
@@ -27,6 +27,7 @@ mod overhear;
 mod playback;
 mod reply;
 mod sample;
+mod sample_echo;
 mod sample_interrupted;
 mod speech_kinds;
 mod windows_limits;

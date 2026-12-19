@@ -236,6 +236,8 @@ struct Spoken {
     text: String,
     /// Until when what is heard is looked at for it: `None` while it is still said.
     until: Option<Instant>,
+    /// It is the sentence that the person asked to hear the voice by (`Saying::Sample`) and the voice said it: the one speech that a short phrase is looked at for too (`is_a_sentence_heard_back`).
+    sample: bool,
 }
 
 pub struct Machine {
@@ -1194,13 +1196,14 @@ impl Machine {
     }
 
     /// Says `text` aloud, which is the voice's alone from here: the microphone is not opened over it and stays shut for a moment after, what it then hears of it is no one's words
-    /// (`is_the_replys_own`), and a reply that comes while it is said waits. `kind` is what it is. A sentence said over a pause (`Saying::Sample`) leaves the pause as it was.
+    /// (`is_the_replys_own`, and `is_a_sentence_heard_back` for a sentence), and a reply that comes while it is said waits. `kind` is what it is. A sentence said over a pause
+    /// (`Saying::Sample`) leaves the pause as it was.
     fn say(&mut self, text: String, kind: Saying, now: Instant, fx: &mut Vec<Effect>) {
         self.speeches += 1;
         let id = SpeechId::new(self.call, self.speeches);
         let t = &self.cfg.timing;
         let until = now + t.per_char * text.chars().count() as u32 + t.speech_slack;
-        self.spoken = Some(Spoken { text: text.clone(), until: None });
+        self.spoken = Some(Spoken { text: text.clone(), until: None, sample: kind == Saying::Sample });
         fx.push(Effect::Speak { id, text: text.clone() });
         self.talk = Some(Talk { id, text, until, kind });
         if !(kind == Saying::Sample && matches!(self.phase, Phase::Paused(_))) {
@@ -1261,6 +1264,10 @@ impl Machine {
         self.talk = None;
         self.heard_over(now);
         if let Spoke::Failed(why) = how {
+            // A sentence that could not be said gave the room nothing to give back.
+            if let Some(spoken) = &mut self.spoken {
+                spoken.sample = false;
+            }
             self.tell(Notice::NoVoice(why), now);
         }
         // A conversation that stands still goes on standing still when the sentence that was said over its pause is over.
@@ -1325,9 +1332,17 @@ impl Machine {
     /// Whether what was heard is the reply that was said, and still near enough to it to be its echo and no one's words.
     fn is_the_replys_own(&self, text: &str, now: Instant) -> bool {
         match &self.spoken {
-            Some(Spoken { text: spoken, until }) => until.is_none_or(|until| now <= until) && echo::is_echo(text, spoken),
+            Some(Spoken { text: spoken, until, .. }) => until.is_none_or(|until| now <= until) && echo::is_echo(text, spoken),
             None => false,
         }
+    }
+
+    /// Whether what was heard is the sentence that the person asked to hear the voice by, given back by the room soon after the voice said it. It is asked of a microphone that is open by
+    /// itself (hands-free) and of no other, because a key is held by a person who means what they say. The sentence is short, which `is_the_replys_own` cannot tell, so it is looked at
+    /// here, for as long as a reply's own words are and for that one sentence's words only: no phrase is named, and the same words said after that time are the person's.
+    fn is_a_sentence_heard_back(&self, text: &str, now: Instant) -> bool {
+        self.mode == Mode::HandsFree
+            && matches!(&self.spoken, Some(Spoken { text: sentence, until, sample: true }) if until.is_none_or(|until| now <= until) && echo::is_sentence_echo(text, sentence))
     }
 
     /// The voice is stopped by the person: it stops and the microphone waits a moment less than after a reply that was said to its end.
@@ -1367,7 +1382,7 @@ impl Machine {
             self.rest(now, Duration::ZERO);
             return;
         }
-        if self.is_the_replys_own(&text, now) {
+        if self.is_the_replys_own(&text, now) || self.is_a_sentence_heard_back(&text, now) {
             self.tell(Notice::Echo, now);
             self.rest(now, Duration::ZERO);
             return;

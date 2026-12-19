@@ -7,11 +7,17 @@
 //! It is the last guard and not a way of cutting in. A comparison of words can drop a phrase that was heard back, after the voice was already
 //! in the recognizer; it cannot keep the voice out of the microphone, and a person who speaks over a voice that leaks gets neither. What lets a
 //! person speak over the voice is a sound path that keeps the voice out (`barge`), and this check is not counted in it.
+//!
+//! The sentence that the person asked to hear the voice by is the other thing that a room gives back, and it is short: three or four words in most
+//! languages, where a reply's comparison needs six. `is_sentence_echo` is for that one sentence alone. It is not a way of telling short echoes of
+//! replies, which stay as they were, and the conversation asks it only soon after the sentence was said.
 
 /// The fewest words that can be taken for an echo.
 const LEAST_WORDS: usize = 6;
 /// The fewest words in a run that counts as copied.
 const LEAST_RUN: usize = 4;
+/// The fewest words of a sentence of the voice that count as copied (all of it, where it has fewer).
+const LEAST_COPY: usize = 3;
 
 /// Whether `heard` is, nearly all of it, a copy of `spoken`.
 pub fn is_echo(heard: &str, spoken: &str) -> bool {
@@ -23,6 +29,24 @@ pub fn is_echo(heard: &str, spoken: &str) -> bool {
     if spoken.len() < LEAST_RUN {
         return false;
     }
+    copied(&heard, &spoken, LEAST_RUN) * 100 >= heard.len() * 85
+}
+
+/// Whether `heard` is, nearly all of it, a copy of `sentence`, the one that the person asked to hear the voice by. What it takes is a run of the sentence's own words in their order, of
+/// some length (`LEAST_COPY`, all of the sentence where it has fewer, and half of it where it has more than six), and nearly all of what was heard in such runs: one word or two that a
+/// person may say on their own ("so", "how will it sound") are no copy, and a phrase that has more of the person's words than of the sentence's is theirs.
+pub fn is_sentence_echo(heard: &str, sentence: &str) -> bool {
+    let heard = words(heard);
+    let sentence = words(sentence);
+    let run = sentence.len().min(LEAST_COPY.max(sentence.len().div_ceil(2)));
+    if run == 0 || heard.len() < run {
+        return false;
+    }
+    copied(&heard, &sentence, run) * 100 >= heard.len() * 85
+}
+
+/// How many words of `heard` are in a run of at least `run` words that `spoken` has in the same order.
+fn copied(heard: &[String], spoken: &[String], run: usize) -> usize {
     // `run[j]`: how long the common run ends at heard[i], spoken[j].
     let mut covered = vec![false; heard.len()];
     let mut before = vec![0usize; spoken.len() + 1];
@@ -31,7 +55,7 @@ pub fn is_echo(heard: &str, spoken: &str) -> bool {
         for (j, other) in spoken.iter().enumerate() {
             if word == other {
                 now[j + 1] = before[j] + 1;
-                if now[j + 1] >= LEAST_RUN {
+                if now[j + 1] >= run {
                     // The whole run, back to its first word, is copied.
                     for back in 0..now[j + 1] {
                         covered[i - back] = true;
@@ -41,8 +65,7 @@ pub fn is_echo(heard: &str, spoken: &str) -> bool {
         }
         before = now;
     }
-    let copied = covered.iter().filter(|covered| **covered).count();
-    copied * 100 >= heard.len() * 85
+    covered.iter().filter(|covered| **covered).count()
 }
 
 /// The words of a text, as the recognizer and the voice would both have them: letters and digits, in lower case, nothing else.
@@ -83,5 +106,54 @@ mod tests {
     #[test]
     fn case_and_marks_make_no_difference() {
         assert!(is_echo("THE BUILD, IS GREEN! Two tests; were slow. So I moved them to the nightly run", REPLY));
+    }
+
+    const SENTENCE: &str = "This is the voice.";
+
+    #[test]
+    fn a_short_sentence_that_comes_back_whole_is_an_echo_of_it() {
+        assert!(!is_echo("this is the voice", SENTENCE), "four words are too few to say that a reply was heard back");
+        assert!(is_sentence_echo("this is the voice", SENTENCE));
+        assert!(is_sentence_echo("THIS, is the Voice!", SENTENCE), "case and marks make no difference");
+        assert!(is_sentence_echo("so it sounds like this", "so it sounds like this"), "nor does the number of words");
+    }
+
+    #[test]
+    fn a_sentence_that_comes_back_with_a_word_lost_at_either_end_is_still_an_echo_of_it() {
+        assert!(is_sentence_echo("is the voice", SENTENCE));
+        assert!(is_sentence_echo("this is the", SENTENCE));
+        assert!(is_sentence_echo("is how replies will sound", "This is how replies will sound."));
+    }
+
+    #[test]
+    fn two_words_of_a_sentence_are_no_copy_of_it() {
+        assert!(!is_sentence_echo("the voice", SENTENCE));
+        assert!(!is_sentence_echo("this is", SENTENCE));
+        assert!(!is_sentence_echo("this", SENTENCE));
+    }
+
+    #[test]
+    fn what_a_person_says_with_some_of_its_words_is_no_echo_of_it() {
+        assert!(!is_sentence_echo("how is the voice", SENTENCE), "one word that differs in four is too many");
+        assert!(!is_sentence_echo("voice the is this", SENTENCE), "the words are not in their order");
+        assert!(!is_sentence_echo("this is the voice please run the tests", SENTENCE), "the person's own words are the rest of it");
+        assert!(!is_sentence_echo("run the tests", SENTENCE));
+        assert!(!is_sentence_echo("", SENTENCE));
+        assert!(!is_sentence_echo("this is the voice", ""));
+    }
+
+    #[test]
+    fn a_sentence_with_no_spaces_in_it_is_copied_by_that_one_word_and_by_no_other() {
+        assert!(is_sentence_echo("unspaced.", "Unspaced."));
+        assert!(!is_sentence_echo("unspaced and more", "Unspaced."));
+        assert!(!is_sentence_echo("other", "Unspaced."));
+    }
+
+    #[test]
+    fn a_sentence_of_more_than_six_words_has_to_be_copied_by_half_of_it() {
+        const LONG: &str = "one two three four five six seven";
+        assert!(!is_sentence_echo("one two three", LONG));
+        assert!(is_sentence_echo("one two three four", LONG));
+        assert!(is_sentence_echo("two three four five six seven", LONG));
     }
 }

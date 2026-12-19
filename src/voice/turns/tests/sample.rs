@@ -66,7 +66,7 @@ fn a_hands_free_microphone_that_only_waited_is_closed_for_the_sentence_and_liste
 
 #[test]
 fn what_the_microphone_hears_of_a_long_sentence_afterwards_is_let_go_of_and_never_sent() {
-    // The comparison that tells a voice from a person needs a sentence of some length (`echo::is_echo`), as it does for a reply.
+    // A sentence of some length is told by the comparison that tells a reply's echo (`echo::is_echo`). A short one has a comparison of its own, and `sample_echo` has those.
     const LONG: &str = "This is how the voice sounds when it reads a reply to you.";
     let mut rig = Rig::new(Agent::Claude, hands_free_config());
     rig.turns.listen(rig.at(0));
