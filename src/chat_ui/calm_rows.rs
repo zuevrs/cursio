@@ -98,9 +98,7 @@ impl ChatView {
             // What the agent told is of the account in use: a Thread that runs on another has no plan of its own told, and has no chip and no line for it, not the other account's numbers.
             let account = log.and_then(|log| log.account_told());
             let told = crate::limits::shown_on(&who, account);
-            let updated = told.as_ref().and_then(|told| crate::controls::limits_card::updated_words(told.seen_at, crate::limits::now()));
-            let plan = told.as_ref().and_then(|told| told.plan.clone());
-            left_chip(crate::limits::said_on(&who, account).as_ref()).map(|chip| LeftChip { who: who.clone(), updated, plan, account: account.map(str::to_string), ..chip })
+            left_chip(crate::limits::said_on(&who, account).as_ref()).map(|chip| LeftChip { who: who.clone(), told, account: account.map(str::to_string), ..chip })
         } else {
             None
         };
@@ -114,9 +112,10 @@ impl ChatView {
 /// of the plan and as the menu of the chip in the bar. The blocks are `chat-plan-left-{n}`, the first window it told being the first. It is one disabled item of the menu, drawn in
 /// `live` at every frame. What the agent told is read again at each frame (`limits::said_on`, `limits::shown_on`) and what the chip knew when the menu opened is only what stands in
 /// its place: the numbers that an agent says when it is asked for them again (the sign `chat-plan-left-refresh`, only where `limits::can_ask`) are on the card as soon as they come. What it reads
-/// is of the account that the Thread runs on: when the account in use moves to another while the card is open, the card holds what it knew and has no sign (`limits_card::Fallback::account`).
+/// is of the account that the Thread runs on: when the account in use moves to another while the card is open, the card holds what it knew and has no sign (`limits_card::Fallback::account`). What it held is the
+/// reading, said again by the clock at each frame, so a window that resets while the card stays open is gone from it, as it is from the ring.
 pub(super) fn left_card(left: &LeftChip, live: LiveTheme, stem: &'static str) -> PopupMenuItem {
-    let held = crate::controls::limits_card::Fallback { said: left.said.clone(), updated: left.updated.clone(), plan: left.plan.clone(), account: left.account.clone() };
+    let held = crate::controls::limits_card::Fallback { told: left.told.clone(), account: left.account.clone() };
     crate::controls::limits_card::card_item(left.who.clone(), Some(held), None, live, stem)
 }
 

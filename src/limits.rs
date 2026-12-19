@@ -125,7 +125,8 @@ impl Limits {
         live.has_a_window().then_some(live)
     }
 
-    fn has_a_window(&self) -> bool {
+    /// Whether the agent told any window at all, reset or not: what tells a reading whose windows have all run out (`told, and over`) from no reading.
+    pub fn has_a_window(&self) -> bool {
         self.five_hour.is_some() || self.week.is_some() || self.month.is_some()
     }
 
@@ -1004,6 +1005,21 @@ impl Shown {
             *slot = None;
         }
     }
+
+    /// Whether a window that is held ran out after `since` and no later than `now`: the moment that a ring, a line, a card or a page that says it has a window less to say (`said_by` leaves out a window at the
+    /// second of its reset). A window that ran out before `since` was one that was drawn no more already.
+    pub fn reset_between(&self, since: i64, now: i64) -> bool {
+        [&self.claude, &self.codex, &self.antigravity, &self.cursor, &self.grok, &self.omp]
+            .into_iter()
+            .flatten()
+            .any(|told| [told.five_hour, told.week, told.month].into_iter().flatten().any(|window| window.resets_at > since && window.resets_at <= now))
+    }
+}
+
+/// `Shown::reset_between` for what the feed holds now, which a window asks once a tick of its own so that what it draws of a plan is drawn again at the moment that a window runs out, and not at the
+/// next read of the limits.
+pub fn reset_between(since: i64, now: i64) -> bool {
+    shown().reset_between(since, now)
 }
 
 /// Whether the agent of this name can tell how much of its plan is used at all: Claude Code and Codex are the two whose limits are read here (`Shown`),
@@ -2773,6 +2789,10 @@ mod writers_tests;
 /// that has run out does not keep what is live out of its place, nor one account's reading out of the place of another's.
 #[cfg(test)]
 mod ahead_surfaces_tests;
+
+/// The moment that a window of a plan runs out is found from what is held, for every agent and every window, at the second that `said_by` leaves the window out and not before or after.
+#[cfg(test)]
+mod reset_between_tests;
 
 /// A clock that stepped back leaves readings dated in the future, and the feed does not keep them in the place of what the clock tells next: at a poll, in an answer, in a read that comes late, at the first look,
 /// across a switch of the account and in what the files of Codex and of Claude Code say.

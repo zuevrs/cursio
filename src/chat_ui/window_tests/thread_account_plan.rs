@@ -254,7 +254,7 @@ fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatVie
 fn chip_of(view: &Entity<ChatView>, cx: &mut TestAppContext) -> Option<(u32, Option<String>)> {
     cx.update(|cx| {
         let left = view.read(cx).setup(cx).left?;
-        Some((left.said.five?.percent, left.plan))
+        Some((left.said.five?.percent, left.told.and_then(|told| told.plan)))
     })
 }
 

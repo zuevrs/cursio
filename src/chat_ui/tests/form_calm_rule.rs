@@ -53,7 +53,7 @@ fn used(percent: u64) -> Usage {
 
 /// What the rule is given of a plan: the words and the tone. The windows are not what these tests read (the card that a press opens is drawn in `window_tests::plan_card`), so none is told.
 fn left_of(words: &str, tip: &str, danger: bool) -> LeftChip {
-    LeftChip { words: words.into(), tip: tip.into(), danger, said: crate::limits::Said { five: None, week: None, month: None, resets: None, old: None }, who: String::new(), updated: None, plan: None, account: None }
+    LeftChip { words: words.into(), tip: tip.into(), danger, said: crate::limits::Said { five: None, week: None, month: None, resets: None, old: None }, who: String::new(), told: None, account: None }
 }
 
 fn calm_left() -> LeftChip {

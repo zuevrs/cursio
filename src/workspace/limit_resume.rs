@@ -381,6 +381,10 @@ impl Waits {
 
 // ---- the window ---------------------------------------------------------------------------------------------------------------
 
+/// How far back a look finds a window of a plan that has just run out (`limits::reset_between`): more than the beat of the window, which is a second at the longest, so that a look that comes late does not miss
+/// it, and no more than that, so that it is drawn again once or twice and not for as long as it is the last to have reset.
+const RESET_LOOK_BACK: i64 = 3;
+
 impl Workspace {
     /// Looks at the Threads and at the time, once a tick of the window (`look_for_quiet`).
     pub(super) fn look_at_limits(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -429,6 +433,11 @@ impl Workspace {
         self.look_at_near_limits(now, cx);
         // The agents that tell the limits of their plans only when they are asked are asked by the window itself, one at a time and not often (`limit_near.rs`, `limits::at_hand`).
         self.ask_limits_by_itself();
+        // A window of a plan that has just run out is not said any more, by the ring, the line, a card that stays open or the page of the agent: the window is drawn again at that second and not at the next read of
+        // the limits, which can be a minute on. Nothing is read or asked for it: what is held tells when each window resets.
+        if limits::reset_between(now - RESET_LOOK_BACK, now) {
+            cx.notify();
+        }
         if changed {
             self.touch(cx);
         }

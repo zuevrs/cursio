@@ -14,16 +14,13 @@ fn one_account(label: &str) -> std::path::PathBuf {
     store
 }
 
-fn part(percent: u32) -> Part {
-    Part { percent, fill: percent as f32 / 100.0, pace: Pace::On, resets_in: "50m".to_string(), at: "17:00".to_string() }
-}
-
-/// What a place knew when it opened its card, for a Thread that told nothing of its account: half of the 5 hours and a tenth of the week used, the plan `pro`, told ten minutes before.
+/// What a place knew when it opened its card, for a Thread that told nothing of its account: half of the 5 hours (to reset in 50 minutes) and a tenth of the week used, the plan `pro`, told ten minutes before.
+/// It is the reading, which the card says by the clock (MENDED to the new fact: the place held the words of it, and a window that had reset stayed on the card as it was told).
 fn held() -> Fallback {
+    let now = crate::limits::now();
+    let window = |used: f32, after: i64| crate::limits::Window { used, resets_at: now + after };
     Fallback {
-        said: Said { five: Some(part(50)), week: Some(part(10)), month: None, resets: None, old: None },
-        updated: Some("10m ago".to_string()),
-        plan: Some("pro".to_string()),
+        told: Some(crate::limits::Limits { five_hour: Some(window(50.0, 3000)), week: Some(window(10.0, 4 * 86_400)), month: None, seen_at: now - 600, plan: Some("pro".to_string()) }),
         account: None,
     }
 }

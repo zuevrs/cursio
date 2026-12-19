@@ -1045,10 +1045,9 @@ pub(super) struct LeftChip {
     pub(super) said: crate::limits::Said,
     /// The agent's name as it told it to the Thread, for the card's head and its mark.
     pub(super) who: String,
-    /// How long ago it told it, in the words of an age (`4m ago`), where that is known (`limits_card::updated_words`).
-    pub(super) updated: Option<String>,
-    /// The plan as the agent's own file words it (`plus`), where it says it: the card's head says it before the age.
-    pub(super) plan: Option<String>,
+    /// What the agent told, as it told it (its windows, the plan as its own file words it, and when): the card that the chip opens is made of it afresh at each frame by the clock, so that a window that
+    /// has reset while the card is open is not drawn and the age is the age now (`limits_card::Fallback`). None where only the words of it are known.
+    pub(super) told: Option<crate::limits::Limits>,
     /// The account that the Thread runs on, as its program told it (`ChatLog::account_told`): the card that the chip opens is of that account, and stays what it held when the account in use moves on to
     /// another (`limits_card::Fallback::account`). None where the program told nothing of it.
     pub(super) account: Option<String>,
@@ -1058,7 +1057,7 @@ pub(super) struct LeftChip {
 pub(super) fn left_chip(said: Option<&crate::limits::Said>) -> Option<LeftChip> {
     let said = said?;
     let danger = crate::rail::Level::of(crate::limits::tightest(said)?) == crate::rail::Level::Danger;
-    Some(LeftChip { words: crate::limits::left_words(said)?, tip: crate::limits::left_tip(said)?, danger, said: said.clone(), who: String::new(), updated: None, plan: None, account: None })
+    Some(LeftChip { words: crate::limits::left_words(said)?, tip: crate::limits::left_tip(said)?, danger, said: said.clone(), who: String::new(), told: None, account: None })
 }
 
 /// The ink and the fill of that chip: quiet words on no fill, as every chip of the card's row has them, and where the plan is nearly gone the colour that
