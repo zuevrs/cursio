@@ -26,6 +26,9 @@ use std::time::Duration;
 /// The air between the bottom of the last row (or of the line that hangs under it) and the block.
 const AIR: f32 = 4.0;
 
+/// How the names of the stops of the Tab key that the line makes for itself begin: its head, each row of its list and the line that counts what only runs.
+const STOPS: &str = "chat-work-";
+
 /// How many items of a turn are looked through for the calls that matter: a turn is far shorter than that, and a Thread that is long is not walked from its start.
 const WALK: usize = 4000;
 
@@ -255,8 +258,9 @@ impl ChatView {
     }
 
     /// A press on a row of the list: the Thread goes to where the thing is. The thing is looked for as it stands NOW, and one that ended since the row was drawn is not gone to;
-    /// the row it was is gone by the next frame. Nothing is answered, picked, stopped or sent by going.
-    pub(super) fn work_go(&mut self, key: Key, door: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// the row it was is gone by the next frame. Nothing is answered, picked, stopped or sent by going. `_door` is the name of the stop of the row that was pressed: the keyboard
+    /// is looked for on every stop of the line, whichever row it is on.
+    pub(super) fn work_go(&mut self, key: Key, _door: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some((join, ..)) = self.work_join_now(cx) else { return };
         let Some(go) = join.entries().find(|entry| entry.key == key).and_then(|entry| entry.go.clone()) else {
             cx.notify();
@@ -271,7 +275,17 @@ impl ChatView {
                     cx.notify();
                     return;
                 };
-                self.remember_place(Some(door), cx);
+                // The keyboard stays where the press found it, and Back gives it back there. A press of the pointer does not move it (`controls::key_stop`): it may be in the card that asks or
+                // in its line for words, where the answer is being written. A key that pressed a row has it ON the line under the last row, which hangs under the last row of the Thread and is not drawn
+                // once the list has gone up: a window whose focused handle is in no frame sends every key to its root. So there the keyboard goes to the field, which is drawn, and Back leaves it there.
+                let on_the_line = crate::controls::stop_here(window).is_some_and(|here| here.starts_with(STOPS));
+                let kept = if on_the_line {
+                    window.focus(&self.focus, cx);
+                    None
+                } else {
+                    self.keyboard_in_the_card(window, cx)
+                };
+                self.remember_place(kept, cx);
                 self.reveal(row, cx);
             }
             Go::Tray => {
@@ -300,6 +314,18 @@ impl ChatView {
         window.focus(&self.ask.focus, cx);
         cx.notify();
         true
+    }
+
+    /// The card that asks, or its line for words, where the keyboard is in one of them: what Back gives the keyboard back to (`remember_place`).
+    fn keyboard_in_the_card(&self, window: &Window, cx: &App) -> Option<FocusHandle> {
+        let line = self.ask.field.read(cx).focus.clone();
+        if line.is_focused(window) {
+            Some(line)
+        } else if self.ask.focus.contains_focused(window, cx) {
+            Some(self.ask.focus.clone())
+        } else {
+            None
+        }
     }
 
     /// Whether the list is open, for a test.

@@ -647,6 +647,8 @@ mod plan_door;
 mod restart_cut;
 mod turn_hold;
 mod work_block;
+// A press on the row of a command that has gone on for long, with a question waiting: the last lines it printed, the command that ends on the way, Back to the draft and the keyboard, and the call after a reconnect.
+mod long_command_jump;
 mod returned;
 mod composer_row_window;
 // omp's approval mode as the access chip of a Thread of omp, in the window (`omp_approval`).

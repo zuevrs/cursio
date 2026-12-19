@@ -26,7 +26,7 @@ pub(super) struct CiteEdit {
     _listening: Subscription,
 }
 
-/// Where the list and the keyboard were before a citation took the list to its source: Back puts them there, once.
+/// Where the list and the keyboard were before a citation, or a row of the line under the last row (`work_block`), took the list away: Back puts them there, once.
 pub(super) struct CiteFrom {
     /// The first item in sight, where the list was not at its end.
     first: Option<usize>,
@@ -34,8 +34,8 @@ pub(super) struct CiteFrom {
     end: bool,
     /// The file of the chip that had the keyboard, where one did.
     chip: Option<String>,
-    /// The name of the stop of a line of the Thread that had the keyboard (`work_block`), where one did.
-    door: Option<String>,
+    /// The card that asks, or its line for words, where the keyboard was in one of them: Back gives it back there while the question still waits. Anywhere else it was, the field has it.
+    keyboard: Option<FocusHandle>,
 }
 
 /// What a person needs to know of a selection that is quoted as it always was: it holds more than a citation takes.
@@ -308,15 +308,15 @@ impl ChatView {
             || self.terminal.read(cx).chat().is_none_or(|log| log.previewing() || matches!(passages::place_in(&log.items, &record.anchor), Place::At { .. }));
         if goes && self.cite_from.is_none() {
             let in_field = self.files.iter().any(|file| file.path == path).then(|| path.to_string());
-            self.cite_from = Some(CiteFrom { first: self.spans.borrow().first_in_sight(), end: !self.list.read(cx).is_scrolled_up(), chip: in_field, door: None });
+            self.cite_from = Some(CiteFrom { first: self.spans.borrow().first_in_sight(), end: !self.list.read(cx).is_scrolled_up(), chip: in_field, keyboard: None });
         }
         self.show_passage(Box::new(record.anchor), String::new(), cx);
     }
 
-    /// Keeps where the list stands, and the stop `door` that took it away, for Back, as a citation does: once, and not again while Back has not been used.
-    pub(super) fn remember_place(&mut self, door: Option<String>, cx: &App) {
+    /// Keeps where the list stands, and the card that has the keyboard (`keyboard`), for Back, as a citation does: once, and not again while Back has not been used.
+    pub(super) fn remember_place(&mut self, keyboard: Option<FocusHandle>, cx: &App) {
         if self.cite_from.is_none() {
-            self.cite_from = Some(CiteFrom { first: self.spans.borrow().first_in_sight(), end: !self.list.read(cx).is_scrolled_up(), chip: None, door });
+            self.cite_from = Some(CiteFrom { first: self.spans.borrow().first_in_sight(), end: !self.list.read(cx).is_scrolled_up(), chip: None, keyboard });
         }
     }
 
@@ -325,7 +325,8 @@ impl ChatView {
         self.cite_from.is_some()
     }
 
-    /// Back, after a citation took the list to its source: the list stands where it stood and the keyboard is on the chip that was pressed (the field of the message where it is not there any more).
+    /// Back, after a citation or a row of the line under the last row took the list away: the list stands where it stood and the keyboard is on the chip that was pressed (the field of the message
+    /// where it is not there any more), or in the card that asks or its line for words where it was there and the question still waits.
     /// Once: the next Back is the window's own. Whether it was this one's.
     pub(crate) fn cite_back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(from) = self.cite_from.take() else { return false };
@@ -335,10 +336,10 @@ impl ChatView {
             self.reveal(first, cx);
         }
         let chip = from.chip.and_then(|path| self.files.iter().position(|file| file.path == path));
-        match (chip, from.door) {
+        match (chip, from.keyboard) {
             (Some(at), _) => window.focus(&self.stop_handle(&format!("chat-cite-{at}"), cx), cx),
-            (None, Some(door)) => window.focus(&self.stop_handle(&door, cx), cx),
-            (None, None) => window.focus(&self.focus, cx),
+            (None, Some(card)) if self.ask_now(cx).is_some() && !self.ask.draft.shut => window.focus(&card, cx),
+            (None, _) => window.focus(&self.focus, cx),
         }
         cx.notify();
         true
