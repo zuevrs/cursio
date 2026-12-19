@@ -617,6 +617,10 @@ impl Sink {
         let mut parser = lock(&self.parser);
         *parser = Processor::new();
         *lock(&self.taps) = osc::Taps::default();
+        // What the readers of the pane's words and pictures held of a sequence is as old as what the picture replaces, and the output after the picture begins with what the terminal was in the middle
+        // of (`Taps::pending_for`): a notice or a picture that was half heard before it is not finished by what follows it.
+        *lock(&self.scanner) = Scanner::with_limit(osc::REPORT_LIMIT);
+        *lock(&self.apc) = crate::term_images::ApcParser::default();
         // The screen is let go of between the pieces, as `feed` does (`FEED_PIECE`). The first goes in under the lock that sets the size, so a
         // picture of the usual size is put in whole, as it was.
         let mut pieces = pieces_of(bytes);
@@ -1677,6 +1681,15 @@ impl Session {
 
     pub fn unregister(&self, pane: u32) {
         lock(&self.shared.sinks).remove(&pane);
+    }
+
+    /// Lets go of `sink` for pane `pane` and of nothing else: after a server came up in the place of the old one, a pane of the new server may have the number of a pane that went with the old
+    /// one, and closing that one is no word about the pane that has the number now.
+    pub fn unregister_sink(&self, pane: u32, sink: &Arc<Sink>) {
+        let mut sinks = lock(&self.shared.sinks);
+        if sinks.get(&pane).is_some_and(|heard| Arc::ptr_eq(heard, sink)) {
+            sinks.remove(&pane);
+        }
     }
 
     fn send(&self, frame: Vec<u8>, fate: Fate) -> bool {
@@ -6115,3 +6128,13 @@ mod beat_tests;
 #[cfg(test)]
 #[path = "session_turn_clock_tests.rs"]
 mod turn_clock_tests;
+
+/// What a window shows of a pane when the server's picture of it is put in again while a program is in the middle of a letter, a sequence or a string: the cut at every byte, and after a line that was mended (`Sink::restore`).
+#[cfg(test)]
+#[path = "session_replay_split_tests.rs"]
+mod replay_split_tests;
+
+/// Who is told what the server says of a number that two panes of the window have had, when the one that went is closed after the one that has it now was shown (`Session::unregister_sink`).
+#[cfg(test)]
+#[path = "session_sink_owner_tests.rs"]
+mod sink_owner_tests;

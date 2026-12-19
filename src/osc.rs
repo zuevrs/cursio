@@ -425,9 +425,8 @@ pub struct Taps {
     tail: Tail,
     /// The first part of a letter that the last read ended in, held back from the emulator until the rest of it comes (`Letter`, b2685).
     letter: Letter,
-    /// The painting of a console of Windows that a read ended in the middle of, from its `ESC [ H` on, held back from the emulator until the next read (`os_pty::advance`). Empty
-    /// where nothing is held, and always on a system that has no console to paint.
-    repainting: Vec<u8>,
+    /// What the feeding of the emulator holds besides a letter: a painting that a read ended in the middle of, and the lines of a synchronized update (`Held`).
+    held: Held,
     /// The line feeds since a prompt began, while one has begun and not ended.
     prompt: Option<u16>,
     /// The prompt that began is the one that asks for the rest of a command (`k=s` or `k=c`), which is not marked.
@@ -494,13 +493,28 @@ impl Taps {
     /// `ESC [ H` on with the rows that are whole in it, and not only the sequence that it ends in: a window that was sent the picture and the end of the painting would draw the rows after the cut
     /// where its cursor is. The first part of a letter that the read ended in comes after the held bytes, and a sequence that is open is inside them, so they and that letter are all of it.
     pub fn pending(&self) -> Vec<u8> {
-        let mut bytes = if self.repainting.is_empty() {
+        let mut bytes = if self.held.repainting.is_empty() {
             self.tail.pending()
         } else {
-            [self.repainting.as_slice(), &self.letter.held[..self.letter.len]].concat()
+            [self.held.repainting.as_slice(), &self.letter.held[..self.letter.len]].concat()
         };
         bytes.extend_from_slice(self.guard.held());
         bytes
+    }
+
+    /// `pending` for the terminal of a pane that may be inside a synchronized update (`CSI ? 2026 h`): the emulator holds what it is given after that sequence, away from its screen, until the update
+    /// ends (`CSI ? 2026 l`) or its time is over, and `pending` does not say it. A window that was sent the picture of the pane, which has not the lines of the update, and then the output that comes
+    /// after, which has the end of the update and not its lines, never had them. So inside an update this is the sequence that begins it, every byte that the emulator holds of it (`Held::sync`) and
+    /// then what `pending` says of the end of the stream, the first part of a letter and what the guard holds, which come after the held bytes (a sequence that is open is inside them). The window takes
+    /// them as the pane did: it holds them undrawn and draws them when the update ends or its time is over, so that its screen is the pane's at every moment between. Nothing is drawn to make the picture whole,
+    /// for a program that asked for an update asked that a screen that is half made not be shown. Where the copy of the held bytes is not what the emulator holds (the update began in a read that a console of Windows
+    /// held part of, `os_pty::advance`), and outside an update, it is `pending`.
+    pub fn pending_for(&self, parser: &Processor<StdSyncHandler>) -> Vec<u8> {
+        let held = &self.held;
+        if parser.sync_timeout().sync_timeout().is_none() || !held.repainting.is_empty() || held.sync.len() != parser.sync_bytes_count() {
+            return self.pending();
+        }
+        [BEGIN_SYNC, held.sync.as_slice(), &self.letter.held[..self.letter.len], self.guard.held()].concat()
     }
 
     /// What was said in `bytes`, with the offset just after each.
@@ -901,10 +915,10 @@ pub fn advance<L: EventListener>(
         let asks_mode = matches!(tap, Tap::SchemeModeQuestion);
         let given = if asks_mode { end - 1 } else { end };
         if given > from {
-            advance_guarded(parser, term, &mut taps.guard, &mut taps.tail, &mut taps.letter, &mut taps.repainting, &bytes[from..given]);
+            advance_guarded(parser, term, &mut taps.guard, &mut taps.tail, &mut taps.letter, &mut taps.held, &bytes[from..given]);
         }
         if asks_mode {
-            advance_guarded(parser, term, &mut taps.guard, &mut taps.tail, &mut taps.letter, &mut taps.repainting, &[CAN]);
+            advance_guarded(parser, term, &mut taps.guard, &mut taps.tail, &mut taps.letter, &mut taps.held, &[CAN]);
         }
         from = end;
         match tap {
@@ -1007,7 +1021,7 @@ pub fn advance<L: EventListener>(
             }
         }
     }
-    advance_guarded(parser, term, &mut taps.guard, &mut taps.tail, &mut taps.letter, &mut taps.repainting, &bytes[from..]);
+    advance_guarded(parser, term, &mut taps.guard, &mut taps.tail, &mut taps.letter, &mut taps.held, &bytes[from..]);
     // A pane that is scrolled back is not left further back than its history by what the program scrolled under it.
     crate::scrollback_kept::keep(term);
 }
@@ -1019,12 +1033,12 @@ fn advance_guarded<L: EventListener>(
     guard: &mut guard::Guard,
     tail: &mut Tail,
     letter: &mut Letter,
-    repainting: &mut Vec<u8>,
+    held: &mut Held,
     bytes: &[u8],
 ) {
     guard.pass(bytes, |part| {
         tail.feed(part);
-        advance_without_chat(parser, term, letter, repainting, part);
+        advance_without_chat(parser, term, letter, held, part);
     });
 }
 
@@ -1046,6 +1060,41 @@ impl Letter {
     }
 }
 
+/// What the feeding of the emulator keeps that the emulator does not show: the painting of a console that a read ended in the middle of, and the bytes of a synchronized update.
+#[derive(Default)]
+struct Held {
+    /// The painting of a console of Windows that a read ended in the middle of, from its `ESC [ H` on, held back from the emulator until the next read (`os_pty::advance`). Empty
+    /// where nothing is held, and always on a system that has no console to paint.
+    repainting: Vec<u8>,
+    /// What the emulator was given since a synchronized update began, not counting `CSI ? 2026 h`, and holds undrawn until the update ends or its time is over: the emulator keeps it in a buffer of its
+    /// own (`Processor::sync_bytes_count` is how much) that nothing can read, and a window that is shown the pane in the middle of the update needs it (`Taps::pending_for`). It is as long as the
+    /// emulator says it holds, or it is short of that and means nothing, which is the case for an update that began before this was told (`note_sync`).
+    sync: Vec<u8>,
+}
+
+/// How much room the copy of the held bytes of an update keeps when the update is over: what the emulator holds is at most 2 MiB, and an update of that size is rare.
+const SYNC_ROOM: usize = 256 * 1024;
+
+/// Keeps `held` as the bytes that the emulator holds of a synchronized update, when it was given `given`: it holds the end of everything that it was given since the update began, so what it held before (`before`
+/// bytes) and `given` after them, cut from the front to the length that the emulator says it holds now (`after`), is what it holds. Where `held` is not what the emulator held before, it cannot be told, and is
+/// left short of what the emulator holds until the update ends.
+fn note_sync(held: &mut Vec<u8>, before: usize, after: usize, given: &[u8]) {
+    if after == 0 {
+        held.clear();
+        if held.capacity() > SYNC_ROOM {
+            *held = Vec::new();
+        }
+        return;
+    }
+    if held.len() != before {
+        held.clear();
+    }
+    held.extend_from_slice(given);
+    if held.len() > after {
+        held.drain(..held.len() - after);
+    }
+}
+
 /// How many bytes at the end of `bytes` are the first part of a letter that the bytes after them would finish: none where the text ends in a whole letter, in a byte that is no part of one, or in a
 /// byte that no letter begins with (a lead byte followed by a byte that is no continuation is an error already, and is drawn as one).
 pub(crate) fn unfinished_letter(bytes: &[u8]) -> usize {
@@ -1063,12 +1112,12 @@ pub(crate) fn unfinished_letter(bytes: &[u8]) -> usize {
 
 /// Feeds `bytes` to the parser, with what a letter that the last read began has held (`letter`) in front of them, and without the first part of a letter that these end in, which is kept for the next
 /// read. At most three bytes are kept, so there is nothing here for a program to fill; what the parser is given is what it would be given of the whole stream, in the same order.
-fn advance_whole_letters<L: EventListener>(parser: &mut Processor<StdSyncHandler>, term: &mut Term<L>, letter: &mut Letter, repainting: &mut Vec<u8>, bytes: &[u8]) {
+fn advance_whole_letters<L: EventListener>(parser: &mut Processor<StdSyncHandler>, term: &mut Term<L>, letter: &mut Letter, held: &mut Held, bytes: &[u8]) {
     if letter.len == 0 {
         let cut = bytes.len() - unfinished_letter(bytes);
         letter.keep(&bytes[cut..]);
         if cut > 0 {
-            feed(parser, term, repainting, &bytes[..cut]);
+            feed(parser, term, held, &bytes[..cut]);
         }
         return;
     }
@@ -1078,7 +1127,7 @@ fn advance_whole_letters<L: EventListener>(parser: &mut Processor<StdSyncHandler
     let cut = joined.len() - unfinished_letter(&joined);
     letter.keep(&joined[cut..]);
     if cut > 0 {
-        feed(parser, term, repainting, &joined[..cut]);
+        feed(parser, term, held, &joined[..cut]);
     }
 }
 
@@ -1087,7 +1136,7 @@ fn advance_without_chat<L: EventListener>(
     parser: &mut Processor<StdSyncHandler>,
     term: &mut Term<L>,
     letter: &mut Letter,
-    repainting: &mut Vec<u8>,
+    held: &mut Held,
     bytes: &[u8],
 ) {
     const PREFIX: &[u8] = b"\x1b]7700;";
@@ -1101,7 +1150,7 @@ fn advance_without_chat<L: EventListener>(
                 && bytes[after + end_off] == BEL
             {
                 if pos > from {
-                    advance_whole_letters(parser, term, letter, repainting, &bytes[from..pos]);
+                    advance_whole_letters(parser, term, letter, held, &bytes[from..pos]);
                 }
                 from = after + end_off + 1;
                 scan = from;
@@ -1111,19 +1160,23 @@ fn advance_without_chat<L: EventListener>(
         scan = pos + 1;
     }
     if from < bytes.len() {
-        advance_whole_letters(parser, term, letter, repainting, &bytes[from..]);
+        advance_whole_letters(parser, term, letter, held, &bytes[from..]);
     }
 }
 
 /// Gives the terminal emulator `bytes`. A console of Windows paints its screen again when it is resized, which is met on the way, and what of a painting a read ends in the middle of
-/// is held in `repainting` for the next (`os_pty::advance`).
-fn feed<L: EventListener>(parser: &mut Processor<StdSyncHandler>, term: &mut Term<L>, repainting: &mut Vec<u8>, bytes: &[u8]) {
+/// is held in `held.repainting` for the next (`os_pty::advance`). What the emulator holds of a synchronized update is kept as it was given it (`note_sync`), except where a painting was held back,
+/// which is not what the emulator was given.
+fn feed<L: EventListener>(parser: &mut Processor<StdSyncHandler>, term: &mut Term<L>, held: &mut Held, bytes: &[u8]) {
+    let (before, plain) = (parser.sync_bytes_count(), held.repainting.is_empty());
     #[cfg(any(windows, test))]
-    crate::os_pty::advance(parser, term, repainting, bytes);
+    crate::os_pty::advance(parser, term, &mut held.repainting, bytes);
     #[cfg(not(any(windows, test)))]
-    {
-        let _ = repainting;
-        parser.advance(term, bytes);
+    parser.advance(term, bytes);
+    if plain && held.repainting.is_empty() {
+        note_sync(&mut held.sync, before, parser.sync_bytes_count(), bytes);
+    } else {
+        held.sync.clear();
     }
 }
 
@@ -1138,6 +1191,8 @@ fn same_screen<L: EventListener>(term: &Term<L>, taps: &mut Taps) {
 }
 
 const ESC: u8 = 0x1b;
+/// `CSI ? 2026 h`, which begins a synchronized update: the emulator holds what it is given after it until `CSI ? 2026 l` or until its time is over (150 ms), and then draws it at once.
+const BEGIN_SYNC: &[u8] = b"\x1b[?2026h";
 const BEL: u8 = 0x07;
 const CAN: u8 = 0x18;
 const SUB: u8 = 0x1a;

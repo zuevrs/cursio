@@ -3441,9 +3441,9 @@ impl Server {
         // after it, and after everything before it: both are queued under
         // this lock.
         if client.send(Arc::new(frame)) {
-            // What the picture lacks of what the terminal is in the middle of (a letter, a sequence, a string: `Taps::pending`) is queued right after it, before anything that is printed
+            // What the picture lacks of what the terminal is in the middle of (a letter, a sequence, a string, the lines of a synchronized update: `Taps::pending_for`) is queued right after it, before anything that is printed
             // after it: the window starts from nothing at a picture, and the output that comes next would begin in the middle of what it did not see begin.
-            let pending = inner.taps.pending();
+            let pending = inner.taps.pending_for(&inner.parser);
             if !pending.is_empty() {
                 client.send(Arc::new(wire::output(id, &pending)));
             }
@@ -3491,10 +3491,10 @@ impl Server {
                     continue;
                 }
                 paid = true;
-                // What the picture lacks of what the terminal is in the middle of (`Taps::pending`) is queued right after it, as `attach` does. The debt is forgiven first: the writer lets go of
+                // What the picture lacks of what the terminal is in the middle of (`Taps::pending_for`) is queued right after it, as `attach` does. The debt is forgiven first: the writer lets go of
                 // the output of a pane that is owed (`Lag::stale`), and what is queued here is such output.
                 client.lag.forgive(id);
-                let pending = inner.taps.pending();
+                let pending = inner.taps.pending_for(&inner.parser);
                 if !pending.is_empty() {
                     let _ = client.out.try_send(Arc::new(wire::output(id, &pending)));
                 }
@@ -8672,6 +8672,16 @@ mod swap;
 #[cfg(all(test, unix))]
 #[path = "server_left_behind_tests.rs"]
 mod left_behind_tests;
+
+/// What a window is shown of a pane whose program is inside a synchronized update, when it asks for the pane and when it is paid what it was owed: the update begins again in the window, held and not drawn early.
+#[cfg(test)]
+#[path = "server_sync_attach_tests.rs"]
+mod sync_attach_tests;
+
+/// How long a window that takes nothing holds the pane that it asks for: as long as a send waits, and then it is cut and the pane goes on.
+#[cfg(test)]
+#[path = "server_attach_patience_tests.rs"]
+mod attach_patience_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]

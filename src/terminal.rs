@@ -3123,7 +3123,9 @@ impl Terminal {
     /// Typing: the same, and the view jumps back to the live screen. Says whether it was sent. A key's bytes come here, so that what
     /// the pane shows at once for a letter (`echo_ahead`) is not undone by the send that it belongs to.
     pub fn input_typed(&self, bytes: impl Into<Cow<'static, [u8]>>) -> bool {
-        {
+        // A pane whose line is cut is sent nothing and keeps nothing (`Session::input`), so a key that is typed there changes nothing: the history that is being read and the lines that are
+        // selected stay as they are, until the line is back.
+        if !(self.lost || self.reconnecting) {
             let mut term = self.term.lock();
             if term.grid().display_offset() != 0 {
                 term.scroll_display(Scroll::Bottom);
@@ -3852,16 +3854,17 @@ impl Terminal {
     /// What the server says of this pane is not heard from now on: the pane was replaced by another and this one is kept only to be looked at for a moment
     /// (`ChatView::keep_still`), so that it is not told that its program ended. Letting go of it still detaches it, which is a word to a pane that is gone.
     pub(crate) fn stop_listening(&self) {
-        self.session.unregister(self.id);
+        self.session.unregister_sink(self.id, &self.sink);
     }
 }
 
 impl Drop for Terminal {
     fn drop(&mut self) {
         take_light_offset(self.computer().as_deref(), self.id);
-        // Letting go is not closing: the program carries on in the server.
-        self.session.unregister(self.id);
-        if matches!(self.link, Link::Live) {
+        // Letting go is not closing: the program carries on in the server. Only this pane's own sink is let go of: the number may be another pane's by now.
+        self.session.unregister_sink(self.id, &self.sink);
+        // A pane that went with its server has nobody to be let go of to, and the number may be a pane of the server that is there now.
+        if matches!(self.link, Link::Live) && !self.lost {
             self.session.request(&Request::Detach { pane: self.id });
         }
     }
@@ -3928,6 +3931,16 @@ mod found_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_link_word_tests.rs"]
 mod link_word_tests;
+
+/// What typing and a paste do to a pane whose line is cut: nothing is sent or kept, and the screen that the person was reading stays as it was (`input_typed`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_refused_input_tests.rs"]
+mod refused_input_tests;
+
+/// What a pane says to its server when it is let go of, and what it does not say when its server is gone (`Terminal::drop`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_sink_owner_tests.rs"]
+mod sink_owner_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_cede_tests.rs"]

@@ -15,7 +15,8 @@
 //! The places are those of the parser of the emulator (`vte` 0.15.0, `Parser::change_state`), written out here for the one question that is asked of them, where a sequence ends. The
 //! test that keeps the two the same is `pane_tail_tests`, which holds `Taps::pending` to `osc::advance` itself.
 //!
-//! What it does not say: where the emulator holds bytes of its own that are not the start of a sequence or of a letter (the lines of a synchronized update), and the first part of a letter that
+//! What it does not say: where the emulator holds bytes of its own that are not the start of a sequence or of a letter (the lines of a synchronized update: `osc::Taps::pending_for` keeps a copy
+//! of them and sends them after the sequence that began the update, so that the window holds them undrawn as the pane does), and the first part of a letter that
 //! is cut by the start of another (`F0 9F F0`, which is not text), which the parser keeps when a piece ends there. The painting of a console that a read ended in the middle of is kept by
 //! `os_pty::advance` and not by the emulator: `Taps::pending` says all of it, from its `ESC [ H` on (`pane_tail_painting_tests`).
 
