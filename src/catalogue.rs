@@ -1073,11 +1073,19 @@ impl State {
     }
 }
 
+/// The preset of a built-in agent whose program is the preset's own. An agent whose program the person said (`[agent_program]`, `merged`) is here by THAT program and by no other: the
+/// preset's binary being on this computer says nothing of a path that is wrong, and nothing of one that is mended.
+fn preset_of_its_program(entry: &Entry) -> Option<&'static Preset> {
+    if entry.own {
+        return None;
+    }
+    preset_for(&entry.id).filter(|preset| entry.needs == preset.binary)
+}
+
 /// The quick look: whether the program is here (a few `stat` calls; and what the person's own shell says it has, which is what
 /// version managers make of a PATH). It starts nothing.
 pub fn probe(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>) -> State {
-    if !entry.own
-        && let Some(preset) = preset_for(&entry.id)
+    if let Some(preset) = preset_of_its_program(entry)
         && preset.is_installed(dirs, by_shell)
     {
         return State::Found;
@@ -1093,8 +1101,7 @@ pub fn probe(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>) -> Sta
 /// gone holds nothing that is drawn. A program that is not known yet is found where the person's shell found it (`by_shell`) and is not found otherwise, as `probe` says of a folder that did not answer;
 /// the answer comes in a moment and the window is drawn again with it.
 pub fn probe_kept(entry: &Entry, by_shell: &HashSet<String>) -> State {
-    if !entry.own
-        && let Some(preset) = preset_for(&entry.id)
+    if let Some(preset) = preset_of_its_program(entry)
         && (matches!(agents::kept_find(preset.binary), agents::Seen::At(_)) || by_shell.contains(preset.binary))
     {
         return State::Found;
@@ -1654,8 +1661,7 @@ pub fn check(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>, signed
         _ => (None, Vec::new()),
     };
     if matches!(reply, Reply::Initialized { who: None, .. })
-        && !entry.own
-        && let Some(preset) = preset_for(&entry.id)
+        && let Some(preset) = preset_of_its_program(entry)
     {
         who = preset.check_version(dirs);
     }

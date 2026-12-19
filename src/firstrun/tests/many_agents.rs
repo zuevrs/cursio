@@ -107,8 +107,9 @@ fn what_the_session_knows_is_told_at_once_and_not_asked_again_and_only_the_rest_
     let agents: Vec<Agent> = Agent::all().iter().copied().take(5).collect();
     let kept = |agent: Agent| Probe::Answered { version: Some(format!("{} kept", agent.word())), signed_in: Some(true) };
     let session = a_session();
+    // Mended to the new shape of the session: what it keeps is the answer with the file that gave it, and the rows that are looked at are at those files.
     for agent in &agents[..2] {
-        session.lock().unwrap().insert(*agent, kept(*agent));
+        session.lock().unwrap().insert(*agent, Kept { program: PathBuf::from(format!("/stand-in/{}", agent.word())), probe: kept(*agent) });
     }
     let asked = Arc::new(Mutex::new(Vec::<Agent>::new()));
     let program: AskProgram = {
@@ -145,7 +146,7 @@ fn a_program_that_could_not_be_run_is_asked_again_at_the_next_look_and_an_answer
     assert!(session.lock().unwrap().is_empty(), "a failure is not kept for the session");
     let second = told_to_the_end(&look(&rows, program.clone(), no_use.clone(), &session));
     assert_eq!(second, [Found::Probed(Agent::Pi, works.clone())], "it is asked again, and now it says what it is");
-    assert_eq!(session.lock().unwrap().get(&Agent::Pi), Some(&works), "an answer is kept");
+    assert_eq!(session.lock().unwrap().get(&Agent::Pi).map(|kept| &kept.probe), Some(&works), "an answer is kept");
     // The third look does not ask at all: the pop above would have found the list empty.
     let third = told_to_the_end(&look(&rows, program, no_use, &session));
     assert_eq!(third, [Found::Probed(Agent::Pi, works)]);

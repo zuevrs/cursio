@@ -149,3 +149,39 @@ fn the_rules_of_the_line_are_those_of_the_form_of_an_agent_of_ones_own() {
     let form = from_form("Mine", "my-agent --acp \"two words\"", "", &[]).unwrap();
     assert_eq!(program_words("my-agent --acp \"two words\"").unwrap(), std::iter::once(form.command).chain(form.args).collect::<Vec<_>>());
 }
+
+/// An agent with a preset (Gemini CLI is the one that has a card, so the one that a line can be said for) is here by the program that the line says and by no other. The preset's own binary being on
+/// this computer is no word for a path of the line that no file answers to (the agent would be said to be here and the Thread that starts it would find nothing to run), and no word against one
+/// that was mended. The folders and the files are a test's own, and nothing is run.
+#[cfg(unix)]
+#[test]
+fn an_agent_with_a_preset_is_here_by_the_program_that_the_line_says_and_not_by_the_binary_of_the_preset() {
+    use crate::testkit::scratch::Scratch;
+    use std::os::unix::fs::PermissionsExt as _;
+    let scratch = Scratch::new("agent-program-preset");
+    let root = scratch.create();
+    let (preset_dir, mine) = (root.join("bin"), root.join("mine"));
+    std::fs::create_dir_all(&preset_dir).unwrap();
+    std::fs::create_dir_all(&mine).unwrap();
+    let stand_in = |file: &std::path::Path| {
+        std::fs::write(file, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    // This computer has the preset's binary, in a folder that programs are looked for in.
+    stand_in(&preset_dir.join("gemini"));
+    let dirs = [preset_dir];
+    let none = HashSet::new();
+
+    // With no line the preset's binary is the agent's program, as it was.
+    assert_eq!(probe(entry_of(&merged(&table(&[])), "gemini"), &dirs, &none), State::Found);
+    // A line that names a path with no file at it: the agent is not here, though the binary of the preset is.
+    let wrong = merged(&table(&[("gemini", &format!("{} --acp", mine.join("gemini").display()))]));
+    assert_eq!(probe(entry_of(&wrong, "gemini"), &dirs, &none), State::NotFound, "the program of the line is not there, whatever this computer has of the agent");
+    // The path is mended, a file is there now: the agent is here by it, with none of the preset's folders looked in.
+    stand_in(&mine.join("gemini"));
+    assert_eq!(probe(entry_of(&wrong, "gemini"), &[], &none), State::Found);
+    // A line that names the preset's binary by its name is the preset's program as it was: here where a folder has it, and not where none does.
+    let named = merged(&table(&[("gemini", "gemini --acp")]));
+    assert_eq!(probe(entry_of(&named, "gemini"), &dirs, &none), State::Found);
+    assert_eq!(probe(entry_of(&named, "gemini"), &[], &none), State::NotFound);
+}

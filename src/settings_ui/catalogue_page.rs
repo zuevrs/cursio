@@ -204,6 +204,8 @@ impl CataloguePage {
         self.merged = catalogue::merged(config);
         let dirs = agents::search_dirs_within();
         self.seen = self.merged.entries.iter().map(|entry| (entry.id.clone(), catalogue::probe(entry, &dirs, &self.by_shell))).collect();
+        // A program that is not here has no answer kept for it: the file that is put there next is asked afresh, and not taken for the one that ran.
+        rows::forget_what_is_gone(&mut self.ran, &self.seen);
         self.checked = self
             .merged
             .entries
@@ -533,6 +535,11 @@ impl SettingsView {
             .filter(|entry| !entry.own && !self.catalogue_has_run(&entry.id) && self.catalogue.seen.get(&entry.id).is_some_and(|seen| *seen != State::NotFound))
             .filter_map(|entry| {
                 let spec = crate::vendors::by_name(&entry.name)?.spec();
+                // It is the card's own program that is asked its version. The program that the person said (`[agent_program]`) is another file, and what the card's says is no word for it:
+                // Check is what talks to that one.
+                if self.config.program_of(spec.key).is_some() {
+                    return None;
+                }
                 let program = agents::find(spec.tui_binary, &dirs)?;
                 Some((entry.id.clone(), spec.version_args, program))
             })
@@ -545,11 +552,20 @@ impl SettingsView {
             let ran = cx
                 .background_executor()
                 .spawn(async move {
-                    crate::firstrun::asked_a_few_at_a_time(asks, |(id, version_args, program)| (id, crate::firstrun::runs(version_args, &program).map(|_| ())))
+                    crate::firstrun::asked_a_few_at_a_time(asks, |(id, version_args, program)| {
+                        let said = crate::firstrun::runs(version_args, &program).map(|_| ());
+                        (id, program, said)
+                    })
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.catalogue.runs_busy = false;
+                // An answer is for the file that was asked, in the seconds it took: a program that is gone or replaced since is not the one that ran.
+                let dirs = agents::search_dirs_within();
+                let ran = rows::answers_for_the_file_that_is_there(ran, &|id| {
+                    let card = crate::vendors::by_name(&this.catalogue.entry(id)?.name)?;
+                    agents::find(card.spec().tui_binary, &dirs)
+                });
                 this.catalogue_runs_told(ran, cx);
             });
         }));

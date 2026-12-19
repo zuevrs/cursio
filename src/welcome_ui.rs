@@ -197,11 +197,12 @@ fn worth_another_look(rows: &[Row], asking: bool, since: Duration, chosen_to_see
     !asking && since >= LOOK_AGAIN_AFTER && (chosen_to_see_again || rows.iter().any(|row| !row.here))
 }
 
-/// What a look at the Mac made now (`now`) changes in the rows: an agent that was not here and is takes its whole row from the look, where it stands. No other row changes (an agent that was here stays, and the
-/// order stays, as it does when the person's shell finds one).
+/// What a look at the Mac made now (`now`) changes in the rows: an agent that was not here and is takes its whole row from the look, where it stands, and so does one that is here at another file than
+/// the card had (a path that was mended, a copy that is first on the PATH now): its program is that file, and it is asked afresh. No other row changes (an agent that was here stays, and so does one that the
+/// look does not find, for a folder that did not answer is no word that the program is gone; the order stays, as it does when the person's shell finds one).
 fn come_in(rows: &mut [Row], now: Vec<Row>) {
     for fresh in now.into_iter().filter(|fresh| fresh.here) {
-        if let Some(row) = rows.iter_mut().find(|row| row.agent == fresh.agent && !row.here) {
+        if let Some(row) = rows.iter_mut().find(|row| row.agent == fresh.agent && (!row.here || row.program != fresh.program)) {
             *row = fresh;
         }
     }
@@ -442,6 +443,9 @@ pub struct WelcomeView {
     _asking: Option<Task<()>>,
     /// Whether Continue was pressed while the programs were still being asked: the press is kept, and runs when they have answered (`heard`), for what it sets up is what they said.
     continue_when_heard: bool,
+    /// Whether the window came back to the front while the programs were being asked: a look is not begun while one goes on, and what the person did meanwhile (put an agent in, mended a path)
+    /// is looked at when the answers are in (`finish_asking`) and not lost.
+    returned_while_asking: bool,
     /// When the programs were asked last (`ask`).
     asked_at: Instant,
     /// How long the line that says so stays at the least, from then (`looking_least`).
@@ -586,6 +590,7 @@ impl WelcomeView {
             asking: false,
             _asking: None,
             continue_when_heard: false,
+            returned_while_asking: false,
             asked_at: Instant::now(),
             looking_least: looking_least(),
             _holding: None,
@@ -680,7 +685,12 @@ impl WelcomeView {
         self.asking = false;
         self.auto_choose();
         self.refresh_plan();
-        if self.continue_when_heard {
+        // The window came back to the front while the programs were being asked: it is looked at now, when there is anything that could have changed (`worth_another_look`). A look that begins keeps a
+        // Continue waiting, as the first one does.
+        if std::mem::take(&mut self.returned_while_asking) {
+            self.back_in_front(cx);
+        }
+        if self.continue_when_heard && !self.asking {
             if self.wizard() {
                 self.continue_when_heard = false;
                 self.leave_agent_step(cx);
@@ -695,6 +705,12 @@ impl WelcomeView {
     /// The window is in front again. The person may have gone to a terminal or a browser to put an agent in from the link of its row, and the rows say what the Mac had when the card opened: the Mac
     /// is looked at again, off the thread that draws, and the programs are asked again, so that an agent that came is found and the card does not go on saying that it is not here.
     fn back_in_front(&mut self, cx: &mut Context<Self>) {
+        // A look is not begun while one goes on, and the return is not lost for it: the person may have put an agent in, or mended a path, after this look found the files. It is looked at when the
+        // answers are in (`finish_asking`).
+        if self.asking {
+            self.returned_while_asking = true;
+            return;
+        }
         // The chosen agent that has to sign in, or cannot be run, is looked at again too, though it is here: what the person did meanwhile is what it is about.
         let chosen = self.wizard() && self.chosen_needs_a_look();
         if !worth_another_look(&self.rows, self.asking, self.asked_at.elapsed(), chosen) {

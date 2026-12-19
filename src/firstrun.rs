@@ -52,19 +52,23 @@ pub struct Row {
 /// The rows now: where each program is (quick: a few `stat` calls) and how each one's hooks stand (a file read each). What the
 /// programs say of themselves is `Pending`, or what the session already knows.
 pub fn rows() -> Vec<Row> {
-    let dirs = agents::search_dirs_within();
-    let known = cache().lock().map(|known| known.clone()).unwrap_or_default();
+    rows_in(&agents::search_dirs_within(), shared())
+}
+
+/// `rows` over the folders and the session that are given: a test hands in its own.
+fn rows_in(dirs: &[PathBuf], session: &Known) -> Vec<Row> {
+    // What the session kept of a file that is gone from the disk is let go: it may be put back as another build, and it is asked when it is.
+    if let Ok(mut known) = session.lock() {
+        known.retain(|_, kept| kept.program.exists());
+    }
+    let known = session.lock().map(|known| known.clone()).unwrap_or_default();
     let mut rows: Vec<Row> = welcome::look()
         .into_iter()
         .map(|entry| {
-            let program = agents::find(entry.agent.word(), &dirs);
-            Row {
-                agent: entry.agent,
-                here: program.is_some(),
-                program,
-                probe: known.get(&entry.agent).cloned().unwrap_or(Probe::Pending),
-                hooks: entry.standing,
-            }
+            let program = agents::find(entry.agent.word(), dirs);
+            // What the session kept is the answer of the file that gave it: an agent that is at another file now is asked afresh.
+            let probe = program.as_deref().and_then(|file| kept_of(&known, entry.agent, file)).unwrap_or(Probe::Pending);
+            Row { agent: entry.agent, here: program.is_some(), program, probe, hooks: entry.standing }
         })
         .collect();
     one_row_for_one_program(&mut rows, crate::vendors::cursor::kind::is_grok_here());
@@ -389,8 +393,22 @@ fn shared() -> &'static Known {
     KNOWN.get_or_init(|| Arc::new(Mutex::new(HashMap::new())))
 }
 
-fn cache() -> &'static Mutex<HashMap<Agent, Probe>> {
+#[cfg(test)]
+fn cache() -> &'static Mutex<HashMap<Agent, Kept>> {
     shared()
+}
+
+/// What the session kept of one agent: the answer of its program and the file that gave it. The answer is that file's own, so the same agent at another file (a path that was mended, a copy that
+/// is first on the PATH now, the one that the person's shell has) is asked afresh, and a success of the file that was there is never the word for the one that is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Kept {
+    program: PathBuf,
+    probe: Probe,
+}
+
+/// What the session kept of `agent` when it was kept of this very `program`, and is an answer.
+fn kept_of(known: &HashMap<Agent, Kept>, agent: Agent, program: &Path) -> Option<Probe> {
+    known.get(&agent).filter(|kept| kept.program == program && kept.probe != Probe::Pending).map(|kept| kept.probe.clone())
 }
 
 /// Forgets what the session kept of an agent, so that it is asked again: the person may have signed in, or mended the program, outside Cursio, and a card that checks the agent again must
@@ -430,8 +448,8 @@ type AskShell = Arc<dyn Fn(&[String]) -> agents::ShellHas + Send + Sync>;
 type AskProgram = Arc<dyn Fn(Agent, &Path, Option<&Path>) -> Probe + Send + Sync>;
 /// When an agent was last used, as far as its own folder says.
 type LastUsed = Arc<dyn Fn(Agent) -> Option<SystemTime> + Send + Sync>;
-/// What the session has found of each agent.
-type Known = Arc<Mutex<HashMap<Agent, Probe>>>;
+/// What the session has found of each agent, and of which file.
+type Known = Arc<Mutex<HashMap<Agent, Kept>>>;
 /// What is told of the look as it goes (`Found`).
 type Tell = Arc<dyn Fn(Found) + Send + Sync>;
 
@@ -475,8 +493,8 @@ fn probe_in_background_with(rows: &[Row], home: Option<PathBuf>, asking: Asking,
     for row in rows {
         let agent = row.agent;
         let Some(program) = row.program.clone() else { continue };
-        if let Some(probe) = known.get(&agent).filter(|probe| **probe != Probe::Pending) {
-            tell(Found::Probed(agent, probe.clone()));
+        if let Some(probe) = kept_of(&known, agent, &program) {
+            tell(Found::Probed(agent, probe));
             continue;
         }
         to_ask.push((agent, program));
@@ -503,7 +521,7 @@ fn probe_in_background_with(rows: &[Row], home: Option<PathBuf>, asking: Asking,
             let mut by_way: Vec<(Agent, PathBuf)> = Vec::new();
             for (agent, word) in named {
                 let Some(way) = has.ways.get(word) else { continue };
-                if let Some(kept) = asking.known.lock().ok().and_then(|known| known.get(&agent).cloned()).filter(|kept| *kept != Probe::Pending) {
+                if let Some(kept) = asking.known.lock().ok().and_then(|known| kept_of(&known, agent, way)) {
                     tell(Found::Probed(agent, kept));
                     continue;
                 }
@@ -568,14 +586,14 @@ pub fn asked_a_few_at_a_time<T: Send, R: Send>(items: Vec<T>, ask: impl Fn(T) ->
     answers.into_iter().map(|(_, answer)| answer).collect()
 }
 
-/// Asks the program of `agent` what it says of itself, keeps the answer for the rest of the session and tells it. A program that could not be run is not kept: the person may mend it (install the
-/// Node that it asks for) and open the screen again, and a session that remembered the failure would show it until Cursio is quit.
+/// Asks the program of `agent` what it says of itself, keeps the answer for the rest of the session, with the file that gave it, and tells it. A program that could not be run is not kept: the
+/// person may mend it (install the Node that it asks for) and open the screen again, and a session that remembered the failure would show it until Cursio is quit.
 fn ask_and_tell(asking: &Asking, agent: Agent, program: &Path, home: Option<&Path>, tell: &dyn Fn(Found)) {
     let probe = (asking.program)(agent, program, home);
     if !matches!(probe, Probe::Broken(_))
         && let Ok(mut known) = asking.known.lock()
     {
-        known.insert(agent, probe.clone());
+        known.insert(agent, Kept { program: program.to_path_buf(), probe: probe.clone() });
     }
     tell(Found::Probed(agent, probe));
 }
@@ -768,6 +786,8 @@ mod tests {
     mod moved_folders;
     // An agent that the person signed in to, or mended, outside Cursio: what the session kept of it is let go and its program is asked again.
     mod forgotten;
+    // What the session kept of an agent is the answer of the file that gave it: another file is asked afresh.
+    mod program_changed;
 
     #[test]
     fn one_program_that_has_two_names_has_one_row_on_the_first_screen() {

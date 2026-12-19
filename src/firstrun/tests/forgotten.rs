@@ -14,8 +14,10 @@ fn answered(signed_in: bool) -> Probe {
     Probe::Answered { version: Some("1.0".into()), signed_in: Some(signed_in) }
 }
 
+/// A session that kept these answers, each of the file that `here` gives the agent.
 fn a_session_that_knows(known: &[(Agent, Probe)]) -> Known {
-    Arc::new(Mutex::new(known.iter().cloned().collect()))
+    let kept = known.iter().map(|(agent, probe)| (*agent, Kept { program: PathBuf::from(format!("/stand-in/{}", agent.word())), probe: probe.clone() }));
+    Arc::new(Mutex::new(kept.collect()))
 }
 
 /// Everything that a look at `rows` tells up to `Done`, over `session`, with programs that say `says` and count how often they are asked.
@@ -57,7 +59,7 @@ fn an_agent_that_was_forgotten_is_asked_again_and_the_new_answer_is_kept() {
     let told = told_of_a_look(&[here(Agent::Codex)], &session, answered(true), &asked);
     assert_eq!(told, [Found::Probed(Agent::Codex, answered(true))]);
     assert_eq!(asked.load(Ordering::SeqCst), 1, "its program was asked once");
-    assert_eq!(session.lock().unwrap().get(&Agent::Codex), Some(&answered(true)), "the new answer is what the session keeps now");
+    assert_eq!(session.lock().unwrap().get(&Agent::Codex).map(|kept| &kept.probe), Some(&answered(true)), "the new answer is what the session keeps now");
 }
 
 #[test]

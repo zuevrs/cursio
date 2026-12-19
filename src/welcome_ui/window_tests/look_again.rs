@@ -42,8 +42,9 @@ fn an_agent_that_came_takes_its_row_from_the_look_and_no_other_row_changes_or_mo
     assert_eq!(rows, [ready(Agent::Claude), came, away(Agent::Cursor)], "Codex is taken in where it stood; Claude, which was here, and Cursor, which is not, are as they were");
 
     // A look that finds nothing new changes nothing, and a look of agents the card has no row for adds none.
+    // Mended to the new fact: an agent that is here at another file than the card had is taken in too (`program_changed`), so the look that finds nothing new finds each agent at the file it was.
     let before = rows.clone();
-    come_in(&mut rows, vec![ready(Agent::Claude), ready(Agent::Codex)]);
+    come_in(&mut rows, vec![ready(Agent::Claude), before[1].clone()]);
     assert_eq!(rows, before, "an agent that is here already is not taken in again");
     come_in(&mut rows, Vec::new());
     assert_eq!(rows, before, "a look with no row changes nothing");

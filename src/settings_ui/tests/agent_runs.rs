@@ -55,3 +55,41 @@ fn while_check_goes_on_the_row_says_what_it_does_and_found_installed_ready_and_f
         assert!(!words[at + 1..].contains(word), "{word} is said of two of the five");
     }
 }
+
+#[test]
+fn an_answer_is_for_the_file_that_was_asked_and_not_for_the_one_that_is_there_when_it_comes() {
+    use std::path::PathBuf;
+    let (old, new) = (PathBuf::from("/stand-in/old/agent"), PathBuf::from("/stand-in/new/agent"));
+    let ran: Result<(), String> = Ok(());
+    let asked = vec![
+        ("codex".to_string(), old.clone(), ran.clone()),
+        ("claude".to_string(), old.clone(), ran.clone()),
+        ("gemini".to_string(), old.clone(), Err("it could not be run: no such file".to_string())),
+    ];
+    // Codex is where it was, Claude's program is another copy now, and Gemini's is gone.
+    let here = |id: &str| match id {
+        "codex" => Some(old.clone()),
+        "claude" => Some(new.clone()),
+        _ => None,
+    };
+    assert_eq!(rows::answers_for_the_file_that_is_there(asked, &here), vec![("codex".to_string(), ran)]);
+}
+
+#[test]
+fn a_program_that_is_gone_keeps_no_answer_and_the_one_put_in_its_place_is_found_and_has_not_run() {
+    use std::collections::HashMap;
+    let ran: Result<(), String> = Ok(());
+    let mut answers: HashMap<String, Result<(), String>> = HashMap::from([("codex".to_string(), ran.clone()), ("claude".to_string(), ran.clone())]);
+    assert!(has_run(answers.get("codex"), false));
+    // The look at the disk: Codex's program is gone, Claude's is where it was.
+    let seen = HashMap::from([("codex".to_string(), State::NotFound), ("claude".to_string(), State::Found)]);
+    rows::forget_what_is_gone(&mut answers, &seen);
+    assert_eq!(answers.keys().map(String::as_str).collect::<Vec<_>>(), ["claude"], "Claude keeps what it said, and Codex says nothing until it is asked again");
+    assert_eq!(stands(&State::Found, None, answers.get("claude")), (State::Found, Stand::Found));
+    // A program is put where Codex's was (mended, or another copy): it is seen, and nothing says that it runs.
+    assert_eq!(stands(&State::Found, None, answers.get("codex")), (State::Found, Stand::Seen));
+    // A program that is not in the look at all (an id that the list lost) keeps nothing either.
+    let mut lost: HashMap<String, Result<(), String>> = HashMap::from([("gone".to_string(), ran)]);
+    rows::forget_what_is_gone(&mut lost, &seen);
+    assert!(lost.is_empty());
+}

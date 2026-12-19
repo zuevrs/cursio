@@ -85,6 +85,20 @@ pub(in crate::settings_ui) fn has_run(ran: Option<&Result<(), String>>, checked:
     matches!(ran, Some(Ok(()))) || checked
 }
 
+/// What the asking of versions answered, less what was said of a file that is not the agent's program now. An answer is for the file that was asked: one for a file that has gone since, or that
+/// another copy has since come before, says nothing of the program that is there (`here_now` says, by id, which file that is).
+pub(in crate::settings_ui) fn answers_for_the_file_that_is_there(
+    asked: Vec<(String, std::path::PathBuf, Result<(), String>)>,
+    here_now: &dyn Fn(&str) -> Option<std::path::PathBuf>,
+) -> Vec<(String, Result<(), String>)> {
+    asked.into_iter().filter(|(id, file, _)| here_now(id).as_deref() == Some(file.as_path())).map(|(id, _, said)| (id, said)).collect()
+}
+
+/// The answers that are kept, less those of a program that is not here (`seen`): what a file said when it ran is no word for the one that is put in its place, which is asked afresh.
+pub(in crate::settings_ui) fn forget_what_is_gone(ran: &mut HashMap<String, Result<(), String>>, seen: &HashMap<String, State>) {
+    ran.retain(|id, _| seen.get(id).is_some_and(|seen| *seen != State::NotFound));
+}
+
 /// `Found` (the word `Installed`) is true of a program that has run: one that was only seen on the disk, and has not, is `Seen`, which says `Found` and no more. Every other stand is what it was.
 pub(in crate::settings_ui) fn stand_after_run(stand: Stand, has_run: bool) -> Stand {
     if stand == Stand::Found && !has_run { Stand::Seen } else { stand }

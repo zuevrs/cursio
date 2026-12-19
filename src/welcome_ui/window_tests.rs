@@ -164,6 +164,7 @@ mod three_steps;
 mod windows_folders;
 mod mac_folders;
 mod sign_in_resume;
+mod program_changed;
 
 /// What the window was asked for, in the order it was asked.
 #[derive(Debug, PartialEq)]
