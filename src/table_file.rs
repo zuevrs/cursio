@@ -427,10 +427,11 @@ pub fn table_of(text: &str, whole: bool, by_name: Delimiter) -> Table {
     Table { delimiter, head, rows: kept, columns, more_columns: widest.saturating_sub(MOST_COLUMNS), more_rows, whole, widths, numbers }
 }
 
-/// The first `most` bytes of a file, and how big it is: none of the bytes for a file that is not text (a zero byte in its first 8,000).
+/// The first `most` bytes of a file, and how big it is: none of the bytes for a file that is not text (a zero byte in its first 8,000, unless the file
+/// begins with the byte order mark of UTF-16, which is text whose letters have zeros: `table_of_bytes` reads it as the text search does).
 pub fn read_head(root: &Path, rel: &str, most: u64) -> Result<(u64, Option<Vec<u8>>), String> {
     let (size, bytes) = read_bytes(root, rel, most)?;
-    if bytes.iter().take(8000).any(|byte| *byte == 0) {
+    if bytes.iter().take(8000).any(|byte| *byte == 0) && !crate::project::begins_utf16(&bytes) {
         return Ok((size, None));
     }
     Ok((size, Some(bytes)))
@@ -464,11 +465,15 @@ pub fn read_bytes(root: &Path, rel: &str, most: u64) -> Result<(u64, Vec<u8>), S
     Ok((meta.len(), bytes))
 }
 
-/// A table out of the bytes of a file that was read with `read_head`: bytes that are not UTF-8 are shown as the replacement character, and a
-/// file of more bytes than were read is a head, whose last row (which may be cut in two) is let go.
+/// A table out of the bytes of a file that was read with `read_head`: bytes that are not UTF-8 are shown as the replacement character, a file that
+/// begins with the byte order mark of UTF-16 is read as that (`project::utf16_of`, which the text search reads by too), and a file of more bytes than
+/// were read is a head, whose last row (which may be cut in two) is let go.
 pub fn table_of_bytes(bytes: &[u8], size: u64, by_name: Delimiter) -> Table {
     let whole = bytes.len() as u64 >= size;
-    let mut text: Cow<str> = String::from_utf8_lossy(bytes);
+    let mut text: Cow<str> = match crate::project::utf16_of(bytes) {
+        Some(utf16) => Cow::Owned(utf16),
+        None => String::from_utf8_lossy(bytes),
+    };
     if !whole && let Some(at) = text.rfind('\n') {
         // The head of a file ends in the middle of a row: the row is let go, as `disk::glance` lets go of the line.
         text = match text {
@@ -767,3 +772,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+// A table that Windows wrote in UTF-16 is read as the text search reads it.
+#[cfg(test)]
+#[path = "table_file_utf16_tests.rs"]
+mod table_file_utf16_tests;

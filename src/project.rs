@@ -318,6 +318,11 @@ pub(crate) fn utf16_of(bytes: &[u8]) -> Option<String> {
     Some(String::from_utf16_lossy(&units))
 }
 
+/// Whether bytes begin with the byte order mark of UTF-16 (`utf16_of`), without reading them as text: a file that does is text whatever zeros its letters have.
+pub(crate) fn begins_utf16(bytes: &[u8]) -> bool {
+    matches!(bytes.get(..2), Some([0xFF, 0xFE] | [0xFE, 0xFF]))
+}
+
 /// The lines `from`..=`to` of a text file (the whole of it by default), of at most `most` bytes: the lines that fit, or
 /// the start of the first one when it is longer than that. A folder, a file that is not text and one that is too big
 /// are refused, each with what is the matter.

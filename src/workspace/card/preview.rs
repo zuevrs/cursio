@@ -139,6 +139,18 @@ mod stalled_tests;
 // A file that a plugin's viewer is asked to draw: what is not given, what falls back to the file, Escape, and a file that is asked again.
 #[cfg(all(test, feature = "offscreen"))]
 mod viewer_window_tests;
+// The line that the search found is the row that is picked however the file is written, and a request that is not over is not what the next one opens.
+#[cfg(all(test, feature = "offscreen"))]
+mod found_line_decode_tests;
+// A file that is written over with a picture or with zeros is the card of a file that is not text, and is text again when it is.
+#[cfg(all(test, feature = "offscreen"))]
+mod follow_binary_tests;
+// A file that could not be read for the moment is read again, as it was asked for, and the line that was asked for in it waits for that read.
+#[cfg(all(test, feature = "offscreen", unix))]
+mod retry_read_tests;
+// A CSV that Windows wrote in UTF-16 is a table in the viewer, and its text is text.
+#[cfg(all(test, feature = "offscreen"))]
+mod table_utf16_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
@@ -223,6 +235,19 @@ type Stamp = (u64, std::time::SystemTime);
 fn stamp_of(path: &Path) -> Option<Stamp> {
     let meta = std::fs::metadata(path).ok()?;
     Some((meta.len(), meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH)))
+}
+
+/// What the next look reads again, when a read of a file that is there (`stamp`) went wrong for the moment: another program had it open (a scan of the disk, a tool that was writing it) or the disk
+/// did not answer. It is the form that the read asked for, so that a table is asked for as a table. A read that went well asks for nothing, and so does a file that is not there: that one is looked
+/// for by the stamp it had (`moved`) and is read when it comes back.
+fn retry_after(read: &Result<(u64, Shown), String>, stamp: Option<Stamp>, form: Form) -> Option<Form> {
+    (read.is_err() && stamp.is_some()).then_some(form)
+}
+
+/// Whether a look at a file that found `now` of it may leave it as it is: it has the stamp it had when it was read, and that read did not go wrong. A file that could not be read is read again though
+/// it was not written to, since a lock that is lifted writes nothing.
+fn is_as_read(now: Option<Stamp>, had: Option<Stamp>, retry: Option<Form>) -> bool {
+    now == had && retry.is_none()
 }
 
 /// What a file that is named as a picture is, as the disk says (`picture_on_disk`).
@@ -336,11 +361,13 @@ struct Follow {
     /// The file is a picture that the window draws from its file: a look at it asks the disk what it is now (`picture_read`), and a picture that was written to is let go of by the cache
     /// (`picture_cache::forget`) so that the next frame draws it as it is. There is no text of it to read again.
     picture: bool,
+    /// The last read of the file went wrong while the file was there (`retry_after`): the form it asked for, which the next look asks for again whether or not the file was written to.
+    retry: Option<Form>,
 }
 
 impl Follow {
     fn new(rel: String) -> Follow {
-        Follow { rel, stamp: None, lost: None, looked: crate::widgets::now(), looking: None, stale: false, picture: false }
+        Follow { rel, stamp: None, lost: None, looked: crate::widgets::now(), looking: None, stale: false, picture: false, retry: None }
     }
 
     /// For a picture, whose `stamp` is the one that the disk had when it was asked what the picture is (`picture_facts_stamped`).
@@ -431,7 +458,8 @@ impl Preview {
     }
 
     /// The line that was asked for (a click on `path:line` in a terminal) is picked and brought to near the top of the view, when the text has come and has
-    /// the line; asked once, so that a file that is read again (it was written to) keeps the place the person has scrolled to.
+    /// the line; asked once, so that a file that is read again (it was written to) keeps the place the person has scrolled to. A read that went wrong does not use
+    /// it up (`put_read`): it is for the text that the next read brings.
     fn go_to_line(&mut self) {
         let Some(line) = self.line.take() else { return };
         let markdown = match self.file() {
@@ -529,6 +557,7 @@ fn put_read(preview: &mut Preview, read: Result<(u64, Shown), String>, note: Opt
     let owner = cx.weak_entity();
     preview.pages = None;
     preview.note = None;
+    let went_wrong = read.is_err();
     match read {
         Ok((size, shown)) => {
             preview.size = size;
@@ -542,7 +571,10 @@ fn put_read(preview: &mut Preview, read: Result<(u64, Shown), String>, note: Opt
         }
         Err(why) => preview.set_file(Shown::Said(why)),
     }
-    preview.go_to_line();
+    // A read that went wrong has no text to go to a line in: the line that was asked for waits for the read that is made again (`Follow::retry`), and is not used up by this one.
+    if !went_wrong {
+        preview.go_to_line();
+    }
     // The column that says who wrote each line is of the text that was read before: git is asked again for this one.
     if preview.aids.blame.is_some() {
         blame::ask(preview, cx);
@@ -791,6 +823,9 @@ impl Workspace {
     /// is read again looks in it again (`put_read`). A picture is looked at the same way, but what the disk is asked is what the file is (`picture_read`) and what the cache holds of it is let go of, so
     /// that the window draws what the file is now; the size under the picture is the file's, and a picture that is taken away says so as a text does.
     ///
+    /// A file that could not be read for the moment (another program had it open) is read again at the next look though it was not written to, as it was asked for before (`Follow::retry`),
+    /// and the line that was asked for in it waits for that read.
+    ///
     /// A file that is not where it was is looked for where git lists a new file or a new folder (`moved`): one of the size and the time it was written that the file had is where it
     /// went, and the viewer follows it there, as the head of a tab follows a file that is renamed. It is looked for at each look while the file is gone, since git may say so a moment
     /// after the folder was heard to change; a file that was written to as well as moved has no such mark, and says that it cannot be read.
@@ -820,7 +855,9 @@ impl Workspace {
             return;
         }
         follow.looked = now;
-        let (rel, had, lost, kept, picture) = (follow.rel.clone(), follow.stamp, follow.lost, path.clone(), follow.picture);
+        let (rel, had, lost, kept, picture, retry) = (follow.rel.clone(), follow.stamp, follow.lost, path.clone(), follow.picture, follow.retry);
+        // A file that could not be read is asked for as it was asked for the first time, whatever is shown in its place.
+        let form = retry.unwrap_or(form);
         let task = cx.spawn(async move |this, cx| {
             let looked = cx
                 .background_executor()
@@ -842,7 +879,7 @@ impl Workspace {
                         };
                         return Looked::Moved { path: found, rel: moved_rel, stamp, read, note };
                     }
-                    if stamp == had {
+                    if is_as_read(stamp, had, retry) {
                         return Looked::Same;
                     }
                     let (read, note) = if picture { (picture_read(&path, stamp), None) } else { read_as(None, &root, rel, &path, form) };
@@ -875,6 +912,7 @@ impl Workspace {
                 if let Some((stamp, read, note)) = found {
                     if let Some(follow) = preview.follow.as_mut() {
                         follow.stamp = stamp;
+                        follow.retry = retry_after(&read, stamp, form);
                         // What the stamp was when the file was last there is kept while it is gone, to tell the file that took its place.
                         match stamp {
                             Some(_) => follow.lost = None,
@@ -944,6 +982,7 @@ impl Workspace {
                 if let Some(preview) = this.files.card.preview.as_mut().filter(|preview| preview.path == kept) {
                     if let Some(follow) = preview.follow.as_mut() {
                         follow.stamp = stamp;
+                        follow.retry = retry_after(&read, stamp, form);
                     }
                     preview.out = None;
                     put_read(preview, read, note, cx);

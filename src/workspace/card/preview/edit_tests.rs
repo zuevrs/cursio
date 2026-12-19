@@ -139,6 +139,42 @@ fn a_file_with_a_mark_at_its_head_keeps_it_through_a_save(cx: &mut TestAppContex
     assert_eq!(fs::read(&path).unwrap(), b"\xEF\xBB\xBFxone\n");
 }
 
+/// `text` as UTF-16 after a byte order mark, the little end first: what Windows PowerShell 5.1 writes with `>`.
+fn utf16(text: &str) -> Vec<u8> {
+    [&[0xFF, 0xFE][..], &text.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>()].concat()
+}
+
+#[gpui_kit::test]
+fn a_file_in_utf16_is_shown_as_text_and_saved_in_utf16_with_its_mark_and_its_line_ends(cx: &mut TestAppContext) {
+    let folder = Folder::new("utf16");
+    let path = folder.file("a.txt");
+    write(&path, utf16("one\r\ntwo\r\n"), 1);
+    let opened = opened_on(cx, &folder, &path);
+    assert_eq!(super::follow_tests::said(cx, &opened), "one\ntwo", "the viewer has the text of a file that Windows wrote, and not the card of a file that is not text");
+    begin(cx, &opened);
+    assert_eq!(field_text(cx, &opened).as_deref(), Some("one\ntwo\n"), "the mark is not a letter of the text");
+    press(cx, &opened, "x");
+    press(cx, &opened, save_key());
+    assert_eq!(fs::read(&path).unwrap(), utf16("xone\r\ntwo\r\n"), "the mark, the byte order and the line ends are the ones that the file had");
+}
+
+#[gpui_kit::test]
+fn a_file_in_utf16_that_another_program_wrote_is_not_written_over_and_the_text_is_kept(cx: &mut TestAppContext) {
+    let folder = Folder::new("utf16-conflict");
+    let path = folder.file("a.txt");
+    write(&path, utf16("one\r\ntwo\r\n"), 1);
+    let opened = opened_on(cx, &folder, &path);
+    begin(cx, &opened);
+    press(cx, &opened, "x");
+    write(&path, utf16("one\r\ntwo\r\nthree\r\n"), 5);
+
+    press(cx, &opened, save_key());
+    assert_eq!(fs::read(&path).unwrap(), utf16("one\r\ntwo\r\nthree\r\n"), "the bytes that came in the meantime are not written over");
+    assert_eq!(stage_of(cx, &opened), "changed");
+    assert_eq!(field_text(cx, &opened).as_deref(), Some("xone\ntwo\n"), "the person's text is where it was");
+    assert!(dirty(cx, &opened));
+}
+
 #[gpui_kit::test]
 fn the_keys_of_the_file_are_not_taken_from_the_field_while_the_text_is_changed(cx: &mut TestAppContext) {
     let (folder, path) = folder_with("keys", "one\n");

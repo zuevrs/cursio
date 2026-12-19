@@ -34,7 +34,7 @@ impl Drop for Folder {
 }
 
 /// The file written, and dated `second` seconds into a day long ago, so that two writes in one test never have the one time.
-pub(super) fn write(path: &Path, text: &str, second: u64) {
+pub(super) fn write(path: &Path, text: impl AsRef<[u8]>, second: u64) {
     fs::write(path, text).unwrap();
     let file = fs::File::options().write(true).open(path).unwrap();
     file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000 + second)).unwrap();

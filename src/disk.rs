@@ -1318,7 +1318,8 @@ pub struct Glance {
 
 /// Reads the first part of a file of a project, by its path from the root: at most `most_bytes` of it, and of those at most
 /// `most_lines` lines, ending at the end of a line when the file goes on. A zero byte in the first part is what makes a file not
-/// text (it has none of it here). A path that is not down from the root is not read.
+/// text (it has none of it here), unless the file begins with the byte order mark of UTF-16 (`glance_of_bytes`). A path that is not down
+/// from the root is not read.
 pub fn glance(root: &Path, path: &str, most_bytes: u64, most_lines: usize) -> Result<Glance, String> {
     if !inside(path) {
         return Err("That is not a file of the project.".to_string());
@@ -1336,12 +1337,15 @@ pub fn glance(root: &Path, path: &str, most_bytes: u64, most_lines: usize) -> Re
 
 /// What `glance` makes of the first bytes of a file that is `size` bytes long: the same for bytes that did not come from the disk (a file as a
 /// revision of the project has it, `gitops::show`). `bytes` are what was read, which is the whole file when it is not longer than them.
+/// A file that begins with the byte order mark of UTF-16 is text whatever zeros it has (Windows PowerShell 5.1 writes one with `>`), and is read as
+/// the text search reads it (`project::utf16_of`), so that the line the search counts in it is the line that is shown.
 pub fn glance_of_bytes(size: u64, bytes: &[u8], most_lines: usize) -> Glance {
-    if bytes.iter().take(8000).any(|byte| *byte == 0) {
+    let utf16 = crate::project::utf16_of(bytes);
+    if utf16.is_none() && bytes.iter().take(8000).any(|byte| *byte == 0) {
         return Glance { size, text: None, lines: 0, cut: false };
     }
     let mut cut = size > bytes.len() as u64;
-    let mut text = String::from_utf8_lossy(bytes).into_owned();
+    let mut text = utf16.unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned());
     // A file that goes on is shown to the end of a line, not in the middle of one.
     if cut && let Some(at) = text.rfind('\n') {
         text.truncate(at + 1);
@@ -2187,3 +2191,8 @@ mod disk_at_the_bound_tests;
 #[cfg(test)]
 #[path = "disk_home_top_tests.rs"]
 mod disk_home_top_tests;
+
+// A file that begins with the byte order mark of UTF-16 is text, and the line that the search counts in it is the line that is shown.
+#[cfg(test)]
+#[path = "disk_utf16_tests.rs"]
+mod disk_utf16_tests;
