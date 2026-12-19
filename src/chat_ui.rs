@@ -821,30 +821,54 @@ struct Offering {
     doors: Vec<Option<slash_doors::Door>>,
     /// The row that is chosen: the arrows move it and so does the pointer, so that the list has ONE lit row.
     at: usize,
-    /// The first of the rows that are in sight. It moves only as far as the chosen row needs to stay in sight, so a pointer that takes the choice to another row of the list never
-    /// scrolls the list under itself.
+    /// The first of the rows that are in sight after the pinned ones. It moves only as far as the chosen row needs to stay in sight, so a pointer that takes the choice to another row of the
+    /// list never scrolls the list under itself.
     top: usize,
+    /// How many rows at the head of the list stay in sight wherever `top` stands: the head of a Thread's passages and the row that adds what was marked, which a list of more than
+    /// `OFFERS_SHOWN` rows would scroll out of reach while the newest passage rests (`pinned_rows`). Nothing is pinned in any other list.
+    pinned: usize,
     /// Whether the keyboard is on the action at the end of the chosen row (`skill_text`), as against the row itself: Return takes the action, and the arrows that choose give the row back.
     aside: bool,
+}
+
+/// How many rows at the head of `rows` the list keeps in sight when it has to scroll: the head of a Thread's passages and the row that adds the ones that are marked. A list that fits
+/// in `OFFERS_SHOWN` rows scrolls no row out of sight and so pins none.
+fn pinned_rows(rows: &[Offer]) -> usize {
+    if rows.len() <= OFFERS_SHOWN {
+        return 0;
+    }
+    rows.iter().take_while(|row| matches!(row, Offer::Quoting(_) | Offer::QuoteAdd(_))).count()
 }
 
 impl Offering {
     /// The list for `rows`, with the row `at` chosen and in sight. `was` is where the list began when the same word was offered a moment ago, which it keeps while the chosen row is in it.
     fn new(word: chat_offer::Word, rows: Vec<Offer>, doors: Vec<Option<slash_doors::Door>>, at: usize, was: Option<usize>) -> Offering {
-        let mut offering = Offering { word, rows, doors, at, top: was.unwrap_or(0), aside: false };
+        let pinned = pinned_rows(&rows);
+        let mut offering = Offering { word, rows, doors, at, top: was.unwrap_or(0), pinned, aside: false };
         offering.keep_in_sight();
         offering
     }
 
-    /// The first row in sight moves the least that is needed for the chosen row to be in sight, and never beyond what leaves the last row at the foot.
+    /// The first row in sight after the pinned ones moves the least that is needed for the chosen row to be in sight, and never beyond what leaves the last row at the foot.
     fn keep_in_sight(&mut self) {
-        let last = self.rows.len().saturating_sub(OFFERS_SHOWN);
-        self.top = self.top.min(last);
+        let room = OFFERS_SHOWN - self.pinned;
+        let last = self.rows.len().saturating_sub(room).max(self.pinned);
+        self.top = self.top.clamp(self.pinned, last);
+        if self.at < self.pinned {
+            return;
+        }
         if self.at < self.top {
             self.top = self.at;
-        } else if self.at >= self.top + OFFERS_SHOWN {
-            self.top = self.at + 1 - OFFERS_SHOWN;
+        } else if self.at >= self.top + room {
+            self.top = self.at + 1 - room;
         }
+    }
+
+    /// The places of the rows that are in sight, in order: the pinned rows, then the rows from `top` that the room that is left holds.
+    fn in_sight(&self) -> impl Iterator<Item = usize> + use<> {
+        let room = OFFERS_SHOWN - self.pinned;
+        let (pinned, top, count) = (self.pinned, self.top.max(self.pinned), self.rows.len());
+        (0..pinned.min(count)).chain((top..count).take(room))
     }
 }
 

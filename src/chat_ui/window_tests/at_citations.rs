@@ -28,7 +28,7 @@ fn opened(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Term
 }
 
 /// Quote on `words`, selected in the answer (the item 1), with the pointer let go `how_far` (0 to 1) down it.
-fn quote(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, words: &str, how_far: f32) {
+pub(super) fn quote(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, words: &str, how_far: f32) {
     cx.update_window(handle, |_, window, cx| {
         let (top, bottom) = view.read(cx).spans.borrow().span_of(1).expect("the row of the answer was drawn");
         let at = gpui_kit::point(px(400.0), px(top + (bottom - top) * how_far));
@@ -43,16 +43,16 @@ fn quote(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatVie
     cx.run_until_parked();
 }
 
-fn chips(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<String> {
+pub(super) fn chips(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<String> {
     cx.update(|cx| view.read(cx).attached())
 }
 
-fn made_of(path: &str) -> cite::Made {
+pub(super) fn made_of(path: &str) -> cite::Made {
     cite::read(path).unwrap_or_else(|| panic!("{path} holds a citation"))
 }
 
 /// The comment of the chip at `at`, written through the pencil and the keys: the pencil is pressed, the words are typed and Return keeps them.
-fn comment(cx: &mut TestAppContext, handle: AnyWindowHandle, at: usize, words: &str) {
+pub(super) fn comment(cx: &mut TestAppContext, handle: AnyWindowHandle, at: usize, words: &str) {
     cx.update_window(handle, |_, window, cx| {
         click_named(window, cx, &format!("chat-cite-edit-{at}"));
         window.input(words, cx);
@@ -79,7 +79,7 @@ fn rewrite(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatV
 }
 
 /// The keyboard is back in the field of the message, as a press on it puts it (a comment that was kept leaves it on the pencil of its chip).
-fn back_in_the_field(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
+pub(super) fn back_in_the_field(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
     cx.update_window(handle, |_, window, cx| {
         let field = view.read(cx).focus.clone();
         window.focus(&field, cx);
@@ -88,7 +88,7 @@ fn back_in_the_field(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &En
     cx.run_until_parked();
 }
 
-fn place_of(cx: &mut TestAppContext, terminal: &Entity<Terminal>, path: &str) -> passages::Place {
+pub(super) fn place_of(cx: &mut TestAppContext, terminal: &Entity<Terminal>, path: &str) -> passages::Place {
     let made = made_of(path);
     cx.update(|cx| passages::place_in(&terminal.read(cx).chat().expect("a Thread").items, &made.record.anchor))
 }

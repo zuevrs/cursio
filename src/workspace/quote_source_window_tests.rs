@@ -148,6 +148,82 @@ fn an_agent_that_this_version_does_not_know_opens_nothing_and_the_pane_says_so(c
     assert_eq!(note, Some(true));
 }
 
+/// The person has a draft in the field of pane `id`: `words` with the caret over `selected` of them, and the file at `file` as a chip.
+fn drafts(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId, words: &str, selected: std::ops::Range<usize>, file: &std::path::Path) {
+    let (words, file) = (words.to_string(), file.to_path_buf());
+    run(cx, handle, workspace, move |ws, window, cx| {
+        let chat = ws.panes[&id].chat.clone().expect("a Thread");
+        chat.update(cx, |chat, cx| {
+            chat.attach(&[file], cx);
+            chat.composer.update(cx, |input, cx| {
+                input.set_value(words, window, cx);
+                input.set_selected_range(selected, cx);
+            });
+        });
+    });
+    cx.run_until_parked();
+}
+
+/// What the person has in the field of pane `id`: the words, where the caret is in them, and the chips.
+fn draft_in(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId) -> (String, std::ops::Range<usize>, Vec<String>) {
+    cx.update(|cx| {
+        let chat = workspace.read(cx).panes[&id].chat.clone().expect("a Thread");
+        let chat = chat.read(cx);
+        (chat.draft(cx), chat.composer.read(cx).selected_range(), chat.attached())
+    })
+}
+
+/// How many messages of the person pane `id` has said.
+fn told_in(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId) -> usize {
+    cx.update(|cx| workspace.read(cx).panes[&id].terminal.read(cx).chat().map_or(0, |log| log.items.iter().filter(|item| matches!(item, Item::User { .. })).count()))
+}
+
+#[gpui_kit::test]
+fn a_quote_that_cannot_be_shown_leaves_the_draft_of_the_pane_it_was_pressed_in_as_it_was(cx: &mut TestAppContext) {
+    let home = TestHome::new("quote-refused-draft");
+    let (_guard, handle, workspace) = two_threads(cx, &home);
+    let note = home.project().join("notes.md");
+    std::fs::write(&note, "a note that goes with the message").unwrap();
+    drafts(cx, handle, &workspace, 2, "what I think of the plan", 5..9, &note);
+    let before = draft_in(cx, &workspace, 2);
+    assert_eq!((before.0.as_str(), before.1.clone(), before.2.len()), ("what I think of the plan", 5..9, 1), "the draft is set up: {before:?}");
+    let (tabs, sent) = (cx.update(|cx| workspace.read(cx).tabs.len()), told_in(cx, &workspace, 2));
+    // A session that this computer never had, and an agent that this version does not know: both are refused in the pane that was pressed.
+    press(cx, handle, &workspace, "a-session-this-computer-never-had", anchor_of(&SAID, "The token is old."));
+    let anchor = anchor_of(&SAID, "The token is old.");
+    run(cx, handle, &workspace, move |ws, window, cx| ws.open_quote_source(2, "an-agent-of-the-future", "agent-door-1", "Fix the login bug", anchor, window, cx));
+    assert_eq!(cx.update(|cx| workspace.read(cx).tabs.len()), tabs, "no tab was opened");
+    assert_eq!(focused(cx, &workspace), 2, "and the keyboard stays where it was");
+    assert_eq!(draft_in(cx, &workspace, 2), before, "the words, the caret and the chip of the draft are as they were");
+    assert_eq!(told_in(cx, &workspace, 2), sent, "nothing was said to the agent");
+    // The pane says why, and a quote that can be shown is shown after that: nothing stayed behind that would stop it.
+    assert_eq!(cx.update(|cx| workspace.read(cx).panes[&2].note.as_ref().map(|note| note.bad)), Some(true));
+    press(cx, handle, &workspace, "agent-door-1", anchor_of(&SAID, "It worked on Monday."));
+    assert_eq!(focused(cx, &workspace), 1);
+    assert!(lit_in(cx, &workspace, 1).is_some_and(|lit| lit.contains("It worked on Monday.")), "the passage is lit in the Thread that said it");
+}
+
+#[gpui_kit::test]
+fn back_from_a_quote_brings_the_window_home_to_the_draft_whether_the_passage_was_found_or_not(cx: &mut TestAppContext) {
+    let home = TestHome::new("quote-back-draft");
+    let (_guard, handle, workspace) = two_threads(cx, &home);
+    let note = home.project().join("notes.md");
+    std::fs::write(&note, "a note that goes with the message").unwrap();
+    drafts(cx, handle, &workspace, 2, "what I think of the plan", 5..9, &note);
+    let before = draft_in(cx, &workspace, 2);
+    let edited = [(true, "Why does login fail?"), (false, "It worked on Tuesday.")];
+    for (wanted, found) in [(anchor_of(&SAID, "It worked on Monday."), true), (anchor_of(&edited, "It worked on Tuesday."), false)] {
+        press(cx, handle, &workspace, "agent-door-1", wanted);
+        assert_eq!(focused(cx, &workspace), 1, "the window is in the Thread that said it, whether or not it has the passage");
+        assert_eq!(lit_in(cx, &workspace, 1).is_some(), found);
+        assert_eq!(draft_in(cx, &workspace, 2), before, "the draft waits where it was while the window is away");
+        run(cx, handle, &workspace, |ws, window, cx| ws.nav_go(false, window, cx));
+        assert_eq!(focused(cx, &workspace), 2, "Back is the pane where the quote was pressed");
+        assert_eq!(draft_in(cx, &workspace, 2), before, "and the draft is as it was");
+        assert_eq!(told_in(cx, &workspace, 2), 0, "nothing was said to the agent");
+    }
+}
+
 #[gpui_kit::test]
 fn a_thread_that_is_open_as_the_agents_own_screen_cannot_show_a_passage_and_the_pane_says_so(cx: &mut TestAppContext) {
     let home = TestHome::new("quote-screen");

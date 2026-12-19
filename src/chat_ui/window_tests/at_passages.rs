@@ -3,6 +3,7 @@
 //! quick excerpt that Return on the row of the Thread makes is as it always was. The agents' folders are never read: the window is given the sessions by hand
 //! (`set_threads_source`), and their files are written in a folder of this run's own.
 
+use super::composer_and_bar::boxes_drawn;
 use super::edit_and_revert::click_named;
 use super::*;
 use crate::chat_ui::thread_refs::{passages, quote};
@@ -515,6 +516,126 @@ fn the_pointer_does_what_the_keys_do_the_arrow_of_a_row_opens_a_press_marks_and_
     press_on(cx, handle, &format!("offer-{at}"));
     add_marked(cx, handle, &view);
     assert_eq!(kept(cx, &view).iter().map(|(label, _)| label.as_str()).collect::<Vec<_>>(), ["Done."]);
+}
+
+/// The steps of a plan that an agent proposed in an earlier Thread.
+pub(super) const STEPS: [&str; 10] = [
+    "Read the loader.",
+    "Split the parser out of the loader.",
+    "Name the error that the parser gives.",
+    "Move the tests of the parser beside it.",
+    "Give the loader a path to read.",
+    "Cache what the loader read.",
+    "Drop the old settings file.",
+    "Move the callers to the new loader.",
+    "Write the migration note.",
+    "Run the whole suite.",
+];
+
+/// The step `number` (from 1) of the plan as the agent wrote it: its words, and the note that stands under it.
+pub(super) fn plan_step(number: usize) -> String {
+    format!("{number}. {}\n   Note under step {number}: what it touches.", STEPS[number - 1])
+}
+
+/// What the agent said: a plan of ten steps, each with a note under it and a blank line between the steps, as a plan is written, and a line after it.
+pub(super) fn plan_said() -> String {
+    let steps: Vec<String> = (1..=STEPS.len()).map(plan_step).collect();
+    format!("This is the plan.\n\n{}\n\nTell me which steps to change.", steps.join("\n\n"))
+}
+
+/// A window whose project has one earlier Thread: the person asked for a plan and the agent proposed the one above.
+fn plan_window(cx: &mut TestAppContext, name: &str) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let made = chat_window(cx, true, Vec::new());
+    let dir = a_project(name);
+    let homes = crate::testkit::scratch::fresh(&format!("chat-{name}-homes"));
+    made.2.update(cx, |terminal, _| terminal.cwd = Some(dir.clone()));
+    let file = session_file(&homes, "p1", &[claude_said("user", "Plan the move of the loader."), claude_said("assistant", &plan_said())]);
+    let pasts = vec![past(Product::Claude, "p1", "The plan of the move", &dir, 2, Some(file))];
+    made.3.update(cx, |view, _| view.set_threads_source(Arc::new(move |_| pasts.clone())));
+    made
+}
+
+/// The arrows walk the list to the row at `want`, as a hand does: each step keeps the chosen row in sight, which a pointer set on a row (`rest_on`) does not, so a row that the list has
+/// scrolled out of sight is never "reached" by it.
+fn walk_to_row(cx: &mut TestAppContext, view: &Entity<ChatView>, want: usize) {
+    for _ in 0..=offered(cx, view).len() {
+        let at = cx.update(|cx| view.read(cx).offering.as_ref().expect("a list is open").at);
+        if at == want {
+            return;
+        }
+        cx.update(|cx| view.update(cx, |view, cx| view.offer_step(-1, cx)));
+    }
+    panic!("the arrows did not come to row {want} of {:?}", offered(cx, view));
+}
+
+/// The arrows walk to the row that begins with `begins`.
+fn walk_to(cx: &mut TestAppContext, view: &Entity<ChatView>, begins: &str) {
+    let rows = offered(cx, view);
+    let want = rows.iter().position(|row| row.starts_with(begins)).unwrap_or_else(|| panic!("{begins} is offered: {rows:?}"));
+    walk_to_row(cx, view, want);
+}
+
+/// The second and the eighth step of the plan are marked by the keys, which is how the person who agrees with the rest of it picks them.
+fn mark_two_steps(cx: &mut TestAppContext, view: &Entity<ChatView>) {
+    for step in ["2. Split the parser", "8. Move the callers"] {
+        walk_to(cx, view, step);
+        assert!(into(cx, view), "the arrow to the right marks {step}");
+    }
+    assert_eq!(marked(cx, view), Some(2));
+}
+
+#[gpui_kit::test]
+fn the_row_that_adds_and_the_head_are_drawn_and_pressed_in_the_passages_of_a_plan_of_ten_steps(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = plan_window(cx, "at-passages-plan");
+    the_passages_of(cx, handle, &view, "The plan of the move");
+    assert!(offered(cx, &view).len() > OFFERS_SHOWN + 4, "more passages than the list has room for: {:?}", offered(cx, &view));
+    mark_two_steps(cx, &view);
+    // Eight rows are in sight and the newest of the passages is not the one that rests any more, but the head and the row that adds are drawn, and the pointer can take them.
+    let add = rows_of(cx, &view).iter().position(|row| matches!(row, Offer::QuoteAdd(_))).expect("the list has the row that adds");
+    let boxes = cx
+        .update_window(handle, |_, window, cx| {
+            for _ in 0..4 {
+                window.render_frame(cx);
+            }
+            boxes_drawn()
+        })
+        .unwrap();
+    let drawn: Vec<&String> = boxes.keys().filter(|name| name.starts_with("offer-")).collect();
+    assert!(boxes.contains_key("offer-0") && boxes.contains_key(&format!("offer-{add}")), "the head and the row that adds ({add}) are drawn: {drawn:?}");
+    assert_eq!(cx.update(|cx| view.read(cx).open_list_height()), Some(newroom::list_height(OFFERS_SHOWN, 0)), "the list is as tall as the rows that are drawn");
+    press_on(cx, handle, &format!("offer-{add}"));
+    let made = kept(cx, &view);
+    assert_eq!(made.len(), 2, "{made:?}");
+    assert!(made[0].0.starts_with("2. Split the parser") && made[1].0.starts_with("8. Move the callers"), "one chip for each step, in the order the plan has them: {made:?}");
+    assert!(made.iter().all(|(_, words)| words.contains("Note under step")), "with the note that stands under the step: {made:?}");
+    cx.update(|cx| assert!(view.read(cx).offers().is_none() && view.read(cx).passaging.is_none(), "the list is let go once what was marked is added"));
+}
+
+#[gpui_kit::test]
+fn the_keys_come_back_to_the_row_that_adds_and_to_the_head_from_the_newest_step_of_a_plan(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = plan_window(cx, "at-passages-plan-keys");
+    the_passages_of(cx, handle, &view, "The plan of the move");
+    mark_two_steps(cx, &view);
+    let rows = rows_of(cx, &view);
+    let (head, add) = (0, rows.iter().position(|row| matches!(row, Offer::QuoteAdd(_))).unwrap());
+    // The arrow up from the newest passage comes to the row that adds, and the list shows it when it does; Return on it adds, and nothing else was added by walking.
+    walk_to_row(cx, &view, add);
+    cx.update(|cx| {
+        let offering = view.read(cx).offering.as_ref().unwrap();
+        assert!(offering.in_sight().any(|at| at == add) && offering.in_sight().any(|at| at == head), "the row that adds is chosen and in sight: {:?}", offering.in_sight().collect::<Vec<_>>());
+        assert!(view.read(cx).files.is_empty(), "nothing is added by looking");
+    });
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.offer_accept(None, window, cx))).unwrap();
+    cx.run_until_parked();
+    assert_eq!(kept(cx, &view).len(), 2, "Return on the row that adds adds the two steps");
+    // The same list again: the head is reached by the keys, and Return on it goes back to the Threads with the marks left behind.
+    the_passages_of(cx, handle, &view, "The plan of the move");
+    mark_two_steps(cx, &view);
+    walk_to_row(cx, &view, head);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.offer_accept(None, window, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| assert!(view.read(cx).passaging.is_none(), "Return on the head goes back to the Threads"));
+    assert_eq!(kept(cx, &view).len(), 2, "and adds nothing");
 }
 
 #[gpui_kit::test]

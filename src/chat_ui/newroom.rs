@@ -586,21 +586,22 @@ impl ChatView {
     /// The list of offers is `list_height` tall for the rows it shows (the same ones `offers_list` draws), when one is open.
     pub(super) fn open_list_height(&self) -> Option<f32> {
         let offering = self.offering.as_ref()?;
-        let top = offering.top;
         // A head stands over each part of the list where it has more than one, and over the earlier Threads (see `Section::parted`), as
         // `offers_list` draws them.
         let sections = slash_doors::sections(&offering.rows, &offering.doors);
         let parted = slash_doors::parted(&sections);
         let mut under = None;
         let mut heads = 0;
-        for section in sections.iter().skip(top).take(OFFERS_SHOWN) {
+        let mut shown = 0;
+        for section in offering.in_sight().map(|at| &sections[at]) {
             if parted && section.is_some_and(|section| under != Some(section)) {
                 heads += 1;
             }
             under = *section;
+            shown += 1;
         }
         let manage = offering.word.kind == chat_offer::Kind::Command;
-        Some(super::view_offers::popover_height(offering.rows.len().saturating_sub(top).min(OFFERS_SHOWN), heads, manage))
+        Some(super::view_offers::popover_height(shown, heads, manage))
     }
 
     /// Whether the room asks for the field in the middle of the pane in this frame (`chat_states::field_wants_middle`): the empty room that is

@@ -10,6 +10,7 @@
 //! puts it away as it was), and the comment is part of the chip's file, so a chip with another comment is another file (`recomment`) and the old file is left alone, for the undo that puts a chip back.
 
 use super::thread_refs::cite;
+use super::thread_refs::passages::{self, Place};
 use super::thread_refs::quote::Record;
 use super::*;
 use crate::whole_letters::WholeLetters as _;
@@ -301,7 +302,11 @@ impl ChatView {
             let said = tr!("The cited paragraph says something else now. The citation keeps the words as they were picked").to_string();
             self.terminal.update(cx, |terminal, cx| terminal.note(&said, cx));
         }
-        if self.cite_from.is_none() {
+        // Back is kept only for a list that is taken somewhere. A passage that is not in the Thread any more, or not where it was, shows nothing and a note says so (`show_passage`): the next Back is then
+        // the window's own, and not a press that puts the list where it already stands. A Thread that is still being read may yet have it, so it keeps Back.
+        let goes = self.states.read(cx).hides_the_list(cx)
+            || self.terminal.read(cx).chat().is_none_or(|log| log.previewing() || matches!(passages::place_in(&log.items, &record.anchor), Place::At { .. }));
+        if goes && self.cite_from.is_none() {
             let in_field = self.files.iter().any(|file| file.path == path).then(|| path.to_string());
             self.cite_from = Some(CiteFrom { first: self.spans.borrow().first_in_sight(), end: !self.list.read(cx).is_scrolled_up(), chip: in_field, door: None });
         }

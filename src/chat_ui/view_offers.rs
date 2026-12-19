@@ -1273,13 +1273,12 @@ impl ChatView {
         if manage.is_none() {
             forget_named("chat-offers-manage");
         }
-        let top = offering.top;
         // A quiet head over each part of the list, where it has more than one, and over the earlier Threads under the files (see `Section::parted`).
         let sections = slash_doors::sections(&offering.rows, &offering.doors);
         let parted = slash_doors::parted(&sections);
         let mut under = None;
         let mut rows: Vec<AnyElement> = Vec::new();
-        for (at, offer) in offering.rows.iter().enumerate().skip(top).take(OFFERS_SHOWN) {
+        for (at, offer) in offering.in_sight().map(|at| (at, &offering.rows[at])) {
             if let Some(section) = sections[at].filter(|section| parted && under != Some(*section)) {
                 rows.push(self.offer_head(section));
             }

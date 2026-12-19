@@ -137,6 +137,50 @@ fn a_row_that_the_pointer_takes_the_choice_to_never_moves_the_list_under_it() {
     }
 }
 
+/// The list of the passages of a Thread as the window makes it: its head, the row that adds where something is marked, the notes that explain the list, and `count` passages.
+fn passages_list(marked: usize, notes: usize, count: usize, at: usize, was: Option<usize>) -> Offering {
+    use crate::chat_offer::{Kind, Offer, PassageNote, PassagePlace, PassageRow, Quoting, Word};
+    let mut rows = vec![Offer::Quoting(Quoting { name: "The plan".into(), marked })];
+    rows.extend((marked > 0).then_some(Offer::QuoteAdd(marked)));
+    rows.extend((0..notes).map(|at| Offer::PassageNote(PassageNote { title: format!("note {at}"), why: "why".into() })));
+    rows.extend((0..count).map(|at| {
+        Offer::Passage(PassageRow { at, by_person: false, line: format!("step {at}"), place: PassagePlace::Part(at + 1, count), marked: false, too_long: false, hidden: false, tip: String::new() })
+    }));
+    let doors = vec![None; rows.len()];
+    Offering::new(Word { kind: Kind::File, range: 0..1, typed: String::new() }, rows, doors, at, was)
+}
+
+#[test]
+fn the_head_of_the_passages_and_the_row_that_adds_stay_in_sight_while_the_rest_of_a_long_list_scrolls() {
+    // Ten steps of a plan with two of them marked and two notes over them: fourteen rows, with the newest step resting, as the window opens them.
+    let total = 2 + 2 + 10;
+    let mut list = passages_list(2, 2, 10, total - 1, None);
+    assert_eq!(list.pinned, 2, "the head and the row that adds");
+    let sight: Vec<usize> = list.in_sight().collect();
+    assert_eq!(sight.len(), OFFERS_SHOWN, "the room is what it always was");
+    assert_eq!(sight[..2], [0, 1], "the head and the row that adds are in sight though the newest step rests");
+    assert_eq!(sight.last(), Some(&(total - 1)), "and so is the row that rests");
+    // Walked from one end to the other and back: the two rows stay, the chosen row is in sight, and no row is drawn twice or out of order.
+    for at in (0..total).chain((0..total).rev()) {
+        list.at = at;
+        list.keep_in_sight();
+        let sight: Vec<usize> = list.in_sight().collect();
+        assert!(sight.len() <= OFFERS_SHOWN && sight.starts_with(&[0, 1]), "row {at}: {sight:?}");
+        assert!(sight.contains(&at), "row {at} is in sight: {sight:?}");
+        assert!(sight.windows(2).all(|pair| pair[0] < pair[1]), "row {at}, in order and none twice: {sight:?}");
+    }
+    // The pointer that takes the choice to a row that is in sight never moves the list under it, the pinned rows included.
+    for top in 2..=(total - 6) {
+        for at in (0..2).chain(top..top + 6) {
+            assert_eq!(passages_list(2, 2, 10, at, Some(top)).top, top, "row {at} in a list that begins at row {top}");
+        }
+    }
+    // A list that is as long as the room has nothing to scroll and pins nothing, and with nothing marked there is only the head to keep.
+    assert_eq!(passages_list(0, 0, OFFERS_SHOWN - 1, 0, None).pinned, 0);
+    assert_eq!(passages_list(0, 0, OFFERS_SHOWN + 4, OFFERS_SHOWN + 4, None).pinned, 1);
+    assert_eq!(passages_list(1, 0, OFFERS_SHOWN + 4, OFFERS_SHOWN + 5, None).in_sight().take(2).collect::<Vec<_>>(), [0, 1]);
+}
+
 #[gpui_kit::test]
 fn the_pointer_takes_the_choice_to_the_row_it_is_on_and_a_row_that_is_gone_takes_nothing(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
