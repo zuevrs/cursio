@@ -58,11 +58,16 @@ impl Drop for Sample {
     }
 }
 
+/// The sentence that the sample says for what the person chose: the sentence of the language of the voice they named, where the sample has one (a voice is heard in its own language, and an English
+/// sentence in a Russian voice is no sample of it), else the person's own language, else English. `language` is the person's own (such as `en-US`, or nothing).
+pub(crate) fn words_for(chosen: &Prefs, language: &str, voice_language: Option<&str>) -> &'static str {
+    voice_language.filter(|_| !chosen.voice.is_empty()).and_then(sentence).or_else(|| sentence(language)).or_else(|| sentence("en")).unwrap_or_default()
+}
+
 /// Says the sample with what the person chose. `language` is what is spoken to the voice for the text's language to be told from (the person's own, such as `en-US`, or nothing), and `voice_language`
-/// the language of the voice they named, whose own sentence is said where the sample has one (a voice is heard in its own language, and an English sentence in a Russian voice is no sample of it).
-/// The chosen voice says it whatever the language, and the pace is the chosen one.
+/// the language of the voice they named, whose own sentence is said where the sample has one (`words_for`). The chosen voice says it whatever the language, and the pace is the chosen one.
 pub(crate) fn play(chosen: &Prefs, language: &str, voice_language: Option<&str>) -> Result<Sample, Wrong> {
-    let words = voice_language.filter(|_| !chosen.voice.is_empty()).and_then(sentence).or_else(|| sentence(language)).or_else(|| sentence("en")).unwrap_or_default();
+    let words = words_for(chosen, language, voice_language);
     let ticket = floor::with(|floor| floor.claim()).map_err(|_| Wrong::Busy)?;
     let id = SpeechId::in_reading(Call::next(), 0);
     let said = floor::with(|floor| {

@@ -240,6 +240,30 @@ impl Turns {
         self.run([Input::Send], now)
     }
 
+    /// The language that the conversation listens in and says its replies by, from the next talk and the next reply on: a talk that is open is not changed under the person.
+    pub fn set_language(&mut self, language: String) {
+        self.language = language;
+    }
+
+    /// Whether the voice may be heard now without taking anything from the person (`Machine::can_sample`).
+    pub fn can_sample(&self) -> bool {
+        self.machine.as_ref().is_some_and(Machine::can_sample)
+    }
+
+    /// The person asked to hear the voice: `words` are said as a reply is, with the choice of voice and pace that the process holds now (`set_preferences`), the microphone shut and what it
+    /// would hear of them let go of. Nothing is sent and no agent is asked. Where the person's own words are in the making nothing is said and the person is told so (`Notice::SampleWaits`);
+    /// whether it is being said is the answer.
+    pub fn sample(&mut self, words: &str, now: Instant) -> bool {
+        let said = self.can_sample() && !words.trim().is_empty();
+        // The voice that was chosen says the sentence whatever its language, as the Settings' own sample does: it is the voice that is heard, not what the Mac would pick for the sentence. What the
+        // process holds is put back as it was, so that the next reply is read by the language it is in.
+        let chosen = super::speak::preferences();
+        super::speak::set_preferences(super::speak::Prefs { anywhere: true, ..chosen.clone() });
+        self.run([Input::Sample { text: words.to_string() }], now);
+        super::speak::set_preferences(chosen);
+        said
+    }
+
     // The world.
 
     /// The window is, or is not, the one in front in the app that is in front.

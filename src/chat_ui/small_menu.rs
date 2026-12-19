@@ -100,6 +100,19 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_popup_with(id, at, corner, move |menu, view, theme, _, _| fill(menu, view, theme), window, cx);
+    }
+
+    /// `open_popup_from` for a menu whose rows need the window and the menu's own context to be made, as a row that opens a list of its own does (`PopupMenu::submenu`).
+    pub(super) fn open_popup_with(
+        &mut self,
+        id: &'static str,
+        at: gpui_kit::Point<gpui_kit::Pixels>,
+        corner: gpui_kit::Anchor,
+        fill: impl FnOnce(PopupMenu, WeakEntity<ChatView>, Theme, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.close_msg_menu(window, cx);
         // The keyboard comes back to where it was before the first menu, also when this one is opened over another of its kind.
         let back_to = match self.small_menu.take() {
@@ -107,7 +120,7 @@ impl ChatView {
             None => window.focused(cx),
         };
         let (theme, view) = (self.theme, cx.entity().downgrade());
-        let popup = crate::controls::build_menu(window, cx, None, move |menu, _, _| fill(menu, view, theme));
+        let popup = crate::controls::build_menu(window, cx, None, move |menu, window, cx| fill(menu, view, theme, window, cx));
         let let_go = cx.subscribe_in(&popup, window, |this, _, _: &gpui_kit::DismissEvent, window, cx| {
             this.close_small_menu(window, cx);
         });

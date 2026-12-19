@@ -465,6 +465,10 @@ impl ChatView {
             self.call_details = false;
         }
         self.call = model;
+        // What the gear is drawn from goes with the strip.
+        if self.call.is_none() {
+            self.call_gear = None;
+        }
         cx.notify();
     }
 
@@ -518,6 +522,7 @@ impl ChatView {
             "chat-call-chart",
             "call-main",
             "call-pause",
+            "call-settings",
             "call-end",
             "call-stop-task",
             "call-hands-free",
@@ -560,7 +565,7 @@ impl ChatView {
                 .ok();
             })
         });
-        let ways: Vec<Way> = details
+        let mut ways: Vec<Way> = details
             .into_iter()
             .chain(ways.into_iter().map(|pressing| {
                 let way = match pressing.event {
@@ -583,6 +588,10 @@ impl ChatView {
                 }
             }))
             .collect();
+        // The gear stands beside the end, which is the last of the ways.
+        if let Some(gear) = self.call_gear_way(cx) {
+            ways.insert(ways.len().saturating_sub(1), gear);
+        }
         // The chart of the microphone is for a call that is on: the explanation before the first one has nothing to measure, and the room it would take goes to its words.
         let on = matches!(model.what, What::Call { .. });
         let chart = on.then(|| {

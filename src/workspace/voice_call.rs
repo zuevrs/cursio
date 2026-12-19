@@ -89,6 +89,12 @@ impl Workspace {
         }
     }
 
+    /// What the gear of the strip is drawn from, given to the Thread of `pane` and to no other (`ChatView::set_call_gear`).
+    pub(crate) fn voice_set_gear(&mut self, pane: PaneId, gear: Option<crate::call_panel::Gear>, cx: &mut Context<Self>) {
+        let Some(chat) = self.panes.get(&pane).and_then(|found| found.chat.clone()) else { return };
+        chat.update(cx, |chat, cx| chat.set_call_gear(gear, cx));
+    }
+
     /// The pane keeps what its agent says from now on, or lets it go (`Terminal::tap_for_voice`).
     pub(crate) fn voice_tap(&self, pane: PaneId, on: bool, cx: &mut Context<Self>) {
         if let Some(found) = self.panes.get(&pane) {

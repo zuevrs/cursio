@@ -613,6 +613,7 @@ mod dictation_kept;
 mod dictation_terms;
 pub(crate) use dictation_seat::{Dictated, Wrote};
 mod call_strip;
+mod call_gear;
 mod call_field;
 mod voice_call;
 pub(crate) use voice_call::voice_agent_of;
@@ -1897,6 +1898,8 @@ pub struct ChatView {
     call_focus_pending: bool,
     /// The explanation before a first call is open: it is behind a press on `Details`, and one row without it.
     call_details: bool,
+    /// What the gear of the strip is drawn from, while a conversation that has begun is on (`call_gear`).
+    call_gear: Option<crate::call_panel::Gear>,
     /// When the words of the field last changed: a Backspace on the empty field that comes at once after the one that emptied it is the repeat of that held key, and does not
     /// take a chip off the row (`take_back_chip`).
     last_typed: Option<Instant>,
@@ -2852,6 +2855,7 @@ impl ChatView {
             call_field: None,
             call_focus_pending: false,
             call_details: false,
+            call_gear: None,
             last_typed: None,
             field_as_text: false,
             fold_refused: false,

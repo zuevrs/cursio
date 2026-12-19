@@ -118,6 +118,8 @@ pub enum Notice {
     NoSound,
     /// There was sound, and so little of it that a recognizer takes no words from it.
     Faint,
+    /// The person asked to hear the voice while words of theirs are in the making: nothing was said, and nothing of theirs was given up.
+    SampleWaits,
 }
 
 /// How a turn that had no reply to read ended.

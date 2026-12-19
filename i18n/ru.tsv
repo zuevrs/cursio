@@ -12487,3 +12487,14 @@ That command is not in its Thread any more	Этой команды в её Тр�
 The Thread that ran it is not open here	Тред, где она выполнялась, здесь не открыт
 That file is not in its Worktree any more	Этого файла в её рабочем дереве больше нет
 Bring this Thread in front to speak to its agent	Выведите этот Тред на передний план, чтобы говорить с его агентом
+Hands-free	Без рук
+Hear the voice	Послушать голос
+Call settings	Настройки звонка
+Mode: {mode}	Режим: {mode}
+Voice: {voice}	Голос: {voice}
+Speed: {speed}	Скорость: {speed}
+Not while you talk	Не во время речи
+From your next words	Со следующих ваших слов
+From the next reply	Со следующего ответа
+Microphone and speech access	Доступ к микрофону и распознаванию
+The voice can be heard when you have finished talking	Голос можно послушать, когда вы договорите

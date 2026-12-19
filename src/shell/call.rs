@@ -11,9 +11,10 @@
 //! another window) stands still, as one does when the window leaves the front: the microphone is not open where the person cannot see that it is.
 
 mod ears;
+mod gear;
 
 use super::*;
-use crate::call_panel::{CallPanelEvent, Model, What};
+use crate::call_panel::{CallChoice, CallPanelEvent, Gear, Model, What};
 use crate::layout::PaneId;
 use crate::session::{Attempt, Outcome};
 use crate::voice::call::{self, Unavailable};
@@ -40,6 +41,10 @@ pub(super) struct Talk {
     overheard: ears::Overheard,
     /// The person's informed yes to hearing through the online dictation of Windows. It is kept for as long as this window is, in memory only: it is written nowhere, and a new run asks again.
     online_ok: bool,
+    /// The voices that are installed, once they have been asked for (`call_read_voices`): the gear of the strip chooses among them.
+    voices: std::rc::Rc<std::cell::RefCell<Option<Vec<crate::voice::turns::Voice>>>>,
+    /// The voices were asked for: they are asked for once for a window.
+    voices_asked: bool,
     /// What a test puts where the system's microphone and voice would be, used by the next conversation.
     #[cfg(test)]
     pub(super) devices: Option<Turns>,
@@ -76,6 +81,8 @@ struct Seat {
     begun: Option<Instant>,
     over: Option<Instant>,
     shown: Option<Model>,
+    /// What the gear was last given (`call_gear_refresh`).
+    gear: Option<Gear>,
     /// The messages that the conversation handed to the Thread, in the order it handed them: the line that it leaves when it ends says how many there were, and is the way back to the first of them
     /// (`chat::call_note`). What the person wrote by hand in the Thread meanwhile is none of them.
     handed: Vec<Handed>,
@@ -199,6 +206,7 @@ impl Shell {
             begun: None,
             over: None,
             shown: None,
+            gear: None,
             handed: Vec::new(),
             helpers: 0,
             _voice: HasTheVoice::new(),
@@ -767,6 +775,7 @@ impl Shell {
 
     /// The Thread gets what the conversation says of itself, for its strip.
     fn call_refresh(&mut self, now: Instant, cx: &mut Context<Self>) {
+        self.call_gear_refresh(now, cx);
         // The clock of a conversation that is over stops where it ended.
         let over = self.talk.turns.as_ref().and_then(|turns| turns.snapshot(now)).is_some_and(|snapshot| matches!(snapshot.phase, Phase::Ended(_)));
         if let Some(seat) = self.talk.seat.as_mut()
@@ -870,6 +879,7 @@ impl Shell {
             CallPanelEvent::OpenAccess => self.call_open_access(cx),
             CallPanelEvent::OpenOwnSettings => self.open_settings_link("cursio://settings/dictation", window, cx),
             CallPanelEvent::AllowOnline => self.call_allow_online(window, cx),
+            CallPanelEvent::Choose(choice) => self.call_chose(choice, window, cx),
         }
     }
 

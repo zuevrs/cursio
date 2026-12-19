@@ -41,6 +41,16 @@ impl Workspace {
         self.assistants.keeper = keeper;
     }
 
+    /// A script cannot hold a spoken conversation, which needs a microphone: it puts the strip of one into the Thread in front, as the window does while one goes (`voice_set_bar`), with the gear
+    /// that a conversation gives it (`voice_set_gear`) or without it (`callgear` in `harness.rs` makes what it is given), so that the strip and the menu of its gear can be looked at in the app.
+    /// No conversation is held, so a row of the menu changes nothing.
+    #[cfg(feature = "offscreen")]
+    pub(crate) fn put_call_strip(&mut self, model: crate::call_panel::Model, gear: Option<crate::call_panel::Gear>, cx: &mut Context<Self>) {
+        let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
+        self.voice_set_bar(pane, Some(model), cx);
+        self.voice_set_gear(pane, gear, cx);
+    }
+
     /// A script cannot hold a spoken conversation, which needs a microphone: it puts the line that one leaves into the Thread in front, through the same call that the end of one makes
     /// (`voice_say_end`), so that the line, the way to the words and the way back can be looked at in the app.
     ///

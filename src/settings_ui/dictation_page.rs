@@ -105,15 +105,7 @@ impl SettingsView {
         };
         // What the system says is told when it is not yes, and it is told in words: the row stands where the person looks first.
         rows.splice(0..0, calm::drawn(self.access_row(cx).into_iter().collect()));
-        let languages = {
-            let mut options: Vec<(SharedString, String)> =
-                LANGUAGES.iter().map(|(label, code)| (SharedString::from(tr!(*label)), code.to_string())).collect();
-            // A language that was written in the file is shown as it is.
-            if !options.iter().any(|(_, code)| *code == voice.language) {
-                options.push((SharedString::from(voice.language.clone()), voice.language.clone()));
-            }
-            self.choices("voice-language", options, voice.language.clone(), Pick::DictationLanguage, cx)
-        };
+        let languages = self.choices("voice-language", language_options(&voice.language), voice.language.clone(), Pick::DictationLanguage, cx);
         // The system chooses the microphone, in its Sound settings: the row is the way there (nothing is written, and nothing is asked of the system).
         let input_door = named(
             widgets::button("voice-input-open", tr!("Open sound settings"), Kind::Secondary, self.theme)

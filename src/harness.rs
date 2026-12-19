@@ -35,6 +35,9 @@
 //! sshanswer hunter2   type in the card of a question that ssh asks while a computer is reached (`ssh_ask_ui`; a yes or a no has its buttons)
 //! recall /tmp/n.json  the notes that a switch of agent is told were written down for the work are the JSON list in the file (an offscreen build; `recall_file.rs` has its
 //!                     shape), read again at each look at them, so that the file may change between the card and the press; `recall off` is no notes
+//! callgear [PHASE] [nogear]   the strip of a spoken conversation put into the Thread in front, with the gear that a conversation gives it (or without, `nogear`), for a script cannot hold
+//!                     the conversation, which needs a microphone (an offscreen build): PHASE is `ready`, `speaking` or `paused`. The rows of the gear's menu then ask a window that has no
+//!                     conversation, which does nothing; `ctl call-settings` opens the menu and `key escape` puts it away
 //! callend 192 3 5     the line that a spoken conversation leaves in the Thread in front when it ends (3:12, three messages said in it, the first of them the fifth message of the person's
 //!                     in the Thread), put as its end puts it, for a script cannot hold the conversation, which needs a microphone (an offscreen build); `callend 65 0` is one that said
 //!                     nothing, and `callend 192 3` one that has no message to go back to (the button of its words is not there, as where a Thread was told again)
@@ -425,6 +428,59 @@ fn host_keys_of(words: &str) -> String {
         return answer;
     }
     if held { words.to_string() } else { swapped }
+}
+
+/// What a script gives the Thread in front for the strip of a conversation that it cannot hold (`callgear`): the model that the strip is drawn from, in the phase asked for, and the gear that a
+/// conversation gives it, with the names and the voices that the script makes up.
+#[cfg(feature = "offscreen")]
+fn call_gear_seed(phase: &str, with_gear: bool) -> (crate::call_panel::Model, Option<crate::call_panel::Gear>) {
+    use crate::call_panel::{Gear, Model, What};
+    use crate::voice::turns::{Agent, Binding, Call, CutIn, Mode, Pause, Phase, Snapshot};
+    let phase = match phase {
+        "speaking" => Phase::Speaking,
+        "paused" => Phase::Paused(Pause::Person),
+        _ => Phase::Idle,
+    };
+    let snapshot = Snapshot {
+        call: Call(1),
+        binding: Binding { thread: 1, host: String::new(), agent: Agent::Codex, account: String::new(), generation: 0 },
+        phase,
+        mode: Mode::PushToTalk,
+        armed: false,
+        muted: false,
+        listening: false,
+        words: String::new(),
+        saying: None,
+        grace_left: None,
+        levels: Vec::new(),
+        notice: None,
+        kept: None,
+        ask_waits: false,
+        reply_held: false,
+        cut_in: CutIn::Off,
+        kept_ways: Default::default(),
+        message: None,
+        message_caret: 0,
+        message_blocked: None,
+    };
+    let model = Model {
+        agent: "Codex".into(),
+        thread: "fix-parser".into(),
+        computer: String::new(),
+        key: String::new(),
+        toggles: false,
+        what: What::Call { snapshot: Box::new(snapshot) },
+        elapsed: Some(std::time::Duration::from_secs(15)),
+    };
+    let gear = with_gear.then(|| Gear {
+        language: "en-US".into(),
+        languages: vec![("English".into(), "en-US".into()), ("Russian".into(), "ru-RU".into()), ("German".into(), "de-DE".into())],
+        voice: String::new(),
+        voices: vec![("System".into(), String::new()), ("Samantha".into(), "Samantha".into()), ("Daniel".into(), "Daniel".into())],
+        speed: crate::config::SpeechRate::Normal,
+        can_hear: true,
+    });
+    (model, gear)
 }
 
 /// The workspace of the machine in front, if it is connected.
@@ -1113,6 +1169,18 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let _ = window.update(cx, |_, _, cx| {
                         if let Some(workspace) = front(&shell, cx) {
                             workspace.update(cx, |workspace, _| workspace.keep_notes_with(recall_file::keeper(rest.trim())));
+                        }
+                    });
+                }
+                // The strip of a spoken conversation with its gear, where a script cannot hold the conversation: `callgear [ready|speaking|paused] [nogear]`.
+                #[cfg(feature = "offscreen")]
+                "callgear" => {
+                    let words: Vec<&str> = rest.split_whitespace().collect();
+                    let phase = words.iter().copied().find(|word| *word != "nogear").unwrap_or("ready");
+                    let (model, gear) = call_gear_seed(phase, !words.contains(&"nogear"));
+                    let _ = window.update(cx, |_, _, cx| {
+                        if let Some(workspace) = front(&shell, cx) {
+                            workspace.update(cx, |workspace, cx| workspace.put_call_strip(model, gear, cx));
                         }
                     });
                 }

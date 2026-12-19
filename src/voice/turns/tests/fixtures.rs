@@ -130,12 +130,24 @@ pub struct MicState {
     pub cancelled: Vec<CaptureId>,
     pub asked: u32,
     pub events: Vec<MicEvent>,
+    /// The language that each capture in `opened` was opened for.
+    pub languages: Vec<String>,
     live: Vec<CaptureId>,
 }
 
 impl MicState {
     fn new() -> MicState {
-        MicState { access: Access::Ready, fail_open: None, opened: Vec::new(), stopped: Vec::new(), cancelled: Vec::new(), asked: 0, events: Vec::new(), live: Vec::new() }
+        MicState {
+            access: Access::Ready,
+            fail_open: None,
+            opened: Vec::new(),
+            stopped: Vec::new(),
+            cancelled: Vec::new(),
+            asked: 0,
+            events: Vec::new(),
+            languages: Vec::new(),
+            live: Vec::new(),
+        }
     }
 
     /// The last capture that was opened.
@@ -155,12 +167,13 @@ impl Microphone for FakeMic {
         self.0.borrow_mut().asked += 1;
     }
 
-    fn open(&mut self, id: CaptureId, _language: &str, _on_device: bool) -> Result<(), String> {
+    fn open(&mut self, id: CaptureId, language: &str, _on_device: bool) -> Result<(), String> {
         let mut state = self.0.borrow_mut();
         if let Some(why) = state.fail_open.clone() {
             return Err(why);
         }
         state.opened.push(id);
+        state.languages.push(language.to_string());
         state.live.push(id);
         Ok(())
     }
@@ -189,6 +202,8 @@ pub struct VoiceState {
     pub refuse: Option<NoVoice>,
     /// What was said, with the language that was asked for.
     pub said: Vec<(SpeechId, String, String)>,
+    /// For each thing said: whether the voice that is chosen was to say it whatever its language (`Prefs::anywhere`, as the process held it when it was asked to speak).
+    pub anywhere: Vec<bool>,
     pub stopped: Vec<SpeechId>,
     pub ended: Vec<(SpeechId, Spoke)>,
     /// How many times the voice was told that a conversation begins.
@@ -217,6 +232,7 @@ impl Speaker for FakeVoice {
             return Err(why);
         }
         state.said.push((id, text.to_string(), language.to_string()));
+        state.anywhere.push(super::super::speak::preferences().anywhere);
         state.live = Some(id);
         Ok(())
     }

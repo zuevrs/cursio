@@ -1223,3 +1223,5 @@ mod plugin_blocks;
 mod automate_menu;
 // What the Thread tells the sheet that edits a look of its parts: the words of an answer are the text of the look, in the answer that is one row and in the one that is a row for each block, and the card of a failed turn keeps its colours (`sheet_marks.rs`).
 mod sheet_marks;
+// The gear of the strip of a spoken conversation: it stands beside End and nowhere else, makes nothing taller, opens its menu with the pointer and the keyboard, and a pick or Escape leaves the draft, its caret and the keyboard where they were (`call_gear.rs`).
+mod call_gear;

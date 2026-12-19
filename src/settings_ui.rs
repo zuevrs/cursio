@@ -449,6 +449,19 @@ const QUIET_STEP: u64 = 5;
 const LANGUAGES: [(&str, &str); 4] =
     [(tr_const!("Auto"), crate::voice::AUTO), (tr_const!("System"), ""), ("English", "en-US"), ("\u{420}\u{443}\u{441}\u{441}\u{43a}\u{438}\u{439}", "ru-RU")];
 
+/// The languages that dictation is offered in, as words and what is written for each, with the one that the file names where it is none of them: the row of the Dictation page and the gear of a
+/// call choose from this one list (`voice_options` is the voices').
+pub(crate) fn language_options(current: &str) -> Vec<(SharedString, String)> {
+    let mut options: Vec<(SharedString, String)> = LANGUAGES.iter().map(|(label, code)| (SharedString::from(tr!(*label)), code.to_string())).collect();
+    // A language that was written in the file is shown as it is.
+    if !options.iter().any(|(_, code)| code == current) {
+        options.push((SharedString::from(current.to_string()), current.to_string()));
+    }
+    options
+}
+
+pub(crate) use speech_rows::options_of as voice_options;
+
 /// What the row `Language` of Dictation says under its title, and the words that find it (a person looks for `keyboard` and `detect` as for `auto`).
 const LANGUAGE_DETAIL: &str = tr_const!("Auto goes by the keyboard; another language is set in config.toml");
 const LANGUAGE_WORDS: &str = "speech english russian auto automatic detect keyboard layout system language";

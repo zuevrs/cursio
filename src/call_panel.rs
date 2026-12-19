@@ -4,6 +4,7 @@
 //! This decides nothing about the conversation and sends nothing: the window gives the Thread a `Model` at every change and takes its `CallPanelEvent`s back, which is the whole of the way between
 //! them. What it shows of the conversation is plain functions with tests (`voice::call`: the main button, the words of a notice, of a pause and of a hint); every word of it is the window's.
 
+use crate::config::SpeechRate;
 use crate::os_words::by_system;
 use crate::voice::call::{Main, Unavailable};
 use crate::voice::turns::{CutIn, End, How, Lack, Limit, Mode, NoVoice, Notice, Pause, Phase, Place as Where, Platform, Refusal, Snapshot};
@@ -52,6 +53,39 @@ pub enum CallPanelEvent {
     OpenOwnSettings,
     /// The person's informed yes to hearing through the online dictation of Windows, asked for in words (`Fix::Consent`). It is given for this run of the window and written nowhere.
     AllowOnline,
+    /// A choice of the gear, made while the conversation goes (`Gear`).
+    Choose(CallChoice),
+}
+
+/// What the gear of the strip lets a person do with a conversation that is going, besides the ways that the strip has: the language and the voice are the settings' own and are written where the
+/// settings write them, so that a choice made here is the one that the Settings show, and the conversation goes on in the same Thread with the same words in its field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CallChoice {
+    /// The language that the next words are listened in: a value of the language list of the dictation settings (`auto`, empty for the system's, or a code).
+    Language(String),
+    /// The voice that reads the next reply: the id of an installed voice, or empty for the system's own.
+    Voice(String),
+    /// How fast the next reply is read.
+    Speed(SpeechRate),
+    /// Say one sentence with the voice and the speed that are chosen, with the microphone shut, and send nothing (`Turns::sample`).
+    Hear,
+    /// Show where the system lets the microphone that is listened to be chosen.
+    SoundSettings,
+}
+
+/// What the gear of the strip is drawn from: what is chosen now, and the lists that the choices are made from, as the settings list them. The window gives it to the Thread with the model of the
+/// strip, and only while a conversation that has begun goes on; the Thread decides nothing of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gear {
+    /// The language that the next words are listened in, as the settings keep it, and the choices: each is the words it is shown by and the value that is written.
+    pub language: String,
+    pub languages: Vec<(String, String)>,
+    /// The voice that reads the next reply, empty where the system's own does, and the choices: the voices that are installed, with the system's own first.
+    pub voice: String,
+    pub voices: Vec<(String, String)>,
+    pub speed: SpeechRate,
+    /// The voice can be heard now: nothing that the person says or puts together is in the way (`Turns::can_sample`).
+    pub can_hear: bool,
 }
 
 /// What the strip draws a conversation from.
@@ -190,6 +224,7 @@ pub fn notice_words(notice: &Notice, agent: &str) -> String {
         Notice::FocusLost => tr!("This Thread left the front, so what was said was dropped").to_string(),
         Notice::HandsFreeOff => tr!("Hands-free is off").to_string(),
         Notice::Cannot(refusal) => refusal_words(refusal, agent),
+        Notice::SampleWaits => tr!("The voice can be heard when you have finished talking").to_string(),
     }
 }
 
@@ -295,6 +330,7 @@ mod tests {
             Notice::FocusLost,
             Notice::HandsFreeOff,
             Notice::Cannot(Refusal::Busy),
+            Notice::SampleWaits,
         ];
         for notice in &notices {
             assert!(!notice_words(notice, agent).trim().is_empty(), "{notice:?}");

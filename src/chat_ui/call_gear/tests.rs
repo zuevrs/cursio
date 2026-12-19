@@ -1,0 +1,204 @@
+//! What the menu of the gear is made of (`plan`) for each moment of a conversation: what is marked as chosen, what can be pressed and what each row asks of the window. The menu opened over a
+//! Thread with a draft in its field, and pressed, with the draft and the keyboard where they were, is `window_tests/call_gear.rs`; what the window does with a choice is in `shell/call/tests/gear.rs`.
+
+use super::*;
+use crate::voice::turns::{Agent, Binding, Call, CutIn, End, Pause};
+
+fn snapshot(phase: Phase, mode: Mode) -> Snapshot {
+    Snapshot {
+        call: Call(1),
+        binding: Binding { thread: 1, host: String::new(), agent: Agent::Codex, account: String::new(), generation: 0 },
+        phase,
+        mode,
+        armed: false,
+        muted: false,
+        listening: false,
+        words: String::new(),
+        saying: None,
+        grace_left: None,
+        levels: Vec::new(),
+        notice: None,
+        kept: None,
+        ask_waits: false,
+        reply_held: false,
+        cut_in: CutIn::Off,
+        kept_ways: Default::default(),
+        message: None,
+        message_caret: 0,
+        message_blocked: None,
+    }
+}
+
+fn gear() -> Gear {
+    Gear {
+        language: "ru-RU".into(),
+        languages: vec![("English".into(), "en-US".into()), ("Russian".into(), "ru-RU".into()), ("German".into(), "de-DE".into())],
+        voice: "Samantha".into(),
+        voices: vec![("System".into(), String::new()), ("Samantha".into(), "Samantha".into()), ("Daniel".into(), "Daniel".into())],
+        speed: SpeechRate::Fast,
+        can_hear: true,
+    }
+}
+
+/// The choices of the list called `name`.
+fn list<'a>(rows: &'a [Row], name: &str) -> &'a [Choice] {
+    rows.iter()
+        .find_map(|row| match row {
+            Row::List { name: found, choices, .. } if *found == name => Some(choices.as_slice()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the menu has a list called {name}"))
+}
+
+/// The row that acts, called `name`.
+fn action<'a>(rows: &'a [Row], name: &str) -> &'a Choice {
+    rows.iter()
+        .find_map(|row| match row {
+            Row::Choice(choice) if choice.name == name => Some(choice),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the menu has a row called {name}"))
+}
+
+/// The names of what is marked as chosen in the list `name`.
+fn marked(rows: &[Row], name: &str) -> Vec<String> {
+    list(rows, name).iter().filter(|choice| choice.ticked == Some(true)).map(|choice| choice.name.clone()).collect()
+}
+
+/// The lines of the menu in the order they stand, each by what it is.
+fn shape(rows: &[Row]) -> Vec<String> {
+    rows.iter()
+        .map(|row| match row {
+            Row::When(_) => "when".to_string(),
+            Row::Rule => "rule".to_string(),
+            Row::Choice(choice) => format!("row:{}", choice.name),
+            Row::List { name, .. } => format!("list:{name}"),
+        })
+        .collect()
+}
+
+#[test]
+fn the_menu_says_how_the_call_listens_then_how_it_reads_and_ends_with_what_acts_and_the_ways_to_the_system() {
+    let rows = plan(&snapshot(Phase::Idle, Mode::PushToTalk), &gear());
+    assert_eq!(
+        shape(&rows),
+        ["list:mode", "when", "list:language", "when", "list:voice", "list:speed", "rule", "row:hear", "row:sound", "row:access"],
+        "how it listens, from which words each choice takes hold, how it reads, and then the three rows that act"
+    );
+}
+
+#[test]
+fn only_what_is_chosen_now_is_marked_in_each_list() {
+    let rows = plan(&snapshot(Phase::Idle, Mode::PushToTalk), &gear());
+    assert_eq!(marked(&rows, "mode"), ["mode-hold"]);
+    assert_eq!(marked(&rows, "language"), ["language-ru-ru"]);
+    assert_eq!(marked(&rows, "voice"), ["voice-samantha"]);
+    assert_eq!(marked(&rows, "speed"), ["speed-fast"]);
+    let rows = plan(&snapshot(Phase::Idle, Mode::HandsFree), &Gear { voice: String::new(), speed: SpeechRate::Slow, ..gear() });
+    assert_eq!(marked(&rows, "mode"), ["mode-hands-free"]);
+    assert_eq!(marked(&rows, "voice"), ["voice-system"], "the voice of the system is a choice like any other, and is the one that nothing is chosen for");
+    assert_eq!(marked(&rows, "speed"), ["speed-slow"]);
+}
+
+#[test]
+fn a_value_that_none_of_the_lists_knows_is_shown_as_it_is_written_and_marks_nothing() {
+    let gear = Gear { language: "xx-YY".into(), ..gear() };
+    let rows = plan(&snapshot(Phase::Idle, Mode::PushToTalk), &gear);
+    assert!(marked(&rows, "language").is_empty(), "no row of the list is the one that the file names");
+    let Some(Row::List { label, .. }) = rows.iter().find(|row| matches!(row, Row::List { name: "language", .. })) else { panic!("a list of languages") };
+    assert!(label.contains("xx-YY"), "the line that opens the list still says what is chosen: {label}");
+    assert_eq!(shown(&gear.languages, "de-DE", "?"), "German");
+    assert_eq!(shown(&gear.languages, "xx-YY", "xx-YY"), "xx-YY");
+}
+
+#[test]
+fn the_way_of_listening_is_changed_only_while_nothing_is_being_said_and_the_rest_at_any_time() {
+    let busy = [
+        Phase::Listening,
+        Phase::Finalizing,
+        Phase::Pending,
+        Phase::Sending,
+        Phase::Waiting,
+        Phase::Speaking,
+        Phase::Editing,
+        Phase::Paused(Pause::Person),
+        Phase::Paused(Pause::Uncertain),
+    ];
+    let idle = plan(&snapshot(Phase::Idle, Mode::PushToTalk), &gear());
+    assert!(list(&idle, "mode").iter().all(|choice| choice.enabled && choice.note.is_none()), "the way of listening can be changed when nothing is going on, and nothing is said of it");
+    for phase in busy {
+        let rows = plan(&snapshot(phase, Mode::PushToTalk), &gear());
+        assert!(
+            list(&rows, "mode").iter().all(|choice| !choice.enabled && choice.note.is_some_and(|words| !words.is_empty())),
+            "{phase:?}: the way of listening is not changed in the middle of a turn, and its rows say so"
+        );
+        for name in ["language", "voice", "speed"] {
+            assert!(list(&rows, name).iter().all(|choice| choice.enabled && choice.note.is_none()), "{phase:?}: {name} is the next words' or the next reply's, and is chosen at any time");
+        }
+    }
+}
+
+#[test]
+fn the_captions_say_where_a_choice_takes_hold_and_do_not_change_with_the_moment() {
+    let captions = |phase| plan(&snapshot(phase, Mode::PushToTalk), &gear()).iter().filter_map(|row| if let Row::When(words) = row { Some(*words) } else { None }).collect::<Vec<_>>();
+    let (idle, speaking) = (captions(Phase::Idle), captions(Phase::Speaking));
+    assert_eq!(idle.len(), 2, "one for the next words and one for the next reply");
+    assert_eq!(idle, speaking, "the next words' and the next reply's are as true in the middle of a reply as outside it");
+    assert!(idle.iter().all(|words| !words.is_empty()));
+}
+
+#[test]
+fn the_voice_is_heard_only_when_it_can_be_and_the_row_says_why_not() {
+    let rows = plan(&snapshot(Phase::Idle, Mode::PushToTalk), &gear());
+    let hear = action(&rows, "hear");
+    assert!(hear.enabled && hear.note.is_none());
+    assert_eq!(hear.event, CallPanelEvent::Choose(CallChoice::Hear));
+    let rows = plan(&snapshot(Phase::Listening, Mode::HandsFree), &Gear { can_hear: false, ..gear() });
+    let hear = action(&rows, "hear");
+    assert!(!hear.enabled, "words in the making are not talked over");
+    assert!(hear.note.is_some_and(|words| !words.is_empty()), "and the row says so");
+    assert!(action(&rows, "sound").enabled && action(&rows, "access").enabled, "the ways to the system are open whatever is going on");
+}
+
+#[test]
+fn a_row_asks_the_window_for_what_it_says_and_for_nothing_else() {
+    let rows = plan(&snapshot(Phase::Idle, Mode::PushToTalk), &gear());
+    let asked = |name: &str, of: &str| list(&rows, of).iter().find(|choice| choice.name == name).unwrap_or_else(|| panic!("{name}")).event.clone();
+    assert_eq!(asked("mode-hold", "mode"), CallPanelEvent::HandsFree(false));
+    assert_eq!(asked("mode-hands-free", "mode"), CallPanelEvent::HandsFree(true));
+    assert_eq!(asked("language-en-us", "language"), CallPanelEvent::Choose(CallChoice::Language("en-US".into())));
+    assert_eq!(asked("voice-daniel", "voice"), CallPanelEvent::Choose(CallChoice::Voice("Daniel".into())));
+    assert_eq!(asked("voice-system", "voice"), CallPanelEvent::Choose(CallChoice::Voice(String::new())), "the system's own voice is chosen by the value that says no voice");
+    assert_eq!(asked("speed-slow", "speed"), CallPanelEvent::Choose(CallChoice::Speed(SpeechRate::Slow)));
+    assert_eq!(asked("speed-normal", "speed"), CallPanelEvent::Choose(CallChoice::Speed(SpeechRate::Normal)));
+    assert_eq!(asked("speed-fast", "speed"), CallPanelEvent::Choose(CallChoice::Speed(SpeechRate::Fast)));
+    assert_eq!(action(&rows, "sound").event, CallPanelEvent::Choose(CallChoice::SoundSettings));
+    assert_eq!(action(&rows, "access").event, CallPanelEvent::OpenAccess, "access to the microphone and the recognizer is the strip's own way, the one the notice about it uses");
+}
+
+#[test]
+fn every_row_has_a_name_of_its_own_that_a_script_can_press_it_by() {
+    let rows = plan(&snapshot(Phase::Idle, Mode::PushToTalk), &gear());
+    let mut names: Vec<String> = Vec::new();
+    for row in &rows {
+        match row {
+            Row::Choice(choice) => names.push(choice.name.clone()),
+            Row::List { choices, .. } => names.extend(choices.iter().map(|choice| choice.name.clone())),
+            _ => {}
+        }
+    }
+    let mut once = names.clone();
+    once.sort();
+    once.dedup();
+    assert_eq!(once.len(), names.len(), "no two rows are called the same: {names:?}");
+    for known in ["mode-hold", "mode-hands-free", "language-ru-ru", "voice-samantha", "speed-fast", "hear", "sound", "access"] {
+        assert!(names.iter().any(|name| name == known), "{known} keeps its name: {names:?}");
+    }
+}
+
+#[test]
+fn a_call_that_is_over_changes_no_way_of_listening() {
+    // The strip offers no gear for such a call (`call_gear_way`, held by the window tests); the plan alone is still the same for any phase.
+    let rows = plan(&snapshot(Phase::Ended(End::Person), Mode::PushToTalk), &gear());
+    assert!(list(&rows, "mode").iter().all(|choice| !choice.enabled), "nothing about the way of listening is changed in a call that is over");
+}

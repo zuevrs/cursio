@@ -92,12 +92,16 @@ pub(super) struct Way {
     waiting: bool,
     press: Press,
     hold: Option<Hold>,
+    /// For a way that is a picture: the stop of the Tab key that it stands in, so that the keyboard reaches it and presses it (Enter and Space) as the words of the other ways are.
+    stop: Option<FocusHandle>,
+    /// For a way that is a picture: whether the list it opens is open now (`opens_list`).
+    list: Option<bool>,
 }
 
 impl Way {
     /// A way called `probe` (the name a script presses it by) that says `label` and does `press`.
     pub(super) fn new(probe: &'static str, label: impl Into<SharedString>, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
-        Way { probe, label: label.into(), icon: None, ink: Ink::Dim, waiting: false, press: Box::new(press), hold: None }
+        Way { probe, label: label.into(), icon: None, ink: Ink::Dim, waiting: false, press: Box::new(press), hold: None, stop: None, list: None }
     }
 
     /// A way that is held: `down` is asked when the pointer goes down on it, or Space or Return does while it has the keyboard, and `up` when it is let go of (the pointer comes up anywhere, or
@@ -110,12 +114,24 @@ impl Way {
         up: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Self {
         let hold = Hold { held, down: Rc::new(down), up: Rc::new(up) };
-        Way { probe, label: label.into(), icon: None, ink: Ink::Dim, waiting: false, press: Box::new(|_, _, _| {}), hold: Some(hold) }
+        Way { probe, label: label.into(), icon: None, ink: Ink::Dim, waiting: false, press: Box::new(|_, _, _| {}), hold: Some(hold), stop: None, list: None }
     }
 
     /// A way that is a picture (a path of the assets) with `tip` said when it is rested on: for what is pressed while the person talks and has no eye for words.
     pub(super) fn icon(probe: &'static str, icon: &'static str, tip: &'static str, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
-        Way { probe, label: SharedString::default(), icon: Some((icon, tip)), ink: Ink::Dim, waiting: false, press: Box::new(press), hold: None }
+        Way { probe, label: SharedString::default(), icon: Some((icon, tip)), ink: Ink::Dim, waiting: false, press: Box::new(press), hold: None, stop: None, list: None }
+    }
+
+    /// A picture that is a stop of the Tab key (`handle` is kept from one frame to the next): the ring of a key is drawn round it and Enter and Space press it, as a click does.
+    pub(super) fn stop(mut self, handle: FocusHandle) -> Self {
+        self.stop = Some(handle);
+        self
+    }
+
+    /// A picture that opens a list: it stays lit while the list is open (`open`), and its tip keeps out of the list's way.
+    pub(super) fn opens_list(mut self, open: bool) -> Self {
+        self.list = Some(open);
+        self
     }
 
     /// How wide it is drawn: a word by its letters, a picture by its button.
@@ -150,8 +166,21 @@ impl Way {
         let probe = self.probe;
         let press = self.press;
         if let Some((icon, tip)) = self.icon {
-            let button = crate::controls::icon_button(probe, icon, theme).tip(tip, None).on_click(move |event: &ClickEvent, window, cx| press(event, window, cx));
-            return named(button, || probe.to_string()).into_any_element();
+            let button = crate::controls::icon_button(probe, icon, theme).tip(tip, None);
+            let button = match self.list {
+                Some(open) => button.selected(open).opens_list(open),
+                None => button,
+            };
+            return match self.stop {
+                None => named(button.on_click(move |event: &ClickEvent, window, cx| press(event, window, cx)), || probe.to_string()).into_any_element(),
+                // The stop takes the press, from the pointer and from the keys, and the button in it only draws.
+                Some(handle) => {
+                    let stop = crate::controls::key_stop(div().id((probe, 1usize)).flex_none().shaped(Form::Chip), &handle, probe, &theme)
+                        .on_click(move |event: &ClickEvent, window, cx| press(event, window, cx))
+                        .child(button);
+                    named(stop, || probe.to_string()).into_any_element()
+                }
+            };
         }
         let button = thread_card::action((probe, 0), probe, self.label, ink).disabled(self.waiting);
         let button = match self.hold {

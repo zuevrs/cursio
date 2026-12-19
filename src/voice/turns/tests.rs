@@ -21,6 +21,8 @@ mod machine;
 mod overhear;
 mod playback;
 mod reply;
+mod sample;
+mod speech_kinds;
 mod windows_limits;
 mod windows_seam;
 #[cfg(feature = "offscreen")]

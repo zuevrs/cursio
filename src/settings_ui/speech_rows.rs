@@ -54,7 +54,7 @@ fn short_name(id: &str) -> &str {
 }
 
 /// The choices of the list of voices: the Mac's own first, then the installed ones (the language of the window first), and the one that the file names where it is not among them, as what it is.
-pub(super) fn options_of(voices: &[Voice], chosen: &str) -> Vec<(SharedString, String)> {
+pub(crate) fn options_of(voices: &[Voice], chosen: &str) -> Vec<(SharedString, String)> {
     let mut options = vec![(SharedString::from(tr!("System")), String::new())];
     let ours = if crate::i18n::english() { "en" } else { "ru" };
     let mut listed: Vec<&Voice> = voices.iter().filter(|voice| !voice.skip).collect();
