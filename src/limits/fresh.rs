@@ -24,9 +24,12 @@ pub(crate) fn told_no_earlier(told: i64, than: i64, now: i64) -> bool {
     told_when(told, now) >= told_when(than, now)
 }
 
-/// Of two readings of one agent's limits, the one that was told later by the clock `now` (`told_when`): the second, where they were told at the same time, for it is the one that was asked for.
+/// Of two readings of one agent's limits, the one that was told later by the clock `now` (`told_when`): the second, where they were told at the same time, for it is the one that was asked for. A held reading
+/// that has no window left (every one has reset) says nothing on any card, and it keeps no reading that has one out of its place, whatever time it was told at: one that was told a little ahead of a clock that
+/// stepped back, and has run out before the clock caught up, is not the later one against what the files say now.
 pub(super) fn newer(first: Option<Limits>, second: Option<Limits>, now: i64) -> Option<Limits> {
     match (first, second) {
+        (Some(first), Some(second)) if first.live(now).is_none() && second.live(now).is_some() => Some(second),
         (Some(first), Some(second)) => Some(if told_no_earlier(second.seen_at, first.seen_at, now) { second } else { first }),
         (first, None) => first,
         (None, second) => second,

@@ -2767,6 +2767,11 @@ mod moved_tests;
 #[cfg(test)]
 mod writers_tests;
 
+/// A reading that is dated a little ahead of the clock is one reading on the page, in the ring and on the card: the same source, amount, zero and end, beside an older reading of the same account, and a reading
+/// that has run out does not keep what is live out of its place, nor one account's reading out of the place of another's.
+#[cfg(test)]
+mod ahead_surfaces_tests;
+
 /// A clock that stepped back leaves readings dated in the future, and the feed does not keep them in the place of what the clock tells next: at a poll, in an answer, in a read that comes late, at the first look,
 /// across a switch of the account and in what the files of Codex and of Claude Code say.
 #[cfg(test)]
