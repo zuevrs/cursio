@@ -163,6 +163,66 @@ fn a_platform_that_cannot_be_armed_leaves_no_lease_and_the_next_yes_starts_afres
 }
 
 #[test]
+fn a_yes_that_does_not_come_to_be_says_why_it_took_a_lease_away_until_the_next_yes() {
+    let open = opened();
+    open.live.thread_began(THREAD, "claude-code", &json!({}), true).expect("bound");
+    assert_eq!(open.live.refused_yes(), None, "nothing was refused yet");
+    // The platform cannot be armed: the lease that was made is taken back, and the words are there before the controller tells that it ended.
+    *open.machine.arms.locked() = Err("accessibility is off".to_string());
+    // What each end of a lease is told with: the words of a refusal, where there are any at the moment it is told.
+    let told = Arc::new(Mutex::new(Vec::<Option<String>>::new()));
+    open.live.controller().subscribe({
+        let (told, live) = (told.clone(), Arc::downgrade(&open.live));
+        move |event| {
+            if matches!(event, Event::Ended { why: Ended::Stopped, .. }) {
+                told.locked().push(live.upgrade().and_then(|live| live.refused_yes()));
+            }
+        }
+    });
+    open.live.share(THREAD, 7, Authority::View, 60_000).expect_err("refused");
+    assert_eq!(*told.locked(), [Some("accessibility is off".to_string())], "the end was told with the words that say why");
+    assert_eq!(open.live.refused_yes().as_deref(), Some("accessibility is off"));
+
+    *open.machine.arms.locked() = Ok(());
+    open.live.share(THREAD, 7, Authority::View, 60_000).expect("lent now");
+    assert_eq!(open.live.refused_yes(), None, "the next yes starts afresh");
+    // What the person stops later is the person's own stop, and says no word of a refusal.
+    open.live.take_back();
+    assert_eq!(*told.locked(), [Some("accessibility is off".to_string()), None]);
+}
+
+#[test]
+fn a_look_that_is_replaced_by_a_yes_that_is_refused_goes_with_the_words_of_the_refusal() {
+    let open = lent();
+    *open.machine.picks.locked() = Err("the approved window is not on the screen".to_string());
+    let refusal = open.live.share(THREAD, 7, Authority::Do, 60_000).expect_err("refused");
+    assert_eq!(refusal.reason, "the approved window is not on the screen");
+    assert_eq!(open.live.refused_yes().as_deref(), Some("the approved window is not on the screen"));
+    assert!(lease_of(&open).is_none(), "nothing is left lent: what stood went with the yes that was to take its place");
+}
+
+#[test]
+fn a_window_whose_leave_is_taken_back_ends_at_the_poll_and_the_next_yes_is_a_new_one() {
+    let open = lent();
+    open.live.poll();
+    assert!(lease_of(&open).is_some(), "a window that can be read and worked goes on");
+    *open.machine.access_lost.locked() = Some("accessibility was taken back".to_string());
+    open.live.poll();
+    assert!(lease_of(&open).is_none(), "what was said yes to is not carried on");
+    assert_eq!(open.live.screen_lost().as_deref(), Some("accessibility was taken back"), "the person is told why");
+    let late = open.live.call(THREAD, &json!({ "op": "preview" }));
+    assert_eq!(late["isError"], true, "an agent that looks after it is refused: {late}");
+
+    // The leave comes back: nothing is lent until the person says yes, and what the person says is a new yes.
+    *open.machine.access_lost.locked() = None;
+    open.live.poll();
+    assert!(lease_of(&open).is_none(), "nothing comes back by itself");
+    open.live.share(THREAD, 7, Authority::Do, 60_000).expect("a new yes");
+    assert!(lease_of(&open).is_some());
+    assert_eq!(open.live.screen_lost(), None, "the next yes starts afresh");
+}
+
+#[test]
 fn a_window_that_cannot_be_picked_or_is_cursios_own_is_not_lent_and_nothing_is_armed() {
     let open = opened();
     open.live.thread_began(THREAD, "claude-code", &json!({}), true).expect("bound");

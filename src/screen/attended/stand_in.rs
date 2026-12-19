@@ -76,6 +76,8 @@ pub struct Machine {
     pub screen_picks: Mutex<Result<Picked, String>>,
     /// What `display_lost` says: why the screen that is lent is gone, once a test says it is.
     pub screen_lost: Mutex<Option<String>>,
+    /// What `access_lost` says: why a window that is lent cannot be read or worked any more, once a test says it cannot.
+    pub access_lost: Mutex<Option<String>>,
     mac: Box<dyn Fn(&Value) -> Value + Send + Sync>,
 }
 
@@ -94,6 +96,7 @@ impl Machine {
             screens: Mutex::new(Vec::new()),
             screen_picks: Mutex::new(Err("this computer does not lend a screen".to_string())),
             screen_lost: Mutex::new(None),
+            access_lost: Mutex::new(None),
         }
     }
 
@@ -165,6 +168,10 @@ impl Platform for Machine {
 
     fn display_lost(&self) -> Option<String> {
         self.screen_lost.locked().clone()
+    }
+
+    fn access_lost(&self) -> Option<String> {
+        self.access_lost.locked().clone()
     }
 }
 

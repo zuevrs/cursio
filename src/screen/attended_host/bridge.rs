@@ -153,8 +153,9 @@ fn tell(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event) {
     tell_of(strip, asks, event, None);
 }
 
-/// The same, where the share is of a whole screen: `screen` is why the screen went, and a lease that ends as a window that went is told as that, for a screen is never closed.
-fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, screen: Option<&str>) {
+/// The same, where the controller's word of how a share ended is not the whole story: `ended_as` is how the strip is to say it (a screen that went is never a window that was closed, and a yes that
+/// the platform could not be armed for is never the person's own stop).
+fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_as: Option<ui::EndWhy>) {
     use attended::Event as Heard;
     let thread = event.thread();
     if !strip.is_of(thread) {
@@ -177,9 +178,9 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, screen:
         Heard::Held { why, .. } => strip.apply(ui::Event::Paused(pause_of(*why))),
         Heard::Resumed { .. } => strip.apply(ui::Event::Resumed),
         Heard::Ended { why, .. } => {
-            let said = match (why, screen) {
-                (attended::Ended::WindowGone, Some(lost)) => Some(ui::EndWhy::Lost(lost.to_string())),
-                _ => end_of(*why),
+            let said = match ended_as {
+                Some(known) => Some(known),
+                None => end_of(*why),
             };
             if let Some(why) = said {
                 asks.forget_thread(thread);
@@ -280,17 +281,28 @@ impl Bridge {
         self.mic.join(talks);
     }
 
-    fn heard(&self, event: &attended::Event) {
-        // A screen that went (it was unplugged, set up another way, or may not be recorded now) is not told as a window that was closed: the person is told why it went.
-        let went = match event {
-            attended::Event::Ended { why: attended::Ended::WindowGone, .. } if self.screen.load(Ordering::SeqCst) => {
-                Some(self.live.screen_lost().unwrap_or_else(|| "the screen is not the one that was chosen any more".to_string()))
+    /// How the strip is to say that a share ended, where the controller's word is not it: the person is told why, in the words that were given.
+    /// - A screen that went (it was unplugged, set up another way, or may not be recorded now), and a window whose leave was taken back, are not a window that was closed.
+    /// - A yes that the platform could not be armed for is taken back by the controller on its way out, as a stop, and is not the person's own stop.
+    fn ended_as(&self, event: &attended::Event) -> Option<ui::EndWhy> {
+        match event {
+            attended::Event::Ended { why: attended::Ended::WindowGone, .. } => {
+                let lost = self.live.screen_lost();
+                if lost.is_none() && !self.screen.load(Ordering::SeqCst) {
+                    return None;
+                }
+                Some(ui::EndWhy::Lost(lost.unwrap_or_else(|| "the screen is not the one that was chosen any more".to_string())))
             }
+            attended::Event::Ended { why: attended::Ended::Stopped, .. } => self.live.refused_yes().map(ui::EndWhy::Refused),
             _ => None,
-        };
+        }
+    }
+
+    fn heard(&self, event: &attended::Event) {
+        let ended_as = self.ended_as(event);
         {
             let mut asks = self.asks.locked();
-            self.face.with(&mut |strip| tell_of(strip, &mut asks, event, went.as_deref()));
+            self.face.with(&mut |strip| tell_of(strip, &mut asks, event, ended_as.clone()));
         }
         // An end by `Replaced` is the share going on under a new yes; every other end is the end of what the person said yes to.
         if let attended::Event::Ended { why, .. } = event
@@ -435,6 +447,8 @@ impl ui::Controller for Bridge {
     }
 }
 
+#[cfg(all(test, target_os = "macos"))]
+mod access_tests;
 #[cfg(test)]
 mod marks_tests;
 #[cfg(test)]

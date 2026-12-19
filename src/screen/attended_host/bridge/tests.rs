@@ -155,6 +155,43 @@ fn a_stop_that_comes_while_a_yes_is_being_made_takes_back_what_was_made() {
 }
 
 #[test]
+fn a_yes_that_the_platform_cannot_be_armed_for_is_told_in_its_words_and_not_as_the_persons_stop() {
+    let scene = scene();
+    *scene.open.machine.arms.locked() = Err("macOS has not let Cursio read the window (Accessibility)".to_string());
+    scene.bridge.request(scene.show(window()));
+    assert!(
+        matches!(scene.strip.step(), ui::Step::Ended(ref ended) if matches!(&ended.why, ui::EndWhy::Refused(why) if why.contains("Accessibility"))),
+        "the person is told why it did not begin, and not that they stopped it: {:?}",
+        scene.strip.step()
+    );
+    assert!(!scene.lent(), "nothing is left lent");
+
+    // The person allows it and says yes again: a new yes, which picks the window afresh and is armed for it.
+    *scene.open.machine.arms.locked() = Ok(());
+    scene.strip.0.locked().dismiss();
+    scene.bridge.request(scene.show(window()));
+    assert!(matches!(scene.strip.step(), ui::Step::Live(_)), "{:?}", scene.strip.step());
+    assert!(scene.lent() && scene.armed(false), "{:?}", scene.open.machine.said());
+    let picks = scene.open.machine.said().iter().filter(|line| line.starts_with("pick ")).count();
+    assert_eq!(picks, 2, "the window was picked again and not remembered: {:?}", scene.open.machine.said());
+}
+
+#[test]
+fn a_look_that_is_refused_the_right_to_work_ends_with_the_words_of_the_refusal_and_nothing_is_left_lent() {
+    let scene = scene();
+    scene.bridge.request(scene.show(window()));
+    assert!(matches!(scene.strip.step(), ui::Step::Live(_)), "{:?}", scene.strip.step());
+    *scene.open.machine.arms.locked() = Err("the keyboard and the mouse cannot be watched".to_string());
+    scene.bridge.request(ui::Request::Work { scope: window() });
+    assert!(
+        matches!(scene.strip.step(), ui::Step::Ended(ref ended) if matches!(&ended.why, ui::EndWhy::Refused(why) if why.contains("cannot be watched"))),
+        "{:?}",
+        scene.strip.step()
+    );
+    assert!(!scene.lent(), "the look went with the yes that was to take its place");
+}
+
+#[test]
 fn pause_is_the_persons_and_only_the_person_goes_on() {
     let scene = scene();
     scene.bridge.request(scene.show(window()));

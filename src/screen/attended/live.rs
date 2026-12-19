@@ -30,7 +30,8 @@
 //! `Authority::Do` (a second yes of a Thread ends its first lease before another window is bound); Pause is `hold`, the person's own word, which only the person lets go
 //! on from; Resume is `go_on`; Stop is `take_back`; an answer to a question that the controller put is `controller().approve` or
 //! `decline`, with the id of the approval. A whole screen is lent by `share_display`, to be looked at and never worked, and is over when the platform says it is not the one that was
-//! picked (`poll`). What the strip shows comes from the controller's events (`subscribe`): `Lent`
+//! picked (`poll`); a window is over as well when the platform says the leave that reads it was taken back, and what the person says after they allow it again is a new yes. What the strip
+//! shows comes from the controller's events (`subscribe`): `Lent`
 //! begins a share, `Held` and `Resumed` hold it back and let it go on, `Pointed` and `Worked` mark an element, `Approval` asks and `Approved`, `Declined` or `Withdrawn`
 //! closes the question, and `Ended` ends it (an end by `Replaced` is followed at once by the `Lent` that replaced it). `close` is the person's switch turned off again.
 
@@ -117,6 +118,12 @@ pub trait Platform: Send + Sync {
     fn display_lost(&self) -> Option<String> {
         None
     }
+
+    /// Why a window that is lent cannot be read or worked any more (the system took back the leave that every look and every press of another app's window goes through), or none while
+    /// it can, and for a lease that is not of a window. It never waits for a request that is being served: it is asked again at the next tick.
+    fn access_lost(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The agent's adapter as the host drives it.
@@ -162,8 +169,11 @@ pub struct Live {
     making: Mutex<()>,
     /// The person's switch was turned off (`close`): nothing is lent or bound again by this assembly.
     closed: AtomicBool,
-    /// Why the screen that was lent is gone, where `poll` found it so (`screen_lost`): what the person is told when that lease ends. The next yes clears it.
+    /// Why the screen that was lent is gone, or why a window's leave was taken back, where `poll` found it so (`screen_lost`): what the person is told when that lease ends. The next yes clears it.
     lost: Mutex<Option<String>>,
+    /// Why the yes that was being made did not come to be, where it took a lease away with it (`refused_yes`): what the person is told when the controller ends that lease, which it tells as a
+    /// stop that the person did not press. The next yes clears it.
+    refused_why: Mutex<Option<String>>,
 }
 
 /// What a yes is for, by the system's number for it: one window, which may be worked, or one whole screen, which is only looked at.
@@ -216,6 +226,7 @@ impl Live {
             making: Mutex::new(()),
             closed: AtomicBool::new(false),
             lost: Mutex::new(None),
+            refused_why: Mutex::new(None),
         });
         *OPEN.locked() = Some(live.clone());
         Ok(live)
@@ -291,13 +302,18 @@ impl Live {
             return Err(Refusal::new(Code::Busy, "another Thread is using the screen: stop it first"));
         }
         *self.lost.locked() = None;
+        *self.refused_why.locked() = None;
         let replacing = self.controller.lease_of(thread).is_some();
         if replacing {
             self.platform.disarm();
             self.mac.forget();
         }
         let lent = self.lend(thread, pick, authority, ttl_ms);
-        if lent.is_err() && replacing {
+        if let Err(refusal) = &lent
+            && replacing
+        {
+            // The lease that stood is taken away with the yes that was to take its place, and the controller tells that as a stop: the words of the refusal are kept first (see `refused_yes`).
+            *self.refused_why.locked() = Some(refusal.reason.clone());
             self.controller.signal(Signal::Stop);
         }
         lent
@@ -324,6 +340,9 @@ impl Live {
         };
         let seconds = facts.left_ms.div_ceil(1000).max(1);
         if let Err(why) = self.platform.arm(thread, &grant.lease, &picked, authority == Authority::Do, seconds) {
+            // The lease that was made never ran: it is taken back at once, and the controller tells that as a stop. The words are kept first, so that whoever hears of the end says why the yes
+            // did not come to be and not that the person stopped it.
+            *self.refused_why.locked() = Some(why.clone());
             self.controller.signal(Signal::Stop);
             self.mac.forget();
             return Err(Refusal::new(Code::Failed, why));
@@ -405,8 +424,9 @@ impl Live {
             Standing::Running => false,
         };
         // A screen that was lent and is not the one the person picked any more (it was unplugged, set up another way, or may not be recorded now) ends the lease as a window that went does,
-        // and nothing is lent in its place: the person picks again, and the platform is asked for the screens as they are then.
-        if let Some(why) = self.platform.display_lost() {
+        // and nothing is lent in its place: the person picks again, and the platform is asked for the screens as they are then. So does a window whose leave was taken back: what was said yes to
+        // while it was there is not carried on when it comes back, and the person's next yes is a new one that the platform is armed for afresh.
+        if let Some(why) = self.platform.display_lost().or_else(|| self.platform.access_lost()) {
             *self.lost.locked() = Some(why);
             self.controller.signal(Signal::WindowGone);
         }
@@ -417,9 +437,16 @@ impl Live {
         self.platform.displays()
     }
 
-    /// Why the screen that was lent is gone, where `poll` found it so: what the person is told when that lease ends. None for a lease that ended any other way, and after the next yes.
+    /// Why the screen that was lent is gone, or why a window's leave was taken back, where `poll` found it so: what the person is told when that lease ends. None for a lease that ended any other
+    /// way, and after the next yes.
     pub fn screen_lost(&self) -> Option<String> {
         self.lost.locked().clone()
+    }
+
+    /// Why the last yes did not come to be, where it took a lease away with it (the platform could not be armed for it, or what stood was taken away in its place): the words of its refusal. What the
+    /// person is told when the controller ends that lease, which it tells as a stop that the person did not press. None for a yes that came to be, and until there is one that did not.
+    pub fn refused_yes(&self) -> Option<String> {
+        self.refused_why.locked().clone()
     }
 
     // ---- the agent ----------------------------------------------------------------------------------------------------------

@@ -331,7 +331,9 @@ impl Refusal {
             Refusal::Paused(Why::Manual) => "paused: the person took the mouse or the keyboard; waiting for them to say go on".to_string(),
             Refusal::Paused(Why::Focus) => "paused: the window is no longer in front; waiting for the person to say go on".to_string(),
             Refusal::Revoked => "the person took the control back (Esc twice); a new yes is needed".to_string(),
-            Refusal::NoAccess => "macOS has not let this work the screen (Accessibility)".to_string(),
+            Refusal::NoAccess => "macOS has not let Cursio read or work the windows of other apps (Accessibility). Allow it in System Settings > Privacy & Security > Accessibility, then say yes again; \
+                 a whole screen needs only Screen Recording"
+                .to_string(),
             Refusal::NoWindow => "the approved window is not on the screen".to_string(),
             Refusal::OwnWindow => OWN_WINDOW_REFUSAL.to_string(),
             Refusal::Stale => "the window changed since it was looked at: look again".to_string(),
@@ -1238,6 +1240,13 @@ pub(crate) fn withdraw_screen() {
     CONSENT.lock().unwrap_or_else(PoisonError::into_inner).forget();
 }
 
+/// The host's side of the door: why the window that is lent cannot be read or worked any more (macOS took Accessibility back), or none while it can. A lease of a screen, and none, are never lost
+/// here. It never waits for a request that is being served: a session that is busy is asked again at the next tick.
+pub(crate) fn access_lost() -> Option<String> {
+    let session = SESSION.try_lock().ok()?;
+    access_lost_in(&session, &RealMac)
+}
+
 /// The host's side of the door: the person said yes. Nothing in a request does this. It waits for a request that is being served (and
 /// for the listening to start), so a host calls it off its interface thread.
 pub(crate) fn arm(grant: Grant) -> Result<(), String> {
@@ -1411,6 +1420,20 @@ fn display_lost_in(session: &Session, mac: &impl Mac) -> Option<String> {
         Err(Refusal::DisplayChanged) => Some("the screens were set up another way".to_string()),
         Err(other) => Some(other.words()),
     }
+}
+
+/// Why the window of the lease cannot be read or worked any more: macOS took Accessibility back while it was lent, and every look and every press of a window goes through it. None for a lease of a
+/// screen (a picture needs the other leave and no tree is read), for none, and while the leave stands. A request that finds it gone is refused on its own; it is the host's poll that ends the lease, so
+/// that what was said yes to (a question that waits, a yes that was not used) is not carried on when the leave comes back: the window is lent again by a new yes, and looked at again before it is worked.
+fn access_lost_in(session: &Session, mac: &impl Mac) -> Option<String> {
+    let armed = session.armed.as_ref()?;
+    if armed.display.is_some() || mac.can_control() {
+        return None;
+    }
+    Some(
+        "macOS no longer lets Cursio read or work the windows of other apps (Accessibility): allow it again in System Settings > Privacy & Security > Accessibility, then say yes again"
+            .to_string(),
+    )
 }
 
 /// The lease for a screen: looked at, never worked on.
@@ -3710,6 +3733,26 @@ pub(crate) mod tests {
         /// The person takes the permission to record the screen away.
         pub(crate) fn take_recording_away(&self) {
             self.run().1.record = false;
+        }
+
+        /// The person takes the permission to read and work other apps' windows away, or gives it back.
+        pub(crate) fn take_accessibility_away(&self) {
+            self.run().1.control = false;
+        }
+
+        pub(crate) fn give_accessibility_back(&self) {
+            self.run().1.control = true;
+        }
+
+        /// The person takes the permission to listen to the keyboard and the mouse away: a lease that works is not armed without it.
+        pub(crate) fn take_input_monitoring_away(&self) {
+            self.run().1.watch_works = false;
+        }
+
+        /// Why the window that is lent cannot be read or worked any more, as the host's poll asks it: it never waits for a request that is being served.
+        pub(crate) fn access_lost(&self) -> Option<String> {
+            let run = self.run.try_lock().ok()?;
+            access_lost_in(&run.0, &run.1)
         }
 
         pub(crate) fn arm(&self, grant: Grant) -> Result<(), String> {

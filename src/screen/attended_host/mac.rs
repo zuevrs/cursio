@@ -52,6 +52,10 @@ impl Platform for MacPlatform {
     fn display_lost(&self) -> Option<String> {
         attended_mac::display_lost()
     }
+
+    fn access_lost(&self) -> Option<String> {
+        attended_mac::access_lost()
+    }
 }
 
 /// What the person said yes to, as the adapter is given it: the lease the controller made, and the window or the screen and the generation that were picked. A screen is told from a window
@@ -124,6 +128,10 @@ impl Platform for Staged {
 
     fn display_lost(&self) -> Option<String> {
         self.0.display_lost()
+    }
+
+    fn access_lost(&self) -> Option<String> {
+        self.0.access_lost()
     }
 }
 
