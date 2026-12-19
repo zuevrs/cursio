@@ -210,6 +210,9 @@ pub(crate) fn hooks_has(text: Option<&str>, agent: &str, events: &[&'static str]
 
 // ---- the files -----------------------------------------------------------------------
 
+/// The last steps of a change of a file, over a disk that a test can refuse each step of.
+mod replacement;
+
 /// Where the copy of a file as it was is kept.
 pub fn backup_path(path: &Path) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
@@ -707,75 +710,66 @@ fn rewrite_pausing(
         crate::atomic_file::kit::cut_here(&mut file)?;
         file.sync_all()
     });
-    // Whether this write made the copy beside the file (there was none): the step that follows it can be refused, by a program that holds the file on Windows.
-    let mut made_copy = false;
-    // The copy of an earlier change that this write made its own copy over, and the bytes that it put there: a write that is refused after that puts the earlier copy back (`put_back_copy`).
-    let mut replaced: Option<(Vec<u8>, Vec<u8>)> = None;
-    let changed = || {
-        format!("{} was changed by something else while Cursio was working on it, so nothing was written; say it again", path.display())
-    };
-    let done = written
-        .map_err(io)
-        // What does not wait for its turn (the agent saving its own settings) may have written the file since it was read here: that
-        // is not written over, and the person says it again.
-        .and_then(|()| {
-            if crate::os_fs::read_their_text(&target).ok() == before {
-                return Ok(());
-            }
-            Err(changed())
-        })
-        // The copy is of the file as it is now, which is as it was read: after the check, so that a file that was not written
-        // over has no copy made of it.
-        .and_then(|()| match (&before, keep) {
-            (Some(text), Backup::Each | Backup::First) => {
-                let backup = backup_path(&target);
-                // `text` is what was read from the file, and the check just before found it still in the file. A copy that a crash cut
-                // short would be the one that `Backup::First` never makes again (`atomic_file::keep_copy` makes it whole and on the disk).
-                if keep == Backup::Each || !is_a_copy(&backup) {
-                    // A folder at the name of the copy cannot be written over, and the words that follow are of the copy and not of the settings.
-                    if backup.is_dir() {
-                        return Err(io_at(&backup, std::io::Error::from(std::io::ErrorKind::IsADirectory)));
-                    }
-                    // `text` has no byte-order mark: a Windows editor's, which `os_fs::read_text` takes off, is the person's and stays in the copy.
-                    let was = std::fs::read(&target).unwrap_or_else(|_| text.as_bytes().to_vec());
-                    let there = is_a_copy(&backup);
-                    // What an earlier change left there is the last whole copy that the person has of the file before that change, and the new copy takes its name: it is kept in memory until the file is replaced.
-                    let earlier = if there { std::fs::read(&backup).ok() } else { None };
-                    crate::atomic_file::keep_copy(&target, &backup, &was).map_err(io)?;
-                    made_copy = !there;
-                    replaced = earlier.map(|earlier| (earlier, was));
-                    copied();
-                    // The check above was made before the copy, and the copy of a big file takes a while: the agent that saved its file in that time is looked for once more, as the last
-                    // thing before the rename, so that what it wrote is not written over (the copy that this made goes with the change that was not made, below).
-                    if crate::os_fs::read_their_text(&target).ok() != before {
-                        return Err(changed());
-                    }
-                }
-                Ok(Some(backup))
-            }
-            _ => Ok(None),
-        })
-        .and_then(|backup| crate::os_fs::rename_over(&staging, &target).map(|()| backup).map_err(io));
+    // The last steps: a last look at the file, the copy of it as it is, and the new file in its place, which `replacement::replace` makes through `OnDisk`. A step that is refused leaves the file as it was and the copy that was
+    // beside it at its own name; where that cannot be done (a program holds the file for the replacement and the copy for the put-back) the older copy stays under a second name, and the words say where.
+    let backup = backup_path(&target);
+    let job = replacement::Replacing { path, target: &target, staging: &staging, backup: &backup, before: before.as_deref(), each: keep == Backup::Each };
+    let done = written.map_err(io).and_then(|()| replacement::replace(&OnDisk, &job, &io_at, copied).map_err(told));
     if done.is_err() {
         // A program that holds the new file (a virus scanner on Windows) keeps it from being taken away: it is asked for again at the next write.
         crate::atomic_file::take_away(&staging);
-        // A copy that this write made is the copy of a change that was not made: nothing is left beside the file, as the line says.
-        if made_copy {
-            let _ = std::fs::remove_file(backup_path(&target));
-        } else if let Some((earlier, wrote)) = replaced {
-            // And a copy of an earlier change that the new copy took the place of is put back: the file is as it was, so that copy is still the last whole one of what it held before.
-            put_back_copy(&backup_path(&target), &earlier, &wrote);
-        }
     }
     done.map(|backup| Wrote::Changed { backup })
 }
 
-/// The copy of an earlier change, put back over the copy that a write made of the file and then did not change (`rewrite_pausing`): a program held the file so that its rename was denied, or the agent saved it in
-/// the moment between, and the earlier copy is still the last whole one that the person has of what the file held before. Only over the copy that this write made: one that another writer made since (one that went
-/// on with no turn, `hold`) is theirs. It is not told when it cannot be done: the write has failed and says why, and what stays beside the file is then the copy that this write made, which is whole.
-fn put_back_copy(backup: &Path, earlier: &[u8], wrote: &[u8]) {
-    if std::fs::read(backup).is_ok_and(|now| now == wrote) {
-        let _ = crate::atomic_file::keep_copy(backup, backup, earlier);
+/// What a change that was refused says: the refusal as it was said, and where the older copy of the file is when it is not at its own name (`replacement::Failed`).
+fn told(failed: replacement::Failed) -> String {
+    let Some(left) = failed.left else { return failed.words };
+    let place = left.place.display();
+    match left.why {
+        Some(why) => format!(
+            "{}. The older copy of the file that this try had to write over could not be put back ({}); it is kept whole at {place}.",
+            failed.words,
+            crate::io_words::why(&why)
+        ),
+        None => format!("{}. The older copy of the file that this try had to write over stays at {place}, for the copy beside the file is another change's.", failed.words),
+    }
+}
+
+/// What the last steps of a change ask of the file system (`replacement`): the program's own, with the writers of `atomic_file` and `os_fs`.
+struct OnDisk;
+
+impl replacement::Disk for OnDisk {
+    fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+        std::fs::read(path)
+    }
+
+    fn text_of(&self, path: &Path) -> Option<String> {
+        crate::os_fs::read_their_text(path).ok()
+    }
+
+    fn is_taken(&self, path: &Path) -> bool {
+        std::fs::symlink_metadata(path).is_ok()
+    }
+
+    fn is_a_file(&self, path: &Path) -> bool {
+        is_a_copy(path)
+    }
+
+    fn is_a_folder(&self, path: &Path) -> bool {
+        path.is_dir()
+    }
+
+    fn keep_copy(&self, like: &Path, copy: &Path, bytes: &[u8]) -> std::io::Result<()> {
+        crate::atomic_file::keep_copy(like, copy, bytes)
+    }
+
+    fn replace(&self, staging: &Path, file: &Path) -> std::io::Result<()> {
+        crate::os_fs::rename_over(staging, file)
+    }
+
+    fn take_away(&self, path: &Path) {
+        replacement::remove_waiting(path);
     }
 }
 
@@ -1548,6 +1542,10 @@ mod cut_write_tests;
 /// A write that is refused after the copy beside the file was made again (a program holds the file on Windows, or the agent saved it in the moment between): the copy of an earlier change stays as it was.
 #[cfg(test)]
 mod refused_write_tests;
+/// The last steps of a change on a disk that refuses each of them, with files that are made up: a replacement and then the put-back of the older copy both refused, a stop between the copy and the rename, and
+/// another writer in between. Both copies and the file stay on the disk, the refusal says where the older copy is, and the change said again goes through.
+#[cfg(test)]
+mod replacement_tests;
 /// A writer that is killed, and writers that run at once, in processes of their own: what is left of the first at the next start, and what none of the second may lose.
 #[cfg(test)]
 pub(crate) mod other_process_tests;

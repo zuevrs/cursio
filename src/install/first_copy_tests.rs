@@ -50,7 +50,9 @@ fn the_copy_of_every_change_is_the_file_before_that_change_and_is_whole_as_well(
     rewrite(&file, say("3\n")).unwrap();
     let backup = backup_path(&file);
     assert_eq!(std::fs::read_to_string(&backup).unwrap(), "two, which is longer\n", "the copy is of the file as it was before the last change");
-    assert_eq!(kit::synced_here() - before, 2, "each copy is on the disk once");
+    // Three waits, and the pin is mended to the new fact and not loosened: the first change has no earlier copy and makes one (1), and the second sets that earlier copy aside under a second name before the new
+    // copy takes its place (2), so that the last whole copy of what the person had is on the disk twice while the file is replaced. Each copy is still on the disk once, and the aside goes when the file is replaced.
+    assert_eq!(kit::synced_here() - before, 3, "each copy is on the disk once, and so is the earlier copy that is set aside before it is written over");
     assert_eq!(names_in(&dir), ["mcp.json", "mcp.json.cursio-backup"]);
     let _ = std::fs::remove_dir_all(&dir);
 }

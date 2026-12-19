@@ -91,9 +91,13 @@ fn a_try_that_is_refused_after_its_copy_is_made_leaves_no_copy_where_there_was_n
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The names that are beside each other when the older copy of a change that was refused twice stays under its second name: the file, its copy and that copy.
+const KEPT: [&str; 3] = ["settings.json", "settings.json.cursio-backup", "settings.json.cursio-backup.previous"];
+
 #[test]
-fn an_earlier_copy_that_cannot_be_put_back_leaves_a_whole_copy_and_the_file_and_nothing_else_beside_them() {
+fn an_earlier_copy_that_cannot_be_put_back_stays_whole_under_a_second_name_and_the_refusal_says_where() {
     let (dir, file) = stand("refused-put-back-refused");
+    let kept = dir.join("settings.json.cursio-backup.previous");
     // The agent saves after the copy is made, and the next rename of a write on this thread (the one that puts the earlier copy back) is refused by the system.
     let said = rewrite_pausing(&file, light, Backup::Each, &mut || {
         std::fs::write(&file, saved(1)).unwrap();
@@ -102,9 +106,46 @@ fn an_earlier_copy_that_cannot_be_put_back_leaves_a_whole_copy_and_the_file_and_
     .expect_err("the file moved");
     assert!(said.contains("was changed by something else"), "{said}");
     assert_eq!(text(&file), saved(1), "what the agent saved is not what is in the file");
-    // Where even the put-back is refused (it is the next rename of a write on this thread, so the refusal is its own) the copy is the one that this write made, and it is whole: the file as it was.
+    // Where even the put-back is refused (it is the next rename of a write on this thread, so the refusal is its own) the copy beside the file is the one that this write made, and it is whole: the file as it was.
     assert_eq!(text(&backup_path(&file)), DARK, "the copy that this write made is not whole, or is not what stays when the put-back is refused");
-    assert_eq!(names_in(&dir), BOTH, "a piece of the put-back is left beside the file");
+    // The earlier copy was the last whole copy that the person had of what the file held before: it is on the disk under a second name, whole, and the refusal says so (a Mac names the folder by its other name, so the name of the file is what is looked for).
+    assert_eq!(text(&kept), OLDER, "the last whole copy that the person had is not where the words say");
+    assert!(said.contains("settings.json.cursio-backup.previous") && said.contains("could not be put back"), "the words do not say where the older copy is: {said}");
+    assert_eq!(names_in(&dir), KEPT, "a piece of the put-back is left beside the file, or the older copy is not");
+    // The try said again, after what the agent saved: it goes through once, the copy beside the file is the file as the agent saved it, and the older copy that was kept is not written over or taken away by it.
+    let wrote = rewrite(&file, light).unwrap();
+    assert!(matches!(wrote, Wrote::Changed { backup: Some(_) }), "{wrote:?}");
+    assert_eq!(text(&file), LIGHT);
+    assert_eq!(text(&backup_path(&file)), saved(1));
+    assert_eq!(text(&kept), OLDER, "the older copy that the refusal told of was written over, or taken away");
+    assert_eq!(names_in(&dir), KEPT);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_replacement_and_a_put_back_that_are_both_refused_keep_the_file_and_both_copies_and_the_try_said_again_goes_through() {
+    let (dir, file) = stand("refused-replacement-and-put-back");
+    let kept = dir.join("settings.json.cursio-backup.previous");
+    // The new file is gone when the rename asks for it, so that the replacement is refused with the file as it was; and the next rename of a write on this thread, which is the put-back of the earlier copy, is refused too.
+    let said = rewrite_pausing(&file, light, Backup::Each, &mut || {
+        for piece in names_in(&dir).into_iter().filter(|name| name.ends_with(".part")) {
+            std::fs::remove_file(dir.join(piece)).unwrap();
+        }
+        kit::fail_next_rename(libc::EXDEV);
+    })
+    .expect_err("the replacement was refused");
+    assert!(said.contains("nothing was changed"), "{said}");
+    assert!(said.contains("settings.json.cursio-backup.previous") && said.contains("could not be put back"), "the words do not say where the older copy is: {said}");
+    assert_eq!(text(&file), DARK, "what the person has in the file is as it was");
+    assert_eq!(text(&backup_path(&file)), DARK, "the copy beside the file is whole: the file as it is");
+    assert_eq!(text(&kept), OLDER, "the last whole copy that the person had is not where the words say");
+    assert_eq!(names_in(&dir), KEPT, "a piece of the put-back or the new file is left beside the file");
+    // The try said again: the older copy is put back first, the change is made once, and nothing is left beside the file.
+    let wrote = rewrite(&file, light).unwrap();
+    assert!(matches!(wrote, Wrote::Changed { backup: Some(_) }), "{wrote:?}");
+    assert_eq!(text(&file), LIGHT);
+    assert_eq!(text(&backup_path(&file)), DARK);
+    assert_eq!(names_in(&dir), BOTH);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

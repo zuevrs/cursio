@@ -67,7 +67,8 @@ fn a_disk_that_fills_while_the_copy_is_made_stops_the_change_and_leaves_the_sett
     assert_eq!(std::fs::read(&path).unwrap(), MINE.as_bytes(), "the settings are whole and are not the new file");
     assert_eq!(names_in(&dir), ["config.toml"], "neither the new file nor a piece of the copy is left");
 
-    // A copy that an earlier change made is the last whole copy that the person has: a copy that is cut leaves it as it was.
+    // A copy that an earlier change made is the last whole copy that the person has: a write that is cut leaves it as it was. The write that is cut here is the second one, which puts that copy under
+    // a second name before the copy of the file is made over it (`a_disk_that_fills_while_the_copy_is_made_over_an_older_copy...` cuts the one after it).
     let json = dir.join("settings.json");
     std::fs::write(&json, OLD_JSON).unwrap();
     std::fs::write(backup_path(&json), "an older copy").unwrap();
@@ -83,6 +84,30 @@ fn a_disk_that_fills_while_the_copy_is_made_stops_the_change_and_leaves_the_sett
     rewrite(&json, |_| Ok(Some("{\"model\": \"sonnet\"}\n".to_string()))).unwrap();
     assert_eq!(std::fs::read_to_string(&json).unwrap(), "{\"model\": \"sonnet\"}\n");
     assert_eq!(std::fs::read_to_string(backup_path(&json)).unwrap(), OLD_JSON, "the copy is what the person had, and the older one is gone");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_disk_that_fills_while_the_copy_is_made_over_an_older_copy_leaves_both_whole_and_nothing_beside_them() {
+    let dir = kit::folder("cut-copy-over-older");
+    let json = dir.join("settings.json");
+    std::fs::write(&json, OLD_JSON).unwrap();
+    std::fs::write(backup_path(&json), "an older copy").unwrap();
+    // The new file is on the disk (the first write) and the older copy is under its second name (the second): the copy of the file as it was is the third, and it is cut. The change is not made, the older
+    // copy is where it was, and the one that was set aside is taken away again: nothing is left of a change that was not made.
+    cut_after(2, 4);
+    let said = rewrite(&json, |_| Ok(Some("{\"model\": \"sonnet\"}\n".to_string()))).expect_err("the disk was full");
+    assert!(was_met(), "the copy was not cut, so this shows nothing: {said}");
+    assert_eq!(said, full_words(&json));
+    assert_eq!(std::fs::read_to_string(&json).unwrap(), OLD_JSON, "the settings are whole");
+    assert_eq!(std::fs::read_to_string(backup_path(&json)).unwrap(), "an older copy", "the older copy is not lost to a copy that was cut");
+    assert_eq!(names_in(&dir), ["settings.json", "settings.json.cursio-backup"], "neither the older copy under its second name nor a piece of the cut copy is left");
+
+    // Room again: the change is made once, and the copy is what the person had.
+    rewrite(&json, |_| Ok(Some("{\"model\": \"sonnet\"}\n".to_string()))).unwrap();
+    assert_eq!(std::fs::read_to_string(&json).unwrap(), "{\"model\": \"sonnet\"}\n");
+    assert_eq!(std::fs::read_to_string(backup_path(&json)).unwrap(), OLD_JSON);
+    assert_eq!(names_in(&dir), ["settings.json", "settings.json.cursio-backup"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
