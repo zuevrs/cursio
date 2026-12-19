@@ -453,6 +453,49 @@ fn a_float_that_was_put_away_comes_back_put_away_and_the_other_comes_back_drawn_
     assert_eq!(front(cx, &view), (0, 2), "the keyboard is in the float that is drawn");
 }
 
+// A float over a tab that the layout says nothing of was docked by every switch that moved anything, and so lost its corner and its size (found in a native capture of a switch with two tabs of one
+// project): the layout moves the panes it names, and the tabs it knows nothing of stay as they were.
+#[gpui_kit::test]
+fn a_tab_that_the_layout_says_nothing_of_keeps_its_floating_pane_when_the_layout_is_put_back_over_the_other_tab(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = scene(cx, &[("a", &[1, 2, 3], Some("/p/app"))], 0, false);
+    pick(cx, handle, &view, "one");
+    // A tab is opened after the layout was kept: a pane floats over it, at a size of its own and with the keyboard. A pane of the first tab floats too, which the layout has docked.
+    act(cx, handle, &view, |ws, window, cx| {
+        tab_of(ws, &[4, 5], "b", window, cx);
+        ws.tabs[1].kept_with = Some(PathBuf::from("/p/app"));
+        ws.tabs[1].focused = 5;
+        assert!(ws.pop_out_at(5, Some(float::Corner::BottomLeft), window, cx), "a pane of the new tab floats");
+        let tab = ws.tabs[1].id;
+        ws.float.get_mut(tab, 5).expect("a float").size = Some(float::model::Size { w: 0.3, h: 0.4 });
+        assert!(ws.pop_out_at(3, Some(float::Corner::TopRight), window, cx), "and so does a pane of the first tab");
+    });
+    let (first, second) = (tab_id(cx, &view, "a"), tab_id(cx, &view, "b"));
+    let stood = floats_of(cx, &view, second);
+    assert_eq!((stood.len(), floats_of(cx, &view, first).len()), (1, 1));
+    // The float is a Thread with words in its field, and the shell under it is read a few lines up.
+    make_thread(cx, handle, &view, 5, 5);
+    type_in(cx, handle, &view, 5, "kept in the float");
+    let place = read_up(cx, &view, 4);
+    let panes = identity(cx, &view);
+
+    pick(cx, handle, &view, "one");
+    assert!(floats_of(cx, &view, first).is_empty(), "the tab that the layout is of stands as it says");
+    assert_eq!(tiled(cx, &view, 0), [1, 2, 3]);
+    assert_eq!(floats_of(cx, &view, second), stood, "the other tab keeps its float in its corner, at its size and over its pane");
+    assert_eq!(tiled(cx, &view, 1), [4], "the float is in no tree");
+    assert_eq!(cx.update(|cx| view.read(cx).tabs[1].focused), 5, "and the keyboard of that tab is in it still");
+    assert_eq!(identity(cx, &view), panes, "no pane was started, closed or made again");
+    assert_eq!(draft_of(cx, &view, 5), "kept in the float", "the words in the field of the float are where they were");
+    assert_eq!(place_read(cx, &view, 4), place, "and the shell is read where it was");
+
+    // What the switch took away is put back as it stood, the float of the other tab included.
+    pick(cx, handle, &view, &tr!("Back to the layout from before"));
+    assert_eq!(floats_of(cx, &view, first).iter().map(|float| float.pane).collect::<Vec<_>>(), [3], "the pane of the first tab floats again");
+    assert_eq!(floats_of(cx, &view, second), stood, "and the float of the other tab was never let go");
+    assert_eq!(identity(cx, &view), panes);
+    assert_eq!(draft_of(cx, &view, 5), "kept in the float");
+}
+
 #[test]
 fn a_layout_keeps_as_many_floats_as_a_tab_can_have() {
     assert_eq!(named::MOST_FLOATS, float::MAX_FLOATS, "a tab that can have three floats gets three back and no more");
@@ -601,6 +644,93 @@ fn two_panes_of_different_tabs_stand_side_by_side_in_one_tab_and_go_home_as_they
     assert_eq!(draft_of(cx, &view, 2), "left alone", "the words in the field are where they were");
     assert_eq!(place_read(cx, &view, 4), place, "and the shell is read where it was");
     assert_eq!(front(cx, &view), (0, 1), "the tab that was in front is in front again, with the keyboard where it was");
+}
+
+// The floats of the two tabs were docked for the comparison and the panes went home docked (found in a native capture of two tabs with a floating pane each): they float again where they stood.
+#[gpui_kit::test]
+fn the_panes_that_floated_over_the_two_tabs_float_again_where_they_stood_when_the_panes_go_home(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = scene(cx, &[("solo", &[1, 2, 3], None), ("pair", &[4, 5], None)], 0, false);
+    act(cx, handle, &view, |ws, window, cx| {
+        ws.tabs[0].focused = 3;
+        assert!(ws.pop_out_at(3, Some(float::Corner::TopLeft), window, cx), "a pane of the first tab floats, with the keyboard");
+        assert!(ws.pop_out_at(5, Some(float::Corner::BottomLeft), window, cx), "and so does a pane of the second");
+        let tab = ws.tabs[0].id;
+        ws.float.get_mut(tab, 3).expect("a float").size = Some(float::model::Size { w: 0.4, h: 0.3 });
+    });
+    let (solo, pair) = (tab_id(cx, &view, "solo"), tab_id(cx, &view, "pair"));
+    let (stood_solo, stood_pair) = (floats_of(cx, &view, solo), floats_of(cx, &view, pair));
+    assert_eq!((stood_solo.len(), stood_pair.len()), (1, 1));
+    // Both floats are Threads with words in their fields, and the shell that stays tiled in the first tab is read a few lines up.
+    make_thread(cx, handle, &view, 3, 3);
+    type_in(cx, handle, &view, 3, "first float");
+    make_thread(cx, handle, &view, 5, 5);
+    type_in(cx, handle, &view, 5, "second float");
+    let place = read_up(cx, &view, 2);
+    let panes = identity(cx, &view);
+
+    act(cx, handle, &view, |ws, window, cx| ws.begin_compare(1, 4, window, cx));
+    assert!(compare_on(cx, &view), "the two panes are side by side");
+    act(cx, handle, &view, |ws, window, cx| {
+        ws.end_compare(window, cx);
+    });
+    assert!(!compare_on(cx, &view), "and are home");
+    assert_eq!(floats_of(cx, &view, solo), stood_solo, "the pane of the first tab floats in its corner, at its size, over its pane");
+    assert_eq!(floats_of(cx, &view, pair), stood_pair, "and so does the pane of the second");
+    assert_eq!((tiled(cx, &view, 0), tiled(cx, &view, 1)), (vec![1, 2], vec![4]), "the floats are in no arrangement");
+    assert_eq!(front(cx, &view), (0, 3), "the tab that was in front is in front again, with the keyboard in the float that had it");
+    assert_eq!(identity(cx, &view), panes, "no pane was started, closed or made again");
+    assert_eq!((draft_of(cx, &view, 3), draft_of(cx, &view, 5)), ("first float".to_string(), "second float".to_string()), "the words in the fields of the floats are where they were");
+    assert_eq!(place_read(cx, &view, 2), place, "and the shell is read where it was");
+}
+
+// A layout is picked while panes of two tabs that hold several panes each stand side by side: the comparison ends first, the layout is put over the tabs as they are at home, and the way back loses nothing.
+#[gpui_kit::test]
+fn a_layout_picked_while_panes_of_two_stacks_are_side_by_side_ends_the_comparison_and_the_way_back_makes_no_copy(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = scene(cx, &[("solo", &[1, 2, 3], None), ("pair", &[4, 5], None), ("docs", &[6], None)], 0, false);
+    make_thread(cx, handle, &view, 2, 2);
+    type_in(cx, handle, &view, 2, "in the first stack");
+    make_thread(cx, handle, &view, 5, 5);
+    type_in(cx, handle, &view, 5, "in the second stack");
+    let place = read_up(cx, &view, 3);
+    let (home, home_ids, panes) = (tabs(cx, &view), tab_ids(cx, &view), identity(cx, &view));
+    open_page(cx, handle, &view, Command::Layouts);
+    type_words(cx, handle, "home");
+    press(cx, handle, "enter");
+
+    // A pane of the second stack is moved to the first by hand, and that is kept too.
+    let solo = tab_id(cx, &view, "solo");
+    act(cx, handle, &view, |ws, window, cx| ws.move_pane_picked(5, solo, window, cx));
+    let wide = tabs(cx, &view);
+    assert_ne!(wide, home, "a pane was moved");
+    open_page(cx, handle, &view, Command::Layouts);
+    type_words(cx, handle, "wide");
+    press(cx, handle, "enter");
+    pick(cx, handle, &view, "home");
+    assert_eq!(tabs(cx, &view), home);
+
+    // A pane of each stack side by side, and the other layout picked meanwhile.
+    act(cx, handle, &view, |ws, window, cx| ws.begin_compare(1, 4, window, cx));
+    assert!(compare_on(cx, &view), "the two panes are side by side");
+    pick(cx, handle, &view, "wide");
+    assert!(!compare_on(cx, &view), "the comparison is over: a layout is of the tabs and not of a temporary one");
+    assert_eq!(tabs(cx, &view), wide, "the layout is put over the tabs as they were at home, with no tab of the comparison left");
+    assert_eq!(identity(cx, &view), panes, "no pane was started, closed or made again");
+    assert_eq!((draft_of(cx, &view, 2), draft_of(cx, &view, 5)), ("in the first stack".to_string(), "in the second stack".to_string()), "the words in the fields are where they were");
+    assert_eq!(place_read(cx, &view, 3), place, "and the shell is read where it was");
+
+    // And back: every pane is in the tab it was, the tabs have the numbers they had, and no Thread is in two panes.
+    pick(cx, handle, &view, "home");
+    assert_eq!(tabs(cx, &view), home);
+    assert_eq!(tab_ids(cx, &view), home_ids, "no tab was made again");
+    assert_eq!(identity(cx, &view), panes);
+    assert_eq!((draft_of(cx, &view, 2), draft_of(cx, &view, 5)), ("in the first stack".to_string(), "in the second stack".to_string()));
+    assert_eq!(place_read(cx, &view, 3), place);
+    let sessions = cx.update(|cx| {
+        let ws = view.read(cx);
+        let places: Vec<usize> = (0..ws.tabs.len()).collect();
+        ws.layout_live(&places, cx).sessions
+    });
+    assert_eq!(sessions.values().collect::<std::collections::BTreeSet<_>>().len(), sessions.len(), "no session is in two panes");
 }
 
 #[gpui_kit::test]

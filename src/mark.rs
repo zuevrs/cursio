@@ -721,6 +721,13 @@ pub fn browser_tile() -> HeadTile {
     HeadTile { tint: Tint { rgb: crate::workspace::SHELL_GREY, chosen: false }, face: Face::Glyph(crate::assets::GLOBE), status: None }
 }
 
+/// The tile `New assistant…` of the new tab's page: the robot that the rows, the line of the menu and the head of an assistant's Thread have (`assets::BOT`), on the grey that a shell has,
+/// which is nobody's colour: nothing is made yet, so no agent's colour stands in it.
+pub fn assistant_tile() -> HeadTile {
+    use crate::widgets::{Face, Tint};
+    HeadTile { tint: Tint { rgb: crate::workspace::SHELL_GREY, chosen: false }, face: Face::Glyph(crate::assets::BOT), status: None }
+}
+
 /// The tile of a pane of the Browser kind that a person may have marked (`Mark agent...` is in the menu of its tab as it is in every tab's): the picture and the colour they chose
 /// stand in it where they chose them, and what they left out is what `browser_tile` draws, so that a pane never marked looks as it did. The tab's tile and the pane's head both draw this one.
 pub fn browser_tile_of(mark: Mark) -> HeadTile {

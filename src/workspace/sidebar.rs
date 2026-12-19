@@ -217,14 +217,6 @@ pub(super) struct TabMenu {
     _let_go: Subscription,
 }
 
-/// What a line of the menu of a plain press on the plus makes (`open_plus_menu`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Plus {
-    Thread,
-    Terminal,
-    Assistant,
-}
-
 /// What the menu of a tab does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TabDo {
@@ -3458,8 +3450,8 @@ impl Workspace {
                 .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
                     btn.tooltip(widgets::tip(tr!("New tab"), Some(tr!("Right click: closed tabs")), tip_keys("new-tab", "\u{2318}T"), theme))
                 })
-                // What can be made new, the Thread first (`open_plus_menu`); the key of New Tab opens what `new_tab` says (`agent_switch.rs`).
-                .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_plus_menu(event.position(), window, cx)))
+                // A Thread, or a plain shell where `new_tab` says so (`agent_switch.rs`): what the key of New Tab does.
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_tab(window, cx)))
                 // The way back for a tab that was closed, with the mouse: the list of them, to pick one from.
                 .on_mouse_down(
                     MouseButton::Right,
@@ -3915,7 +3907,8 @@ impl Workspace {
                         assistant_this
                             .update(cx, |this, cx| {
                                 this.close_tab_menu(window, cx);
-                                this.open_assistant_sheet(None, window, cx);
+                                // The sheet stands over the plus that was pressed (`Sheet::anchor`), not at the top of a window whose plus is at the foot.
+                                this.open_assistant_sheet_at(None, Some(at), window, cx);
                             })
                             .ok();
                     }),
@@ -3945,58 +3938,6 @@ impl Workspace {
             )
         });
         self.show_tab_menu("closed-menu", None, at, popup, window, cx);
-    }
-
-    /// The menu of a plain press on a plus: what can be made new, the Thread first, then the Terminal, then an assistant where this window can have one (they are this Mac's). The way back
-    /// for a tab that was closed, the profiles and the shells stay behind a right press (`open_closed_menu`), and the key of New Tab still opens what `new_tab` says.
-    pub(super) fn open_plus_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let (theme, this) = (self.theme, cx.entity().downgrade());
-        let mut lines = vec![
-            ("plus-menu-thread", assets::CHAT, tr!("New Thread"), keys_or("new-thread", "\u{2325}\u{2318}N"), Plus::Thread),
-            ("plus-menu-terminal", assets::TERMINAL, tr!("New Terminal"), keys_or("new-terminal", "\u{2325}\u{2318}T"), Plus::Terminal),
-        ];
-        // The assistants are this Mac's, so a window of another computer has no line for one.
-        if self.machine.is_none() {
-            lines.push(("plus-menu-assistant", assets::BOT, tr!("New assistant\u{2026}"), None, Plus::Assistant));
-        }
-        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
-            menu = menu.min_w(px(200.0));
-            for (name, icon, words, keys, make) in lines.iter().copied() {
-                let this = this.clone();
-                menu = menu.item(
-                    crate::controls::menu_item(move |_, _| {
-                        let look = controls::MenuLook { icon: Some(icon), keys: keys.map(Into::into), ..Default::default() };
-                        probe::named(controls::menu_line(words, look, true, theme), move || name.to_string())
-                    })
-                    .on_click(move |_, window, cx| {
-                        this.update(cx, |this, cx| this.plus_menu_do(make, at, window, cx)).ok();
-                    }),
-                );
-            }
-            menu
-        });
-        self.show_tab_menu("plus-menu", None, at, popup, window, cx);
-    }
-
-    /// A line of the menu of the plus was picked: the menu goes, and what the line makes opens. The sheet of an assistant stands over the plus that asked for it (`at`), as the menu did.
-    fn plus_menu_do(&mut self, make: Plus, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        match make {
-            Plus::Thread => {
-                self.sidebar.menu = None;
-                self.focus_current(window, cx);
-                self.new_chat(window, cx);
-            }
-            Plus::Terminal => {
-                self.sidebar.menu = None;
-                self.focus_current(window, cx);
-                self.new_terminal_tab(window, cx);
-            }
-            Plus::Assistant => {
-                self.close_tab_menu(window, cx);
-                self.open_assistant_sheet_at(None, Some(at), window, cx);
-            }
-        }
-        cx.notify();
     }
 
     /// The line `Customize view` at the foot of the menu of the plus was picked: the menu goes, and Customize view opens where the menu was.

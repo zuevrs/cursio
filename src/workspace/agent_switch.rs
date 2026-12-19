@@ -330,7 +330,7 @@ pub(super) fn agent_rows_arranged(
         rows.insert(0, AgentRow { id: String::new(), name: who.to_string(), word: String::new(), command: String::new(), note: String::new(), lacks: agent_list::lacks_line(who), in_use: true, open: 0 });
     }
     let current = rows.iter().find(|row| row.in_use).map(|row| row.name.clone()).unwrap_or_default();
-    AgentList { rows, current, carries: false, level: HandoffMode::Full, terminal: false, shell_lit: false, browser: false, split: false, opens: Default::default() }
+    AgentList { rows, current, carries: false, level: HandoffMode::Full, terminal: false, shell_lit: false, browser: false, assistant: false, split: false, opens: Default::default() }
 }
 
 impl Workspace {
@@ -594,7 +594,7 @@ impl Workspace {
     /// The tiles of the new tab's page for the Thread in a pane (`chat_ui::start_page`, `design32_new_tab_start_page`): the agents that are here, as `agent_list_for` has them,
     /// but in an order that STAYS when one is chosen (the default where it can be started, then the ones that are ready, those that wait for a sign-in and those that are
     /// only found; what is equally good keeps the order of the catalogue), so that a tile is never under the pointer one moment and gone from it the next. The Thread's own
-    /// agent is the one marked, and `Browser` and then `Terminal`, the two that are no agent's, are the last. None where the Thread is not to be switched from here (`is_switchable_thread`), where it is a Manager's (its
+    /// agent is the one marked, and `Browser` and then `Terminal`, the two that are no agent's, follow them; `New assistant…` is the last, on this Mac and not on the page of a new pane. None where the Thread is not to be switched from here (`is_switchable_thread`), where it is a Manager's (its
     /// choice is only ever answered with a line) and where something was said in it (`said_under_a_page`): the page is the tab's first screen, and the head's list is the way after it. A sign-in card
     /// that the Thread under the page meets is nothing said: the page stays over it until a tile is chosen.
     pub(super) fn start_list_for(&self, id: PaneId, cx: &gpui_kit::App) -> Option<AgentList> {
@@ -619,6 +619,8 @@ impl Workspace {
         };
         let mut list = self.start_rows(named.as_deref(), lit);
         list.split = self.is_split_pane(id);
+        // What is chosen on the page of a new pane fills that pane, and an assistant's Thread opens in a tab of its own: that page has no tile that makes an assistant.
+        list.assistant &= !list.split;
         Some(list)
     }
 
@@ -701,6 +703,8 @@ impl Workspace {
         list.shell_lit = matches!(lit, Lit::Shell);
         // The Browser is the other tile that is no agent's, and stands before the Terminal.
         list.browser = true;
+        // The tile that makes an assistant is the last: assistants are this Mac's, as the palette's `New assistant` and the line of the menu of the plus are (`Command::NewAssistant`).
+        list.assistant = self.machine.is_none();
         // How a tile opens its agent: in the form its person chose, with the other form offered where the agent has a screen to start here (`opens_in`).
         for row in &list.rows {
             let screen = kept.screens.iter().any(|(name, _)| agents::same_agent(name, &row.name));

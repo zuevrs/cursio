@@ -134,6 +134,22 @@ pub struct Live {
     pub sessions: BTreeMap<PaneId, String>,
 }
 
+impl Live {
+    /// The tabs as they stand once the window has docked every float of them, with each tab remembering how its floats stood and what it had zoomed (`before` is the same tabs as they stood
+    /// first): docking lets a zoom go, and a plan that moves no pane out of a tab puts both back.
+    pub fn after_docking(mut self, before: &Live) -> Live {
+        for tab in &mut self.tabs {
+            if let Some(was) = before.tabs.iter().find(|was| was.id == tab.id) {
+                tab.floated = was.frames.clone();
+                if !was.frames.is_empty() {
+                    tab.zoomed = was.zoomed;
+                }
+            }
+        }
+        self
+    }
+}
+
 /// A tab that is open now.
 #[derive(Clone, Debug)]
 pub struct LiveTab {
@@ -143,6 +159,9 @@ pub struct LiveTab {
     pub floats: Vec<PaneId>,
     /// How each of `floats` stands, with the number of its pane in `pane`: what a layout that is taken keeps of where a float stood, and what a plan compares the floats it makes with.
     pub frames: Vec<FloatState>,
+    /// How the floats of the tab stood before the window docked them to put a plan in (`Live::after_docking`): they are leaves of `root` now, and a pane that no tab of the layout names floats
+    /// again as it stood, so that a switch moves only what the layout has a say in.
+    pub floated: Vec<FloatState>,
     pub focused: PaneId,
     pub name: Option<String>,
     pub kept_with: Option<PathBuf>,
@@ -232,10 +251,29 @@ fn turned(frame: &FloatState, pane: PaneId, resolved: &BTreeMap<u32, PaneId>) ->
 /// where it would go back to, are not part of how it stands.
 fn same_floats(now: &[MadeFloat], was: &LiveTab, claimed: &BTreeSet<PaneId>) -> bool {
     let standing: Vec<&FloatState> = was.frames.iter().filter(|frame| claimed.contains(&frame.pane)).collect();
-    now.len() == standing.len()
-        && now.iter().all(|made| {
+    let made: Vec<&MadeFloat> = now.iter().filter(|made| claimed.contains(&made.pane)).collect();
+    made.len() == standing.len()
+        && made.iter().all(|made| {
             standing.iter().any(|frame| frame.pane == made.pane && frame.corner == made.frame.corner && frame.size == made.frame.size && frame.minimized == made.frame.minimized)
         })
+}
+
+/// The panes of a tab that floated over it before the window docked them (`floated`) and that no tab of the layout names (`claimed`) float again as they stood: each leaves `tree` for the float it was,
+/// while the tab keeps a pane in its arrangement and no more floats than the window allows. What a float names (the pane it floated over, the pane it popped out beside) is kept where that pane is
+/// still in the tab, and is named by none where it went to a tab of the layout.
+pub fn floats_that_stay(tree: &mut Node, floated: &[FloatState], claimed: &BTreeSet<PaneId>) -> Vec<MadeFloat> {
+    let mut floating: Vec<&FloatState> = Vec::new();
+    for frame in floated {
+        if floating.len() >= MOST_FLOATS || claimed.contains(&frame.pane) || !tree.contains(frame.pane) {
+            continue;
+        }
+        if let Some(left) = tree.clone().remove(frame.pane) {
+            *tree = left;
+            floating.push(frame);
+        }
+    }
+    let here: BTreeMap<u32, PaneId> = tree.leaves().into_iter().map(|pane| (pane, pane)).collect();
+    floating.into_iter().map(|frame| MadeFloat { pane: frame.pane, frame: turned(frame, frame.pane, &here) }).collect()
 }
 
 /// The pane of the window that a saved pane is, if it is open and no other pane of the layout took it already. A Thread is its session; a pane without a session is the pane of that
@@ -308,6 +346,7 @@ pub fn capture(name: &str, project: &str, live: &Live, front: Option<usize>, win
 /// shape they had; the tabs that were open are used again where one of them holds the panes of a tab of the layout (it keeps its number, so what hangs on it stays), and what is left in such a tab, and every tab the layout
 /// says nothing of, stays too, after the tabs of the layout. No pane is closed or made. A pane of the layout that is not open is listed in `missing` and is left out of the shape. A pane that floated
 /// floats again as it stood (`Made::floats`) where the layout kept that, and is docked beside the last pane of the tab where it did not (a layout from before kept none) or where the tab has no other pane.
+/// A pane that the layout does not name goes on floating as it did (`LiveTab::floated`), in the tab it is left in.
 pub fn plan(layout: &Layout, live: &Live) -> Plan {
     let among: BTreeSet<PaneId> = live.tabs.iter().flat_map(|tab| tab.root.leaves().into_iter().chain(tab.floats.iter().copied())).collect();
     let mut taken: BTreeSet<PaneId> = BTreeSet::new();
@@ -411,7 +450,8 @@ pub fn plan(layout: &Layout, live: &Live) -> Plan {
             .get(&saved.focused)
             .copied()
             .filter(|pane| root.contains(*pane) || slot.floats.iter().any(|float| float.pane == *pane))
-            .or_else(|| host.map(|tab| tab.focused).filter(|pane| root.contains(*pane)))
+            // Where the pane that had the keyboard when the layout was kept is not open, the keyboard stays with the pane that has it, tiled or floating, unless it is put away there.
+            .or_else(|| host.map(|tab| tab.focused).filter(|pane| root.contains(*pane) || slot.floats.iter().any(|float| float.pane == *pane && !float.frame.minimized)))
             .unwrap_or_else(|| root.leaves()[0]);
         let zoomed = saved.zoomed.and_then(|zoomed| slot.resolved.get(&zoomed).copied()).and_then(|zoomed| crate::layout::keep_zoom(Some(zoomed), &root));
         // The keyboard is never in a pane that is not drawn: the float that has it comes back drawn.
@@ -444,14 +484,16 @@ pub fn plan(layout: &Layout, live: &Live) -> Plan {
         for pane in &leaving {
             tree = tree.and_then(|tree| tree.remove(*pane));
         }
-        let Some(tree) = tree else { continue };
+        let Some(mut tree) = tree else { continue };
         let hosted = hosts.contains(&place);
+        // What floated over the tab and is left in it floats again: the layout moves the panes it names and leaves the others as they stood.
+        let floats = floats_that_stay(&mut tree, &tab.floated, &every_claimed);
         let kept = Made {
             id: (!hosted).then_some(tab.id),
-            focused: if tree.contains(tab.focused) { tab.focused } else { tree.leaves()[0] },
+            focused: if tree.contains(tab.focused) || floats.iter().any(|float| float.pane == tab.focused) { tab.focused } else { tree.leaves()[0] },
             zoomed: crate::layout::keep_zoom(tab.zoomed, &tree),
             root: tree,
-            floats: Vec::new(),
+            floats,
             name: if hosted { None } else { tab.name.clone() },
             kept_with: tab.kept_with.clone(),
             pinned: if hosted { false } else { tab.pinned },

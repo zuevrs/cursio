@@ -64,6 +64,7 @@ impl Workspace {
                 root: tab.root.clone(),
                 floats,
                 frames,
+                floated: Vec::new(),
                 focused: tab.focused,
                 name: tab.name.clone(),
                 kept_with: tab.kept_with.clone(),
@@ -254,7 +255,8 @@ impl Workspace {
                 return;
             }
         }
-        let live = self.layout_live(&places, cx);
+        // Every pane is in a tree now; each tab remembers how its floats stood, so that the ones this layout does not name float again.
+        let live = self.layout_live(&places, cx).after_docking(&live);
         let plan = named::plan(&layout, &live);
         self.put_tabs(&places, &plan, window, cx);
         named::keep_behind(&mut self.layouts.list, &project, "previous", held);

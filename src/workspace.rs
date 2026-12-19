@@ -1022,9 +1022,12 @@ mod sidebar_glide_edges_tests;
 // The door of the `+` button: a right press on it ends with Customize view, under the other kind of new tab (`build129`, t1).
 #[cfg(all(test, feature = "offscreen"))]
 mod plus_door_tests;
-// The menu of a plain press on the `+`: the Thread first, then the Terminal and an assistant.
+// A plain press on the `+` is New Tab, and the assistant's line of its right press opens the sheet over it.
 #[cfg(all(test, feature = "offscreen"))]
 mod plus_menu_tests;
+// The tile `New assistant…` of the new tab's page: a plain press on the plus shows it, a press on it opens the sheet over the page, and a saved assistant's Thread takes the page's tab.
+#[cfg(all(test, feature = "offscreen"))]
+mod start_assistant_tests;
 // The Thread of an assistant: whose it is, and the empty tab that it takes the place of.
 #[cfg(all(test, feature = "offscreen"))]
 mod assistant_thread_tests;

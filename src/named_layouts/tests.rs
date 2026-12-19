@@ -15,7 +15,7 @@ fn rows(first: Node, second: Node, ratio: f32) -> Node {
 }
 
 fn tab(id: u64, root: Node) -> LiveTab {
-    LiveTab { id, focused: root.leaves()[0], root, floats: Vec::new(), frames: Vec::new(), name: None, kept_with: None, pinned: false, zoomed: None }
+    LiveTab { id, focused: root.leaves()[0], root, floats: Vec::new(), frames: Vec::new(), floated: Vec::new(), name: None, kept_with: None, pinned: false, zoomed: None }
 }
 
 /// How a float stands: in `corner` (`top-left`, `bottom-right`...), with the share of the tab that it was resized to, if it was.
@@ -272,6 +272,95 @@ fn a_float_that_no_pane_of_the_layout_names_is_no_business_of_the_layout_and_is_
     assert_eq!(plan.tabs[1].id, Some(11), "the tab that the layout says nothing of goes on");
 }
 
+const MORE_NAMES: [(u32, &str); 8] = [(1, "a"), (2, "b"), (3, "c"), (4, "d"), (5, "e"), (6, "f"), (7, "g"), (8, "h")];
+
+#[test]
+fn a_float_that_no_pane_of_the_layout_names_floats_again_where_it_was_when_a_switch_docks_every_float() {
+    // The layout was kept over one tab of two docked panes. Since then pane 2 floats, and a tab of its own was opened with a float: pane 8 over pane 7, with the keyboard, over a zoomed pane 3.
+    let layout = capture("one", &live(7, vec![tab(10, cols(leaf(1), leaf(2), 0.5))], &MORE_NAMES));
+    let kept = FloatState { owner: Some(7), home: Some(FloatHome { beside: 7, side: "right".into(), corner: "bottom-left".into() }), ..frame(8, "bottom-left", Some((0.3, 0.4))) };
+    let mut over = floating(11, cols(leaf(3), leaf(7), 0.5), &[kept.clone()]);
+    over.focused = 8;
+    over.zoomed = Some(3);
+    let before = live(7, vec![floating(10, leaf(1), &[frame(2, "top-right", None)]), over], &MORE_NAMES);
+    assert!(super::plan(&layout, &before).changed, "the first tab does not stand as the layout says");
+    // The window docks every float and a tab that was zoomed is not any more; the plan is made over that, with each tab remembering how it stood.
+    let docked = live(7, vec![tab(10, cols(leaf(1), leaf(2), 0.5)), LiveTab { focused: 8, ..tab(11, cols(leaf(3), cols(leaf(7), leaf(8), 0.5), 0.5)) }], &MORE_NAMES).after_docking(&before);
+    let plan = super::plan(&layout, &docked);
+    assert_eq!(panes_of(&plan.tabs[0]), vec![1, 2], "the layout's own tab is as it says");
+    assert!(plan.tabs[0].floats.is_empty());
+    assert_eq!(plan.tabs[1].id, Some(11), "the tab that the layout says nothing of goes on");
+    assert_eq!(panes_of(&plan.tabs[1]), vec![3, 7], "its float is in no tree");
+    assert_eq!(plan.tabs[1].floats, vec![MadeFloat { pane: 8, frame: kept }], "and floats again in its corner, at its size, over the pane it floated over");
+    assert_eq!(plan.tabs[1].focused, 8, "the keyboard is in it still");
+    assert_eq!(plan.tabs[1].zoomed, Some(3), "and the zoom is not let go");
+}
+
+#[test]
+fn a_float_goes_on_floating_in_the_tab_it_is_left_in_when_the_pane_it_floated_over_goes_to_a_tab_of_the_layout() {
+    // The layout puts pane 7 with pane 1; pane 8 floated over pane 7 in a tab of its own.
+    let mut layout = capture("together", &live(7, vec![tab(10, cols(leaf(1), leaf(7), 0.5))], &MORE_NAMES));
+    layout.tabs[0].focused = 1;
+    let kept = FloatState { owner: Some(7), home: Some(FloatHome { beside: 7, side: "right".into(), corner: "top-left".into() }), ..frame(8, "top-left", None) };
+    let before = live(7, vec![tab(10, leaf(1)), floating(11, cols(leaf(3), leaf(7), 0.5), &[kept.clone()])], &MORE_NAMES);
+    let docked = live(7, vec![tab(10, leaf(1)), tab(11, cols(leaf(3), cols(leaf(7), leaf(8), 0.5), 0.5))], &MORE_NAMES).after_docking(&before);
+    let plan = super::plan(&layout, &docked);
+    assert_eq!(panes_of(&plan.tabs[0]), vec![1, 7], "pane 7 went to the layout's tab");
+    let float = &plan.tabs[1].floats[0];
+    assert_eq!(panes_of(&plan.tabs[1]), vec![3]);
+    assert_eq!((float.pane, float.frame.corner.as_str()), (8, "top-left"));
+    assert_eq!((float.frame.owner, float.frame.home.clone()), (None, None), "it floats over the first pane of its tab now: it names no pane that is not in it");
+}
+
+#[test]
+fn what_a_hosting_tab_is_left_with_keeps_its_floats_in_the_tab_of_its_own() {
+    let layout = capture("one", &live(7, vec![tab(10, leaf(1))], &MORE_NAMES));
+    // Panes 4 and 5 were opened beside pane 1 after the layout was kept, and pane 5 floats.
+    let before = live(7, vec![floating(10, cols(leaf(1), leaf(4), 0.5), &[frame(5, "bottom-right", None)])], &MORE_NAMES);
+    let docked = live(7, vec![tab(10, cols(leaf(1), cols(leaf(4), leaf(5), 0.5), 0.5))], &MORE_NAMES).after_docking(&before);
+    let plan = super::plan(&layout, &docked);
+    assert_eq!(plan.tabs.len(), 2);
+    assert_eq!(panes_of(&plan.tabs[0]), vec![1]);
+    assert_eq!((plan.tabs[1].id, panes_of(&plan.tabs[1])), (None, vec![4]), "what is left of the tab is a tab of its own");
+    assert_eq!(plan.tabs[1].floats.iter().map(|float| float.pane).collect::<Vec<_>>(), vec![5], "and pane 5 floats over it as it did");
+}
+
+#[test]
+fn a_tab_that_the_layout_leaves_alone_keeps_a_pane_in_its_arrangement_and_no_more_floats_than_a_tab_has() {
+    let layout = capture("one", &live(7, vec![tab(10, leaf(1))], &MORE_NAMES));
+    let floating_panes = |plan: &Plan| plan.tabs[1].floats.iter().map(|float| float.pane).collect::<Vec<_>>();
+    // Four panes floated over a tab that the layout says nothing of (a hand-written file could say that), and all five are docked now.
+    let frames: Vec<FloatState> = (3..=6).map(|pane| frame(pane, "bottom-right", None)).collect();
+    let before = live(7, vec![tab(10, leaf(1)), floating(11, leaf(2), &frames)], &MORE_NAMES);
+    let docked = live(7, vec![tab(10, leaf(1)), tab(11, cols(leaf(2), cols(leaf(3), cols(leaf(4), cols(leaf(5), leaf(6), 0.5), 0.5), 0.5), 0.5))], &MORE_NAMES).after_docking(&before);
+    let plan = super::plan(&layout, &docked);
+    assert_eq!(floating_panes(&plan), vec![3, 4, 5], "three float, as many as a tab has");
+    assert_eq!(panes_of(&plan.tabs[1]), vec![2, 6], "the one that is over stays in the arrangement, and nothing is lost");
+    // The pane that tiled the tab is closed, and the two that floated over it are all it has: one of them stays tiled.
+    let only = [frame(3, "top-left", None), frame(4, "top-right", None)];
+    let before = live(7, vec![tab(10, leaf(1)), floating(11, leaf(2), &only)], &MORE_NAMES);
+    let docked = live(7, vec![tab(10, leaf(1)), tab(11, cols(leaf(3), leaf(4), 0.5))], &MORE_NAMES).after_docking(&before);
+    let plan = super::plan(&layout, &docked);
+    assert_eq!((panes_of(&plan.tabs[1]), floating_panes(&plan)), (vec![4], vec![3]), "a tab keeps a pane in its arrangement");
+}
+
+#[test]
+fn a_float_that_the_layout_names_is_not_floated_a_second_time_by_what_a_tab_remembers() {
+    // The layout names pane 5, which floated; it is docked now with the memory of how it stood, and the layout says it is docked.
+    let layout = capture("docked", &live(7, vec![tab(10, cols(leaf(1), leaf(5), 0.5))], &NAMES));
+    let before = live(7, vec![floating(10, leaf(1), &[frame(5, "top-left", None)])], &NAMES);
+    let docked = live(7, vec![tab(10, cols(leaf(1), leaf(5), 0.5))], &NAMES).after_docking(&before);
+    let plan = super::plan(&layout, &docked);
+    assert_eq!(panes_of(&plan.tabs[0]), vec![1, 5]);
+    assert!(plan.tabs[0].floats.is_empty(), "the layout has a say in it: it is docked as the layout says");
+    // A tab that was not given a memory is made as it always was.
+    let bare = super::plan(&layout, &live(7, vec![tab(10, cols(leaf(1), leaf(5), 0.5))], &NAMES));
+    assert!(bare.tabs[0].floats.is_empty());
+    // The memory is of the tab that has the id, and a tab that was not there before has none.
+    let other = live(7, vec![tab(30, cols(leaf(1), leaf(5), 0.5))], &NAMES).after_docking(&before);
+    assert!(other.tabs[0].floated.is_empty());
+}
+
 #[test]
 fn only_the_floats_that_the_layout_kept_a_frame_for_come_back_floating() {
     let before = live(7, vec![floating(10, cols(leaf(1), leaf(2), 0.5), &[frame(5, "top-right", None)]), tab(11, leaf(3))], &NAMES);
@@ -340,6 +429,27 @@ fn the_keyboard_comes_back_to_a_float_that_had_it() {
     assert_eq!(layout.tabs[0].focused, 5);
     let plan = super::plan(&layout, &docked_now());
     assert_eq!(plan.tabs[0].focused, 5, "the float has the keyboard in the tab it floats over");
+}
+
+#[test]
+fn where_the_pane_that_had_the_keyboard_is_not_open_the_keyboard_stays_with_its_pane_also_when_the_layout_floats_it() {
+    let layout_with = |away: bool| {
+        let kept = FloatState { minimized: away, ..frame(5, "top-left", None) };
+        let mut layout = capture("keys", &live(7, vec![floating(10, cols(leaf(1), leaf(2), 0.5), &[kept]), tab(11, leaf(3))], &NAMES));
+        // The pane that had the keyboard when the layout was kept has been closed since.
+        layout.tabs[0].focused = 99;
+        layout
+    };
+    let mut now = docked_now();
+    now.tabs[0].focused = 5;
+    let plan = super::plan(&layout_with(false), &now);
+    assert_eq!(plan.tabs[0].floats.iter().map(|float| float.pane).collect::<Vec<_>>(), vec![5], "the layout floats it");
+    assert_eq!(plan.tabs[0].focused, 5, "the keyboard stays with it, as it does with a pane that stays in the arrangement");
+    now.tabs[0].focused = 2;
+    assert_eq!(super::plan(&layout_with(false), &now).tabs[0].focused, 2, "or with the tiled pane that has it");
+    // A float that the layout has put away is no place for the keyboard to stay in: the first pane of the tab has it.
+    now.tabs[0].focused = 5;
+    assert_eq!(super::plan(&layout_with(true), &now).tabs[0].focused, 1);
 }
 
 #[test]

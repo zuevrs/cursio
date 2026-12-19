@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::compare as pair;
+use crate::named_layouts::MadeFloat;
 
 impl Workspace {
     /// The comparison that is going on, if its tab is still there: a tab that was torn out into a window of its own, or that its last pane closing ended, took the comparison with it.
@@ -45,13 +46,17 @@ impl Workspace {
         (tabs.iter().map(|tab| self.tab_saved(tab, cx)).collect(), at)
     }
 
-    /// The tabs of `rows` are the tabs of the window, in that order, with `active` in front. `gone` are the tabs that ended for good (the ones that were not made again): what hangs on them goes.
-    fn put_rows(&mut self, rows: Vec<pair::Row>, active: usize, gone: &[u64], window: &mut Window, cx: &mut Context<Self>) {
+    /// The tabs of `rows` are the tabs of the window, in that order, with `active` in front. `gone` are the tabs that ended for good (the ones that were not made again): what hangs on them goes. The panes in
+    /// `floating` float over the tab with the number they come with, as they stood (`compare::float_again` took them out of its arrangement).
+    fn put_rows(&mut self, rows: Vec<pair::Row>, active: usize, gone: &[u64], floating: Vec<(u64, MadeFloat)>, window: &mut Window, cx: &mut Context<Self>) {
         for id in gone {
             self.goto.forget_tab(*id);
             self.float.forget_tab(*id);
         }
         self.tabs = rows.into_iter().map(Self::tab_of_row).collect();
+        for (tab, made) in floating {
+            self.float.add(tab, float::from_state(&made.frame, made.pane, &Some));
+        }
         self.active = active.min(self.tabs.len().saturating_sub(1));
         self.forget_gone_chosen();
         self.scroll_to_tab(self.active);
@@ -75,6 +80,13 @@ impl Workspace {
             self.say_here(tr!("These two are in one tab already").to_string(), true, cx);
             return;
         }
+        // The floats of the two tabs are docked so that the panes can be taken out of the arrangements; how each stood is kept, and each floats again when the panes are home.
+        let floated: Vec<pair::Floated> = [a, b]
+            .into_iter()
+            .filter_map(|ix| self.tabs.get(ix))
+            .map(|tab| pair::Floated { tab: tab.id, frames: self.float.of(tab.id).iter().map(|float| float::to_state(float, None)).collect(), zoomed: self.zoom_to_save(tab) })
+            .filter(|was| !was.frames.is_empty())
+            .collect();
         for ix in [a, b] {
             if !self.dock_all_floats(ix) {
                 self.say_here(tr!("A floating pane could not be put in its tab, so nothing was moved").to_string(), true, cx);
@@ -92,8 +104,9 @@ impl Workspace {
             row.name = Some(name.clone());
         }
         compare.named = Some(name);
+        compare.floated = floated;
         self.next_tab = next;
-        self.put_rows(rows, active, &[], window, cx);
+        self.put_rows(rows, active, &[], Vec::new(), window, cx);
         self.layouts.compare = Some(compare);
     }
 
@@ -110,9 +123,10 @@ impl Workspace {
         let mut rows = self.compare_rows();
         let (mut active, mut next) = (self.active, self.next_tab);
         let left = pair::end(&mut rows, &mut active, &mut next, &compare);
+        let floating = pair::float_again(&mut rows, &compare);
         self.next_tab = next;
         let gone: Vec<u64> = if left.stays { Vec::new() } else { vec![compare.tab] };
-        self.put_rows(rows, active, &gone, window, cx);
+        self.put_rows(rows, active, &gone, floating, window, cx);
         true
     }
 

@@ -1,4 +1,4 @@
-# Scene 3: the vertical list of tabs with three tabs: three shells, each with something in it (the second tab is opened with a key, the third with the `+` and its Terminal line).
+# Scene 3: the vertical list of tabs with three tabs: three shells, each with something in it (the second tab is opened with a key, the third with the `+`).
 #@ size 1180 760
 #@ config theme = "dark"
 #@ config tabs = "vertical"
@@ -12,8 +12,6 @@ wait_for dump 20000 project>
 type git status -s\n
 wait 1200
 ctl new-tab
-waitctl plus-menu-terminal 3000
-ctl plus-menu-terminal
 wait 2500
 wait_for dump 20000 project>
 type cmd /c echo third tab\n

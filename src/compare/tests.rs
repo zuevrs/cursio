@@ -84,6 +84,48 @@ fn the_end_puts_everything_back_as_it_was() {
     assert_eq!(active, 0, "the tab that was in front is in front");
 }
 
+fn frame(pane: u32, corner: &str) -> FloatState {
+    FloatState { pane, cwd: None, corner: corner.to_string(), size: Some((0.3, 0.4)), owner: Some(2), home: None, minimized: false }
+}
+
+#[test]
+fn the_panes_that_floated_over_the_tabs_float_again_when_the_panes_are_home_and_nothing_is_lost() {
+    // The window docked pane 5 (floating over the first tab) and pane 6 (over the last) before the comparison began, and the first tab had pane 2 zoomed.
+    let (mut rows, mut active, mut next) = (vec![row(10, cols(leaf(1), cols(leaf(2), leaf(5), 0.5), 0.5)), row(11, leaf(3)), row(12, cols(leaf(4), leaf(6), 0.5))], 0, 100);
+    let mut compare = begin(&mut rows, &mut active, &mut next, 1, 3).unwrap();
+    compare.floated = vec![Floated { tab: 10, frames: vec![frame(5, "top-left")], zoomed: Some(2) }, Floated { tab: 12, frames: vec![frame(6, "bottom-left")], zoomed: None }];
+    end(&mut rows, &mut active, &mut next, &compare);
+    let floating = float_again(&mut rows, &compare);
+    assert_eq!(floating.iter().map(|(tab, float)| (*tab, float.pane, float.frame.corner.as_str())).collect::<Vec<_>>(), vec![(10, 5, "top-left"), (12, 6, "bottom-left")]);
+    assert_eq!(floating[0].1.frame.owner, Some(2), "a float names the pane it floated over where that pane is in its tab");
+    assert_eq!(panes(&rows[0]), vec![1, 2], "a float is in no arrangement");
+    assert_eq!(panes(&rows[2]), vec![4]);
+    assert_eq!(rows[0].zoomed, Some(2), "the zoom that docking let go is back");
+    assert_eq!(all_panes(&rows).into_iter().chain(floating.iter().map(|(_, float)| float.pane)).count(), 6, "every pane is in a tab or floats over one");
+}
+
+#[test]
+fn only_a_pane_that_is_in_the_tab_floats_again_and_the_keyboard_is_never_in_a_pane_that_is_put_away() {
+    let (mut rows, mut active, mut next) = (vec![row(10, cols(leaf(1), cols(leaf(2), leaf(5), 0.5), 0.5)), row(11, leaf(3)), row(12, leaf(4))], 0, 100);
+    // The keyboard of the first tab was in pane 5 before the comparison began, and the tab had pane 1 zoomed.
+    rows[0].focused = 5;
+    rows[0].zoomed = Some(1);
+    let mut compare = begin(&mut rows, &mut active, &mut next, 1, 3).unwrap();
+    // Pane 5 floated, put away (a pane that has the keyboard never is, which the window sees to); pane 7 is a pane that the tab does not have; the tab had pane 2 zoomed before it was docked.
+    let away = FloatState { minimized: true, ..frame(5, "top-left") };
+    compare.floated = vec![Floated { tab: 10, frames: vec![away, frame(7, "top-right")], zoomed: Some(2) }];
+    end(&mut rows, &mut active, &mut next, &compare);
+    let floating = float_again(&mut rows, &compare);
+    assert_eq!(floating.len(), 1, "only a pane that is in the tab floats");
+    assert!(!floating[0].1.frame.minimized, "the pane that has the keyboard is drawn");
+    assert_eq!(rows[0].focused, 5, "the keyboard is in the float that had it");
+    assert_eq!(rows[0].zoomed, Some(1), "a tab that has a pane zoomed keeps that one");
+    // A tab that is not there any more has nothing to float over.
+    let mut gone = compare.clone();
+    gone.floated = vec![Floated { tab: 99, frames: vec![frame(5, "top-left")], zoomed: None }];
+    assert!(float_again(&mut rows, &gone).is_empty());
+}
+
 #[test]
 fn what_was_changed_in_a_tab_while_a_pane_was_away_is_kept_when_the_pane_comes_back() {
     let (mut rows, mut active, mut next) = three();

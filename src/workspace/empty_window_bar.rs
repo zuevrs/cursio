@@ -51,7 +51,7 @@ impl Workspace {
             probe::named(
                 controls::bar_button("new-tab", assets::PLUS, theme)
                     .when(tips, |button| button.tooltip(widgets::tip(tr!("New tab"), Some(tr!("Right click: closed tabs")), tip_keys("new-tab", "\u{2318}T"), theme)))
-                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_plus_menu(event.position(), window, cx)))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.run_command(Command::NewTab, window, cx)))
                     // The way back for a tab that was closed, with the mouse: the list of them, to pick one from (it says so in a line that does nothing when there is none).
                     .on_mouse_down(
                         MouseButton::Right,

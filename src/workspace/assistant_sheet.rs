@@ -361,8 +361,8 @@ impl Workspace {
         folders
     }
 
-    /// Opens the sheet that makes an assistant (`id` none), or changes the one that `id` names. The keyboard goes to the name. The palette's row comes here; nothing is made until the sheet
-    /// is saved.
+    /// Opens the sheet that makes an assistant (`id` none), or changes the one that `id` names. The keyboard goes to the name. The palette's row and the tile `New assistant…` of the new tab's page come here;
+    /// nothing is made until the sheet is saved.
     pub(super) fn open_assistant_sheet(&mut self, id: Option<AssistantId>, window: &mut Window, cx: &mut Context<Self>) {
         self.open_assistant_sheet_at(id, None, window, cx);
     }

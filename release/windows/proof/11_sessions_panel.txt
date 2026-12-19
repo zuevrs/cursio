@@ -14,8 +14,6 @@ type remember the word blueberry
 key enter
 wait_for chat 40000 footer fine: done
 ctl new-tab
-waitctl plus-menu-terminal 3000
-ctl plus-menu-terminal
 wait 1500
 ctl tab-close-0
 wait 2000

@@ -1082,8 +1082,8 @@ pub enum Command {
     /// Help with a connection that does not work, by name: the sheet that says what is wrong in plain words and what to do on this computer, and where another agent works offers to prepare a
     /// message for it in a Thread of its own (`connection_help`). Over a Thread it is about that Thread: a wait that is only slow is said to be work, a wait that is old enough is a trouble. It has no key of its own.
     ConnectionHelp,
-    /// The sheet that makes an assistant (`workspace/assistant_sheet.rs`): the one `New assistant` of the menu of the plus opens, so that a person who works by the keys makes one without the
-    /// pointer. It is listed in the window of this Mac, whose assistants they are, and has no key of its own.
+    /// The sheet that makes an assistant (`workspace/assistant_sheet.rs`): the one that the tile `New assistant…` of the new tab's page and the line of the right press on the plus open, so that
+    /// a person who works by the keys makes one without the pointer. It is listed in the window of this Mac, whose assistants they are, and has no key of its own.
     NewAssistant,
     /// A list of the assistants that are in use, to open the Thread of the one that is picked (`Workspace::talk_to_assistant`), as a press on its line in the sidebar does. It is listed while an
     /// assistant is in use, and has no key of its own.

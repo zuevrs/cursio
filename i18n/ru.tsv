@@ -6970,6 +6970,7 @@ Propose a plan before changing anything.	Предложить план, преж
 # src/chat_ui/agent_list.rs
 a plain shell, no agent	обычная оболочка, без агента
 the web, in a tab that an agent can use too	интернет во вкладке, которой может пользоваться и агент
+a named assistant with a Thread of its own	именованный ассистент со своим Тредом
 Add an agent…	Добавить агента…
 When to use it	Когда использовать
 {open} open	открыто: {open}
@@ -11573,7 +11574,7 @@ New Threads of this project can work there if their agent takes more than one fo
 Threads that run now, other projects and other computers are not changed	Запущенные Треды, другие проекты и другие компьютеры не меняются
 The disk did not answer in time. Try again	Диск не ответил вовремя. Попробуйте ещё раз
 
-# Assistants: a named helper with a Thread of its own, made from the menu of the plus and opened from the list under the tabs
+# Assistants: a named helper with a Thread of its own, made from the page of a new tab and opened from the list under the tabs
 This build has no agent called {agent}	В этой сборке нет агента с именем {agent}
 {agent} is switched off	{agent} выключен
 {agent} is signed out	{agent}: вход не выполнен
@@ -11585,7 +11586,7 @@ Install it	Установить
 Repair it	Починить
 Choose a model	Выбрать модель
 Personal	Личный
-No assistant yet: New assistant in the menu of the plus makes one	Ассистентов пока нет: создайте его в меню плюса, строка «Новый ассистент…»
+No assistant yet: the New assistant tile of a new tab makes one	Ассистентов пока нет: создайте его плиткой «Новый ассистент…» в новой вкладке
 That assistant is not there any more	Этого ассистента больше нет
 {name} cannot go back to its Thread with this agent	{name} не может вернуться к своему Треду с этим агентом
 {name} could not be opened	{name} не удалось открыть

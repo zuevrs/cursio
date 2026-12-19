@@ -403,7 +403,7 @@ impl Workspace {
         // The ones that were put away come last: a pick brings one back and opens nothing.
         let put_away = tr!("Was put away").to_string();
         entries.extend(self.assistants_seen().away.iter().map(|gone| Entry::assistant(gone.id.as_str(), &gone.name, format!("{put_away} \u{b7} {}", whose_words(gone.reach, &gone.place)))));
-        let nothing = tr!("No assistant yet: New assistant in the menu of the plus makes one").to_string();
+        let nothing = tr!("No assistant yet: the New assistant tile of a new tab makes one").to_string();
         let theme = self.theme;
         let palette = cx.new(|cx| Palette::assistants(entries, nothing, theme, window, cx));
         self.show_palette(palette, window, cx);

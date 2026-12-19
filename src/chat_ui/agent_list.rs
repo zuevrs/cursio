@@ -56,6 +56,15 @@ pub(super) fn terminal_note() -> &'static str {
 pub(super) fn browser_note() -> &'static str {
     tr!(BROWSER_NOTE)
 }
+/// What a choice of the tile `New assistant…` of the new tab's page is told as (`PageEvent::Chose`): not the id of an agent, and no agent of the catalogue has it. It makes no tab by
+/// itself: the sheet that makes an assistant opens over the page (`Workspace::open_assistant_sheet`), and the assistant's Thread takes the place of the page's tab once it is made.
+pub(crate) const ASSISTANT: &str = "assistant";
+/// The second line of the tile `New assistant…`: what an assistant is, as the tile's tip says it.
+pub(crate) const ASSISTANT_NOTE: &str = tr_const!("a named assistant with a Thread of its own");
+/// `ASSISTANT_NOTE` in the language of the window, for the tile of the new tab's page.
+pub(super) fn assistant_note() -> &'static str {
+    tr!(ASSISTANT_NOTE)
+}
 
 /// What `New Thread on computer...` asks a window to start (b3539, `WorkspaceEvent::StartOnComputer`): no agent of the catalogue has this id. The window of that computer starts the Thread
 /// that its New Thread starts (`Workspace::start_choice`).
@@ -135,6 +144,10 @@ pub(crate) struct AgentList {
     /// The page has the tile `Browser`, which stands before `Terminal`: the two kinds of tab that are no agent's. Only the page's tiles read it (`start_page::tiles`); the list of the
     /// head's menu has no row for it.
     pub browser: bool,
+    /// The page has the tile `New assistant…`, which stands after `Terminal` and opens the sheet that makes an assistant. An assistant is this Mac's, so the window of another computer has none,
+    /// and a page that stands in a pane that shares its tab (`split`) has none either: what is chosen there fills that pane, and an assistant's Thread opens in a tab of its own. Only the page's
+    /// tiles read it (`start_page::tiles`); the list of the head's menu has no row for it.
+    pub assistant: bool,
     /// The page stands in a pane that shares its tab with other panes (the new pane of a split): choosing on it makes no tab, so it calls itself `New pane` and not `New tab`. Only the page's title
     /// reads it (`StartPage`); the list of the head's menu does not.
     pub split: bool,

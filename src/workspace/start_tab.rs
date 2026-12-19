@@ -1,5 +1,5 @@
 //! The new tab's page, the window's side (`design32_new_tab_start_page`; the page itself is `chat_ui::start_page`). A new tab is not a Thread with tiles drawn in its room:
-//! it is a PAGE of tiles, and what a person chooses on it is what runs in the tab. The New Tab key, the menu's and the palette's New Tab, the first tab of a
+//! it is a PAGE of tiles, and what a person chooses on it is what runs in the tab. The plus, the New Tab key, the menu's and the palette's New Tab, the first tab of a
 //! window that has nothing to restore and the tab that a window puts back when its last tab is closed open it; the window with no tab shows the same page in place of its card,
 //! and the new pane of a split of a Thread is the same page (`split_as_page`), which a saved layout brings back as a page while nobody has answered it (`pending_pages`).
 //!
@@ -254,6 +254,12 @@ impl Workspace {
     /// same pane (`pick_agent`, which notes the choice as the agent last used in the folder, and keeps what was typed as the draft of the Thread that follows); with ⌥ a new tab
     /// is made for it in the folder of this one and the page stays as it is.
     pub(super) fn page_pick(&mut self, pane: PaneId, id: &str, alt: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // The tile that makes an assistant makes no tab and changes nothing in this one, with ⌥ or without: the sheet comes down over the page, which stays as it is. Leaving the sheet leaves
+        // the page; saving it opens the assistant's Thread, which takes the place of this tab where nothing was written in it (`blank_tab_in_front`).
+        if id == agent_list::ASSISTANT {
+            self.open_assistant_sheet(None, window, cx);
+            return;
+        }
         if !alt {
             self.pick_agent_as(pane, id, None, false, window, cx);
             return;
@@ -374,6 +380,11 @@ impl Workspace {
     /// A tile was chosen on the page of the window with no tab: the tab it names is made, in the start folder, and what was typed is in the field of its Thread. A tab that
     /// cannot be made says so in the window's own line.
     fn empty_chose(&mut self, id: &str, _alt: bool, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // The tile that makes an assistant opens its sheet over the page and makes no tab: what the page kept stays kept for the agent that is chosen next.
+        if id == agent_list::ASSISTANT {
+            self.open_assistant_sheet(None, window, cx);
+            return;
+        }
         // What the page kept for the agent that is chosen next comes before what was typed with the choice.
         let kept = self.empty_page.as_mut().map(|held| std::mem::take(&mut held.kept)).unwrap_or_default();
         self.start_choice(id, super::start_directory(), &format!("{kept}{text}"), window, cx);

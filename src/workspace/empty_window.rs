@@ -192,6 +192,9 @@ impl Workspace {
             (f32::from(viewport.height) - bar_h - INSET).max(0.0),
         );
         let notice = self.render_notice(area, cx);
+        // The sheet that makes an assistant (`assistant_sheet.rs`), which the tile `New assistant…` of this window's page and the line of the menu of the plus open: over the page, as it is over
+        // the panes of a window with tabs. Without it here the sheet would be open and nothing of it drawn.
+        let sheet = self.render_assistant_sheet((f32::from(viewport.width), f32::from(viewport.height)), window, cx);
         // Where there is an agent to choose the window shows the new tab's PAGE (`start_page`, `start_tab`): the page is the whole of what the window has to say, with the
         // window's own keyboard handle. Where there is none (no agent is installed), where `new_tab` says a new tab is a Terminal and in the window of another computer (what
         // a new tab is made of there is not known from here) the card that it always had stays, with its two buttons.
@@ -237,6 +240,7 @@ impl Workspace {
             .child(self.empty_bar(bar_h, window, cx))
             .child(body)
             .children(notice)
+            .children(sheet)
             // The window's buttons that came under the pointer: over the page and the bar, under every menu and sheet.
             .children(chrome.and_then(|frame| self.render_chrome_pill(frame, cx)))
             // The list of the closed tabs under the plus, and Customize View, are the menu of the bar as they are with tabs.

@@ -54,7 +54,7 @@ fn panes(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> usize {
     cx.update(|cx| ws.read(cx).panes.len())
 }
 
-/// What the page of the Thread in `pane` says of itself (`chips 4 hint | alpha lit ring | beta | browser | terminal`), as a script reads it; none where the pane is no page.
+/// What the page of the Thread in `pane` says of itself (`chips 3 hint | alpha lit ring | beta | browser | terminal | assistant`), as a script reads it; none where the pane is no page.
 fn page_of(cx: &mut TestAppContext, ws: &Entity<Workspace>, pane: PaneId) -> Option<String> {
     cx.update(|cx| ws.read(cx).panes.get(&pane)?.chat.as_ref().and_then(|chat| chat.read(cx).page_describe(cx)))
 }
@@ -137,27 +137,30 @@ fn a_new_tab_is_a_page_of_tiles_and_not_a_thread_with_tiles_drawn_in_it(cx: &mut
     let (_guard, handle, ws) = opened(cx, &home);
     let page = new_tab(cx, handle, &ws);
     assert_eq!((tabs(cx, &ws), is_page(cx, &ws, page)), (2, true), "the plus makes a tab, and the tab is the page");
-    // Mended to the new fact (build294, his A856 `the browser as a tab like the terminal`): the Browser is a tile like the Terminal, the other thing that is no agent, and stands between
-    // the agents and it. Four tiles stand in one row now, where three did, so the page says `chips 4` and has `browser` before `terminal`.
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 4 hint | alpha lit ring | beta | browser | terminal"), "the agents that are here in the order of the list, the one a new tab takes lit and ringed, the Browser and the Terminal last");
+    // MENDED TO THE NEW FACT: the page has a fifth tile after the Terminal's, `New assistant…`, which makes an assistant. Five tiles stand in two rows (three, then two), as even as they can be
+    // (`even_rows`), where the four of the Browser's tile (build294, his A856 `the browser as a tab like the terminal`) stood in one: the page says `chips 3` and ends with `assistant`.
+    assert_eq!(
+        page_of(cx, &ws, page).as_deref(),
+        Some("chips 3 hint | alpha lit ring | beta | browser | terminal | assistant"),
+        "the agents that are here in the order of the list, the one a new tab takes lit and ringed, the Browser, the Terminal and the tile that makes an assistant last"
+    );
     let drawn = spots(cx, handle, "chat-start-");
     let at = |name: &str| drawn.get(name).copied().unwrap_or_else(|| panic!("{name} is drawn: {:?}", drawn.keys().collect::<Vec<_>>()));
-    let (page_box, title, hint) = (at("chat-start-page"), at("chat-start-title"), at("chat-start-hint"));
+    let (title, hint) = (at("chat-start-title"), at("chat-start-hint"));
     let (alpha, beta, web, shell) = (at("chat-start-tile-alpha"), at("chat-start-tile-beta"), at("chat-start-tile-browser"), at("chat-start-tile-terminal"));
-    // Mended with it: the Browser's chip stands in the one line, between Beta's and the Terminal's.
-    assert!(
-        alpha[0] + alpha[2] <= beta[0] + 0.5 && beta[0] + beta[2] <= web[0] + 0.5 && web[0] + web[2] <= shell[0] + 0.5,
-        "Alpha, Beta, Browser, Terminal, in one line: {alpha:?} {beta:?} {web:?} {shell:?}"
-    );
-    assert!(alpha[1] == beta[1] && beta[1] == web[1] && web[1] == shell[1], "{alpha:?} {beta:?} {web:?} {shell:?}");
+    assert!(drawn.contains_key("chat-start-tile-assistant"), "the tile that makes an assistant is drawn: {:?}", drawn.keys().collect::<Vec<_>>());
+    // DELETED with this change, three pins of the look that it breaks: that the Terminal's tile stands in the one line of the others and 12 points from the Browser's, and that the row of the four
+    // is centred on the page. Five tiles stand in two rows, and what the Terminal stands beside is what the count makes of it. What still holds of them is kept below.
+    assert!(alpha[0] + alpha[2] <= beta[0] + 0.5 && beta[0] + beta[2] <= web[0] + 0.5, "Alpha, Beta, Browser, in order in a line: {alpha:?} {beta:?} {web:?}");
+    assert!(alpha[1] == beta[1] && beta[1] == web[1], "{alpha:?} {beta:?} {web:?}");
     // Every cell is 136 by 72 with 12 points between them (`design56_new_tab_modern`): the Terminal's as the others', its key standing at its top right on the line of its mark.
     assert!(
         [alpha, beta, web, shell].iter().all(|tile| (tile[2] - 136.0).abs() <= 0.5 && (tile[3] - 72.0).abs() <= 0.5),
         "cells of 136 by 72, the Terminal's too: {alpha:?} {beta:?} {web:?} {shell:?}"
     );
     assert!(
-        (beta[0] - (alpha[0] + alpha[2]) - 12.0).abs() <= 0.5 && (web[0] - (beta[0] + beta[2]) - 12.0).abs() <= 0.5 && (shell[0] - (web[0] + web[2]) - 12.0).abs() <= 0.5,
-        "12 points between the cells: {alpha:?} {beta:?} {web:?} {shell:?}"
+        (beta[0] - (alpha[0] + alpha[2]) - 12.0).abs() <= 0.5 && (web[0] - (beta[0] + beta[2]) - 12.0).abs() <= 0.5,
+        "12 points between the cells: {alpha:?} {beta:?} {web:?}"
     );
     let key = at("chat-start-key");
     assert!(
@@ -165,8 +168,6 @@ fn a_new_tab_is_a_page_of_tiles_and_not_a_thread_with_tiles_drawn_in_it(cx: &mut
         "the key is one line at the top right of the Terminal's cell, on the line of its mark: {key:?} {shell:?}"
     );
     assert!(title[1] < alpha[1] && alpha[1] + alpha[3] < hint[1], "the title, the tiles, the hint: {title:?} {alpha:?} {hint:?}");
-    let middle = |boxed: [f32; 4]| boxed[0] + boxed[2] / 2.0;
-    assert!(((alpha[0] + shell[0] + shell[2]) / 2.0 - middle(page_box)).abs() < 2.0, "one centred column: the row of tiles is in the middle of the page");
     assert!(!drawn.contains_key("chat-start-tile-delta"), "an agent that is not here has no tile");
     // The one chip that says where it will run, with the name of the row over the field of an empty Thread. A Computer is a place that a person goes to (`New tab on <Computer>`), so
     // the page asks nothing about it and has no chip for it.
@@ -761,15 +762,15 @@ fn the_arrows_and_return_choose_with_the_keyboard_the_moment_a_tab_opens(cx: &mu
     let (_guard, handle, ws) = opened(cx, &home);
     let page = new_tab(cx, handle, &ws);
     frames(cx, handle);
-    // Mended to the new fact (build294): the page has the Browser's tile between Beta's and the Terminal's, four tiles in a row (`chips 4`).
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 4 hint | alpha lit ring | beta | browser | terminal"));
+    // MENDED TO THE NEW FACT: the page has the Browser's tile between Beta's and the Terminal's (build294) and the tile that makes an assistant after the Terminal's: five tiles, three in a row (`chips 3`).
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit ring | beta | browser | terminal | assistant"));
     cx.simulate_keystrokes(handle, "right");
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 4 hint | alpha lit | beta ring | browser | terminal"), "an arrow moves the ring");
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit | beta ring | browser | terminal | assistant"), "an arrow moves the ring");
     assert_eq!(front(cx, &ws), page, "and chooses nothing");
     cx.update(|cx| assert_eq!(ws.read(cx).projects.agents.latest(), Some("alpha"), "moving the ring starts and notes nothing: Alpha is what the tab opened with"));
     cx.simulate_keystrokes(handle, "escape");
-    // Mended with it (build294): the same page, with the Browser's tile in it.
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 4 hint | alpha lit | beta ring | browser | terminal"), "Escape is nobody's on the page: it stays");
+    // Mended with it: the same page, with the tile that makes an assistant in it.
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit | beta ring | browser | terminal | assistant"), "Escape is nobody's on the page: it stays");
     cx.simulate_keystrokes(handle, "enter");
     cx.run_until_parked();
     let now = front(cx, &ws);
@@ -845,8 +846,10 @@ fn a_ring_on_the_terminal_lets_go_for_a_letter_which_goes_to_the_lit_agent(cx: &
     let page = new_tab(cx, handle, &ws);
     frames(cx, handle);
     cx.simulate_keystrokes(handle, "left");
-    // Mended to the new fact (build294): the Browser's tile is in the page, between Beta's and the Terminal's, four tiles in a row.
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 4 hint | alpha lit | beta | browser | terminal ring"), "left from the first goes round to the last");
+    // MENDED TO THE NEW FACT: the tile that makes an assistant is the last, so left from the first goes round to it, and the ring is put on the Terminal, the tile before it, by one more.
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit | beta | browser | terminal | assistant ring"), "left from the first goes round to the last");
+    cx.simulate_keystrokes(handle, "left");
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit | beta | browser | terminal ring | assistant"), "and one more is the Terminal's");
     cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.type_text("ls", window, cx))).unwrap();
     cx.run_until_parked();
     assert_eq!(front(cx, &ws), page, "a shell is no agent that a word goes to");
@@ -969,15 +972,15 @@ fn the_window_with_no_tab_shows_the_page_where_an_agent_is_here(cx: &mut TestApp
     assert!(cx.update(|cx| ws.read(cx).is_empty_window()));
     let drawn = spots(cx, handle, "chat-start-");
     // Mended to the new fact (build294): the page of a window with no tab has the Browser's tile as every page has.
-    for name in ["chat-start-page", "chat-start-title", "chat-start-tile-alpha", "chat-start-tile-beta", "chat-start-tile-browser", "chat-start-tile-terminal"] {
+    for name in ["chat-start-page", "chat-start-title", "chat-start-tile-alpha", "chat-start-tile-beta", "chat-start-tile-browser", "chat-start-tile-terminal", "chat-start-tile-assistant"] {
         assert!(drawn.contains_key(name), "{name} is drawn: {:?}", drawn.keys().collect::<Vec<_>>());
     }
     assert!(!spots(cx, handle, "empty-window").is_empty() && spots(cx, handle, "empty-new-tab").is_empty(), "the page is the window's whole word: the card's buttons are gone");
     let chips = spots(cx, handle, "chat-new-");
     assert!(chips.contains_key("chat-new-folder") && !chips.contains_key("chat-new-where"));
     let described = cx.update(|cx| ws.read(cx).empty_page.as_ref().and_then(|held| held.page.read(cx).describe(cx)));
-    // Mended with it (build294): four tiles in a row, `browser` before `terminal`.
-    assert_eq!(described.as_deref(), Some("chips 4 hint | alpha lit ring | beta | browser | terminal"));
+    // MENDED TO THE NEW FACT: the page of the window with no tab has the tile that makes an assistant after the Terminal's, as every page of a new tab has: five tiles, three in a row.
+    assert_eq!(described.as_deref(), Some("chips 3 hint | alpha lit ring | beta | browser | terminal | assistant"));
 }
 
 #[gpui_kit::test]

@@ -7,8 +7,10 @@
 //! Pure arithmetic over the same arrangements as `layout`, so it is tested without a window. The window's side (the command, the page that picks the second tab, what the tab menu and the
 //! close of the comparison's tab do) is `workspace/compare.rs`.
 
+use crate::config::FloatState;
 use crate::layout::{Axis, Direction, Node, PaneId, keep_zoom};
-use crate::named_layouts::same_shape;
+use crate::named_layouts::{MadeFloat, floats_that_stay, same_shape};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 /// A tab as the comparison holds it: what the window's tab has.
@@ -39,6 +41,18 @@ pub struct Origin {
     pub beside: Option<(PaneId, Direction, f32)>,
 }
 
+/// How the floats of a tab stood before the comparison docked them: a pane that floats is in no tree, so the tab had to have it docked for the two panes to be taken out. They float again as they
+/// stood when the panes are home.
+#[derive(Clone, Debug)]
+pub struct Floated {
+    /// The tab they floated over, by its number.
+    pub tab: u64,
+    /// How each stood, by the number of its pane.
+    pub frames: Vec<FloatState>,
+    /// The pane the tab had zoomed, which docking lets go.
+    pub zoomed: Option<PaneId>,
+}
+
 /// A comparison that is going on.
 #[derive(Clone, Debug)]
 pub struct Compare {
@@ -49,6 +63,8 @@ pub struct Compare {
     pub front: u64,
     /// The name that the window gave the comparison's tab, if it did: a tab that stays after the end loses it while it is still this (a name that a person typed over it is theirs).
     pub named: Option<String>,
+    /// The floats of the two tabs as they stood before they were docked (the window fills it in, with the tabs that had any).
+    pub floated: Vec<Floated>,
 }
 
 /// What a row of the page that picks the second tab does (`Choice::Compare`).
@@ -164,7 +180,7 @@ pub fn begin(rows: &mut Vec<Row>, active: &mut usize, next_id: &mut u64, a: Pane
     let at = after_a.max(pinned_count(rows)).min(rows.len());
     rows.insert(at, Row { id, root, focused: a, name: None, kept_with: None, pinned: false, zoomed: None });
     *active = at;
-    Ok(Compare { tab: id, origins, front, named: None })
+    Ok(Compare { tab: id, origins, front, named: None, floated: Vec::new() })
 }
 
 /// Puts the panes of the comparison back and ends it. A pane that is in the comparison's tab goes back to the tab it came from: the same shape when that tab is as it was left, else beside the pane it stood
@@ -248,6 +264,32 @@ pub fn end(rows: &mut Vec<Row>, active: &mut usize, next_id: &mut u64, compare: 
     let front = row_of(rows, compare.front).or_else(|| row_of(rows, compare.origins[0].tab.id)).or_else(|| row_of(rows, compare.tab));
     *active = front.unwrap_or_else(|| (*active).min(rows.len().saturating_sub(1)));
     left
+}
+
+/// The panes that floated over the tabs before the comparison docked them float again, as they stood, over the tab that has them now: each leaves its tab's arrangement for the float it was, while the tab
+/// keeps a pane in it and no more floats than the window allows. A pane that is not in that tab any more (closed, or moved by hand) stays where it is, and what a hand did meanwhile (the zoom, the keyboard)
+/// is not undone. Call it once `end` has put the panes home; the floats come back by the tab they float over.
+pub fn float_again(rows: &mut [Row], compare: &Compare) -> Vec<(u64, MadeFloat)> {
+    let mut floating = Vec::new();
+    for was in &compare.floated {
+        let Some(row) = rows.iter_mut().find(|row| row.id == was.tab) else {
+            continue;
+        };
+        let mut again = floats_that_stay(&mut row.root, &was.frames, &BTreeSet::new());
+        if again.is_empty() {
+            continue;
+        }
+        if row.zoomed.is_none() {
+            row.zoomed = keep_zoom(was.zoomed, &row.root);
+        }
+        if !row.root.contains(row.focused) && !again.iter().any(|float| float.pane == row.focused) {
+            row.focused = row.root.leaves()[0];
+        }
+        // The keyboard is never in a pane that is put away.
+        again.iter_mut().filter(|float| float.pane == row.focused).for_each(|float| float.frame.minimized = false);
+        floating.extend(again.into_iter().map(|float| (row.id, float)));
+    }
+    floating
 }
 
 #[cfg(test)]

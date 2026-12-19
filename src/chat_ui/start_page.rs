@@ -1,7 +1,8 @@
 //! The new tab's PAGE (`design32_new_tab_start_page`; the owner's words of 2026-11-11: «я не такие табы хотел. какой смысл их в треде рисовать ???», «как в tern: вкладка, а там
 //! плитки и выбираешь что»). A new tab is not a Thread with tiles drawn in its room: it is a page of its own, and what the person chooses on it is what runs in the tab.
 //! It is ONE column: the title `New tab` over one quiet line, a chip that says where it will run (the folder) and stands at the left edge of the grid under them, a cell for
-//! each agent that is here, one for the Browser and a last one for the Terminal (the two kinds of tab that are no agent's), and one quiet line of what the keys do. There is no field, no
+//! each agent that is here, one for the Browser and one for the Terminal (the two kinds of tab that are no agent's), a last one that makes an assistant (`New assistant…`: the sheet of the
+//! assistants opens over the page and the tab is the new assistant's Thread once it is made), and one quiet line of what the keys do. There is no field, no
 //! starters and no creature on it: nothing is written yet, and the first message is the person's to write in the Thread that the tab becomes.
 //!
 //! The cells are what the window's list of agents knows (`AgentList`, from `Workspace::start_list_for` and `Workspace::start_list_for_new_tab`; the order is the
@@ -263,7 +264,8 @@ pub(super) fn step(at: usize, tiles: usize, per_row: usize, dir: Dir) -> usize {
 /// One tile of the page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Tile {
-    /// What a choice is told (`PageEvent::Chose`): the id of the agent in the catalogue, `agent_list::TERMINAL` for the shell, `agent_list::BROWSER` for the browser. The probe name ends in it.
+    /// What a choice is told (`PageEvent::Chose`): the id of the agent in the catalogue, `agent_list::TERMINAL` for the shell, `agent_list::BROWSER` for the browser, `agent_list::ASSISTANT` for
+    /// the tile that makes an assistant. The probe name ends in it.
     pub id: String,
     pub name: String,
     /// The tab has this agent now, or would take it: the first message goes to it.
@@ -284,6 +286,8 @@ pub(crate) struct Tile {
     pub shell: bool,
     /// The Browser's tile, which has the globe and no agent behind it either: what it makes is the other kind of tab that is no agent's (`Workspace::open_browser_tab`).
     pub browser: bool,
+    /// The tile that makes an assistant: its mark is the assistants' own and no agent is behind it. A press opens the sheet over the page and makes no tab (`Workspace::page_pick`).
+    pub assistant: bool,
     /// A press on the tile opens the agent's own screen in a Terminal and not its Thread: its person said so (`AgentList::opens`).
     pub opens_screen: bool,
     /// The tile offers the form that it does not open in as its quiet second action (`other_element`): the agent has a screen that can be started here. Never on a tile that waits for something.
@@ -318,7 +322,7 @@ impl Tile {
         let waits = !row.word.is_empty();
         let says = if waits { reason_of(&row.word).map(str::to_string).into_iter().chain(row.tip_lines()).collect() } else { Vec::new() };
         let note = if waits { row.note.clone() } else { String::new() };
-        Tile { id: row.id.clone(), name: row.name.clone(), lit: row.in_use, dim: waits, status: row.word.clone(), says, note, keys: None, shell: false, browser: false, opens_screen: false, offers_other: false }
+        Tile { id: row.id.clone(), name: row.name.clone(), lit: row.in_use, dim: waits, status: row.word.clone(), says, note, keys: None, shell: false, browser: false, assistant: false, opens_screen: false, offers_other: false }
     }
 
     /// The tile `Browser`: a globe, the name, and one sentence in its tip. It has no key of its own (the palette's `New Browser tab` is its other way in) and is never lit: it is no
@@ -335,14 +339,36 @@ impl Tile {
             keys: None,
             shell: false,
             browser: true,
+            assistant: false,
             opens_screen: false,
             offers_other: false,
         }
     }
 
-    /// Whether the tile is an agent's: the Terminal and the Browser are the two that are not, and a letter that is typed on the page is never theirs.
+    /// The tile `New assistant…`: the assistants' mark, the name, and one sentence in its tip. It has no key of its own (the palette's `New assistant` is its other way in) and is never lit: it is
+    /// no agent that a new Thread would take. A press makes no tab and starts nothing: the sheet that makes an assistant opens over the page, which stays as it is until the assistant's Thread
+    /// takes its tab (`Workspace::page_pick`).
+    fn of_assistant() -> Tile {
+        Tile {
+            id: agent_list::ASSISTANT.to_string(),
+            name: tr!("New assistant\u{2026}").to_string(),
+            lit: false,
+            dim: false,
+            status: String::new(),
+            says: vec![sentence(agent_list::assistant_note())],
+            note: String::new(),
+            keys: None,
+            shell: false,
+            browser: false,
+            assistant: true,
+            opens_screen: false,
+            offers_other: false,
+        }
+    }
+
+    /// Whether the tile is an agent's: the Terminal, the Browser and the tile that makes an assistant are the three that are not, and a letter that is typed on the page is never theirs.
     fn is_agent(&self) -> bool {
-        !self.shell && !self.browser
+        !self.shell && !self.browser && !self.assistant
     }
 
     fn of_shell() -> Tile {
@@ -358,6 +384,7 @@ impl Tile {
             keys,
             shell: true,
             browser: false,
+            assistant: false,
             opens_screen: false,
             offers_other: false,
         }
@@ -373,8 +400,9 @@ impl Tile {
 }
 
 /// The tiles of the page for `list`: the agents that are here, in the order the list has them, then `Browser` where the list has it and `Terminal` where the list has it: the
-/// two that are no agent's stand together at the end, and the Terminal stays the last (its key stands at its corner, `corner_of`). None where no
-/// agent is here: with nothing to choose from there is no page to draw tiles on, and the row over the field and the list say what there is to do.
+/// two that are no agent's stand together after them (the Terminal's key stands at its corner, `corner_of`), and `New assistant…` where the list has it is the last: a tile that makes
+/// something new, which adds a place at the end and moves no digit of the tiles before it. None where no agent is here: with nothing to choose from there is no page to draw tiles on,
+/// and the row over the field and the list say what there is to do.
 pub(crate) fn tiles(list: &AgentList) -> Vec<Tile> {
     // An agent in use that no card of the catalogue is stands first in the list with no id (a program of the person's own): there is nothing to switch back to.
     let agents: Vec<Tile> = list
@@ -394,6 +422,7 @@ pub(crate) fn tiles(list: &AgentList) -> Vec<Tile> {
         .into_iter()
         .chain(list.browser.then(Tile::of_browser))
         .chain(list.terminal.then(|| Tile { lit: list.shell_lit, ..Tile::of_shell() }))
+        .chain(list.assistant.then(Tile::of_assistant))
         .collect()
 }
 
@@ -954,6 +983,9 @@ fn tile_element(ix: usize, tile: &Tile, cell_w: f32, setting: Setting, marks: Ma
     } else if tile.browser {
         let globe = crate::mark::browser_tile();
         holder(globe.tint, globe.face)
+    } else if tile.assistant {
+        let bot = crate::mark::assistant_tile();
+        holder(bot.tint, bot.face)
     } else {
         holder(crate::mark::auto_rgb(&tile.name).into(), agent_list::face_of(&tile.name))
     };
@@ -1528,6 +1560,31 @@ mod tests {
         assert!(tiles(&AgentList { browser: true, ..list(Vec::new(), true) }).is_empty(), "no agent is here: there is no page, whatever else the list has");
         let tiles = tiles(&AgentList { browser: true, ..list(vec![row("codex", "Codex", "", true)], false) });
         assert_eq!(tiles.iter().map(|tile| tile.id.as_str()).collect::<Vec<_>>(), ["codex", "browser"], "the Browser does not need the Terminal beside it");
+    }
+
+    #[test]
+    fn the_assistant_is_the_last_tile_where_the_list_has_it_and_it_is_no_agents_and_moves_no_other_tile() {
+        let rows = vec![row("claude-code", "Claude Code", "", true), row("codex", "Codex", "", false)];
+        let with = tiles(&AgentList { browser: true, assistant: true, ..list(rows.clone(), true) });
+        let ids = |tiles: &[Tile]| tiles.iter().map(|tile| tile.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&with), ["claude-code", "codex", "browser", "terminal", "assistant"], "after the Terminal, so that no tile that was there has moved");
+        let assistant = &with[4];
+        assert_eq!(assistant.id, agent_list::ASSISTANT);
+        assert!(assistant.assistant && !assistant.shell && !assistant.browser && !assistant.is_agent(), "it is none of the other kinds, and no letter that is typed on the page is its own");
+        assert!(!assistant.lit && !assistant.dim, "never lit, since no agent that a new Thread would take is behind it, and never dim, since nothing waits");
+        assert_eq!((assistant.keys, assistant.status.as_str(), assistant.note.as_str()), (None, "", ""), "no key of its own and nothing to say under its name");
+        assert_eq!(assistant.says.len(), 1, "one sentence for the tip");
+        // The tiles before it are what they were: the digits of a person who has learnt them stand.
+        let without = tiles(&AgentList { browser: true, ..list(rows, true) });
+        assert_eq!(ids(&with[..4]), ids(&without), "a list that does not have it has the tiles it always had");
+        assert!(without.iter().all(|tile| !tile.assistant));
+    }
+
+    #[test]
+    fn the_assistant_alone_is_no_choice_and_a_list_that_cannot_be_a_shell_may_still_have_it() {
+        assert!(tiles(&AgentList { assistant: true, ..list(Vec::new(), true) }).is_empty(), "no agent is here: there is no page, whatever else the list has");
+        let tiles = tiles(&AgentList { assistant: true, ..list(vec![row("codex", "Codex", "", true)], false) });
+        assert_eq!(tiles.iter().map(|tile| tile.id.as_str()).collect::<Vec<_>>(), ["codex", "assistant"], "the assistant does not need the Terminal beside it");
     }
 
     #[test]
