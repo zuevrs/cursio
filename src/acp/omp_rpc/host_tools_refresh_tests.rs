@@ -58,10 +58,11 @@ fn bridge_over(listing: &Arc<Listing>) -> OmpRpcBridge {
     bridge
 }
 
-/// The person says `text` as the engine's request: the frames that go to omp.
-fn says(bridge: &mut OmpRpcBridge, text: &str) -> Vec<Value> {
-    let (to_rpc, _) = bridge.from_engine(&request(5, "session/prompt", json!({"sessionId": "omp-s1", "prompt": [{"type": "text", "text": text}]})));
-    frames(&to_rpc)
+/// What the bridge writes to omp for one message of the person's, as the bridge itself sends it.
+fn message(bridge: &mut OmpRpcBridge, text: &str) -> Vec<Value> {
+    let mut out = Vec::new();
+    bridge.send_cmd(RpcCommand::Prompt { message: text.into(), images: Vec::new(), streaming_behavior: None }, &mut out);
+    frames(&out)
 }
 
 fn frames(lines: &[String]) -> Vec<Value> {
@@ -70,6 +71,11 @@ fn frames(lines: &[String]) -> Vec<Value> {
 
 fn kinds(frames: &[Value]) -> Vec<&str> {
     frames.iter().map(|frame| frame["type"].as_str().unwrap_or_default()).collect()
+}
+
+/// Where the first frame of `kind` is.
+fn place(frames: &[Value], kind: &str) -> Option<usize> {
+    frames.iter().position(|frame| frame["type"] == kind)
 }
 
 /// The names of the tools that a `set_host_tools` frame tells omp of.
@@ -81,13 +87,27 @@ fn told(frame: &Value) -> Vec<&str> {
 fn a_tool_that_a_server_began_to_list_is_told_to_omp_before_the_next_message() {
     let listing = Arc::new(Listing::default());
     let mut bridge = bridge_over(&listing);
-    assert_eq!(kinds(&says(&mut bridge, "one")), ["prompt"], "a message with the tools as they were goes alone");
+    assert_eq!(kinds(&message(&mut bridge, "one")), ["prompt"], "a message with the tools as they were goes alone");
     listing.say(&["greet"]);
-    let sent = says(&mut bridge, "two");
+    let sent = message(&mut bridge, "two");
     assert_eq!(kinds(&sent), ["set_host_tools", "prompt"], "the tools are told first, so that the turn begins with them: {sent:?}");
     assert!(told(&sent[0]).contains(&"plugin_demo_greet"), "the tool that the server lists now is in what omp is told: {:?}", told(&sent[0]));
     assert_eq!(bridge.host_tool_routes.get("plugin_demo_greet"), Some(&0), "a call of it goes to the server that lists it");
-    assert_eq!(kinds(&says(&mut bridge, "three")), ["prompt"], "what omp was told is not told again");
+    assert_eq!(kinds(&message(&mut bridge, "three")), ["prompt"], "what omp was told is not told again");
+}
+
+#[test]
+fn the_message_of_a_person_that_the_engine_asks_for_is_told_the_tools_as_they_are_too() {
+    // The same through the request that the engine makes of the bridge, where more may be written for a message than the message: the order is what is asked.
+    let listing = Arc::new(Listing::default());
+    let mut bridge = bridge_over(&listing);
+    listing.say(&["greet"]);
+    let (to_rpc, _) = bridge.from_engine(&request(5, "session/prompt", json!({"sessionId": "omp-s1", "prompt": [{"type": "text", "text": "look"}]})));
+    let sent = frames(&to_rpc);
+    let (told_at, prompt_at) = (place(&sent, "set_host_tools"), place(&sent, "prompt"));
+    assert!(told_at.is_some() && prompt_at.is_some(), "the message goes on to omp with the tools told: {to_rpc:?}");
+    assert!(told_at < prompt_at, "the tools are told before the message: {to_rpc:?}");
+    assert!(told(&sent[told_at.unwrap_or_default()]).contains(&"plugin_demo_greet"));
 }
 
 #[test]
@@ -97,7 +117,7 @@ fn a_tool_that_a_server_stopped_listing_is_taken_away_from_omp_and_a_late_call_o
     let mut bridge = bridge_over(&listing);
     assert!(bridge.host_tool_routes.contains_key("plugin_demo_greet"), "the tool is known from the start");
     listing.say(&[]);
-    let sent = says(&mut bridge, "now");
+    let sent = message(&mut bridge, "now");
     assert_eq!(kinds(&sent), ["set_host_tools", "prompt"], "{sent:?}");
     assert!(!told(&sent[0]).contains(&"plugin_demo_greet"), "a tool that the server no longer lists is not left with omp: {:?}", told(&sent[0]));
     assert!(!bridge.host_tool_routes.contains_key("plugin_demo_greet"));
