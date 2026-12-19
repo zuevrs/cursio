@@ -254,6 +254,11 @@ impl Sends {
         self.kept.iter().any(Sent::is_in_the_arrow)
     }
 
+    /// The message that `take_lost` takes, looked at and left in the book: a way back that may be turned away (a file whose folder does not answer) lets go of it only once the field holds it.
+    pub(crate) fn first_lost(&self) -> Option<&Sent> {
+        self.kept.iter().find(|sent| sent.is_in_the_arrow())
+    }
+
     /// The message that was lost first and has not been brought back: the messages come back in the order that they were written, so that said again they are said in that order.
     pub(crate) fn take_lost(&mut self) -> Option<Sent> {
         let at = self.kept.iter().position(Sent::is_in_the_arrow)?;
@@ -573,6 +578,23 @@ mod tests {
         assert_eq!(book.take_lost().map(|sent| sent.attempt), Some(two));
         assert!(book.take_lost().is_none());
         assert_eq!(book.len(), 0);
+    }
+
+    #[test]
+    fn the_message_that_comes_back_first_can_be_looked_at_and_stays_in_the_book_until_it_is_taken() {
+        let mut book = Sends::default();
+        let (one, two) = (Attempt::next(), Attempt::next());
+        book.follow(sent(one, "one", &["/work/one.png"]));
+        book.follow(sent(two, "two", &[]));
+        assert!(book.first_lost().is_none(), "nothing is lost until the line says so");
+        assert_eq!(book.settle(two, Outcome::Unsure), Some(Doubt::Unsure));
+        assert_eq!(book.first_lost().map(|sent| sent.attempt), Some(two));
+        assert_eq!(book.first_lost().map(|sent| sent.attempt), Some(two), "looking at it takes nothing");
+        assert_eq!(book.settle(one, Outcome::NotSent), Some(Doubt::NotSent));
+        let looked = book.first_lost().map(|sent| (sent.attempt, sent.files.clone()));
+        assert_eq!(looked, Some((one, vec!["/work/one.png".to_string()])), "the one that was written first comes back first");
+        assert_eq!(book.take_lost().map(|sent| sent.attempt), Some(one), "and it is the one that is taken");
+        assert_eq!(book.first_lost().map(|sent| sent.attempt), Some(two));
     }
 
     #[test]

@@ -15,29 +15,21 @@ impl ChatView {
     }
 
     /// The Up arrow in an empty field, when the book of the pane has a message that the line lost: the one that was lost first comes back into the field with its chips, and its files are
-    /// attached again as a person attaches them (a file that is gone is said so, in the words that attaching always has, and the words come back without it). Nothing is sent. Whether the
-    /// key was this one's: with anything in the field it is not, and the message stays in the book.
+    /// attached again as a person attaches them (`put_words_in_field`, which `Put in field` and `Edit` come back through too: a file that is gone is said so, in the words that attaching
+    /// always has, and the words come back without it). Nothing is sent. The book lets go of the message once the field holds it: a file whose folder does not answer turns the press away
+    /// with that file named, the field, the files and the book stay as they were, and the same press brings the message, once and whole, when the folder is back (the window after a restart
+    /// has no other copy of it than the book's). The field is empty, so the files have all the room that a message has. Whether the key was this one's: with anything in the field it is not, and the
+    /// message stays in the book; a press that was turned away is, for the history would answer it with a message of its own, and this one would wait behind that.
     pub(super) fn bring_back_unsent(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.field_is_free(cx) || !self.terminal.read(cx).has_lost_send() {
             return false;
         }
-        let Some(sent) = self.terminal.update(cx, |terminal, _| terminal.take_lost_send()) else { return false };
-        let content = prompt_chips::restored(&sent.words, &sent.chips);
-        self.composer.update(cx, |input, cx| {
-            input.set_value(content, window, cx);
-            input.set_cursor_position(end_of(&sent.words), window, cx);
-        });
-        // What is on the field is no message of the history, and the offers that the field had are not for these words.
-        self.recall.let_go();
-        self.empty = sent.words.trim().is_empty();
-        self.offering = None;
-        self.draft_edited = true;
-        let files: Vec<PathBuf> = sent.files.iter().map(PathBuf::from).collect();
-        if !files.is_empty() {
-            self.attach(&files, cx);
+        let Some(sent) = self.terminal.read(cx).sends().first_lost().cloned() else { return false };
+        if !self.put_words_in_field(&sent.words, &sent.chips, &sent.files, window, cx) {
+            return true;
         }
-        self.draft_save_now(cx);
         // The message is no longer the book's: its file must not offer it again in the next window.
+        self.terminal.update(cx, |terminal, _| terminal.take_lost_send());
         self.sends_save_now(cx);
         cx.notify();
         true

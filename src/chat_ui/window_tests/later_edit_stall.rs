@@ -1,17 +1,19 @@
-//! `Edit` of a message that waits for its moment, and `Put in field` on the card of a message that may not have arrived, when a file that went with the message is in a folder that stops answering (a share
-//! that went away, a disk that does not wake). Both put the words back and attach the files again as a person attaches them, and attaching leaves out a file whose folder does not answer, with a note, while the press
-//! had already let go of the only record that held that file. So such a press is turned away as `Send now` and `Send again` are: the Thread says which file is not answering, nothing is changed (not the field, the
-//! files, the draft, the book, and not the file of the book under any key of the Thread) and nothing is sent, and the same press after the folder is back puts all of it, once, in the order that the message had.
-//! A file that the disk says is gone is another thing and holds nothing back: the words come without it, as they did. The stand-in for the folder is a question that is out for the place that attaching asks under
-//! (`stuck_disk::hold_out`); the files are real ones that could be read at once, so a window that attaches them all the same is the one that fails. No agent runs, and nothing is sent that a test does not say;
-//! the clock is the number that the test hands to the look.
+//! `Edit` of a message that waits for its moment, `Put in field` on the card of a message that may not have arrived, and the Up arrow of an empty field over a message that the line lost, when a file that went
+//! with the message is in a folder that stops answering (a share that went away, a disk that does not wake). Each puts the words back and attaches the files again as a person attaches them, and attaching leaves
+//! out a file whose folder does not answer, with a note, while the press had already let go of the only record that held that file. So such a press is turned away as `Send now` and `Send again` are: the Thread
+//! says which file is not answering, nothing is changed (not the field, the files, the draft, the book, and not the file of the book under any key of the Thread) and nothing is sent, and the same press after the
+//! folder is back puts all of it, once, in the order that the message had. A field that already holds so many files that the ones of the message have no room (`MOST_FILES`) is turned away the same way, and the
+//! press after room is made brings all of it. A file that the disk says is gone, and a picture that the agent no longer takes, are other things and hold nothing back: the words come without them, as they did.
+//! The stand-in for the folder is a question that is out for the place that attaching asks under (`stuck_disk::hold_out`); the files are real ones that could be read at once, so a window that attaches them
+//! all the same is the one that fails. No agent runs, and nothing is sent that a test does not say; the clock is the number that the test hands to the look.
 
 use super::composer_and_bar::setting;
-use super::send_recovery::{all_notes, said_count, send_with};
+use super::send_recovery::{all_notes, followed, line_says, said_count, send_with};
 use super::*;
 use crate::later_kept;
 use crate::send_later::{Held, Later};
 use crate::sends_kept;
+use crate::session::Outcome;
 use crate::stuck_disk::{PATIENCE, place_of};
 use crate::testkit::stuck_disk::{WAITED_HERE, hold_out, until_back};
 use std::time::Duration;
@@ -108,6 +110,11 @@ fn said_silent(terminal: &Entity<Terminal>, name: &str, cx: &App) -> usize {
 fn cards(terminal: &Entity<Terminal>, view: &Entity<ChatView>, cx: &App) -> Vec<String> {
     let now = view.read(cx).who_now(cx);
     terminal.read(cx).sends_for_test().offered(&now).into_iter().map(|sent| sent.trace.id.clone()).collect()
+}
+
+/// How many records of sent messages the files of the Thread hold, under each of its keys: what a window that came up next would find in them.
+fn records_in_files(view: &Entity<ChatView>, state: &Path, cx: &App) -> usize {
+    view.read(cx).draft_keys_all(cx).iter().map(|key| sends_kept::read_in(state, std::slice::from_ref(key)).len()).sum()
 }
 
 /// A press on `Edit` over three files, the one in the middle in a folder that stops answering after the message was set: the press is turned away with that file named and changes nothing, and the press
@@ -346,6 +353,208 @@ fn edit_of_a_message_whose_file_is_gone_for_real_puts_the_words_and_the_other_fi
         let told = all_notes(&terminal, cx);
         assert!(told.iter().any(|note| note.contains("lost.md") && note.contains("was not attached")), "the file that is gone is named: {told:?}");
         assert!(!told.iter().any(|note| note.ends_with("is not answering.")), "and no folder is said not to answer: {told:?}");
+    })
+    .unwrap();
+}
+
+/// The Up arrow of an empty field over a message that the line lost, with three files, the one in the middle in a folder that stops answering after the message was sent: the press is turned away with that file
+/// named and changes nothing (not the field, the files, the book or its file), the history does not answer it with a message of its own, and the same press after the folder is back brings all of it, once, in the
+/// order that the message had.
+#[gpui_kit::test]
+fn up_over_a_lost_message_with_a_file_in_a_folder_that_does_not_answer_changes_nothing_and_brings_all_of_it_once_when_the_folder_is_back(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("lost-up-same");
+    let (away, here) = two_folders("lost-up-same");
+    let (first, silent, last) = (made(&here, "first.md"), made(&away, "spec.md"), made(&here, "last.md"));
+    let paths = [path_text(&first), path_text(&silent), path_text(&last)];
+    forget_told();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| send_with(view, "read all three", &[&first, &silent, &last], window, cx));
+        let tries = followed(&terminal, cx);
+        line_says(&terminal, tries[0], Outcome::NotSent, cx);
+        view.update(cx, |view, cx| view.sync(cx));
+    })
+    .unwrap();
+    forget_told();
+    // The folder of one file stops answering after the message was sent.
+    let place = place_of("attach", &away);
+    let release = hold_out(&place);
+    cx.update_window(handle, |_, window, cx| {
+        let kept = records_in_files(&view, drafts.path(), cx);
+        assert!(kept > 0, "the file holds the record");
+        let lost = terminal.read(cx).sends().first_lost().map(|sent| sent.trace.id.clone()).expect("the line told the message lost");
+        let before = waited();
+        assert!(view.update(cx, |view, cx| view.recall_step(true, window, cx)), "the key is the lost message's, and it is turned away");
+        assert!(waited() - before < quick(), "the press waited for none of the folder that does not answer: {:?}", waited() - before);
+        assert_eq!(view.read(cx).draft(cx), "", "no word came into the field, neither the message's nor the history's");
+        assert!(view.update(cx, |view, _| view.attached()).is_empty(), "and none of its files: the ones that answer were not put on without the one that does not");
+        assert_eq!(terminal.read(cx).sends().first_lost().map(|sent| sent.trace.id.clone()), Some(lost), "the message is still the book's");
+        assert_eq!(records_in_files(&view, drafts.path(), cx), kept, "and so is its record in its file");
+        assert_eq!(said_silent(&terminal, "spec.md", cx), 1, "the Thread says which file is not answering: {:?}", all_notes(&terminal, cx));
+        assert_eq!(said_count(), 0, "nothing was sent");
+    })
+    .unwrap();
+    release.send(()).unwrap();
+    until_back(&place);
+    // The folder answers: the same press brings the words once, with all three files in their order, and the book lets go of the message.
+    cx.update_window(handle, |_, window, cx| {
+        assert!(view.update(cx, |view, cx| view.recall_step(true, window, cx)));
+        assert_eq!(view.read(cx).draft(cx), "read all three");
+        assert_eq!(view.update(cx, |view, _| view.attached()), paths, "every file, in the order that the message had them, the one that did not answer where it stood");
+        assert!(!terminal.read(cx).has_lost_send(), "the message is in the field, and the book has let go of it");
+        assert_eq!(records_in_files(&view, drafts.path(), cx), 0, "and so has its file, under every key");
+        assert_eq!(said_silent(&terminal, "spec.md", cx), 1, "nothing more was said of the file");
+        // The press that comes after finds the field holding it: the arrow is the editor's, and nothing is put twice.
+        assert!(!view.update(cx, |view, cx| view.recall_step(true, window, cx)));
+        assert_eq!(view.read(cx).draft(cx), "read all three");
+        assert_eq!(view.update(cx, |view, _| view.attached()).len(), 3, "no file is on the row twice");
+        assert_eq!(said_count(), 0, "nothing was sent");
+    })
+    .unwrap();
+}
+
+/// The window that sent a message ended before the line said anything of it, as one that is killed does, and the windows that come up find it as one that may not have arrived: the file of the book holds the only copy
+/// of its words and of the paths of its files. The Up arrow of the empty field is turned away in each of two windows while a folder of the message is out, and each finds the message as it was; the press that comes when
+/// the folder is back brings it whole, once, and the window after that finds nothing to bring.
+#[gpui_kit::test]
+fn up_in_the_windows_after_one_that_ended_over_a_message_with_a_file_in_a_folder_that_does_not_answer_keeps_the_message_until_the_folder_is_back(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("lost-up-restart");
+    let (away, here) = two_folders("lost-up-restart");
+    let (silent, fine) = (made(&away, "spec.md"), made(&here, "notes.md"));
+    let paths = [path_text(&silent), path_text(&fine)];
+    forget_told();
+    {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| send_with(view, "read both", &[&silent, &fine], window, cx))).unwrap();
+    }
+    let place = place_of("attach", &away);
+    let release = hold_out(&place);
+    for _ in 0..2 {
+        forget_told();
+        let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| view.sync(cx));
+            assert!(terminal.read(cx).has_lost_send(), "the window finds the message, as one that may not have arrived");
+            let kept = records_in_files(&view, drafts.path(), cx);
+            assert!(kept > 0, "and its file still holds it");
+            assert!(view.update(cx, |view, cx| view.recall_step(true, window, cx)), "the key is the lost message's, and it is turned away");
+            assert_eq!((view.read(cx).draft(cx).as_str(), view.update(cx, |view, _| view.attached())), ("", Vec::<String>::new()), "nothing is in the field");
+            assert!(terminal.read(cx).has_lost_send(), "the message is still the book's");
+            assert_eq!(records_in_files(&view, drafts.path(), cx), kept, "and its file's");
+            assert_eq!(said_silent(&terminal, "spec.md", cx), 1, "{:?}", all_notes(&terminal, cx));
+            assert_eq!(said_count(), 0, "nothing was sent");
+        })
+        .unwrap();
+    }
+    release.send(()).unwrap();
+    until_back(&place);
+    // The folder is back and the window after it finds the message once: the press brings the words and both files once.
+    forget_told();
+    {
+        let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| view.sync(cx));
+            assert!(view.update(cx, |view, cx| view.recall_step(true, window, cx)));
+            assert_eq!(view.read(cx).draft(cx), "read both");
+            assert_eq!(view.update(cx, |view, _| view.attached()), paths);
+            assert!(!terminal.read(cx).has_lost_send(), "the book has let go of the message");
+            assert_eq!(records_in_files(&view, drafts.path(), cx), 0, "and so has its file, under every key");
+            assert_eq!(said_count(), 0, "nothing was sent");
+        })
+        .unwrap();
+    }
+    // The window after that finds no message to bring back: it came once.
+    forget_told();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| view.sync(cx));
+        assert!(!terminal.read(cx).has_lost_send(), "nothing of it comes back from its file");
+        assert_eq!(said_count(), 0);
+    })
+    .unwrap();
+}
+
+/// What attaching refuses for good is not waited for and not kept back by the arrow: a picture that the agent no longer takes is left out, told and offered by its path as it is when it is dropped, and the words and
+/// the other file come, as they did. The book lets go of the message.
+#[gpui_kit::test]
+fn up_over_a_lost_message_with_a_picture_that_the_agent_no_longer_takes_brings_the_words_and_the_other_file_and_offers_the_picture_by_its_path(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("lost-up-picture");
+    let (_away, here) = two_folders("lost-up-picture");
+    let (shot, note) = (made(&here, "shot.png"), made(&here, "notes.md"));
+    forget_told();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| send_with(view, "what is in these", &[&shot, &note], window, cx));
+        let tries = followed(&terminal, cx);
+        line_says(&terminal, tries[0], Outcome::NotSent, cx);
+        view.update(cx, |view, cx| view.sync(cx));
+        // The person switched the Thread to an agent that takes no pictures after the message was written.
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Takes { image: false }], cx));
+        assert!(view.update(cx, |view, cx| view.recall_step(true, window, cx)));
+        assert_eq!(view.read(cx).draft(cx), "what is in these", "the words come");
+        assert_eq!(view.update(cx, |view, _| view.attached()), [path_text(&note)], "with the file that the agent takes, and without the picture that it does not");
+        assert_eq!(view.read(cx).path_offers, [path_text(&shot)], "the picture is offered by its path");
+        let told = all_notes(&terminal, cx);
+        assert!(told.iter().any(|note| note.contains("shot.png")), "the picture that was left out is named: {told:?}");
+        assert!(!told.iter().any(|note| note.ends_with("is not answering.")), "and no folder is said not to answer: {told:?}");
+        assert!(!terminal.read(cx).has_lost_send(), "the message is in the field, and the book has let go of it");
+        assert_eq!(records_in_files(&view, drafts.path(), cx), 0, "and so has its file");
+        assert_eq!(said_count(), 1, "the message that was sent is the only one that was said");
+    })
+    .unwrap();
+}
+
+/// The files that already stand in the field leave no room for the ones of the message that `Put in field` brings (a message carries `MOST_FILES`): the press is turned away, with the Thread saying so once, and
+/// changes nothing; where room is made the same press brings every file, once, after the ones that stood there.
+#[gpui_kit::test]
+fn put_in_field_where_the_files_of_the_field_leave_no_room_for_the_ones_of_the_message_changes_nothing_and_brings_all_of_it_once_there_is_room(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("later-edit-room");
+    let (_away, here) = two_folders("later-edit-room");
+    let sent: Vec<PathBuf> = (0..3).map(|n| made(&here, &format!("sent-{n}.md"))).collect();
+    let own: Vec<PathBuf> = (0..MOST_FILES - 1).map(|n| made(&here, &format!("own-{n}.md"))).collect();
+    let own_paths: Vec<String> = own.iter().map(|file| path_text(file)).collect();
+    forget_told();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| send_with(view, "read three", &sent.iter().collect::<Vec<_>>(), window, cx));
+        let tries = followed(&terminal, cx);
+        line_says(&terminal, tries[0], Outcome::NotSent, cx);
+        view.update(cx, |view, cx| view.sync(cx));
+    })
+    .unwrap();
+    forget_told();
+    let id = cx.update(|cx| cards(&terminal, &view, cx)).first().cloned().expect("the line told the message lost, and the card offers it");
+    cx.update_window(handle, |_, window, cx| {
+        // The field holds one file short of the most that a message carries, and a thought of its own.
+        view.update(cx, |view, cx| {
+            view.attach(&own, cx);
+            view.composer.update(cx, |input, cx| input.set_value("another thought", window, cx));
+        });
+        assert_eq!(view.update(cx, |view, _| view.attached()), own_paths, "the field holds its own files");
+        let (kept, notes) = (records_in_files(&view, drafts.path(), cx), all_notes(&terminal, cx).len());
+        assert!(kept > 0, "the file holds the record");
+        view.update(cx, |view, cx| view.unsent_put_back(&id, window, cx));
+        assert_eq!(cards(&terminal, &view, cx), [id.clone()], "the card stays");
+        assert_eq!(records_in_files(&view, drafts.path(), cx), kept, "and so does the record in its file");
+        assert_eq!(view.read(cx).draft(cx), "another thought", "no word of the message came into the field");
+        assert_eq!(view.update(cx, |view, _| view.attached()), own_paths, "and none of its files: the ones that would have had room were not put on without the ones that would not");
+        assert_eq!(all_notes(&terminal, cx).len(), notes + 1, "the Thread says so once: {:?}", all_notes(&terminal, cx));
+        assert_eq!(said_count(), 0, "nothing was sent");
+        // Two files are taken off the field: there is room for the three of the message now, and the same press brings them, once, after the files that stand there.
+        view.update(cx, |view, cx| {
+            view.detach(0, cx);
+            view.detach(0, cx);
+        });
+        view.update(cx, |view, cx| view.unsent_put_back(&id, window, cx));
+        assert_eq!(view.read(cx).draft(cx), "another thought\n\nread three");
+        let mut all = own_paths[2..].to_vec();
+        all.extend(sent.iter().map(|file| path_text(file)));
+        assert_eq!(view.update(cx, |view, _| view.attached()), all, "every file of the message, after the ones that stood in the field");
+        assert!(cards(&terminal, &view, cx).is_empty(), "the message is in the field, and the card goes");
+        assert_eq!(records_in_files(&view, drafts.path(), cx), 0, "and so does its record in the file");
+        view.update(cx, |view, cx| view.unsent_put_back(&id, window, cx));
+        assert_eq!(view.update(cx, |view, _| view.attached()).len(), MOST_FILES, "a second press finds nothing, and no file is on the row twice");
+        assert_eq!(said_count(), 0, "nothing was sent");
     })
     .unwrap();
 }

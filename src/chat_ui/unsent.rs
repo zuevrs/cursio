@@ -402,7 +402,8 @@ impl ChatView {
 
     /// `Put in field`: the message goes at the END of the field, after what is written there (a blank line between), with its chips; the caret, the selection and the files of the draft stay as they
     /// were; the files that went with the message are attached again as a person attaches them, and what is gone is told in the words that attaching a file that is gone has. Nothing is sent. The record is
-    /// let go of once the field has the message: where a file's folder does not answer the field is not touched and the card stays, to be pressed again when the folder is back.
+    /// let go of once the field has the message: where a file's folder does not answer, or the files of the field leave no room for the message's, the field is not touched and the card stays, to be pressed
+    /// again when the folder is back or room is made.
     pub(super) fn unsent_put_back(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.who_now(cx);
         let Some(sent) = self.terminal.read(cx).sends().offered(&now).into_iter().find(|sent| sent.trace.id == id).cloned() else { return };
@@ -419,16 +420,17 @@ impl ChatView {
 
     /// Words, their chips and the paths of their files are put at the END of the field, after what is written there (a blank line between): the caret, the selection and the files of the draft stay as
     /// they were, and the files are attached again as a person attaches them (what is gone is told in the words that attaching a file that is gone has). Nothing is sent. A message that was
-    /// let go of comes back this way (`Put in field`, and `Edit` of a message that waits for a later moment).
+    /// let go of comes back this way (`Put in field`, `Edit` of a message that waits for a later moment, and the Up arrow of an empty field that brings a lost message back: there is nothing
+    /// to put it after).
     ///
-    /// Whether it was done. A file whose folder does not answer is neither known to be there nor known to be gone, and attaching it would drop it with a note while the caller let go of the only record
-    /// that holds it: so the files that the field does not hold yet are asked first, as attaching asks them (`metadata_in_time`), and where one does not answer the Thread says which, nothing is
-    /// changed (not the field, the files, the draft or the caret) and the answer is no. The caller keeps what it holds and the person presses again when the folder is back.
+    /// Whether it was done. Attaching leaves a file out with a note where its folder does not answer (it is neither known to be there nor known to be gone) and where the field has no room for it, while
+    /// the caller lets go of the only record that holds the file: so the files that the field does not hold yet are asked first (`why_the_files_cannot_come`), and where one cannot come the Thread says
+    /// why, nothing is changed (not the field, the files, the draft or the caret) and the answer is no. The caller keeps what it holds and the person presses again when the folder is back, or has
+    /// made room. What attaching refuses for good (a file that is gone, one that is too large, a picture that the agent does not take) is not waited for: it is told as attaching tells it and the rest comes.
     pub(super) fn put_words_in_field(&mut self, words: &str, chips: &[SavedChip], files: &[String], window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let fresh: Vec<&String> = files.iter().filter(|path| !self.files.iter().any(|file| &file.path == *path)).collect();
-        let silent = fresh.iter().copied().find(|path| metadata_in_time(Path::new(path.as_str())).is_err_and(|error| error.kind() == std::io::ErrorKind::TimedOut));
-        if let Some(path) = silent {
-            let said = tr_f!("{shown} is not answering.", shown = file_name(path));
+        // A file that the field holds is the field's own, and attaching skips it; the card of a file that was not there is no file, and the file is attached over it.
+        let fresh: Vec<&String> = files.iter().filter(|path| !self.files.iter().any(|file| &file.path == *path && !self.is_missing(&file.path))).collect();
+        if let Some(said) = self.why_the_files_cannot_come(&fresh, cx) {
             self.terminal.update(cx, |terminal, cx| terminal.note(&said, cx));
             cx.notify();
             return false;
@@ -462,6 +464,37 @@ impl ChatView {
         self.focus.focus(window, cx);
         cx.notify();
         true
+    }
+
+    /// Why the files of a message cannot be attached now, when they cannot, in the Thread's words; none when attaching would leave out nothing that the person can mend. The first file whose folder does not
+    /// answer is named (`metadata_in_time`); and where the files that attaching would take a place for are more than the field has room for (`MOST_FILES`), the ones past it are counted as attaching counts them.
+    /// A file that is gone, one that is refused (too large, a picture that the agent does not take) and an element, which has a limit of its own, take no place here: attaching tells them in its own words.
+    fn why_the_files_cannot_come(&self, fresh: &[&String], cx: &App) -> Option<String> {
+        let (who, no_images) = self.terminal.read(cx).chat().map_or((String::new(), false), |log| (log.who.clone(), log.no_images));
+        let dir = context_dir();
+        let mut coming: usize = 0;
+        for path in fresh {
+            let file = Path::new(path.as_str());
+            let meta = match metadata_in_time(file) {
+                Ok(meta) => meta,
+                Err(error) if error.kind() == std::io::ErrorKind::TimedOut => return Some(tr_f!("{shown} is not answering.", shown = file_name(path))),
+                Err(_) => continue,
+            };
+            let takes_a_place = meta.is_file() && refusal_words("", meta.len(), no_images && is_picture(file), &who).is_none();
+            if takes_a_place && !crate::browser::annotate::is_file(path, &dir) && !self.is_missing(path) {
+                coming += 1;
+            }
+        }
+        let over = coming.saturating_sub(MOST_FILES.saturating_sub(self.plain_files()));
+        (over > 0).then(|| {
+            tr_n!(
+                over,
+                "{shown} file was not attached: a message can carry up to {most} files",
+                "{shown} files were not attached: a message can carry up to {most} files",
+                shown = crate::diff::thousands(over),
+                most = MOST_FILES
+            )
+        })
     }
 
     /// `Send again`: the same words, chips and files go to the agent as a message of the person's, once. Every check is made again here, at the press: the Thread may have become another since the card
