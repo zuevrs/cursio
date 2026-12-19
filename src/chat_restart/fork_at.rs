@@ -37,6 +37,19 @@ pub fn has_point(log: &ChatLog, keep: usize) -> bool {
     last_own_answer(log, keep).is_some()
 }
 
+/// Whether the session that the Thread is with now holds the Thread up to the cut `keep` word for word: the last answer before the cut is the agent's own, or nothing was answered before it. A Thread that
+/// went on with this agent after another has the other's answers above (`ChatLog::voices`); the session is a new one that was told them in a brief, so a fork of all of it is not the history that the rows show.
+pub fn is_own_history(log: &ChatLog, keep: usize) -> bool {
+    let rows = &log.items[..keep.min(log.items.len())];
+    rows.iter().rposition(|item| matches!(item, Item::Said(words) if !words.trim().is_empty())).is_none_or(|at| log.author_of(at).trim() == log.who.trim())
+}
+
+/// Whether the Thread shows words of an agent other than the one it is with now. The session of this agent counts the messages that it was told (`Input::Truncate { keep }` names a row), so a row of such
+/// a Thread is not a place in it, and the agent's own taking back to an earlier message would be made at another one.
+pub fn went_on_after_another(log: &ChatLog) -> bool {
+    log.voices.iter().any(|(_, name)| name.trim() != log.who.trim())
+}
+
 /// The line that runs a Thread, `command`, changed to fork the session `id` at `point` (`--fork ID --fork-point HASH:N`) in place of whatever it did with a session before it (go back to one with
 /// `--resume`, or fork another with `--fork`): the words that Cursio puts before the `--` that begins the agent (its tools, its folders, its name) stay as they are. None for a line that is not a
 /// chat of Cursio's, and for an id that no agent writes (a word that begins with a dash would be taken for an option, a space for two words).

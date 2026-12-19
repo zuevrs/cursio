@@ -50,6 +50,34 @@ pub(super) struct Source {
 /// How long a chat that was started for a hand-off is waited for before its first message is given up on.
 const UP_WITHIN: Duration = Duration::from_secs(90);
 
+/// What the store of accounts said lately of the account that an agent runs on in a folder, and when.
+type AccountsSeen = std::collections::HashMap<(String, Option<PathBuf>), (std::time::Instant, Option<String>)>;
+
+thread_local! {
+    static ACCOUNTS_SEEN: std::cell::RefCell<AccountsSeen> = std::cell::RefCell::new(AccountsSeen::new());
+}
+
+/// How long the strips under the messages believe what the store of accounts said: they ask for every row that is drawn, and a press goes by the store as it is (`forget_accounts_seen`).
+const ACCOUNTS_BELIEVED: Duration = Duration::from_millis(750);
+
+/// The name of the account that the agent `who` runs under now in `folder` (`limit_go_on::account_of`), asked of the store at most once in a moment for each agent and folder.
+fn account_in_use_lately(who: &str, folder: Option<&std::path::Path>) -> Option<String> {
+    let key = (who.to_string(), folder.map(std::path::Path::to_path_buf));
+    let now = std::time::Instant::now();
+    let seen = ACCOUNTS_SEEN.with(|seen| seen.borrow().get(&key).filter(|(at, _)| now.saturating_duration_since(*at) < ACCOUNTS_BELIEVED).map(|(_, name)| name.clone()));
+    if let Some(name) = seen {
+        return name;
+    }
+    let name = limit_go_on::account_of(who, folder).map(|dir| crate::vendors::session_actions::Said::account_name(&dir));
+    ACCOUNTS_SEEN.with(|seen| seen.borrow_mut().insert(key, (now, name.clone())));
+    name
+}
+
+/// What the strips last read of the store of accounts is let go of, so that what asks next reads it again: a press goes by the account in use then, not by what a frame saw a moment before.
+pub(super) fn forget_accounts_seen() {
+    ACCOUNTS_SEEN.with(|seen| seen.borrow_mut().clear());
+}
+
 impl Workspace {
     /// The program that `cursor-agent` is on the computer that runs the panes of this window: this one's, or what the computer over ssh said of its own, and the older program while it has said nothing
     /// (`vendors::cursor::kind::on`). A fork word, the box of what is typed and the flag of the mode of a screen are the words of THAT program, and never those of the one on this computer.
@@ -86,9 +114,29 @@ impl Workspace {
     /// How the agent in a pane forks its session, when it does: what a chat knows is what its agent said it can do.
     fn pane_fork_route(&self, id: PaneId, source: &Source, cx: &gpui_kit::App) -> Option<Route> {
         let session = source.session.as_deref()?;
-        // What the agent said it can do counts while its session is up: a Thread whose program begins again has the words of the one before it until the new one says its own.
-        let chat = self.panes.get(&id)?.terminal.read(cx).chat().map(|log| Capabilities { fork: crate::chat_branch::Session::of(log).forks });
+        // What the agent said it can do counts while its session is up: a Thread whose program begins again has the words of the one before it until the new one says its own. An account that moved under the run
+        // takes the fork away (`WindowFacts::account_moved`): the session is of the other account, and the next message begins the agent again in a new session.
+        let moved = self.account_moved_lately(id, cx);
+        let chat = self.panes.get(&id)?.terminal.read(cx).chat().map(|log| Capabilities { fork: crate::chat_branch::Session::of(log).forks && !moved });
         handoff::fork_route_on(source.product, chat, session, self.program_kind_for(source.product.spec()))
+    }
+
+    /// `pane_fork_route` for a fork of the whole session. The session holds the Thread to its end word for word only where the last answer is the agent's own (`fork_at::is_own_history`): after a switch of agent
+    /// it was told the other's answers in a brief, and the Thread is forked from a summary, as the strip under that answer says before the press.
+    fn pane_fork_route_whole(&self, id: PaneId, source: &Source, cx: &gpui_kit::App) -> Option<Route> {
+        let own = self.panes.get(&id)?.terminal.read(cx).chat().is_none_or(|log| crate::chat_restart::fork_at::is_own_history(log, log.items.len()));
+        if own { self.pane_fork_route(id, source, cx) } else { None }
+    }
+
+    /// Whether the account in use is no longer the one that the run of the Thread in `pane` began on (`account_moved`), for what asks of every row that is drawn: the store is read at most once in a
+    /// moment, and for a Thread whose engine looks at it at all.
+    pub(super) fn account_moved_lately(&self, pane: PaneId, cx: &gpui_kit::App) -> bool {
+        if self.machine.is_some() {
+            return false;
+        }
+        let Some(terminal) = self.panes.get(&pane).map(|found| found.terminal.read(cx)) else { return false };
+        let Some(log) = terminal.chat().filter(|log| log.watches_accounts()) else { return false };
+        log.account_moved_by(account_in_use_lately(&log.who, terminal.cwd.as_deref()).as_deref())
     }
 
     /// What only the window knows of the session in a pane, for the strip under the messages of its Thread (`chat_branch`): whether the agent forks at a message, whether there is a program to
@@ -99,6 +147,7 @@ impl Workspace {
             at_a_message: self.can_fork_at(id, &source, cx),
             starts: self.restart_command(id, &source, cx).is_some(),
             default_mode: self.switch_default(),
+            account_moved: self.account_moved_lately(id, cx),
         })
     }
 
@@ -119,14 +168,14 @@ impl Workspace {
 
     /// Whether the line `Fork this session` of the menu of a pane makes a new session from a summary of its Thread, and not from the agent's own session (`fork_pane`).
     pub(super) fn carry_forks_by_summary(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
-        self.source_of_pane(id, cx).is_some_and(|source| self.pane_fork_route(id, &source, cx).is_none())
+        self.source_of_pane(id, cx).is_some_and(|source| self.pane_fork_route_whole(id, &source, cx).is_none())
     }
 
     /// The lines that a menu of a pane has for carrying its session on: a fork where the agent has a way, or where a brief of the session can be read to begin one (the hand-off
     /// door is opened from the agent's name in the head or from the palette, not from the pane's menu). Nothing for a pane that has no agent in it.
     pub(super) fn carry_lines(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<(String, String, Carry)> {
         let Some(source) = self.source_of_pane(id, cx) else { return Vec::new() };
-        let forks = self.pane_fork_route(id, &source, cx).is_some() || self.can_fork_by_brief(id, &source, cx);
+        let forks = self.pane_fork_route_whole(id, &source, cx).is_some() || self.can_fork_by_brief(id, &source, cx);
         carry_rows(forks.then_some(tr!("Fork this session")), false)
     }
 
@@ -192,12 +241,13 @@ impl Workspace {
     /// The agent in a pane goes on in a session of its own that begins as a copy of this one: a tab beside it, in the same folder.
     /// The protocol has no way to say from which message, so it is from the end, and the button says so.
     pub(super) fn fork_pane(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        forget_accounts_seen();
         let Some(source) = self.source_of_pane(id, cx) else { return };
         if self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(chat_is_working) {
             self.say_why(id, working_notice(source.product), true, cx);
             return;
         }
-        let Some(route) = self.pane_fork_route(id, &source, cx) else {
+        let Some(route) = self.pane_fork_route_whole(id, &source, cx) else {
             self.fork_by_brief(id, source, window, cx);
             return;
         };
@@ -223,6 +273,7 @@ impl Workspace {
     /// Branches a new chat pane seeded up to turn `ix` (`Fork from here`). When `ix` is in the last turn and the agent supports native
     /// session forking (`pane_fork_route`), uses that route; otherwise seeds a new chat tab with the conversation up to turn `ix`.
     pub(super) fn fork_pane_from(&mut self, id: PaneId, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        forget_accounts_seen();
         let Some(source) = self.source_of_pane(id, cx) else { return };
         if self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(chat_is_working) {
             self.say_why(id, working_notice(source.product), true, cx);
@@ -232,7 +283,8 @@ impl Workspace {
         let turn_info = self.panes.get(&id).and_then(|pane| {
             let log = pane.terminal.read(cx).chat()?;
             let end = crate::chat_ui::ChatView::turn_end_after(&log.items, ix);
-            let is_end = end >= log.items.len();
+            // The whole session is the history up to the end of the Thread only where the agent that answered last is the one it is with now (`pane_fork_route_whole`).
+            let is_end = end >= log.items.len() && crate::chat_restart::fork_at::is_own_history(log, end);
             let folder = source.cwd.clone().unwrap_or_default();
             let origin = Origin {
                 product: source.product.name().to_string(),
@@ -410,6 +462,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        forget_accounts_seen();
         if self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(chat_is_working) {
             let notice = self
                 .source_of_pane(id, cx)
@@ -1176,6 +1229,25 @@ mod tests {
             None,
             "an ended session cannot rewind in place and must fall back to pane replacement"
         );
+    }
+
+    #[test]
+    fn a_thread_that_went_on_with_this_agent_after_another_is_not_rewound_in_place() {
+        let mut log = chat::ChatLog::default();
+        log.apply(chat::Event::Hello { who: "Claude Code".into(), cwd: "/p".into(), ready: true, session: Some("s0".into()) });
+        log.apply(chat::Event::User { text: "one".into(), queued: false, files: Vec::new() });
+        log.apply(chat::Event::Said { text: "ONE".into(), fresh: true });
+        // omp comes up over those rows and says it takes its session back: it counts the messages that it was told from its first, and the Thread's first is not one of them.
+        log.apply(chat::Event::Hello { who: "omp".into(), cwd: "/p".into(), ready: true, session: Some("s1".into()) });
+        log.apply(chat::Event::Rewindable { can: true });
+        assert_eq!(rewind_in_place_inputs(&log, 1, &None), None, "the rows above are Claude Code's: the agent is not told to take back a place that it does not have");
+        // A Thread that was omp's all through is rewound in place, as it always was.
+        let mut own = chat::ChatLog::default();
+        own.apply(chat::Event::Hello { who: "omp".into(), cwd: "/p".into(), ready: true, session: Some("s1".into()) });
+        own.apply(chat::Event::Rewindable { can: true });
+        own.apply(chat::Event::User { text: "one".into(), queued: false, files: Vec::new() });
+        own.apply(chat::Event::Said { text: "ONE".into(), fresh: true });
+        assert_eq!(rewind_in_place_inputs(&own, 1, &None), Some(vec![chat::Input::Truncate { keep: 1 }]));
     }
 }
 

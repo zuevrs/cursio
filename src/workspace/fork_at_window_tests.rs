@@ -159,3 +159,101 @@ fn fork_from_here_at_the_last_turn_is_the_fork_of_the_whole_session_as_before(cx
     assert_eq!(tabs, 2);
     assert!(typed.contains(&format!(" --fork {session}")) && !typed.contains("--fork-point"), "{typed}");
 }
+
+/// A Thread that went on after another agent: Codex answered the first two turns, then the agent of the pane (`product`) came up over them and says it forks its session, and answered a third turn of its own where
+/// `own` says so.
+fn after_codex(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, product: Product, session: &str, root: &std::path::Path, own: bool) {
+    let cwd = root.to_string_lossy().into_owned();
+    let user = |text: &str| Event::User { text: text.into(), queued: false, files: Vec::new() };
+    let done = || Event::Done { how: How::Fine, words: "done".into(), secs: 1 };
+    let said = |text: &str| Event::Said { text: text.into(), fresh: true };
+    let mut told = vec![
+        Event::Reset,
+        Event::Hello { who: "Codex".into(), cwd: cwd.clone(), ready: true, session: Some("codex-session-0".into()) },
+        user("first"),
+        Event::Started,
+        said("one"),
+        done(),
+        user("second"),
+        Event::Started,
+        said("two"),
+        done(),
+        Event::Hello { who: product.name().into(), cwd, ready: true, session: Some(session.into()) },
+        Event::Forkable { can: true },
+    ];
+    if own {
+        told.extend([user("third"), Event::Started, said("three"), done()]);
+    }
+    with(cx, handle, workspace, |ws, _, cx| ws.panes[&PANE].terminal.update(cx, |terminal, cx| terminal.hears(&told, cx)));
+    settle(cx, handle);
+}
+
+/// `Fork from here` under the last answer of the Thread of Claude Code that went on after Codex: what was typed into the new pane.
+fn fork_after_codex(cx: &mut TestAppContext, name: &str, own: bool) -> (String, String) {
+    let _link = crate::terminal::pretend_link_up();
+    let dir = folder(name);
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
+    let (root, session) = (dir.join("project"), session_of(Product::Claude));
+    let (_guard, handle, workspace) = scene(cx, PANE, Product::Claude, &session, &root);
+    after_codex(cx, handle, &workspace, Product::Claude, &session, &root, own);
+    let at = rows_of(cx, &workspace, PANE).iter().rposition(|item| matches!(item, Item::Said(_))).expect("the last answer");
+    with(cx, handle, &workspace, |ws, window, cx| ws.fork_pane_from(PANE, at, window, cx));
+    let new_pane = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.tabs[ws.active].focused
+    });
+    assert_ne!(new_pane, PANE, "the fork is a pane of its own, in a new tab");
+    let typed = cx.update(|cx| command_of(workspace.read(cx), new_pane, cx));
+    let _ = std::fs::remove_dir_all(&dir);
+    (typed, session)
+}
+
+#[gpui_kit::test]
+fn fork_from_here_under_an_answer_of_the_agent_the_thread_left_is_from_a_summary_and_not_a_fork_of_the_session(cx: &mut TestAppContext) {
+    // The last answer is Codex's: the session of Claude Code was told it in a brief, and a fork of that session is not the history that the rows show.
+    let (typed, _) = fork_after_codex(cx, "fork-at-after-codex", false);
+    assert!(!typed.contains("--fork") && !typed.contains("--resume"), "a new session, begun from a brief: {typed}");
+}
+
+#[gpui_kit::test]
+fn fork_from_here_under_the_last_answer_of_the_agent_the_thread_is_with_is_a_fork_of_its_session_after_a_switch_as_well(cx: &mut TestAppContext) {
+    // Claude Code answered the third turn itself: that answer is in its session, so the fork of the session is its own.
+    let (typed, session) = fork_after_codex(cx, "fork-at-after-codex-own", true);
+    assert!(typed.contains(&format!(" --fork {session}")) && !typed.contains("--fork-point"), "{typed}");
+}
+
+#[gpui_kit::test]
+fn fork_from_here_under_the_last_answer_after_the_account_moved_is_from_a_summary_by_the_store_as_it_is_at_the_press(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let dir = folder("fork-at-account-moved");
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
+    // Two accounts of Claude Code that are made up, in a store of the test's own: the Thread was begun on the first, which is in use.
+    let store = crate::testkit::scratch::fresh("fork-at-account-moved");
+    let _in_use = crate::testkit::accounts::accounts_dir_for_test(&store);
+    let now = crate::limits::now();
+    for account in ["first", "second"] {
+        crate::accounts::add_in(&store, Product::Claude, account, now).unwrap();
+    }
+    crate::accounts::use_profile_in(&store, Product::Claude, "first", now).unwrap();
+    let (root, session) = (dir.join("project"), session_of(Product::Claude));
+    let (_guard, handle, workspace) = scene(cx, PANE, Product::Claude, &session, &root);
+    three_turns(cx, handle, &workspace, true);
+    with(cx, handle, &workspace, |ws, _, cx| ws.panes[&PANE].terminal.update(cx, |terminal, cx| terminal.hears(&[super::limit_near_window_tests::declared_on("first")], cx)));
+    let at = rows_of(cx, &workspace, PANE).iter().rposition(|item| matches!(item, Item::Said(_))).expect("the last answer");
+    let press = |cx: &mut TestAppContext| {
+        with(cx, handle, &workspace, |ws, window, cx| ws.fork_pane_from(PANE, at, window, cx));
+        let new_pane = cx.update(|cx| {
+            let ws = workspace.read(cx);
+            ws.tabs[ws.active].focused
+        });
+        assert_ne!(new_pane, PANE, "the fork is a pane of its own, in a new tab");
+        cx.update(|cx| command_of(workspace.read(cx), new_pane, cx))
+    };
+    let own = press(cx);
+    assert!(own.contains(&format!(" --fork {session}")), "the account it began on is in use: the fork is of its session: {own}");
+    // The person turns to the second account: the next message begins the agent again in a new session, and a fork of the one it has would be asked under the other account.
+    crate::accounts::use_profile_in(&store, Product::Claude, "second", now).unwrap();
+    let moved = press(cx);
+    assert!(!moved.contains("--fork") && !moved.contains("--resume"), "a new session, begun from a brief: {moved}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

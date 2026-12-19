@@ -1,6 +1,6 @@
 //! Which message of the agent a fork is made at, and the line that says so (`fork_at`): the logic that a Thread taken back to before a message of Claude Code or Codex is forked by, in place of a brief in a new session.
 
-use super::fork_at::{fingerprint, line, point};
+use super::fork_at::{fingerprint, is_own_history, line, point, went_on_after_another};
 use crate::acp::ForkPoint;
 use crate::chat::{ChatLog, Item};
 
@@ -142,4 +142,34 @@ fn what_is_not_a_chat_of_cursio_or_an_id_that_an_agent_does_not_write_gets_no_li
     for id in ["", "--tools", "-x", "a b", "a;b", "a\"b"] {
         assert_eq!(line(SHELL_LINE, id, &the_point()), None, "{id:?}");
     }
+}
+
+#[test]
+fn the_session_holds_the_thread_to_the_cut_word_for_word_only_where_the_last_answer_before_it_is_its_agents_own() {
+    // Alpha said the first turn; the Thread went on with Beta, which said the second (`ChatLog::voices`).
+    let mut log = thread("Beta", vec![user("one"), said("ONE"), footer(), user("carry on"), said("TWO"), footer()]);
+    log.voices = vec![(3, "Alpha".to_string())];
+    assert!(is_own_history(&log, 6), "Beta said the last answer: its session holds it");
+    assert!(!is_own_history(&log, 3), "the last answer before the cut is Alpha's: Beta's session was told it in a brief");
+    assert!(is_own_history(&log, 1) && is_own_history(&log, 0), "nothing was answered before the cut, so there is nothing of another's");
+    assert!(is_own_history(&log, 99), "past the end is the end");
+    // Beta has not said a word yet: the last answer is the one that the Thread left.
+    let mut waiting = thread("Beta", vec![user("one"), said("ONE"), footer()]);
+    waiting.voices = vec![(3, "Alpha".to_string())];
+    assert!(!is_own_history(&waiting, 3));
+    assert!(is_own_history(&three_turns(), 9), "a Thread that never went on with another agent is its own all through");
+    // A blank answer is no answer: the one before it counts.
+    let mut blank = thread("Beta", vec![user("one"), said("ONE"), footer(), user("two"), said("  "), footer()]);
+    blank.voices = vec![(3, "Alpha".to_string())];
+    assert!(!is_own_history(&blank, 6), "the last answer with words is Alpha's");
+}
+
+#[test]
+fn a_thread_shows_the_words_of_another_agent_only_where_a_voice_that_is_not_its_own_stands() {
+    let mut log = three_turns();
+    assert!(!went_on_after_another(&log), "no voice: its agent said all of it");
+    log.voices = vec![(3, "Claude Code ".to_string())];
+    assert!(!went_on_after_another(&log), "a run of its own words stands in the table where the Thread went back to its first agent");
+    log.voices = vec![(3, "Claude Code".to_string()), (6, "Codex".to_string())];
+    assert!(went_on_after_another(&log));
 }

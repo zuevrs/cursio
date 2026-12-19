@@ -41,6 +41,11 @@ impl ChatLog {
         self.declared.as_ref().is_some_and(|said| said.account_moved_by(now))
     }
 
+    /// Whether the engine of this run looks at the store of accounts (`Said::account_watched`). Only then can an account move under it, so a view that asks often reads the store for no other Thread.
+    pub fn watches_accounts(&self) -> bool {
+        self.declared.as_ref().is_some_and(|said| said.account_watched)
+    }
+
     /// The account that the run of this Thread was begun on, as the program told it (`Said::account`: the name of the folder of its profile, empty for the person's own login), for what an agent told of
     /// its limits to be taken as this Thread's only where it is of that account (`limits::shown_on`, `said_on`). None for a program that told nothing of it, which is taken to be on the account in use.
     pub fn account_told(&self) -> Option<&str> {

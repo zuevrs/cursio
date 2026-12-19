@@ -10,7 +10,7 @@ use crate::vendors::session_actions::ways::{Message, Want, Way as Travel};
 /// The branch door of a Thread: what its log says the agent can do, with the window's facts put to it, which are the card's word that the agent forks at a message and a program to
 /// start the agent again with.
 fn door_of(started: &Started, view: &SessionActions) -> Session {
-    Session::of(&started.log).with(WindowFacts { at_a_message: view.fork_at_message.confirmed_in_principle(), starts: true, default_mode: HandoffMode::Full })
+    Session::of(&started.log).with(WindowFacts { at_a_message: view.fork_at_message.confirmed_in_principle(), starts: true, default_mode: HandoffMode::Full, account_moved: false })
 }
 
 /// A message that is not the last of the Thread, and can be named for a fork.

@@ -54,7 +54,8 @@ pub struct Session {
 /// Where in the Thread a move is made, and how much of it goes along.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct At {
-    /// The message is in the last turn of the Thread: the session as it stands is the history up to it.
+    /// The message is in the last turn of the Thread, and the agent that answered it is the one the Thread is with now: the session as it stands is the history up to it, word for word. After a switch of
+    /// agent the last answer may be the other's, which this session was told in a brief and does not hold (`fork_at::is_own_history`).
     pub last: bool,
     /// Everything goes along (the bar over the field says `Everything`): less than all is always a summary.
     pub whole: bool,
@@ -77,12 +78,15 @@ pub struct WindowFacts {
     pub starts: bool,
     /// How much goes along where the person chose nothing on the bar over the field: what Settings say.
     pub default_mode: crate::handoff::HandoffMode,
+    /// The account in use is no longer the one that this run of the agent began on (`Workspace::account_moved_lately`): its next message begins the agent again in a new session, so a fork of the session it has
+    /// now would be asked under the other account.
+    pub account_moved: bool,
 }
 
 impl Session {
-    /// The facts of a log with the window's put to them.
+    /// The facts of a log with the window's put to them. An account that moved under the run takes the session's own fork away: what is left of the way is a summary of the Thread, and the strip says so before the press.
     pub fn with(self, window: WindowFacts) -> Session {
-        Session { at_a_message: window.at_a_message, starts: window.starts, ..self }
+        Session { at_a_message: window.at_a_message, starts: window.starts, forks: self.forks && !window.account_moved, ..self }
     }
 
     /// The facts of a log. What the agent said it can do counts while its session is up (`open`): before that the log may hold what an earlier program said.
@@ -93,7 +97,8 @@ impl Session {
             busy: log.working.is_some() || log.asked().is_some(),
             named: log.session.is_some(),
             forks: open && log.can_fork,
-            rewinds: open && log.can_rewind,
+            // The agent takes its session back by counting the messages that it was told, and a Thread that went on with it after another agent shows rows that it was never told.
+            rewinds: open && log.can_rewind && !crate::chat_restart::fork_at::went_on_after_another(log),
             at_a_message: false,
             starts: true,
         }
@@ -269,5 +274,63 @@ mod tests {
         assert_eq!(Way::Itself.back_note(), None);
         assert!(Way::AtAMessage.back_note().is_some());
         assert!(Way::Summary.back_note().is_some_and(|words| words.contains("summary")));
+    }
+
+    /// What an agent tells a Thread that it begins: it forks and takes its session back, and it said one message of the Thread.
+    fn told_by(log: &mut ChatLog, who: &str, session: &str) {
+        use crate::chat::Event;
+        log.apply(Event::Hello { who: who.into(), cwd: "/p".into(), ready: true, session: Some(session.into()) });
+        log.apply(Event::Forkable { can: true });
+        log.apply(Event::Rewindable { can: true });
+        log.apply(Event::User { text: "one".into(), queued: false, files: Vec::new() });
+        log.apply(Event::Said { text: "ONE".into(), fresh: true });
+    }
+
+    #[test]
+    fn a_thread_that_went_on_with_an_agent_after_another_is_not_taken_back_in_the_agents_own_session() {
+        use crate::chat::Event;
+        // The agent takes its session back and all that the Thread shows is what it was told: the way back is its own.
+        let mut alone = ChatLog::default();
+        told_by(&mut alone, "Second", "s2");
+        assert!(Session::of(&alone).rewinds);
+        assert_eq!(Session::of(&alone).back(EARLIER), Ok(Way::Itself));
+        // The Thread went on with it after another agent: the rows above are the first's, which it was told in a brief, and a row of the Thread is not a place in its session (`Input::Truncate` names a row).
+        let comes_up = |log: &mut ChatLog, who: &str, session: &str| {
+            log.apply(Event::Hello { who: who.into(), cwd: "/p".into(), ready: true, session: Some(session.into()) });
+            log.apply(Event::Forkable { can: true });
+            log.apply(Event::Rewindable { can: true });
+        };
+        let mut gone_on = ChatLog::default();
+        told_by(&mut gone_on, "First", "s1");
+        comes_up(&mut gone_on, "Second", "s2");
+        let held = Session::of(&gone_on);
+        assert!(held.open && held.forks && !held.rewinds, "{held:?}");
+        assert_eq!(held.back(EARLIER), Ok(Way::Summary));
+        // The first agent comes back after the second spoke: the second's words are among the rows, so it is the same. Had the second said nothing, every row would be the first's again.
+        let mut spoke = gone_on;
+        spoke.apply(Event::User { text: "two".into(), queued: false, files: Vec::new() });
+        spoke.apply(Event::Said { text: "TWO".into(), fresh: true });
+        comes_up(&mut spoke, "First", "s1");
+        assert!(!Session::of(&spoke).rewinds, "{:?}", Session::of(&spoke));
+        let mut silent = ChatLog::default();
+        told_by(&mut silent, "First", "s1");
+        comes_up(&mut silent, "Second", "s2");
+        comes_up(&mut silent, "First", "s1");
+        assert!(Session::of(&silent).rewinds, "{:?}", Session::of(&silent));
+    }
+
+    #[test]
+    fn an_account_that_moved_takes_the_sessions_own_fork_away_and_leaves_the_summary() {
+        let facts = |account_moved| WindowFacts { at_a_message: true, starts: true, default_mode: crate::handoff::HandoffMode::Full, account_moved };
+        let named = At { named_point: true, ..EARLIER };
+        let still = FULL.with(facts(false));
+        assert_eq!((still.fork(At::END), still.fork(named)), (Ok(Way::Itself), Ok(Way::AtAMessage)));
+        // The next message begins the agent again, in a new session: the one it has now is of the account that left, and what is left of the way is a summary.
+        let moved = FULL.with(facts(true));
+        assert!(!moved.forks && moved.rewinds, "{moved:?}");
+        assert_eq!((moved.fork(At::END), moved.fork(named)), (Ok(Way::Summary), Ok(Way::Summary)));
+        assert_eq!(moved.back(EARLIER), Ok(Way::Itself), "an agent that takes its session back does it in the session that it has");
+        assert_eq!(Session { rewinds: false, ..FULL }.with(facts(true)).back(named), Ok(Way::Summary), "and its fork at a message is a fork of that session too");
+        assert_eq!(Session { rewinds: false, ..FULL }.with(facts(false)).back(named), Ok(Way::AtAMessage));
     }
 }

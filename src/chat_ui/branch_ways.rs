@@ -48,11 +48,18 @@ impl ChatView {
         let session = Session::of(log).with(facts);
         // What the bar over the field chose goes, and where it chose nothing what Settings say. Less than everything is always a summary.
         let whole = self.handoff.mode.unwrap_or(facts.default_mode) == HandoffMode::Full;
+        let (fork_at, back_at) = Self::ats(log, ix, whole);
+        Some(Ways::of(&session, fork_at, back_at))
+    }
+
+    /// Where `Fork from here` and `Go back to here` would be made at the message `ix`, from the rows alone. The last turn is the history that the session holds only where the agent that answered it is the one
+    /// the Thread is with (`fork_at::is_own_history`): after a switch of agent the session was told the rest in a brief.
+    pub(crate) fn ats(log: &crate::chat::ChatLog, ix: usize, whole: bool) -> (At, At) {
         let end = Self::turn_end_after(&log.items, ix);
         let keep = Self::turn_keep_for_revert(&log.items, ix);
-        let fork_at = At { last: end >= log.items.len(), whole, named_point: fork_at::has_point(log, end) };
+        let fork_at = At { last: end >= log.items.len() && fork_at::is_own_history(log, end), whole, named_point: fork_at::has_point(log, end) };
         let back_at = At { last: false, whole, named_point: fork_at::has_point(log, keep) };
-        Some(Ways::of(&session, fork_at, back_at))
+        (fork_at, back_at)
     }
 
     /// Whether taking the Thread back to the message at `ix` is refused now, before anything is changed: the files are as they are, the list is whole, and the field keeps its words.

@@ -11,9 +11,9 @@ use crate::handoff::HandoffMode;
 use std::rc::Rc;
 
 /// The window has a program to start the agent again with, and the agent forks no session at a message of it.
-const STARTS: WindowFacts = WindowFacts { at_a_message: false, starts: true, default_mode: HandoffMode::Full };
+const STARTS: WindowFacts = WindowFacts { at_a_message: false, starts: true, default_mode: HandoffMode::Full, account_moved: false };
 /// The window has no program to start the agent again with.
-const NO_PROGRAM: WindowFacts = WindowFacts { at_a_message: false, starts: false, default_mode: HandoffMode::Full };
+const NO_PROGRAM: WindowFacts = WindowFacts { at_a_message: false, starts: false, default_mode: HandoffMode::Full, account_moved: false };
 
 /// Two turns that ended well, told by an agent that says it forks its session and/or takes it back as the test says.
 fn two_turns(forks: bool, rewinds: bool) -> Vec<Event> {
@@ -421,5 +421,75 @@ fn the_box_that_edits_a_message_says_why_it_closed_where_the_thread_went_down_or
         assert_eq!(items_len(cx, &terminal), before + 1, "{name}: nothing was cut, and the only new row is the note");
         assert!(restarts.borrow().is_empty(), "{name}: no restart was asked for: {:?}", restarts.borrow());
         assert!(said_so().is_empty(), "{name}: nothing was said to the program: {:?}", said_so());
+    }
+}
+
+/// Another agent comes up over the rows of the Thread (a Thread that went on with it after the one before; a telling that begins with a `Reset` would make the rows again) and says what it can do.
+fn goes_on_with(cx: &mut TestAppContext, terminal: &Entity<Terminal>, view: &Entity<ChatView>, who: &str, forks: bool, rewinds: bool) {
+    let hello = Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some(format!("{who}-session")) };
+    hears(cx, terminal, view, &[hello, Event::Forkable { can: forks }, Event::Rewindable { can: rewinds }]);
+}
+
+#[gpui_kit::test]
+fn after_a_switch_of_agent_the_fork_under_the_last_answer_is_the_sessions_own_only_where_that_agent_said_it(cx: &mut TestAppContext) {
+    // Claude answered two turns and the Thread went on with Codex, which says it forks its session: Codex was told the two turns in a brief and holds none of them word for word.
+    let (_guard, handle, terminal, view) = chat_window(cx, true, two_turns(true, false));
+    window_says(cx, &view, Some(STARTS));
+    goes_on_with(cx, &terminal, &view, "Codex", true, false);
+    let (_, answers) = rows_of(cx, &terminal);
+    cx.update(|cx| {
+        let last = view.read(cx).ways_at(answers[1], cx).expect("the window says");
+        assert_eq!(last.fork, Ok(Way::Summary), "the last answer is Claude's");
+        assert!(Action::Fork.about_in(Some(&last)).is_some_and(|words| words.contains("summary")), "the tip says it before the press: {:?}", Action::Fork.about_in(Some(&last)));
+    });
+    let all = drawn(cx, handle);
+    assert!(all.contains(&format!("msg-fork-{}:", answers[1])), "the move is still offered, from a summary, in:\n{all}");
+    // Codex answers a turn of its own: that last answer is the one its session holds, and the fork under it is its own.
+    let third = [
+        Event::User { text: "third question".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::Said { text: "third answer".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    hears(cx, &terminal, &view, &third);
+    let (_, answers) = rows_of(cx, &terminal);
+    cx.update(|cx| {
+        let view = view.read(cx);
+        assert_eq!(view.ways_at(answers[2], cx).expect("the window says").fork, Ok(Way::Itself), "Codex said the last answer");
+        assert_eq!(view.ways_at(answers[1], cx).expect("the window says").fork, Ok(Way::Summary), "an earlier answer is a summary for an agent that forks no further than the whole");
+    });
+}
+
+#[gpui_kit::test]
+fn a_thread_that_went_on_with_an_agent_after_another_is_taken_back_from_a_summary_and_not_in_that_agents_own_session(cx: &mut TestAppContext) {
+    // omp says it takes its own session back, but the Thread was Claude's first: omp counts the messages that it was told, and the first two were told in a brief.
+    let (_guard, handle, terminal, view) = chat_window(cx, true, two_turns(true, false));
+    window_says(cx, &view, Some(STARTS));
+    goes_on_with(cx, &terminal, &view, "omp", true, true);
+    let (users, _) = rows_of(cx, &terminal);
+    cx.update(|cx| {
+        assert!(terminal.read(cx).chat().is_some_and(|log| log.can_rewind), "omp said it takes its session back");
+        let back = view.read(cx).ways_at(users[0], cx).expect("the window says");
+        assert_eq!(back.back, Ok(Way::Summary), "the rows are Claude's: a row is no place in omp's session");
+        assert!(Action::Revert.about_in(Some(&back)).is_some_and(|words| words.contains("summary")), "{:?}", Action::Revert.about_in(Some(&back)));
+    });
+    let all = drawn(cx, handle);
+    assert!(all.contains(&format!("msg-revert-{}:", users[0])), "the arrow is offered, from a summary, in:\n{all}");
+}
+
+#[gpui_kit::test]
+fn an_account_that_moved_under_the_thread_leaves_the_summary_under_the_last_answer_and_the_agents_own_way_back_stays(cx: &mut TestAppContext) {
+    let (_guard, _handle, terminal, view) = chat_window(cx, true, two_turns(true, true));
+    let (users, answers) = rows_of(cx, &terminal);
+    // The account is the Thread's, then another is turned to, then the first is in use again.
+    for (moved, fork, back) in [(false, Way::Itself, Way::Itself), (true, Way::Summary, Way::Itself), (false, Way::Itself, Way::Itself)] {
+        window_says(cx, &view, Some(WindowFacts { account_moved: moved, ..STARTS }));
+        cx.update(|cx| {
+            let view = view.read(cx);
+            let last = view.ways_at(answers[1], cx).expect("the window says");
+            assert_eq!(last.fork, Ok(fork), "account moved: {moved}");
+            assert_eq!(Action::Fork.about_in(Some(&last)).is_some_and(|words| words.contains("summary")), moved, "the tip says a summary where the account moved, and nothing more where it did not");
+            assert_eq!(view.ways_at(users[0], cx).expect("the window says").back, Ok(back), "account moved: {moved}");
+        });
     }
 }

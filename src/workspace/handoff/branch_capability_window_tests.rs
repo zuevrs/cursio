@@ -119,11 +119,62 @@ fn a_thread_that_goes_on_with_another_agent_is_offered_what_the_new_agent_says_a
     assert_eq!((up.fork, up.back), (false, true), "{}", up.line);
     assert_eq!(up.ways.map(|ways| ways.back), Some(Ok(Way::Summary)), "{}", up.line);
 
-    // It says it forks: now the fork is its own, from the last answer, and going back is still a summary (it said nothing of rewinding).
+    // It says it forks: the fork is offered under the answer, but that answer is the one it was left with. Codex's session was told the Thread in a brief and does not hold it, so the fork is from a summary and
+    // says so, in the strip and in the menu (it was the agent's own before: the last answer of a Thread was taken to be the session's whatever agent said it). Going back is a summary as well (it said nothing of rewinding).
     hear(cx, &scene, pane, &[Event::Forkable { can: true }]);
     let forks = trace(cx, &scene, pane, "after the switch, Codex, says it forks");
     assert_eq!((forks.fork, forks.back), (true, true), "{}", forks.line);
-    assert_eq!(forks.ways.map(|ways| ways.back), Some(Ok(Way::Summary)), "{}", forks.line);
+    assert_eq!(forks.ways.map(|ways| (ways.fork, ways.back)), Some((Ok(Way::Summary), Ok(Way::Summary))), "{}", forks.line);
+    assert!(cx.update(|cx| scene.ws.read(cx).carry_forks_by_summary(pane, cx)), "the menu's Fork this session begins from a summary as well: {}", forks.line);
+
+    // Codex answers a turn of its own: the last answer is its own now, and the fork of the whole session is its own again.
+    let turn = [
+        Event::User { text: "and 5 times 5".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::Said { text: "25".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    hear(cx, &scene, pane, &turn);
+    let last = cx.update(|cx| {
+        let ws = scene.ws.read(cx);
+        let log = ws.panes[&pane].terminal.read(cx).chat().expect("a Thread");
+        let at = log.items.iter().rposition(|item| matches!(item, Item::Said(_))).expect("an answer");
+        ws.panes[&pane].chat.clone().expect("the view of the Thread").read(cx).ways_at(at, cx).map(|ways| ways.fork)
+    });
+    assert_eq!(last, Some(Ok(Way::Itself)), "Codex said the last answer: its session holds it");
+    assert!(cx.update(|cx| !scene.ws.read(cx).carry_forks_by_summary(pane, cx)), "and the menu's fork is the agent's own");
+}
+
+#[gpui_kit::test]
+fn an_account_that_moved_under_the_thread_leaves_the_summary_in_the_strip_and_the_menu_until_the_account_comes_back(cx: &mut TestAppContext) {
+    // Two accounts of Claude Code that are made up, in a store of the test's own: the Thread was begun on the first, which is in use.
+    let store = crate::testkit::scratch::fresh("branch-account");
+    let _in_use = crate::testkit::accounts::accounts_dir_for_test(&store);
+    let now = crate::limits::now();
+    for name in ["first", "second"] {
+        crate::accounts::add_in(&store, Product::Claude, name, now).unwrap();
+    }
+    crate::accounts::use_profile_in(&store, Product::Claude, "first", now).unwrap();
+    let scene = after_a_turn(cx, "branch-account", How::Fine, "account");
+    hear(cx, &scene, PANE, &[super::super::limit_near_window_tests::declared_on("first"), Event::Forkable { can: true }, Event::Rewindable { can: false }]);
+    let began = trace(cx, &scene, PANE, "the account the Thread began on is in use");
+    assert_eq!(began.ways.map(|ways| ways.fork), Some(Ok(Way::Itself)), "{}", began.line);
+    assert!(cx.update(|cx| !scene.ws.read(cx).carry_forks_by_summary(PANE, cx)), "the menu's Fork this session is the agent's own");
+
+    // The person turns to the second account: the next message begins the agent again, in a new session, and the fork of the session it has now would be asked under the other account.
+    crate::accounts::use_profile_in(&store, Product::Claude, "second", now).unwrap();
+    forget_accounts_seen();
+    let moved = trace(cx, &scene, PANE, "another account is in use");
+    assert_eq!((moved.fork, moved.back), (true, true), "the moves are still offered: {}", moved.line);
+    assert_eq!(moved.ways.map(|ways| (ways.fork, ways.back)), Some((Ok(Way::Summary), Ok(Way::Summary))), "{}", moved.line);
+    assert!(cx.update(|cx| scene.ws.read(cx).carry_forks_by_summary(PANE, cx)), "the menu's fork is from a summary as well: {}", moved.line);
+
+    // The first account is in use again: the session is the one in use, and the fork is its own.
+    crate::accounts::use_profile_in(&store, Product::Claude, "first", now).unwrap();
+    forget_accounts_seen();
+    let back = trace(cx, &scene, PANE, "the first account is in use again");
+    assert_eq!(back.ways.map(|ways| ways.fork), Some(Ok(Way::Itself)), "{}", back.line);
+    assert!(cx.update(|cx| !scene.ws.read(cx).carry_forks_by_summary(PANE, cx)), "the menu's fork is the agent's own again");
 }
 
 #[gpui_kit::test]
