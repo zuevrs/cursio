@@ -9,19 +9,28 @@
 //! From messages: ONE line of words made of the messages that were picked and of nothing else. No model is asked, no file is read and nothing is sent: the same messages give the same words, and the
 //! person edits them in the field of the role before anything is made.
 
+use super::boundary;
 use super::names;
 use super::record::Assistant;
 use super::sheet::{Fields, Reach};
 use crate::graphemes;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// How many words a line has to have to be taken as what a person asked for; where none has, the longest line is.
 const ENOUGH_WORDS: usize = 3;
 
+/// Whether `folder` is one of the Projects that `one` is allowed in, by whatever way the folder is named: an allowance is the place that the disk named when it was made (`boundary::grant`), and a
+/// folder that is not there any more is told by its words. It is access that a person gave to `one`, so nothing that begins from `one` is given it by being asked in it (`like`).
+pub fn is_project_of(one: &Assistant, folder: &Path) -> bool {
+    let named = boundary::grant(&one.host, folder, 0).ok();
+    one.allowed.iter().any(|have| named.as_ref().is_some_and(|want| want.project == have.project) || crate::os_fs::same_place(Path::new(&have.root), folder))
+}
+
 /// The sheet of a new assistant that begins as `one` is: its role and agents and models, and whose it is. It has no name: a person gives it one. `folder` is the Project of the folder that the person is in
-/// now, named as the plain `New assistant` names it, and never one of the Projects of `one`.
+/// now, named as the plain `New assistant` names it, except where it is one of the Projects of `one` (`is_project_of`): that one is left out, and the person chooses.
 pub fn like(one: &Assistant, folder: Option<PathBuf>) -> Fields {
     let works = one.works.as_ref();
+    let folder = folder.filter(|folder| !is_project_of(one, folder));
     Fields {
         role: one.role.clone(),
         agent: one.talks.agent.clone(),

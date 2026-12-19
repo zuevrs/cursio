@@ -288,3 +288,148 @@ fn copy_waits_while_the_agent_writes_a_message_of_the_range_and_goes_on_when_it_
     })
     .unwrap();
 }
+
+/// Three turns that each ask for another thing, in the shape of `three_turns(false)` (his messages are the rows 0, 3 and 6, the answers 1, 4 and 7): the second is the range of the tests of
+/// `Make an assistant…`, and the first and the third carry words that no role made from the range may hold.
+fn turns_that_ask_for_three_things() -> Vec<Event> {
+    let mut told = Vec::new();
+    for (ask, answer) in [
+        ("Please write the release notes for BEFORE-THE-RANGE", "Writing them now."),
+        ("Triage the new bug reports every morning", "I will label each report and tell you which are urgent."),
+        ("Run the formatter on AFTER-THE-RANGE", "Formatted."),
+    ] {
+        told.push(Event::User { text: ask.into(), queued: false, files: Vec::new() });
+        told.push(Event::Said { text: answer.into(), fresh: true });
+        told.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
+    }
+    told
+}
+
+/// What the Thread tells the window when `Make an assistant…` is pressed: the words that are proposed for the role and how many messages they were made from. The subscription is the way
+/// that the window hears the Thread, and it ends with the value that is given back. What a Thread tells is heard when the press is over, so it is read after `settle`.
+fn proposals(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (std::rc::Rc<std::cell::RefCell<Vec<(String, usize)>>>, gpui_kit::Subscription) {
+    let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sink = heard.clone();
+    let subscription = cx.update(|cx| {
+        cx.subscribe(view, move |_, event: &ChatEvent, _| {
+            if let ChatEvent::AssistantFromMessages { role, picked } = event {
+                sink.borrow_mut().push((role.clone(), *picked));
+            }
+        })
+    });
+    (heard, subscription)
+}
+
+/// A press on the card's control of this name, as a click makes it; what it tells the window is delivered once the press is done.
+fn press_on_the_card(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, name)).unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn make_an_assistant_tells_the_window_the_words_of_the_picked_messages_alone_and_changes_nothing_in_the_thread(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = window_over(cx, turns_that_ask_for_three_things());
+    let (heard, _window_hears) = proposals(cx, &view);
+    forget_told();
+    let (rows, draft) = cx.update(|cx| (terminal.read(cx).chat().expect("a Thread").items.len(), view.read(cx).draft(cx)));
+    cx.update_window(handle, |_, window, cx| {
+        put_before_on_the_clipboard(cx);
+        pick(window, cx, &view, 3, 4);
+        assert_eq!(phase(&view, cx), "ready");
+        assert!(frames_of(window, cx).contains_key("chat-range-assistant"), "the card has the press next to Copy");
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(heard.borrow().is_empty(), "picking a range tells the window nothing");
+
+    press_on_the_card(cx, handle, "chat-range-assistant");
+    let told = heard.borrow().clone();
+    assert_eq!(told.len(), 1, "one press, one proposal: {told:?}");
+    let (role, picked) = &told[0];
+    assert_eq!(*picked, 2, "his message and the answer of the second turn");
+    assert!(role.contains("Triage the new bug reports every morning"), "the role is made of what he asked in the range: {role}");
+    for outside in ["BEFORE-THE-RANGE", "AFTER-THE-RANGE", "release notes", "formatter", "label each report"] {
+        assert!(!role.contains(outside), "{outside:?} is no word of the range, or is the answer's where he said his own: {role}");
+    }
+    cx.update(|cx| {
+        assert_eq!(phase(&view, cx), "ready", "the card stays, so that a sheet that is left can be asked for again from it");
+        assert_eq!(clipboard(cx).as_deref(), Some("before"), "and nothing was copied");
+    });
+
+    // The sheet was left and the press is made again: the same range gives the same words.
+    press_on_the_card(cx, handle, "chat-range-assistant");
+    let told = heard.borrow().clone();
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert_eq!(told[0], told[1], "no model is asked: the same messages give the same words");
+
+    assert!(said_so().is_empty(), "nothing was said to the agent");
+    let (now, written) = cx.update(|cx| (terminal.read(cx).chat().expect("a Thread").items.len(), view.read(cx).draft(cx)));
+    assert_eq!((now, written), (rows, draft), "no row was added or taken, and the field is as it was");
+}
+
+#[gpui_kit::test]
+fn make_an_assistant_waits_for_a_message_of_the_range_that_is_still_written(cx: &mut TestAppContext) {
+    let told = vec![
+        Event::User { text: "Write the release notes for each merged pull request".into(), queued: false, files: Vec::new() },
+        Event::Working { doing: Some("thinking".into()), secs: 0 },
+        Event::Said { text: "Part of an answer".into(), fresh: true },
+    ];
+    let (_guard, handle, terminal, view) = window_over(cx, told);
+    let (heard, _window_hears) = proposals(cx, &view);
+    let (one, other) = cx.update(|cx| (row_of(&terminal, cx, |item| matches!(item, Item::User { .. })), row_of(&terminal, cx, |item| matches!(item, Item::Said(_)))));
+    cx.update_window(handle, |_, window, cx| pick(window, cx, &view, one, other)).unwrap();
+    assert_eq!(cx.update(|cx| phase(&view, cx)), "writing", "the answer is still being written");
+    press_on_the_card(cx, handle, "chat-range-assistant");
+    assert!(heard.borrow().is_empty(), "the press waits, as Copy does: nothing is proposed from a message that is not finished");
+    assert_eq!(cx.update(|cx| phase(&view, cx)), "writing");
+
+    hear(cx, handle, &terminal, vec![Event::Done { how: How::Fine, words: "done".into(), secs: 1 }]);
+    assert_eq!(cx.update(|cx| phase(&view, cx)), "ready", "the agent is done with it");
+    press_on_the_card(cx, handle, "chat-range-assistant");
+    let told = heard.borrow().clone();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].1, 2);
+}
+
+#[gpui_kit::test]
+fn make_an_assistant_on_a_range_that_changed_under_the_card_shows_it_again_and_the_press_that_follows_proposes(cx: &mut TestAppContext) {
+    let told = vec![
+        Event::User { text: "Write the release notes for each merged pull request".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "Answer A".into(), fresh: true },
+    ];
+    let (_guard, handle, terminal, view) = window_over(cx, told);
+    let (heard, _window_hears) = proposals(cx, &view);
+    let (one, other) = cx.update(|cx| (row_of(&terminal, cx, |item| matches!(item, Item::User { .. })), row_of(&terminal, cx, |item| matches!(item, Item::Said(_)))));
+    cx.update_window(handle, |_, window, cx| pick(window, cx, &view, one, other)).unwrap();
+    hear(cx, handle, &terminal, vec![Event::Said { text: " and B".into(), fresh: false }]);
+    press_on_the_card(cx, handle, "chat-range-assistant");
+    assert!(heard.borrow().is_empty(), "the card showed what the range was before: the first press shows what it is now and proposes nothing");
+    assert!(cx.update(|cx| said_on(&view, cx, "range ends: ")).expect("a line of ends").ends_with("changed=true"), "and says that it changed");
+    press_on_the_card(cx, handle, "chat-range-assistant");
+    assert_eq!(heard.borrow().len(), 1, "the press that follows proposes what was seen");
+}
+
+#[gpui_kit::test]
+fn a_range_that_is_cancelled_or_gone_proposes_nothing_and_has_no_press_for_it(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = window_over(cx, turns_that_ask_for_three_things());
+    let (heard, _window_hears) = proposals(cx, &view);
+    cx.update_window(handle, |_, window, cx| {
+        pick(window, cx, &view, 3, 4);
+        click_named(window, cx, "chat-range-cancel");
+        assert_eq!(phase(&view, cx), "");
+        assert!(!frames_of(window, cx).contains_key("chat-range-assistant"), "Cancel put the card away, and the press with it");
+        pick(window, cx, &view, 3, 4);
+        assert_eq!(phase(&view, cx), "ready");
+    })
+    .unwrap();
+    // The Thread is cut back to its first turn: the messages of the range are gone.
+    hear(cx, handle, &terminal, vec![Event::Truncated { keep: 3 }]);
+    cx.update_window(handle, |_, window, cx| {
+        assert_eq!(phase(&view, cx), "gone");
+        let boxes = frames_of(window, cx);
+        assert!(boxes.contains_key("chat-range-close") && !boxes.contains_key("chat-range-assistant"), "a range that is gone can only be closed: {:?}", boxes.keys().filter(|name| name.starts_with("chat-range-")).collect::<Vec<_>>());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(heard.borrow().is_empty(), "nothing was proposed to the window at any point");
+}

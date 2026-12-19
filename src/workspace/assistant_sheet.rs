@@ -545,7 +545,9 @@ impl Workspace {
             if fields.agent.is_empty() {
                 fields.agent = self.assistant_sheet_default_agent(&agents, cx);
             }
-            if fields.folders.is_empty() && folders.len() == 1 {
+            // The one Project is the example's own for a copy of an assistant that is allowed in it: that access was given to the example, so the person chooses (`derive::is_project_of`).
+            let example_has = |only: &PathBuf| matches!(&start, Start::Like(id) if base.get(id).is_some_and(|one| derive::is_project_of(one, only)));
+            if fields.folders.is_empty() && folders.len() == 1 && !example_has(&folders[0]) {
                 fields.folders = folders.clone();
             }
         }

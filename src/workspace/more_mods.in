@@ -30,3 +30,5 @@ mod typed_keep;
 #[cfg(all(test, feature = "offscreen"))] mod browser_tab_return_tests;
 // Whether the window can be seen and has the keyboard, and what its Terminals are told of it (`window_sight.rs`).
 mod window_sight;
+// A new assistant made from an example keeps only its role and agents: its Projects, private folder, conversations and unknown keys stay with the example (`assistants/derive.rs`).
+#[cfg(all(test, feature = "offscreen"))] mod assistants_copy_scope_tests;

@@ -79,6 +79,36 @@ fn the_only_project_a_new_sheet_names_is_the_folder_the_person_is_in() {
 }
 
 #[test]
+fn a_folder_that_the_source_is_allowed_in_is_no_start_for_the_copy_however_it_is_named() {
+    let (one, two) = project_folders("stand-in");
+    let store = store_at(&place("stand-in"));
+    let id = worn(&store, &one);
+    let source = store.read().get(&id).unwrap().clone();
+
+    // The person stands in a Project that the source is allowed in. That is access that was given to the source: the sheet of the copy does not begin with it, and the person chooses.
+    assert!(like(&source, Some(one.clone())).folders.is_empty(), "never the Project of the source, even where the person is in it");
+    // The same folder by another name is the same Project.
+    #[cfg(unix)]
+    {
+        let alias = one.parent().unwrap().join("alias");
+        std::os::unix::fs::symlink(&one, &alias).unwrap();
+        assert!(like(&source, Some(alias)).folders.is_empty(), "a link to the Project is no other Project");
+    }
+    // A Project that the source is not allowed in begins the sheet as it does a plain new assistant's, and the rest of the sheet is what it was.
+    let there = like(&source, Some(two.clone()));
+    assert_eq!(there.folders, vec![two.clone()]);
+    assert_eq!((there.role.as_str(), there.agent.as_str(), there.works_agent.as_str()), ("reviews diffs", "claude", "codex"));
+
+    // A Project's own assistant is the same, and still needs a Project that the person chooses.
+    let kit = store.create(of_project("Kit", &one.to_string_lossy())).unwrap();
+    let kit = store.read().get(&kit).unwrap().clone();
+    let fields = like(&kit, Some(one.clone()));
+    assert!(fields.folders.is_empty(), "its own Project is not begun with either");
+    assert_eq!((fields.reach, named(fields, "Wren").missing()), (Reach::Project, Some(Missing::Project)));
+    assert_eq!(like(&kit, Some(two.clone())).folders, vec![two]);
+}
+
+#[test]
 fn a_projects_assistant_gives_its_kind_but_not_its_project() {
     let (one, two) = project_folders("kind");
     let store = store_at(&place("kind"));
