@@ -1532,13 +1532,14 @@ impl Engine {
         let size = std::fs::metadata(file).ok().filter(|meta| meta.is_file())?.len();
         let mime = mime_of(&name);
         // An adapter that opens the address of a link as the path after `file://` (`VendorAcpQuirks::plain_link_address`) is given the path as it is: the escaped spelling is a name that is not on its disk. A path that
-        // no such address tells as it is has none (`plain_file_uri`) and goes in words, as it does to an agent whose link loses its address, and not as the address of another file.
+        // no address tells as it is (`plain_file_uri`, `file_uri`: a volume that has no letter, a name that only the long prefix keeps) has none and goes in words, as it does to an agent whose link loses its address,
+        // and never as the address of a computer that is not there or of another file.
         let plain = self.vendor().is_some_and(|card| card.acp_quirks.plain_link_address());
         let link = |takes: dialect::Takes, mime: Option<&str>| {
             let address = match (takes.link_keeps_address, plain) {
                 (false, _) => None,
                 (true, true) => plain_file_uri(file),
-                (true, false) => Some(file_uri(file)),
+                (true, false) => escaped_file_uri(file),
             };
             link_block(path, address, &name, size, mime)
         };
@@ -1562,9 +1563,13 @@ impl Engine {
                 }
                 Err(_) => Some(link(takes, mime)),
             },
-            dialect::Shape::Embedded => match std::fs::read_to_string(file) {
-                Ok(text) => Some(json!({"type": "resource", "resource": {"uri": file_uri(file), "mimeType": mime.unwrap_or("text/plain"), "text": text}})),
-                Err(_) => Some(link(takes, mime)),
+            // The text of a file goes under the address of the file. Where no address tells the path, it goes in words as a link does, and the file is not read for a block that has no address to stand under.
+            dialect::Shape::Embedded => match escaped_file_uri(file) {
+                None => Some(link(takes, mime)),
+                Some(uri) => match std::fs::read_to_string(file) {
+                    Ok(text) => Some(json!({"type": "resource", "resource": {"uri": uri, "mimeType": mime.unwrap_or("text/plain"), "text": text}})),
+                    Err(_) => Some(link(takes, mime)),
+                },
             },
             dialect::Shape::Link | dialect::Shape::Path => Some(link(takes, mime)),
         }

@@ -167,6 +167,9 @@ pub(crate) use self::options::{Options, folder_line, parse_args};
 pub(crate) use self::wire::parse;
 #[cfg(all(test, feature = "gui"))]
 pub(crate) use self::wire::usage_of;
+// The address of a file as the window and a script write it (`links`, `quicklook`, `guide`, `elicit`). What is attached to a message goes by `wire::escaped_file_uri`, which the engine has through `use self::wire::*`, so the session server,
+// which has no window, does not read this name.
+#[allow(unused_imports)]
 pub(crate) use self::wire::file_uri;
 pub use self::transcript::{Detail, Step, StepStatus};
 #[allow(unused_imports)]

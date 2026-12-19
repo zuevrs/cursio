@@ -151,11 +151,25 @@ fn a_read_turn_of_gemini_0_68_0_is_a_row_with_no_ask_and_an_answer_in_pieces_and
         .filter_map(|line| line.strip_prefix("    fn "))
         .filter_map(|rest| rest.split('(').next())
         .collect();
-    // Mended to the new fact (the real run of Gemini CLI in its plan mode, 2026-12-09): the card also says which file a request to leave the plan mode names (`plan_file_of_approval`), the last word of the list.
+    // Mended to the new fact (the real run of Gemini CLI in its plan mode, 2026-12-09): the card also says which file a request to leave the plan mode names (`plan_file_of_approval`), the last word of the list that stood here then.
+    // Mended to the new fact again (the link of an attached file for Gemini CLI, `gemini_links`): an eleventh word is the card's, `plain_link_address`, which says that the program is given the path of a file as it is and not as an
+    // escaped address. It is no word of how a turn is told, and no file is attached in this turn, so the rows told below are the same words as before.
     assert_eq!(
         overridden,
-        ["background_command", "is_replay_preamble", "is_replay_tool_answer", "reword_call", "mode_said_in_words", "helper_frame", "is_own_question_call", "result_without_marks", "replayed_call", "plan_file_of_approval"],
-        "no word of how a turn is told is the card's but the one that says a command left running, the ones that say a call by its names, the one that says a mode, the one that words a helper's frame, the one that says which request for leave is for Cursio's question tool, the one that says the line of a failed call of a tool of a server, the one that tells a call of a loaded session from the program's own chat file and the one that says which file a request to leave the plan mode names"
+        [
+            "background_command",
+            "is_replay_preamble",
+            "is_replay_tool_answer",
+            "reword_call",
+            "mode_said_in_words",
+            "helper_frame",
+            "is_own_question_call",
+            "result_without_marks",
+            "replayed_call",
+            "plan_file_of_approval",
+            "plain_link_address"
+        ],
+        "no word of how a turn is told is the card's but the one that says a command left running, the ones that say a call by its names, the one that says a mode, the one that words a helper's frame, the one that says which request for leave is for Cursio's question tool, the one that says the line of a failed call of a tool of a server, the one that tells a call of a loaded session from the program's own chat file, the one that says which file a request to leave the plan mode names and the one that says that a link of a file is given as its path as it is"
     );
     let mut talk = up_on_real_answers(thread_of(VendorId::Gemini));
     say(&mut talk, "Read the file notes.txt in the current folder with your read tool and tell me its first word.");

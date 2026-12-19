@@ -411,8 +411,16 @@ pub(super) fn link_block(path: &str, address: Option<String>, name: &str, size: 
 /// Where a file is, as an address: what is not a letter, a digit, or one of a few marks is written as its bytes. A path of Windows is
 /// written as an address of a file is there (`file:///C:/work/a.png`: slashes for the backslashes, one more before the drive and the
 /// colon of the drive as it is), because the reader of an address looks for that form and not for a drive written as bytes.
+/// It is for the files that are Cursio's own and for what a script writes down, and it is empty where no address tells the path (`escaped_file_uri`). A file of a person's that goes to an agent asks `escaped_file_uri`,
+/// which says none there, so that the path goes in words and not as the address of another place.
 pub(crate) fn file_uri(path: &Path) -> String {
-    let (drive, rest) = drive_and_rest(path);
+    escaped_file_uri(path).unwrap_or_default()
+}
+
+/// The address that `file_uri` writes, or None where no address tells the path as it is (`drive_and_rest`): a reader of one would be sent to a computer that is not there, or to another file than the one that was
+/// attached. The path goes in words then (`link_block`), as it does for an agent that is given the path as it is (`plain_file_uri`).
+pub(crate) fn escaped_file_uri(path: &Path) -> Option<String> {
+    let (drive, rest) = drive_and_rest(path)?;
     let mut uri = String::from("file://");
     uri.push_str(&drive);
     for byte in rest {
@@ -421,32 +429,36 @@ pub(crate) fn file_uri(path: &Path) -> String {
             other => uri.push_str(&format!("%{other:02X}")),
         }
     }
-    uri
+    Some(uri)
 }
 
-/// The drive that an address says first (none on a Unix, where a path has none) and the bytes of the rest of the path.
+/// The drive that an address says first (none on a Unix, where a path has none) and the bytes of the rest of the path, which are whatever the name is: a Unix tells every path.
 #[cfg(not(windows))]
-fn drive_and_rest(path: &Path) -> (String, Vec<u8>) {
-    (String::new(), path.as_os_str().as_encoded_bytes().to_vec())
+fn drive_and_rest(path: &Path) -> Option<(String, Vec<u8>)> {
+    Some((String::new(), path.as_os_str().as_encoded_bytes().to_vec()))
 }
 
-/// The drive that an address says first (`/C:`) and the bytes of the rest of the path, with a slash for each backslash. The `\\?\` that a
-/// path has when its links were followed is left out, and a share of a network is the host of the address (`file://server/share/a.png`).
+/// The drive that an address says first (`/C:`) and the bytes of the rest of the path, with a slash for each backslash, and a share of a network is the host of the address (`file://server/share/a.png`).
+/// What may be left off, and what has no address, is decided once for both spellings of an address (`plain_windows_path`): the `\\?\` that a path has when its links were followed goes only where a drive or a share
+/// follows it and no name needs it, and a volume that has no letter, a pipe, the tree of the devices and a name that is not text are told by none. A path of the device tree (`\\.\C:\a`, `\??\C:\a`) is none either:
+/// what an address has before its first slash is a computer, and a reader would look for one called `.` or `??`.
 #[cfg(windows)]
-fn drive_and_rest(path: &Path) -> (String, Vec<u8>) {
-    let spelled = path.to_string_lossy().replace('\\', "/");
-    let plain = match spelled.strip_prefix("//?/UNC/") {
-        Some(share) => format!("//{share}"),
-        None => spelled.strip_prefix("//?/").map(str::to_string).unwrap_or(spelled),
-    };
+fn drive_and_rest(path: &Path) -> Option<(String, Vec<u8>)> {
+    let plain = plain_windows_path(path.to_str()?)?;
     if let Some(share) = plain.strip_prefix("//") {
-        return (String::new(), share.as_bytes().to_vec());
+        if matches!(share.split('/').next(), Some("." | "?")) {
+            return None;
+        }
+        return Some((String::new(), share.as_bytes().to_vec()));
+    }
+    if plain.starts_with("/??/") {
+        return None;
     }
     let bytes = plain.as_bytes();
     if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        return (format!("/{}:", bytes[0] as char), bytes[2..].to_vec());
+        return Some((format!("/{}:", bytes[0] as char), bytes[2..].to_vec()));
     }
-    (String::new(), bytes.to_vec())
+    Some((String::new(), bytes.to_vec()))
 }
 
 /// Where a file is, as the path itself after `file://`: no byte of it is written as `%XX`, which is how `file_uri` writes one. It is for an adapter that cuts `file://` off the address of a

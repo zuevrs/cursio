@@ -1200,6 +1200,9 @@ mod gemini_dialect;
 mod gemini_links;
 // The same address for the names that are hard (a space, letters beyond ASCII, an `@`, the marks of a pattern), for two files of one name, and for a message that is combined or sent again; a path of Windows that no address tells goes in words.
 mod gemini_links_names;
+// The address of an attached file for every other agent, as an ordinary reader of addresses reads it: a path that no address tells as it is (a volume that has no letter, a name that only the long prefix keeps) goes in words, and never as a computer that is not there or as another file.
+mod escaped_addresses;
+mod escaped_links;
 // Gemini CLI 0.68.0 against the engine with the lines that the real program said: its handshake, two turns and its ask; and the list of sessions that it does not give.
 mod gemini_real_list;
 mod gemini_real_wires;

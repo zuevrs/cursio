@@ -59,6 +59,25 @@ fn a_prompt_carries_its_pictures_and_names_its_files() {
     assert_eq!(prompt["images"], json!([{"type": "image", "data": "AAAA", "mimeType": "image/jpeg"}]));
 }
 
+/// The block that the engine writes for a text file of ten bytes at `path`, as `Engine::file_block` writes a file that goes as a link: the address that `wire::escaped_file_uri` gives the path, and the path in words where it
+/// gives none. Nothing is opened; the paths are only text.
+#[cfg(windows)]
+fn engine_block(path: &str) -> Value {
+    let name = path.rsplit('\\').next().unwrap_or(path);
+    crate::acp::wire::link_block(path, crate::acp::wire::escaped_file_uri(std::path::Path::new(path)), name, 10, Some("text/plain"))
+}
+
+#[cfg(windows)]
+#[test]
+fn a_file_that_no_address_tells_reaches_pi_as_its_path_and_one_that_an_address_tells_as_it_did() {
+    let mut wire = Wire::open();
+    let volume = r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\work\a b.txt";
+    wire.asks(3, "session/prompt", json!({"sessionId": "s", "prompt": [{"type": "text", "text": "read these"}, engine_block(volume), engine_block(r"C:\work\a b.txt")]}));
+    let prompt = wire.commands_of("prompt").remove(0);
+    // The path of the volume is not read back as a computer called `Volume{...}` (`//Volume{...}/work/a b.txt`), which is where its address led.
+    assert_eq!(prompt["message"], format!("read these\nAttached file: {volume}\nAttached file: C:/work/a b.txt"));
+}
+
 #[test]
 fn a_prompt_with_nothing_in_it_is_answered_and_not_sent() {
     let mut wire = Wire::open();

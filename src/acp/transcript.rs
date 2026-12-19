@@ -868,10 +868,10 @@ fn fence_title(uri: &str) -> String {
 }
 
 /// A picture that an agent sent inside what it said (a base64 `image` block) as Markdown that points at a file that holds it, which is
-/// what a window shows in its place. A picture that cannot be kept (see `kept_picture`) is `[image]`, as it always was.
+/// what a window shows in its place. A picture that cannot be kept (see `kept_picture`), or whose place no address tells (`wire::escaped_file_uri`), is `[image]`, as it always was.
 fn picture_text(content: &Value) -> String {
-    match kept_picture(content) {
-        Some(path) => format!("![image]({})", super::wire::file_uri(&path)),
+    match kept_picture(content).and_then(|path| super::wire::escaped_file_uri(&path)) {
+        Some(address) => format!("![image]({address})"),
         None => "[image]".to_string(),
     }
 }

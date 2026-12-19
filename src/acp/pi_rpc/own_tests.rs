@@ -272,6 +272,20 @@ fn export_in_a_folder_with_a_space_makes_an_address_that_can_be_opened() {
     ended_well(&wire, 3);
 }
 
+/// A folder on a volume that has no letter: no address tells a path in it (the long prefix names the volume, and an address would send a reader to a computer of that name). Nothing here is opened or asked about: the
+/// folder is a string that the stand-in of pi hands back.
+#[cfg(windows)]
+#[test]
+fn export_in_a_folder_that_no_address_tells_names_the_file_in_words_and_not_as_a_computer_that_is_not_there() {
+    let folder = r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\work";
+    let mut wire = open_with(|pi| pi.message_count = 1, Some(folder));
+    wire.prompts(3, "/export");
+    let path = in_folder(folder, &format!("pi-session-{SESSION}.html"));
+    assert_eq!(wire.commands_of("export_html")[0]["outputPath"], path);
+    assert_eq!(said(&mut wire), [json!({"type": "text", "text": "Session exported: "}), json!({"type": "text", "text": path})]);
+    ended_well(&wire, 3);
+}
+
 #[test]
 fn export_names_the_file_by_the_session_with_every_odd_character_turned_into_an_underscore() {
     let mut wire = open_with(

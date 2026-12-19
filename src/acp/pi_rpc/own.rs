@@ -228,7 +228,11 @@ impl PiRpcBridge {
                     return;
                 };
                 let file = Path::new(path).file_name().and_then(|file| file.to_str()).unwrap_or(&name);
-                let link = json!({"type": "resource_link", "name": file, "uri": crate::acp::wire::file_uri(Path::new(path)), "mimeType": "text/html", "title": "Session exported"});
+                // A path that no address tells (a volume that has no letter) is told as it is, in words, and not as the address of a computer that is not there.
+                let link = match crate::acp::wire::escaped_file_uri(Path::new(path)) {
+                    Some(uri) => json!({"type": "resource_link", "name": file, "uri": uri, "mimeType": "text/html", "title": "Session exported"}),
+                    None => words(path),
+                };
                 self.own_ends(vec![words("Session exported: "), link], to);
             }
             OwnStep::AutoState => {
