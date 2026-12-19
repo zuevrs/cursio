@@ -53,6 +53,7 @@ impl Workspace {
         self.update.record = record.clone();
         if told {
             self.update.learn(record);
+            self.update_list_ends_with_its_rows(cx);
         }
         if self.update.keeps_file() {
             self.update.record.save(&self.update.path);

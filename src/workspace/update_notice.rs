@@ -955,6 +955,7 @@ impl Workspace {
         }
         let changed = asked && record != self.update.record;
         self.update.learn(record);
+        self.update_list_ends_with_its_rows(cx);
         // The words of a tab whose line changed nothing are for the version that it could not take, as those of a line that ran here are: a look that finds a newer one offers the agent afresh.
         let kept = &self.update.record;
         self.update.follows.retain(|follow| {
@@ -1116,6 +1117,16 @@ impl Workspace {
             self.agent_update_unlisted(cx);
             self.focus_current(window, cx);
             cx.notify();
+        }
+    }
+
+    /// A look that took the last row away while the list was open leaves it nothing to show, and it is over, shut as any shut list is (`agent_update_unlisted`; the next frame gives the keyboard
+    /// back, `render_update_overlay`). Left "open" it would draw nothing, and nothing drawn can shut it (the close sign, the press elsewhere and Escape are all on the list): it would keep the
+    /// keyboard on itself, hold the card back from the next version for good (`update_card_now`), and open again by itself, lit, when one came.
+    pub(super) fn update_list_ends_with_its_rows(&mut self, cx: &mut Context<Self>) {
+        if self.update.list && self.update_rows().is_empty() {
+            self.update.list = false;
+            self.agent_update_unlisted(cx);
         }
     }
 
@@ -1698,6 +1709,11 @@ mod one_line_tests;
 /// What the card of the update from the window says before any step is begun: when the window starts the new build by itself where the switch is on, and that nothing restarts until the person says so where it is off.
 #[cfg(all(test, feature = "offscreen"))]
 mod card_switch_tests;
+
+/// The way in to the updates (the mark in the foot of the list, the bar or the first head, and the list it opens) while a look is out, fails and mends, the list is put away and brought back, the
+/// Projects chip is turned and an open list loses its last row.
+#[cfg(all(test, feature = "offscreen"))]
+mod entry_tests;
 
 #[cfg(test)]
 mod room_tests {
