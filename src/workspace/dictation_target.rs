@@ -7,6 +7,10 @@
 //! not for a moment and not to come back (`pane_trail::Trail::moves`). Where something changed the words are KEPT with the pane they were said for, to be put in by hand: in the Thread, or, for a talk that
 //! began on a program's own screen, over that screen (`screen_words.rs`); where there is nothing to keep them in (a Browser, a pane that is closed) they are let go of. They are never typed or pasted
 //! into another pane, and never into a program's screen that they were not said for: no byte of them reaches it, a Return least of all.
+//!
+//! The Browser's pane has no screen to type on, but it is where the keyboard is after a person points at an element of the page, and what they say next is a comment on that element. Where an element
+//! was picked for the draft of a Thread of the tab (`annotate_holder`), a talk that begins with the keyboard in the Browser is for that draft (`Form::Picked`): its words are written in the field of that
+//! Thread, beside the chip, or kept over it when the keyboard has gone elsewhere by the time they come, as every Thread's are, and nothing sends them. With no such element the Browser is as it was: nowhere.
 
 use super::*;
 use crate::chat_ui::{Dictated, Wrote};
@@ -33,6 +37,8 @@ enum Form {
     Screen { program: EntityId },
     /// The Browser's pane, which has no screen to type on.
     Nowhere,
+    /// The Browser's pane while an element of its page is picked for the draft of the Thread `chat`, which the pane `holder` shows: the words are for that draft. The keyboard is in the Browser's pane.
+    Picked { holder: PaneId, chat: EntityId },
 }
 
 /// What became of the words.
@@ -63,6 +69,21 @@ impl Seat {
     pub(crate) fn thread(&self) -> Option<u64> {
         match self.form {
             Form::Thread { chat, .. } => Some(chat.as_u64()),
+            // The words about a picked element are a comment for the draft, never a spoken command to a screen control.
+            Form::Screen { .. } | Form::Nowhere | Form::Picked { .. } => None,
+        }
+    }
+
+    /// The pane whose Thread shows the strip of the talk: the pane the talk began in, or the pane of the Thread that the Browser's talk is for.
+    fn strip_pane(&self) -> PaneId {
+        self.keeps_words_in().map_or(self.pane, |(pane, _)| pane)
+    }
+
+    /// The pane that shows the Thread the words of this talk are for, and that Thread: where they are written or kept. None where the talk has no Thread (a program's screen, a Browser with no pick).
+    fn keeps_words_in(&self) -> Option<(PaneId, EntityId)> {
+        match self.form {
+            Form::Thread { chat, .. } => Some((self.pane, chat)),
+            Form::Picked { holder, chat } => Some((holder, chat)),
             Form::Screen { .. } | Form::Nowhere => None,
         }
     }
@@ -75,17 +96,24 @@ impl Workspace {
         let tab = self.tabs.get(self.active)?;
         let (tab, pane_id) = (tab.id, tab.focused);
         let pane = self.panes.get(&pane_id)?;
-        let form = form_of(pane);
+        let mut form = form_of(pane);
         if let (Form::Thread { .. }, Some(chat)) = (form, pane.chat.clone()) {
             chat.update(cx, |chat, cx| chat.dictation_begins(talk, window, cx));
+        }
+        // The Browser has the keyboard because the person pointed at its page: what they say is a comment on the element that they picked, and it is for the draft that holds that element.
+        if form == Form::Nowhere
+            && let Some((holder, chat)) = self.annotate_holder(cx)
+        {
+            form = Form::Picked { holder, chat: chat.entity_id() };
+            chat.update(cx, |chat, cx| chat.dictation_begins_beside(talk, cx));
         }
         Some(Seat { talk, tab, pane: pane_id, moves: self.nav.trail.moves(), form })
     }
 
     /// The talk ended with no words: the place that its Thread kept is let go of.
     pub(crate) fn dictation_ends(&mut self, seat: &Seat, cx: &mut Context<Self>) {
-        if let Form::Thread { chat, .. } = seat.form
-            && let Some(chat) = self.panes.get(&seat.pane).and_then(|pane| pane.chat.clone()).filter(|held| held.entity_id() == chat)
+        if let Some((pane, chat)) = seat.keeps_words_in()
+            && let Some(chat) = self.panes.get(&pane).and_then(|pane| pane.chat.clone()).filter(|held| held.entity_id() == chat)
         {
             chat.update(cx, |chat, _| chat.dictation_ends(seat.talk));
         }
@@ -103,19 +131,26 @@ impl Workspace {
     }
 
     /// Whether the place that a talk's words were for is there still, for the second try that a failed talk's sound is held for: the tab and the pane where it began, the Thread it began in (the pane
-    /// may be showing its program's screen meanwhile, which is the same Thread), and the agent and account that Thread had then. A talk that began in a program's screen or in a Browser has no Thread to
-    /// keep words in, and no sound is held for it.
+    /// may be showing its program's screen meanwhile, which is the same Thread), and the agent and account that Thread had then. A talk that began in a program's screen or in a Browser with no element picked has
+    /// no Thread to keep words in, and no sound is held for it; one that began in a Browser for the draft of a picked element is held for the Thread that holds the element, wherever that Thread stands now.
     pub(crate) fn dictation_place_holds(&self, seat: &Seat, cx: &App) -> bool {
-        let Form::Thread { chat: began_in, .. } = seat.form else { return false };
-        let Some(ix) = self.tabs.iter().position(|tab| tab.id == seat.tab) else { return false };
-        let Some(pane) = self.panes.get(&seat.pane).filter(|_| self.tab_of_pane(seat.pane) == Some(ix)) else { return false };
-        pane.chat.as_ref().filter(|held| held.entity_id() == began_in).is_some_and(|chat| chat.read(cx).dictation_stands(seat.talk, cx))
+        let Some((holder, began_in)) = seat.keeps_words_in() else { return false };
+        if matches!(seat.form, Form::Thread { .. }) {
+            let Some(ix) = self.tabs.iter().position(|tab| tab.id == seat.tab) else { return false };
+            if self.panes.get(&holder).is_none() || self.tab_of_pane(holder) != Some(ix) {
+                return false;
+            }
+        }
+        self.panes.get(&holder).and_then(|pane| pane.chat.as_ref()).filter(|held| held.entity_id() == began_in).is_some_and(|chat| chat.read(cx).dictation_stands(seat.talk, cx))
     }
 
     /// The words of the talk that began at `seat` have come. `same_computer` is the window's word that the computer in front is the one the talk began on and has not been left since.
     pub(crate) fn dictation_arrives(&mut self, seat: &Seat, same_computer: bool, said: &Dictated, window: &mut Window, cx: &mut Context<Self>) -> Arrival {
         // A keyboard that moved since the last frame is told before it is asked.
         self.note_trail();
+        if matches!(seat.form, Form::Picked { .. }) {
+            return self.dictation_arrives_beside(seat, same_computer, said, window, cx);
+        }
         let Some(ix) = self.tabs.iter().position(|tab| tab.id == seat.tab) else { return Arrival::Gone };
         let Some(pane) = self.panes.get(&seat.pane).filter(|_| self.tab_of_pane(seat.pane) == Some(ix)) else { return Arrival::Gone };
         let (chat, terminal) = (pane.chat.clone(), pane.terminal.clone());
@@ -125,17 +160,13 @@ impl Workspace {
             && self.nav.trail.moves() == seat.moves
             && form_of(pane) == seat.form;
         match seat.form {
-            Form::Nowhere => Arrival::Gone,
+            // A Browser's talk for a picked element has been dealt with above; this is a Browser with none, which has no screen to type on.
+            Form::Nowhere | Form::Picked { .. } => Arrival::Gone,
             Form::Thread { chat: began_in, .. } => {
                 // The Thread that the talk began in, though the pane may not show it any more: it is the one the words are kept in.
                 let Some(chat) = chat.filter(|held| held.entity_id() == began_in) else { return Arrival::Gone };
                 let corrections = self.dictation_corrections(seat.pane);
-                match chat.update(cx, |chat, cx| chat.dictation_arrives(seat.talk, same, said, &corrections, window, cx)) {
-                    Wrote::Written => Arrival::Typed,
-                    Wrote::Sent => Arrival::Sent,
-                    Wrote::Kept => Arrival::Kept,
-                    Wrote::Gone => Arrival::Gone,
-                }
+                Self::arrival_of(chat.update(cx, |chat, cx| chat.dictation_arrives(seat.talk, same, said, &corrections, window, cx)))
             }
             Form::Screen { .. } => {
                 if !same || !self.screen_takes_words(seat.pane, cx) {
@@ -146,6 +177,29 @@ impl Workspace {
                 Self::type_into_screen(&terminal, &said.words, said.send, cx);
                 if said.send { Arrival::Sent } else { Arrival::Typed }
             }
+        }
+    }
+
+    /// The words of a talk that began in the Browser for the draft of a picked element (`Form::Picked`) have come. They are written in that draft while the keyboard is in the Browser's pane still and never left it,
+    /// and kept over its field when it is not: in the Thread they were said for, though the Browser's pane may be gone or the Thread may stand in another tab by now, and never in another one.
+    fn dictation_arrives_beside(&mut self, seat: &Seat, same_computer: bool, said: &Dictated, window: &mut Window, cx: &mut Context<Self>) -> Arrival {
+        let Some((holder, began_in)) = seat.keeps_words_in() else { return Arrival::Gone };
+        let same = same_computer
+            && self.tabs.get(self.active).is_some_and(|tab| tab.id == seat.tab && tab.focused == seat.pane)
+            && self.panes.get(&seat.pane).is_some_and(|pane| form_of(pane) == Form::Nowhere)
+            && self.nav.trail.moves() == seat.moves;
+        let Some(chat) = self.panes.get(&holder).and_then(|pane| pane.chat.clone()).filter(|held| held.entity_id() == began_in) else { return Arrival::Gone };
+        let corrections = self.dictation_corrections(holder);
+        Self::arrival_of(chat.update(cx, |chat, cx| chat.dictation_arrives(seat.talk, same, said, &corrections, window, cx)))
+    }
+
+    /// What became of the words, as the window says it.
+    fn arrival_of(wrote: Wrote) -> Arrival {
+        match wrote {
+            Wrote::Written => Arrival::Typed,
+            Wrote::Sent => Arrival::Sent,
+            Wrote::Kept => Arrival::Kept,
+            Wrote::Gone => Arrival::Gone,
         }
     }
 
@@ -191,7 +245,7 @@ impl Workspace {
     /// Thread is shown nothing (a talk that went on while the keyboard moved leaves no strip behind). Without a seat it is the Thread that has the keyboard.
     pub fn dictation_bar_at(&mut self, bar: Option<crate::dictation::Bar>, seat: Option<&Seat>, cx: &mut Context<Self>) {
         let focused = self.tabs.get(self.active).map(|tab| tab.focused);
-        let target = seat.map(|seat| seat.pane).or(focused);
+        let target = seat.map(Seat::strip_pane).or(focused);
         let threads: Vec<(PaneId, Entity<ChatView>, bool)> =
             self.panes.iter().filter_map(|(id, pane)| pane.chat.clone().map(|chat| (*id, chat, pane.shows_chat()))).collect();
         for (id, chat, shown) in threads {

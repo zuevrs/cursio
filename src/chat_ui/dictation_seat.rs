@@ -75,6 +75,9 @@ pub(super) struct Seat {
     /// The question that waited for an answer when the talk began, if one did: a send is the answer that lets the question go, so a question that came or went since is no place for it.
     asked: Option<u64>,
     editor: Editor,
+    /// The keyboard was in a pane beside this Thread and not in it (the Browser, with an element of its page picked for this draft): the words are a comment on that element and nothing the person
+    /// sees go into the field they are in, so a send word is no command there and the setting that sends every dictation does not send them.
+    beside: bool,
 }
 
 enum Editor {
@@ -114,7 +117,19 @@ impl ChatView {
             let field = self.composer.read(cx);
             Editor::Composer(Place::begin(&field.value(), field.selected_range()))
         };
-        self.dictation_seat = Some(Seat { talk, who: self.dictation_who(cx), files: self.files.clone(), asked: self.question_waiting(cx), editor });
+        self.dictation_seat = Some(Seat { talk, who: self.dictation_who(cx), files: self.files.clone(), asked: self.question_waiting(cx), editor, beside: false });
+    }
+
+    /// A talk begins with the keyboard in a pane beside this Thread, the Browser, while an element of its page is picked for this draft (`Workspace::annotate_holder`): the words are a comment on that
+    /// element, and they go into the field of THIS Thread, at the place the caret is at now (after what is selected: a comment never writes over words the person selected), beside the chip. They are
+    /// written only while the keyboard has not left that pane, as every talk's are, and kept over this field when it has. Nothing sends them (`Seat::beside`).
+    pub(crate) fn dictation_begins_beside(&mut self, talk: u64, cx: &mut Context<Self>) {
+        let editor = {
+            let field = self.composer.read(cx);
+            let at = field.selected_range().end;
+            Editor::Composer(Place::begin(&field.value(), at..at))
+        };
+        self.dictation_seat = Some(Seat { talk, who: self.dictation_who(cx), files: self.files.clone(), asked: self.question_waiting(cx), editor, beside: true });
     }
 
     /// The draft changed: the place of a talk that is going on is carried over the change.
@@ -173,7 +188,7 @@ impl ChatView {
                 let draft = self.composer.read(cx).value();
                 place.follow(&draft);
                 let composing = self.composer.update(cx, |input, cx| input.marked_text_range(window, cx)).is_some();
-                let untouched = !place.edited() && self.files == seat.files && question == seat.asked;
+                let untouched = !seat.beside && !place.edited() && self.files == seat.files && question == seat.asked;
                 let range = place.range().filter(|_| place.holds_the_selection() && !composing);
                 let Some(range) = range else {
                     self.dictation_keep(said, cx);

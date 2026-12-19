@@ -231,6 +231,21 @@ impl Workspace {
         Some(found)
     }
 
+    /// The Thread whose draft holds an element that was picked in the Browser's page, for the words that are said about it (`Workspace::dictation_begins`): the one the last pick went to while it is a
+    /// Thread of this tab and holds the chip of an element, and, when the page has moved on (which lets go of the pick but leaves the chips in their drafts), the first Thread of the tab that holds
+    /// one, from the pane that has the keyboard on. None where no draft of the tab holds an element.
+    pub(in crate::workspace) fn annotate_holder(&self, cx: &gpui_kit::App) -> Option<(PaneId, Entity<ChatView>)> {
+        let tab = self.tabs.get(self.active)?;
+        let leaves = self.float.panes(tab);
+        let at = leaves.iter().position(|id| *id == tab.focused).unwrap_or(0);
+        let last = self.browser.annotate.target.filter(|id| leaves.contains(id));
+        last.into_iter().chain((0..leaves.len()).map(|step| leaves[(at + step) % leaves.len()])).find_map(|id| {
+            let held = self.panes.get(&id).filter(|held| held.shows_chat())?;
+            let chat = held.chat.clone()?;
+            (!chat.read(cx).annotation_numbers().is_empty()).then_some((id, chat))
+        })
+    }
+
     /// What the agent of a pane is called, for the line that says a chip was added.
     fn annotate_agent_name(&self, pane: PaneId, cx: &gpui_kit::App) -> String {
         self.agents(cx).into_iter().find(|agent| agent.key.1 == pane).map(|agent| agent.name).unwrap_or_else(|| tr!("Thread").to_string())
