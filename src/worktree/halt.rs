@@ -45,9 +45,11 @@ pub enum Stand {
     Partial { why: String },
 }
 
-/// Whether two folders are one place, one of which may be gone: each is made whole as far as it is there (`whole`), so that a link in the path is the same on both.
-fn same_place(a: &Path, b: &Path) -> bool {
-    a == b || whole(a) == whole(b)
+/// Whether two folders are one place, one of which may be gone: each is made whole as far as it is there (`whole`), so that a link in the path is the same on both, and what is left of one that is gone
+/// is read by its words (`os_fs::same_place`): where the system does not tell a capital letter from a small one, nor `/` from `\`, the folder that git lists as it was typed is the folder of a plan
+/// that spells it otherwise, and no name of a folder that is gone is there to be read from the disk in its real case. A Unix tells them apart by their letters, as it always did.
+pub(super) fn same_place(a: &Path, b: &Path) -> bool {
+    a == b || crate::os_fs::same_place(&whole(a), &whole(b))
 }
 
 /// What stands at `path`, where a Worktree of the project `main` on `branch` was being made. Only looks: git is asked what it lists and the folder is read, and nothing is written.
