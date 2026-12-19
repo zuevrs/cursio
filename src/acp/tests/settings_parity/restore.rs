@@ -11,7 +11,7 @@ use super::*;
 use crate::vendors::VendorId;
 
 /// The agents that are let go of and come back to a session, Gemini and Antigravity first. omp and pi have ways of their own, and Droid's access is held with the others' in `access_scope`.
-const WAKING: [VendorId; 10] = [
+pub(super) const WAKING: [VendorId; 10] = [
     VendorId::Gemini,
     VendorId::Antigravity,
     VendorId::Claude,
@@ -25,18 +25,18 @@ const WAKING: [VendorId; 10] = [
 ];
 
 /// The recording of the first start of `agent`.
-fn start_of(agent: VendorId) -> Recording {
+pub(super) fn start_of(agent: VendorId) -> Recording {
     let shape = CANON.iter().find(|shape| shape.agent == agent).unwrap_or_else(|| panic!("no recording of the start of {}", agent.spec().display_name));
     Recording::read(shape.file)
 }
 
 /// Whether the setting is the model of the Thread, or its access.
-fn is_kind(setting: &chat::Setting, kind: &str) -> bool {
+pub(super) fn is_kind(setting: &chat::Setting, kind: &str) -> bool {
     setting.category == kind || (setting.category.is_empty() && setting.id == kind)
 }
 
 /// What a person can choose for the model and for the access of a Thread: a row of its footer that the setting is not at. `(setting id, what it is at, the choice)`.
-fn choices_of(thread: &Thread) -> Vec<(String, String, String)> {
+pub(super) fn choices_of(thread: &Thread) -> Vec<(String, String, String)> {
     let rows = sendable(&thread.footer());
     ["model", "mode"]
         .iter()
@@ -55,7 +55,7 @@ fn chips_of(thread: &Thread) -> Vec<(String, String)> {
 }
 
 /// The person chooses each of `choices` and the stand-in takes it.
-fn choose(thread: &mut Thread, choices: &[(String, String)], faults: &mut Vec<String>) {
+pub(super) fn choose(thread: &mut Thread, choices: &[(String, String)], faults: &mut Vec<String>) {
     let name = thread.name();
     for (id, value) in choices {
         let before = thread.talk.sent.len();
@@ -71,7 +71,7 @@ fn choose(thread: &mut Thread, choices: &[(String, String)], faults: &mut Vec<St
 
 /// The agent is let go of, a message wakes it, and it loads the session saying `answer`. Returns how many requests had been sent when it answered, so that what it is asked after that can be
 /// told; none, with the fault said, where the Thread was not let go of or the agent was not asked for its session.
-fn wake_saying(thread: &mut Thread, rec: &Recording, answer: &Value, message: &str, faults: &mut Vec<String>) -> Option<usize> {
+pub(super) fn wake_saying(thread: &mut Thread, rec: &Recording, answer: &Value, message: &str, faults: &mut Vec<String>) -> Option<usize> {
     let name = thread.name();
     let (slept, woke) = (thread.talk.sleeps, thread.talk.wakes.len());
     thread.talk.says(chat::Input::Sleep);
@@ -101,7 +101,7 @@ fn wake_saying(thread: &mut Thread, rec: &Recording, answer: &Value, message: &s
 }
 
 /// What a request that changes a setting asks, as `(setting id, value)`: the `configId` and `value` of a configuration option, the `modeId` and `modelId` of the older requests.
-fn asked_of(request: &Value) -> (String, String) {
+pub(super) fn asked_of(request: &Value) -> (String, String) {
     let params = &request["params"];
     let id = match request["method"].as_str() {
         Some("session/set_mode") => "mode".to_string(),

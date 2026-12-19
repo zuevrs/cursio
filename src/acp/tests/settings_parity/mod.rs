@@ -13,6 +13,7 @@ mod ladders;
 mod starts;
 mod reopened;
 mod restore;
+mod refused;
 mod screen;
 #[cfg(feature = "gui")]
 mod slash;

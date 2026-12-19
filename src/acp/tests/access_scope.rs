@@ -564,8 +564,9 @@ fn an_agent_that_names_its_mode_by_an_id_of_its_own_is_held_to_what_the_thread_h
     let said = access_notes(&told);
     assert_eq!(said.len(), 1, "{told:?}");
     assert!(said[0].1 && said[0].0.contains("Auto (High)") && said[0].0.contains("Spec"), "{said:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::User { text, queued: true, .. } if text == "then this")), "what waited is shown waiting: {told:?}");
     assert!(prompts_sent(&talk).is_empty(), "nothing is sent on the person's behalf: {:?}", talk.sent_methods());
-    // The person picks the level that the Thread had, under the id that Droid gives its mode: that is asked, and what waits goes when the agent has it.
+    // The person picks the level that the Thread had, under the id that Droid gives its mode: that is asked, and the access is the Thread's again when the agent has it.
     talk.says(chat::Input::Set { id: "autonomy_level".into(), value: "spec".into() });
     let asked = talk
         .sent
@@ -576,7 +577,12 @@ fn an_agent_that_names_its_mode_by_an_id_of_its_own_is_held_to_what_the_thread_h
         .expect("asked of the agent");
     assert!(prompts_sent(&talk).is_empty(), "the pick is not the agent having it: {:?}", talk.sent_methods());
     agent_takes(&mut talk, &asked, droid_said("spec"));
-    assert_eq!(prompts_sent(&talk), ["then this"]);
+    // Mended to what the engine does: a message that came back with the Thread waits for the person to press send in any access (`restore_queue`, as for Codex and Devin above), so the level that the agent
+    // has again sends nothing by itself, and this line once said that the pick sent it, which no Thread that comes back does. That the access is no longer held is seen where the person says more: that sets
+    // the queue going in the order it was said, and the first of it goes where nothing holds it. Held, nothing would go.
+    assert!(prompts_sent(&talk).is_empty(), "a message that came back waits for the person to press send: {:?}", talk.sent_methods());
+    say(&mut talk, "and this");
+    assert_eq!(prompts_sent(&talk), ["then this"], "the access is the Thread's again, so what came back goes when they say more");
 }
 
 /// A Thread of Codex that came up in `read-only` of the older list of modes, has had a turn, and is let go of and woken by a message: the session that it loads says `said`.
