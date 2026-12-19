@@ -10,7 +10,7 @@ use gpui_kit::{AnyWindowHandle, Bounds, Pixels, TestAppContext};
 use super::*;
 
 /// The rectangle that the web view was last put in, as (left, top, wide, tall) in points.
-fn put(went: &Went) -> (f32, f32, f32, f32) {
+pub(super) fn put(went: &Went) -> (f32, f32, f32, f32) {
     let bounds: Bounds<Pixels> = went.placed.borrow().iter().rev().find_map(|bounds| *bounds).expect("the page was put in its place");
     (f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height))
 }
@@ -21,14 +21,14 @@ fn place(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> (f32, f32, f32, f32
 }
 
 /// The scene with a window wide enough for a tablet's width and narrower than the widest that can be asked for.
-fn roomy(cx: &mut TestAppContext) -> super::scene_tests::Scene {
+pub(super) fn roomy(cx: &mut TestAppContext) -> super::scene_tests::Scene {
     let scene = with_pages_seen(cx, &[]);
     cx.update_window(scene.1, |_, window, _| window.resize(gpui_kit::size(gpui_kit::px(2000.0), gpui_kit::px(900.0)))).expect("the window is open");
     settle(cx, scene.1);
     scene
 }
 
-fn choose(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, width: PageWidth) {
+pub(super) fn choose(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, width: PageWidth) {
     handle.update(cx, |_, _, cx| ws.update(cx, |ws, cx| ws.browser_choose_width(width, cx))).expect("the window is open");
     settle(cx, handle);
 }

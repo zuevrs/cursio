@@ -47,6 +47,14 @@ impl Workspace {
         self.browser_viewport().map(|(wide, _)| (wide, true))
     }
 
+    /// The window that the picture on show is of, as the picture says it, and the narrowing that goes with it (`width::narrowing_told`): what a note of a part of the picture tells an agent of the layout the
+    /// part was cut from. None where no picture has come. The choice that stands now is not the picture's: it is told only where the picture is of a window of that width.
+    pub(super) fn browser_viewed(&self) -> Option<area::Viewed> {
+        let picture = self.browser.picture.as_ref()?;
+        let size = (picture.vw, picture.vh);
+        Some(area::Viewed { size, narrowed_to: width::narrowing_told(size, self.browser.width) })
+    }
+
     /// The rectangle of the person's page in the window (left, top, wide, tall), which is the page's place with the ground left at the sides of a page of a chosen width.
     pub(super) fn native_page_place(&self) -> (f32, f32, f32, f32) {
         let (left, top, wide, tall) = self.browser.area.get();

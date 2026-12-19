@@ -121,6 +121,9 @@ mod typed_refusal_tests;
 // The start page of an empty Browser: its servers, its recent pages, who they belong to, and what a press and a key do there.
 #[cfg(all(test, feature = "offscreen"))]
 mod start_tests;
+// A note of a part of the agent's picture tells the window that the picture is of, and the width narrowed to only where the picture has it.
+#[cfg(all(test, feature = "offscreen"))]
+mod width_note_tests;
 use area::Pick;
 pub(in crate::workspace) use native_pane::PageDo;
 pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};
@@ -1100,7 +1103,7 @@ impl Workspace {
         self.browser.pick = self.browser.pick.drag(at);
         let Some(rect) = self.browser.pick.rect() else { return };
         let (_, _, width, height) = self.browser.area.get();
-        let Some((image, window_size)) = self.browser.picture.as_ref().map(|picture| (picture.image.clone(), (picture.vw, picture.vh))) else {
+        let Some(image) = self.browser.picture.as_ref().map(|picture| picture.image.clone()) else {
             self.browser.pick = Pick::Off;
             return;
         };
@@ -1113,15 +1116,16 @@ impl Workspace {
         };
         self.browser.pick = Pick::Off;
         let (url, title, errors) = (self.browser.at.url.clone(), self.browser.at.title.clone(), self.browser.errors.clone());
-        // The window the picture is of, as the picture says it, and the width that was chosen for it: what the page looked like to the person is what the agent reads the part against.
-        let viewed = area::Viewed { size: window_size, narrowed_to: self.browser.width.css() };
+        // The window the picture is of, as the picture says it, and the width that was chosen for it where the picture is of that: what the page looked like to the person is what the agent reads the part against,
+        // and a choice that the browser has not laid the page out at yet is not told with the size of a window that has another width.
+        let viewed = self.browser_viewed();
         self.browser_say(tr!("Cutting out the part of the page\u{2026}").to_string(), Notice::Info, cx);
         cx.spawn(async move |this, cx| {
             let made = cx.background_executor().spawn(async move { area::keep(&image, crop) }).await;
             let _ = this.update(cx, |this, cx| match made {
                 // It goes the way the other things of the browser go to the agent: by the window's own task, which has the window.
                 Ok((path, size)) => {
-                    let text = area::report(&path, size, &url, &title, Some(viewed), &errors);
+                    let text = area::report(&path, size, &url, &title, viewed, &errors);
                     this.browser_deliver_to_agent(text, tr!(AREA_ADDED), None, cx);
                 }
                 Err(error) => this.browser_say(tr_f!("The picture was not kept: {error}", error = error), Notice::Trouble, cx),
@@ -1344,17 +1348,24 @@ impl Workspace {
 
     /// The panel looks for the browser, opens a view of it (starting it when `start` says so), and shows what it finds.
     fn browser_begin(&mut self, start: bool, cx: &mut Context<Self>) {
-        let (_, _, width, height) = self.browser.area.get();
-        let (viewport, made_up) = first_viewport((width, height));
-        self.browser.asked = viewport;
-        self.browser.wanted = viewport;
-        self.browser.made_up = made_up;
+        let viewport = self.browser_first_ask();
         self.browser.conn = Conn::Starting;
         self.browser.starting = Some(cx.spawn(async move |this, cx| {
             let reached = cx.background_executor().spawn(async move { reach(start, viewport) }).await;
             let _ = this.update(cx, |this, cx| this.browser_reached(reached, cx));
         }));
         cx.notify();
+    }
+
+    /// The size that a view is opened with: the panel's own, or a made-up one where the panel has no place yet (`first_viewport`). A width that was chosen is asked for after it (`browser_size`), so the first
+    /// picture of a view, a retried one too, is of this window and not of the chosen width.
+    fn browser_first_ask(&mut self) -> (u32, u32) {
+        let (_, _, width, height) = self.browser.area.get();
+        let (viewport, made_up) = first_viewport((width, height));
+        self.browser.asked = viewport;
+        self.browser.wanted = viewport;
+        self.browser.made_up = made_up;
+        viewport
     }
 
     /// What the looking came to.

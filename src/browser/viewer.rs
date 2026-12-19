@@ -2793,6 +2793,8 @@ mod tests {
     mod chooser_tests;
     mod annotate_tests;
     mod first_picture_tests;
+    // The viewport that a note of a picked element gives is the window the page has, across a width chosen, a reload with late callbacks and a view that begins again.
+    mod width_note_tests;
 }
 
 #[cfg(test)]

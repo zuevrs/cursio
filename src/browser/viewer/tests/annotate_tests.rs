@@ -70,7 +70,7 @@ fn next_of<T>(window: &Window, mut take: impl FnMut(Header) -> Option<T>) -> T {
 }
 
 #[cfg(unix)]
-fn picked(window: &Window) -> (Annotation, annotate::Outline) {
+pub(super) fn picked(window: &Window) -> (Annotation, annotate::Outline) {
     next_of(window, |header| match header {
         Header::Annotated { annotation, outline } => Some((*annotation, outline)),
         _ => None,

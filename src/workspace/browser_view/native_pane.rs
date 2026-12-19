@@ -118,6 +118,9 @@ mod down_pages_tests;
 // A page of a chosen width stands narrower in its card, and what a click, a pick or a zoom does there.
 #[cfg(all(test, feature = "offscreen"))]
 mod width_tests;
+// The viewport that the note of a picked element gives is the width that was chosen, through a preset, a typed width, a reload and a try again.
+#[cfg(all(test, feature = "offscreen", target_os = "macos"))]
+mod width_note_tests;
 // A record of the failed requests of the page in front, kept for this tab only, and what of it goes to the prompt.
 mod record;
 #[cfg(all(test, feature = "offscreen"))]

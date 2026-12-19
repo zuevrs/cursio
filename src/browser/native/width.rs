@@ -118,6 +118,13 @@ pub fn viewport_line(size: (u32, u32), narrowed_to: Option<u32>) -> String {
     line
 }
 
+/// The width that a note of a picture says its window was narrowed to. The choice is told only where the picture is of a window of that very width: the browser aims at a new size a moment after
+/// it is asked, and a view that was opened or opened again begins at the panel's own, so the picture on show can be of another window than the one that is chosen now, and a note that said
+/// the size of one and the narrowing of the other would tell an agent of two layouts at once.
+pub fn narrowing_told(window: (u32, u32), chosen: PageWidth) -> Option<u32> {
+    chosen.css().filter(|css| *css == window.0)
+}
+
 /// The size, in CSS pixels, that the agent's browser is asked to make its window for a place of `area` points (wide, tall). The panel's own width is the shape of the place
 /// (`stream::viewport_for`). A chosen width is that width exactly, as tall as the place when the place is wider than it (the picture then stands whole in the middle, with the ground at its
 /// sides), and as tall as keeps the place's shape when the place is narrower (the picture is made smaller to fit it).
@@ -222,6 +229,26 @@ mod tests {
         assert_eq!(viewport_line((390, 800), Some(390)), "Viewport: 390 x 800 CSS px (the window was narrowed to 390 px)");
         let said = viewport_line((390, 800), Some(390)).to_lowercase();
         assert!(!said.contains("phone") && !said.contains("device") && !said.contains("emulat"), "a resize is no device: {said}");
+    }
+
+    #[test]
+    fn a_note_tells_the_narrowing_only_of_a_picture_that_is_of_a_window_of_that_width() {
+        // The picture is of the window that the choice made.
+        assert_eq!(narrowing_told((390, 700), PageWidth::Phone), Some(390));
+        assert_eq!(narrowing_told((500, 650), PageWidth::chosen(500)), Some(500));
+        // The picture is of another window: the browser has not aimed at the choice yet, or aimed at another before it, or the view began again at the panel's own width.
+        assert_eq!(narrowing_told((900, 640), PageWidth::Phone), None);
+        assert_eq!(narrowing_told((390, 700), PageWidth::chosen(500)), None);
+        // The panel's own width narrows nothing, whatever the window is.
+        assert_eq!(narrowing_told((900, 640), PageWidth::Panel), None);
+        // Whatever the picture and whatever is chosen, the line names one width: the window's own.
+        for window in [(390, 700), (768, 900), (500, 650), (900, 640)] {
+            for chosen in [PageWidth::Panel, PageWidth::Phone, PageWidth::Tablet, PageWidth::chosen(500)] {
+                let line = viewport_line(window, narrowing_told(window, chosen));
+                assert!(line.starts_with(&format!("Viewport: {} x {} CSS px", window.0, window.1)), "{line}");
+                assert!(!line.contains("narrowed") || line.ends_with(&format!("narrowed to {} px)", window.0)), "{window:?} {chosen:?}: {line}");
+            }
+        }
     }
 
     #[test]
