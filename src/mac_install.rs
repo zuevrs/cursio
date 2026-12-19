@@ -65,9 +65,9 @@ mod real_tools_tests;
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use image::{Programs, stage};
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
-pub use relaunch::{came_up, open_again, start, take_note};
+pub use relaunch::{bring_forward, came_up, open_again, start, take_note};
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
-pub use running::{Running, here, running};
+pub use running::{Running, here, running, stays};
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use stands::still_stands;
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]

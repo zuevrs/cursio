@@ -63,6 +63,19 @@ pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
     (named(macos, "MacOS") && named(contents, "Contents") && is_app).then(|| app.to_path_buf())
 }
 
+/// Whether the program at `exe` (already resolved to its real place) is made to stay where it is, as the name of its place says: it is not in an app on a disk image or another disk, which go when they are ejected, nor in the
+/// temporary place that macOS runs a downloaded app from, which goes at the next start. A program that outlives its window, as the session server of a Mac does, must not be made from such an app (a window that runs from one
+/// asks the server to turn into it): it would stop with the place, and the panes that it holds with it. A program that is not in an app (a build that is run from `target/`, wherever that stands) is not asked about, and stays.
+/// The same on every system, so that a test can ask it of a place that it names.
+pub(crate) fn stays_at(exe: &Path) -> bool {
+    bundle_of(exe).is_none() || command_link::outside_of(exe) == Outside::Elsewhere
+}
+
+/// `stays_at` for the program at `exe`, as this computer has it: only a Mac runs an app from such a place, and the place is resolved first (a link to the app is the app that it leads to).
+pub fn stays(exe: &Path) -> bool {
+    cfg!(not(target_os = "macos")) || stays_at(&crate::os_fs::canonical(exe).unwrap_or_else(|_| exe.to_path_buf()))
+}
+
 /// The disk a place is on: the one of the nearest folder of it that exists (a folder that is not made yet is made on the disk of its parent). None where the system does not say.
 #[cfg(unix)]
 fn disk_of(place: &Path) -> Option<u64> {

@@ -1005,7 +1005,7 @@ struct Turning {
     asked: AtomicU32,
     /// When the last of those asks was made: a server that has said nothing `TURN_LASTS` after it is not one that is turning (`turn_unanswered`).
     asked_at: Mutex<Option<Instant>>,
-    /// The reason that the server gave when it did not turn, as the row `Server` of About says it. Taken away when a turn begins.
+    /// The reason that the server gave when it did not turn, or that this window gave for not asking it (`ask_to_turn`), as the row `Server` of About says it. Taken away when a turn begins.
     refused: Mutex<Option<String>>,
     /// Whether this window saw the server turn into its own build.
     done: AtomicBool,
@@ -3134,6 +3134,17 @@ fn ask_to_turn(shared: &Arc<Shared>) {
     let Ok(binary) = std::env::current_exe() else {
         return;
     };
+    ask_to_turn_from(shared, binary);
+}
+
+/// `ask_to_turn` for the program at `binary`, which a test gives. A window that runs from a disk image (or from the temporary place that macOS runs a downloaded app from) does not ask the server to become it: the
+/// server would go on from a program that stands where it is ejected, and the panes that it holds, with their Threads, would stop with it. The server stays as it is, and the row `Server` of About says why, as it
+/// does where the server would not turn.
+fn ask_to_turn_from(shared: &Arc<Shared>, binary: std::path::PathBuf) {
+    if !crate::mac_install::stays(&binary) {
+        *lock(&shared.turning.refused) = Some(tr!("this window runs from a disk image or a temporary place").to_string());
+        return;
+    }
     let asked = shared.turning.asked.fetch_add(1, Ordering::AcqRel);
     if asked as usize > TURN_AGAIN.len() {
         shared.turning.asked.fetch_sub(1, Ordering::AcqRel);

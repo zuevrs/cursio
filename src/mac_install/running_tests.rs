@@ -1,7 +1,7 @@
 //! Where the build that runs stands (`running::classify`, `bundle_of`): an app that can be replaced from where it is, and every other place with the one reason that it cannot. The bundles are
 //! made by the test in folders of its own, with names that have a space and a quote in them, because that is where a person keeps an app.
 
-use super::running::{Running, bundle_of, classify, running};
+use super::running::{Running, bundle_of, classify, running, stays_at};
 use crate::testkit::scratch::fresh;
 use std::path::{Path, PathBuf};
 
@@ -170,4 +170,28 @@ fn a_link_to_the_program_is_the_app_that_it_leads_to() {
     std::os::unix::fs::symlink(&exe, &link).unwrap();
     let answer = running(&link, &world.join("data"));
     assert_eq!(answer.app().map(|found| found.file_name().map(|name| name.to_os_string())), Some(app.file_name().map(|name| name.to_os_string())), "{answer:?}");
+}
+
+#[test]
+fn a_program_that_is_to_outlive_its_window_is_not_made_from_an_app_on_an_image_or_in_the_temporary_place() {
+    // The places that go: a disk image, another disk, and the place macOS runs a downloaded app from.
+    for goes in [
+        "/Volumes/Cursio/Cursio.app/Contents/MacOS/cursio",
+        "/Volumes/Backup/Apps/Cursio's.app/Contents/MacOS/cursio",
+        "/private/var/folders/zz/T/AppTranslocation/4F0E8E1C-1B53-4C79-8B0D-6D8D3E2D3C11/d/Cursio.app/Contents/MacOS/cursio",
+    ] {
+        assert!(!stays_at(Path::new(goes)), "{goes}");
+    }
+    // The places that stay, whatever else is the matter with them for an update.
+    for stays in [
+        "/Applications/Cursio.app/Contents/MacOS/cursio",
+        "/Users/me/Applications/Cursio.app/Contents/MacOS/cursio",
+        "/Users/me/Downloads/Cursio.app/Contents/MacOS/cursio",
+    ] {
+        assert!(stays_at(Path::new(stays)), "{stays}");
+    }
+    // A program that is not in an app is not asked about its place: a build that a developer runs from a disk of their own is no disk image.
+    for build in ["/Volumes/Work/cursio/target/release/cursio", "/Users/me/cursio/target/release/cursio"] {
+        assert!(stays_at(Path::new(build)), "{build}");
+    }
 }

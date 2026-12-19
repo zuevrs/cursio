@@ -108,16 +108,20 @@ pub(super) fn spawn(programs: &Programs, pid: u32, root: &Path, app: &Path, vers
     })
 }
 
-/// The helper of `open_again`: the same wait for this window's process to end as the helper of an update makes (at most two minutes, and then it does nothing), and then `open -n APP`. Parameters: this
-/// window's process, the program that opens an app, and the app.
-const REOPEN_SCRIPT: &str = r#"pid=$1; open=$2; app=$3
+/// The helper of `open_again` and `bring_forward`: the same wait for this window's process to end as the helper of an update makes (at most two minutes, and then it does nothing), and then `open -n APP`, or
+/// plain `open APP` where a fourth parameter says `forward`. Parameters: this window's process, the program that opens an app, the app, and `forward` where the app runs already.
+const REOPEN_SCRIPT: &str = r#"pid=$1; open=$2; app=$3; how=$4
 n=0
 while kill -0 "$pid" 2>/dev/null; do
   n=$((n + 1))
   if [ "$n" -gt 600 ]; then exit 0; fi
   sleep 0.2
 done
-"$open" -n "$app" >/dev/null 2>&1
+if [ "$how" = forward ]; then
+  "$open" "$app" >/dev/null 2>&1
+else
+  "$open" -n "$app" >/dev/null 2>&1
+fi
 exit 0
 "#;
 
@@ -128,16 +132,31 @@ pub fn open_again(programs: &Programs, app: &Path) -> Result<(), String> {
     reopen(programs, std::process::id(), app)
 }
 
+/// `open_again` for an app that runs now, which is not this window's: once this window has ended, the helper runs plain `open APP`, which brings the one that runs to the front and starts no second copy of
+/// it (`open -n` would, and that copy would meet the door and the place in the server of the first, as the head of this file says). It waits for this window to end first all the same: LaunchServices may
+/// still list the app that ends as a Cursio, and an `open` that it answers with the dying one brings nothing forward. Words where the helper could not be started, and then nothing was opened.
+pub fn bring_forward(programs: &Programs, app: &Path) -> Result<(), String> {
+    reopen_running(programs, std::process::id(), app)
+}
+
 /// `open_again` for another process than this one to wait for.
 pub(super) fn reopen(programs: &Programs, pid: u32, app: &Path) -> Result<(), String> {
+    start_reopen(programs, pid, app, false)
+}
+
+/// `bring_forward` for another process than this one to wait for.
+pub(super) fn reopen_running(programs: &Programs, pid: u32, app: &Path) -> Result<(), String> {
+    start_reopen(programs, pid, app, true)
+}
+
+/// The helper of the two, started detached. `forward` is said to it as its fourth parameter and left out where it is not, so that what a helper that opens a new copy is given is what it always was.
+fn start_reopen(programs: &Programs, pid: u32, app: &Path, forward: bool) -> Result<(), String> {
     let mut command = crate::os_exec::command(&programs.sh);
+    command.arg("-c").arg(REOPEN_SCRIPT).arg("cursio-reopen").arg(pid.to_string()).arg(&programs.open).arg(app);
+    if forward {
+        command.arg("forward");
+    }
     command
-        .arg("-c")
-        .arg(REOPEN_SCRIPT)
-        .arg("cursio-reopen")
-        .arg(pid.to_string())
-        .arg(&programs.open)
-        .arg(app)
         .env("PATH", "/usr/bin:/bin")
         .stdin(Stdio::null())
         .stdout(Stdio::null())

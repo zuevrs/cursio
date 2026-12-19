@@ -1,11 +1,12 @@
-//! The way back of the row `Session server` (`relaunch::open_again`): once the window that asked to end all panes and restart has ended, a detached `sh` opens the app again. The helper is the real `/bin/sh`
-//! running the real script; `open` is a stand-in that the test writes and that only logs. Nothing here opens an app, and the window that ends is a process of the test's own.
+//! The way back of the row `Session server` (`relaunch::open_again`): once the window that asked to end all panes and restart has ended, a detached `sh` opens the app again; and the way to an app that runs
+//! already (`relaunch::bring_forward`), which the same helper brings to the front by a plain `open`. The helper is the real `/bin/sh` running the real script; `open` is a stand-in that the test writes and that
+//! only logs. Nothing here opens an app, and the window that ends is a process of the test's own.
 
 #![cfg(unix)]
 
 use super::Programs;
 use super::kit::sq;
-use super::relaunch::reopen;
+use super::relaunch::{reopen, reopen_running};
 use crate::testkit::scratch::fresh;
 use crate::testkit::stage::executable;
 use std::path::{Path, PathBuf};
@@ -91,4 +92,22 @@ fn a_helper_that_cannot_start_says_why_and_opens_nothing() {
     let why = reopen(&programs, ended(), &world.app).expect_err("no `sh` to run the helper");
     assert!(!why.is_empty());
     assert_eq!(world.lines(), Vec::<String>::new());
+}
+
+#[test]
+fn an_app_that_runs_already_is_brought_forward_by_a_plain_open_once_the_window_has_ended_and_no_second_copy_is_started() {
+    let world = world("mac-reopen-forward");
+    let mut window = std::process::Command::new("/bin/sleep").arg("60").spawn().expect("a program that runs");
+    reopen_running(&world.programs(), window.id(), &world.app).expect("the helper starts");
+    // The window is still there: the app that is brought forward must not be mistaken for the one that is ending.
+    std::thread::sleep(crate::testkit::slack_for(Duration::from_millis(700)));
+    assert_eq!(world.lines(), Vec::<String>::new(), "the app was opened while the window still ran");
+    window.kill().unwrap();
+    window.wait().unwrap();
+    assert_eq!(world.wait_for_lines(1), [format!("open {}", world.app.display())], "a plain `open`: `open -n` would start a second copy beside the one that runs");
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_millis(600));
+    while Instant::now() < until {
+        assert_eq!(world.lines().len(), 1, "once, however long the helper is left");
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }

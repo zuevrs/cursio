@@ -46,6 +46,8 @@ struct World {
     root: PathBuf,
     log: PathBuf,
     arguments: PathBuf,
+    /// Whether the card is told that the installed Cursio runs (`ImageLaunch::runs`): what runs on the Mac of the test is no business of a window test.
+    running: bool,
 }
 
 fn world(name: &str) -> World {
@@ -56,7 +58,7 @@ fn world(name: &str) -> World {
     std::fs::create_dir_all(&mine).unwrap();
     let volume = dir.join("Volumes").join("Cursio");
     put_app(&volume, "Cursio.app", RUNNING, crate::wire::VERSION);
-    World { image: volume.join("Cursio.app"), root: dir.join("data"), log: dir.join("log.txt"), arguments: dir.join("helper-arguments.bin"), home, system, mine, dir }
+    World { image: volume.join("Cursio.app"), root: dir.join("data"), log: dir.join("log.txt"), arguments: dir.join("helper-arguments.bin"), running: false, home, system, mine, dir }
 }
 
 impl World {
@@ -79,7 +81,9 @@ impl World {
     fn card(&self) -> ImageLaunch {
         let found = standing::look(&self.image, &self.folders());
         let offered = offer::offer(&found, &self.home, &offer::System { root: &self.root });
-        ImageLaunch::new(found, offered, self.home.clone(), self.root.clone())
+        let mut card = ImageLaunch::new(found, offered, self.home.clone(), self.root.clone());
+        card.runs = if self.running { runs } else { runs_not };
+        card
     }
 
     /// What the app at `app` says its version is, none where it is not there.
@@ -118,6 +122,15 @@ impl World {
     fn shown(&self, path: &Path) -> String {
         crate::command_link::shown(path, Some(&self.home))
     }
+}
+
+/// What the card is told of an installed Cursio, for a test: it runs, or it does not.
+fn runs(_: &Path) -> bool {
+    true
+}
+
+fn runs_not(_: &Path) -> bool {
+    false
 }
 
 /// A window of a person who started Cursio from the image: the card is the one a start makes from the folders of `world`.
@@ -368,6 +381,34 @@ fn open_installed_opens_a_cursio_of_this_language_and_quits_through_the_helper(c
     assert_eq!(world.helper_words(true).last(), Some(&installed.display().to_string()));
     assert_eq!(world.copies(), 0, "opening copies nothing");
     assert_eq!(world.version_of(&installed).as_deref(), Some("0.1.0-alpha.9"));
+}
+
+#[gpui_kit::test]
+fn an_installed_cursio_that_runs_already_is_brought_forward_and_not_started_a_second_time(cx: &mut TestAppContext) {
+    let mut world = world("image-card-open-running");
+    let installed = world.system.join("Cursio.app");
+    put_app(&world.system, "Cursio.app", "0.1.0-alpha.9", crate::wire::VERSION);
+    world.running = true;
+    let (_guard, handle, view) = open(cx, &world, world.programs(Ditto::Copies), Way::default());
+    let quits = count_quits(cx, &view);
+    press(cx, handle, "image-launch-open");
+    assert_eq!(quits.get(), 1, "this window quits once, as it does for an installed Cursio that does not run");
+    let words = world.helper_words(true);
+    assert_eq!(words[words.len() - 2..], [installed.display().to_string(), "forward".to_string()], "the helper brings the one that runs to the front, and says so: {words:?}");
+    assert_eq!(world.copies(), 0, "opening copies nothing");
+    assert_eq!(world.version_of(&installed).as_deref(), Some("0.1.0-alpha.9"));
+}
+
+#[gpui_kit::test]
+fn a_cursio_that_was_just_put_in_place_is_opened_as_a_new_copy_whatever_else_runs(cx: &mut TestAppContext) {
+    let mut world = world("image-card-move-running");
+    world.running = true;
+    let (_guard, handle, view) = open(cx, &world, world.programs(Ditto::Copies), Way::default());
+    let quits = count_quits(cx, &view);
+    press(cx, handle, "image-launch-move");
+    let target = world.system.join("Cursio.app");
+    assert_eq!(quits.get(), 1);
+    assert_eq!(world.helper_words(true).last(), Some(&target.display().to_string()), "nothing of the app that was put there runs, so it is started and not brought forward");
 }
 
 #[gpui_kit::test]

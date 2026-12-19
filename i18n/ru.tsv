@@ -8828,6 +8828,7 @@ the session server said something that is not a welcome: {why}	сервер се
 the session server said something that is not a welcome	сервер сессий прислал не приветствие
 the server that holds your panes did not end in time	сервер, который держит ваши панели, не завершился вовремя
 {words}, so the panes still run	{words}, поэтому панели продолжают работать
+this window runs from a disk image or a temporary place	это окно запущено с образа диска или из временного места
 This Thread is not heard: the session server here is from an older Cursio and gives Threads no key. End it with `cursio --kill-server` (the programs it runs end with it), and start the Thread again.	Этот Тред не прослушивается: сервер сессий здесь от более старой версии Cursio и не выдаёт Тредам ключ. Завершите его командой `cursio --kill-server` (запущенные им программы завершатся вместе с ним) и запустите Тред заново.
 This Thread is not heard: the session server on {host} is from an older Cursio and gives Threads no key. Update Cursio on {host} (Settings, Computers, Update Cursio), and end the old server with `ssh {host} cursio --kill-server`: the programs it runs end with it.	Этот Тред не прослушивается: сервер сессий на {host} от более старой версии Cursio и не выдаёт Тредам ключ. Обновите Cursio на {host} (Настройки, Компьютеры, «Обновить Cursio») и завершите старый сервер командой `ssh {host} cursio --kill-server`: запущенные им программы завершатся вместе с ним.
 # src/size_note.rs

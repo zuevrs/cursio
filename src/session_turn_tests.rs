@@ -274,6 +274,45 @@ fn a_server_that_cannot_turn_is_not_asked_and_the_window_knows_it() {
     assert_eq!(session.holder(), Holder::Server(crate::remote::Build::Other("a build before this one".to_string())));
 }
 
+/// A window of a Mac that was started from the image that Cursio comes on, beside the Cursio that is installed and has Threads in the server: it is of another build than the server, and does not ask the
+/// server to become it, whatever the place, but for the places that stay. Only a Mac has such places.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_window_that_runs_from_a_disk_image_does_not_ask_the_server_to_become_it_and_the_row_says_why() {
+    let (told_tx, told) = mpsc::channel();
+    let told_tx = Mutex::new(told_tx);
+    let far_end = scripted(move |number, mut write, mut read| {
+        let told = lock(&told_tx).clone();
+        write.write_all(&welcome(&[wire::READS_UPGRADE], Some(crate::BUILD))).unwrap();
+        hear(number, &mut read, &told, |_| false);
+    });
+    let session = near_session(&far_end);
+    heard_for(&told, Duration::from_millis(300));
+    // The server is of another build than this window's, as the one of the installed Cursio is when the app on the image is another.
+    *lock(&session.shared.build) = Some("a build before this one".to_string());
+    for goes in [
+        "/Volumes/Cursio/Cursio.app/Contents/MacOS/cursio",
+        "/private/var/folders/zz/T/AppTranslocation/4F0E8E1C-1B53-4C79-8B0D-6D8D3E2D3C11/d/Cursio.app/Contents/MacOS/cursio",
+    ] {
+        ask_to_turn_from(&session.shared, std::path::PathBuf::from(goes));
+    }
+    let all = heard_for(&told, Duration::from_millis(500));
+    assert!(!all.iter().any(|said| matches!(said, Said::Request(_, Request::Upgrade { .. }))), "the server is not asked to become a program that stands where it goes");
+    assert!(matches!(session.turn(), Turn::Refused(why) if why.contains("disk image")), "the row says why: {:?}", session.turn());
+    assert_eq!(session.shared.turning.asked.load(Ordering::Acquire), 0, "no ask was counted, so no row waits for an answer");
+    // The same window in Applications asks, as every window does.
+    ask_to_turn_from(&session.shared, std::path::PathBuf::from("/Applications/Cursio.app/Contents/MacOS/cursio"));
+    let asked = waited_for("the ask", || {
+        while let Ok(said) = told.try_recv() {
+            if let Said::Request(_, Request::Upgrade { binary }) = said {
+                return Some(binary);
+            }
+        }
+        None
+    });
+    assert_eq!(asked, "/Applications/Cursio.app/Contents/MacOS/cursio");
+}
+
 #[test]
 fn a_server_of_this_build_is_told_that_the_window_listens_and_is_not_asked_to_turn() {
     let (told_tx, told) = mpsc::channel();

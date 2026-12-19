@@ -6,9 +6,9 @@
 //! of a pane, and `Later` puts it away for this run (the next start from the image brings it again, because the app still runs from there).
 //!
 //! What the buttons do, in the order of how much they can lose:
-//! - `Open installed` opens the installed Cursio: this window is saved and quits as `Quit` does (a session server that holds the panes stays), after the helper that opens it has been started (`mac_install::open_again`, which waits for
-//!   this window to end first, and gives up after two minutes, so a quit that the person declines leaves nothing opened). An app that speaks another language than this window's server is not opened from here: it would end
-//!   the programs that run, which only the person's own end of the panes does.
+//! - `Open installed` opens the installed Cursio: this window is saved and quits as `Quit` does (a session server that holds the panes stays), after the helper that opens it has been started (`mac_install::open_again`, or
+//!   `bring_forward` where that Cursio runs already, so that its window comes to the front and no second copy is started; both wait for this window to end first, and give up after two minutes, so a quit that the person
+//!   declines leaves nothing opened). An app that speaks another language than this window's server is not opened from here: it would end the programs that run, which only the person's own end of the panes does.
 //! - `Move to Applications` puts this Cursio where `offer` said (`place::carry_out`): where nothing stands under the name, one press; where an older Cursio of this person's stands, a SECOND card asks by itself whether to replace it,
 //!   and only its `Replace` goes on (`Agreed::Replace`). The move can be cancelled while it is made. Whatever stops it (a read-only folder, an app that is open, a stage another window holds, a name taken meanwhile) is said in words
 //!   and leaves the image, the installed app and the person's files as they were; `Try again` looks again from the start.
@@ -60,11 +60,13 @@ pub(super) struct ImageLaunch {
     cancel: Arc<AtomicBool>,
     /// The move or the open that goes on in the background.
     task: Option<Task<()>>,
+    /// Whether a program of the app at a place runs now (`place::app_in_use`): the installed Cursio that runs is brought forward and not started a second time. A function, so that a test says what runs.
+    pub(super) runs: fn(&Path) -> bool,
 }
 
 impl ImageLaunch {
     pub(super) fn new(standing: Standing, offer: Offer, home: PathBuf, root: PathBuf) -> ImageLaunch {
-        ImageLaunch { standing, offer, home, root, step: Step::Ask, cancel: Arc::new(AtomicBool::new(false)), task: None }
+        ImageLaunch { standing, offer, home, root, step: Step::Ask, cancel: Arc::new(AtomicBool::new(false)), task: None, runs: place::app_in_use }
     }
 
     /// The line that says what an app is, as a person reads it: where it stands and which version it says, and how it stands to this one when it is an installed app.
@@ -230,7 +232,8 @@ impl Workspace {
         let Some(home) = self.update.image.as_ref().map(|image| image.home.clone()) else { return };
         match done {
             Ok(placed) => match placed.checked.language {
-                Language::Same => self.image_launch_leave(&placed.app, cx),
+                // The app was put in place a moment ago, so it is a new copy that is opened: nothing of it runs.
+                Language::Same => self.image_launch_leave(&placed.app, false, cx),
                 Language::Another { .. } => self.image_launch_stopped(Doing::Opening, another_language(&placed.app, &home), cx),
             },
             Err(Stop::Cancelled) => {
@@ -261,10 +264,18 @@ impl Workspace {
             return;
         };
         image.step = Step::Working(Doing::Opening);
+        let (runs, app) = (image.runs, open.app.clone());
         image.task = Some(cx.spawn(async move |this, cx| {
-            let wire = cx.background_executor().spawn(async move { says::wire_of(&program) }).await;
+            // Whether the installed Cursio runs is asked after what it says of its language, as late as the window can: it decides how the helper opens it (`image_launch_leave`).
+            let (wire, running) = cx
+                .background_executor()
+                .spawn(async move {
+                    let wire = says::wire_of(&program);
+                    (wire, runs(&app))
+                })
+                .await;
             let _ = this.update(cx, |this, cx| match wire {
-                Ok(theirs) if says::compare(theirs, crate::wire::VERSION) == Language::Same => this.image_launch_leave(&open.app, cx),
+                Ok(theirs) if says::compare(theirs, crate::wire::VERSION) == Language::Same => this.image_launch_leave(&open.app, running, cx),
                 Ok(_) => {
                     let home = this.update.image.as_ref().map(|image| image.home.clone()).unwrap_or_default();
                     this.image_launch_stopped(Doing::Opening, another_language(&open.app, &home), cx)
@@ -276,10 +287,12 @@ impl Workspace {
     }
 
     /// The app that is to be opened has the language of this window's server: the layout is saved so that its window reads what this one leaves, the helper that opens it once this window has ended is started, and this window
-    /// quits as `Quit` does (a session server that holds the panes stays, and a window that holds them alone asks first). Where the helper cannot be started the card says so and this window stays.
-    fn image_launch_leave(&mut self, app: &Path, cx: &mut Context<Self>) {
+    /// quits as `Quit` does (a session server that holds the panes stays, and a window that holds them alone asks first). An app that `running` says runs already is brought to the front by the helper and not started a
+    /// second time: its window holds the Threads, and what is typed in them, that the person came back for. Where the helper cannot be started the card says so and this window stays.
+    fn image_launch_leave(&mut self, app: &Path, running: bool, cx: &mut Context<Self>) {
         self.save_now(cx);
-        match mac_install::open_again(&self.update.programs, app) {
+        let started = if running { mac_install::bring_forward(&self.update.programs, app) } else { mac_install::open_again(&self.update.programs, app) };
+        match started {
             Ok(()) => cx.emit(WorkspaceEvent::Quit),
             Err(words) => {
                 let home = self.update.image.as_ref().map(|image| image.home.clone()).unwrap_or_default();
