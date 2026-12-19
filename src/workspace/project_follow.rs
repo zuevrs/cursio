@@ -6,6 +6,8 @@ use futures::channel::mpsc::UnboundedSender;
 use std::sync::Weak;
 
 mod asks;
+#[cfg(test)]
+mod window_tests;
 
 /// The folders under a person's home that code is usually kept in: looked at for projects when none was named.
 const USUAL_FOLDERS: [&str; 6] = ["Projects", "Developer", "Code", "repos", "src", "work"];
@@ -86,7 +88,10 @@ impl Workspace {
         let at = self.front_folder(cx);
         let missing_project = self.panes.values().any(|pane| {
             let terminal = pane.terminal.read(cx);
-            pane.project.is_none() && terminal.cwd.is_some() && terminal.exited.is_none()
+            // A pane of a Computer's window that is in no project is looked for until its folder has been asked about since the pane began, and not at every frame after that: a
+            // folder that is in no project, or does not answer, is asked again by the clock (`PROJECTS_EVERY`), and no other folder is asked again for it.
+            let asked = |cwd: &Path| self.far.is_some() && self.projects.far_pass.asks.asked_since(&far::text_of(cwd), pane.started);
+            pane.project.is_none() && terminal.exited.is_none() && terminal.cwd.as_deref().is_some_and(|cwd| !asked(cwd))
         });
         let due = missing_project || self.projects.at.is_none_or(|at| at.elapsed() >= PROJECTS_EVERY);
         if at == self.projects.front && !due {
@@ -157,9 +162,10 @@ impl Workspace {
             self.projects.reading = None;
         }
         let plan = pass.asks.look(front_dir.as_deref(), &wanted, asks::MOST_OUT);
-        // A folder that has a question out is not asked again: a look that was asked for is made once its answer is in.
+        // A folder that has a question out is not asked again. A look that was asked for is made for it, and for it alone, when its question is over (`far_arrived`): the folders that
+        // were not out have just been asked, and asking them again for each answer would keep a Computer busy for as long as one folder does not answer.
         if plan.busy && demanded {
-            self.projects.at = None;
+            pass.asks.owe_busy(&wanted, &plan.ask);
         }
         if plan.ask.is_empty() {
             return;

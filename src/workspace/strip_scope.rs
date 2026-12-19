@@ -412,11 +412,6 @@ impl Workspace {
         }
     }
 
-    /// Whether the folders of the panes have been looked at since the window began: a tab that was restored is in no project until then, and a scope is not judged by it.
-    fn projects_looked_at(&self) -> bool {
-        self.projects.at.is_some() && self.projects.reading.is_none()
-    }
-
     /// Whether a tab that is in no project is known to be in none: a look at the folders that began after its panes came has ended. A new tab (⌘T opens one in the folder of the pane in
     /// front) is in no project for the moment its folder has not been looked at, and the scope must not be let go of for that moment.
     fn tab_is_loose_for_sure(&self, ix: usize) -> bool {
@@ -432,11 +427,15 @@ impl Workspace {
         let Some(scope) = self.strip_scope.clone() else {
             return;
         };
-        if !self.projects_looked_at() {
+        // A tab that was restored is in no project until the folders of the panes have been looked at, and a scope is not judged by it.
+        if self.projects.at.is_none() {
             return;
         }
+        // A Computer's folders answer one by one, and the window is waiting while one is out. The tabs of the folders that have answered are known, so the scope goes where the front tab
+        // goes, as it does when every folder is known; but a folder that has not answered is not a tab that is in no project, nor a project that has no tab.
+        let waiting = self.projects.reading.is_some();
         let front = self.tab_root_at(self.active);
-        let next = if !(0..self.tabs.len()).any(|ix| self.tab_root_at(ix).as_deref() == Some(scope.as_path())) {
+        let next = if !waiting && !(0..self.tabs.len()).any(|ix| self.tab_root_at(ix).as_deref() == Some(scope.as_path())) {
             None
         } else if front.as_deref() == Some(scope.as_path()) || (front.is_none() && !self.tab_is_loose_for_sure(self.active)) {
             // The tab in front is in the scope, or it is in no project for the moment only (its folder has not been looked at yet): the scope stays.

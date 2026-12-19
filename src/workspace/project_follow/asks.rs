@@ -10,7 +10,8 @@
 //! There is no window in this file: `project_follow.rs` puts the answers on the panes.
 
 use crate::far::{Far, Question, Told};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::time::Instant;
 
 /// The most questions about folders that are out at once. The far end answers `far::AT_ONCE` questions at the same time and takes the rest one after another on the
 /// thread that reads them, so a disk that stalls holds up everything behind it; two answers are left for the other questions of the window (the Files panel asks the same way).
@@ -62,6 +63,11 @@ pub(super) struct FarAsks {
     last_asked: HashMap<String, u64>,
     /// The number of the last question. It only grows, so that no two questions ever have one number.
     last: u64,
+    /// The folders that a look which was asked for found with a question out. That question may have been asked before what the look is for had happened, so each is asked once
+    /// more when it is over; the folders that were not out were asked by the look itself, and are not asked again for it.
+    owed: HashSet<String>,
+    /// When the last question about each folder ended, answered or not.
+    ended: HashMap<String, Instant>,
 }
 
 impl FarAsks {
@@ -74,6 +80,13 @@ impl FarAsks {
         next.sort_by_key(|dir| (Some(dir.as_str()) != front, self.last_asked.get(*dir).copied().unwrap_or(0)));
         self.queue = next.into_iter().cloned().collect();
         Plan { ask: self.top_up(most), busy }
+    }
+
+    /// Notes, for a look that was asked for (`Plan::busy`), the folders of `wanted` that it left alone because a question of an earlier look is out: each is asked again when that
+    /// question is over. `asked_now` is what the look asked, and those folders were not left alone.
+    pub(super) fn owe_busy(&mut self, wanted: &[String], asked_now: &[(String, u64)]) {
+        let left_alone = wanted.iter().filter(|dir| self.out.contains_key(*dir) && !asked_now.iter().any(|(asked, _)| asked == *dir));
+        self.owed.extend(left_alone.cloned());
     }
 
     /// Takes from the folders that wait as many as there is room for, and gives them with the numbers of their questions.
@@ -98,10 +111,24 @@ impl FarAsks {
             return Taken::Late;
         }
         self.out.remove(&arrived.dir);
+        self.ended.insert(arrived.dir.clone(), Instant::now());
+        let owed = self.owed.remove(&arrived.dir);
         match arrived.answer {
-            Ok(said) => Taken::Said(said),
+            Ok(said) => {
+                if owed {
+                    // The question may have been asked before what the look was for happened: the folder is asked once more, before the ones that wait for room.
+                    self.queue.push_front(arrived.dir);
+                }
+                Taken::Said(said)
+            }
             Err(_) => Taken::Failed,
         }
+    }
+
+    /// Whether `dir` has a question out, or one that ended at `since` or later: a pane that began at `since` and has no project has nothing more to be looked for until the clock
+    /// asks, once its folder has been asked about.
+    pub(super) fn asked_since(&self, dir: &str, since: Instant) -> bool {
+        self.out.contains_key(dir) || self.ended.get(dir).is_some_and(|ended| *ended >= since)
     }
 
     /// Whether a question is out or waits for room: the window is waiting for folders.
@@ -114,6 +141,8 @@ impl FarAsks {
     pub(super) fn forget_all(&mut self) {
         self.out.clear();
         self.queue.clear();
+        self.owed.clear();
+        self.ended.clear();
     }
 }
 
@@ -138,5 +167,7 @@ pub(super) fn ask_folders(far: &Far, ask: Vec<(String, u64)>, deliver: impl Fn(A
     }
 }
 
+#[cfg(test)]
+mod owed_tests;
 #[cfg(test)]
 mod tests;

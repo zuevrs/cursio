@@ -176,6 +176,11 @@ impl FolderComputer {
         self.shared.lock().asked.iter().filter(|asked| *asked == dir).count()
     }
 
+    /// How many answers of `dir` have been written to the window.
+    pub fn times_answered(&self, dir: &str) -> usize {
+        self.shared.lock().answered.iter().filter(|answered| *answered == dir).count()
+    }
+
     /// The most questions that were out at one moment.
     pub fn most_out(&self) -> usize {
         self.shared.lock().most_out
