@@ -2,11 +2,14 @@
 //! (`reply`), and the two together (`driver`). The stand-ins (`fixtures`) are for whatever tests the conversation where it is taken up. The microphone is not opened while the voice can be
 //! heard (`playback`), and the Windows input and voice are tried with the conversation, end to end and over stand-ins for the PC (`windows_talk`, and `windows_limits` for what is said before
 //! anyone speaks). That what a Thread reads of a PC is what its microphone then gets is `windows_seam`, and what a person who chose the recognizer on this computer is told is `local_choice`.
+//! Where a word can be lost between the person and the engine is tried over the real adapter of the microphone and a recognizer that is a script (`capture`), and the order of a talk that the
+//! key still holds when its recognizer is over is `held`.
 
 mod acoustic;
 mod adapters;
 mod barge;
 mod boundaries;
+mod capture;
 mod cut_in;
 mod cut_over;
 mod driver;
@@ -16,6 +19,7 @@ pub(crate) mod fixtures;
 mod hands_free_call;
 mod interplay;
 mod follow_up;
+mod held;
 mod news;
 mod local_choice;
 mod machine;

@@ -4,7 +4,8 @@
 //! What it holds to, in every state:
 //!
 //! - Only the final, non-empty recognition of one talk is ever handed to the Thread, once. A partial result, the words that were had when the
-//!   recognizer did not finish in time, an empty final and a second final of the same talk are dropped.
+//!   recognizer did not finish in time, an empty final and a second final of the same talk are dropped. A talk by the key is the whole of the time that the key is down, and when its recognizer
+//!   ends under it the talk goes on over another: the finals of all of them, in order, are the one message (`held`).
 //! - Nothing that a callback says counts unless it names what is open now. Captures, speeches and turns are numbered for the conversation
 //!   (`ids`), so that what comes late, after a retry, a switch or the end, is let go of and counted (`ignored`).
 //! - The microphone is open only after the person asked for it (a key held, or hands-free switched on) and never while a reply is said, while the
@@ -33,6 +34,8 @@ mod cut_in;
 use cut_in::Watch;
 mod editing;
 use editing::Edit;
+mod held;
+use held::joined;
 
 /// What the conversation is told.
 #[derive(Clone, Debug)]
@@ -169,6 +172,10 @@ struct Cap {
     evidence: Evidence,
     /// The microphone was never opened for this talk, so what it gave is not known to be anything.
     unopened: bool,
+    /// When the recognizer of this capture began to listen: `opened` is when the talk did, and a talk that the key holds goes on over another recognizer when the first ends (`held`).
+    since: Instant,
+    /// What the recognizers that listened to this talk before this one said in full, which stands in front of what this one says (`held`).
+    before: String,
 }
 
 /// The message that was handed to the Thread, and what is known of it.
@@ -378,7 +385,7 @@ impl Machine {
     pub fn snapshot(&self, now: Instant) -> Snapshot {
         let words = match (&self.cap, &self.sent, self.phase) {
             (Some(cap), _, Phase::Pending) => cap.grace.as_ref().map(|(_, phrase)| phrase.clone()).unwrap_or_else(|| cap.words.clone()),
-            (Some(cap), _, _) => cap.words.clone(),
+            (Some(cap), _, _) => joined(&cap.before, &cap.words),
             (None, Some(sent), _) => sent.text.clone(),
             _ => String::new(),
         };
@@ -768,7 +775,7 @@ impl Machine {
     fn begin_capture(&mut self, held: bool, now: Instant) -> CaptureId {
         self.captures += 1;
         let id = CaptureId::new(self.call, self.captures);
-        self.cap = Some(Cap { id, opened: now, held, words: String::new(), words_at: now, last: None, over: false, stopped: None, grace: None, evidence: Evidence::default(), unopened: false });
+        self.cap = Some(Cap { id, opened: now, held, words: String::new(), words_at: now, last: None, over: false, stopped: None, grace: None, evidence: Evidence::default(), unopened: false, since: now, before: String::new() });
         self.levels.clear();
         self.reopen_at = None;
         if matches!(self.notice, Some((Notice::NoSound | Notice::Faint, _))) {
@@ -886,13 +893,13 @@ impl Machine {
             return;
         }
         cap.over = true;
-        let text = squeezed(&text);
+        let text = joined(&cap.before, &squeezed(&text));
         cap.last = Some(text).filter(|text| !text.is_empty());
         match self.phase {
             // The person asked for them, or the grace period is over: they go.
             Phase::Finalizing => self.finished(now, fx),
-            // The recognizer ended by itself while the key is still down: they go when the key is let go.
-            Phase::Listening if self.mode == Mode::PushToTalk => {}
+            // The recognizer ended by itself while the key is still down: the person is listened to still, and the words go when the key is let go.
+            Phase::Listening if self.mode == Mode::PushToTalk => self.said_under_the_key(now, fx),
             // The message is put together: the last words go into it when the key is let go, or at once where the recognizer was asked for them or ended by itself hands-free.
             Phase::Editing if cap.stopped.is_some() || self.mode == Mode::HandsFree => self.finished(now, fx),
             Phase::Editing => {}
@@ -923,6 +930,10 @@ impl Machine {
         let quiet = self.mode == Mode::HandsFree && cap.words.is_empty() && open >= Duration::from_secs(2);
         // A recognizer that heard no speech says so as a failure: it is no fault of the Mac, and it is told by what the microphone gave (`evidence`), as a talk that ended with no words is.
         let nothing_said = cap.words.is_empty() && Trouble::told(&why) == Trouble::NoSpeech;
+        if self.failed_under_the_key(nothing_said, now, fx) {
+            return;
+        }
+        let Some(cap) = self.cap.as_ref() else { return };
         let evidence = cap.evidence;
         self.adopted_failed(id, &why);
         self.drop_capture(fx);
@@ -1016,7 +1027,8 @@ impl Machine {
             return;
         }
         // Nothing is listened to behind the person's back: what was being said is dropped, and hands-free stops until it is resumed. A talk that
-        // the person ended by letting the key go has its microphone shut already, and is given the moment that the recognizer needs.
+        // the person ended by letting the key go has its microphone shut, or about to be (the adapter gives the end of the last word a moment: `mic.rs`), and is given the moment that the
+        // recognizer needs.
         if self.cap.is_some() {
             if self.mode == Mode::HandsFree {
                 self.pause(Pause::Inactive, now, fx);
@@ -1553,6 +1565,10 @@ impl Machine {
             Phase::Finalizing => {
                 let Some(cap) = &self.cap else { return };
                 if cap.stopped.is_some_and(|at| now.saturating_duration_since(at) >= t.finalize) {
+                    // What the recognizers before this one said in full is the talk, and goes (`held`).
+                    if self.timed_out_with_words_before(now, fx) {
+                        return;
+                    }
                     // The recognizer did not give its last words: what it had is partial and is not sent.
                     self.drop_capture(fx);
                     self.tell(Notice::DidNotFinish, now);

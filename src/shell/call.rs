@@ -138,7 +138,8 @@ struct Handed {
 }
 
 impl Shell {
-    /// A person asked, at the microphone of the Thread of `pane`, for a conversation with its agent. Nothing is heard until they hold the key or the button.
+    /// A person asked, at the microphone of the Thread of `pane`, for a conversation with its agent. One by the key hears nothing until they hold the key or the button; one that they asked to be
+    /// hands-free listens from its first moment, since no key is to be held for it (`call_start`).
     pub(super) fn begin_call(&mut self, source: &Entity<Workspace>, pane: PaneId, hands_free: bool, window: &mut Window, cx: &mut Context<Self>) {
         // What cannot be gone on with does not keep another Thread from its own conversation.
         if self.talk.seat.as_ref().is_some_and(|seat| !(seat.workspace == *source && seat.pane == pane) && self.call_is_spent(seat, cx)) {
@@ -148,7 +149,12 @@ impl Shell {
             // The one that is going on is shown and left alone: another is not begun over it, nor is it moved to the Thread that was asked for now.
             if seat.workspace == *source && seat.pane == pane {
                 if hands_free {
-                    self.call_do(window, cx, |turns, now| turns.hands_free(true, now));
+                    // The person asked for it to listen by itself, so it does, as one that is begun so does.
+                    self.call_do(window, cx, |turns, now| {
+                        let sent = turns.hands_free(true, now);
+                        let heard = turns.listen(now);
+                        sent.or(heard)
+                    });
                 }
             } else {
                 let text = crate::call_panel::unavailable_words(&Unavailable::Taken, &seat.agent);
@@ -363,6 +369,11 @@ impl Shell {
         // their turn, and the microphone is not opened by anything but the key.
         let wants_hands_free = self.talk.seat.as_ref().is_some_and(|seat| seat.hands_free);
         let _ = turns.hands_free(wants_hands_free, now);
+        // A conversation that was asked to be hands-free listens from its first moment: that is what the person asked it for, and a strip that said Ready and waited for a key to be held would be
+        // the push to talk that they did not ask for. Where the Thread cannot be listened to just now, the engine says why, as it does for a key.
+        if wants_hands_free {
+            let _ = turns.listen(now);
+        }
         self.talk.turns = Some(turns);
         // What the helpers had told before the call began is not news in it.
         let reports = workspace.read(cx).voice_reports(pane, cx);

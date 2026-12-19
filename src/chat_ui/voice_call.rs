@@ -166,8 +166,9 @@ const MENU_LEAST: f32 = 220.0;
 /// How much room the menu that the menu key opens needs over the button to rise there, in points: two rows and the menu's edge.
 const MENU_HIGH: f32 = 72.0;
 
-/// The rows of the microphone's menu: the two ways to begin a conversation with the agent of this Thread. Each asks the window and does nothing else; no microphone is opened by the menu, and nothing
-/// is heard until the person holds the key or the button of the conversation's panel. The menu of the right button and the one that the menu key opens (`open_voice_menu_by_key`) are made of these.
+/// The rows of the microphone's menu: the two ways to begin a conversation with the agent of this Thread. Each asks the window and does nothing else; no microphone is opened by the menu itself, and
+/// by the key nothing is heard until the person holds the key or the button of the conversation's panel, while the hands-free row has the window listen from the first moment. The menu of the right
+/// button and the one that the menu key opens (`open_voice_menu_by_key`) are made of these.
 fn menu_rows(view: WeakEntity<ChatView>, agent: String, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let _ = theme;
     move |menu, _, _| rows_in(menu, &view, &agent)

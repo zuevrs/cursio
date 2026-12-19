@@ -168,31 +168,40 @@ fn a_callback_of_an_earlier_conversation_is_let_go_of() {
     assert_eq!(new.phase(), Phase::Listening);
 }
 
+// Mended to the new fact: a recognizer that ends under a key that is still down no longer leaves the person with nobody to hear them. The talk goes on over another recognizer (`machine/held.rs`), and
+// what the first said is sent with the rest of the talk when the key is let go. What the pin held is the same: nothing goes while the key is down, and the recognizer's words are what is sent.
 #[test]
 fn a_recognizer_that_ends_while_the_key_is_down_has_its_words_sent_on_release() {
     let mut b = Bench::new(Config::default());
     b.at(0, down());
     let id = b.id();
     b.at(300, words(id, "run it"));
-    assert!(b.at(40_000, said(id, "Run it.")).is_empty(), "the key is still down: nothing goes yet");
+    let fx = b.at(40_000, said(id, "Run it."));
+    let again = b.id();
+    assert_ne!(again, id, "the person is listened to still, by a recognizer of its own");
+    assert_eq!(fx, vec![Effect::Cancel(id), Effect::Open { id: again }], "the microphone that the recognizer left open is closed");
     assert_eq!(b.phase(), Phase::Listening);
-    let fx = b.at(41_000, Input::KeyUp);
-    assert_eq!(fx.len(), 2, "{fx:?}");
-    assert_eq!(fx[0], Effect::Cancel(id), "the microphone that the recognizer left open is closed");
-    assert!(matches!(&fx[1], Effect::Submit { text, .. } if text == "Run it."));
+    assert!(b.submitted().is_empty(), "the key is still down: nothing goes yet");
+    assert_eq!(b.at(41_000, Input::KeyUp), vec![Effect::Stop(again)]);
+    let fx = b.at(41_300, said(again, ""));
+    assert!(matches!(&fx[..], [Effect::Submit { text, .. }] if text == "Run it."), "{fx:?}");
 }
 
+// Mended to the new fact, as the one before it: the final that ends the recognizer begins another for the talk, and a second final that names the recognizer that ended is still let go of and counted.
 #[test]
 fn a_second_final_of_a_talk_that_is_still_open_is_let_go_of() {
     let mut b = Bench::new(Config::default());
     b.at(0, down());
     let id = b.id();
     b.at(300, words(id, "run it"));
-    assert!(b.at(1000, said(id, "Run it.")).is_empty());
+    let fx = b.at(1000, said(id, "Run it."));
+    assert!(matches!(&fx[..], [Effect::Cancel(_), Effect::Open { .. }]), "{fx:?}");
+    let again = b.id();
     assert!(b.at(1100, said(id, "Run it twice.")).is_empty());
     assert_eq!(b.m.ignored(), 1);
-    let fx = b.at(1500, Input::KeyUp);
-    assert!(matches!(&fx[..], [Effect::Cancel(_), Effect::Submit { text, .. }] if text == "Run it."), "{fx:?}");
+    assert_eq!(b.at(1500, Input::KeyUp), vec![Effect::Stop(again)]);
+    let fx = b.at(1700, said(again, ""));
+    assert!(matches!(&fx[..], [Effect::Submit { text, .. }] if text == "Run it."), "{fx:?}");
     assert_eq!(b.submitted().len(), 1);
 }
 

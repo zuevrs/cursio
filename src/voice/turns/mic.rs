@@ -12,6 +12,7 @@ use super::ports::{MicEvent, Microphone};
 use crate::speech::{Access, Ear, Heard, Settings};
 use crate::voice::Senses;
 use futures::channel::mpsc::{TryRecvError, UnboundedReceiver, unbounded};
+use std::time::{Duration, Instant};
 
 /// The microphone and recognizers of Windows, with the few things that a conversation asks of them (all of it but the calls of the system is built for the tests of every platform).
 #[cfg(any(windows, test))]
@@ -29,22 +30,38 @@ pub fn system() -> Box<dyn Microphone> {
     Box::new(SenseMic::system())
 }
 
+/// How long the microphone of a talk stays open after it was asked to stop, so that the end of the last word is not cut off with it: a person lets go of the key a moment before they have done.
+/// The recognizer is asked for its last words when this is over, and the sound of the time between is part of what it recognizes.
+const RELEASE_TAIL: Duration = Duration::from_millis(250);
+
 pub struct SenseMic {
     senses: Senses,
     open: Vec<Open>,
     /// The system's question is on the screen, and its answer is waited for.
     asking: Option<UnboundedReceiver<Heard>>,
+    /// What time it is, for the tail of a talk: the program's own clock, or a test's.
+    clock: fn() -> Instant,
 }
 
 struct Open {
     id: CaptureId,
     ear: Box<dyn Ear>,
     heard: UnboundedReceiver<Heard>,
+    /// The talk was asked to stop: when its recognizer is asked for its last words, unless it was let go of before.
+    stop_at: Option<Instant>,
+    /// The recognizer was asked for its last words, once: it is not asked again.
+    stopped: bool,
 }
 
 impl SenseMic {
     pub fn new(senses: Senses) -> SenseMic {
-        SenseMic { senses, open: Vec::new(), asking: None }
+        SenseMic { senses, open: Vec::new(), asking: None, clock: Instant::now }
+    }
+
+    /// The same over a clock of a test's own, which time never goes by on but when the test says.
+    #[cfg(test)]
+    pub fn with_clock(senses: Senses, clock: fn() -> Instant) -> SenseMic {
+        SenseMic { clock, ..SenseMic::new(senses) }
     }
 
     pub fn system() -> SenseMic {
@@ -79,13 +96,14 @@ impl Microphone for SenseMic {
         let _ = (language, on_device);
         let (sink, heard) = unbounded();
         let ear = (self.senses.listen)(&settings, sink)?;
-        self.open.push(Open { id, ear, heard });
+        self.open.push(Open { id, ear, heard, stop_at: None, stopped: false });
         Ok(())
     }
 
     fn stop(&mut self, id: CaptureId) {
-        if let Some(open) = self.open.iter().find(|open| open.id == id) {
-            open.ear.stop();
+        let due = (self.clock)() + RELEASE_TAIL;
+        if let Some(open) = self.open.iter_mut().find(|open| open.id == id && !open.stopped) {
+            open.stop_at.get_or_insert(due);
         }
     }
 
@@ -99,6 +117,15 @@ impl Microphone for SenseMic {
 
     fn poll(&mut self) -> Vec<MicEvent> {
         let mut events = Vec::new();
+        // A talk whose tail is over has its recognizer asked for its last words.
+        let now = (self.clock)();
+        for open in &mut self.open {
+            if open.stop_at.is_some_and(|at| now >= at) {
+                open.stop_at = None;
+                open.stopped = true;
+                open.ear.stop();
+            }
+        }
         if let Some(asking) = &mut self.asking {
             let mut answered = false;
             while let Ok(heard) = asking.try_recv() {

@@ -744,6 +744,41 @@ fn a_conversation_that_was_asked_to_be_hands_free_is_so_from_its_first_moment(cx
     assert_eq!(s.snapshot(cx).mode, Mode::HandsFree);
 }
 
+#[gpui_kit::test]
+fn a_conversation_that_was_asked_to_be_hands_free_listens_from_its_first_moment_with_no_key_held(cx: &mut TestAppContext) {
+    let s = scene(cx, "Codex", true);
+    s.begin(cx, true);
+    let shown = s.snapshot(cx);
+    assert_eq!((shown.mode, shown.phase), (Mode::HandsFree, Phase::Listening), "no press of the button is waited for");
+    assert_eq!(s.mic.borrow().opened.len(), 1, "the microphone was opened for it");
+    // What is said goes after its pause, as in every hands-free conversation, and nothing was pressed or held.
+    s.hears(WORDS);
+    s.at(cx, 1500);
+    s.at(cx, 2800);
+    assert_eq!(s.phase(cx), Phase::Pending);
+    s.at(cx, 4900);
+    s.said(WORDS);
+    s.at(cx, 5000);
+    assert_eq!(spoken(), vec![WORDS.to_string()]);
+    assert_eq!(s.mic.borrow().opened.len(), 1, "one microphone for all of it");
+}
+
+#[gpui_kit::test]
+fn the_hands_free_row_over_a_conversation_by_the_key_that_is_on_makes_it_listen_by_itself(cx: &mut TestAppContext) {
+    let s = scene(cx, "Codex", true);
+    s.begin(cx, false);
+    assert!(s.mic.borrow().opened.is_empty(), "by the key, nothing listens");
+    // The person asks for it hands-free, from the menu of the same Thread: the conversation that is on is not begun again, and it is the one that listens.
+    s.set_time(500);
+    ask(cx, &s.o, |shell, window, cx| {
+        let workspace = shell.local();
+        shell.begin_call(&workspace, PANE, true, window, cx);
+    });
+    let shown = s.snapshot(cx);
+    assert_eq!((shown.mode, shown.phase), (Mode::HandsFree, Phase::Listening));
+    assert_eq!(s.mic.borrow().opened.len(), 1);
+}
+
 // ---- hands-free ---------------------------------------------------------------------------------------------------------------------------------
 
 /// Hands-free, listening, and what was said is waiting out its pause: at 2.8 s.
