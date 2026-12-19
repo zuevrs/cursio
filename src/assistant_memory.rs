@@ -54,6 +54,8 @@ mod file_tests;
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
+mod history_way_tests;
+#[cfg(test)]
 mod keeper_tests;
 #[cfg(test)]
 mod project_scope_tests;

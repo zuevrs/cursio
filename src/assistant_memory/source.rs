@@ -2,8 +2,8 @@
 //!
 //! The way back is the link of a Thread that the window already opens (`cursio://thread?agent=..&session=..&message=N`): the agent and the conversation, exactly, and never a name, so that a Thread
 //! with the same name, or the newest one, is never opened in its place. What is asked here comes before that and only says whether to offer it: the conversation has to be one that this
-//! assistant's own bindings have (or the Thread of a task that one of them handed out), on this Computer, and not one of an account or an agent that the assistant was used under before. Where it
-//! is not, nothing is opened and the words say why. That the agent still HAS the session is the window's to find out when the link is pressed, and it says so when it has not.
+//! assistant's own bindings have (or the Thread of a task that one of them handed out; a row of the history that is a task is the assistant's by its own record, `way_of`), on this Computer, and
+//! not one of an account or an agent that the assistant was used under before. Where it is not, nothing is opened and the words say why. That the agent still HAS the session is the window's to find out when the link is pressed, and it says so when it has not.
 
 use super::record::{Decision, Source};
 use crate::assistants::binding::{Binding, Ended};
@@ -36,13 +36,22 @@ pub fn way(assistants: &Snapshot, decision: &Decision, here: &str) -> Way {
     }
 }
 
-/// The same for a place that is not a decision's but a row of the history's: it has to be a conversation or a task of `owner`, in whichever Project that assistant has it.
+/// The same for a place that is not a decision's but a row of the history's: it has to be a conversation or a task of `owner`, in whichever Project that assistant has it. A row that is a task is
+/// the assistant's by the record of the task (`assistant_triggers::history` makes a Thread of it for no other), so a task that no binding lists is still its own: a binding keeps the newest
+/// `MOST_TASKS` that it gave and no more, and a task whose start was refused after its binding ended was never listed.
 pub fn way_of(assistants: &Snapshot, owner: &AssistantId, source: Option<&Source>, here: &str) -> Way {
     let Some(source) = source else { return Way::Nowhere };
     match binding_of(assistants, owner, source, here) {
-        Err(other) => other,
         Ok(binding) => opened(binding, source),
+        Err(Way::NotYours) if is_unlisted_task_of(assistants, owner, source) => Way::Open { agent: source.agent.clone(), session: source.thread.clone(), message: source.message },
+        Err(other) => other,
     }
+}
+
+/// Whether `source` is a task that no binding of any assistant lists, and `owner` is an assistant that there is: a task that another assistant's binding lists is that one's, and is never taken for
+/// `owner`'s.
+fn is_unlisted_task_of(assistants: &Snapshot, owner: &AssistantId, source: &Source) -> bool {
+    source.task.as_deref().is_some_and(|task| assistants.get(owner).is_some() && owner_of_task(assistants, task).is_none())
 }
 
 /// The binding of `owner` that has the conversation (or the task) of `source`, or the way that says why none does.
