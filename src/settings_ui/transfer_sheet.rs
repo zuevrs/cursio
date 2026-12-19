@@ -111,7 +111,7 @@ impl Transfer {
 }
 
 /// What a person who opened the file in a window reads of its name: whole letters, and not long.
-fn name_of(path: &Path) -> String {
+pub(super) fn name_of(path: &Path) -> String {
     let name = path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
     let cut = crate::graphemes::head(&name, 48);
     let mut shown: String = cut.chars().map(|ch| if ch.is_control() { '?' } else { ch }).collect();

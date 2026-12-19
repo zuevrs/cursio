@@ -18,4 +18,4 @@ pub(crate) mod read;
 pub(crate) mod refusal;
 mod strip;
 #[cfg(test)]
-mod support;
+pub(crate) mod support;

@@ -64,6 +64,7 @@ pub mod relative_way;
 pub mod rs_files;
 pub mod shapes;
 pub mod test_files;
+pub mod theme_files;
 /// A TIFF written by hand with as many directories as a test asks for (the sheets of a scan, the small copy and the picture of a camera's raw file).
 #[cfg(feature = "gui")]
 pub mod tiff_pages;

@@ -518,6 +518,8 @@ mod plugin_catalogs_off_the_window;
 mod plugin_declares;
 // The line of the Turn on card that says the places a plugin may fill (b2702).
 mod plugin_places_card;
+// The sheet that a Thread theme file comes to on `Import theme`: what it holds and what is not in it, before anything is added.
+mod thread_theme_sheet;
 // The line of the Turn on card that says the blocks of an answer a plugin may draw.
 mod plugin_blocks_card;
 mod plugin_engines;

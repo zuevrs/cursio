@@ -214,6 +214,8 @@ mod scheme_editor_row;
 mod own_themes;
 // The row `Import theme` of the Appearance page: a button that opens the file panel for any file and wears the look that the file makes (b3521).
 mod theme_import;
+// The sheet that a Thread theme file comes to when it is chosen on `Import theme`: what the file holds and what is not in it, shown before anything is added.
+mod thread_theme_sheet;
 // The row `Color schemes` of the Appearance page: a strip of cards, one for each look, and a pocket for each page of it (b3478).
 mod theme_carousel;
 // The settings that only a Mac can keep, and the one line that stands in place of their control on Windows (build177, t6).
@@ -1564,6 +1566,8 @@ pub struct SettingsView {
     bring_in: bring_in_sheet::BringIn,
     /// The sheet of `Move settings` while it is open (`transfer_sheet.rs`).
     transfer: transfer_sheet::Transfer,
+    /// The sheet that a Thread theme file comes to while it is open (`thread_theme_sheet.rs`).
+    thread_theme: thread_theme_sheet::ThreadTheme,
     /// The Diagnostics page: what the last look at this computer found, and the plugins as the plugin doctor tells them (`diagnostics_page.rs`).
     diagnostics: diagnostics_page::Diagnostics,
     /// The project of the front tab, for the pages with a setting that a project may say for itself (`project_scope`), and which of the
@@ -1818,6 +1822,7 @@ impl SettingsView {
             leave: Default::default(),
             bring_in: Default::default(),
             transfer: Default::default(),
+            thread_theme: Default::default(),
             diagnostics: Default::default(),
             front: None,
             scope: project_scope::Scope::All,
@@ -2462,6 +2467,7 @@ impl SettingsView {
             + &self.leave_describe()
             + &self.bring_in_describe()
             + &self.transfer_describe()
+            + &self.thread_theme_describe()
             + &self.editor_describe()
             + &self.tools_describe()
             + &self.permissions_describe()
@@ -3174,7 +3180,7 @@ impl SettingsView {
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // A sheet that takes Cursio out (`leave.rs`) has every key while it is open: Escape puts it away where it may be, and the page behind it hears none.
-        if self.leave_key(event, window, cx) || self.bring_in_key(event, window, cx) || self.transfer_key(event, window, cx) {
+        if self.leave_key(event, window, cx) || self.bring_in_key(event, window, cx) || self.transfer_key(event, window, cx) || self.thread_theme_key(event, window, cx) {
             cx.stop_propagation();
             return;
         }
@@ -6235,6 +6241,7 @@ impl Render for SettingsView {
         self.plugins_prepare(window, cx);
         self.customize_prepare(window, cx);
         self.agent_examples_prepare(window, cx);
+        self.thread_theme_arrive(window, cx);
         let query = self.search.read(cx).text().trim().to_string();
         let searching = !query.is_empty();
         self.rows_in_column.set(!shape.narrow && !self.sheet && row_line_width(across) < ROWS_STACK_BELOW);
@@ -6456,6 +6463,7 @@ impl Render for SettingsView {
             .children(self.leave_overlay(cx))
             .children(self.bring_in_overlay(cx))
             .children(self.transfer_overlay(cx))
+            .children(self.thread_theme_overlay(cx))
             // The window's own box, for the tests and the scripts that read how big it is.
             .children(probe::mark(|| "settings-card".to_string()));
         crate::caption::wrap(content, theme, true, window).into_any_element()

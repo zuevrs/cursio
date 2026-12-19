@@ -6,13 +6,13 @@
 //! person's own. Each verb is a function of the places it works in, so that a test runs it in folders of its own.
 
 use super::export::{self, Request};
-use super::file::{EXTENSION, MOST_FILE_BYTES};
-use super::{import, lost, read};
+use super::file::EXTENSION;
+use super::{import, lost};
 use crate::control::Args;
 use crate::plugin_customize::Places;
 use crate::plugin_host::is_valid_plugin_id;
 use crate::plugin_included::Roots;
-use std::io::{Read as _, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// What a word of the command that is not a verb says.
@@ -109,9 +109,7 @@ fn look_at(rest: &[String], places: &Places, out: &mut dyn Write, add: Option<(&
     let [path] = args.words.as_slice() else {
         return Err(format!("which file? `cursio plugin theme {} FILE`", if add.is_some() { "import" } else { "check" }));
     };
-    let bytes = read_file(Path::new(path))?;
-    let checked = read::check(&bytes).map_err(|refusal| format!("{path} was not taken. {refusal}"))?;
-    let plan = import::plan(checked, places)?;
+    let plan = import::look(Path::new(path), path, places)?;
     for line in import::summary(&plan) {
         let _ = writeln!(out, "{line}");
     }
@@ -136,19 +134,6 @@ fn look_at(rest: &[String], places: &Places, out: &mut dyn Write, add: Option<(&
         added.dir.display()
     );
     Ok(0)
-}
-
-/// The bytes of a theme file, as many as a theme file may have and one more, so that a file that is too big is told so and is never read whole.
-fn read_file(path: &Path) -> Result<Vec<u8>, String> {
-    let meta = std::fs::metadata(path).map_err(|error| format!("{}: {}", path.display(), crate::io_words::why_at(path, &error)))?;
-    if !meta.is_file() {
-        return Err(format!("{} is not a file", path.display()));
-    }
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|file| file.take(MOST_FILE_BYTES as u64 + 1).read_to_end(&mut bytes))
-        .map_err(|error| format!("{}: {}", path.display(), crate::io_words::why_at(path, &error)))?;
-    Ok(bytes)
 }
 
 #[cfg(test)]

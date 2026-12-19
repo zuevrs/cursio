@@ -4058,7 +4058,7 @@ Dark Mode	Тёмный режим
 Active	Активен
 Built-in	Встроенные
 + New	+ Новая
-A Ghostty, iTerm or VS Code theme file; it goes under Light or Dark by its background	Файл темы Ghostty, iTerm или VS Code; по цвету фона он попадает в светлый или тёмный режим
+A Ghostty, iTerm, VS Code or Thread theme file; colors go under Light or Dark	Файл темы Ghostty, iTerm, VS Code или Треда; цвета попадают в светлый или тёмный режим
 Check for updates	Проверить обновления
 Updates	Обновления
 The newest release, without pre-releases	Самый новый релиз, без предварительных
@@ -9539,6 +9539,13 @@ Thread theme: {name}	Тема Треда: {name}
 {n} picture, {size}	{n} картинка, {size}	{n} картинки, {size}	{n} картинок, {size}
 It is added as the plugin {id}, switched off, beside your own plugins. Nothing that you have is changed.	Она добавляется как плагин {id}, выключенный, рядом с вашими плагинами. Ничего из того, что у вас есть, не меняется.
 A plugin already stands under the first id that this name makes. It is left as it is.	Под первым идентификатором, который даёт это имя, уже стоит плагин. Он остаётся как есть.
+Add a Thread theme	Добавить тему Треда
+Reading the file…	Читаю файл…
+Adding the theme…	Добавляю тему…
+Nothing is added until you press Add.	Пока вы не нажмёте «Добавить», ничего не добавляется.
+Added as the plugin {id}, switched off.	Добавлена как плагин {id}, выключенный.
+Its scenes are under Thread background in Appearance. Turn it on in Plugins.	Её сцены — в разделе «Оформление», в «Фоне Треда». Включить тему можно в «Плагинах».
+Nothing was added.	Ничего не добавлено.
 
 # Scene card: src/chat_ui/scene_card.rs, src/palette.rs
 Scene…	Сцена…

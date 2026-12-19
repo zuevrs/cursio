@@ -1,5 +1,6 @@
 //! Tests only: a computer's places made in a folder of the test's own, plugins that give scenes, whole pictures, and the parts of a theme file to put together by hand, so that a test can make
-//! the file that a careful maker would write and the files that a careless or a hostile one would.
+//! the file that a careful maker would write and the files that a careless or a hostile one would. The few items that the window's own tests of the sheet that adds a theme (`settings_ui`) need are
+//! `pub(crate)`.
 
 use crate::plugin_customize::Places;
 use crate::plugin_proto::{BACKGROUNDS_SINCE, LUAU_SINCE};
@@ -9,20 +10,20 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// A computer's places in one folder that goes away with the test.
-pub(super) struct Home {
+pub(crate) struct Home {
     _folder: Scratch,
     pub places: Places,
 }
 
 impl Home {
     /// The folder that holds all of it: the plugins' folder and the data folder are inside.
-    pub(super) fn root(&self) -> &Path {
+    pub(crate) fn root(&self) -> &Path {
         self.places.plugins_dir.parent().expect("the folder of the plugins has a parent")
     }
 }
 
 /// The places of a computer with no plugin, no approval and no settings file.
-pub(super) fn home(name: &str) -> Home {
+pub(crate) fn home(name: &str) -> Home {
     let folder = Scratch::new(name);
     folder.create();
     let places = Places { plugins_dir: folder.join("plugins"), data_dir: folder.join("data"), config_file: Some(folder.join("config.toml")), included: None };
@@ -114,7 +115,7 @@ pub(super) fn plugin(plugins: &Path, id: &str, kind: Kind, extra: &str, scenes: 
 }
 
 /// Every file under `dir` with its bytes, by path: what a test sets against what it was before to see that nothing was changed.
-pub(super) fn snapshot(dir: &Path) -> Vec<(String, Vec<u8>)> {
+pub(crate) fn snapshot(dir: &Path) -> Vec<(String, Vec<u8>)> {
     fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {
         let mut entries: Vec<_> = fs::read_dir(dir).expect("the folder").flatten().collect();
         entries.sort_by_key(|entry| entry.file_name());
@@ -219,11 +220,11 @@ pub(super) fn file_of(head: &str, parts: &[String]) -> String {
 }
 
 /// The theme file of one scene over one 4 by 3 picture, the smallest file that is whole.
-pub(super) fn small_file() -> String {
+pub(crate) fn small_file() -> String {
     file_of("", &[scene("dawn", "img/first.png", ""), resource("img/first.png", &png(4, 3, 120))])
 }
 
 /// The same with `head` lines added to the header.
-pub(super) fn small_file_with(head: &str) -> String {
+pub(crate) fn small_file_with(head: &str) -> String {
     file_of(head, &[scene("dawn", "img/first.png", ""), resource("img/first.png", &png(4, 3, 120))])
 }
