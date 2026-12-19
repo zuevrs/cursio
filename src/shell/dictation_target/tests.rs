@@ -183,7 +183,8 @@ fn a_talk_that_began_in_the_shell_types_there_and_returns_for_a_send_word_and_ty
     let typed = text_after(&before[1], &after[1]);
     assert!(typed.contains("run the tests") && typed.ends_with('\r'), "typed in the shell that the talk began in, and Return as asked: {typed:?}");
     assert_eq!(after[0], before[0], "the terminal under the Thread was not told anything");
-    // The keyboard leaves while the talk goes on: nothing is typed anywhere, and the Thread that has the keyboard now is not the place of these words.
+    // The keyboard leaves while the talk goes on: nothing is typed anywhere, and the Thread that has the keyboard now is not the place of these words. They are kept with the shell that they were
+    // said in, without the send word, for the person to put in (`screen_words.rs`; they used to be let go of, and this line says the new fact).
     let before = sent(cx, &o);
     begin_a_talk(cx, &o, "rm everything");
     stop_listening(cx, &o);
@@ -191,6 +192,8 @@ fn a_talk_that_began_in_the_shell_types_there_and_returns_for_a_send_word_and_ty
     hears(cx, &o, Heard::Said("rm everything send".to_string()));
     assert_eq!(sent(cx, &o), before, "no byte went to the shell, and none to the Thread's terminal");
     assert_eq!((draft_of(cx, &o, THREAD), kept_in(cx, &o, THREAD)), (String::new(), None));
+    let held = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).screen_words_for_test(SHELL));
+    assert_eq!(held.as_deref(), Some("rm everything"), "the shell keeps them, and Return was not pressed for them");
 }
 
 #[gpui_kit::test]

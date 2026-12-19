@@ -1261,6 +1261,7 @@ impl Workspace {
                 picture_told: false,
                 browser: None,
                 offer_closed: None,
+                screen_words: None,
                 attaching: None,
             },
         );

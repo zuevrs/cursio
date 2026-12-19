@@ -4,9 +4,9 @@
 //! be typed into whatever pane had the keyboard when they came, and a send word pressed Return there. Now the pane is decided when the talk BEGINS (`dictation_begins`, which also asks the
 //! Thread to keep its place in the draft, `chat_ui/dictation_seat.rs`) and the words are written only if everything that was true then is true still: the tab (by its number and not by its
 //! name, which two tabs may share), the pane, the form it shows (the conversation or the program's own screen), the program under it, and that the keyboard has not gone to another pane since,
-//! not for a moment and not to come back (`pane_trail::Trail::moves`). Where something changed the words are KEPT in the Thread they were said for, to be put in by hand; where there is no Thread
-//! to keep them in (the program's screen, a pane that is closed) they are let go of. They are never typed or pasted into another pane, and never into a program's screen that they were not said
-//! for: no byte of them reaches it, a Return least of all.
+//! not for a moment and not to come back (`pane_trail::Trail::moves`). Where something changed the words are KEPT with the pane they were said for, to be put in by hand: in the Thread, or, for a talk that
+//! began on a program's own screen, over that screen (`screen_words.rs`); where there is nothing to keep them in (a Browser, a pane that is closed) they are let go of. They are never typed or pasted
+//! into another pane, and never into a program's screen that they were not said for: no byte of them reaches it, a Return least of all.
 
 use super::*;
 use crate::chat_ui::{Dictated, Wrote};
@@ -42,9 +42,9 @@ pub(crate) enum Arrival {
     Typed,
     /// They were typed and Return followed (a message sent, or a line run).
     Sent,
-    /// They are kept in the Thread they were said for.
+    /// They are kept with the pane they were said for: in its Thread, or over its program's screen. Nothing was typed.
     Kept,
-    /// They have no place to go: the pane is closed, is not the one they were said for, or has no screen to type on. Nothing was typed.
+    /// They have no place to go: the pane is closed, has no screen to type on, or they were nothing but a send word. Nothing was typed.
     Gone,
 }
 
@@ -138,8 +138,10 @@ impl Workspace {
                 }
             }
             Form::Screen { .. } => {
-                if !same {
-                    return Arrival::Gone;
+                if !same || !self.screen_takes_words(seat.pane, cx) {
+                    // The place changed since the talk began: what the program has on its line is the person's, and no word is typed into it or Return pressed. Nor is a word put on a line that is cut or
+                    // whose program has ended, where it would be sent nowhere and kept nowhere. The pane keeps the words for the person.
+                    return if self.keep_screen_words(seat.pane, &said.words, cx) { Arrival::Kept } else { Arrival::Gone };
                 }
                 Self::type_into_screen(&terminal, &said.words, said.send, cx);
                 if said.send { Arrival::Sent } else { Arrival::Typed }

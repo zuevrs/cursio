@@ -208,4 +208,12 @@ impl Workspace {
     pub(crate) fn voice_chat_to_stop(&self, pane: PaneId) -> Option<Entity<ChatView>> {
         self.panes.get(&pane).and_then(|found| found.chat.clone())
     }
+
+    /// The conversation with the Thread of `pane` ended with words that it had not sent (`Turns::unsent`): the Thread keeps them over its field for the person to put in or let go of
+    /// (`ChatView::keep_unsent_words`), whether it shows now or the Terminal beside it does. Whether there was a Thread to keep them: a Thread that was closed has none, and they go with it.
+    pub(crate) fn voice_keep_unsent(&self, pane: PaneId, words: &str, cx: &mut Context<Self>) -> bool {
+        let Some(chat) = self.voice_chat_to_stop(pane) else { return false };
+        chat.update(cx, |chat, cx| chat.keep_unsent_words(words, cx));
+        true
+    }
 }

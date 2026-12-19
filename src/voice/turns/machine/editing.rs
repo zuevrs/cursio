@@ -258,6 +258,15 @@ impl Machine {
         }
     }
 
+    /// The words that the end of the conversation would take away with it, for the window to hand on first (`Shell::end_call`): the message that the person put together, as a send would
+    /// have handed it over, and the words that the Thread refused and that wait for them (`kept`), the message first. Words that MAY have gone (`KeptWhy::Uncertain`) are not among them: they
+    /// are never offered a second time by chance, and the Thread's own book keeps them. None where there is nothing but blanks.
+    pub fn unsent(&self) -> Option<String> {
+        let refused = self.kept.as_ref().filter(|kept| matches!(kept.why, KeptWhy::NotSent(_))).map(|kept| kept.text.trim().to_string());
+        let parts: Vec<String> = self.edit.as_ref().map(|edit| edit.msg.to_send()).into_iter().chain(refused).filter(|part| !part.is_empty()).collect();
+        (!parts.is_empty()).then(|| parts.join("\n\n"))
+    }
+
     /// What the strip shows of the message: its text, where the caret is in it, and why it cannot go, if it cannot.
     pub(super) fn message_view(&self) -> (Option<String>, usize, Option<Refusal>) {
         let Some(edit) = &self.edit else { return (None, 0, None) };

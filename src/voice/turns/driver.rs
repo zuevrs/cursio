@@ -157,6 +157,12 @@ impl Turns {
         self.machine.as_ref().map(|machine| machine.snapshot(now))
     }
 
+    /// What the end of this conversation would take away: the message that the person put together and did not send, and the words that were refused and wait for them (`Machine::unsent`).
+    /// It has to be asked BEFORE `end` or `quit`, which let go of them; after either there is no conversation to ask.
+    pub fn unsent(&self) -> Option<String> {
+        self.machine.as_ref().and_then(Machine::unsent)
+    }
+
     /// Callbacks that were let go of for naming what is not open (tests and logs).
     pub fn ignored(&self) -> u32 {
         self.machine.as_ref().map_or(0, Machine::ignored)

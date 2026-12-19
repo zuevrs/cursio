@@ -93,7 +93,7 @@ pub(super) fn draft_of(cx: &mut TestAppContext, s: &Scene, pane: PaneId) -> Stri
 }
 
 /// What the Thread of `pane` keeps over its field.
-fn kept_in(cx: &mut TestAppContext, s: &Scene, pane: PaneId) -> Option<String> {
+pub(super) fn kept_in(cx: &mut TestAppContext, s: &Scene, pane: PaneId) -> Option<String> {
     cx.update(|cx| s.workspace.read(cx).panes[&pane].chat.as_ref().expect("the Thread").read(cx).kept_dictation_for_test())
 }
 
@@ -103,7 +103,7 @@ pub(super) fn bytes_of(cx: &mut TestAppContext, s: &Scene, pane: PaneId) -> Vec<
 }
 
 /// All the terminals of the window, as text: what none of a talk's words may reach.
-fn everything_sent(cx: &mut TestAppContext, s: &Scene, panes: &[PaneId]) -> Vec<Vec<Vec<u8>>> {
+pub(super) fn everything_sent(cx: &mut TestAppContext, s: &Scene, panes: &[PaneId]) -> Vec<Vec<Vec<u8>>> {
     panes.iter().map(|pane| bytes_of(cx, s, *pane)).collect()
 }
 
@@ -232,8 +232,10 @@ fn a_talk_that_began_on_the_screen_of_a_program_types_there_while_nothing_change
     assert_eq!(kept_in(cx, &s, s.thread), None);
 }
 
+// Mended to the new fact: the words of a talk that began on a screen used to be let go of (`Arrival::Gone`) when the keyboard had left it; they are now kept with that screen (`Arrival::Kept`,
+// `screen_words.rs`). What is still so, and is asserted as it was: not a byte of them is typed anywhere, and the Thread that has the keyboard now is not made the place of words that were not said for it.
 #[gpui_kit::test]
-fn a_talk_that_began_on_a_screen_and_found_the_keyboard_in_the_thread_types_nowhere_and_keeps_nothing_in_it(cx: &mut TestAppContext) {
+fn a_talk_that_began_on_a_screen_and_found_the_keyboard_in_the_thread_types_nowhere_and_keeps_the_words_with_that_screen(cx: &mut TestAppContext) {
     let _store = no_accounts("dictation-target-screen-left");
     let s = scene(cx, 71090);
     let panes = [s.shell, s.thread];
@@ -241,9 +243,10 @@ fn a_talk_that_began_on_a_screen_and_found_the_keyboard_in_the_thread_types_nowh
     let seat = begin(cx, &s, 1);
     let before = everything_sent(cx, &s, &panes);
     go_to(cx, &s, s.thread);
-    assert_eq!(arrive(cx, &s, &seat, true, &say_and_send("rm -rf build")), Arrival::Gone, "there is no Thread that these words were said for");
+    assert_eq!(arrive(cx, &s, &seat, true, &say_and_send("rm -rf build")), Arrival::Kept, "the screen they were said for keeps them");
     assert_eq!(everything_sent(cx, &s, &panes), before, "nothing was typed in the shell and nothing in the Thread's terminal");
     assert_eq!((draft_of(cx, &s, s.thread), kept_in(cx, &s, s.thread)), (String::new(), None), "and the Thread that has the keyboard now was not made the place of words that were not said for it");
+    assert_eq!(cx.update(|cx| s.workspace.read(cx).screen_words_for_test(s.shell)).as_deref(), Some("rm -rf build"), "they wait over the screen of the shell, without the send word that Return was asked for");
 }
 
 #[gpui_kit::test]

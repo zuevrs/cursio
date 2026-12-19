@@ -409,6 +409,8 @@ impl Shell {
     /// keyboard, where it was on a button of the strip, is the Thread's again (`ChatView::call_pressed`).
     pub(super) fn end_call(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let now = self.call_clock();
+        // What the person put together in the conversation and did not send is asked for before it ends, which lets go of it: the Thread keeps it below, over its field (`voice_keep_unsent`).
+        let unsent = self.talk.turns.as_ref().and_then(Turns::unsent);
         self.call_leave_line(now, cx);
         if let Some(mut turns) = self.talk.turns.take() {
             turns.end(now);
@@ -422,6 +424,9 @@ impl Shell {
             seat.workspace.update(cx, |workspace, cx| {
                 workspace.voice_tap(seat.pane, false, cx);
                 workspace.voice_set_bar(seat.pane, None, cx);
+                if let Some(words) = &unsent {
+                    workspace.voice_keep_unsent(seat.pane, words, cx);
+                }
             });
         }
         self.talk.task = None;

@@ -1525,6 +1525,8 @@ mod helper_close;
 mod helper_close_window_tests;
 // The Thread of an agent that was typed in a Terminal pane, offered in the same pane as one quiet line with one button (`thread_offer`, b1588).
 mod thread_offer;
+// The words of a talk that began on a program's own screen and could not be typed there, kept over that screen for the person to put in (`screen_words`).
+mod screen_words;
 // A new Thread of an agent whose plan is full says so before the first message, with the agent that is ready (`chat_ui::limit_ahead`, b2853).
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_ahead_window_tests;
@@ -1909,6 +1911,9 @@ mod dictate_thread_window_tests;
 // The words of a talk go to the pane it began in and to no other, whatever the keyboard did meanwhile: kept in the Thread, or let go, and never a byte into a terminal (`dictation_target`).
 #[cfg(all(test, feature = "offscreen"))]
 mod dictation_target_tests;
+// A talk that began on a program's own screen and found the place changed keeps its words with that screen for the person to put in, and never types one of them (`screen_words`).
+#[cfg(all(test, feature = "offscreen"))]
+mod screen_words_tests;
 // The corrected words of a person at the window's level: which entries a Thread is given by its project and computer, what a press on the offer writes, and a word kept and used again after a restart.
 #[cfg(all(test, feature = "offscreen"))]
 mod dictation_terms_tests;
@@ -2763,6 +2768,8 @@ struct Pane {
     browser: Option<browser_view::BrowserSeat>,
     /// The start of the program for which the person pressed the cross of the line that offers its Thread (`thread_offer`): that start is not offered again, the next one is.
     offer_closed: Option<Instant>,
+    /// The words of a talk that began on this pane's own screen and could not be typed there when they came (`screen_words`): shown over the screen until the person puts them in or lets them go.
+    screen_words: Option<String>,
     /// The Thread of this pane is being continued in a project while this stands (`thread_attach.rs`): the new Thread that is made ready apart from the window, and which try it is.
     attaching: Option<thread_attach::Attaching>,
 }

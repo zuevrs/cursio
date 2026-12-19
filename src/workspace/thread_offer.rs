@@ -24,13 +24,13 @@ pub(super) const CLOSE: &str = "terminal-thread-offer-close";
 const EDGE: f32 = 12.0;
 
 /// How far it is lifted over the line of the pane's size, which stands at the same place, where both are there.
-const LIFT: f32 = 40.0;
+pub(super) const LIFT: f32 = 40.0;
 
 /// About how tall it is (its button and the room of its frame), for the arithmetic of whether the strip of chips of the floats that are put away stands over it (`lift_over_strip`).
-const HEIGHT: f32 = 32.0;
+pub(super) const HEIGHT: f32 = 32.0;
 
 /// The least width of a pane that has it: in a narrower one the words would be most of the pane.
-const NARROWEST: f32 = 320.0;
+pub(super) const NARROWEST: f32 = 320.0;
 
 /// The size of its words: one of the four of a floating thing (`size_note::TEXT_SIZE`).
 const TEXT_SIZE: f32 = 11.0;
@@ -45,7 +45,7 @@ pub(super) fn words(agent: &str) -> String {
 
 impl Workspace {
     /// The agent whose Thread the Terminal pane `id` offers, when it does (see the top of this file): its name, as the card names it.
-    fn thread_offered(&self, id: PaneId, cx: &gpui_kit::App) -> Option<String> {
+    pub(super) fn thread_offered(&self, id: PaneId, cx: &gpui_kit::App) -> Option<String> {
         let pane = self.panes.get(&id)?;
         if pane.page || pane.browser.is_some() || pane.switching.is_some() || pane.given_up.is_some() || pane.shows_chat() {
             return None;

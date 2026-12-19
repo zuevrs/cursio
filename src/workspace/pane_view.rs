@@ -2826,6 +2826,8 @@ impl Workspace {
             .children(self.render_pane_hud_overlays(id, rect, focused, shows_chat, dead, cx))
             // A Terminal pane whose person typed an agent's name offers the agent's Thread in one quiet line, over the foot of the text (`thread_offer`).
             .children(self.thread_offer(id, rect.w, side, foot, cx))
+            // The words of a talk that began on this screen and could not be typed on it, over the foot of the text, above that offer where both are there (`screen_words`).
+            .children(self.screen_words_line(id, rect.w, side, foot, cx))
             .when_some(banner, |this, (veil, banner)| this.child(veil).child(banner))
             // The sheet of omp's settings, while it is open over omp's own screen (`omp_door`): over the body, under the switch's card.
             .children(pane.omp_sheet.as_ref().filter(|_| !shows_chat).map(|door| door.element()))
