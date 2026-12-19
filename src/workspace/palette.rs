@@ -580,7 +580,7 @@ impl Workspace {
             }
             entry = entry.knowing(&words.join(" "));
             // How its agent stands, as the tab list at the side says it: the mark of what it does, and for how long. What asks speaks for the tab first, then what works, then what finished.
-            let standing = wants.or(working).or_else(|| badges.iter().find(|badge| matches!(badge.look, rail::Look::Done))).map(|badge| self.standing_of(badge, &agents));
+            let standing = wants.or(working).or_else(|| badges.iter().find(|badge| matches!(badge.look, rail::Look::Done))).map(|badge| self.badge_standing_of(badge, &agents));
             if let Some(standing) = crate::palette::Standing::with_sleep(standing, sleep) {
                 entry = entry.standing(standing);
             }
@@ -629,7 +629,7 @@ impl Workspace {
                 };
                 let mut entry = Entry::pane(id, &self.head_title(id, cx), Some(&detail));
                 if let Some(badge) = badge.as_ref().filter(|badge| !matches!(badge.look, rail::Look::Idle)) {
-                    entry = entry.standing(self.standing_of(badge, &agents));
+                    entry = entry.standing(self.badge_standing_of(badge, &agents));
                 }
                 if browser {
                     entry = entry.marked(crate::assets::GLOBE);
@@ -1513,7 +1513,7 @@ impl Workspace {
 
     /// How the agent behind a badge stands, for the end of the row of its tab or its pane: what it does, for how long (the agent's own count, where the window has one) and whether it finished
     /// while nobody looked.
-    fn standing_of(&self, badge: &Badge, agents: &[rail::Agent]) -> crate::palette::Standing {
+    fn badge_standing_of(&self, badge: &Badge, agents: &[rail::Agent]) -> crate::palette::Standing {
         let held = agents.iter().find(|agent| agent.key == (self.machine.clone(), badge.pane)).map(|agent| agent.for_secs);
         crate::palette::Standing { look: badge.look, held, unseen: badge.unseen, limit: badge.limit, sleep: None }
     }
