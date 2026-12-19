@@ -17,7 +17,7 @@ use crate::assistants::store::Store;
 use crate::catalogue;
 use crate::projects::Recents;
 use crate::testkit::assistants::{of_project, personal, place, seat, store_at};
-use crate::testkit::scratch::{fresh, fresh_project};
+use crate::testkit::scratch::fresh_project;
 use crate::vendors;
 use crate::wire::{AgentState, PaneStatus};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
@@ -438,13 +438,14 @@ fn three_providers_begin_once_and_after_a_restart_go_back_to_their_conversation_
 
 // An agent that the person wrote as an entry of their own (an `[[acp_agent]]` with the name of a card) is the agent: an assistant that talks with it goes back to its conversation by that entry, and the
 // adapter of the card (a package that `npx` fetches from a registry) is not run in its place. The program is a script of the test's own at an explicit path and nothing is started: what is read is the
-// decision, and the line that the tab it opens is typed.
+// decision, and the line that the tab it opens is typed. The script is staged by `stage::executable`, which only a Unix has.
+#[cfg(unix)]
 #[gpui_kit::test]
 fn an_assistant_that_talks_with_an_agent_the_person_wrote_goes_back_by_that_entry_and_not_by_the_adapter_of_the_card(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
     let (opened, store) = scene(cx, "own-back", &[(TAB, "one")]);
     let (_guard, handle, ws, _clock) = opened;
-    let program = crate::testkit::stage::executable(&fresh("own-agent").join("my-claude"), "#!/bin/sh\nexit 0\n");
+    let program = crate::testkit::stage::executable(&crate::testkit::scratch::fresh("own-agent").join("my-claude"), "#!/bin/sh\nexit 0\n");
     let entry = crate::config::AcpAgentConfig { name: "Claude Code".into(), command: program.to_string_lossy().into_owned(), ..Default::default() };
     cx.update(|cx| ws.update(cx, |ws, _| ws.config.own_acp = vec![entry]));
     found_agents(cx, &ws, &["claude", "codex"]);

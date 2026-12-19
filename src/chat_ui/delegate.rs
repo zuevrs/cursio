@@ -17,7 +17,7 @@ use crate::mark::Status;
 use crate::rail::Look;
 use gpui_kit::RenderOnce;
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 /// How many lines of a part are shown under its row where the row is open.
@@ -153,8 +153,9 @@ pub(super) struct State {
     read: BTreeSet<String>,
     /// The cards that were put away with `Later`.
     later: BTreeSet<String>,
-    /// The cards that were pressed and whose answer is waited for.
-    busy: BTreeSet<String>,
+    /// The cards that were pressed and whose answer is waited for, with the task that the press was on: a card that the window makes again for the same request (its part was left out, or what it showed
+    /// had changed) keeps its key and has a task of its own, and it is not the card that was pressed.
+    busy: BTreeMap<String, String>,
     /// The cards of a standing rule that were said no to or yes to.
     kept: BTreeSet<String>,
     /// The card that the last frame drew over the field.
@@ -220,7 +221,7 @@ impl ChatView {
         }
         let view = self.delegation(cx);
         // What was answered is no longer waited for once the window says other things than before (a new preview, or none).
-        self.delegate.busy.retain(|key| view.offers.iter().any(|offer| &offer.key == key));
+        self.delegate.busy.retain(|key, op| view.offers.iter().any(|offer| offer.key == *key && offer.op == *op));
         if let Some(offer) = view.offers.iter().find(|offer| !self.delegate.later.contains(&offer.key)) {
             self.delegate.up = Some(Up::Offer(offer.key.clone()));
             return Some(self.offer_card(offer, cx));
@@ -268,8 +269,8 @@ impl ChatView {
 
     fn delegate_act(&mut self, act: Act, cx: &mut Context<Self>) {
         match &act {
-            Act::Approve { key, .. } | Act::Decline { key, .. } => {
-                self.delegate.busy.insert(key.clone());
+            Act::Approve { key, op, .. } | Act::Decline { key, op } => {
+                self.delegate.busy.insert(key.clone(), op.clone());
             }
             Act::Keep { grant } => {
                 self.delegate.kept.insert(grant.clone());
@@ -289,7 +290,7 @@ impl ChatView {
     fn offer_card(&mut self, offer: &Offer, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let wide = self.delegate.wide.contains(&offer.key);
-        let busy = self.delegate.busy.contains(&offer.key);
+        let busy = self.delegate.busy.get(&offer.key) == Some(&offer.op);
         // The one that does the work is named in the head and on the button; the assistant that asks is named in the words under it.
         let name = offer.agent.clone();
         let mut said = Vec::new();

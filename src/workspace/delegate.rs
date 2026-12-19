@@ -895,7 +895,7 @@ impl Workspace {
         extra.version += 1;
         extra.notice = notice;
         if let Ok(id) = OperationId::try_from(old.to_string()) {
-            let _ = with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.decline(&id));
+            let _ = self.delegate_take_back(&id);
         }
         match self.delegate_offer(&extra) {
             Ok(made) => {
@@ -910,9 +910,24 @@ impl Workspace {
         self.delegate.forget();
     }
 
+    /// The preview of the task `id` is said no to, and the task is taken back. Where a standing rule gave its yes to the task already (a request that was asked for in speech is previewed and waits for a
+    /// press all the same, and the rule's yes covers it), that yes is not declined: it was given. The task is taken back through its own record then, so that no card stands for it, a press on a card that
+    /// was drawn before cannot begin it, and what a part that was left out kept from the work is not handed over under it. Work that was begun, or may have been, is left as it is, and says why.
+    fn delegate_take_back(&self, id: &OperationId) -> Result<(), Refused> {
+        let said = with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.decline(id));
+        if !matches!(said, Err(Refused::Changed(_))) {
+            return said;
+        }
+        let stores = &self.delegate.stores;
+        match Dispatcher::new(&stores.tasks, &stores.people, &Idle, &Idle, &self.delegate.run).withdraw(id) {
+            Ok(()) => Ok(()),
+            Err(_) => said,
+        }
+    }
+
     fn delegate_decline(&mut self, op: &str, cx: &mut Context<Self>) {
         let Ok(id) = OperationId::try_from(op.to_string()) else { return };
-        let said = with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.decline(&id));
+        let said = self.delegate_take_back(&id);
         self.delegate.extras.remove(op);
         self.delegate.forget();
         if let Err(refused) = said {

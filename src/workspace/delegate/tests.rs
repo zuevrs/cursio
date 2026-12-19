@@ -23,6 +23,7 @@ mod evidence;
 mod late_turn;
 mod withdraw;
 mod spoken_turn;
+mod spoken;
 
 // Numbers that no other test gives a pane: what the window knows of what an agent does is kept for each pane number for the whole run.
 const MINE: PaneId = 9881;
@@ -152,13 +153,18 @@ impl World {
 /// A window with the Thread of Mira, an assistant of a Project that talks with Claude Code and has Codex do its work, and a Thread of Codex behind it for each of the first two tasks (`child-1`,
 /// `child-2`), and another Thread that is no assistant's. The doors of the work are `Wires`, and Codex is installed and signed in.
 fn world(cx: &mut TestAppContext, tag: &str) -> World {
+    world_with(cx, tag, seat("codex"))
+}
+
+/// `world`, with the seat that does Mira's work given: the agent, and the model that a person chose for it.
+fn world_with(cx: &mut TestAppContext, tag: &str, works: crate::assistants::record::Seat) -> World {
     let home = TestHome::new(tag);
-    let root = std::fs::canonicalize(home.project()).expect("the project is there");
+    let root = crate::os_fs::canonical(home.project()).expect("the project is there");
     std::fs::create_dir_all(root.join("src")).expect("a folder");
     std::fs::write(root.join("src/parser.rs"), "fn parse() {}\n").expect("a file");
     std::fs::write(root.join(".env"), "TOKEN=hunter2-never-sent\n").expect("a file");
     let people = store_at(&place(tag));
-    let mira = people.create(Draft { talks: seat("claude"), works: Some(seat("codex")), ..of_project("Mira", &root.to_string_lossy()) }).expect("Mira is made");
+    let mira = people.create(Draft { talks: seat("claude"), works: Some(works), ..of_project("Mira", &root.to_string_lossy()) }).expect("Mira is made");
     let session = format!("{tag}-thread");
     tie(&people, &mira, &root, "claude", &session);
     let folder = crate::testkit::scratch::fresh(&format!("delegate-{tag}"));
@@ -263,6 +269,35 @@ fn link_of(world: &World, op: &str) -> Link {
 
 fn tasks_kept(world: &World) -> usize {
     world.stores.tasks.read().all().len()
+}
+
+/// What a test of the shell needs of a window that hands work over (`shell/call/tests/handover.rs`, where a conversation is on in the Thread of an assistant): the records are files of the test's own, the
+/// agents that do the work are `Wires` (nothing is begun and nothing is sent anywhere) and Codex is installed and signed in.
+impl Workspace {
+    pub(crate) fn delegate_on_records_for_test(&mut self) {
+        let people = store_at(&place("shell-hand"));
+        let folder = crate::testkit::scratch::fresh("delegate-shell-hand");
+        self.assistants.store = people.clone();
+        self.delegate.stores = Stores { people, tasks: Tasks::at(folder.join("tasks.json")), grants: Grants::at(folder.join("grants.json")) };
+        self.delegate.doors = Some(Arc::new(Wires::default()));
+        self.delegate.health = Some(health("codex", signed_in()));
+    }
+
+    /// The Thread in `pane` is the Thread of the assistant `name` of the Project at `root` (a folder that is there, as the disk names it): it talks with Claude Code and has Codex do its work, with the model that a
+    /// person chose for it, if one was.
+    pub(crate) fn assistant_thread_for_test(&mut self, pane: PaneId, name: &str, root: &Path, model: Option<&str>, cx: &mut Context<Self>) {
+        let session = self.panes[&pane].terminal.read(cx).session().expect("the Thread has said its conversation").to_string();
+        let people = self.delegate.stores.people.clone();
+        let works = crate::assistants::record::Seat { model: model.map(str::to_string), ..seat("codex") };
+        let id = people.create(Draft { talks: seat("claude"), works: Some(works), ..of_project(name, &root.to_string_lossy()) }).expect("the assistant is made");
+        tie(&people, &id, root, "claude", &session);
+        self.panes[&pane].terminal.update(cx, |terminal, _| terminal.cwd = Some(root.to_path_buf()));
+    }
+
+    /// Every task that the records hold, oldest first.
+    pub(crate) fn delegate_tasks_for_test(&self) -> Vec<crate::assistant_tasks::record::Operation> {
+        self.delegate.stores.tasks.read().all().iter().cloned().collect()
+    }
 }
 
 /// What the agent of a Thread says, as a session would tell the Thread.
