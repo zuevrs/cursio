@@ -40,6 +40,13 @@
 //! meanwhile is refused and what was made of it is taken away. Pictures of a window go into a folder that only the person can open, the
 //! last few are kept, and a pause, a press or the end of the lease takes them away.
 //!
+//! An agent is given a window as bytes: when the ask names a size and a weight (`image` is `{ "max_side", "max_bytes" }`, which is how the link
+//! asks) the answer is one PNG within them and its size, with `masked` true, and nothing names a file, none is kept, and what the system wrote
+//! to make it is gone before it is given. `masked` is said only when nothing protected can be in the picture: no password field anywhere in the
+//! window, its elements read to the end (a tree that was cut could hide one), and no secure keyboard input, which is looked at again once the
+//! picture is made, with the window and its elements, so that what came into the window meanwhile refuses it. A window that is not the one
+//! that was looked at, or a look that is not the one the asker holds, is a refusal at either end. (`image: true` is the earlier way, a file.)
+//!
 //! A screen is a lease of another kind: it is looked at and never worked on; the grant for it names the screen and the way the screens were
 //! set up, and a request for it says `scope: display`. It shows everything on it, so it is given in steps that are each the person's, and
 //! only the host can take them (nothing in a request is a yes): the host shows the warning, then a picture for the person alone
@@ -182,13 +189,15 @@ struct Request {
     action: Option<Action>,
     scope: Scope,
     /// A `preview` that asks for a picture, for the look (`frame`) that the agent holds: of a window, whose tree it holds, or of a screen,
-    /// whose name it holds, and for a screen with the size and weight that it can take. Nothing else makes a picture.
+    /// whose name it holds, with the size and weight that it can take (a window's is a file when it said only `true`). Nothing else makes a picture.
     image: Option<Fit>,
+    /// Whether the size and the weight were named (`image` is an object): a window is given as bytes then, as a screen always is.
+    bounded: bool,
     /// Which agent a look at a screen is for, as the host says it: the agent that is bound to the Thread of the lease.
     recipient: Option<String>,
 }
 
-/// What a picture of a screen is held to: no side longer than `side` pixels and no more than `bytes` bytes.
+/// What a picture of a screen, or of a window that is given as bytes, is held to: no side longer than `side` pixels and no more than `bytes` bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Fit {
     side: u32,
@@ -347,7 +356,7 @@ impl Refusal {
             Refusal::SecretInView => "a password field is in the window and a picture of it would show it: the tree says what the window holds".to_string(),
             Refusal::NoScreenYes => "the person has not said yes to showing this screen to this agent, in this Thread, under this lease: nothing was captured".to_string(),
             Refusal::NoPeek => "the person was not shown a picture of this screen just now to say yes to: it is shown again first".to_string(),
-            Refusal::Typing => "secure keyboard input is on, so a password may be being typed: no picture of the screen is made".to_string(),
+            Refusal::Typing => "secure keyboard input is on, so a password may be being typed: no picture is made".to_string(),
             Refusal::NoWarning => "the person was not told first that a screen shows everything on it: nothing was captured".to_string(),
         }
     }
@@ -446,9 +455,10 @@ impl Request {
         let image = match object.get("image") {
             None | Some(Value::Bool(false)) => None,
             Some(Value::Bool(true)) => Some(Fit::DEFAULT),
-            Some(Value::Object(bound)) if scope == Scope::Display => Some(Fit::parse(bound)?),
-            Some(_) => return Err(Refusal::BadRequest("`image` is true or false, and for a screen also a size and a weight".into())),
+            Some(Value::Object(bound)) => Some(Fit::parse(bound)?),
+            Some(_) => return Err(Refusal::BadRequest("`image` is true or false, or a size and a weight".into())),
         };
+        let bounded = matches!(object.get("image"), Some(Value::Object(_)));
         let request = Request {
             op,
             thread: word("thread")?,
@@ -460,6 +470,7 @@ impl Request {
             action,
             scope,
             image,
+            bounded,
             recipient: word("recipient")?,
         };
         if request.recipient.is_some() && request.scope != Scope::Display {
@@ -1762,15 +1773,21 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
     }
     // The tree comes first, and a picture of the window is made only when one was asked for, of the look that the agent holds the tree of: the window as it is
     // now must be that look, and show no password field, and macOS must have let this record. Any of those not so is a refusal, and nothing is captured: a look
-    // that was asked to give a picture is not a yes without one. The window must be the same one when the picture is made, and after it.
-    if request.image.is_some() {
+    // that was asked to give a picture is not a yes without one. The window must be the same one when the picture is made, and after it. One that names a size and a
+    // weight is given as bytes (`window_bytes`), which says that nothing protected was in it (`masked`) when, and only when, that is so; the earlier way is a file.
+    if let Some(fit) = request.image {
         if request.frame.as_deref() != Some(seen.frame.as_str()) {
             return Err(Refusal::Stale);
         }
-        if shows_a_password(&seen.roots) {
-            return Err(Refusal::SecretInView);
+        if request.bounded {
+            evidence["image"] = window_bytes(session, mac, &armed, &window, &seen, epoch, fit)?;
+            evidence["masked"] = json!(true);
+        } else {
+            if shows_a_password(&seen.roots) {
+                return Err(Refusal::SecretInView);
+            }
+            evidence["image"] = picture_of_window(session, mac, &armed, &window)?;
         }
-        evidence["image"] = picture_of_window(session, mac, &armed, &window)?;
     }
     if !interlock.unchanged_since(epoch) {
         session.pictures.forget_all();
@@ -1852,13 +1869,13 @@ fn screen_now(session: &Session, armed: &Armed, mac: &impl Mac) -> Result<Displa
     the_display_of(armed, &displays).inspect_err(|_| session.consent().forget())
 }
 
-/// Whether a password may be being typed. Secure keyboard input is how macOS shows it from outside, whichever program has it, and a screen
-/// cannot be pictured in part: with it on, or when it cannot be told, no picture of a screen is made.
+/// Whether a password may be being typed. Secure keyboard input is how macOS shows it from outside, whichever program has it, and a picture
+/// cannot be made in part: with it on, or when it cannot be told, no picture of a screen or of a window as bytes is made.
 fn not_typing(mac: &impl Mac) -> Result<(), Refusal> {
     match mac.secure_input() {
         Some(false) => Ok(()),
         Some(true) => Err(Refusal::Typing),
-        None => Err(Refusal::Platform("whether a password is being typed cannot be told, so no picture of the screen is made".into())),
+        None => Err(Refusal::Platform("whether a password is being typed cannot be told, so no picture is made".into())),
     }
 }
 
@@ -2048,6 +2065,57 @@ fn png_header(path: &Path) -> Option<(u32, u32)> {
     let mut head = [0u8; 24];
     std::fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
     super::png_size(&head)
+}
+
+// ---- a window as bytes -----------------------------------------------------------------------------------
+
+/// A picture of the approved window as bytes, for the agent, to the size and the weight that it named: a PNG and its size, and nothing that names a file; none of it is kept. It is
+/// made for the look that the agent holds (`seen`) and only when nothing protected can be in it (`nothing_protected`). The window, the keyboard and the elements are looked at once
+/// more after it is made, as they were before it, so that whatever came into the window or took it over while the system was making the picture refuses it and what was made is dropped.
+fn window_bytes(session: &Session, mac: &mut impl Mac, armed: &Armed, window: &Window, seen: &Look, epoch: u64, fit: Fit) -> Result<Value, Refusal> {
+    if !mac.can_record() {
+        return Err(Refusal::NoRecording);
+    }
+    nothing_protected(&seen.roots)?;
+    not_typing(mac)?;
+    still_the_window(armed, mac, &session.registry, window)?;
+    let png = match mac.window_png(window, fit.side, fit.bytes) {
+        Ok(png) => png,
+        // A picture that the system could not make of a window that has gone is a refusal in the word for the window, and not the system's.
+        Err(why) => {
+            still_the_window(armed, mac, &session.registry, window)?;
+            return Err(Refusal::Platform(why));
+        }
+    };
+    let (width, height) = checked_picture(&png, fit)?;
+    if mac.now_ms() >= armed.ends_at {
+        return Err(Refusal::Expired);
+    }
+    still_the_window(armed, mac, &session.registry, window)?;
+    not_typing(mac)?;
+    let again = look(armed, mac, window, epoch)?;
+    nothing_protected(&again.roots)?;
+    if again.frame != seen.frame {
+        return Err(Refusal::Stale);
+    }
+    Ok(json!({ "mime": "image/png", "width": width, "height": height, "data": crate::mcp::base64(&png) }))
+}
+
+/// Whether nothing protected can be in a picture of the window, which is all that `masked` says of one. A password field anywhere in the window refuses it, and so does a tree that was not
+/// read to the end: what was left unread could hold one, and nothing here can hide one place of a picture.
+fn nothing_protected(roots: &[AxNode]) -> Result<(), Refusal> {
+    if shows_a_password(roots) {
+        return Err(Refusal::SecretInView);
+    }
+    if !read_to_the_end(roots) {
+        return Err(Refusal::Platform("the window has more elements than can be read, so that nothing protected is in it cannot be told: no picture is made".into()));
+    }
+    Ok(())
+}
+
+/// Whether the walk of the tree stopped nowhere (`omitted_children` is what it left unread, at its depth and at its count).
+fn read_to_the_end(roots: &[AxNode]) -> bool {
+    roots.iter().all(|node| node.omitted_children == 0 && read_to_the_end(&node.children))
 }
 
 // ---- the screen just before an action ----------------------------------------------------------------------
@@ -2417,6 +2485,9 @@ trait Mac {
     fn picture_dir(&mut self) -> Result<PathBuf, String>;
     /// A picture of the window, a PNG in `out`, at most `widest` pixels wide.
     fn window_picture(&mut self, window: &Window, out: &Path, widest: u32) -> Result<(), String>;
+    /// A picture of the window, by its number and never by an area of the screen, as the bytes of a PNG that is no longer than `side` pixels on its longest side and no heavier
+    /// than `bytes`, or why it could not be made so. Nothing of it is left on the computer when this returns, and what it says of a failure names no file and no folder.
+    fn window_png(&mut self, window: &Window, side: u32, bytes: u64) -> Result<Vec<u8>, String>;
     /// A picture of the whole screen of the display, as the bytes of a PNG that is no longer than `side` pixels on its longest side and no
     /// heavier than `bytes`, or why it could not be made so. Nothing of it is left on the computer when this returns.
     fn display_png(&mut self, display: &Display, side: u32, bytes: u64) -> Result<Vec<u8>, String>;
@@ -2477,6 +2548,16 @@ impl Mac for RealMac {
         platform::capture(window.id, out)?;
         shrink(out, widest);
         Ok(())
+    }
+    fn window_png(&mut self, window: &Window, side: u32, bytes: u64) -> Result<Vec<u8>, String> {
+        // As a screen is: the system writes a capture to a file and to nothing else, so the file is made in the person's own folder and is gone, however this ends, before
+        // anything is done with what was read of it. What goes to an agent in a failure says what failed and not where: no place on this computer is named.
+        static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let dir = self.picture_dir().map_err(|_| "a folder for the picture that only the person can open could not be made".to_string())?;
+        let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let file = Scratch(dir.join(format!("window-bytes-{}-{made}.png", window.id)));
+        platform::capture(window.id, &file.0).map_err(|_| "the window could not be pictured (is it minimised, or on another desktop?)".to_string())?;
+        fit_png(&file.0, side, bytes, fit_side)
     }
     fn display_png(&mut self, display: &Display, side: u32, bytes: u64) -> Result<Vec<u8>, String> {
         // The system writes a capture to a file and to nothing else, so the file is made in the person's own folder and is gone, however this
@@ -2742,7 +2823,25 @@ fn fit_side(path: &Path, side: u32) {
     }
 }
 
-/// A file that is taken away when it goes out of scope, however that comes about: a picture of a screen is never left in the folder.
+/// The bytes of the PNG in `file`, once `shrink` has made it no longer than `side` pixels on its longest side and, if it is still heavier than `bytes`, smaller by a quarter at a time down
+/// to a side that still says something: or why that cannot be done. The file is the caller's to take away, and nothing that is said of a failure names it.
+fn fit_png(file: &Path, side: u32, bytes: u64, mut shrink: impl FnMut(&Path, u32)) -> Result<Vec<u8>, String> {
+    let mut longest = side;
+    loop {
+        shrink(file, longest);
+        let png = read_png(file).map_err(|_| "the picture could not be read".to_string())?;
+        if png.len() as u64 <= bytes {
+            return Ok(png);
+        }
+        let next = longest - longest / 4;
+        if next < SCREEN_LEAST_SIDE || next >= longest {
+            return Err(format!("the picture cannot be made as light as {bytes} bytes"));
+        }
+        longest = next;
+    }
+}
+
+/// A file that is taken away when it goes out of scope, however that comes about: a picture of a screen, or of a window as bytes, is never left in the folder.
 struct Scratch(PathBuf);
 
 impl Drop for Scratch {
@@ -2841,6 +2940,7 @@ pub(crate) mod tests {
     use super::*;
 
     mod display;
+    mod window;
 
     /// The names and words of the fixture are made up: no window, name or text of a person is in any of it.
     const FIXTURE_PID: i32 = 7001;
@@ -2920,7 +3020,7 @@ pub(crate) mod tests {
         /// the bound it was given (a fault of it, when it does not).
         png_weight: usize,
         png_ignores_bounds: bool,
-        /// Why the platform cannot picture a screen, when it cannot.
+        /// Why the platform cannot picture a screen, or a window as bytes, when it cannot.
         capture_fails: Option<String>,
         /// A change that comes while a picture of a screen is being made, after the screen and the keyboard were looked at and before the
         /// picture is given: the person takes their yes back, say.
@@ -3240,6 +3340,29 @@ pub(crate) mod tests {
             }
             let wide = (window.width.round() as u32).min(widest);
             self.write_picture(out, wide, (window.height * f64::from(wide) / window.width).round() as u32)
+        }
+        fn window_png(&mut self, window: &Window, side: u32, bytes: u64) -> Result<Vec<u8>, String> {
+            self.pictures_taken += 1;
+            self.pictured_ids.push(window.id);
+            if let Some(interlock) = &self.takes_over {
+                interlock.pause(Why::Manual);
+            }
+            if let Some(change) = self.while_pictured.take() {
+                change(self);
+            }
+            // The system gives no picture of a number that no window has, and it keeps to the bound or says that it cannot: a made-up picture of the window
+            // is as large in pixels as the window is in points on the first screen, as a screen of that size would be.
+            if !self.windows.iter().any(|one| one.id == window.id) {
+                return Err("the window could not be pictured".to_string());
+            }
+            if let Some(why) = &self.capture_fails {
+                return Err(why.clone());
+            }
+            let scale = self.displays.first().map_or(1.0, |display| display.scale);
+            let as_a_screen = Display { id: window.id, x: window.x, y: window.y, width: window.width, height: window.height, scale };
+            let png = self.screen_png(&as_a_screen, side, bytes)?;
+            self.last_png = Some(png.clone());
+            Ok(png)
         }
         fn display_png(&mut self, display: &Display, side: u32, bytes: u64) -> Result<Vec<u8>, String> {
             self.pictures_taken += 1;
@@ -4049,6 +4172,9 @@ pub(crate) mod tests {
             fn window_picture(&mut self, window: &Window, out: &Path, widest: u32) -> Result<(), String> {
                 self.0.window_picture(window, out, widest)
             }
+            fn window_png(&mut self, window: &Window, side: u32, bytes: u64) -> Result<Vec<u8>, String> {
+                self.0.window_png(window, side, bytes)
+            }
             fn display_png(&mut self, display: &Display, side: u32, bytes: u64) -> Result<Vec<u8>, String> {
                 self.0.display_png(display, side, bytes)
             }
@@ -4582,7 +4708,8 @@ pub(crate) mod tests {
         assert_eq!(used, ["can_control", "can_record", "capture", "front", "press_element_if", "resize", "tree", "windows"]);
         // And what it is given to do with the computer is only this. MENDED to the new fact (a screen is given as bytes and never as a file, and
         // nothing is pictured while a password may be being typed): `display_picture` is gone, `display_png` and `secure_input` are new, and
-        // both only read: neither moves the mouse, types or posts anything.
+        // both only read: neither moves the mouse, types or posts anything. MENDED again for a window given as bytes: `window_png` is new and
+        // is what `window_picture` is, a picture by the window's number that is returned and not left on the disk.
         let seam = code.split("trait Mac {").nth(1).and_then(|rest| rest.split("\n}\n").next()).expect("the seam of the platform");
         let mut names: Vec<&str> = seam
             .lines()
@@ -4611,6 +4738,7 @@ pub(crate) mod tests {
                 "watch",
                 "watching",
                 "window_picture",
+                "window_png",
                 "windows"
             ]
         );
@@ -4746,8 +4874,9 @@ pub(crate) mod tests {
             ("a number and not a flag", json!({ "image": 1 })),
             ("nothing and not a flag", json!({ "image": null })),
             // MENDED to the new fact: a picture of a screen is asked for like this too, with a lease for a screen (`tests/display.rs`), so the
-            // row that refused `scope: display` is gone; what stays refused here is a size and a weight for a window, which has no such bound.
-            ("a size and a weight for a window", json!({ "image": { "max_side": 64, "max_bytes": 1000 } })),
+            // row that refused `scope: display` is gone; and a size and a weight are asked for a window now as well (it is given as bytes then,
+            // `tests/window.rs`), so the row that refused them is gone too. What stays refused is a size that is not a number.
+            ("a size that is not a number", json!({ "image": { "max_side": "big", "max_bytes": 1000 } })),
         ];
         for (what, more) in table {
             let mut asked = rig.request("preview", json!({ "frame": frame }));
