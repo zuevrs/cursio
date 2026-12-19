@@ -117,6 +117,45 @@ fn the_files_of_a_reply_are_the_ones_it_was_given_as_they_were_when_they_were_ad
 }
 
 #[gpui_kit::test]
+fn a_reply_whose_file_is_in_a_folder_that_does_not_answer_is_refused_by_the_name_of_the_file_and_goes_once_the_folder_answers(cx: &mut TestAppContext) {
+    use crate::testkit::stuck_disk::{hold_out, until_back};
+    let _link = crate::terminal::pretend_link_up();
+    let (_guard, _handle, terminal, view) = chat_window(cx, true, vec![hello("Codex", "reply-silent")]);
+    // A folder of this test's own: no other test asks under a place of it.
+    let folder = crate::testkit::scratch::fresh("reply-silent");
+    let path = folder.join("reply-notes.txt");
+    std::fs::write(&path, "the notes of the reply").unwrap();
+    let (file, _) = crate::chat_ui::reply_file(&path).expect("a plain file can go");
+    let who = view.read_with(cx, |view, cx| view.reply_who(cx));
+    // The folder stops answering, for the sheet that adds a file to a reply and for the reply that says it. The file is a real one, so a reply that reads it all the same is the one that goes.
+    let (adding, saying) = (crate::stuck_disk::place_of("attach", &folder), crate::stuck_disk::place_of("reply", &folder));
+    let (adding_out, saying_out) = (hold_out(&adding), hold_out(&saying));
+    match crate::chat_ui::reply_file(&path) {
+        Err(said) => assert!(said.contains("reply-notes.txt") && said.contains("took too long"), "the sheet says which file did not go, and why: {said}"),
+        Ok(_) => panic!("a file whose folder does not answer is not known to be one that can go"),
+    }
+    forget_told();
+    // The file that was added before is not known to be as it was: the reply is refused by the name of the file, nothing is told, and no record of a message is made.
+    let refused = reply_as(cx, &view, &who, WORDS, std::slice::from_ref(&file));
+    assert!(matches!(&refused, Err(Why::Files(Trouble::NotAnswering(name))) if name.as_str() == "reply-notes.txt"), "{refused:?}");
+    assert!(said_so().is_empty(), "nothing was told to the agent: {:?}", said_so());
+    assert!(terminal.read_with(cx, |terminal, _| terminal.sends().records().is_empty()), "and no record of a message was made");
+    // A Thread that is another one by now is refused for that, and its disk is not asked about.
+    let elsewhere = Who { agent: "no-such-agent".into(), ..who.clone() };
+    assert_eq!(reply_as(cx, &view, &elsewhere, WORDS, std::slice::from_ref(&file)).map(|_| ()), Err(Why::Moved(Moved::Agent)));
+    assert!(said_so().is_empty(), "nothing was told to the agent: {:?}", said_so());
+    adding_out.send(()).unwrap();
+    saying_out.send(()).unwrap();
+    until_back(&adding);
+    until_back(&saying);
+    // The folder answers, and the file is as it was when it was added: the same reply goes, once, with its file, and the file can be added to a reply again.
+    let sent = reply_as(cx, &view, &who, WORDS, std::slice::from_ref(&file));
+    assert!(sent.is_ok(), "{sent:?}");
+    assert!(matches!(&said_so()[..], [Input::Say { text, files }] if text == WORDS && files == &[path.to_string_lossy().into_owned()]), "{:?}", said_so());
+    assert!(crate::chat_ui::reply_file(&path).is_ok(), "a file whose folder has answered can be added to a reply");
+}
+
+#[gpui_kit::test]
 fn a_reply_beside_a_turn_at_work_waits_behind_it_and_a_thread_that_steers_by_its_own_setting_takes_it_into_the_turn(cx: &mut TestAppContext) {
     let _link = crate::terminal::pretend_link_up();
     let mut said = vec![hello("Codex", "reply-work")];

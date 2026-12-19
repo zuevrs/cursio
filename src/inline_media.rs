@@ -15,6 +15,9 @@
 
 use std::ops::Range;
 
+#[cfg(test)]
+mod same_name_tests;
+
 /// What the id of the chip of a placed file begins with; the rest is the file's path, which is what names a file among the files of a message (two files with the same name are two paths).
 pub const TAG: &str = "attach:";
 

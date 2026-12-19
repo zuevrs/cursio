@@ -9,6 +9,9 @@
 
 use crate::graphemes;
 
+#[cfg(test)]
+mod look_tests;
+
 /// The most files that go with one answer.
 pub const MOST_FILES: usize = 5;
 /// The most that one of them may weigh: ten megabytes.
@@ -35,6 +38,8 @@ pub enum Refused {
     NotAFile { name: String },
     /// Its name has a line break or another control character in it (U+2028 and U+2029 too), which would put a line of its own in the words of the answer.
     NameBreaks { name: String },
+    /// The folder that it is in did not answer in a moment (`Look::Silent`): it is neither known to be there nor known to be gone, so it is left out for now and the same file may be offered again.
+    NotAnswering { name: String },
 }
 
 impl Refused {
@@ -45,6 +50,8 @@ impl Refused {
             Refused::TooLarge { name } => format!("{name} is not attached: it is larger than {} MB", MOST_BYTES >> 20),
             Refused::NotAFile { name } => format!("{name} is not attached: it is not a file"),
             Refused::NameBreaks { name } => format!("{name} is not attached: its name has a line break in it"),
+            // The words that the composer says of a file that its folder did not give up in a moment (`io_words::why` for a timeout).
+            Refused::NotAnswering { name } => tr_f!("{name} was not attached: {why}", name = name, why = tr!("it took too long")),
         }
     }
 }
@@ -87,6 +94,69 @@ pub fn admit(held: &[String], offered: &[Offer<'_>]) -> (Vec<String>, Vec<Refuse
             kept.push(offer.path.to_string());
         }
     }
+    (kept, refused)
+}
+
+/// What the window found when it asked the disk about one path that was offered (`look`). The answers are told apart because they ask for different things: a path that is `Gone` is refused as one
+/// that is not a file, a path whose folder did not answer is `Silent` and is refused in its own words (`Refused::NotAnswering`) and may be offered again, and a path that is `There` is judged by what it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    /// The disk answered: how many bytes lie at the path, and whether it is a file.
+    There { size: u64, is_file: bool },
+    /// The disk answered that nothing can be read at the path.
+    Gone,
+    /// The folder did not answer in a moment, or a question that was asked of it before has not come back yet.
+    Silent,
+}
+
+impl Look {
+    /// What `said`, the answer of the disk, comes to: a failure of the kind `TimedOut` is a folder that did not answer (`stuck_disk::asked_in` says it so for a folder that is out), and every other failure
+    /// is a path that cannot be read, which is a path that is not there for what is attached.
+    pub fn of(said: std::io::Result<(u64, bool)>) -> Look {
+        match said {
+            Ok((size, is_file)) => Look::There { size, is_file },
+            Err(error) if error.kind() == std::io::ErrorKind::TimedOut => Look::Silent,
+            Err(_) => Look::Gone,
+        }
+    }
+}
+
+/// What the disk says of `path` (its size, and whether it is a file, as `stat` reads them), asked on a thread of its own and waited for a moment, as what a person offers by hand is asked (`stuck_disk::asked_in`).
+/// A folder that does not answer is `Silent` and the window goes on; a folder that has not answered is not asked a second time while the first question is out, so the files of it that follow in the same drop are
+/// turned away at once and a sibling folder is not waited behind it. `stat` is what reads the disk (the window gives it `std::fs::metadata`), so that a test can give one that does not come back.
+pub fn look(path: &std::path::Path, stat: impl FnOnce(&std::path::Path) -> std::io::Result<(u64, bool)> + Send + 'static) -> Look {
+    let asked = path.to_path_buf();
+    heard(crate::stuck_disk::asked_in("attach", path, move || stat(&asked)))
+}
+
+/// `look` for what a key or a frame asks (a card that is come back to, with the files that were kept for it): the disk is waited for a blink (`stuck_disk::looked_in`) and not for the moment that a press waits. A folder that
+/// is out for one of the two is out for the other.
+pub fn look_in_passing(path: &std::path::Path, stat: impl FnOnce(&std::path::Path) -> std::io::Result<(u64, bool)> + Send + 'static) -> Look {
+    let asked = path.to_path_buf();
+    heard(crate::stuck_disk::looked_in("attach", path, move || stat(&asked)))
+}
+
+/// What the disk said, or nothing, which is a folder that did not answer.
+fn heard(answer: Option<std::io::Result<(u64, bool)>>) -> Look {
+    Look::of(answer.unwrap_or_else(|| Err(std::io::ErrorKind::TimedOut.into())))
+}
+
+/// `admit` for paths that the disk was asked about (`look`), each with what it said. The ones that were `Silent` take no place among the files, are not counted against `MOST_FILES` and are refused in their own
+/// words (`Refused::NotAnswering`) after the refusals of the others, so that the first thing the person reads is about a file that is known; one that is held already is not refused for the silence of its folder, and
+/// one that is named twice is refused once. The files that are kept stay in the order that they were held and offered in.
+pub fn admit_looked(held: &[String], looked: &[(&str, Look)]) -> (Vec<String>, Vec<Refused>) {
+    let mut offered: Vec<Offer<'_>> = Vec::with_capacity(looked.len());
+    let mut silent: Vec<&str> = Vec::new();
+    for &(path, look) in looked {
+        match look {
+            Look::There { size, is_file } => offered.push(Offer { path, size: Some(size), is_file }),
+            Look::Gone => offered.push(Offer { path, size: None, is_file: false }),
+            Look::Silent if held.iter().any(|kept| kept == path) || silent.contains(&path) => {}
+            Look::Silent => silent.push(path),
+        }
+    }
+    let (kept, mut refused) = admit(held, &offered);
+    refused.extend(silent.into_iter().map(|path| Refused::NotAnswering { name: name_of(path) }));
     (kept, refused)
 }
 

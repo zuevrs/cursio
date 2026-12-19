@@ -134,6 +134,8 @@ pub enum Trouble {
     NoPictures(String),
     /// The file is not what it was when it was added (gone, or changed).
     Changed(String),
+    /// The folder of the file did not answer in a moment: the file is neither known to be gone nor known to have changed, so nothing was said in this Thread, and another try asks the disk again.
+    NotAnswering(String),
 }
 
 impl Trouble {
@@ -142,6 +144,7 @@ impl Trouble {
             Trouble::OtherComputer => tr!("Files cannot go to another computer").to_string(),
             Trouble::NoPictures(name) => tr_f!("Its agent takes no pictures: {name}", name = name),
             Trouble::Changed(name) => tr_f!("A file changed or is gone: {name}", name = name),
+            Trouble::NotAnswering(name) => tr_f!("{shown} is not answering.", shown = name),
         }
     }
 }

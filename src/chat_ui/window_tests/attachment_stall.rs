@@ -2,8 +2,11 @@
 //! the disk did not say, and the files that answer and the words of the draft are kept. The stand-in for the folder is a question that is out for the place that the look asks under and does not come back
 //! (`stuck_disk::hold_out`); a window that reads the file all the same is the one that fails, so the files here are DELETED for real where the old read would have said so, and the guard must not take
 //! the silence of the folder for that. A folder that has answered says what is there: a file that is gone is told gone, and the same files are put on again once the folder answers.
+//! The card of a question that keeps its answer takes files the same way: the files put on it from a folder that does not answer are said so in the card's own line and the others stay, and the files kept
+//! for a question that is come back to are all held and not waited for.
 //! No agent runs, and nothing is sent that a test does not say.
 
+use super::ask_attach::{asked, question};
 use super::draft_stash::{key, on_a_link, write};
 use super::format_keys::{field_with, press, undo};
 use super::send_recovery::{all_notes, said_count, send_with};
@@ -220,4 +223,61 @@ fn copied_pictures_in_a_folder_that_does_not_answer_stay_their_paths_and_nothing
     until_back(&place);
     let (pictures, words) = crate::chat_ui::paste_files::sort(vec![silent.clone(), fine.clone()]);
     assert_eq!((pictures, words), (vec![silent, fine], Vec::<PathBuf>::new()), "once the folder has answered both go along");
+}
+
+/// The files on the card of the question, each as it is kept: by its path, as two files may have one name.
+fn on_the_card(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<String> {
+    cx.update(|cx| view.read(cx).ask.files.paths())
+}
+
+/// What the card says next to its field of the files that were refused.
+fn card_line(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<String> {
+    cx.update(|cx| view.read(cx).ask.files.said().map(str::to_string))
+}
+
+/// The path as the card keeps it, and as the program is told it.
+fn kept_as(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+#[gpui_kit::test]
+fn files_put_on_the_card_of_a_question_from_a_folder_that_does_not_answer_are_refused_in_its_line_and_the_picture_of_the_same_name_that_answers_is_kept_and_the_other_comes_when_it_answers(cx: &mut TestAppContext) {
+    let (away, here) = two_folders("stall-card");
+    // Two pictures of one name in two folders: the path tells them apart. The one in the folder that does not answer is the first of the two that are put on.
+    let (far, near) = (made(&away, "shot.png"), made(&here, "shot.png"));
+    let (_guard, _handle, _terminal, view) = asked(cx, question(true, true, None));
+    let place = place_of("attach", &away);
+    let release = hold_out(&place);
+    let before = waited();
+    // Both are real files that could be read at once, so a card that reads them all the same is the one that holds the far one.
+    cx.update(|cx| view.update(cx, |view, cx| view.ask_attach(&[far.clone(), near.clone()], cx)));
+    assert_eq!(on_the_card(cx, &view), [kept_as(&near)], "the picture that answers is kept at its own path, and the one in the folder that does not answer is not put in its place");
+    assert_eq!(card_line(cx, &view).as_deref(), Some("shot.png was not attached: it took too long"), "the card says which file did not go, in the words that a read that took too long has");
+    assert!(waited() - before < quick(), "and nothing waited for the folder that does not answer: {:?}", waited() - before);
+    assert!(said_so().is_empty(), "nothing is told while the files are only chosen: {:?}", said_so());
+    release.send(()).unwrap();
+    until_back(&place);
+    cx.run_until_parked();
+    assert_eq!(on_the_card(cx, &view), [kept_as(&near)], "an answer that comes late puts nothing on the card by itself");
+    // The folder answers: the same picture is put on again, and is the second of the two, each at its own path.
+    cx.update(|cx| view.update(cx, |view, cx| view.ask_attach(std::slice::from_ref(&far), cx)));
+    assert_eq!(on_the_card(cx, &view), [kept_as(&near), kept_as(&far)], "the picture goes with the answer once the folder has answered, and the one that went before it stays first");
+    assert_eq!(card_line(cx, &view), None, "and nothing is said of it");
+}
+
+#[test]
+fn the_files_kept_for_a_question_that_is_come_back_to_are_all_held_and_nothing_waits_for_the_folder_that_does_not_answer() {
+    let (away, here) = two_folders("stall-kept");
+    // Two pictures of one name that the program kept for the question, the first in the folder that stops answering.
+    let (far, near) = (made(&away, "shot.png"), made(&here, "shot.png"));
+    let kept = vec![kept_as(&far), kept_as(&near)];
+    let place = place_of("attach", &away);
+    let release = hold_out(&place);
+    let before = waited();
+    // A key or a frame sets the card up again with them (`ask_sync`), and each is looked at once more.
+    let card = crate::chat_ui::ask_files::AskFiles::seeded(&kept);
+    assert_eq!(card.paths(), kept, "both are held, in the order that the program kept them, each at its own path: a folder that does not answer is no reason to let go of a file");
+    assert!(waited() - before < quick(), "and nothing waited for that folder: {:?}", waited() - before);
+    release.send(()).unwrap();
+    until_back(&place);
 }

@@ -98,7 +98,7 @@ pub(super) fn file_mark(path: &str) -> KeptFile {
 }
 
 /// What the disk says now of each file that went with a message, asked one by one, each under the folder that holds it: a folder that does not answer holds back its own files for a blink and not the files of another.
-struct Looked<'a> {
+pub(super) struct Looked<'a> {
     marks: &'a [KeptFile],
     /// The answer for each of `marks`, in their order.
     seen: Vec<Seen>,
@@ -106,13 +106,13 @@ struct Looked<'a> {
 
 impl<'a> Looked<'a> {
     /// Each of `marks` asked of the disk for a look of `kind` (`file_seen`), waiting `patience` for it.
-    fn of(marks: &'a [KeptFile], kind: &str, patience: std::time::Duration) -> Self {
+    pub(super) fn of(marks: &'a [KeptFile], kind: &str, patience: std::time::Duration) -> Self {
         Looked { marks, seen: marks.iter().map(|mark| file_seen(kind, &mark.path, patience)).collect() }
     }
 
     /// What `send_policy::files_problem` asks of the disk: the size and the time of the file at `path`, or none where the disk said that no file lies there. A file whose folder did not answer stands as it was marked:
     /// a folder that is silent is no reason to say that a file is gone or has changed (`silent` says which did not answer).
-    fn stat(&self, path: &str) -> Option<(u64, u64)> {
+    pub(super) fn stat(&self, path: &str) -> Option<(u64, u64)> {
         let (mark, seen) = self.marks.iter().zip(&self.seen).find(|(mark, _)| mark.path == path)?;
         match *seen {
             Seen::There { size, modified } => Some((size, modified)),
@@ -122,7 +122,7 @@ impl<'a> Looked<'a> {
     }
 
     /// The first file whose folder did not answer.
-    fn silent(&self) -> Option<&str> {
+    pub(super) fn silent(&self) -> Option<&str> {
         self.marks.iter().zip(&self.seen).find(|(_, seen)| **seen == Seen::Silent).map(|(mark, _)| mark.path.as_str())
     }
 }

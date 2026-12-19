@@ -544,6 +544,14 @@ fn files_are_flagged_for_the_thread_that_cannot_take_them_and_for_no_other() {
 }
 
 #[test]
+fn a_file_whose_folder_does_not_answer_is_said_so_by_name_and_is_no_file_that_changed_and_may_be_tried_again() {
+    let silent = Trouble::NotAnswering("План работ.pdf".into());
+    assert_eq!(silent.words(), "План работ.pdf is not answering.");
+    assert_ne!(silent.words(), Trouble::Changed("План работ.pdf".into()).words(), "a file that is not known is no file that changed or is gone");
+    assert!(Why::Files(silent).may_try_again(), "the press on the row asks the disk again");
+}
+
+#[test]
 fn the_line_over_the_list_counts_each_place_that_has_a_row_and_no_other() {
     let mut group = Group::gather(vec![thread(1, Some("a")), thread(2, Some("b")), thread(3, Some("c")), thread(4, Some("d"))]);
     group.toggle(3);

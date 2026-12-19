@@ -870,12 +870,14 @@ fn lines_in(bytes: &[u8]) -> Option<usize> {
     Some(ends + usize::from(bytes.last().is_some_and(|&last| last != b'\n')))
 }
 
-/// The lines of the file at `path`, which is `size` bytes long, when it is worth counting them (a text that is not too long).
+/// The lines of the file at `path`, which is `size` bytes long, when it is worth counting them (a text that is not too long). The file is read on a thread of the disk's own and waited for a moment (`stuck_disk::asked_in`): a file
+/// whose folder answered for its size and not for its bytes (a mount that stalls, a file that the system has to fetch first) is a file whose lines are not counted, and the window goes on.
 fn count_lines(path: &Path, size: u64) -> Option<usize> {
     if size == 0 || size > COUNT_LINES_UP_TO {
         return None;
     }
-    lines_in(&std::fs::read(path).ok()?)
+    let asked = path.to_path_buf();
+    crate::stuck_disk::asked_in("attach", path, move || std::fs::read(&asked).ok().and_then(|bytes| lines_in(&bytes))).flatten()
 }
 
 /// `std::fs::metadata` for what a person asked for by hand (a drop, a pick, a paste, a draft that is put back), asked of the disk on a thread of its own and waited for a moment (`stuck_disk::asked_in`): a file in a folder

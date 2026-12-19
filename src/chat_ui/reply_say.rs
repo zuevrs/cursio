@@ -51,7 +51,8 @@ fn added_of(file: &KeptFile) -> Added {
 pub(crate) fn reply_file(path: &std::path::Path) -> Result<(KeptFile, bool), String> {
     let name = called_in_words(path);
     let Some(text) = path.to_str() else { return Err(not_attached_words(&name, tr!("its name is not text"))) };
-    let meta = std::fs::metadata(path).map_err(|error| not_attached_words(&name, &crate::io_words::why_at(path, &error)))?;
+    // Asked of the disk on a thread of its own and waited for a moment, as the field of a Thread asks it (`attach_judged`): a file in a folder that does not answer is one that `took too long`, and the sheet goes on.
+    let meta = metadata_in_time(path).map_err(|error| not_attached_words(&name, &crate::io_words::why_at(path, &error)))?;
     if !meta.is_file() {
         let what = crate::io_words::kind_words(&meta.file_type()).unwrap_or(tr!("it is a folder"));
         return Err(not_attached_words(&name, what));
@@ -170,7 +171,13 @@ impl ChatView {
         if let Some(problem) = reply_group::problem(hand.words) {
             return Err(Why::Text(problem));
         }
-        if let Some(problem) = send_policy::files_problem(hand.files, unsent::file_now) {
+        // The files are asked of the disk on threads of their own and waited for a moment, as a press on a card that says a message again asks them (`unsent::Looked`): a file whose folder does not answer is neither
+        // gone nor changed, and a reply that cannot tell what its file is does not go. Nothing is said in this Thread, the row says which file is not answering, and the press on it asks the disk again.
+        let looked = unsent::Looked::of(hand.files, "reply", crate::stuck_disk::patience_asked());
+        if let Some(path) = looked.silent() {
+            return Err(Why::Files(reply_group::Trouble::NotAnswering(name_of(path))));
+        }
+        if let Some(problem) = send_policy::files_problem(hand.files, |path| looked.stat(path)) {
             let (send_policy::FileProblem::Missing(path) | send_policy::FileProblem::Changed(path)) = problem;
             return Err(Why::Files(reply_group::Trouble::Changed(name_of(&path))));
         }

@@ -8,8 +8,13 @@
 //! question when it is come back to (`Shape::files`, `AskFiles::seeded`), so that going back and on loses none.
 
 use super::*;
-use crate::answer_files::{self, Offer};
+use crate::answer_files::{self, Look};
 use crate::design::Lit;
+
+/// What the disk says of a path that is offered or kept for the card: how many bytes lie there, and whether it is a file. It is asked on a thread of the disk's own (`answer_files::look`), never on the window's.
+fn stat(path: &Path) -> std::io::Result<(u64, bool)> {
+    std::fs::metadata(path).map(|meta| (meta.len(), meta.is_file()))
+}
 
 /// What the window keeps of the files of the card that asks.
 #[derive(Default)]
@@ -31,12 +36,17 @@ struct Held {
 
 impl AskFiles {
     /// The files of a question of a set that is come back to: the ones that the program kept for it (`Shape::files`), each as it is on the
-    /// disk now. The program looks at them again when it is said them (`Input::Attach`), and refuses in a note one that has gone since.
+    /// disk now. The program looks at them again when it is said them (`Input::Attach`), and refuses in a note one that has gone since. A key or a
+    /// frame comes here, so the disk is waited for a blink (`answer_files::look_in_passing`): a file in a folder that does not answer is held with
+    /// no size and no lines, which is no reason to let go of it, and the card is drawn without waiting.
     pub(super) fn seeded(paths: &[String]) -> AskFiles {
         let held = paths
             .iter()
             .map(|path| {
-                let size = std::fs::metadata(path).map_or(0, |meta| meta.len());
+                let size = match answer_files::look_in_passing(Path::new(path), stat) {
+                    Look::There { size, .. } => size,
+                    Look::Gone | Look::Silent => 0,
+                };
                 Held { path: path.clone(), size, lines: count_lines(Path::new(path), size) }
             })
             .collect();
@@ -68,15 +78,27 @@ impl ChatView {
         !self.ask.draft.sent && self.ask_takes_files(cx)
     }
 
-    /// Asks which files are to go with the answer.
+    /// Which question the card is of: the ask, and the place of the question in its set.
+    fn asking_now(&self, cx: &App) -> Option<(u64, usize)> {
+        self.ask_now(cx).map(|(ask, _)| (ask.id, ask.shape.step.map_or(0, |(at, _)| at)))
+    }
+
+    /// Asks which files are to go with the answer. The picker stays open as long as the person takes, and the card may be another question when it answers (the agent withdrew it, or the set was paged
+    /// on from another window): what it brings is for the question that asked, and is not put on a stranger's card.
     pub(super) fn ask_pick_files(&mut self, cx: &mut Context<Self>) {
         if !self.ask_files_open(cx) {
             return;
         }
+        let asking = self.asking_now(cx);
         let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some(tr!("Attach").into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = asked.await {
-                this.update(cx, |this, cx| this.ask_attach(&paths, cx)).ok();
+                this.update(cx, |this, cx| {
+                    if this.asking_now(cx) == asking {
+                        this.ask_attach(&paths, cx);
+                    }
+                })
+                .ok();
             }
         })
         .detach();
@@ -88,21 +110,21 @@ impl ChatView {
         if !self.ask_files_open(cx) {
             return;
         }
-        let metas: Vec<Option<std::fs::Metadata>> = paths.iter().map(|path| std::fs::metadata(path).ok()).collect();
-        let offers: Vec<Offer<'_>> = paths
-            .iter()
-            .zip(&metas)
-            .filter_map(|(path, meta)| {
-                let text = path.to_str()?;
-                Some(Offer { path: text, size: meta.as_ref().map(|meta| meta.len()), is_file: meta.as_ref().is_some_and(|meta| meta.is_file()) })
-            })
-            .collect();
-        let (kept, refused) = answer_files::admit(&self.ask.files.paths(), &offers);
+        // The disk is asked once for each path, on a thread of its own and waited for a moment (`answer_files::look`): a file in a folder that does not answer is told from one that is not there, is refused in its own
+        // words and may be offered again, and the files after it in the same drop go on. What the disk said of a file is what it is judged by and what its card shows: it is not asked a second time.
+        let looked: Vec<(&str, Look)> = paths.iter().filter_map(|path| Some((path.to_str()?, answer_files::look(path, stat)))).collect();
+        let (kept, refused) = answer_files::admit_looked(&self.ask.files.paths(), &looked);
         for path in kept {
             if self.ask.files.held.iter().any(|file| file.path == path) {
                 continue;
             }
-            let size = std::fs::metadata(&path).map_or(0, |meta| meta.len());
+            let size = looked
+                .iter()
+                .find_map(|&(offered, look)| match look {
+                    Look::There { size, .. } if offered == path => Some(size),
+                    _ => None,
+                })
+                .unwrap_or(0);
             let lines = count_lines(Path::new(&path), size);
             self.ask.files.held.push(Held { path, size, lines });
         }
