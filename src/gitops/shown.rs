@@ -11,6 +11,7 @@
 
 use chardetng::EncodingDetector;
 use encoding_rs::{Encoding, ISO_2022_JP, UTF_8, WINDOWS_1252};
+use std::collections::HashSet;
 
 /// The most bytes of the lines of one file that the detector is given. What it needs to tell is in the first of them, and a file that is all in one encoding costs no more to read than a part of it.
 const MOST_FED: usize = 64 * 1024;
@@ -111,6 +112,13 @@ fn beyond_ascii(text: &[u8]) -> usize {
     text.iter().filter(|byte| **byte >= 0x80).count()
 }
 
+/// The bytes beyond ASCII in the words of `text` that no line before it in the file had (a word is what stands between two bytes of white space), and the words are taken as seen. A change that takes out a
+/// line and puts one in (a number or a name is what differs) has the same words in both, and the same letters say what they say once: counted twice, two bytes of Cyrillic pass for the three that a guess
+/// of Western text needs and six bytes for the twelve of any other encoding, and the numbers above were measured on pieces of lines, each counted once.
+fn new_beyond<'a>(text: &'a [u8], seen: &mut HashSet<&'a [u8]>) -> usize {
+    text.split(u8::is_ascii_whitespace).filter(|word| word.iter().any(|byte| *byte >= 0x80) && seen.insert(*word)).map(beyond_ascii).sum()
+}
+
 /// The most bytes beyond ASCII that follow one another in the text.
 fn in_a_row(text: &[u8]) -> usize {
     let (mut most, mut now) = (0, 0);
@@ -121,15 +129,19 @@ fn in_a_row(text: &[u8]) -> usize {
     most
 }
 
-/// The encoding that the lines of one file are in, where they say enough to tell (the numbers above); none for a file that has no line that is not UTF-8.
+/// The encoding that the lines of one file are in, where they say enough to tell (the numbers above, with each word of them counted once); none for a file that has no line that is not UTF-8.
 fn reader(rows: &[Row]) -> Option<&'static Encoding> {
     let mut legacy = rows.iter().filter(|row| row.part == Part::Legacy).peekable();
     legacy.peek()?;
     let mut detector = EncodingDetector::new();
     let (mut fed, mut beyond, mut longest) = (0, 0, 0);
+    // No guess needs more than the larger of the two numbers: a file that has that many stops being counted, and `seen` stays as small as the count.
+    let (enough, mut seen) = (LEAST_WESTERN.max(LEAST_OTHER), HashSet::new());
     for row in legacy {
         let text = text_of(row.bytes);
-        beyond += beyond_ascii(text);
+        if beyond < enough {
+            beyond += new_beyond(text, &mut seen);
+        }
         longest = longest.max(in_a_row(text));
         if fed < MOST_FED {
             detector.feed(text, false);

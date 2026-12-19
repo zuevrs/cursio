@@ -54,24 +54,29 @@ fn lossy(bytes: &[u8]) -> String {
 const ABOVE: &str = "    // 初始化数据库连接 café";
 const BELOW: &str = "    // Größe der Schrift 中文";
 
-/// A changed pair of lines of every cut of every comment, alone, with lines of UTF-8 around it, and with the note that git writes for a file that has no end after its last line.
+/// A changed pair of lines of every cut of every comment, alone, with lines of UTF-8 around it, and with the note that git writes for a file that has no end after its last line. The comment is in both
+/// lines of the pair (a number beside it is what changed), and in a second pair the line put in has a cut of another comment of the same language, so that the two lines have no word in common and what each
+/// says of the encoding is added.
 fn hunks() -> Vec<(String, Vec<Row>)> {
     let mut all = Vec::new();
     for (encoding, comments) in comments() {
-        for comment in comments {
+        for (at, comment) in comments.iter().enumerate() {
             let letters = comment.chars().count();
             for cut in [1, 2, 3, 5, 8, letters] {
                 if cut > letters {
                     continue;
                 }
                 let text: String = comment.chars().take(cut).collect();
-                let changed = vec![encoded(encoding, b'-', &format!("    let x = 30; // {text}")), encoded(encoding, b'+', &format!("    let x = 60; // {text}"))];
-                let around = [vec![utf8_row(b' ', ABOVE)], changed.clone(), vec![utf8_row(b' ', BELOW)]].concat();
-                let noted = [changed.clone(), vec![(b'\\', NOTE.to_vec())]].concat();
-                let name = format!("{} {text:?}", encoding.name());
-                all.push((format!("{name}, alone"), changed));
-                all.push((format!("{name}, with UTF-8 around"), around));
-                all.push((format!("{name}, with the note"), noted));
+                let other: String = comments[(at + 1) % comments.len()].chars().take(cut).collect();
+                for (kind, put_in) in [("the same comment", &text), ("another comment", &other)] {
+                    let changed = vec![encoded(encoding, b'-', &format!("    let x = 30; // {text}")), encoded(encoding, b'+', &format!("    let x = 60; // {put_in}"))];
+                    let around = [vec![utf8_row(b' ', ABOVE)], changed.clone(), vec![utf8_row(b' ', BELOW)]].concat();
+                    let noted = [changed.clone(), vec![(b'\\', NOTE.to_vec())]].concat();
+                    let name = format!("{} {text:?}, {kind}", encoding.name());
+                    all.push((format!("{name}, alone"), changed));
+                    all.push((format!("{name}, with UTF-8 around"), around));
+                    all.push((format!("{name}, with the note"), noted));
+                }
             }
         }
     }

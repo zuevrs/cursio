@@ -142,6 +142,8 @@ mod shown_tests;
 #[cfg(test)]
 mod shown_ends_tests;
 #[cfg(test)]
+mod shown_both_sides_tests;
+#[cfg(test)]
 mod legacy_repo_tests;
 #[cfg(test)]
 mod head_file_tests;
