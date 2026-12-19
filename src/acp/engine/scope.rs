@@ -11,8 +11,9 @@
 //! the id, and by what the card of the agent says of that id (`vendors::power::mode_row`), never by the name, which the agent may change, and never by a guess. What an agent says of its options
 //! before it has answered the request for its session is said of a session that is not up (Devin does, for the session it loads and for one it begins): it is no word of what the Thread has, and
 //! is not kept as that (`Guard::begun`). A value that is wider, or that is not known to be as narrow (an id that no row names, or none said at all), holds what would be sent: the messages stay
-//! where they are and are shown waiting, with a line that says what changed, until the person presses Send now on one or picks an access. A narrower value holds nothing and is said. An agent whose card has no row for its modes is not
-//! touched: nothing is known of it here, and nothing is held for it.
+//! where they are and are shown waiting, with a line that says what changed, until the person presses Send now on one or picks an access. A narrower value holds nothing and is said. A pick that is wider than
+//! what the Thread had is the person's word only where the agent has it: where the agent refuses it, does not answer it or says another, what the Thread had is what it is judged by (`Guard::picked_over`). An agent whose
+//! card has no row for its modes is not touched: nothing is known of it here, and nothing is held for it.
 
 use super::*;
 use crate::vendors::power::{Level, mode_row};
@@ -78,6 +79,9 @@ pub(super) struct Guard {
     /// The session that the Thread went back to and the agent would not open, while a new one is begun in its place (`scope_gives_up`): what the Thread had is what was kept for that one, and the new
     /// session is judged by it when it comes up, once.
     given_up: Option<String>,
+    /// What the Thread had before the person picked an access that is wider than it, until the agent says an access of its own: a pick is their word for what the Thread has only where the agent has
+    /// it. An agent that refuses it, does not answer it, or takes it and says another does not give the Thread more than it had, and what is said of the Thread is what it had, not the pick.
+    picked_over: Option<Scope>,
 }
 
 /// The words of a value that the person reads: its name, and its id where the agent gave none.
@@ -158,6 +162,10 @@ impl Engine {
         self.scope.restoring = None;
         self.scope.ready = false;
         self.scope.fresh = false;
+        // A pick that the agent has not answered goes with the Thread to the session that is made again for it, over what it stood in the place of; a Thread that is opened again has none.
+        if !carrying {
+            self.scope.picked_over = None;
+        }
         if !self.scope_tracked() {
             return;
         }
@@ -217,13 +225,15 @@ impl Engine {
     /// The settings were told. Where nobody compares, the value that the agent says is what the Thread has. Where a session was made again, it is judged now, if it is time. True where that
     /// is settled, or a hold is let go of: what waited for it may go.
     pub(super) fn scope_look(&mut self, out: &mut Vec<Out>) -> bool {
-        if !self.scope_tracked() || self.before_answer() || self.access_change_waits() {
+        // An agent that is let go of says nothing: what its chip shows then is what the person picked, and a pick is not an access that the agent has.
+        if !self.scope_tracked() || self.before_answer() || self.access_change_waits() || self.phase == Phase::Asleep {
             return false;
         }
         let now = self.access_now();
         let Some(was) = self.scope.restoring.clone() else {
             if let Some(now) = now {
                 self.scope.seen = Some(now);
+                self.scope.picked_over = None;
                 self.scope_write();
             }
             return false;
@@ -232,9 +242,19 @@ impl Engine {
             return false;
         }
         let shift = self.scope_shift(&was, now.as_ref());
+        // A pick that is wider than what the Thread had is the person's word only where the agent has it. Where the agent refused it, did not answer it, or took it and says another, it is judged as if it
+        // had not been made: by what the Thread had, which is also what is said of it (`scope_chosen`).
+        let (was, shift) = match self.scope.picked_over.clone() {
+            Some(over) if shift != Shift::Same => {
+                let shift = self.scope_shift(&over, now.as_ref());
+                (over, shift)
+            }
+            _ => (was, shift),
+        };
         match (shift, now) {
             (Shift::Same | Shift::Narrower, Some(now)) => {
                 self.scope.restoring = None;
+                self.scope.picked_over = None;
                 self.scope.seen = Some(now.clone());
                 self.scope_write();
                 if shift == Shift::Narrower {
@@ -277,7 +297,8 @@ impl Engine {
     }
 
     /// The person picks an access: that is their word for what the Thread has, whatever the agent came up with. Where something waits for the access, it waits for the agent to have the one that was
-    /// picked, and not for the request: an agent that refuses it keeps what waits where it was, and says again what it has.
+    /// picked, and not for the request: an agent that refuses it keeps what waits where it was, and says again what it has. A pick that is known to be wider than what the Thread had is that word
+    /// only where the agent has it (`Guard::picked_over`): where it does not, what the Thread had is what is said and judged.
     pub(super) fn scope_chosen(&mut self, id: &str, value: &str) {
         if !self.scope_tracked() {
             return;
@@ -285,6 +306,9 @@ impl Engine {
         let chosen = access_of(&self.settings).filter(|setting| setting.id == id).and_then(|setting| setting.choices.iter().find(|choice| choice.value == value));
         let Some(choice) = chosen else { return };
         let picked = Scope { agent: self.who.clone(), value: choice.value.clone(), name: words_of(choice) };
+        // What the Thread had before the pick: what an earlier pick that the agent has not answered stood over, else what it had when the session was made again, else what the agent last said.
+        let had = self.scope.picked_over.take().or_else(|| self.scope.restoring.clone()).or_else(|| self.scope.seen.clone());
+        self.scope.picked_over = had.filter(|had| self.scope_shift(had, Some(&picked)) == Shift::Broader);
         if self.scope.held.is_some() || self.scope.restoring.is_some() {
             self.scope.restoring = Some(picked.clone());
             self.scope.ready = true;
@@ -298,6 +322,7 @@ impl Engine {
             return;
         }
         self.scope.restoring = None;
+        self.scope.picked_over = None;
         if let Some(now) = self.access_now() {
             self.scope.seen = Some(now);
             self.scope_write();

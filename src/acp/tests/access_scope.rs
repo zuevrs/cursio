@@ -20,6 +20,8 @@ const RECORDED: &str = include_str!("real_asks/codex-2.13.0-guardian.json");
 
 // What the Thread had, where the agent will not open the session it goes back to and a new one is begun in its place, is in `access_scope/refused_restore.rs`.
 mod refused_restore;
+// What a pick of the person's and what an agent says late, or not at all, are worth as evidence of what the Thread had, is in `access_scope/access_evidence.rs`.
+mod access_evidence;
 
 /// A permission profile of the person's config as the adapter lists it: the value that it is picked by, its name and its line.
 type Profile = (&'static str, &'static str, &'static str);
