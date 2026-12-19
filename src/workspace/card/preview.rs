@@ -695,6 +695,11 @@ impl Workspace {
         self.panes.get(&asker).is_some_and(|pane| pane.shows_chat()).then_some(asker)
     }
 
+    /// The Thread that has the keys now, if the pane in front is one: the pane that a file asked for now is asked for by (`Preview::asker`).
+    fn preview_asking_pane(&self) -> Option<PaneId> {
+        self.tabs.get(self.active).map(|tab| tab.focused).filter(|id| self.panes.get(id).is_some_and(|pane| pane.shows_chat()))
+    }
+
     /// The root folder of the project whose file is being read, if one is.
     pub(in crate::workspace) fn preview_project_root(&self) -> Option<&Path> {
         self.files.card.preview.as_ref().map(|preview| preview.root.as_path())
@@ -777,7 +782,7 @@ impl Workspace {
         };
         let out = reading.as_ref().map(|_| Out { watch: crate::controls::SlowWatch::begin(cx), form: Form::Natural });
         // The Thread that had the keys when the file was asked for is the one that `Add to prompt` writes to, wherever the file is read (in the panel).
-        let asker = self.tabs.get(self.active).map(|tab| tab.focused).filter(|id| self.panes.get(id).is_some_and(|pane| pane.shows_chat()));
+        let asker = self.preview_asking_pane();
         let file = path.clone();
         self.files.card.put_away();
         self.files.card.preview = Some(Preview {

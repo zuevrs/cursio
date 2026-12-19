@@ -9,7 +9,7 @@ mod socket;
 mod thread;
 
 pub use disk::{bytes_on_disk, cluster_of};
-pub use file::file_identity;
+pub use file::{file_identity, held_identity};
 pub use program::{end_program_since, program_of, runs_since};
 pub use socket::socket_has_hung_up;
 pub use thread::thread_cpu;

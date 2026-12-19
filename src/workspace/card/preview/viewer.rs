@@ -65,6 +65,12 @@ impl Workspace {
         };
         if self.files.card.preview.as_ref().is_none_or(|preview| preview.path != path) {
             self.preview_open(path, window, cx);
+        } else {
+            // The peek stays on the file it was on, and the Thread that asks for it now is the one that has the keys, not the one that had them when the peek was first opened: `Add to prompt` goes to it.
+            let asker = self.preview_asking_pane();
+            if let Some(preview) = self.files.card.preview.as_mut() {
+                preview.asker = asker;
+            }
         }
         let Some(preview) = self.files.card.preview.as_mut().filter(|preview| preview.path == path && !preview.far) else { return };
         // What the peek has of the file is what it had: another asking of the same file keeps the text that was read under the new one.
@@ -221,3 +227,6 @@ impl Workspace {
         cx.notify();
     }
 }
+
+#[cfg(test)]
+mod identity_tests;

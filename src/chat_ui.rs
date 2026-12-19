@@ -1676,8 +1676,9 @@ pub enum ChatEvent {
     /// send and show it, a pin or a leave-out asks for it again, and `Switch to ...` says which payload the person saw. The window answers with the card (`ChatView::show_handoff_preview`) and makes the
     /// switch only with exactly the payload that was approved (`Workspace::handoff_preview_ask`).
     HandoffPreview { switch: handoff_preview::Switch, ask: handoff_preview::PreviewAsk },
-    /// A line `Open with TITLE` of a file chip's menu was pressed (`viewer_lines`): the file that the chip names, found as `Open` finds it, and the viewer of the plugin that was chosen (its id and the viewer's id
-    /// in its manifest). The window checks that the viewer is still offered for this file, reads the file for it and shows what it drew in the Files panel (`Workspace::plugin_view_file`); nothing is read here.
+    /// A line `Open with TITLE` of a file chip's menu was pressed (`viewer_lines`): the file that the menu was opened for (the chip's own path, and not what its words find now), and the viewer of the plugin that
+    /// was chosen (its id and the viewer's id in its manifest). The window checks that the viewer is still offered for this file, reads the file for it and shows what it drew in the Files panel
+    /// (`Workspace::plugin_view_file`); nothing is read here.
     OpenFileWith { path: PathBuf, plugin: String, viewer: String },
     /// `This project` or `All projects` on the card that offers to keep a correction that was made by hand to dictated words (`dictation_terms.rs`): the entry that was offered, and the
     /// project and the computer the words were typed in. The window asks the entries again, and writes the one entry only when the offer still says what is kept

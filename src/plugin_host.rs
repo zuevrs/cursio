@@ -5434,6 +5434,9 @@ mod luau_kind_tests;
 mod file_viewers_tests;
 #[cfg(test)]
 mod viewer_grant_tests;
+// What a viewer is given when what lies at the chosen file's place is changed at the last moment: a link out of the project, a folder, another file, nothing.
+#[cfg(test)]
+mod viewer_identity_tests;
 #[cfg(test)]
 mod luau_files_tests;
 #[cfg(test)]

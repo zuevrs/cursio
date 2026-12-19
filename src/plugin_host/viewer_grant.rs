@@ -8,7 +8,9 @@
 //!
 //! The file is looked at before it is read, and what is looked at is the file as the disk has it NOW and not as a menu listed it a moment ago: the path is followed to the real file (`os_fs::canonical`), the
 //! real file lies inside the project that was named, once links are followed (a link that leaves the project is refused, though its name lies in it), it is a plain file (a folder, a pipe or a device
-//! is not), and the file that is opened is the file that was looked at (its identity, size and time written do not change between the look and the opening). A file that is not there is `Gone`.
+//! is not), and the file that is opened is the file that was looked at (its identity, size and time written do not change between the look and the opening). With the file open the way to it is followed
+//! once more, and the file that is held must be the one that the way leads to now, inside the project (a name that was put to a link, or to another file, after it was judged is not the file that was judged).
+//! A file that is not there is `Gone`.
 
 use super::*;
 use serde_json::Value;
@@ -62,6 +64,34 @@ fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
     a.len() == b.len() && a.modified().ok() == b.modified().ok()
 }
 
+/// What the file that is held open is on its disk, whatever it is called (`meta` is what it said of itself): its device and number on a Unix, its volume and number on Windows. None where the system gives none.
+fn held_identity(file: &std::fs::File, meta: &std::fs::Metadata) -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        let _ = file;
+        crate::os_fs::file_identity(meta)
+    }
+    #[cfg(windows)]
+    {
+        let _ = meta;
+        crate::os_query::held_identity(file)
+    }
+}
+
+/// What the name `path` leads to is on its disk, in the same two numbers (`meta` is what the system said of it).
+fn named_identity(path: &Path, meta: &std::fs::Metadata) -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        let _ = path;
+        crate::os_fs::file_identity(meta)
+    }
+    #[cfg(windows)]
+    {
+        let _ = meta;
+        crate::os_query::file_identity(path)
+    }
+}
+
 fn failed(error: &std::io::Error) -> Refusal {
     if error.kind() == std::io::ErrorKind::NotFound { Refusal::Gone } else { Refusal::Unreadable(crate::io_words::why(error)) }
 }
@@ -83,20 +113,51 @@ pub fn read(root: &Path, path: &Path) -> Result<Granted, Refusal> {
     read_up_to(root, path, MAX_BYTES)
 }
 
-/// `read` with the most bytes that is said, so that a test need not write a quarter of a megabyte.
-pub(crate) fn read_up_to(root: &Path, path: &Path, most: usize) -> Result<Granted, Refusal> {
-    let root = crate::os_fs::canonical(root).map_err(|_| Refusal::Gone)?;
+/// The moments of a read at which a test puts the file's place to something else, as a program that is quick enough could: after the way to the file was followed, after the file was looked at, and after
+/// it was opened. A read that a person asked for goes through them without a pause.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stage {
+    Resolved,
+    Looked,
+    Opened,
+}
+
+/// `path` followed to the real file, which lies inside `root` (as `os_fs::canonical` has it) and is not the root itself.
+fn inside(root: &Path, path: &Path) -> Result<PathBuf, Refusal> {
     let file = crate::os_fs::canonical(path).map_err(|error| failed(&error))?;
-    if file == root || !file.starts_with(&root) {
+    if file == root || !file.starts_with(root) {
         return Err(if file == root { Refusal::NotAFile } else { Refusal::Outside });
     }
+    Ok(file)
+}
+
+/// `read` with the most bytes that is said, so that a test need not write a quarter of a megabyte.
+pub(crate) fn read_up_to(root: &Path, path: &Path, most: usize) -> Result<Granted, Refusal> {
+    read_between(root, path, most, |_| {})
+}
+
+/// `read_up_to` that calls `between` at each `Stage`, so that a test can change what lies at the file's place at the very moment that matters.
+pub(crate) fn read_between(root: &Path, path: &Path, most: usize, mut between: impl FnMut(Stage)) -> Result<Granted, Refusal> {
+    let root = crate::os_fs::canonical(root).map_err(|_| Refusal::Gone)?;
+    let file = inside(&root, path)?;
+    between(Stage::Resolved);
     let looked = std::fs::metadata(&file).map_err(|error| failed(&error))?;
     if !looked.is_file() {
         return Err(Refusal::NotAFile);
     }
+    between(Stage::Looked);
     let mut opened = open(&file).map_err(|error| failed(&error))?;
     let held = opened.metadata().map_err(|error| failed(&error))?;
     if !held.is_file() || !same_file(&looked, &held) {
+        return Err(Refusal::Gone);
+    }
+    between(Stage::Opened);
+    // The name was followed to a file and judged before the file was opened, and a name can be put to another file in between: a link out of the project, a folder, a new file. The file that is held is
+    // the one that the name leads to NOW, inside the project, or it is not read.
+    let file = inside(&root, &file)?;
+    let now = std::fs::metadata(&file).map_err(|error| failed(&error))?;
+    let moved = held_identity(&opened, &held).zip(named_identity(&file, &now)).is_some_and(|(held, now)| held != now);
+    if !now.is_file() || moved {
         return Err(Refusal::Gone);
     }
     let size = held.len();

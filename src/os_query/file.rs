@@ -36,6 +36,12 @@ const BACKUP_SEMANTICS: u32 = 0x0200_0000;
 pub fn file_identity(path: &Path) -> Option<(u64, u64)> {
     use std::os::windows::fs::OpenOptionsExt as _;
     let opened = std::fs::OpenOptions::new().access_mode(0).custom_flags(BACKUP_SEMANTICS).open(path).ok()?;
+    held_identity(&opened)
+}
+
+/// What a file that is open is on its disk: the two numbers that `file_identity` gives for a name that leads to it, so that a name can be asked whether it still leads to the file that is held. None where the
+/// volume gives no number.
+pub fn held_identity(opened: &std::fs::File) -> Option<(u64, u64)> {
     let mut information = FileInformation::default();
     // SAFETY: the file is open for the call, and `information` is memory of ours of the size that the system says.
     let told = unsafe { GetFileInformationByHandle(opened.as_raw_handle(), &mut information) };

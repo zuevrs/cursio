@@ -503,7 +503,7 @@ impl ChatView {
         let door = cx.weak_entity();
         let viewers = self.viewer_lines(&path, cx);
         let (open_door, add_door) = (door.clone(), door.clone());
-        let (add_path, copied, open_said) = (path.clone(), path.display().to_string(), said.clone());
+        let (add_path, copied, open_said) = (path.clone(), path.display().to_string(), said);
         let mut lines = vec![
             Line::new(tr!("Open"), "open", move |_, cx| {
                 open_door.update(cx, |this, cx| this.open_said_path(&open_said, cx)).ok();
@@ -513,9 +513,9 @@ impl ChatView {
             }),
         ];
         lines.extend(viewers.into_iter().map(|viewer| {
-            let (door, said) = (door.clone(), said.clone());
+            let (door, path) = (door.clone(), path.clone());
             Line::new(viewer.label.clone(), format!("view-{}-{}", viewer.plugin, viewer.viewer), move |_, cx| {
-                door.update(cx, |this, cx| this.open_said_path_with(&said, &viewer, cx)).ok();
+                door.update(cx, |this, cx| this.open_path_with(&path, &viewer, cx)).ok();
             })
         }));
         lines.push(Line::new(tr!("Copy path"), "copy", move |_, cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copied.clone()))));

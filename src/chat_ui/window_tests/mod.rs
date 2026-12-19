@@ -986,6 +986,8 @@ mod link_ask;
 mod link_to_file;
 // `Add to the Thread` in the menu of a link to a file and of a file chip (b3267).
 mod add_to_chat;
+// `Open with TITLE` in the menu of a file chip asks the window for the file that the menu was opened for.
+mod open_with;
 // The two ways of setting the calls that Cursor has beside `Grouped` and `Every call`, as a window draws them (b3269).
 mod calls_density;
 // The card over a shut search, fetch or search of the web: what the call found, as a short list (b3270).

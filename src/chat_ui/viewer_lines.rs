@@ -32,15 +32,12 @@ impl ChatView {
         self.viewer_source.as_ref().map(|source| source(cx, path)).unwrap_or_default()
     }
 
-    /// A line `Open with TITLE` of a chip's menu was pressed: the file is found as `Open` finds it (`turn::open_target`, from where the agent works), and the window is asked to open it with that viewer.
-    /// Nothing is read or sent here.
-    pub(super) fn open_said_path_with(&mut self, said: &str, line: &ViewerLine, cx: &mut Context<Self>) {
+    /// A line `Open with TITLE` of a chip's menu was pressed: the window is asked to open the file that the menu was opened for with that viewer. The words of the chip are not found again: the folder where the
+    /// agent works can have changed since the menu was drawn, and the same words would name another file than the one whose viewers were offered. Nothing is read or sent here.
+    pub(super) fn open_path_with(&mut self, path: &Path, line: &ViewerLine, cx: &mut Context<Self>) {
         if !self.local {
             return;
         }
-        let root = self.agent_root(cx).unwrap_or_default();
-        if let Some((path, _)) = turn::open_target(&root, said) {
-            cx.emit(ChatEvent::OpenFileWith { path, plugin: line.plugin.clone(), viewer: line.viewer.clone() });
-        }
+        cx.emit(ChatEvent::OpenFileWith { path: path.to_path_buf(), plugin: line.plugin.clone(), viewer: line.viewer.clone() });
     }
 }
