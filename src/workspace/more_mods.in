@@ -32,3 +32,5 @@ mod typed_keep;
 mod window_sight;
 // A new assistant made from an example keeps only its role and agents: its Projects, private folder, conversations and unknown keys stay with the example (`assistants/derive.rs`).
 #[cfg(all(test, feature = "offscreen"))] mod assistants_copy_scope_tests;
+// The part of a picture that is chosen to comment on goes into the draft of the Thread that asked, and into no other (`picture_sheet.rs`).
+#[cfg(all(test, feature = "offscreen"))] mod comment_part_tests;

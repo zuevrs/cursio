@@ -7,19 +7,21 @@
 //! (`ChatEvent::MarkUp`). What is drawn comes back as a copy of the picture (`Marked`) and takes the place of the picture in that Thread's field.
 //!
 //! And it opens for choosing a part of the picture to comment on (`open_region`, `ChatEvent::CommentOn`): the part comes back as a picture of its own (`Cropped`) and goes into the draft of the Thread
-//! that asked, at the caret, with the keyboard in its field. Nothing is sent.
+//! that asked, at the caret, with the keyboard in its field, and only if that Thread is still where it was (`put_part`). Nothing is sent.
 
+use super::tab_draft::Aim;
 use super::*;
 use crate::chat_ui::{ChatView, Cropped, GalleryEvent, Marked, PictureGallery, PictureViewer, ThreadPicture};
-use std::path::PathBuf;
+use crate::reasons::{Reason, Spot};
+use std::path::{Path, PathBuf};
 
 /// What a sheet is for besides showing the picture, and for which Thread.
 enum Use {
     Look,
     /// Drawing on the picture at this path, which goes along with what is written in the Thread.
     Draw(Entity<ChatView>, PathBuf),
-    /// Choosing a part to comment on, for the draft of the Thread.
-    Comment(Entity<ChatView>),
+    /// Choosing a part to comment on, for the draft of the Thread in this pane: the pane that asked, and the Thread that it held then.
+    Comment(PaneId, Entity<ChatView>),
 }
 
 impl Workspace {
@@ -35,10 +37,23 @@ impl Workspace {
         self.show_sheet(ThreadPicture::file(path.clone(), ""), Use::Draw(chat, path), window, cx);
     }
 
-    /// Opens the sheet for choosing a part of this picture to comment on, for `chat`: the part that is chosen is put into the draft of that Thread as a picture, and the picture itself is left as
-    /// it was.
-    pub(super) fn open_region(&mut self, picture: ThreadPicture, chat: Entity<ChatView>, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_sheet(picture, Use::Comment(chat), window, cx);
+    /// Opens the sheet for choosing a part of this picture to comment on, for `chat`, the Thread that `pane` holds: the part that is chosen is put into the draft of that Thread as a picture (`put_part`), and
+    /// the picture itself is left as it was.
+    pub(super) fn open_region(&mut self, picture: ThreadPicture, pane: PaneId, chat: Entity<ChatView>, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_sheet(picture, Use::Comment(pane, chat), window, cx);
+    }
+
+    /// The part that the sheet made goes into the draft of the Thread that asked for it, if that Thread is still the one that its pane holds and the pane would take a file let go on it (`draft_of`: the
+    /// tab and pane are where they were, the Thread is shown and not being switched, and it is on this computer). A Thread that was closed, taken out of its tab, replaced or put behind the agent's own
+    /// screen while the sheet was up is no recipient any more: the part is put in no other, where nobody would see it or the keyboard would be taken to it, and the person is told why. The part stays
+    /// where it was kept.
+    fn put_part(&mut self, pane: PaneId, asked: &Entity<ChatView>, part: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let recipient = self.tab_of_pane(pane).map(|ix| Aim::card(self.tabs[ix].id, pane));
+        match recipient.map(|aim| self.draft_of(aim, cx)) {
+            Some(Ok(draft)) if draft.chat == *asked => draft.chat.update(cx, |chat, cx| chat.attach_fragment(part, window, cx)),
+            Some(Err(refusal)) => self.say_plain_here(refusal.reason().at(Spot::Notice).to_string(), cx),
+            _ => self.say_plain_here(Reason::DropTabGone.at(Spot::Notice).to_string(), cx),
+        }
     }
 
     fn show_sheet(&mut self, picture: ThreadPicture, using: Use, window: &mut Window, cx: &mut Context<Self>) {
@@ -48,7 +63,7 @@ impl Workspace {
         let (theme, back_to) = (self.theme, window.focused(cx));
         let viewer = cx.new(|cx| match &using {
             Use::Draw(..) => PictureViewer::for_marking(picture, theme, back_to, cx),
-            Use::Comment(_) => PictureViewer::for_region(picture, theme, back_to, cx),
+            Use::Comment(..) => PictureViewer::for_region(picture, theme, back_to, cx),
             Use::Look => PictureViewer::new(picture, theme, back_to, cx),
         });
         let id = viewer.entity_id();
@@ -69,11 +84,8 @@ impl Workspace {
                 .detach();
             }
             // The part comes after the sheet has given the keyboard back (`close`), so the field that takes it is the one that has it at the end.
-            Use::Comment(chat) => {
-                cx.subscribe_in(&viewer, window, move |_, _, cropped: &Cropped, window, cx| {
-                    chat.update(cx, |chat, cx| chat.attach_fragment(&cropped.0, window, cx));
-                })
-                .detach();
+            Use::Comment(pane, chat) => {
+                cx.subscribe_in(&viewer, window, move |this, _, cropped: &Cropped, window, cx| this.put_part(pane, &chat, &cropped.0, window, cx)).detach();
             }
             Use::Look => {}
         }

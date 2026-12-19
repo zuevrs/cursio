@@ -889,6 +889,8 @@ mod rows_let_go;
 mod secret_to_card;
 // A block whose language is `visual`: code until the switch is on, then a card with its source and the reason; html is code; the switch reaches a Thread that is open.
 mod visual_html_card;
+// The pill `Comment` of a page that has no web view to point at asks for a part of the newest picture of the Thread, or says why it cannot.
+mod visual_comment_fallback;
 // A table of a CSV block that has more columns than the pane has room for goes sideways, and says so, so that the swipe of the tab list is not begun over it; a short table does not.
 mod visual_table_sideways;
 // A table in the words of an answer that goes on past the pane (the library draws it) has the soft edge of a block of code where it goes on; one that fits has none.

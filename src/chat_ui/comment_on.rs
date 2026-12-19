@@ -22,12 +22,15 @@ impl ChatView {
     }
 
     /// `Comment on an image…`: the newest picture that the Thread has is the one, and where it has none the system's dialog asks for an image of the person's own. The others are chosen from
-    /// by their own menu.
+    /// by their own menu. The row of the plus is dim where the Thread cannot take a picture, but the pill of a page that has no web view to point at (`visual::comment_of`) is offered whatever the Thread
+    /// is, so a press that finds no room for a picture says so, as the pill that points at the page does.
     pub(super) fn comment_on_an_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_comment_on_a_picture(cx) {
+            self.picture_note(tr!("This Thread cannot take a picture along with a comment").to_string(), cx);
             return;
         }
-        if let Some(newest) = self.gallery_pictures(cx).pop() {
+        // The gallery lists the newest first.
+        if let Some(newest) = self.gallery_pictures(cx).into_iter().next() {
             cx.emit(ChatEvent::CommentOn(newest));
             return;
         }

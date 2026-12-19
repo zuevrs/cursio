@@ -402,7 +402,7 @@ impl Workspace {
                 // `Comment on a part…` on a picture, or `Comment on an image…` of the plus: the sheet opens for choosing a part, and the part goes into the draft of this Thread.
                 ChatEvent::CommentOn(picture) => {
                     if let Some(chat) = this.panes.get(&id).and_then(|held| held.chat.clone()) {
-                        this.open_region(picture.clone(), chat, window, cx);
+                        this.open_region(picture.clone(), id, chat, window, cx);
                     }
                 }
                 // The cross of the line of tips under the field of the empty Thread: the setting that turns them off is written, and every Thread is told (`tips.rs`).
