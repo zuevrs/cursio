@@ -175,3 +175,27 @@ fn the_row_never_says_a_version_that_the_program_of_the_next_thread_does_not_say
         }
     }
 }
+
+/// `press` where the person's setup starts Codex by the line `line` (made-up words, as `[agent_program]` gives them); empty where the card's own line starts it.
+fn press_by(line: &[&str], installs: &[&Install], words: &[(&str, &OsStr)]) -> State {
+    let folders: Vec<&Path> = installs.iter().map(|install| install.folder()).collect();
+    let dirs: Vec<PathBuf> = folders.iter().map(|folder| folder.to_path_buf()).collect();
+    let update = VendorId::Codex.spec().update_line.expect("Codex has a line that updates it");
+    let way = fake_update::way(&folders, AMPLE).with_words(words).with_line(line.iter().map(|word| word.to_string()).collect());
+    in_place(&way, VendorId::Codex, update, &dirs, Some("0.45.0"))
+}
+
+#[test]
+fn a_line_of_the_persons_own_that_is_not_the_package_leaves_the_update_as_it_was_told_whatever_the_words_hold() {
+    // `[agent_program] codex = "/made/up/forks/codex-acp"`: Cursio puts no relay in front of a fork, so the word of the relay and the copy that is found are programs that this Thread does not run, and what
+    // the fork runs is not known here. The package at another version, and the card's own line, have the relay.
+    let computer = Computer::new("codex-own-line");
+    let (updated, pinned) = updated_and_pinned(&computer);
+    let _cursio = fake_update::as_cursio();
+    let relay = [(RELAY, pinned.program().as_os_str())];
+    assert_eq!(press_by(&["/made/up/forks/codex-acp"], &[&updated], &relay), done(), "a fork: nothing is known of what it runs, and the update stands as it was told");
+    updated.says("0.45.0");
+    assert_eq!(press_by(&["npx", "-y", "@agentclientprotocol/codex-acp@2.12.0"], &[&updated], &relay), stayed(), "the package at another version has the relay, which runs the program that the person named");
+    updated.says("0.45.0");
+    assert_eq!(press_by(&[], &[&updated], &relay), stayed(), "and so has the card's own line, as it always did");
+}

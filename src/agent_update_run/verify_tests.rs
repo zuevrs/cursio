@@ -236,11 +236,11 @@ fn the_reading_that_ends_a_followed_tab_lets_go_of_the_kept_version_only_where_i
     let computer = Computer::new("verify-tab-reading");
     let old = computer.install("old", "2.1.2");
     let dirs = [old.folder().to_path_buf()];
-    assert_eq!(read_after_update(VendorId::Claude, &dirs, Some("2.1.2")), Ok("2.1.2".to_string()));
+    assert_eq!(read_after_update(VendorId::Claude, &dirs, Some("2.1.2"), &[]), Ok("2.1.2".to_string()));
     assert!(fake_update::forgotten().is_empty(), "the version is the one that it was: nothing is known to have been changed");
     // The program is not written (its size and its time stay what they were, as a launcher's do): only what it says changes.
     old.says("2.1.9");
-    assert_eq!(read_after_update(VendorId::Claude, &dirs, Some("2.1.2")), Ok("2.1.9".to_string()));
+    assert_eq!(read_after_update(VendorId::Claude, &dirs, Some("2.1.2"), &[]), Ok("2.1.9".to_string()));
     let forgotten = fake_update::forgotten();
     assert!(forgotten.len() == 1 && same(&forgotten[0], old.program()), "{forgotten:?}");
 }
@@ -251,6 +251,6 @@ fn a_reading_that_finds_no_version_lets_go_of_nothing() {
     let old = computer.install("old", "2.1.2");
     let dirs = [old.folder().to_path_buf()];
     std::fs::remove_file(old.folder().join("version")).expect("the version of a stand-in copy goes");
-    assert!(read_after_update(VendorId::Claude, &dirs, Some("2.1.2")).is_err());
+    assert!(read_after_update(VendorId::Claude, &dirs, Some("2.1.2"), &[]).is_err());
     assert!(fake_update::forgotten().is_empty());
 }

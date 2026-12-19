@@ -182,7 +182,7 @@ impl Workspace {
         self.update.runs.retain(|run| run.key != key);
         let mut state = run::State::Idle;
         state.begin();
-        let (way, dirs, asked) = (self.update.way.clone(), self.update.places(), before);
+        let (way, dirs, asked) = (self.update.way.clone().with_line(self.agent_thread_line(vendor)), self.update.places(), before);
         let task = cx.spawn(async move |this, cx| {
             // The program that the window launches is found, the line is run and the version is read where the program stands, all off the window's thread (`run::in_place`).
             let came = cx.background_executor().spawn(async move { run::in_place(&way, vendor, line, &dirs, asked.as_deref()) }).await;
@@ -507,13 +507,20 @@ impl Workspace {
         self.agent_update_told(cx);
     }
 
+    /// The words that start a Thread of this agent where this window's setup has a line of its own for it, empty where the card's starts it (`thread_program::line_of`): an update that took is told for the
+    /// program that THAT line runs, so that a line that names another program or another adapter is not told as updated by the copy that Cursio found.
+    fn agent_thread_line(&self, vendor: crate::vendors::VendorId) -> Vec<String> {
+        crate::update_check::thread_program::line_of(vendor, &self.config)
+    }
+
     /// The agent's version is read again where the first check read it, off the window's thread; what it came to is told to the follow.
     fn agent_update_read(&self, pane: PaneId, key: &'static str, cx: &mut Context<Self>) -> Option<Task<()>> {
         let vendor = crate::vendors::by_key(key)?;
         let dirs = self.update.places();
         let before = self.update.follows.iter().find(|follow| follow.pane == pane).and_then(|follow| follow.before.clone());
+        let line = self.agent_thread_line(vendor);
         Some(cx.spawn(async move |this, cx| {
-            let read = cx.background_executor().spawn(async move { crate::update_check::agents::read_after_update(vendor, &dirs, before.as_deref()) }).await;
+            let read = cx.background_executor().spawn(async move { crate::update_check::agents::read_after_update(vendor, &dirs, before.as_deref(), &line) }).await;
             let _ = this.update(cx, |this, cx| this.agent_update_read_done(pane, read, cx));
         }))
     }
@@ -548,11 +555,12 @@ impl Workspace {
             return None;
         }
         let dirs = self.update.places();
+        let line = self.agent_thread_line(vendor);
         Some(cx.spawn(async move |this, cx| {
             for _ in 0..follow::POLLS {
                 cx.background_executor().timer(follow::POLL_EVERY).await;
-                let (places, was) = (dirs.clone(), before.clone());
-                let read = cx.background_executor().spawn(async move { crate::update_check::agents::read_after_update(vendor, &places, Some(&was)) }).await;
+                let (places, was, line) = (dirs.clone(), before.clone(), line.clone());
+                let read = cx.background_executor().spawn(async move { crate::update_check::agents::read_after_update(vendor, &places, Some(&was), &line) }).await;
                 let Ok(more) = this.update(cx, |this, cx| this.agent_update_polled(pane, read, cx)) else { break };
                 if !more {
                     break;

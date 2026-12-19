@@ -18,7 +18,8 @@ use std::path::{Path, PathBuf};
 /// and left the version where it was may have put the new one in place a moment after its end, so it is read once more before it is said that nothing changed; and a version that is still where it was
 /// is looked for in the other copies of the agent (`newer_copy`). What was kept of a version of the copies that were read is let go of (`catalogue::forget_version_of`): the answer is kept by the size and
 /// the time of the file, which an update can leave as they were. An update that took is last asked what the next Thread runs (`tied_to_thread`): the copy that the places have then, or the program
-/// that the person named, which may be another file than the one that was changed.
+/// that the person named, which may be another file than the one that was changed. Where the person's setup starts the agent by a line of its own, the Thread is asked of that line (`Way::line`): a line that
+/// the card does not know has no program that is known, and the update stands as it was told.
 pub fn in_place(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf], before: Option<&str>) -> State {
     let spec = vendor.spec();
     let program = crate::agents::find(spec.tui_binary, dirs);
@@ -64,7 +65,7 @@ pub(super) fn tied_to_thread(came: State, way: &Way, vendor: VendorId, program: 
     // The copy that said `now`: the one that the line was run for, or where the line took it away the one that the places have (`agents::read_at` looked for it so).
     let Some(updated) = program.filter(|program| program.exists()).map(Path::to_path_buf).or_else(|| crate::agents::find(vendor.spec().tui_binary, dirs)) else { return came };
     let says = |name: &str| way.says(name);
-    match thread_program::tie_to_thread(vendor, dirs, &says, crate::codex_bridge::is_cursio_itself(), &updated, now) {
+    match thread_program::tie_to_thread(vendor, dirs, way.line(), &says, crate::codex_bridge::is_cursio_itself(), &updated, now) {
         Tie::Took => came,
         Tie::Stayed { still, elsewhere } => State::Stayed { still, elsewhere: elsewhere.map(|(first, at)| Elsewhere { first, at, now: now.clone() }) },
         Tie::Unread { why } => unread(&why),

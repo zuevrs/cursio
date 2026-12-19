@@ -2,16 +2,23 @@
 //!
 //! Two ends of an update ask it: the press of `Update`, which runs the line itself (`agent_update_run::in_place`), and the end of a line that was typed into a tab (`agents::read_after_update`, which the
 //! window runs once when the tab's line is over and again every `follow::POLL_EVERY` after it). Both say a version for the agent, and both must say it of the program that a Thread will start: the copy that
-//! the places have then, or what the person's environment names (Claude Code: `CLAUDE_CODE_EXECUTABLE`; Codex: `CODEX_PATH`, then `CURSIO_CODEX`).
+//! the places have then, or what the person's environment names (Claude Code: `CLAUDE_CODE_EXECUTABLE`; Codex: `CODEX_PATH`, then `CURSIO_CODEX`). A Thread starts the line that the person's setup gives the agent
+//! where it has one of its own (`line_of`: `[agent_program]`, an `[[acp_agent]]` of the agent's name), so the rules above are asked of THAT line: the ones of the card hold for a line that the card knows, and
+//! for any other line nothing is known and the update stands as it was told.
 //!
 //! The person's words are asked by name and never kept (`person_says`), the program that they name is only asked its version, and nothing is run, moved or written. A test hands in the words of its own
-//! (`hear`, or the argument of the function that takes them): no test is given the environment of the computer that runs it.
+//! (`hear`, or the argument of the function that takes them): no test is given the environment of the computer that runs it. Only this window's environment is asked. The pane that hosts a Thread, and the
+//! session server that began it, have an environment of their own that is not read from here: a word that only they hold is not known, and a Thread that it sends to another program than the one that is found
+//! is not told apart from one that runs the found copy. Nor is the shared Codex server of a session that is gone back to (`codex_bridge`): it runs the process that it began with, and what version that is
+//! is not asked.
 
 use super::agents;
 use super::thread_tie::{self, Next, Tie};
+use crate::catalogue;
+use crate::config::Config;
 use crate::vendors::VendorId;
 use crate::vendors::npm_spec::Reach;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 /// The word of the person's environment that Codex's adapter runs as its `codex`, which is also what keeps Cursio's relay out of the way (`acp::cli::agent_command`).
@@ -53,31 +60,62 @@ impl Drop for Hearing {
     }
 }
 
-/// What the next Thread of `vendor`'s agent runs, as its adapter is handed it when the Thread begins. Claude Code: the copy that `dirs` have where the person's environment names no program of its own
-/// (`acp::cli::own_program_env`), else the program that the person named, which the adapter runs as it is. Codex: the order of `thread_tie::codex_next`. `says` is what the person's environment holds under a name,
-/// `is_cursio` whether this file is Cursio's own (the relay of Codex stands in the adapter's place only then). Any other agent has no program of its own handed to its adapter: none is known.
-pub(crate) fn next_thread(vendor: VendorId, dirs: &[PathBuf], says: &dyn Fn(&str) -> Option<OsString>, is_cursio: bool) -> Next {
+/// The words that start a Thread of `vendor`'s agent where the person's setup gives it a line of its own (`[agent_program]` by the agent's key, an `[[acp_agent]]` of the agent's name), as the catalogue merges them
+/// (`catalogue::merged`: the words that the palette starts a Thread with). Empty where the card's own line starts it: the person has none, theirs is the card's, or it is not a line that the catalogue takes (the agent
+/// starts as it did). The update asks the card's line then, as it always did. A Thread on another computer is no concern of this window's rows (`agent_update_says`).
+pub(crate) fn line_of(vendor: VendorId, config: &Config) -> Vec<String> {
+    let of_the_card = |entry: &catalogue::Entry| entry.kind == catalogue::Kind::Acp && crate::vendors::by_name(&entry.name) == Some(vendor);
+    let Some(known) = catalogue::builtin().into_iter().find(of_the_card) else { return Vec::new() };
+    match catalogue::merged(config).entries.into_iter().find(|entry| entry.id == known.id) {
+        Some(entry) if entry.command != known.command => entry.command,
+        _ => Vec::new(),
+    }
+}
+
+/// Whether the file that `word` names is the card's own program, by its name with the ending of a program taken off (`gemini.exe`): the way that `codex_bridge::is_codex_adapter` names a program.
+fn is_card_program(binary: &str, word: &str) -> bool {
+    crate::vendors::without_program_extension(crate::os_paths::last_part(word)).eq_ignore_ascii_case(binary)
+}
+
+/// What the next Thread of `vendor`'s agent runs, as the line that starts it hands its adapter the program when the Thread begins. `line` is the person's own line for the agent (`line_of`), empty where the card's
+/// own line starts it. A line of the person's own that starts the card's program itself by a whole place runs that file, whatever the agent's adapter would have been given (`thread_tie::program_next`). Else, Claude
+/// Code: the copy that `dirs` have where the person's environment names no program of its own (`acp::cli::own_program_env`), else the program that the person named, which the adapter runs as it is
+/// (`thread_tie::claude_next`); Codex: the order of `thread_tie::codex_next` for the npm package's adapter. Those rules are the card's, so only a line that the card knows has them: any other line is not known, and
+/// neither is any agent that has no program handed to an adapter. `says` is what the person's environment holds under a name, `is_cursio` whether this file is Cursio's own (the relay of Codex stands in the
+/// adapter's place only then).
+pub(crate) fn next_thread(vendor: VendorId, dirs: &[PathBuf], line: &[String], says: &dyn Fn(&str) -> Option<OsString>, is_cursio: bool) -> Next {
     let spec = vendor.spec();
+    if let Some(first) = line.first() {
+        let own = thread_tie::program_next(Some(OsStr::new(first)), is_card_program(spec.tui_binary, first));
+        if own != Next::Unknown {
+            return own;
+        }
+    }
+    let words: Option<Vec<String>> = if line.is_empty() {
+        spec.default_acp_command.map(|command| command.split_whitespace().map(str::to_string).collect())
+    } else {
+        Some(line.to_vec())
+    };
     match spec.acp_quirks.own_program().map(|own| own.reach) {
         Some(Reach::Variable(name)) => {
-            let Some(command) = spec.default_acp_command else { return Next::Unknown };
-            let command: Vec<String> = command.split_whitespace().map(str::to_string).collect();
-            if let Some((_, program)) = crate::acp::cli::own_program_env(&command, false, &|word| says(word).is_some(), dirs) {
-                return Next::Found(program);
-            }
-            says(name).and_then(|word| thread_tie::named_program(&word)).map_or(Next::Unknown, Next::Named)
+            let Some(command) = words else { return Next::Unknown };
+            let recognised = crate::vendors::acp_vendor(&command, "", false).is_some_and(|card| card.id == vendor);
+            let handed = crate::acp::cli::own_program_env(&command, false, &|word| says(word).is_some(), dirs).map(|(_, program)| program);
+            thread_tie::claude_next(recognised, handed, says(name).as_deref())
         }
         Some(Reach::Relay) if vendor == VendorId::Codex => {
-            thread_tie::codex_next(says(ADAPTER_WORD).as_deref(), says(RELAY_WORD).as_deref(), is_cursio, crate::agents::find(spec.tui_binary, dirs))
+            let Some(command) = words else { return Next::Unknown };
+            let found = crate::agents::find(spec.tui_binary, dirs);
+            thread_tie::codex_line_next(crate::codex_bridge::is_registry_adapter(&command), says(ADAPTER_WORD).as_deref(), says(RELAY_WORD).as_deref(), is_cursio, found)
         }
         _ => Next::Unknown,
     }
 }
 
-/// What an update that left the copy `updated` on `now` comes to for the program that the next Thread runs (`next_thread`, asked among `dirs` and what the person's shell has told Cursio since). Only a
-/// program that is another file than `updated` is started, and only for the version that it says.
-pub(crate) fn tie_to_thread(vendor: VendorId, dirs: &[PathBuf], says: &dyn Fn(&str) -> Option<OsString>, is_cursio: bool, updated: &Path, now: &str) -> Tie {
-    let next = next_thread(vendor, &crate::agents::with_shell_dirs(dirs), says, is_cursio);
+/// What an update that left the copy `updated` on `now` comes to for the program that the next Thread runs (`next_thread`, asked among `dirs` and what the person's shell has told Cursio since, for the line `line`).
+/// Only a program that is another file than `updated` is started, and only for the version that it says.
+pub(crate) fn tie_to_thread(vendor: VendorId, dirs: &[PathBuf], line: &[String], says: &dyn Fn(&str) -> Option<OsString>, is_cursio: bool, updated: &Path, now: &str) -> Tie {
+    let next = next_thread(vendor, &crate::agents::with_shell_dirs(dirs), line, says, is_cursio);
     thread_tie::tie(now, updated, &next, crate::agents::copies::same_file, crate::update_version::is_newer, |run| agents::read_exactly(vendor, run))
 }
 
@@ -85,22 +123,23 @@ pub(crate) fn tie_to_thread(vendor: VendorId, dirs: &[PathBuf], says: &dyn Fn(&s
 /// one that the places have (`agents::find`). Where the next Thread runs another file than that (`next_thread`), a version that the program says too is the version that the row may say, and one that it
 /// does not say is a version that nothing proves for it: what that program said before the line was never read, so whether the line changed it is not known, and the end is neither an update that took nor one
 /// that did not (`agents::OTHER_COPY`), which a poll reads as nothing. A program that does not say its version is told as it is, and so is a read that failed. Where nothing is known of what a Thread
-/// runs, or it is the copy that was read, the read stands.
-pub(crate) fn tied_read(vendor: VendorId, dirs: &[PathBuf], read: Result<String, String>) -> Result<String, String> {
-    tied_read_with(vendor, dirs, read, &person_says, crate::codex_bridge::is_cursio_itself())
+/// runs, or it is the copy that was read, the read stands. `line` is the person's own line for the agent (`line_of`), empty where the card's starts it.
+pub(crate) fn tied_read(vendor: VendorId, dirs: &[PathBuf], line: &[String], read: Result<String, String>) -> Result<String, String> {
+    tied_read_with(vendor, dirs, line, read, &person_says, crate::codex_bridge::is_cursio_itself())
 }
 
 /// `tied_read` with the person's words and the fact that this file is Cursio's own handed in.
 pub(super) fn tied_read_with(
     vendor: VendorId,
     dirs: &[PathBuf],
+    line: &[String],
     read: Result<String, String>,
     says: &dyn Fn(&str) -> Option<OsString>,
     is_cursio: bool,
 ) -> Result<String, String> {
     let Ok(now) = &read else { return read };
     let Some(updated) = crate::agents::find(vendor.spec().tui_binary, dirs) else { return read };
-    match tie_to_thread(vendor, dirs, says, is_cursio, &updated, now) {
+    match tie_to_thread(vendor, dirs, line, says, is_cursio, &updated, now) {
         Tie::Took => read,
         Tie::Stayed { .. } => Err(agents::OTHER_COPY.to_string()),
         Tie::Unread { why } => Err(why),

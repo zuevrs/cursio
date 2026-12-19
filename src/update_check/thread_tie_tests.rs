@@ -1,7 +1,7 @@
 //! What an update that took is for the program that the next Thread runs (`tie`), and which program that is for Codex (`codex_next`), with the disk, the places and the person's words given as plain values: no
 //! file is looked at, no program is started and no environment is read, and every place, word and version below is made up.
 
-use super::thread_tie::{codex_next, named_program, tie, Next, Tie};
+use super::thread_tie::{claude_next, codex_line_next, codex_next, named_program, program_next, tie, Next, Tie};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -178,4 +178,74 @@ fn a_codex_that_the_person_named_is_where_the_update_stayed_and_is_not_named_bac
     assert_eq!(tie("0.46.0", &found, &next, same, newer, says("0.46.0")), Tie::Took, "what runs is the adapter's word, and it says the new version");
     let next = runs(None, Some(other.to_str().unwrap()), true, Some(&found));
     assert_eq!(tie("0.46.0", &found, &next, same, newer, says("0.45.0")), Tie::Stayed { still: "0.45.0".into(), elsewhere: None }, "what runs is the relay's word");
+}
+
+// ---- a Thread that the person's own line starts: the facts of the line are handed in as plain values ------------------------------------------------------------------------------------------
+
+#[test]
+fn a_line_that_the_card_knows_is_told_as_the_cards_own_line_is() {
+    let (handed, theirs) = (place("handed"), place("theirs"));
+    assert_eq!(claude_next(true, Some(handed.clone()), None), Next::Found(handed.clone()), "no word of the person's: the copy that Cursio hands the adapter");
+    assert_eq!(claude_next(true, None, Some(theirs.as_os_str())), Next::Named(theirs.clone()), "a whole place of the person's: the adapter runs it as it is");
+    for word in ["", "claude", "bin/claude"] {
+        assert_eq!(claude_next(true, None, Some(OsStr::new(word))), Next::Unknown, "the word {word:?} names no place that is told apart");
+    }
+    assert_eq!(claude_next(true, None, None), Next::Unknown, "no copy handed and no word: none is known");
+}
+
+#[test]
+fn a_line_that_the_card_does_not_know_says_nothing_of_the_program_whatever_the_person_named_or_is_handed() {
+    let (handed, theirs) = (place("handed"), place("theirs"));
+    assert_eq!(claude_next(false, None, Some(theirs.as_os_str())), Next::Unknown, "a wrapper reads no word of Claude Code's");
+    assert_eq!(claude_next(false, Some(handed), Some(theirs.as_os_str())), Next::Unknown, "and is handed no copy");
+}
+
+#[test]
+fn only_a_line_that_runs_the_package_of_codex_has_the_relay_in_front_of_its_adapter() {
+    let (found, adapter, relay) = (place("found"), place("adapter"), place("relay"));
+    let cases = [
+        (None, None, true),
+        (None, None, false),
+        (None, Some(relay.as_os_str()), true),
+        (Some(adapter.as_os_str()), Some(relay.as_os_str()), true),
+        (Some(OsStr::new("codex")), None, true),
+        (Some(OsStr::new("")), Some(relay.as_os_str()), true),
+    ];
+    for (adapter_word, relay_word, is_cursio) in cases {
+        assert_eq!(
+            codex_line_next(true, adapter_word, relay_word, is_cursio, Some(found.clone())),
+            codex_next(adapter_word, relay_word, is_cursio, Some(found.clone())),
+            "the package's line is asked the card's order: {adapter_word:?} {relay_word:?} {is_cursio}"
+        );
+        assert_eq!(
+            codex_line_next(false, adapter_word, relay_word, is_cursio, Some(found.clone())),
+            Next::Unknown,
+            "any other line runs what it carries, whatever the person's environment holds: {adapter_word:?} {relay_word:?} {is_cursio}"
+        );
+    }
+}
+
+#[test]
+fn an_agent_that_is_its_own_program_is_known_only_where_the_line_names_its_file_by_a_whole_place() {
+    let nightly = place("nightly");
+    assert_eq!(program_next(Some(nightly.as_os_str()), true), Next::Named(nightly.clone()));
+    for first in [Some(OsStr::new("gemini")), Some(OsStr::new("./gemini")), Some(OsStr::new("bin/gemini")), Some(OsStr::new("")), None] {
+        assert_eq!(program_next(first, true), Next::Unknown, "{first:?}: a bare name is looked up by the Thread's own PATH, and a place that is relative is no whole place");
+    }
+    assert_eq!(program_next(Some(nightly.as_os_str()), false), Next::Unknown, "a launcher or a wrapper runs what it was written to run");
+}
+
+#[test]
+fn an_update_is_told_for_the_program_that_a_line_of_the_persons_own_names_and_for_no_other() {
+    let (updated, nightly) = (place("updated"), place("nightly"));
+    let by_line = |first: &Path, is_card_program: bool| program_next(Some(first.as_os_str()), is_card_program);
+    assert_eq!(
+        tie("2.1.9", &updated, &by_line(&nightly, true), same, newer, says("2.1.3")),
+        Tie::Stayed { still: "2.1.3".to_string(), elsewhere: None },
+        "the file that the line names says the old version: the update did not reach it, and its place is not told back"
+    );
+    assert_eq!(tie("2.1.9", &updated, &by_line(&nightly, true), same, newer, says("2.1.9")), Tie::Took, "it says the new one: the update took for the Thread");
+    assert_eq!(tie("2.1.9", &updated, &by_line(&updated, true), same, newer, never_read), Tie::Took, "the line names the copy that changed, and nothing is read");
+    assert_eq!(tie("2.1.9", &updated, &by_line(&nightly, false), same, newer, never_read), Tie::Took, "a wrapper's program is not known: the update stands as it was told, and nothing is read");
+    assert_eq!(tie("2.1.9", &updated, &by_line(&nightly, true), same, newer, |_| Err("it did not answer".to_string())), Tie::Unread { why: "it did not answer".to_string() }, "a file that says no version is told so");
 }

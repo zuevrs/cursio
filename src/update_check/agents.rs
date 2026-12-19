@@ -248,8 +248,9 @@ pub fn read_again(vendor: VendorId, dirs: &[PathBuf]) -> Result<String, String> 
 /// program says now, and what the kept file holds of its version is let go of (`catalogue::forget_version_of`), as it is after a line that Cursio ran: that answer is kept by the size and the time of change
 /// of the file, which an update of a launcher leaves as they were, and the Agents page would go on saying the old version for a day. The same version lets go of nothing: no change is known to have been made.
 /// What comes back is the version for the program that the next Thread runs (`thread_program::tied_read`): where that is another file than the one that was read and it says another version, the answer is
-/// `OTHER_COPY` and no version, so that a tab is never told as one that took, or one that did not, for a program that nothing runs or that the line was not shown to change.
-pub fn read_after_update(vendor: VendorId, dirs: &[PathBuf], before: Option<&str>) -> Result<String, String> {
+/// `OTHER_COPY` and no version, so that a tab is never told as one that took, or one that did not, for a program that nothing runs or that the line was not shown to change. `line` is the person's own line
+/// that starts a Thread of the agent (`thread_program::line_of`), empty where the card's starts it: what a Thread runs is asked of the line that starts it.
+pub fn read_after_update(vendor: VendorId, dirs: &[PathBuf], before: Option<&str>, line: &[String]) -> Result<String, String> {
     let read = read_again(vendor, dirs);
     if let Ok(now) = &read
         && before.is_none_or(|before| before != now)
@@ -257,7 +258,7 @@ pub fn read_after_update(vendor: VendorId, dirs: &[PathBuf], before: Option<&str
     {
         catalogue::forget_version_of(&program);
     }
-    super::thread_program::tied_read(vendor, dirs, read)
+    super::thread_program::tied_read(vendor, dirs, line, read)
 }
 
 /// The version of `vendor`'s program read again at the very place that the window launched it from, as `read_again` reads it: after an update the program is not looked for again among the places

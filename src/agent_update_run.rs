@@ -70,6 +70,8 @@ pub struct Way {
     later: Duration,
     /// What the person's environment holds, where a test gives its own words (`says`); the window's is none, and its own environment is asked when a word is needed, never kept.
     words: Option<Vec<(OsString, OsString)>>,
+    /// The line of the person's own that starts a Thread of the agent (`thread_program::line_of`), empty where the card's starts it: what the next Thread runs is asked of this line (`in_place::tied_to_thread`).
+    line: Vec<String>,
 }
 
 impl Default for Way {
@@ -82,12 +84,23 @@ impl Way {
     /// The person's own login shell and the ten minutes of `WITHIN`.
     #[cfg(not(test))]
     pub fn system() -> Way {
-        Way { shell: None, path: None, within: WITHIN, later: LATER, words: None }
+        Way { shell: None, path: None, within: WITHIN, later: LATER, words: None, line: Vec::new() }
     }
 
     /// The moment to wait before the second reading of a version that a line left as it was (`LATER`).
     pub fn later(&self) -> Duration {
         self.later
+    }
+
+    /// The same, for an agent that the person's setup starts by a line of its own (`thread_program::line_of`): what the next Thread runs is asked of that line when an update that took is tied to it.
+    pub fn with_line(mut self, line: Vec<String>) -> Way {
+        self.line = line;
+        self
+    }
+
+    /// The line of the person's own that starts a Thread of the agent: empty where the card's starts it.
+    pub fn line(&self) -> &[String] {
+        &self.line
     }
 
     /// What the person's environment holds under `name`, as a Thread that begins now would find it. A test gives the words of its own (`with_words`, none by default), so that what it finds does not
@@ -109,7 +122,7 @@ impl Way {
     /// A shell that a test names, with what goes before the line and the time it has: no rc file of whoever runs the test is read.
     #[cfg(test)]
     pub fn stand_in(shell: &str, flags: &[&'static str], within: Duration) -> Way {
-        Way { shell: Some((PathBuf::from(shell), flags.to_vec())), path: None, within, later: Duration::ZERO, words: Some(Vec::new()) }
+        Way { shell: Some((PathBuf::from(shell), flags.to_vec())), path: None, within, later: Duration::ZERO, words: Some(Vec::new()), line: Vec::new() }
     }
 
     /// The same, with the environment's words that a test gives (a name and what it holds) in place of the person's.

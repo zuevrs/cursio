@@ -959,7 +959,7 @@ pub(super) fn agent_command(start: &Start) -> Built {
     let steer_sock = crate::codex_bridge::is_codex_adapter(command).then(|| {
         let sock = crate::codex_bridge::steer_socket_for_child();
         cmd.env(crate::codex_bridge::STEER_SOCK_ENV, &sock);
-        if command.iter().any(|w| w.contains("@agentclientprotocol/codex-acp"))
+        if crate::codex_bridge::is_registry_adapter(command)
             && std::env::var_os("CODEX_PATH").is_none()
             && let Ok(exe) = std::env::current_exe()
             && is_cursio_file(&exe)

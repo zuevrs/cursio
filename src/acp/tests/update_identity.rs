@@ -85,7 +85,7 @@ fn an_update_that_a_tab_followed_and_one_that_was_pressed_are_told_by_the_progra
     let computer = Computer::new("identity-two-ends");
     let (first, second) = (computer.install("first", "2.1.2"), computer.install("second", "2.1.2"));
     let dirs = [first.folder().to_path_buf(), second.folder().to_path_buf()];
-    let read = |before: &str| crate::update_check::agents::read_after_update(VendorId::Claude, &dirs, Some(before));
+    let read = |before: &str| crate::update_check::agents::read_after_update(VendorId::Claude, &dirs, Some(before), &[]);
     let next = handed(&dirs).expect("a copy is found");
     // A Terminal updated the second copy: the Thread starts the first, and the tab says that nothing took.
     second.says("2.1.9");

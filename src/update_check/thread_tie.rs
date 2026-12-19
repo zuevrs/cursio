@@ -6,6 +6,9 @@
 //! they named one (`CLAUDE_CODE_EXECUTABLE`; for Codex `CODEX_PATH` or `CURSIO_CODEX`, `codex_next`), and else the copy that `agents::find` says THEN, with whatever the person's shell has told Cursio since the
 //! press. Where that is another file than the one that the line changed, and it says another version, "Updated to 2.1.9" would be told of a program that no Thread runs. What the program is and how it is read
 //! is `update_check/thread_program.rs`; whether it is the same program is decided here.
+//!
+//! Where the person's setup starts the agent by a line of its own (`[agent_program]`, an `[[acp_agent]]` of the agent's name), the rules above are those of the card's line and no more: each is kept for the
+//! line that the card knows (`claude_next`, `codex_line_next`), a place that the line names is the program that runs where it is the card's own program (`program_next`), and any other line is not known.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -17,7 +20,8 @@ pub(crate) enum Next {
     Found(PathBuf),
     /// The program that the person named in their own environment: a Thread runs it as it is. Its place is the person's, so it is never put into a row, a notice or a log, and `Debug` leaves it out.
     Named(PathBuf),
-    /// None is known: the agent has no such word, no copy is found, or the word is empty or no whole place (the adapter's own rules say what it runs then, and Cursio does not guess them).
+    /// None is known: the agent has no such word, no copy is found, the word is empty or no whole place, or the line that starts the Thread is one that the card does not know (the adapter's own rules say
+    /// what it runs then, and Cursio does not guess them).
     Unknown,
 }
 
@@ -70,6 +74,33 @@ pub(crate) fn codex_next(adapter_word: Option<&OsStr>, relay_word: Option<&OsStr
         Some(word) => named_program(OsStr::new(word)).map_or(Next::Unknown, Next::Named),
         None => found.filter(|program| program.to_str().is_some()).map_or(Next::Unknown, Next::Found),
     }
+}
+
+/// The program that the next Thread of Claude Code's adapter runs. Only an adapter that the card knows by the line that starts it (`recognised`) is handed the copy that Cursio finds (`handed`) and reads the
+/// person's word (`word`, what their environment holds under the name that it reads): any other line is run by rules that are not Cursio's, and what it runs is not known here. That is true of the card's own
+/// line too, so the card's line and a line of the person's own that the card knows are told alike.
+pub(crate) fn claude_next(recognised: bool, handed: Option<PathBuf>, word: Option<&OsStr>) -> Next {
+    if !recognised {
+        return Next::Unknown;
+    }
+    match handed {
+        Some(program) => Next::Found(program),
+        None => word.and_then(named_program).map_or(Next::Unknown, Next::Named),
+    }
+}
+
+/// The `codex` that the next Thread runs where the line that starts it is the person's own. Cursio puts its relay in front of the adapter of the npm package and of no other program
+/// (`registry`, `acp::cli::agent_command`), so `codex_next` is the rule only for a line that runs that package; a fork, a wrapper or a binary of the adapter's own reads its own words and runs what
+/// it carries, and what it runs is not known here, whatever the person's environment holds.
+pub(crate) fn codex_line_next(registry: bool, adapter_word: Option<&OsStr>, relay_word: Option<&OsStr>, is_cursio: bool, found: Option<PathBuf>) -> Next {
+    if registry { codex_next(adapter_word, relay_word, is_cursio, found) } else { Next::Unknown }
+}
+
+/// The program that the person's own line starts where the line starts the card's program itself (`/opt/tools/gemini --acp`): the place that the line names, where it is a whole place and the file is the card's
+/// program (`is_card_program`, by its name), whatever adapter the agent's card has between a Thread and its program otherwise. A bare name is looked up by the Thread's own PATH, which is the card's own line's
+/// case and is not known here, a relative place is not a place that can be told apart from another folder's, and a file that is another program's (a launcher such as `npx`, a wrapper) runs what it was written to run.
+pub(crate) fn program_next(first: Option<&OsStr>, is_card_program: bool) -> Next {
+    first.filter(|_| is_card_program).and_then(named_program).map_or(Next::Unknown, Next::Named)
 }
 
 /// Whether the update that changed `updated` and left it on `now` is one for what the next Thread runs. `same` says whether two places are one file, `newer` whether the second version is a higher one

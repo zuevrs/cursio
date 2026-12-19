@@ -548,6 +548,12 @@ impl Drop for AsCursio {
 /// `cursio app-server` relay of this Codex Thread.
 pub const STEER_SOCK_ENV: &str = "CURSIO_CODEX_STEER_SOCK";
 
+/// Whether `command` runs the Codex adapter from its npm package (`@agentclientprotocol/codex-acp`): the one line whose adapter gets Cursio's relay in its `codex`'s place (`acp::cli::agent_command`), and
+/// the one rule that the update of Codex asks of a Thread's line to know which `codex` it runs (`update_check::thread_program`).
+pub(crate) fn is_registry_adapter(command: &[String]) -> bool {
+    command.iter().any(|word| word.contains("@agentclientprotocol/codex-acp"))
+}
+
 /// Whether `command` launches the Codex ACP adapter (`@agentclientprotocol/codex-acp` or `codex-acp`).
 pub fn is_codex_adapter(command: &[String]) -> bool {
     // The program is named with the ending of a program taken off, as npm makes it on Windows (`codex-acp.cmd`, build228 t6).
