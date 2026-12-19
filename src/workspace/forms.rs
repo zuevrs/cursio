@@ -199,6 +199,11 @@ impl Workspace {
                     this.note_focus(id, cx);
                     cx.emit(WorkspaceEvent::Tools);
                 }
+                // `Open macOS permissions` in the list of the screen button, where macOS has not let Cursio record the screen: Settings open on the page of what macOS lets Cursio do, as the palette's row does.
+                ChatEvent::OpenPermissions => {
+                    this.note_focus(id, cx);
+                    cx.emit(WorkspaceEvent::OpenPermissions);
+                }
                 // The agent's name in the row over the field of the empty Thread opens the door that the name in the head opens, under itself.
                 ChatEvent::HandOff(at) => this.open_head_door(id, *at, window, cx),
                 // A star in the list of models: written to the config, and told to the other Threads that are open.

@@ -8,7 +8,7 @@
 //! It is off until a person switches it on (Settings, macOS permissions: `[capture] enabled`); until then the key is not registered with the system at all.
 
 use crate::glimpse::Glimpse;
-use crate::screen::{self, Front, Window};
+use crate::screen::{self, Front, Leave, Window};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
@@ -69,14 +69,21 @@ impl Refusal {
 /// What the capture asks of the system. The calls can be slow (a list of the windows, a picture), so a capture is made off the window's thread, which is why the
 /// eyes are `Send + Sync`.
 pub trait Eyes: Send + Sync {
-    /// Whether macOS lets Cursio record the screen.
+    /// Whether the windows are offered and a picture is asked for: `leave().lets()`, asked afresh at every call.
     fn may_record(&self) -> bool;
+    /// What macOS lets Cursio do about recording the screen and, where it does not, which reason stands behind the no (`screen::Leave`): asked afresh at every call, and the same as `may_record`
+    /// says (`may_record` is `leave().lets()`). It may wait up to 400 ms for the system when it has to look, so a caller that has a thread to spare asks on that one. Eyes that know no more than a yes and a no say `Given` and `Refused`.
+    fn leave(&self) -> Leave {
+        if self.may_record() { Leave::Given } else { Leave::Refused }
+    }
     /// The app that has the keyboard.
     fn front(&self) -> Option<Front>;
     /// The windows on the screen, front to back.
     fn windows(&self) -> Result<Vec<Window>, String>;
     /// A picture of one window, in the file `out`: the window alone, with no shadow and no sound.
     fn picture(&self, window: &Window, out: &Path) -> Result<(), String>;
+    /// The system refused to make a picture that the leave said it would: what was kept of its yes is not to be trusted for the next call. The picture is the proof of a leave, a yes is only the question.
+    fn refused_a_picture(&self) {}
     /// Whether macOS lets Cursio read what other apps show (Accessibility): the words of a window are asked for only when it does.
     fn may_read(&self) -> bool {
         false
@@ -92,7 +99,11 @@ pub struct Mac;
 
 impl Eyes for Mac {
     fn may_record(&self) -> bool {
-        screen::access().recording
+        self.leave().lets()
+    }
+
+    fn leave(&self) -> Leave {
+        screen::leave_now()
     }
 
     fn front(&self) -> Option<Front> {
@@ -105,6 +116,10 @@ impl Eyes for Mac {
 
     fn picture(&self, window: &Window, out: &Path) -> Result<(), String> {
         screen::picture_of_window(window, out)
+    }
+
+    fn refused_a_picture(&self) {
+        screen::forget_leave();
     }
 
     fn may_read(&self) -> bool {
@@ -197,6 +212,46 @@ impl Eyes for StandIn {
     }
 }
 
+/// Other eyes with the standing of the leave that is said: a test shows each reason that stands behind a no without a Mac to put in that state (`StandIn` has no more than a yes
+/// and a no). Everything but the leave is the eyes' own, and `may_record` is what the leave lets, as it is for the Mac's.
+#[cfg(test)]
+pub struct WithLeave<E: Eyes>(pub E, pub Leave);
+
+#[cfg(test)]
+impl<E: Eyes> Eyes for WithLeave<E> {
+    fn may_record(&self) -> bool {
+        self.1.lets()
+    }
+
+    fn leave(&self) -> Leave {
+        self.1.clone()
+    }
+
+    fn front(&self) -> Option<Front> {
+        self.0.front()
+    }
+
+    fn windows(&self) -> Result<Vec<Window>, String> {
+        self.0.windows()
+    }
+
+    fn picture(&self, window: &Window, out: &Path) -> Result<(), String> {
+        self.0.picture(window, out)
+    }
+
+    fn refused_a_picture(&self) {
+        self.0.refused_a_picture()
+    }
+
+    fn may_read(&self) -> bool {
+        self.0.may_read()
+    }
+
+    fn text(&self, window: &Window) -> Option<String> {
+        self.0.text(window)
+    }
+}
+
 /// The eyes of this run: a screen that is not there for a run that a script drives and for a test (which never asks macOS for a leave or takes a real picture), the
 /// Mac's own for the app.
 pub fn eyes(stand_in: bool) -> Arc<dyn Eyes> {
@@ -230,10 +285,21 @@ pub fn in_front(eyes: &dyn Eyes) -> Result<Window, Refusal> {
     found.ok_or(Refusal::NoWindow)
 }
 
+/// What stops a capture before a picture is asked for, none where the leave lets one be asked for. A leave that is not given (`Refused`, `OtherCopy`) is the step of the setup that says so
+/// (`Refusal::NeedsRecording`); a list of windows that the system does not give is a capture that cannot be made, in the system's words (`Refusal::Failed`), so that the pill does not send a person to
+/// Settings for what Settings does not mend. A leave that lets is only the question that costs nothing: the picture that follows is made now, and the system decides it.
+fn blocked(eyes: &dyn Eyes) -> Option<Refusal> {
+    match eyes.leave() {
+        Leave::Given | Leave::Restart | Leave::Unasked => None,
+        Leave::NoList(why) => Some(Refusal::Failed(why)),
+        Leave::OtherCopy(_) | Leave::Refused => Some(Refusal::NeedsRecording),
+    }
+}
+
 /// A capture of the window in front, kept in the file `into`; with its words where `with_text` says so and macOS has let Cursio read other apps.
 pub fn capture_front(eyes: &dyn Eyes, into: &Path, with_text: bool) -> Result<Shot, Refusal> {
-    if !eyes.may_record() {
-        return Err(Refusal::NeedsRecording);
+    if let Some(refusal) = blocked(eyes) {
+        return Err(refusal);
     }
     let window = in_front(eyes)?;
     take(eyes, &window, into, with_text)
@@ -253,7 +319,10 @@ pub fn take(eyes: &dyn Eyes, window: &Window, into: &Path, with_text: bool) -> R
     // The system writes its own file; it starts with a dot, which the folder's tidying leaves alone, and is gone when it has been read.
     let made = folder.join(format!(".{name}.shot"));
     let _ = std::fs::remove_file(&made);
-    let asked = eyes.picture(window, &made).map_err(Refusal::Failed);
+    let asked = eyes.picture(window, &made).map_err(|why| {
+        eyes.refused_a_picture();
+        Refusal::Failed(why)
+    });
     let read = asked.and_then(|()| {
         std::fs::read(&made).map_err(|error| Refusal::Failed(tr_f!("the picture cannot be read: {why}", why = crate::io_words::why(&error))))
     });
@@ -286,8 +355,8 @@ pub fn choices(eyes: &dyn Eyes, most: usize) -> Vec<Window> {
 
 /// A capture of one window that a person picked, kept in the file `into`: the key's capture, of that window and not of the one in front.
 pub fn capture_one(eyes: &dyn Eyes, window: &Window, into: &Path, with_text: bool) -> Result<Shot, Refusal> {
-    if !eyes.may_record() {
-        return Err(Refusal::NeedsRecording);
+    if let Some(refusal) = blocked(eyes) {
+        return Err(refusal);
     }
     take(eyes, window, into, with_text)
 }
@@ -350,3 +419,5 @@ pub fn text_note(shot: &Shot) -> Option<String> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod leave_tests;

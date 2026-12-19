@@ -7892,7 +7892,6 @@ Show a window to {agent}	Показать окно агенту {agent}
 Show the whole screen ({name}) to {agent}	Показать весь экран ({name}) агенту {agent}
 Show the whole screen to {agent}	Показать весь экран агенту {agent}
 Another Thread is showing its screen	Другой Тред показывает свой экран
-Screen recording is off for Cursio	Запись экрана для Cursio выключена
 No window to show	Нет окна, которое можно показать
 Shows everything on that screen, not one window	Показывает всё, что есть на этом экране, а не одно окно
 # src/chat_ui/screen_share.rs
@@ -7927,6 +7926,13 @@ the screen	экран
 Showing {what} to {agent} did not begin	Показ {what} агенту {agent} не начался
 {agent} can no longer see {what}	{agent} больше не видит {what}
 Don't allow	Не разрешать
+# src/chat_ui/screen_offer.rs
+macOS has not let this copy of Cursio record the screen	Эта копия Cursio не получила от macOS разрешения записывать экран
+macOS has not let Cursio record the screen	Cursio не получил от macOS разрешения записывать экран
+Allow Screen Recording in Settings, macOS permissions, then open this list again	Разрешите запись экрана в разделе «Настройки, Разрешения macOS» и откройте этот список снова
+This copy runs from {place}	Эта копия запущена из {place}
+The windows could not be listed	Список окон получить не удалось
+Open this list again to try once more ({why})	Откройте этот список снова, чтобы повторить попытку ({why})
 # src/chat_ui/screen_strip.rs
 you paused it	вы поставили на паузу
 you are typing	вы печатаете

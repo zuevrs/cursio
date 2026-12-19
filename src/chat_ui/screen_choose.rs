@@ -3,15 +3,15 @@
 //! The first row is the window that lies behind Cursio (the one the person was last in), so that the usual case is one press; the other windows of the screen are behind `Choose another window`.
 //! The whole screen is under them and says so in its words and in its tip: it is not one window, and everything open on it is shown. A press on a row only chooses: the card that says who gets
 //! what comes next (`screen_card`), and nothing is given until the person says yes there. The windows are what `attach_window` lists for the `+`: an app's own window, big enough to be one, never
-//! Cursio's. Every row names the agent that would be shown it. Where macOS has not let Cursio record the screen the list says so and offers nothing.
+//! Cursio's. Every row names the agent that would be shown it. Where macOS has not let Cursio record the screen, or the system gives no list of windows, the list says so in lines of its own
+//! over the rows (`screen_offer`) and still offers what it has: a choice only asks, and the share is refused where it begins if macOS still says no.
 
+use super::screen_offer::{self, Line};
 use super::screen_share::Stand;
 use super::*;
 use crate::glimpse::Glimpse;
 use crate::screen::Window as Seen;
 use crate::screen::attended_ui as share;
-#[cfg(not(all(windows, not(test))))]
-use crate::window_capture;
 
 /// How wide the list is at the least: its rows are short, and a list that is no wider than they are looks cut.
 const LIST_LEAST: f32 = 220.0;
@@ -64,36 +64,39 @@ fn taken_row(view: &WeakEntity<ChatView>, name: &str) -> PopupMenuItem {
     row(view, tr!("Another Thread is showing its screen").to_string(), name.to_string(), None, None).disabled(true)
 }
 
-/// The windows of the screen that the list offers, front to back, or the dimmed line that says why there are none to choose from: where macOS has not let Cursio record the screen, the line says
-/// so and its tip says what to do.
-#[cfg(not(all(windows, not(test))))]
-fn windows_to_offer(view: &WeakEntity<ChatView>, theme: Theme) -> Result<Vec<Seen>, PopupMenuItem> {
-    let eyes = attach_window::eyes();
-    if !eyes.may_record() {
-        let why = window_capture::Refusal::NeedsRecording.words();
-        return Err(row(view, tr!("Screen recording is off for Cursio").to_string(), "chat-screen-blind".to_string(), None, Some((why, theme))).disabled(true));
+/// One of the lines that come first where the list has less than it should (`screen_offer::lines`): a dimmed line with its tip, or the line that asks the window for the page of macOS
+/// permissions, where the copy that runs shows how it stands and the way to allow it.
+fn line_row(view: &WeakEntity<ChatView>, line: Line, theme: Theme) -> PopupMenuItem {
+    match line {
+        Line::Says { name, words, tip } => row(view, words, name.to_string(), None, tip.map(|tip| (tip, theme))).disabled(true),
+        Line::Permissions { name, words } => {
+            let door = view.clone();
+            row(view, words, name.to_string(), None, None).on_click(move |_, _, cx| {
+                door.update(cx, |_, cx| cx.emit(ChatEvent::OpenPermissions)).ok();
+            })
+        }
     }
-    Ok(window_capture::choices(&*eyes, attach_window::MOST_OFFERED))
 }
 
-/// A PC has no list of windows here (it has no capture of them): what it can show is the screens that its controller names.
-#[cfg(all(windows, not(test)))]
-fn windows_to_offer(_: &WeakEntity<ChatView>, _: Theme) -> Result<Vec<Seen>, PopupMenuItem> {
-    Ok(Vec::new())
-}
-
-/// The rows of the list: the window behind Cursio, `Choose another window` where there is another, and the whole screens under them. Where macOS has not let Cursio record the screen, one
-/// dimmed line says so (its tip says what to do), and where there is nothing at all to show another does.
+/// The rows of the list: the lines that say where there is less than there should be (macOS has said no, or the system gave no list of windows) and the way to the page where that is mended,
+/// then the window behind Cursio, `Choose another window` where there is another, and the whole screens under them. The windows and the screens are offered where macOS has said no as well: a
+/// choice only asks, and the share is refused where it begins if macOS still says no. Where there is nothing at all to show a dimmed line says so, unless a line above has said why.
 pub(super) fn rows(menu: PopupMenu, view: &WeakEntity<ChatView>, agent: &str, theme: Theme, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
-    let windows = match windows_to_offer(view, theme) {
-        Ok(windows) => windows,
-        Err(line) => return menu.item(line),
-    };
+    let here = screen_offer::here();
+    let lines = screen_offer::lines(&here);
+    let (said, unlisted, windows) = (!lines.is_empty(), here.unlisted.is_some(), here.windows);
     let displays = share::displays();
-    if windows.is_empty() && displays.is_empty() {
-        return menu.item(row(view, tr!("No window to show").to_string(), "chat-screen-none".to_string(), None, None).disabled(true));
-    }
     let mut menu = menu;
+    for line in lines {
+        menu = menu.item(line_row(view, line, theme));
+    }
+    let nothing = windows.is_empty() && displays.is_empty();
+    if said && !(nothing && unlisted) {
+        menu = menu.separator();
+    }
+    if nothing {
+        return if unlisted { menu } else { menu.item(row(view, tr!("No window to show").to_string(), "chat-screen-none".to_string(), None, None).disabled(true)) };
+    }
     if let Some((first, rest)) = windows.split_first() {
         menu = menu.item(row(view, show_words(first, agent), "chat-screen-window".to_string(), Some(scope_of(first)), None));
         if !rest.is_empty() {

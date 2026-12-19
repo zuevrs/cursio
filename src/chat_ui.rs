@@ -627,10 +627,11 @@ pub(crate) use reply_say::{reply_file, Handover as ReplyHandover};
 #[cfg(test)]
 pub(crate) use voice_call::{forget_spoken, spoken};
 // The screen button of the field's bar and what it asks before anything is given: a window or a whole screen shown to this Thread's agent, on the person's yes (`screen_share.rs`, `screen_choose.rs`,
-// `screen_card.rs`; the state of a share is `screen::attended_ui`, which holds no window).
+// `screen_offer.rs`, `screen_card.rs`; the state of a share is `screen::attended_ui`, which holds no window).
 mod screen_ask;
 mod screen_card;
 mod screen_choose;
+mod screen_offer;
 mod screen_share;
 mod screen_strip;
 // The same in a scripted run, where no station stands: a controller of the run's own and the steps that say what the lease would (an offscreen build only; `screen_script.rs`).
@@ -1705,6 +1706,9 @@ pub enum ChatEvent {
     /// A press on the line under the result of a task that a helper did (`evidence.rs`): its details were opened, so that the window looks at the task again, or a file or a command of them was
     /// pressed, so that the window goes to where it can be read. The window does either only for a result that it told in this Thread.
     Evidence(EvidenceAct),
+    /// `Open macOS permissions` in the list of the screen button, where macOS has not let Cursio record the screen (`screen_offer`): the window opens Settings on the page of what macOS lets Cursio
+    /// do, as the palette's row of the same name does (`WorkspaceEvent::OpenPermissions`), and the person comes back to the list and opens it again.
+    OpenPermissions,
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

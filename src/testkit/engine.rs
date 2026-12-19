@@ -202,7 +202,7 @@ pub(crate) mod remote {
     pub(crate) use crate::remote::program_in_test;
 }
 pub(crate) mod screen {
-    pub(crate) use crate::screen::{asked, pretend_access};
+    pub(crate) use crate::screen::{asked, pretend_access, pretend_build, pretend_no_list, pretend_second};
     pub(crate) mod attended {
         pub(crate) use crate::screen::attended::fake::{Element, Fake};
         pub(crate) use crate::screen::attended::rig::{ALONE, Rig};

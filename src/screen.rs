@@ -941,18 +941,24 @@ fn check_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
         sys.ask();
     }
     let (record, control) = (sys.can_record(), sys.can_control());
-    let say = |yes: bool| if yes { "yes" } else { "NO" };
-    let mut out = format!(
-        "screen recording  {}   pictures of windows\naccessibility     {}   the mouse and the keyboard\n",
-        say(record),
-        say(control)
-    );
+    let mut out = check_says(record, control);
     if !(record && control) {
         out.push_str("\nmacOS gives these to an app, and the app is the one that started this: a terminal, or Cursio.\n");
         out.push_str("System Settings > Privacy & Security > Screen & System Audio Recording, and Accessibility.\n");
         out.push_str("`cursio screen check --ask` has macOS ask; the user says yes.\n");
     }
     Ok((if record && control { 0 } else { 1 }, out))
+}
+
+/// The two lines that `cursio screen check` begins with: what the system says to this program of the screen and of the mouse. `leave::recording_word` reads the first back from a program
+/// that is started to ask (a new program is let where the one that runs is not, the leave that was given since), so the words of that line are its contract.
+fn check_says(record: bool, control: bool) -> String {
+    let say = |yes: bool| if yes { "yes" } else { "NO" };
+    format!(
+        "screen recording  {}   pictures of windows\naccessibility     {}   the mouse and the keyboard\n",
+        say(record),
+        say(control)
+    )
 }
 
 /// What `cursio screen attended --help` says: the tool as it is offered to an agent (`attended_agent::mcp::tool`, its own words as it gives them) and how it is called here, so that an agent that was
@@ -1593,6 +1599,64 @@ pub fn ask_for(need: Need) -> Need {
     need
 }
 
+// ---- may Cursio record the screen, and if it may not, why (`leave.rs`) ------------------------------------------------
+
+// What the capture asks for is a `Leave`. What `Leave::OtherCopy` carries (`Build`, `Signature`) is named by the path `screen::leave`, by the window that says what a no means.
+#[cfg(any(not(windows), test))]
+pub mod leave;
+#[cfg(any(not(windows), test))]
+pub use leave::Leave;
+#[cfg(test)]
+pub use leave::{pretend_build, pretend_second};
+
+#[cfg(test)]
+std::thread_local! {
+    /// Why a test says the system gives no list of windows (for the thread of that test); none while it says nothing.
+    static NO_LIST: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A test says why the system gives no list of windows, or (None) that it gives one: a test never asks the screen for its windows.
+#[cfg(test)]
+pub fn pretend_no_list(why: Option<&str>) {
+    NO_LIST.with(|said| *said.borrow_mut() = why.map(str::to_string));
+}
+
+/// Why the system gives no list of windows now; none where it gives one.
+#[cfg(all(not(windows), not(test)))]
+fn no_list_now() -> Option<String> {
+    platform::windows().err()
+}
+
+#[cfg(test)]
+fn no_list_now() -> Option<String> {
+    NO_LIST.with(|said| said.borrow().clone())
+}
+
+/// What macOS lets this copy of Cursio do about recording the screen, asked afresh at every call (`leave.rs` says what stands behind a no, and the one thing that is kept from a call to the next).
+/// Where the system says yes to this program nothing more is asked, and where a run does not ask the system at all it says `Unasked` (see `asks_the_system`). It may wait up to 400 ms when it has to look
+/// (`leave::SECOND_WAIT`), so a caller that has a thread to spare asks on that one.
+#[cfg(any(not(windows), test))]
+pub fn leave_now() -> Leave {
+    let recording = access().recording;
+    if !asks_the_system() {
+        return leave::unasked(recording);
+    }
+    leave::judge(recording, no_list_now, leave::second_look, leave::build_here)
+}
+
+/// Whether `access()` is the system's own answer. The shipped app on macOS asks the system, and a test that says it by hand stands in for it so that the reasons can be told apart; an offscreen
+/// run (`Access::ALL`, or what `CURSIO_SCREEN_ACCESS` says) and a system that is not macOS do not ask it, and nothing is asked of the system on their behalf.
+#[cfg(any(not(windows), test))]
+fn asks_the_system() -> bool {
+    cfg!(test) || leave::asks_the_system(crate::flavour::offscreen(), cfg!(target_os = "macos"))
+}
+
+/// A picture that the system refused to make says that a yes that was kept is not to be trusted: the next `leave_now` asks anew.
+#[cfg(any(not(windows), test))]
+pub fn forget_leave() {
+    leave::forget_second();
+}
+
 // ---- the window in front, for the key that takes a picture of it (`window_capture`, b2604) ------------------------------
 
 /// Every window on the screen, front to back, as `cursio screen windows` lists them.
@@ -1719,6 +1783,8 @@ mod hostile_tests;
 mod kept_tests;
 #[cfg(test)]
 mod front_tests;
+#[cfg(test)]
+mod leave_tests;
 #[cfg(test)]
 mod access_tests {
     use super::*;

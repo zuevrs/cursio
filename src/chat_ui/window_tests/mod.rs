@@ -222,6 +222,8 @@ mod screen_keys;
 mod screen_typed;
 // What the Thread says of words that were SPOKEN and heard by its screen control, as it says it of typed ones.
 mod screen_heard;
+// What the list of the screen button says where macOS has not let this copy of Cursio record the screen or the system gives no list of windows, and what it still offers.
+mod screen_list_notes;
 // A conversation's words are handed to the session that is in front at the moment they are, and not to one that the account in use would replace.
 mod session_actions_voice;
 mod plus_menu;

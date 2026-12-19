@@ -1,27 +1,26 @@
 //! What the screen button asks before anything is given (`ChatView::screen_strip`, `screen_choose`): a whole screen is chosen from rows of its own, apart from the windows; a window or a screen that
 //! is chosen only asks, in a card that is the one place of the person's yes, and the controller hears of the share when the person says `Start showing` and not before; `Cancel` gives nothing; and where
-//! macOS has not let Cursio record the screen the list says so and offers nothing. The controller is the test's own and the windows are those of a screen that is not there
-//! (`window_capture::StandIn`), so no window is looked at and no agent runs.
+//! macOS has not let Cursio record the screen the list says so and still offers what it lists (the lines and the rest of the cases are `screen_list_notes`). The controller is the test's own and the
+//! windows are those of a screen that is not there (`window_capture::StandIn`), so no window is looked at and no agent runs.
 
 use super::composer_axis::drawn_in;
 use super::menus_and_slash::{drawn_again, names_with};
 use super::mentions_and_drafts::click_on;
 use super::screen_share::{Connected, hello, redraw, step};
 use super::*;
-use crate::chat_ui::attach_window::eyes_in_test;
 use crate::screen::attended_ui as share;
-use crate::window_capture::StandIn;
+use crate::screen::Access;
+use crate::testkit::screen::pretend_access;
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 type Drawn = BTreeMap<String, (f32, f32, f32, f32)>;
 
-/// What a test says of the screen is taken back when the test ends, whatever the thread goes on to do.
+/// What a test says of macOS is taken back when the test ends, whatever the thread goes on to do.
 struct Reset;
 
 impl Drop for Reset {
     fn drop(&mut self) {
-        eyes_in_test(None);
+        pretend_access(None);
     }
 }
 
@@ -129,14 +128,20 @@ fn the_card_of_another_threads_share_is_not_drawn_here(cx: &mut TestAppContext) 
     assert!(!boxes.keys().any(|name| name.starts_with("chat-screen-card")), "the question is that Thread's: {:?}", names_with(&boxes, "chat-screen"));
 }
 
+// Mended to the new fact (the list of the screen button no longer stops at the first no of macOS): where macOS has not let Cursio record the screen the list says so and OFFERS the window and the
+// screen all the same. The line that was pinned here, that it "offers no window and no screen", is gone with the early return that made it true: that answer is what the copy that asks gets from
+// macOS, which can be no while System Settings shows Cursio switched on for another copy, and a list that stopped there left the person with nothing to choose, nothing to read and no way on.
+// The no is the passive answer of macOS (`screen::access`, said by hand here) that the list reads without waiting, and not what the eyes of the capture say of a leave.
 #[gpui_kit::test]
-fn where_macos_has_not_let_cursio_record_the_list_says_so_and_offers_nothing(cx: &mut TestAppContext) {
+fn where_macos_has_not_let_cursio_record_the_list_says_so_and_still_offers_the_windows_and_screens(cx: &mut TestAppContext) {
     let _reset = Reset;
     let _held = Connected::with_displays(vec![monitor(1, "Built-in Display")]);
-    eyes_in_test(Some(Arc::new(StandIn { recording: false, ..StandIn::sample() })));
+    pretend_access(Some(Access { recording: false, accessibility: true }));
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Codex")]);
     let open = open_the_list(cx, handle);
-    assert!(open.contains_key("chat-screen-blind"), "the list says why there is nothing: {:?}", names_with(&open, "chat-screen"));
-    assert!(!open.contains_key("chat-screen-window") && !open.keys().any(|name| name.starts_with("chat-screen-display")), "and offers no window and no screen: {:?}", names_with(&open, "chat-screen"));
+    assert!(open.contains_key("chat-screen-blind"), "the list says why: {:?}", names_with(&open, "chat-screen"));
+    for name in ["chat-screen-window", "chat-screen-display-1"] {
+        assert!(open.contains_key(name), "{name} is offered all the same: {:?}", names_with(&open, "chat-screen"));
+    }
     cx.update_window(handle, |_, window, cx| window.press("escape", cx)).unwrap();
 }
