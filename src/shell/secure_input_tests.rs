@@ -9,14 +9,14 @@ use crate::session::Session;
 use crate::theme::Appearance;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
-struct Opened {
+pub(super) struct Opened {
     _guard: crate::probe::WindowGuard,
-    handle: AnyWindowHandle,
+    pub(super) handle: AnyWindowHandle,
     shell: Entity<Shell>,
 }
 
 /// The window's shell over a workspace that starts nothing (so no pane waits for a password), with this config.
-fn opened(cx: &mut TestAppContext, config: Config) -> Opened {
+pub(super) fn opened(cx: &mut TestAppContext, config: Config) -> Opened {
     let guard = crate::probe::lock_window();
     crate::welcome_ui::stand_in_agents(Vec::new());
     let (handle, shell) = cx.update(|cx| {

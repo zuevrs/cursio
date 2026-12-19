@@ -8,6 +8,7 @@
 //! It is off until a person switches it on (Settings, macOS permissions: `[capture] enabled`); until then the key is not registered with the system at all.
 
 use crate::glimpse::Glimpse;
+use crate::screen::leave::{Build, Kind};
 use crate::screen::{self, Front, Leave, Window};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -53,6 +54,11 @@ pub enum Refusal {
     NoWindow,
     /// The system could not make the picture or the disk could not keep it; what it said, in the words of `io_words` where it is the disk's.
     Failed(String),
+    /// macOS has not let this copy of Cursio record the screen, and this is a copy that it may know by another entry than the one that Settings shows as on (a trial window, a program that
+    /// is in no app, an app signed for this build only): the words say that it is this copy that is not let, and a trial is told as one.
+    OtherCopy(Build),
+    /// It could not be told whether macOS lets Cursio record the screen (the program that asks the system did not answer): nothing is refused and nothing is taken, and the next press asks once more.
+    Unchecked,
 }
 
 impl Refusal {
@@ -62,6 +68,9 @@ impl Refusal {
             Refusal::OwnWindow => tr!("Cursio is in front: bring the window you want to the front and press the key again").to_string(),
             Refusal::NoWindow => tr!("The app in front has no window to take a picture of").to_string(),
             Refusal::Failed(why) => tr_f!("The window could not be captured: {why}", why = why),
+            Refusal::OtherCopy(build) if build.kind() == Kind::Trial => tr!("macOS has not let this trial copy of Cursio record the screen: add it in Settings, macOS permissions").to_string(),
+            Refusal::OtherCopy(_) => tr!("macOS has not let this copy of Cursio record the screen: allow it in Settings, macOS permissions").to_string(),
+            Refusal::Unchecked => tr!("Whether macOS lets Cursio record the screen could not be checked: try again").to_string(),
         }
     }
 }
@@ -72,9 +81,15 @@ pub trait Eyes: Send + Sync {
     /// Whether the windows are offered and a picture is asked for: `leave().lets()`, asked afresh at every call.
     fn may_record(&self) -> bool;
     /// What macOS lets Cursio do about recording the screen and, where it does not, which reason stands behind the no (`screen::Leave`): asked afresh at every call, and the same as `may_record`
-    /// says (`may_record` is `leave().lets()`). It may wait up to 400 ms for the system when it has to look, so a caller that has a thread to spare asks on that one. Eyes that know no more than a yes and a no say `Given` and `Refused`.
+    /// says (`may_record` is `leave().lets()`). It WAITS for the system when it has to look (a few seconds at most), so that a program that is slow to answer is not taken for one that said no:
+    /// a caller asks on a thread that is not the window's. Eyes that know no more than a yes and a no say `Given` and `Refused`.
     fn leave(&self) -> Leave {
         if self.may_record() { Leave::Given } else { Leave::Refused }
+    }
+    /// What macOS lets Cursio do about recording the screen after it refused a picture that `leave` said would be made: asked afresh, and with no yes believed, so that a leave that was taken away
+    /// while the app ran is told from a window that is no longer there. Eyes that know no more than `leave` say what it says.
+    fn leave_after_a_refusal(&self) -> Leave {
+        self.leave()
     }
     /// The app that has the keyboard.
     fn front(&self) -> Option<Front>;
@@ -104,6 +119,10 @@ impl Eyes for Mac {
 
     fn leave(&self) -> Leave {
         screen::leave_now()
+    }
+
+    fn leave_after_a_refusal(&self) -> Leave {
+        screen::leave_after_a_refusal()
     }
 
     fn front(&self) -> Option<Front> {
@@ -285,14 +304,32 @@ pub fn in_front(eyes: &dyn Eyes) -> Result<Window, Refusal> {
     found.ok_or(Refusal::NoWindow)
 }
 
-/// What stops a capture before a picture is asked for, none where the leave lets one be asked for. A leave that is not given (`Refused`, `OtherCopy`) is the step of the setup that says so
-/// (`Refusal::NeedsRecording`); a list of windows that the system does not give is a capture that cannot be made, in the system's words (`Refusal::Failed`), so that the pill does not send a person to
-/// Settings for what Settings does not mend. A leave that lets is only the question that costs nothing: the picture that follows is made now, and the system decides it.
+/// What stops a capture before a picture is asked for, none where the leave lets one be asked for. A leave that is not given is the step of the setup that says so (`Refusal::NeedsRecording`, and
+/// `Refusal::OtherCopy` where this is a copy that macOS may know by another entry than the one that Settings shows as on); a list of windows that the system does not give is a capture that cannot be made,
+/// in the system's words (`Refusal::Failed`), so that the pill does not send a person to Settings for what Settings does not mend; and a check that could not be made is said as that
+/// (`Refusal::Unchecked`), which is no refusal. A leave that lets is only the question that costs nothing: the picture that follows is made now, and the system decides it.
 fn blocked(eyes: &dyn Eyes) -> Option<Refusal> {
-    match eyes.leave() {
+    refusal_of(eyes.leave())
+}
+
+/// What a leave says to a capture that is about to be made: none where it lets.
+fn refusal_of(leave: Leave) -> Option<Refusal> {
+    match leave {
         Leave::Given | Leave::Restart | Leave::Unasked => None,
         Leave::NoList(why) => Some(Refusal::Failed(why)),
-        Leave::OtherCopy(_) | Leave::Refused => Some(Refusal::NeedsRecording),
+        Leave::Refused => Some(Refusal::NeedsRecording),
+        Leave::OtherCopy(build) => Some(Refusal::OtherCopy(build)),
+        Leave::Unknown => Some(Refusal::Unchecked),
+    }
+}
+
+/// Why the system refused a picture that the leave said would be made, `why` in its own words: asked afresh, with no yes believed (`Eyes::leave_after_a_refusal`). A leave that is gone says so and
+/// sends the person to the setup; a leave that stands, or cannot be told, leaves the refusal to the system's words, which are about the window, since the screen is no fault of the leave.
+fn explained(eyes: &dyn Eyes, why: String) -> Refusal {
+    match eyes.leave_after_a_refusal() {
+        Leave::Refused => Refusal::NeedsRecording,
+        Leave::OtherCopy(build) => Refusal::OtherCopy(build),
+        _ => Refusal::Failed(why),
     }
 }
 
@@ -321,7 +358,7 @@ pub fn take(eyes: &dyn Eyes, window: &Window, into: &Path, with_text: bool) -> R
     let _ = std::fs::remove_file(&made);
     let asked = eyes.picture(window, &made).map_err(|why| {
         eyes.refused_a_picture();
-        Refusal::Failed(why)
+        explained(eyes, why)
     });
     let read = asked.and_then(|()| {
         std::fs::read(&made).map_err(|error| Refusal::Failed(tr_f!("the picture cannot be read: {why}", why = crate::io_words::why(&error))))

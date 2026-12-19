@@ -3,7 +3,8 @@
 //! the copy that runs is named only where it is not the installed one; the way to the page of macOS permissions is a row of the list; and the list is made again at every press, so that what was
 //! allowed in between is seen. It reads the answer of macOS that costs no wait (what a test says by hand, `screen::pretend_access`), lists the windows once, and asks the eyes for no leave and no
 //! picture, so that a press never waits for the probe of the Mac. The controller is the test's own and the screen is one that is not there (`window_capture::StandIn`), so no window is looked at and
-//! no agent runs.
+//! no agent runs. What stands behind a no is told by a program that is started off the window's thread: the helpers here let it finish before they read the list, and say that the new program is
+//! not let either (`macos_says`), which is the plain refusal; the other standings are `screen_list_standing`.
 
 use super::composer_axis::drawn_in;
 use super::menus_and_slash::{drawn_again, names_with};
@@ -14,45 +15,50 @@ use crate::chat_ui::attach_window::eyes_in_test;
 use crate::chat_ui::screen_offer::{Asked, Counting, NoList, outside_in_test};
 use crate::screen::attended_ui as share;
 use crate::screen::Access;
-use crate::testkit::screen::pretend_access;
+use crate::testkit::screen::{pretend_access, pretend_build, pretend_second};
 use crate::window_capture::StandIn;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-type Drawn = BTreeMap<String, (f32, f32, f32, f32)>;
+pub(super) type Drawn = BTreeMap<String, (f32, f32, f32, f32)>;
 
-/// What a test says of the screen, of macOS and of the copy that asks is taken back when the test ends, whatever the thread goes on to do.
-struct Reset;
+/// What a test says of the screen, of macOS, of the new program and of the copy that asks is taken back when the test ends, whatever the thread goes on to do.
+pub(super) struct Reset;
 
 impl Drop for Reset {
     fn drop(&mut self) {
         eyes_in_test(None);
         outside_in_test(None);
         pretend_access(None);
+        pretend_second(None);
+        pretend_build(None);
     }
 }
 
-fn monitor(id: u32, name: &str) -> share::Scope {
+pub(super) fn monitor(id: u32, name: &str) -> share::Scope {
     share::Scope::Display { id, name: name.into() }
 }
 
 /// What macOS answers when it is asked, without a wait, whether Cursio may record the screen: the answer that the list reads (`screen::access`). The screen that lists the windows is the test's own.
-fn macos_says(recording: bool) {
+/// Where it says no, the new program that tells what stands behind the no is not let either, which is the plain refusal that the lines of this file are about.
+pub(super) fn macos_says(recording: bool) {
     pretend_access(Some(Access { recording, accessibility: true }));
+    pretend_second(Some(false));
 }
 
-/// The list of the screen button, open.
-fn open_the_list(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
+/// The list of the screen button, open, and what the window draws once the program that tells what stands behind a no of macOS has finished (a yes of macOS asks for none).
+pub(super) fn open_the_list(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
     cx.update_window(handle, |_, window, cx| {
         drawn_in(window, cx, 860.0);
         click_on(window, cx, "chat-screen");
-        drawn_again(window, cx)
     })
-    .unwrap()
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap()
 }
 
 /// The list put away in a turn of its own, as the person does when they go elsewhere and come back: what a press raises reaches the list when the turn ends.
-fn put_the_list_away(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn put_the_list_away(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.update_window(handle, |_, window, cx| window.press("escape", cx)).unwrap();
     cx.run_until_parked();
 }
@@ -65,7 +71,7 @@ fn press_row(cx: &mut TestAppContext, handle: AnyWindowHandle, row: &str) -> Dra
     cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 860.0)).unwrap()
 }
 
-fn has(open: &Drawn, name: &str) -> bool {
+pub(super) fn has(open: &Drawn, name: &str) -> bool {
     open.contains_key(name)
 }
 

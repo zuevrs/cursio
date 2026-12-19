@@ -227,6 +227,8 @@ mod screen_typed;
 mod screen_heard;
 // What the list of the screen button says where macOS has not let this copy of Cursio record the screen or the system gives no list of windows, and what it still offers.
 mod screen_list_notes;
+// What stands behind a no of macOS to the copy that asks (a switch that is on and a copy that does not know it, a trial, a build signed for itself, a look that was not made), and the list that does not wait for it.
+mod screen_list_standing;
 // A conversation's words are handed to the session that is in front at the moment they are, and not to one that the account in use would replace.
 mod session_actions_voice;
 mod plus_menu;

@@ -1641,15 +1641,50 @@ fn no_list_now() -> Option<String> {
 }
 
 /// What macOS lets this copy of Cursio do about recording the screen, asked afresh at every call (`leave.rs` says what stands behind a no, and the one thing that is kept from a call to the next).
-/// Where the system says yes to this program nothing more is asked, and where a run does not ask the system at all it says `Unasked` (see `asks_the_system`). It may wait up to 400 ms when it has to look
-/// (`leave::SECOND_WAIT`), so a caller that has a thread to spare asks on that one.
+/// Where the system says yes to this program nothing more is asked, and where a run does not ask the system at all it says `Unasked` (see `asks_the_system`). Where it has to look it WAITS for the
+/// look to be done (a few seconds at most, `leave::SECOND_WAIT`), so that a program that is slow to answer is not taken for one that said no: a caller asks on a thread that is not the window's, and
+/// the window's own thread asks `no_kept`.
 #[cfg(any(not(windows), test))]
 pub fn leave_now() -> Leave {
     let recording = access().recording;
     if !asks_the_system() {
         return leave::unasked(recording);
     }
-    leave::judge(recording, no_list_now, leave::second_look, leave::build_here)
+    leave::judge(recording, no_list_now, || Some(leave::second_waiting()), || Some(leave::build_waiting())).unwrap_or(Leave::Unknown)
+}
+
+/// What macOS lets this copy of Cursio do after it refused a picture that the leave said would be made, asked afresh, and with no yes of the system believed: the question is put to a new program
+/// whatever the passive answer says, since that answer can say yes to a program whose leave was taken away while it ran. It says whether the leave is gone (`Refused`, `OtherCopy`) or the window is
+/// (anything else: the picture is the system's to explain). It waits as `leave_now` does, so it is asked on a thread that is not the window's. Nothing that was kept of a yes is read.
+#[cfg(any(not(windows), test))]
+pub fn leave_after_a_refusal() -> Leave {
+    leave::forget_second();
+    let recording = access().recording;
+    if !asks_the_system() {
+        return leave::unasked(recording);
+    }
+    leave::judge(false, no_list_now, || Some(leave::second_waiting()), || Some(leave::build_waiting())).unwrap_or(Leave::Unknown)
+}
+
+/// What stands behind a no of macOS to this program (`access` said no), as far as what is kept says it: none where it is not known yet, which is where the first look of the new program, or the read of
+/// how the app is signed, is still to be made. Nothing is asked and nothing is waited for, so the window's thread may call it; the look itself is made by `no_told`, which is for a thread that is not
+/// the window's. A run that does not ask the system has a plain refusal.
+#[cfg(any(not(windows), test))]
+pub fn no_kept() -> Option<Leave> {
+    if !asks_the_system() {
+        return Some(leave::unasked(false));
+    }
+    leave::judge(false, || None, leave::second_kept, leave::build_kept)
+}
+
+/// What stands behind a no of macOS to this program (`access` said no), asked of a new program that is started for the purpose and waited for. The list of windows is not asked here: the list says
+/// what the system gave of it in a line of its own. For a thread that has a moment to spare, never the window's (`no_kept` is the window's).
+#[cfg(any(not(windows), test))]
+pub fn no_told() -> Leave {
+    if !asks_the_system() {
+        return leave::unasked(false);
+    }
+    leave::judge(false, || None, || Some(leave::second_waiting()), || Some(leave::build_waiting())).unwrap_or(Leave::Unknown)
 }
 
 /// Whether `access()` is the system's own answer. The shipped app on macOS asks the system, and a test that says it by hand stands in for it so that the reasons can be told apart; an offscreen
@@ -1659,7 +1694,8 @@ fn asks_the_system() -> bool {
     cfg!(test) || leave::asks_the_system(crate::flavour::offscreen(), cfg!(target_os = "macos"))
 }
 
-/// A picture that the system refused to make says that a yes that was kept is not to be trusted: the next `leave_now` asks anew.
+/// What was kept of the answer of a new program is not to be trusted: the next `leave_now`, `no_kept` and `no_told` ask anew. Said where a picture was refused and where the window comes back to the
+/// front (the person may have been in System Settings, switching the screen on or off), and a look that is under way then is not kept when it is done.
 #[cfg(any(not(windows), test))]
 pub fn forget_leave() {
     leave::forget_second();

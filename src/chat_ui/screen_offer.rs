@@ -2,15 +2,20 @@
 //!
 //! The list is made on the window's thread at every press of the button, so it waits for nothing. It reads the one answer of macOS that costs no wait (`screen::access`: the question that
 //! `cursio screen check` asks, which shows the person nothing) and asks the system for its windows once. It never asks the eyes for a leave (`Eyes::leave`, `Eyes::may_record`): the Mac's
-//! answer starts a program, reads how the app is signed and lists the windows again, which can take most of a second, and it is asked where a picture is made (`window_capture`), which tells
-//! which reason stands behind a no in its own words. Nothing is kept from the press before: a person who went to allow the recording and came back finds the list as the system has it now.
+//! answer starts a program, reads how the app is signed and lists the windows again, which takes a moment, and it is asked where a picture is made (`window_capture`). Nothing is kept from the press
+//! before but what only a program can tell (below): a person who went to allow the recording and came back finds the list as the system has it now.
 //!
 //! What macOS answered is one of three (`Permit`): the system says yes to this program, it says no, or it was not asked, as in an offscreen run and on a system that is not macOS, which say what is
-//! allowed themselves. Only a no is said. It is said as what macOS answered and never as what System Settings shows, which Cursio cannot read, and the list still offers what it lists: a choice
-//! only asks, the person's yes in the card is the one that starts a share, and a share that begins while macOS still says no is refused by the host in its own words and shows nothing. Where
-//! macOS answered no and the copy that asked is not an app that stands in an Applications folder (a build that is tried beside the installed one, an app that was opened from a disk
-//! image), one more line says where it runs from: macOS answers for the copy that asks, and which entry of System Settings belongs to which copy is not for this list to say. The other way to have
-//! less is that the system gives no list of windows at all: the list says that, with what the system said, and offers the screens that the controller names.
+//! allowed themselves. Only a no is said, and the no of the running program is not the whole of it: the same code started now can be let where this one is not (the leave was given while Cursio ran,
+//! so that the one step is to reopen it), and a copy that macOS may know by another entry than the one that Settings shows as on (a trial window, an app that was opened from a disk image, an app signed for
+//! this build only) is refused though Settings shows Cursio as on. Which of these it is can be told only by starting a program (`screen::no_told`), which takes a moment and is done off the window's thread:
+//! the list opens at once with a line that says that it is checking (`Why::Looking`), and the lines are made again in the same place when the answer is there (`screen_choose`); what the program said is
+//! kept for a breath, and forgotten when the window comes back to the front (`screen::forget_leave`), so that an answer from before a visit to Settings is never shown. A check that could not be made
+//! is said as that and never as a refusal (`Why::Unchecked`): opening the list again makes it once more. It is said as what macOS answered and never as what System Settings shows, which Cursio cannot
+//! read, and the list still offers what it lists: a choice only asks, the person's yes in the card is the one that starts a share, and a share that begins while macOS still says no is refused by the host
+//! in its own words and shows nothing. Where the copy that asked is not an app that stands in an Applications folder (a build that is tried beside the installed one, an app that was opened from a disk
+//! image), one more line says where it runs from. The other way to have less is that the system gives no list of windows at all: the list says that, with what the system said, and offers the screens that
+//! the controller names. Nothing on the screen is looked at to decide any of this.
 //!
 //! What the system says is read in `here`, the one place that asks `attach_window` for it, so that where the windows come from can change and the list stays as it is.
 
@@ -18,8 +23,10 @@ use super::*;
 use crate::screen::Window as Seen;
 #[cfg(any(not(windows), test))]
 use crate::screen::Front;
-#[cfg(test)]
+#[cfg(any(not(windows), test))]
 use crate::screen::Leave;
+#[cfg(any(not(windows), test))]
+use crate::screen::leave::Kind;
 #[cfg(any(not(windows), test))]
 use crate::window_capture::{self, Eyes};
 #[cfg(any(not(windows), test))]
@@ -49,7 +56,51 @@ fn permit_of(recording: bool, asked: bool) -> Permit {
     }
 }
 
+/// What stands behind the no of macOS, as far as the list knows it when it is made: told apart by a new program of the same code (`screen::no_told`), which cannot be waited for on the window's thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Why {
+    /// Not told apart yet: the look is made off the window's thread, and the list is made again when it is done.
+    Looking,
+    /// The new program is let: the leave was given after this copy began, and the one step is to reopen Cursio. It is no refusal.
+    Restart,
+    /// The new program is not let either, and this is a copy that macOS may know by another entry than the one that Settings shows as on.
+    Other(Other),
+    /// The new program is not let either and nothing else is found: the leave is not given (and where it was not asked what stands behind the no, as in a test that says only the no, the same).
+    Plain,
+    /// The new program could not be asked or did not answer: nothing is said of a refusal, and the list says that it could not be checked.
+    Unchecked,
+}
+
+/// Which copy it is that macOS may know by another entry than the one that Settings shows as on (`screen::leave::Kind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Other {
+    /// A trial window beside the installed app.
+    Trial,
+    /// A program that runs from no app folder.
+    NoApp,
+    /// An app signed for this build only, or not at all: the entry that Settings shows as on may be the one of the build before.
+    Rebuilt,
+}
+
+/// What the list says of a leave that was told: the kind of the copy where it is one that macOS may not know, a restart where the new program is let, and a check that could not be made.
+#[cfg(any(not(windows), test))]
+fn why_of(leave: &Leave) -> Why {
+    match leave {
+        Leave::Restart => Why::Restart,
+        Leave::OtherCopy(build) => match build.kind() {
+            Kind::Trial => Why::Other(Other::Trial),
+            Kind::NoApp => Why::Other(Other::NoApp),
+            Kind::Rebuilt => Why::Other(Other::Rebuilt),
+            Kind::Plain => Why::Plain,
+        },
+        Leave::Unknown => Why::Unchecked,
+        // The system said no to this program and nothing else is found; the list of windows is a line of its own; and a yes is no stand behind a no, so that it is the plain refusal that the list said before.
+        Leave::Refused | Leave::NoList(_) | Leave::Given | Leave::Unasked => Why::Plain,
+    }
+}
+
 /// What the system said when the list was asked for.
+#[derive(Clone)]
 pub(super) struct Here {
     /// What macOS answered when it was asked whether Cursio may record the screen, without waiting for it.
     pub(super) permit: Permit,
@@ -59,22 +110,40 @@ pub(super) struct Here {
     pub(super) unlisted: Option<String>,
     /// Where the copy that asks runs from, where that is no Applications folder (`place_outside`): read only where macOS said no, and none where the program cannot say where it is.
     pub(super) outside: Option<String>,
+    /// What stands behind the no, where macOS said no: what a program that was started before has already told (kept for a breath), or `Why::Looking` where it has not and the list is to be made
+    /// again when it does. None where macOS did not say no, and where a test says only the no (the plain refusal).
+    pub(super) why: Option<Why>,
 }
 
-/// Asks the system what the list has to offer: what macOS answers without a wait, and its windows, listed once.
+/// Asks the system what the list has to offer: what macOS answers without a wait, and its windows, listed once. Where macOS says no, what stands behind it is what a look that was made before has
+/// kept, or not known yet (`Why::Looking`): the look is never made here.
 #[cfg(not(all(windows, not(test))))]
 pub(super) fn here() -> Here {
     let permit = permit_of(crate::screen::access().recording, asked_the_system());
     let eyes = attach_window::eyes();
     let (windows, unlisted) = listed(&*eyes, attach_window::MOST_OFFERED);
     let outside = if permit == Permit::Denied { outside_applications() } else { None };
-    Here { permit, windows, unlisted, outside }
+    let why = (permit == Permit::Denied).then(|| crate::screen::no_kept().map_or(Why::Looking, |leave| why_of(&leave)));
+    Here { permit, windows, unlisted, outside, why }
 }
 
 /// A PC has no list of windows here (it has no capture of them) and no macOS to say no, so nothing is asked and nothing is refused: what it can show is the screens that its controller names.
 #[cfg(all(windows, not(test)))]
 pub(super) fn here() -> Here {
-    Here { permit: permit_of(true, false), windows: Vec::new(), unlisted: None, outside: None }
+    Here { permit: permit_of(true, false), windows: Vec::new(), unlisted: None, outside: None, why: None }
+}
+
+/// What stands behind the no of macOS, told by a new program that is started for the purpose and waited for: for a thread that is not the window's (`screen_choose` asks it off the window's thread, where
+/// `here` said `Why::Looking`). Nothing is shown to the person by asking, and no picture is made.
+#[cfg(any(not(windows), test))]
+pub(super) fn told() -> Why {
+    why_of(&crate::screen::no_told())
+}
+
+/// A PC says no to nothing (`here`), so nothing is told.
+#[cfg(all(windows, not(test)))]
+pub(super) fn told() -> Why {
+    Why::Plain
 }
 
 /// Whether `screen::access` is the system's own answer: it is where the app asks macOS, and in a test, which says it by hand (`screen::pretend_access`) as the leave of `screen` reads it. An
@@ -261,23 +330,58 @@ pub(super) enum Line {
     Permissions { name: &'static str, words: String },
 }
 
-/// The lines that come first in the list, in order: none where the system has said nothing to be said. Where macOS answered no, the line says so, says where the copy runs from where that is
-/// not the installed app, and gives the way to the page of macOS permissions; where the system gave no list of windows, a line says that and what the system said. A yes, and a run that asked
-/// nothing, say nothing.
+/// The line that takes the person to the page of macOS permissions.
+fn permissions_line() -> Line {
+    Line::Permissions { name: "chat-screen-permissions", words: tr!("Open macOS permissions").to_string() }
+}
+
+/// The lines that come first in the list, in order: none where the system has said nothing to be said. Where macOS answered no they say what stands behind it, as far as it is told (`Why`): that the
+/// list is checking; that the leave was given and Cursio is to be opened again (no refusal, and no way to the page of permissions, where there is nothing left to allow); that it could not be checked; or
+/// that the leave is not given, with where the copy runs from where that is not the installed app, which kind of copy it is where macOS may know it by another entry than the one that Settings shows as on, and the
+/// way to the page. Where the system gave no list of windows, a line says that and what the system said. A yes, and a run that asked nothing, say nothing.
 pub(super) fn lines(here: &Here) -> Vec<Line> {
     let mut lines = Vec::new();
     if here.permit == Permit::Denied {
-        let words = if here.outside.is_some() { tr!("macOS has not let this copy of Cursio record the screen") } else { tr!("macOS has not let Cursio record the screen") };
-        let tip = tr!("Allow Screen Recording in Settings, macOS permissions, then open this list again");
-        lines.push(Line::Says { name: "chat-screen-blind", words: words.to_string(), tip: Some(tip.to_string()) });
-        if let Some(place) = &here.outside {
-            lines.push(Line::Says {
-                name: "chat-screen-copy",
-                words: tr!("Cursio is not running from Applications").to_string(),
-                tip: Some(tr_f!("This copy runs from {place}", place = place)),
-            });
+        let why = here.why.unwrap_or(Why::Plain);
+        match why {
+            Why::Looking => {
+                lines.push(Line::Says { name: "chat-screen-checking", words: tr!("Checking what macOS allows…").to_string(), tip: None });
+                lines.push(permissions_line());
+            }
+            Why::Restart => {
+                let tip = tr!("Screen Recording is on for Cursio. macOS gives it to a copy that is opened after it was allowed");
+                lines.push(Line::Says { name: "chat-screen-restart", words: tr!("Reopen Cursio to use Screen Recording").to_string(), tip: Some(tip.to_string()) });
+            }
+            Why::Unchecked => {
+                let said = tr!("the check did not answer");
+                let tip = tr_f!("Open this list again to try once more ({why})", why = said);
+                lines.push(Line::Says { name: "chat-screen-unchecked", words: tr!("What macOS allows could not be checked").to_string(), tip: Some(tip) });
+                lines.push(permissions_line());
+            }
+            Why::Plain | Why::Other(_) => {
+                let this_copy = here.outside.is_some() || matches!(why, Why::Other(_));
+                let words = if this_copy { tr!("macOS has not let this copy of Cursio record the screen") } else { tr!("macOS has not let Cursio record the screen") };
+                let tip = tr!("Allow Screen Recording in Settings, macOS permissions, then open this list again");
+                lines.push(Line::Says { name: "chat-screen-blind", words: words.to_string(), tip: Some(tip.to_string()) });
+                // One line says which copy this is: a trial first, then where it runs from, then that it is signed for this build only (the entry that Settings shows as on may be the one before).
+                let place = here.outside.as_ref().map(|place| tr_f!("This copy runs from {place}", place = place));
+                match (why, place) {
+                    (Why::Other(Other::Trial), place) => {
+                        let tip = place.unwrap_or_else(|| tr!("macOS lists the installed Cursio, not this copy: add this copy in Settings, macOS permissions").to_string());
+                        lines.push(Line::Says { name: "chat-screen-copy", words: tr!("This is a trial copy of Cursio").to_string(), tip: Some(tip) });
+                    }
+                    (_, Some(place)) => {
+                        lines.push(Line::Says { name: "chat-screen-copy", words: tr!("Cursio is not running from Applications").to_string(), tip: Some(place) });
+                    }
+                    (Why::Other(Other::Rebuilt), None) => {
+                        let tip = tr!("macOS keeps the switch for the build from before an update. Remove Cursio from the list, add it again, then reopen Cursio");
+                        lines.push(Line::Says { name: "chat-screen-copy", words: tr!("Already on in Settings?").to_string(), tip: Some(tip.to_string()) });
+                    }
+                    _ => {}
+                }
+                lines.push(permissions_line());
+            }
         }
-        lines.push(Line::Permissions { name: "chat-screen-permissions", words: tr!("Open macOS permissions").to_string() });
     }
     if let Some(why) = &here.unlisted {
         let tip = tr_f!("Open this list again to try once more ({why})", why = why);
@@ -291,11 +395,12 @@ mod tests {
     use super::*;
     use crate::chat_ui::attach_window::eyes_in_test;
     use crate::screen::Access;
-    use crate::testkit::screen::pretend_access;
+    use crate::screen::leave::{Build, Signature};
+    use crate::testkit::screen::{pretend_access, pretend_build, pretend_second};
     use crate::window_capture::{StandIn, WithLeave};
     use std::sync::Arc;
 
-    /// What a test says of the screen is taken back when the test ends, whatever the thread goes on to do.
+    /// What a test says of the screen, of macOS and of the new program that tells what stands behind a no is taken back when the test ends, whatever the thread goes on to do.
     struct Reset;
 
     impl Drop for Reset {
@@ -303,6 +408,8 @@ mod tests {
             eyes_in_test(None);
             outside_in_test(None);
             pretend_access(None);
+            pretend_second(None);
+            pretend_build(None);
         }
     }
 
@@ -312,7 +419,11 @@ mod tests {
     }
 
     fn here_with(permit: Permit, unlisted: Option<&str>, outside: Option<&str>) -> Here {
-        Here { permit, windows: Vec::new(), unlisted: unlisted.map(str::to_string), outside: outside.map(str::to_string) }
+        Here { permit, windows: Vec::new(), unlisted: unlisted.map(str::to_string), outside: outside.map(str::to_string), why: None }
+    }
+
+    fn here_because(why: Why, outside: Option<&str>) -> Here {
+        Here { why: Some(why), ..here_with(Permit::Denied, None, outside) }
     }
 
     fn names(lines: &[Line]) -> Vec<&'static str> {
@@ -395,6 +506,80 @@ mod tests {
         assert_eq!(permit_of(false, true), Permit::Denied, "the system says no");
         assert_eq!(permit_of(true, false), Permit::Unasked, "a run that asked nothing has the yes of nobody");
         assert_eq!(permit_of(false, false), Permit::Denied, "and a run that says no says it");
+    }
+
+    #[test]
+    fn what_a_leave_says_is_told_by_the_standing_that_is_true_of_it() {
+        let copy = |trial, bundled, signature| Leave::OtherCopy(Build { trial, bundled, signature });
+        assert_eq!(why_of(&Leave::Restart), Why::Restart, "the leave was given after this copy began: no refusal");
+        assert_eq!(why_of(&Leave::Unknown), Why::Unchecked, "a look that was not made is no refusal either");
+        assert_eq!(why_of(&Leave::Refused), Why::Plain);
+        assert_eq!(why_of(&copy(true, true, Signature::Identified)), Why::Other(Other::Trial), "a trial is a trial whatever it is signed with");
+        assert_eq!(why_of(&copy(false, false, Signature::Identified)), Why::Other(Other::NoApp));
+        assert_eq!(why_of(&copy(false, true, Signature::AdHoc)), Why::Other(Other::Rebuilt));
+        assert_eq!(why_of(&copy(false, true, Signature::Unsigned)), Why::Other(Other::Rebuilt));
+        assert_eq!(why_of(&copy(false, true, Signature::Identified)), Why::Plain, "an installed app with an identity has no other entry to blame");
+    }
+
+    #[test]
+    fn what_stands_behind_a_no_is_said_by_lines_that_are_true_of_it() {
+        let says = |why: Why, outside: Option<&str>| lines(&here_because(why, outside));
+        // Looking: it is said that the list looks, and the way to the page is still there, since a refusal may be what comes.
+        assert_eq!(names(&says(Why::Looking, None)), ["chat-screen-checking", "chat-screen-permissions"]);
+        // The leave was given and this copy began before: one line, and no way to a page where there is nothing left to allow.
+        assert_eq!(names(&says(Why::Restart, None)), ["chat-screen-restart"]);
+        assert_eq!(names(&says(Why::Restart, Some("~/work/Cursio.app"))), ["chat-screen-restart"], "where the copy runs from is no matter to a switch that is on");
+        // A check that was not made is said as that, with the way to the page.
+        assert_eq!(names(&says(Why::Unchecked, None)), ["chat-screen-unchecked", "chat-screen-permissions"]);
+        // A refusal: the installed copy is not named, any other is, and a kind of copy that macOS may know by another entry has a line of its own.
+        assert_eq!(names(&says(Why::Plain, None)), ["chat-screen-blind", "chat-screen-permissions"]);
+        assert_eq!(names(&says(Why::Plain, Some("/Volumes/Cursio/Cursio.app"))), ["chat-screen-blind", "chat-screen-copy", "chat-screen-permissions"]);
+        for other in [Other::Trial, Other::Rebuilt] {
+            assert_eq!(names(&says(Why::Other(other), None)), ["chat-screen-blind", "chat-screen-copy", "chat-screen-permissions"], "{other:?}");
+        }
+        assert_eq!(names(&says(Why::Other(Other::NoApp), Some("~/work/target/release/cursio"))), ["chat-screen-blind", "chat-screen-copy", "chat-screen-permissions"]);
+        // Where a trial runs from is the tip of its line, and the line is not the place.
+        let trial = says(Why::Other(Other::Trial), Some("~/work/Cursio.app"));
+        assert!(tip_of(&trial, "chat-screen-copy").is_some_and(|tip| tip.contains("~/work/Cursio.app")), "{trial:?}");
+        // What is true of one standing is not said of another: the words that begin the lists are all different.
+        let firsts: Vec<String> = [Why::Looking, Why::Restart, Why::Unchecked, Why::Plain].iter().map(|why| first_words(&says(*why, None))).collect();
+        for (at, one) in firsts.iter().enumerate() {
+            assert!(!firsts[at + 1..].contains(one), "two standings say the same: {firsts:?}");
+        }
+        let rebuilt = says(Why::Other(Other::Rebuilt), None);
+        assert_ne!(says_of(&rebuilt, "chat-screen-blind"), says_of(&says(Why::Plain, None), "chat-screen-blind"), "a copy that may be known by another entry is not said to be refused as the plain one is");
+    }
+
+    /// The words of the first line of a list.
+    fn first_words(lines: &[Line]) -> String {
+        match &lines[0] {
+            Line::Says { words, .. } | Line::Permissions { words, .. } => words.clone(),
+        }
+    }
+
+    #[test]
+    fn where_macos_said_no_the_list_does_not_wait_for_what_stands_behind_it_and_has_it_once_a_look_has_been_made() {
+        let _reset = Reset;
+        eyes_in_test(Some(Arc::new(StandIn::sample())));
+        macos_says(false);
+        // A new program that would say yes is ready, and the list does not ask it: what is not known is said as not known, however often the list is made.
+        pretend_second(Some(true));
+        assert_eq!(here().why, Some(Why::Looking));
+        assert_eq!(here().why, Some(Why::Looking), "making the list asks no program: that is for a thread that has a moment to spare");
+        assert_eq!(told(), Why::Restart, "the look is made off the window's thread");
+        assert_eq!(here().why, Some(Why::Restart), "and the next list has what it found");
+        // Where macOS says yes there is nothing behind a no to tell.
+        macos_says(true);
+        assert_eq!(here().why, None);
+        // What was kept is not shown after a visit to Settings.
+        macos_says(false);
+        crate::screen::forget_leave();
+        assert_eq!(here().why, Some(Why::Looking), "forgotten, so that an answer from before the visit is not shown");
+        // And a copy that is tried beside the installed one is told apart once the look says no.
+        pretend_second(Some(false));
+        pretend_build(Some(Build { trial: true, bundled: true, signature: Signature::AdHoc }));
+        assert_eq!(told(), Why::Other(Other::Trial));
+        assert_eq!(here().why, Some(Why::Other(Other::Trial)));
     }
 
     #[test]

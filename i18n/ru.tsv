@@ -3632,6 +3632,9 @@ it stopped itself after a fatal error	он сам остановился пос�
 stack overflow	переполнение стека
 # src/window_capture.rs
 macOS has not let Cursio record the screen: allow it in Settings, macOS permissions	Cursio не получил от macOS разрешения записывать экран: разрешите это в разделе «Настройки, Разрешения macOS»
+macOS has not let this copy of Cursio record the screen: allow it in Settings, macOS permissions	Эта копия Cursio не получила от macOS разрешения записывать экран: разрешите это в разделе «Настройки, Разрешения macOS»
+macOS has not let this trial copy of Cursio record the screen: add it in Settings, macOS permissions	Эта пробная копия Cursio не получила от macOS разрешения записывать экран: добавьте её в разделе «Настройки, Разрешения macOS»
+Whether macOS lets Cursio record the screen could not be checked: try again	Не удалось проверить, разрешает ли macOS Cursio записывать экран: попробуйте снова
 Cursio is in front: bring the window you want to the front and press the key again	Cursio на переднем плане: выведите нужное окно вперёд и нажмите клавишу снова
 The app in front has no window to take a picture of	У приложения на переднем плане нет окна, которое можно снять
 The window could not be captured: {why}	Не удалось снять окно: {why}
@@ -7936,6 +7939,15 @@ Allow Screen Recording in Settings, macOS permissions, then open this list again
 This copy runs from {place}	Эта копия запущена из {place}
 The windows could not be listed	Список окон получить не удалось
 Open this list again to try once more ({why})	Откройте этот список снова, чтобы повторить попытку ({why})
+Checking what macOS allows…	Проверяем, что разрешает macOS…
+Reopen Cursio to use Screen Recording	Перезапустите Cursio, чтобы использовать запись экрана
+Screen Recording is on for Cursio. macOS gives it to a copy that is opened after it was allowed	Запись экрана для Cursio включена. macOS даёт её копии, которая открыта уже после разрешения
+What macOS allows could not be checked	Не удалось проверить, что разрешает macOS
+the check did not answer	проверка не ответила
+This is a trial copy of Cursio	Это пробная копия Cursio
+macOS lists the installed Cursio, not this copy: add this copy in Settings, macOS permissions	macOS показывает установленный Cursio, а не эту копию: добавьте её в разделе «Настройки, Разрешения macOS»
+Already on in Settings?	Уже включено в настройках?
+macOS keeps the switch for the build from before an update. Remove Cursio from the list, add it again, then reopen Cursio	macOS хранит переключатель для сборки, что была до обновления. Удалите Cursio из списка, добавьте его снова и перезапустите Cursio
 # src/chat_ui/screen_strip.rs
 you paused it	вы поставили на паузу
 you are typing	вы печатаете

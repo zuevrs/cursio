@@ -6,7 +6,7 @@
 //! Cursio's. Every row names the agent that would be shown it. Where macOS has not let Cursio record the screen, or the system gives no list of windows, the list says so in lines of its own
 //! over the rows (`screen_offer`) and still offers what it has: a choice only asks, and the share is refused where it begins if macOS still says no.
 
-use super::screen_offer::{self, Line};
+use super::screen_offer::{self, Here, Line};
 use super::screen_share::Stand;
 use super::*;
 use crate::glimpse::Glimpse;
@@ -81,8 +81,34 @@ fn line_row(view: &WeakEntity<ChatView>, line: Line, theme: Theme) -> PopupMenuI
 /// The rows of the list: the lines that say where there is less than there should be (macOS has said no, or the system gave no list of windows) and the way to the page where that is mended,
 /// then the window behind Cursio, `Choose another window` where there is another, and the whole screens under them. The windows and the screens are offered where macOS has said no as well: a
 /// choice only asks, and the share is refused where it begins if macOS still says no. Where there is nothing at all to show a dimmed line says so, unless a line above has said why.
+///
+/// The list is made at once, from what the window's thread can read without waiting. Where macOS said no and what stands behind it is not known yet, the first line says that it is checking, and a
+/// program that is started for the purpose tells it off the window's thread (`refreshed`): the list is made again in the place where it stands when it has, with the same windows.
 pub(super) fn rows(menu: PopupMenu, view: &WeakEntity<ChatView>, agent: &str, theme: Theme, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
     let here = screen_offer::here();
+    if here.why == Some(screen_offer::Why::Looking) {
+        refreshed(view, agent, theme, here.clone(), window, cx);
+    }
+    filled(menu, view, agent, theme, here, window, cx)
+}
+
+/// What the list is made again with when the program that tells what stands behind the no of macOS has told it: the list is rebuilt in the place where it stands (`PopupMenu::rebuild`), from the
+/// windows that were listed when it opened, with the lines that the answer gives. A list that was shut by then is not there to be made again, and the answer is let go.
+fn refreshed(view: &WeakEntity<ChatView>, agent: &str, theme: Theme, here: Here, window: &mut Window, cx: &mut Context<PopupMenu>) {
+    let (view, agent) = (view.clone(), agent.to_string());
+    cx.spawn_in(window, async move |menu, cx| {
+        let why = cx.background_executor().spawn(async { screen_offer::told() }).await;
+        menu.update_in(cx, move |menu, window, cx| {
+            let here = Here { why: Some(why), ..here };
+            menu.rebuild(window, cx, move |menu, window, cx| filled(menu, &view, &agent, theme, here, window, cx));
+        })
+        .ok();
+    })
+    .detach();
+}
+
+/// The rows of the list for what the system said (`rows` says it, `refreshed` says it again).
+fn filled(menu: PopupMenu, view: &WeakEntity<ChatView>, agent: &str, theme: Theme, here: Here, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
     let lines = screen_offer::lines(&here);
     let (said, unlisted, windows) = (!lines.is_empty(), here.unlisted.is_some(), here.windows);
     let displays = share::displays();

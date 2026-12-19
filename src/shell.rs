@@ -83,6 +83,9 @@ mod door_tests;
 mod waiting_nothing_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod secure_input_tests;
+// The window forgets what it kept of what macOS lets Cursio record where it comes back to the front, since the person may have been in System Settings.
+#[cfg(all(test, feature = "offscreen", not(windows)))]
+mod leave_front_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod banner_buttons_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -3341,6 +3344,10 @@ impl Shell {
         // A spoken conversation is not heard behind the person's back: it stands still while the window is not the one in front.
         self.call_focus(window, cx);
         if window.is_window_active() {
+            // What macOS lets Cursio record may have been changed in System Settings while the window was away: the answer of a new program that was kept is not trusted, and a look that is
+            // under way is not kept, so that the next list of the screen button, or capture, asks anew. A scripted run kept nothing, so it is the same there.
+            #[cfg(not(windows))]
+            crate::screen::forget_leave();
             // "Reduce motion" can be switched while Cursio is away, and macOS tells no one: it is read each time.
             if !self.scripted {
                 gpui_kit::base::apply_system_reduce_motion(cx);

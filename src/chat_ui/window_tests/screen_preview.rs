@@ -10,17 +10,18 @@ use super::screen_share::{Connected, hello, redraw, step};
 use super::*;
 use crate::screen::attended_ui as share;
 use crate::screen::Access;
-use crate::testkit::screen::pretend_access;
+use crate::testkit::screen::{pretend_access, pretend_second};
 use std::collections::BTreeMap;
 
 type Drawn = BTreeMap<String, (f32, f32, f32, f32)>;
 
-/// What a test says of macOS is taken back when the test ends, whatever the thread goes on to do.
+/// What a test says of macOS and of the new program that tells what stands behind a no is taken back when the test ends, whatever the thread goes on to do.
 struct Reset;
 
 impl Drop for Reset {
     fn drop(&mut self) {
         pretend_access(None);
+        pretend_second(None);
     }
 }
 
@@ -28,14 +29,15 @@ fn monitor(id: u32, name: &str) -> share::Scope {
     share::Scope::Display { id, name: name.into() }
 }
 
-/// The list of the screen button, open.
+/// The list of the screen button, open, and what the window draws once the program that tells what stands behind a no of macOS has finished (a yes of macOS asks for none).
 fn open_the_list(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
     cx.update_window(handle, |_, window, cx| {
         drawn_in(window, cx, 860.0);
         click_on(window, cx, "chat-screen");
-        drawn_again(window, cx)
     })
-    .unwrap()
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap()
 }
 
 /// A row of the list pressed, and what the window draws once the share has asked.
@@ -131,12 +133,14 @@ fn the_card_of_another_threads_share_is_not_drawn_here(cx: &mut TestAppContext) 
 // Mended to the new fact (the list of the screen button no longer stops at the first no of macOS): where macOS has not let Cursio record the screen the list says so and OFFERS the window and the
 // screen all the same. The line that was pinned here, that it "offers no window and no screen", is gone with the early return that made it true: that answer is what the copy that asks gets from
 // macOS, which can be no while System Settings shows Cursio switched on for another copy, and a list that stopped there left the person with nothing to choose, nothing to read and no way on.
-// The no is the passive answer of macOS (`screen::access`, said by hand here) that the list reads without waiting, and not what the eyes of the capture say of a leave.
+// The no is the passive answer of macOS (`screen::access`, said by hand here) that the list reads without waiting, and not what the eyes of the capture say of a leave. Mended again to the new fact: what stands
+// behind a no is told by a program that is started off the window's thread, so the line that says it comes when that program has answered, and the test says that it is not let either (the plain refusal).
 #[gpui_kit::test]
 fn where_macos_has_not_let_cursio_record_the_list_says_so_and_still_offers_the_windows_and_screens(cx: &mut TestAppContext) {
     let _reset = Reset;
     let _held = Connected::with_displays(vec![monitor(1, "Built-in Display")]);
     pretend_access(Some(Access { recording: false, accessibility: true }));
+    pretend_second(Some(false));
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Codex")]);
     let open = open_the_list(cx, handle);
     assert!(open.contains_key("chat-screen-blind"), "the list says why: {:?}", names_with(&open, "chat-screen"));
