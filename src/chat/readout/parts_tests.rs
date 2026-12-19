@@ -96,6 +96,24 @@ fn a_breakdown_that_was_made_before_the_held_one_is_a_late_one_and_changes_nothi
 }
 
 #[test]
+fn a_breakdown_that_was_made_before_the_held_one_stays_out_of_the_turn_that_began_after_it_before_the_first_words_and_after_the_totals() {
+    // A message of the person began a turn after the held breakdown was made. A breakdown that was made before it (the agent kept it back) is told into that turn, before the first words and again
+    // after the totals have moved: it is a late one as any is, and what is held stays the breakdown from before the turn, as older. Only one that is made later is news.
+    let mut readout = holding(200);
+    readout.watch(&user("and now something else", false));
+    let before = readout.parts().cloned();
+    assert_eq!(before.as_ref().map(|held| (held.fresh, held.snapshot.at)), Some((Fresh::Older, 200)), "the premise: the turn has begun");
+    assert!(!readout.watch(&told(snapshot("s-1", 100, Some("sonnet")), false)), "before the first words");
+    readout.watch(&Event::Usage { used: 43_900, size: 200_000, cost: None });
+    assert!(!readout.watch(&told(snapshot("s-1", 150, Some("sonnet")), false)), "after the totals");
+    assert_eq!(readout.parts().cloned(), before, "what is held is what it was, and as older");
+    let Some(Event::ContextParts { parts, older }) = readout.told_parts() else { panic!("the held breakdown is told again") };
+    assert_eq!((parts.at, older), (200, true), "a window that comes later is told the same, as older");
+    assert!(readout.watch(&told(snapshot("s-1", 300, Some("sonnet")), false)), "a breakdown that is made later is news");
+    assert_eq!(readout.parts().map(|held| (held.fresh, held.snapshot.at)), Some((Fresh::Current, 300)));
+}
+
+#[test]
 fn a_message_of_the_person_makes_it_older_and_a_message_that_only_waits_does_not() {
     let mut readout = holding(100);
     readout.watch(&user("one more", true));

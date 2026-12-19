@@ -172,6 +172,9 @@ impl Engine {
         self.pending_steers.clear();
         self.compacting = false;
         self.compacts_alone = false;
+        // No command began this turn, and a command that the person typed belongs to the turn it began: what the agent
+        // says here is no answer of it (`turn_command`).
+        self.note_command_typed("");
         self.transcript.began_turn();
         self.plan_hold.begin();
         self.tell(Told { state: Some(AgentState::Working), ..Told::default() }, out);
