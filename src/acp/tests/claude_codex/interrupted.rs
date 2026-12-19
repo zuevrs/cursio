@@ -174,7 +174,7 @@ fn interrupted(agent: &Agent, waits: Waits) -> (Talk, String) {
     assert!(
         talk.sent[settled..].iter().filter(|line| line["method"].is_string()).all(|line| line["params"]["sessionId"] == "s1"),
         "{name} {waits:?}: a line named another session: {:?}",
-        talk.sent[settled..]
+        &talk.sent[settled..]
     );
     assert_eq!(prompts_sent(&talk), ["first words", "then this"], "{name} {waits:?}: each message went once");
     assert_eq!(chip(&mut talk, "model").0, agent.other, "{name} {waits:?}");
