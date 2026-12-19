@@ -193,3 +193,19 @@ fn a_notice_is_never_typed_into_a_shell_not_even_one_that_a_manager_mark_stayed_
     assert!(matches!(tell_over(&mut line, 99, NOTICE), Told::Gone(_)));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_line_said_when_idle_to_a_thread_at_work_goes_to_its_own_queue_and_is_not_held_where_nothing_would_type_it() {
+    let dir = scratch::fresh("when-idle-thread");
+    let server = server_in(&dir);
+    let input = server.add_test_pane(7, None, "cursio", Some("chat"));
+    server.say_test_pane(7, AgentState::Working, Some("claude"), None);
+    let mut line = line_to(&server);
+    // `--when idle`, as an agent says it: the line is from no pane that exists, so the server takes it for an agent's.
+    assert_eq!(crate::control::tell_manager(&mut line, 7, "run the tests when you are done", true), Ok(()));
+    assert_eq!(typed(&input), "run the tests when you are done\r", "told at once, for the Thread's queue to keep behind its turn");
+    assert_eq!(held(&server, 7), 0, "and not held by the server, which never types what it holds for a Thread (it was told `Ok` and the line was lost)");
+    server.flush_parent_inbox(7, Instant::now() + Duration::from_secs(60));
+    assert!(nothing_typed(&input), "once, now or later");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -77,6 +77,7 @@ fn assignment(id: &str, manager: u32, state: Assigned) -> Assignment {
         reasons: vec![(Some("devbox".to_string()), Why::HostFull { working: 1, limit: 1 })],
         looked: 1,
         relay: None,
+        manager_server: None,
     }
 }
 

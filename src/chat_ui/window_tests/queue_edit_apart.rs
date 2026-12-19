@@ -35,9 +35,10 @@ fn said(text: &str, files: &[&PathBuf]) -> Input {
     Input::Say { text: text.into(), files: names(files) }
 }
 
-/// The move that puts a message that was told last of the three that wait back in the second place.
-fn back_to_second() -> Input {
-    Input::QueueMove { from: 2, to: 1, text: None }
+/// The move that puts a message that was told last of the three that wait back in the second place. MENDED to the new fact: it names the words that were told (`queue_put_back`), where it
+/// used to name none and moved the places alone.
+fn back_to_second(text: &str) -> Input {
+    Input::QueueMove { from: 2, to: 1, text: Some(text.into()) }
 }
 
 /// What a person has written and not sent: `words`, the caret at the byte `caret`, and `files` standing with them.
@@ -118,7 +119,7 @@ fn a_changed_message_is_sent_with_its_own_file_alone_and_the_draft_comes_back_wi
     press_in_the_field(cx, handle, &view, "enter");
     assert_eq!(
         said_so(),
-        vec![said("two changed", &[&b]), back_to_second()],
+        vec![said("two changed", &[&b]), back_to_second("two changed")],
         "told once, with the file of the message alone, and moved to the second place where it stood"
     );
     cx.update_window(handle, |_, window, cx| {
@@ -144,7 +145,7 @@ fn escape_puts_the_message_back_as_it_was_told_with_its_own_file_and_gives_the_d
     })
     .unwrap();
     press_in_the_field(cx, handle, &view, "escape");
-    assert_eq!(said_so(), vec![said("two", &[&b]), back_to_second()], "told as it was: its own words and its own file, and moved to where it stood");
+    assert_eq!(said_so(), vec![said("two", &[&b]), back_to_second("two")], "told as it was: its own words and its own file, and moved to where it stood");
     cx.update_window(handle, |_, _, cx| {
         assert!(!view.read(cx).editing_what_was_said());
         assert_eq!(view.read(cx).draft(cx), "half a thought");
@@ -164,7 +165,7 @@ fn a_message_that_had_no_file_is_sent_with_none_and_the_file_of_the_draft_stays_
     })
     .unwrap();
     press_in_the_field(cx, handle, &view, "enter");
-    assert_eq!(said_so(), vec![said("two, changed", &[]), back_to_second()], "no file is told with it");
+    assert_eq!(said_so(), vec![said("two, changed", &[]), back_to_second("two, changed")], "no file is told with it");
     cx.update_window(handle, |_, _, cx| {
         assert_eq!(view.read(cx).draft(cx), "half a thought");
         assert_eq!(view.read(cx).attached(), names(&[&a]));
@@ -183,7 +184,7 @@ fn a_draft_of_a_file_alone_is_in_the_field_again_after_the_message_is_sent(cx: &
     })
     .unwrap();
     press_in_the_field(cx, handle, &view, "enter");
-    assert_eq!(said_so(), vec![said("two", &[&b]), back_to_second()], "the file of the draft does not go with the message");
+    assert_eq!(said_so(), vec![said("two", &[&b]), back_to_second("two")], "the file of the draft does not go with the message");
     cx.update_window(handle, |_, _, cx| {
         assert_eq!(view.read(cx).draft(cx), "", "no words come back: there were none");
         assert_eq!(view.read(cx).attached(), names(&[&a]), "the file of the draft comes back");
@@ -197,7 +198,7 @@ fn a_draft_of_a_file_alone_is_in_the_field_again_after_the_change_is_cancelled(c
     let (a, b) = (a_file("apart-alone-cancel-a.txt"), a_file("apart-alone-cancel-b.txt"));
     let (_guard, handle, _terminal, view) = changing_two(cx, true, &[&b], "", 0, &[&a]);
     press_in_the_field(cx, handle, &view, "escape");
-    assert_eq!(said_so(), vec![said("two", &[&b]), back_to_second()], "the message is told as it was, with its own file alone");
+    assert_eq!(said_so(), vec![said("two", &[&b]), back_to_second("two")], "the message is told as it was, with its own file alone");
     cx.update_window(handle, |_, _, cx| {
         assert!(!view.read(cx).editing_what_was_said());
         assert_eq!(view.read(cx).draft(cx), "");
@@ -223,7 +224,7 @@ fn eight_files_of_the_draft_leave_room_for_the_file_of_the_message_and_all_eight
     })
     .unwrap();
     press_in_the_field(cx, handle, &view, "enter");
-    assert_eq!(said_so(), vec![said("two, changed", &[&b]), back_to_second()], "none of the eight goes with it");
+    assert_eq!(said_so(), vec![said("two, changed", &[&b]), back_to_second("two, changed")], "none of the eight goes with it");
     cx.update_window(handle, |_, _, cx| {
         assert_eq!(view.read(cx).attached(), names(&all), "all eight are back, in their order");
         assert_eq!(view.read(cx).draft(cx), "half a thought");
@@ -245,7 +246,7 @@ fn a_file_that_the_draft_and_the_message_both_hold_is_two_things_and_taking_it_o
     })
     .unwrap();
     press_in_the_field(cx, handle, &view, "enter");
-    assert_eq!(said_so(), vec![said("two, without it", &[]), back_to_second()], "the message goes without the file");
+    assert_eq!(said_so(), vec![said("two, without it", &[]), back_to_second("two, without it")], "the message goes without the file");
     cx.update_window(handle, |_, _, cx| {
         assert_eq!(view.read(cx).attached(), names(&[&a, &shared]), "and the draft has both its files, in their order");
     })
@@ -262,7 +263,7 @@ fn a_shared_file_that_stays_on_the_message_goes_with_it_once_and_stays_with_the_
     })
     .unwrap();
     press_in_the_field(cx, handle, &view, "enter");
-    assert_eq!(said_so(), vec![said("two, changed", &[&shared]), back_to_second()], "the file goes once, and the other file of the draft does not go");
+    assert_eq!(said_so(), vec![said("two, changed", &[&shared]), back_to_second("two, changed")], "the file goes once, and the other file of the draft does not go");
     cx.update_window(handle, |_, _, cx| {
         assert_eq!(view.read(cx).attached(), names(&[&shared, &a]), "the draft has the file still, and its other one");
     })
@@ -283,7 +284,7 @@ fn files_taken_off_and_put_on_while_a_message_is_changed_touch_the_message_alone
     })
     .unwrap();
     press_in_the_field(cx, handle, &view, "enter");
-    assert_eq!(said_so(), vec![said("two, with another file", &[&c]), back_to_second()], "it goes with the file that is on it now");
+    assert_eq!(said_so(), vec![said("two, with another file", &[&c]), back_to_second("two, with another file")], "it goes with the file that is on it now");
     cx.update_window(handle, |_, _, cx| {
         assert_eq!(view.read(cx).attached(), names(&[&a]), "the draft has its file and no other");
         assert_eq!(view.read(cx).draft(cx), "half a thought");
@@ -304,7 +305,7 @@ fn cancel_after_the_files_were_taken_off_and_put_on_puts_the_message_back_with_t
         click_named(window, cx, "chat-edit-cancel");
     })
     .unwrap();
-    assert_eq!(said_so(), vec![said("two", &[&b]), back_to_second()], "the message is told as it was, with its own file, and not with the one that was put on");
+    assert_eq!(said_so(), vec![said("two", &[&b]), back_to_second("two")], "the message is told as it was, with its own file, and not with the one that was put on");
     cx.update_window(handle, |_, _, cx| {
         assert!(!view.read(cx).editing_what_was_said());
         assert_eq!(view.read(cx).attached(), names(&[&a]), "the draft has its file, and neither of the others");
@@ -354,7 +355,7 @@ fn a_send_that_the_link_did_not_take_keeps_the_changed_message_with_its_file_and
     cx.run_until_parked();
     assert!(said_so().is_empty(), "nothing is sent again by itself: {:?}", said_so());
     press_in_the_field(cx, handle, &view, "enter");
-    assert_eq!(said_so(), vec![said("two, changed", &[&b]), back_to_second()], "the press tells it once, with its own file, and puts it where it stood");
+    assert_eq!(said_so(), vec![said("two, changed", &[&b]), back_to_second("two, changed")], "the press tells it once, with its own file, and puts it where it stood");
     cx.update_window(handle, |_, _, cx| {
         assert!(!view.read(cx).editing_what_was_said());
         assert_eq!(view.read(cx).draft(cx), "half a thought");
@@ -387,7 +388,7 @@ fn a_send_that_the_link_did_not_take_and_then_a_cancel_put_back_the_message_as_i
         click_named(window, cx, "chat-edit-cancel");
     })
     .unwrap();
-    assert_eq!(said_so(), vec![said("two", &[&b]), back_to_second()], "the first words of the message, with its file alone, and moved to its place: the changed words are not told");
+    assert_eq!(said_so(), vec![said("two", &[&b]), back_to_second("two")], "the first words of the message, with its file alone, and moved to its place: the changed words are not told");
     cx.update_window(handle, |_, _, cx| {
         assert!(!view.read(cx).editing_what_was_said());
         assert_eq!(view.read(cx).draft(cx), "half a thought");
@@ -443,7 +444,7 @@ fn walking_to_a_line_with_the_arrows_changing_it_and_pressing_return_sends_it_al
     cx.run_until_parked();
     forget_told();
     key(cx, handle, "enter");
-    assert_eq!(said_so(), vec![said("two more", &[&b]), back_to_second()], "told once with its own file alone and put back in the second place");
+    assert_eq!(said_so(), vec![said("two more", &[&b]), back_to_second("two more")], "told once with its own file alone and put back in the second place");
     cx.update_window(handle, |_, _, cx| {
         assert!(!view.read(cx).editing_what_was_said());
         assert_eq!(view.read(cx).draft(cx), "half a thought");
@@ -634,7 +635,7 @@ fn files_with_a_space_brackets_and_cyrillic_letters_in_their_names_stay_with_the
     cx.run_until_parked();
     assert!(said_so().is_empty(), "nothing is sent again by itself: {:?}", said_so());
     press_in_the_field(cx, handle, &view, "enter");
-    assert_eq!(said_so(), vec![said("two, changed", &[&b]), back_to_second()], "the press tells it once, with its own file, and puts it where it stood");
+    assert_eq!(said_so(), vec![said("two, changed", &[&b]), back_to_second("two, changed")], "the press tells it once, with its own file, and puts it where it stood");
     cx.update_window(handle, |_, _, cx| {
         assert!(!view.read(cx).editing_what_was_said());
         assert_eq!(view.read(cx).draft(cx), "half a thought");

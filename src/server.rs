@@ -3825,8 +3825,8 @@ impl Server {
     }
 
     /// Evaluates the server's typing guard for `target_id` and either allows immediate send,
-    /// queues `held` in the pane's 16-item inbox (`--when idle`), or returns a `"refused: ..."` error, which is also what an input
-    /// is told when the inbox is full.
+    /// queues `held` in the pane's 16-item inbox (`--when idle`; never for a Thread, which takes the line into its own queue at once),
+    /// or returns a `"refused: ..."` error, which is also what an input is told when the inbox is full.
     pub(crate) fn gate_input(
         &self,
         target_id: u32,
@@ -3900,6 +3900,11 @@ impl Server {
             }
         }
         if decision == InputDecision::HoldUntilIdle {
+            // A Thread is never held here: nothing types what is held for a Thread (`flush_parent_inbox`), so a line held for it would be answered `Ok` and never be said. Its own queue is where a
+            // line that comes while its turn goes on waits, in order and in view (`Queued`), and the turn that takes it is the one that follows.
+            if target.chat.is_some() {
+                return InputDecision::Send;
+            }
             let mut guard = lock(&self.held_inputs);
             let queue = guard.entry(target_id).or_default();
             if queue.len() >= INBOX_CAPACITY {

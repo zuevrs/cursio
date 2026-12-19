@@ -151,11 +151,11 @@ impl ChatView {
             return true;
         }
         let end = self.terminal.read(cx).chat().map_or(0, rows::waiting_at_end);
-        let say = if was != 0 { chat::Input::SayAgain { text: words, files, was } } else { chat::Input::Say { text: words, files } };
+        let say = if was != 0 { chat::Input::SayAgain { text: words.clone(), files, was } } else { chat::Input::Say { text: words.clone(), files } };
         if !self.tell(&say, cx) {
             return false;
         }
-        self.queue_put_back(place, end, cx);
+        self.queue_put_back(place, end, &words, cx);
         true
     }
 
@@ -176,10 +176,12 @@ impl ChatView {
     /// A message that was told as the last of those that wait (`end` is the place it takes) is moved to `place`. The moves are told and nothing is moved in the window's own list
     /// (`queue_move` does both): the row of the message is not there yet, the agent says that it is queued after it was told, and a swap that the window made of rows that are not
     /// all there would be counted as done and the agent's word of that same move dropped (`ChatLog::optimistic_swaps`), which leaves the rows in another order than the queue.
-    /// The agent's word of each move puts the rows where they go.
-    pub(super) fn queue_put_back(&mut self, place: usize, end: usize, cx: &mut Context<Self>) {
+    /// The agent's word of each move puts the rows where they go. Each move names the words that were told (`words`): the places are only what the window saw when it asked, and a line that
+    /// came to the queue after that (a worker's notice) stands before the message, so by the places alone it is that line that would move and the message would stay last. By its words the
+    /// program moves the message, and a message that is not waiting is moved by no move at all; a program that does not read the words moves by the places, as it always did.
+    pub(super) fn queue_put_back(&mut self, place: usize, end: usize, words: &str, cx: &mut Context<Self>) {
         for (from, to) in moves_back(place, end) {
-            if !self.tell(&chat::Input::QueueMove { from, to, text: None }, cx) {
+            if !self.tell(&chat::Input::QueueMove { from, to, text: Some(words.to_string()) }, cx) {
                 return;
             }
         }

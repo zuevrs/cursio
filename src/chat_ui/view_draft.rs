@@ -1600,6 +1600,8 @@ impl ChatView {
         } else {
             None
         };
+        // The words that are told, which the moves back to that place name (`queue_put_back`): they are what the program finds the message by.
+        let mut put_words = String::new();
         let sent = {
             // The files go in the order that the labels of the words count; the field keeps them in the order they were put in, which is what a draft or a recall brings back.
             let files: Vec<String> = told.files.clone();
@@ -1630,6 +1632,9 @@ impl ChatView {
                     (field.value().to_string(), prompt_chips::kept(field.tokens(), 0))
                 };
                 self.keep_request(crate::send_policy::Origin::Typed, attempt, words, chips, said_files.clone(), 0, cx);
+                if put_back.is_some() {
+                    put_words = outbound.clone();
+                }
                 let said = self.tell_followed(&self.say_input(outbound, files), attempt, cx);
                 if !said {
                     self.let_go_of_request(attempt, cx);
@@ -1658,7 +1663,7 @@ impl ChatView {
             return;
         }
         if let Some((place, end)) = put_back {
-            self.queue_put_back(place, end, cx);
+            self.queue_put_back(place, end, &put_words, cx);
         }
         // A message that was taken back to be changed leaves with this send: the draft that stood in the field before it came is held by its session (`edit_apart`) and is brought back below.
         let apart = self.edit_session.take().and_then(|session| session.apart);

@@ -64,6 +64,12 @@ pub trait Computers: Sync {
     fn tell(&self, _manager: u32, _text: &str) -> Told {
         Told::Refused("this world tells no Manager".to_string())
     }
+    /// The run of this Computer's session server that is there now. A pane's number is its own only within one run, and a server that was started again gives the numbers to other panes, so the
+    /// run that a Manager asked in is written down with its work (`Assignment::manager_server`) and compared with this one before anything is started or told for it. None where the server cannot be
+    /// asked: not knowing is not another run.
+    fn session_run(&self) -> Option<u64> {
+        None
+    }
 }
 
 /// How an assignment stands after a step.
@@ -86,7 +92,16 @@ pub fn request(store: &Store, world: &dyn Computers, request: Request) -> Result
     if !known && world.allowed().is_empty() {
         return Err(Fault::NoneAllowed);
     }
-    let (id, new) = store.change(|ledger, now| ledger.request(request, now, random_id))?;
+    // The run of the session server that the Manager is a pane of, asked before the ledger is taken, and written down in the step that makes the assignment: a program that asks later, after the
+    // server was started again, would find the Manager's number to be another pane's and write that run down.
+    let run = if request.manager == 0 { None } else { world.session_run() };
+    let (id, new) = store.change(|ledger, now| {
+        let made = ledger.request(request, now, random_id)?;
+        if let (true, Some(run)) = (made.1, run) {
+            ledger.bind_manager(&made.0, run);
+        }
+        Ok(made)
+    })?;
     Ok((place(store, world, &id, &mut Seen::default())?, new))
 }
 
@@ -220,12 +235,19 @@ pub fn let_go_of_closed(store: &Store, world: &dyn Computers) -> Result<(), Faul
         return Ok(());
     }
     let closed = world.closed(&managers.into_iter().collect::<Vec<u32>>());
-    if closed.is_empty() {
+    // A Manager's number is another pane's once the session server was started again: what it handed out in the run before is let go of too (`Assignment::manager_server`), whether or not a pane has its
+    // number now. Where the server cannot say which run it is, nothing is let go of for that.
+    let run = world.session_run();
+    let earlier = run.is_some_and(|run| store.read().is_ok_and(|ledger| ledger.items.iter().any(|item| item.of_an_earlier_run(run))));
+    if closed.is_empty() && !earlier {
         return Ok(());
     }
     store.change(|ledger, now| {
         ledger.let_go_of_closed(&closed, now);
         ledger.relay_close(&closed);
+        if let Some(run) = run {
+            ledger.let_go_of_stale(run, now);
+        }
         Ok(())
     })
 }

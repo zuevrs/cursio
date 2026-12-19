@@ -78,8 +78,8 @@ fn a_notice_that_comes_while_a_message_that_waited_is_changed_stands_last_and_th
             said_so(),
             vec![
                 Input::Say { text: "two, changed".into(), files: Vec::new() },
-                Input::QueueMove { from: 3, to: 2, text: None },
-                Input::QueueMove { from: 2, to: 1, text: None }
+                Input::QueueMove { from: 3, to: 2, text: Some("two, changed".into()) },
+                Input::QueueMove { from: 2, to: 1, text: Some("two, changed".into()) }
             ]
         );
         assert!(!view.read(cx).editing_what_was_said());

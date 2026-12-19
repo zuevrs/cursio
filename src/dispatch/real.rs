@@ -529,5 +529,9 @@ impl Computers for World {
             Err(why) => Told::Refused(why),
         }
     }
+
+    fn session_run(&self) -> Option<u64> {
+        crate::control::connect_to(None, false).ok().map(|line| line.server_id())
+    }
 }
 

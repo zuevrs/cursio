@@ -32,6 +32,12 @@ fn say_again(text: &str) -> Input {
     Input::Say { text: text.into(), files: Vec::new() }
 }
 
+/// One step of the way back to the place that a message had: it names the words that were told, as every put-back does (`queue_put_back`). MENDED to the new fact: the moves used to say no
+/// words, and by the places alone a line that came to the queue after the window's last view was the one that moved.
+fn moved_by_words(text: &str, from: usize, to: usize) -> Input {
+    Input::QueueMove { from, to, text: Some(text.into()) }
+}
+
 #[gpui_kit::test]
 fn a_queued_message_taken_back_to_be_changed_has_a_banner_and_cancel_puts_it_back_where_it_stood_with_the_field_as_it_was(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, three_wait());
@@ -59,7 +65,7 @@ fn a_queued_message_taken_back_to_be_changed_has_a_banner_and_cancel_puts_it_bac
         assert!(!view.read(cx).editing_what_was_said());
         assert_eq!(view.read(cx).draft(cx), "half a thought", "the field has the words it had");
         // Said as a follow-up that waits, which puts it last of the three that waited (the window holds `one` and `three`: two places), and moved to the place that it had.
-        assert_eq!(said_so(), vec![say_again("two"), Input::QueueMove { from: 2, to: 1, text: None }]);
+        assert_eq!(said_so(), vec![say_again("two"), moved_by_words("two", 2, 1)]);
         let after = drawn_at(window, cx, 900.0);
         assert!(!after.contains_key("chat-edit-banner"), "the banner is gone with the session: {:?}", names_with(&after, "chat-edit"));
         assert_ne!(view.read(cx).says, said, "and the field says its ordinary words again");
@@ -79,7 +85,7 @@ fn escape_in_the_field_cancels_the_session_and_does_not_stop_the_agent(cx: &mut 
         forget_told();
         window.press("escape", cx);
         assert!(!view.read(cx).editing_what_was_said(), "Escape is the Cancel of the banner");
-        assert_eq!(said_so(), vec![say_again("one"), Input::QueueMove { from: 2, to: 1, text: None }, Input::QueueMove { from: 1, to: 0, text: None }], "the message is back first of the three, and the agent was not stopped");
+        assert_eq!(said_so(), vec![say_again("one"), moved_by_words("one", 2, 1), moved_by_words("one", 1, 0)], "the message is back first of the three, and the agent was not stopped");
     })
     .unwrap();
 }
@@ -93,7 +99,7 @@ fn a_message_that_was_changed_and_sent_stands_in_the_queue_where_it_stood(cx: &m
         write(window, cx, &view, "one, with more");
         forget_told();
         view.update(cx, |view, cx| view.send(window, cx));
-        assert_eq!(said_so(), vec![say_again("one, with more"), Input::QueueMove { from: 2, to: 1, text: None }, Input::QueueMove { from: 1, to: 0, text: None }], "told last of those that wait, then moved to the front where it stood");
+        assert_eq!(said_so(), vec![say_again("one, with more"), moved_by_words("one, with more", 2, 1), moved_by_words("one, with more", 1, 0)], "told last of those that wait, then moved to the front where it stood");
         assert!(!view.read(cx).editing_what_was_said(), "the session ends with the send");
         assert_eq!(view.read(cx).draft(cx), "", "and the field is empty, as after any send");
     })
@@ -284,7 +290,7 @@ fn a_cancel_that_the_link_did_not_take_keeps_the_message_with_its_file_and_the_d
         link.set(true);
         forget_told();
         click_named(window, cx, "chat-edit-cancel");
-        assert_eq!(said_so(), vec![say_two.clone(), Input::QueueMove { from: 2, to: 1, text: None }], "told once, and moved to where it stood");
+        assert_eq!(said_so(), vec![say_two.clone(), moved_by_words("two", 2, 1)], "told once, and moved to where it stood");
         assert!(!view.read(cx).editing_what_was_said());
         assert_eq!(view.read(cx).draft(cx), "half a thought", "the field has the words it had");
         assert_eq!(view.read(cx).attached(), [draft_path.clone()], "and its own file only: the file of the message went with the message");
@@ -311,7 +317,7 @@ fn a_move_that_the_link_did_not_take_after_the_message_was_told_leaves_it_in_the
         view.update(cx, |view, cx| view.queue_edit(0, "one".into(), Vec::new(), window, cx));
         forget_told();
         view.update(cx, |view, cx| view.cancel_edit(window, cx));
-        assert_eq!(said_so(), vec![say_again("one"), Input::QueueMove { from: 2, to: 1, text: None }], "the message was told, the first move did not go, and none was tried after it");
+        assert_eq!(said_so(), vec![say_again("one"), moved_by_words("one", 2, 1)], "the message was told, the first move did not go, and none was tried after it");
         assert!(!view.read(cx).editing_what_was_said(), "the message is in the queue: the session is over");
         assert_eq!(view.read(cx).draft(cx), "half a thought", "and the field has its words again");
         assert_eq!(view.read(cx).attached(), [draft.to_str().unwrap()], "and its file");
@@ -343,7 +349,7 @@ fn a_changed_message_that_the_link_did_not_take_stays_in_the_field_and_the_press
         link.set(true);
         forget_told();
         view.update(cx, |view, cx| view.send(window, cx));
-        assert_eq!(said_so(), vec![say_again("one, with more"), Input::QueueMove { from: 2, to: 1, text: None }, Input::QueueMove { from: 1, to: 0, text: None }], "told once, to the front where it stood");
+        assert_eq!(said_so(), vec![say_again("one, with more"), moved_by_words("one, with more", 2, 1), moved_by_words("one, with more", 1, 0)], "told once, to the front where it stood");
         assert!(!view.read(cx).editing_what_was_said());
         assert_eq!(view.read(cx).draft(cx), "", "and the field is empty, as after any send");
     })

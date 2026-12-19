@@ -4,7 +4,7 @@
 use super::super::drive::{Ask, Computers, Sent, Told as Handed, request, tick};
 use super::super::facts::{Doing, Facts};
 use super::super::judge::Allowance;
-use super::super::ledger::{Sending, State};
+use super::super::ledger::{Assignment, Sending, State};
 use super::super::real;
 use crate::testkit::dispatch_sim::{Sim, ask, store as ledger_for};
 use crate::testkit::small::status;
@@ -88,6 +88,8 @@ struct WithPanes<'a> {
     far: &'a Sim,
     panes: Mutex<Vec<PaneInfo>>,
     typed: Mutex<Vec<(u32, String)>>,
+    /// The run of the session server that these panes are of, as the server says it (none: it cannot be asked).
+    run: Mutex<Option<u64>>,
 }
 
 impl Computers for WithPanes<'_> {
@@ -124,6 +126,15 @@ impl Computers for WithPanes<'_> {
             Err(not) => not,
         }
     }
+
+    fn session_run(&self) -> Option<u64> {
+        *self.run.lock().unwrap()
+    }
+}
+
+/// The Computers of `Sim` with a session server in the run `run` whose panes are `panes`.
+fn in_run(far: &Sim, run: Option<u64>, panes: Vec<PaneInfo>) -> WithPanes<'_> {
+    WithPanes { far, panes: Mutex::new(panes), typed: Mutex::new(Vec::new()), run: Mutex::new(run) }
 }
 
 #[test]
@@ -134,7 +145,7 @@ fn a_question_that_comes_after_a_cut_link_and_after_the_manager_was_switched_is_
         host.working = Some(1);
         host.limit = Some(1);
     });
-    let world = WithPanes { far: &sim, panes: Mutex::new(vec![PaneInfo { thread: true, ..pane(7, "cursio") }]), typed: Mutex::new(Vec::new()) };
+    let world = in_run(&sim, None, vec![PaneInfo { thread: true, ..pane(7, "cursio") }]);
     let store = ledger_for(&sim, "switched-after-cut");
     let placed = request(&store, &world, ask("w")).unwrap().0;
     let State::Started { computer: Some(_), pane: worker, .. } = placed.state.clone() else { panic!("{placed:?}") };
@@ -165,4 +176,125 @@ fn a_question_that_comes_after_a_cut_link_and_after_the_manager_was_switched_is_
     assert_eq!(world.typed.lock().unwrap().len(), 1, "told once");
     assert!(matches!(store.read().unwrap().get(&placed.id).unwrap().state, State::Started { .. }), "it is still the worker that began");
     assert_eq!(sim.began(), 1, "and nothing was started again");
+}
+
+/// This Computer and devbox, both full: what is asked waits.
+fn all_full(sim: &Sim) {
+    sim.add("devbox", 3);
+    for name in [None, Some("devbox")] {
+        sim.with(name, |host| {
+            host.working = Some(1);
+            host.limit = Some(1);
+        });
+    }
+}
+
+#[test]
+fn work_that_waits_for_a_manager_of_an_earlier_run_of_the_session_server_is_let_go_of_and_not_started_for_the_pane_that_has_its_number_now() {
+    let sim = Sim::new();
+    all_full(&sim);
+    let world = in_run(&sim, Some(100), vec![PaneInfo { thread: true, ..pane(7, "cursio") }]);
+    let store = ledger_for(&sim, "earlier-run-waits");
+    let asked = request(&store, &world, ask("w")).unwrap().0;
+    assert_eq!(asked.state, State::Waiting);
+    assert_eq!(asked.manager_server, Some(100), "the run that the Manager asked in is written down with its work");
+    // The session server is started again: a Thread that asked for nothing has the number 7 in the run after, and there is room on devbox.
+    *world.run.lock().unwrap() = Some(200);
+    sim.with(Some("devbox"), |host| host.working = Some(0));
+    sim.tick(60);
+    tick(&store, &world).unwrap();
+    let after = store.read().unwrap().get(&asked.id).unwrap().clone();
+    assert!(matches!(&after.state, State::Refused { why } if why.contains("session")), "{after:?}");
+    assert_eq!(sim.began(), 0, "nothing was started for a Manager that is not there, under the caps and the power of the pane that has its number now");
+}
+
+#[test]
+fn work_that_waits_for_a_manager_of_the_same_run_is_started_when_there_is_room() {
+    let sim = Sim::new();
+    all_full(&sim);
+    let world = in_run(&sim, Some(100), vec![PaneInfo { thread: true, ..pane(7, "cursio") }]);
+    let store = ledger_for(&sim, "same-run-waits");
+    let asked = request(&store, &world, ask("w")).unwrap().0;
+    assert_eq!(asked.state, State::Waiting);
+    sim.with(Some("devbox"), |host| host.working = Some(0));
+    sim.tick(60);
+    tick(&store, &world).unwrap();
+    let after = store.read().unwrap().get(&asked.id).unwrap().clone();
+    assert!(matches!(after.state, State::Started { computer: Some(_), .. }), "{after:?}");
+    assert_eq!(sim.began(), 1);
+}
+
+#[test]
+fn what_a_worker_asks_after_the_session_server_was_started_again_is_not_typed_into_the_pane_that_has_its_managers_number_now() {
+    let sim = Sim::new();
+    sim.add("devbox", 3);
+    sim.with(None, |host| {
+        host.working = Some(1);
+        host.limit = Some(1);
+    });
+    let world = in_run(&sim, Some(100), vec![PaneInfo { thread: true, ..pane(7, "cursio") }]);
+    let store = ledger_for(&sim, "earlier-run-asks");
+    let placed = request(&store, &world, ask("w")).unwrap().0;
+    let State::Started { computer: Some(_), pane: worker, .. } = placed.state.clone() else { panic!("{placed:?}") };
+    let beat = || {
+        sim.tick(15);
+        tick(&store, &world).unwrap();
+    };
+    beat();
+    // The session server is started again: the Manager of the run before is gone, and another Thread has the number 7 in this one. The worker asks, and nobody of the first run is left to hear it.
+    *world.run.lock().unwrap() = Some(200);
+    *world.panes.lock().unwrap() = vec![PaneInfo { thread: true, ..pane(7, "cursio") }];
+    sim.with(Some("devbox"), |host| host.worker_says(worker, Doing::Asking, Some("Which branch?")));
+    for _ in 0..4 {
+        beat();
+    }
+    let typed = world.typed.lock().unwrap().clone();
+    assert!(typed.is_empty(), "a Thread that never asked for this work is not told what its worker asks: {typed:?}");
+    let item = store.read().unwrap().get(&placed.id).unwrap().clone();
+    assert!(item.relay.as_ref().and_then(|relay| relay.ended.as_deref()).is_some_and(|why| why.contains("session")), "the following ended, and says why: {:?}", item.relay);
+    assert!(matches!(item.state, State::Started { .. }), "the worker is left as it is");
+    assert_eq!(sim.began(), 1, "and nothing was started again");
+}
+
+#[test]
+fn work_with_no_run_written_down_goes_by_the_managers_number_alone_as_it_always_did() {
+    let sim = Sim::new();
+    sim.add("devbox", 3);
+    sim.with(None, |host| {
+        host.working = Some(1);
+        host.limit = Some(1);
+    });
+    // The server could not say which run it is when the Manager asked (an older ledger has none either): nothing is written down, and nothing is compared.
+    let world = in_run(&sim, None, vec![PaneInfo { thread: true, ..pane(7, "cursio") }]);
+    let store = ledger_for(&sim, "no-run-written");
+    let placed = request(&store, &world, ask("w")).unwrap().0;
+    assert_eq!(placed.manager_server, None);
+    let State::Started { computer: Some(_), pane: worker, .. } = placed.state.clone() else { panic!("{placed:?}") };
+    sim.tick(15);
+    tick(&store, &world).unwrap();
+    *world.run.lock().unwrap() = Some(200);
+    sim.with(Some("devbox"), |host| host.worker_says(worker, Doing::Asking, Some("Which branch?")));
+    for _ in 0..3 {
+        sim.tick(15);
+        tick(&store, &world).unwrap();
+    }
+    let typed = world.typed.lock().unwrap().clone();
+    assert_eq!(typed.len(), 1, "{typed:?}");
+    assert_eq!(typed[0].0, 7, "told in the pane of its number");
+}
+
+#[test]
+fn the_run_that_a_manager_asked_in_is_written_to_the_ledger_when_it_is_known_and_an_older_ledger_reads_without_it() {
+    let sim = Sim::new();
+    sim.add("devbox", 3);
+    let world = in_run(&sim, Some(100), Vec::new());
+    let store = ledger_for(&sim, "run-in-the-file");
+    let placed = request(&store, &world, ask("a")).unwrap().0;
+    let mut written = serde_json::to_value(&placed).unwrap();
+    assert_eq!(written["manager_server"], 100);
+    // What an older build wrote has no such word: it reads as none, and none is not written.
+    written.as_object_mut().unwrap().remove("manager_server");
+    let older: Assignment = serde_json::from_value(written).unwrap();
+    assert_eq!(older.manager_server, None);
+    assert!(serde_json::to_value(&older).unwrap().get("manager_server").is_none());
 }

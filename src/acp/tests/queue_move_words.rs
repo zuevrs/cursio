@@ -58,3 +58,23 @@ fn a_move_whose_message_is_not_waiting_any_more_swaps_nothing_and_the_place_deci
     assert!(talk.heard().is_empty());
     assert_eq!(talk.engine.waiting(), ["same", "same", "other"]);
 }
+
+#[test]
+fn a_line_that_came_to_the_queue_after_the_window_looked_is_not_the_one_that_moves_when_the_message_goes_back_to_its_place() {
+    // The window saw `one` and `three` wait (`two` was taken back to be changed), told the changed message, which stands last of what it saw, and asks it to be moved to the second place. A
+    // worker's notice came to the queue between that view and the telling, so the message stands last of four, behind the notice.
+    let notice = "[cursio] Worker w on devbox is waiting for an answer: Which branch?";
+    let waiting = ["one", "three", notice, "two, changed"];
+    let mut by_words = at_work_with(&waiting);
+    by_words.says(move_of(2, 1, Some("two, changed")));
+    assert_eq!(by_words.engine.waiting(), ["one", "three", "two, changed", notice], "the message passed the notice that came after the view, and no other line moved");
+    // By the places alone, as an older window asks it, the place is the notice's: it goes before `three` and the changed message stays last.
+    let mut by_places = at_work_with(&waiting);
+    by_places.says(move_of(2, 1, None));
+    assert_eq!(by_places.engine.waiting(), ["one", notice, "three", "two, changed"], "the fault that the words end: the notice is moved and the message is not");
+    // A message that is not waiting any more (its turn began) is moved by no move: the notice stays where it is.
+    let mut gone = at_work_with(&["one", "three", notice]);
+    gone.says(move_of(2, 1, Some("two, changed")));
+    assert!(gone.heard().is_empty());
+    assert_eq!(gone.engine.waiting(), ["one", "three", notice]);
+}

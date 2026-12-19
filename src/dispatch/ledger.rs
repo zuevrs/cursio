@@ -143,7 +143,22 @@ pub struct Assignment {
     /// What is followed of a worker that began on another Computer, and what its Manager has been told of it (`relay`); none for any other work, and for what an older ledger holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay: Option<Relay>,
+    /// The run of this Computer's session server that the Manager was a pane of when it asked (`drive::request`). A pane's number is its own only within one run, and a server that was started
+    /// again gives the numbers to other panes, so work of an earlier run is not for the pane that has the number now (`Ledger::let_go_of_stale`). None where the server could not be asked, and for
+    /// what an older ledger holds: that goes by the number alone, as it always did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manager_server: Option<u64>,
 }
+
+impl Assignment {
+    /// Whether the Manager that asked was a pane of an earlier run of the session server than `run`, which is there now.
+    pub fn of_an_earlier_run(&self, run: u64) -> bool {
+        self.manager != 0 && self.manager_server.is_some_and(|then| then != run)
+    }
+}
+
+/// Why work of an earlier run of the session server is let go of: its Manager's number is another pane's now.
+pub const EARLIER_RUN: &str = "the Manager that asked for it was in a session that ended (the session server was started again)";
 
 /// What a step of the ledger could not do.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -320,8 +335,16 @@ impl Ledger {
             reasons: Vec::new(),
             looked: 0,
             relay: None,
+            manager_server: None,
         });
         Ok((id, true))
+    }
+
+    /// Writes down the run of the session server that the Manager of `id` is a pane of (`Assignment::manager_server`): by the program that made the request, in the step that made it, once.
+    pub fn bind_manager(&mut self, id: &str, run: u64) {
+        if let Some(at) = self.at(id) {
+            self.items[at].manager_server.get_or_insert(run);
+        }
     }
 
     /// Looks at every Computer for a place for the assignment `id`, in the order of this one and then each that the person allowed, and holds the first that fits. Of two programs that do
@@ -535,6 +558,28 @@ impl Ledger {
                 item.state = State::Refused { why: "the Manager that asked for it was closed".to_string() };
                 item.updated = now;
                 gone.push(item.id.clone());
+            }
+        }
+        gone
+    }
+
+    /// Lets go of what a Manager of an earlier run of the session server handed out (`drive::let_go_of_closed`): its number is another pane's now, which must not be told of the work or be the
+    /// Manager that a start is made for. What waits is not started, and what was to be told of a worker on another Computer is let go of and the following of it ends. A start that was sent or
+    /// that began is left as it is.
+    pub fn let_go_of_stale(&mut self, run: u64, now: u64) -> Vec<String> {
+        let mut gone = Vec::new();
+        for item in &mut self.items {
+            if !item.of_an_earlier_run(run) {
+                continue;
+            }
+            if item.state == State::Waiting {
+                item.state = State::Refused { why: EARLIER_RUN.to_string() };
+                item.updated = now;
+                gone.push(item.id.clone());
+            }
+            if let Some(relay) = item.relay.as_mut() {
+                relay.notice = None;
+                relay.ended.get_or_insert_with(|| EARLIER_RUN.to_string());
             }
         }
         gone

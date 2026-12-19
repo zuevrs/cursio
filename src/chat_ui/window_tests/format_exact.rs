@@ -263,9 +263,10 @@ fn changing_two(cx: &mut TestAppContext, draft: &str, message: &str) -> (WindowG
     (guard, handle, view)
 }
 
-/// The window has told the agent that the message at the second place of the queue goes again with `text`, and moved it back to the place it had.
+/// The window has told the agent that the message at the second place of the queue goes again with `text`, and moved it back to the place it had, by the words that it told (MENDED to the new
+/// fact: the move used to name none and went by the places alone).
 fn told_again(text: &str) -> Vec<chat::Input> {
-    vec![said(text), chat::Input::QueueMove { from: 2, to: 1, text: None }]
+    vec![said(text), chat::Input::QueueMove { from: 2, to: 1, text: Some(text.to_string()) }]
 }
 
 #[gpui_kit::test]
