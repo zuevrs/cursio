@@ -1734,5 +1734,8 @@ mod helpers_tests;
 pub mod address;
 #[cfg(test)]
 mod address_tests;
+// What tells a project from another that is called alike, in the first line of a banner: the computer and the folder, and what is kept of each in so few letters.
+#[cfg(test)]
+mod place_tests;
 #[cfg(test)]
 mod route_tests;

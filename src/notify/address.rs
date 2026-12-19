@@ -22,6 +22,7 @@
 //! What a person keeps private (`hide_private`) is taken out of the words once, where they become what the system is told (`masked`), so that both
 //! platforms and the record say the same.
 
+use crate::graphemes;
 use crate::notify_verb::plain;
 use std::borrow::Cow;
 use std::path::PathBuf;
@@ -61,15 +62,77 @@ pub fn lead(of: Lead<'_>) -> String {
     [project, place, tab].into_iter().flatten().collect::<Vec<_>>().join(JOINT)
 }
 
+/// The fewest letters of the computer's name that a place keeps beside a folder, its ellipsis one of them: the start of a name still says which computer it is.
+const COMPUTER_LEAST: usize = 5;
+
+/// What stands where a cut took letters out.
+const ELLIPSIS: &str = "\u{2026}";
+
 /// What tells a project from another of the window that is called alike: the computer when the pane is on another one, then the folder above the
-/// project where two of that computer are called alike (`projects::tell_apart`). None where neither is needed.
-pub fn place_of(computer: Option<&str>, apart: Option<&str>) -> Option<String> {
-    let said = |text: Option<&str>| text.map(str::trim).filter(|text| !text.is_empty()).map(str::to_string);
-    match (said(computer), said(apart)) {
-        (Some(computer), Some(apart)) => Some(format!("{computer}{JOINT}{apart}")),
-        (Some(only), None) | (None, Some(only)) => Some(only),
-        (None, None) => None,
+/// project where two of that computer are called alike (`projects::tell_apart`). `folders` is that folder for this project first and then for each of the
+/// projects that are called as it is, and empty where its name is its own. None where neither is needed.
+///
+/// The place is the one part of the line that is cut as a whole (`lead`), and the folder, which is what tells two projects of one computer apart, stands last in
+/// it: cut as one, a long computer's name took all the room and the folder went with the end. The computer is the same for each twin, so where the two do not fit
+/// it is the computer that gives way, down to `COMPUTER_LEAST` letters, and a folder that still does not fit is cut so that it does not read as a twin's (`fit`).
+pub fn place_of(computer: Option<&str>, folders: &[String]) -> Option<String> {
+    let tidy = |text: &str| plain(text, usize::MAX);
+    let computer = computer.map(tidy).filter(|computer| !computer.is_empty());
+    let mut told: Vec<String> = folders.iter().map(|folder| tidy(folder)).collect();
+    if told.first().is_none_or(String::is_empty) {
+        return computer;
     }
+    told.retain(|folder| !folder.is_empty());
+    let longest = told.iter().map(|folder| folder.chars().count()).max().unwrap_or(0);
+    let (computer_room, folder_room) = match &computer {
+        Some(computer) => {
+            let both = PLACE_LETTERS - JOINT.chars().count();
+            let kept = computer.chars().count().min(both.saturating_sub(longest).max(COMPUTER_LEAST));
+            (kept, both - kept)
+        }
+        None => (0, PLACE_LETTERS),
+    };
+    let folder = fit(&told, folder_room).swap_remove(0);
+    Some(match computer {
+        Some(computer) => format!("{}{JOINT}{folder}", plain(&computer, computer_room)),
+        None => folder,
+    })
+}
+
+/// Each of `folders` in at most `room` letters, every one cut the same way, so that two that differ do not come out reading alike. The first way is how a long part is cut
+/// anywhere in the line: its start and an ellipsis. Two projects of one name whose folders begin with the same long run of letters (`acme-corporation-eu`,
+/// `acme-corporation-us`) are told apart by what ends them, which that cut takes away: the next way keeps the start and the end (`graphemes::middle`), and the last the end alone.
+/// Where none of them tells the twins apart there is no cut that does in so few letters, and the first is what is said, as it always was.
+fn fit(folders: &[String], room: usize) -> Vec<String> {
+    if folders.iter().all(|folder| folder.chars().count() <= room) {
+        return folders.to_vec();
+    }
+    let ways: [fn(&str, usize) -> String; 3] = [start_of, ends_of, end_of];
+    for way in ways {
+        let cut: Vec<String> = folders.iter().map(|folder| way(folder, room)).collect();
+        if !(0..cut.len()).any(|at| (at + 1..cut.len()).any(|other| cut[at] == cut[other] && folders[at] != folders[other])) {
+            return cut;
+        }
+    }
+    folders.iter().map(|folder| start_of(folder, room)).collect()
+}
+
+/// The start of the text and an ellipsis, as every part of the line is cut (`plain`).
+fn start_of(text: &str, room: usize) -> String {
+    plain(text, room)
+}
+
+/// The start and the end of the text with an ellipsis between them.
+fn ends_of(text: &str, room: usize) -> String {
+    graphemes::middle(text, room)
+}
+
+/// An ellipsis and the end of the text, whole clusters only.
+fn end_of(text: &str, room: usize) -> String {
+    if text.chars().count() <= room {
+        return text.to_string();
+    }
+    format!("{ELLIPSIS}{}", graphemes::tail(text, room.saturating_sub(1)))
 }
 
 /// The second line of a banner: who speaks, what they or the program said first, and what waits for the person, in that order, each where there is one.

@@ -32,9 +32,11 @@ impl Workspace {
         roots
     }
 
-    /// What tells the project at `root` from another project that is called alike (`projects::tell_apart`): the folder above it. The others are the projects of this
-    /// window's tabs and `others`, the projects of the windows that go with this one (`banner_holder`). None when its name is its own.
-    fn apart_from_twins(&self, root: &Path, others: &[PathBuf]) -> Option<String> {
+    /// What tells the project at `root` from another project that is called alike (`projects::tell_apart`): the folder above it, first, and then the folder that tells each of
+    /// those twins. The twins are the projects of this window's tabs and `others`, the projects of the windows that go with this one (`banner_holder`): the line of each is made
+    /// from the same list, so that no two of them are cut to read alike (`address::place_of`). Empty when its name is its own. While the window hides what is private every
+    /// email address in them is a mask before anything is cut, as it is in the name of a tab (`tab_label`), so that no cut leaves half of an address.
+    fn apart_from_twins(&self, root: &Path, others: &[PathBuf]) -> Vec<String> {
         let mut roots = vec![root.to_path_buf()];
         for other in self.tab_roots().into_iter().chain(others.iter().cloned()) {
             if !roots.contains(&other) {
@@ -43,7 +45,16 @@ impl Workspace {
         }
         let labels: Vec<String> = roots.iter().map(|root| self.config.project_label(root)).collect();
         let named: Vec<projects::Named<'_>> = roots.iter().zip(&labels).map(|(root, label)| projects::Named { label, root, computer: None }).collect();
-        projects::tell_apart(&named, self.home_here().as_deref()).into_iter().next().flatten()
+        let told = projects::tell_apart(&named, self.home_here().as_deref());
+        let Some(own) = told.first().cloned().flatten() else { return Vec::new() };
+        let mut folders = vec![own];
+        folders.extend(told.iter().zip(&labels).skip(1).filter(|(_, label)| **label == labels[0]).filter_map(|(folder, _)| folder.clone()));
+        if self.config.hide_private {
+            for folder in &mut folders {
+                *folder = crate::privacy::hide_emails(folder).into_owned();
+            }
+        }
+        folders
     }
 
     /// The first line of a banner about the pane: its project and its tab, in the words the window's own title uses, with the computer between them for a
@@ -66,8 +77,8 @@ impl Workspace {
             Some(root) => Some(self.config.project_label(root)),
             None => self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).folder()),
         };
-        let apart = root.as_deref().and_then(|root| self.apart_from_twins(root, others));
-        let place = address::place_of(self.machine.as_deref(), apart.as_deref());
+        let folders = root.as_deref().map(|root| self.apart_from_twins(root, others)).unwrap_or_default();
+        let place = address::place_of(self.machine.as_deref(), &folders);
         address::lead(Lead { project: project.as_deref(), place: place.as_deref(), tab: Some(&tab) })
     }
 

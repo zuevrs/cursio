@@ -10,6 +10,10 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 const API_WORK: &str = "/w/work/api";
 const API_OSS: &str = "/w/oss/api";
+/// The same twins where the folders above them begin with the same long run of letters, and one whose folder above is an email address.
+const ACME_EU: &str = "/w/acme-corporation-eu/api";
+const ACME_US: &str = "/w/acme-corporation-us/api";
+const API_OF_ME: &str = "/w/me@work.com/api";
 
 /// A Thread of the project `api` in `work`, a Thread of `api` in `oss` and a screen that is in no project. Both Threads are named as the person named them alike, so that nothing
 /// but the folder above the project tells a banner of the one from a banner of the other.
@@ -27,13 +31,18 @@ fn before(line: &str, first: &str, second: &str) -> bool {
 
 /// The first window with the two Threads and the screen, the tab of the screen in front.
 fn scene(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    scene_of(cx, [API_WORK, API_OSS])
+}
+
+/// `scene` with the two Threads kept with the projects at `roots`, which are called alike where the folders above them are not.
+fn scene_of(cx: &mut TestAppContext, roots: [&str; 2]) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let (guard, handle, first) = a_first_window(cx);
     give_a_thread(cx, handle, &first, LOGIN, a_session("login-thread"));
     give_a_thread(cx, handle, &first, TIDY, a_session("tidy-thread"));
     give_a_tab(cx, handle, &first, NOTES);
     cx.update(|cx| {
         first.update(cx, |ws, _| {
-            for (ix, root) in [API_WORK, API_OSS].into_iter().enumerate() {
+            for (ix, root) in roots.into_iter().enumerate() {
                 ws.tabs[ix].name = Some("fix login".to_string());
                 ws.tabs[ix].kept_with = Some(PathBuf::from(root));
             }
@@ -45,7 +54,12 @@ fn scene(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle
 
 /// `scene`, with the agent of `api` in `oss` taken out into a window of its own, which is the second pair.
 fn scene_out(cx: &mut TestAppContext) -> Windows {
-    let (guard, handle, first) = scene(cx);
+    scene_out_of(cx, [API_WORK, API_OSS])
+}
+
+/// `scene_of`, with the agent of the second root taken out into a window of its own.
+fn scene_out_of(cx: &mut TestAppContext, roots: [&str; 2]) -> Windows {
+    let (guard, handle, first) = scene_of(cx, roots);
     assert!(move_it(cx, handle, &first, TIDY), "the agent is out in a window of its own");
     let (agent_handle, agent) = seat_of(cx, &first, TIDY);
     (guard, handle, first, agent_handle, agent)
@@ -144,6 +158,37 @@ fn the_place_of_an_ask_in_either_window_tells_the_twin_apart_and_keeps_its_own_t
     assert!(before(&work, "api", "work") && before(&oss, "api", "oss"), "{work} / {oss}");
     assert_eq!(work_anchor.and_then(|anchor| anchor.thread), Some("login-thread".to_string()));
     assert_eq!(oss_anchor.and_then(|anchor| anchor.thread), Some("tidy-thread".to_string()), "the Thread of the window of the agent is its own");
+}
+
+/// Folders that begin with the same long run of letters: a cut at the start of the folder leaves the same words for both, so what tells them apart is the end of it (`address::place_of`).
+#[gpui_kit::test]
+fn twins_in_folders_that_begin_alike_are_told_apart_by_the_end_of_the_folder_in_either_window(cx: &mut TestAppContext) {
+    let (_guard, _handle, first, _agent_handle, agent) = scene_out_of(cx, [ACME_EU, ACME_US]);
+    let (here, there) = (lead_in(cx, &first, LOGIN), lead_in(cx, &agent, TIDY));
+    let (eu, us) = (among(cx, &first, &here, LOGIN).expect("a twin of `api` is in another window"), among(cx, &first, &there, TIDY).expect("and so it is for the other one"));
+    assert!(eu.contains("-eu") && !eu.contains("-us"), "{eu}");
+    assert!(us.contains("-us") && !us.contains("-eu"), "{us}");
+    for line in [&eu, &us] {
+        assert!(line.chars().count() <= crate::notify_verb::TITLE_LETTERS && line.ends_with("fix login"), "the tab still ends a line that Windows keeps whole: {line}");
+    }
+    // The ask of either begins as the banner of the news does, and what a press comes back to is what the banner kept, never the words that were cut for it.
+    let place = |cx: &mut TestAppContext, pane| cx.update(|cx| first.read(cx).banner_place_anywhere(pane, cx)).expect("a window holds the pane");
+    let ((eu_ask, eu_anchor), (us_ask, us_anchor)) = (place(cx, LOGIN), place(cx, TIDY));
+    assert_eq!((eu_ask, us_ask), (eu, us));
+    assert_eq!(eu_anchor, Some(Anchor { project: Some(PathBuf::from(ACME_EU)), thread: Some("login-thread".to_string()) }));
+    assert_eq!(us_anchor, Some(Anchor { project: Some(PathBuf::from(ACME_US)), thread: Some("tidy-thread".to_string()) }));
+}
+
+/// A folder that is an email address is a mask in the line, as it is on a tab, and a mask before anything is cut, so that no half of an address is left in what is said.
+#[gpui_kit::test]
+fn a_folder_that_is_an_email_address_is_a_mask_in_the_line_while_the_window_hides_what_is_private(cx: &mut TestAppContext) {
+    let (_guard, _handle, first, _agent_handle, _agent) = scene_out_of(cx, [API_OF_ME, API_OSS]);
+    let here = lead_in(cx, &first, LOGIN);
+    let shown = among(cx, &first, &here, LOGIN).expect("a twin of `api` is in another window");
+    assert!(shown.contains("me@work"), "what is not hidden is said as it is: {shown}");
+    cx.update(|cx| first.update(cx, |ws, _| ws.config.hide_private = true));
+    let hidden = among(cx, &first, &here, LOGIN).expect("and so it is while it is hidden");
+    assert!(!hidden.contains("me@") && hidden.contains(crate::privacy::EMAIL_MASK), "{hidden}");
 }
 
 // ---- where a press comes to --------------------------------------------------------------------------------------------

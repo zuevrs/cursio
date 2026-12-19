@@ -81,14 +81,17 @@ fn the_first_line_always_fits_what_windows_cuts_a_title_at_and_the_tab_is_the_en
     assert!(line.ends_with("fix login"), "{line}");
 }
 
+/// Mended to the new fact: `place_of` is given the folder of the project and of each twin of its name, not the one folder, so that the place can be cut with the twins in view
+/// (`place_tests.rs`). What this pins is what it always pinned: the computer, then the folder, each where there is one, and blanks name nothing.
 #[test]
 fn what_tells_a_project_from_another_is_the_computer_and_then_the_folder() {
-    assert_eq!(place_of(None, None), None);
-    assert_eq!(place_of(Some("devbox"), None).as_deref(), Some("devbox"));
-    assert_eq!(place_of(None, Some("work")).as_deref(), Some("work"));
-    let both = place_of(Some("devbox"), Some("work")).expect("both are said");
+    let folders = |words: &[&str]| -> Vec<String> { words.iter().map(|word| word.to_string()).collect() };
+    assert_eq!(place_of(None, &[]), None);
+    assert_eq!(place_of(Some("devbox"), &[]).as_deref(), Some("devbox"));
+    assert_eq!(place_of(None, &folders(&["work", "oss"])).as_deref(), Some("work"));
+    let both = place_of(Some("devbox"), &folders(&["work", "oss"])).expect("both are said");
     assert!(before(&both, "devbox", "work"), "{both}");
-    assert_eq!(place_of(Some(" "), Some("")), None, "blanks name nothing");
+    assert_eq!(place_of(Some(" "), &folders(&[""])), None, "blanks name nothing");
 }
 
 #[test]
