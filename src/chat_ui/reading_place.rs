@@ -539,6 +539,62 @@ impl ChatView {
     }
 }
 
+/// What one Thread's list was left as by its last frame, for a test of a window that has several Threads: they draw the same probe names, so a name says nothing of which of them drew it, and the
+/// list's own account of its rows does.
+#[cfg(all(test, feature = "offscreen"))]
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ListFacts {
+    /// The box of the list in the window's points: its top and its height, and where its left and right edges are.
+    pub top: f32,
+    pub height: f32,
+    pub sides: Option<(f32, f32)>,
+    /// Each row that was drawn (the list builds rows round its box too) as its item, its top and its bottom; and the items that are ONE row of the list (an answer that is cut into a row for each
+    /// block has, for its item, the top of whichever block is first, which says nothing of where it stands).
+    pub rows: Vec<(usize, f32, f32)>,
+    pub single: Vec<usize>,
+    /// The place the list keeps: the item at its top, which block of it, and how far into it the list stands.
+    pub place: Option<(usize, usize, f32)>,
+    pub scrolled_up: bool,
+    pub follows: bool,
+    /// How far the list is from its end.
+    pub below: f32,
+    /// Words of this Thread are selected and its list stands where it is for them (`selection_holds_the_list`).
+    pub held_for_words: bool,
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+impl ChatView {
+    pub(crate) fn list_facts(&self, cx: &App) -> ListFacts {
+        let spans = self.spans.borrow();
+        let list = self.list.read(cx);
+        let top = list.logical_scroll_top();
+        let place = top
+            .item_ix
+            .checked_sub(usize::from(self.from > 0))
+            .and_then(|row| self.rows.get(row))
+            .map(|entry| (entry.ix, entry.part, f32::from(top.offset_in_item)));
+        ListFacts {
+            top: spans.top(),
+            height: spans.height(),
+            sides: spans.sides(),
+            rows: spans.rows().to_vec(),
+            single: self.rows.iter().filter(|entry| entry.parts_len == 1).map(|entry| entry.ix).collect(),
+            place,
+            scrolled_up: list.is_scrolled_up(),
+            follows: list.is_following_tail(),
+            below: list.below(),
+            held_for_words: self.selection_holds,
+        }
+    }
+
+    /// The list is put at `item`, `inset` points into it, as a Thread that was left there is when it comes back to its window.
+    pub(crate) fn stand_at_for_test(&mut self, item: usize, inset: f32, cx: &mut Context<Self>) {
+        let row = self.list_row_of(item).expect("the item has a row");
+        self.list.update(cx, |list, cx| list.scroll_to_item_at(row, inset, cx));
+        cx.notify();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

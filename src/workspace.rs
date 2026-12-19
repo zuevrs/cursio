@@ -2288,6 +2288,9 @@ mod narrow_pane_keyboard_tests;
 // The keyboard is in one pane after each way of moving it, and what is typed, composed, pasted, undone or put on a pane for later goes to that pane alone while it moves (A1537).
 #[cfg(all(test, feature = "offscreen"))]
 mod keyboard_owner_tests;
+// A Thread that is read far back keeps its place and its selected words through a picture that comes late and a question, while the Thread beside it composes in Russian and cancels, and the way back to the latest takes nothing from that Thread.
+#[cfg(all(test, feature = "offscreen"))]
+mod reading_beside_composition_tests;
 // A paste is never written over a file, or through a link, that came to its name after the name was chosen (b4923).
 #[cfg(test)]
 mod files_ops_race_tests;
