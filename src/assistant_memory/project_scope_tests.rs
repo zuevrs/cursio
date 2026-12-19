@@ -4,6 +4,9 @@
 //!
 //! Two readers of the decisions exist: the hand-off (`keeper`, which `handoff::recall::pick` chooses from and the card shows) and the words for the first message of new work (`context`). Only the
 //! hand-off asks them in the app today: no request that a helper starts by itself carries a decision, so what is pinned here for `context` is its choice of words and its refusals, not a delivery.
+//!
+//! A hand-off is made at the go and read by the agent later (a quiet switch says its pointer with the person's next message): `handoff::waiting` holds what it carried against what is written down
+//! until then, and the tests at the end are for what the agent reads of a hand-off that was made and waits.
 
 use super::Fault;
 use super::context::{Context, Held, Use};
@@ -19,7 +22,8 @@ use crate::assistants::fixtures::{allowed, of_project, personal, place, store_at
 use crate::assistants::id::{AssistantId, BindingId, ProjectId};
 use crate::assistants::record::Draft;
 use crate::assistants::store::Store;
-use crate::handoff::recall::{Ask, Keeper, Kind, Picked, pick};
+use crate::handoff::recall::{Ask, Keeper, Kind, NONE_RECORDED, Picked, Unread, add_to_delta, pick};
+use crate::handoff::waiting::Waiting;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -585,4 +589,214 @@ fn a_decision_that_a_hand_off_could_not_take_whole_is_refused_when_it_is_written
     assert_eq!((told[0].kind, told[0].text.chars().count()), (Kind::Constraint, 400), "the rule whole, on the line it is told on");
     let picked = pick(Ok(told), &ask_for(&h.app, "work"), &BTreeSet::new());
     assert!(picked.unread().is_none(), "{:?}", picked.unread());
+}
+
+/// What a brief says of the decisions, written as `Brief::render` writes it, round a few lines of the rest of it: what is said of the rest is seen to be left as it was.
+fn brief_of(told: &Picked) -> String {
+    let words = told.section().unwrap_or_else(|| NONE_RECORDED.to_string());
+    format!("# Handoff brief\n\n## Goal\n\nFix the build\n\n## Decisions\n\n{words}\n## Files\n\n- src/build.rs\n")
+}
+
+/// A hand-off made now for `app`, as the card showed it with `left` left out, and the file that holds its words.
+fn waits(h: &Helpers, account: &str, left: &[&DecisionId], tag: &str) -> (Waiting, std::path::PathBuf) {
+    let ask = ask_for(&h.app, account);
+    let left: BTreeSet<String> = left.iter().map(|id| id.as_str().to_string()).collect();
+    let told = pick(h.keeper.read(&ask), &ask, &left);
+    let file = crate::testkit::scratch::fresh(&format!("waiting-{tag}")).join("brief.md");
+    let text = brief_of(&told);
+    std::fs::write(&file, &text).unwrap();
+    let mut waiting = Waiting::new(ask, left, told);
+    waiting.holds(&file, &text);
+    (waiting, file)
+}
+
+fn brief_at(file: &std::path::Path) -> String {
+    std::fs::read_to_string(file).unwrap()
+}
+
+/// A keeper whose files cannot be read now.
+struct Locked;
+
+impl Keeper for Locked {
+    fn read(&self, _: &Ask) -> Result<Vec<crate::handoff::recall::Record>, Unread> {
+        Err(Unread { why: "the decisions are held by another program".into() })
+    }
+}
+
+#[test]
+fn a_hand_off_that_waits_is_made_again_from_what_is_written_down_and_never_says_more_than_it_did() {
+    let h = helpers("waits");
+    let rule = h.keep(&h.project_mira, &h.app, "Never publish from this Project");
+    h.make_rule(&rule, true);
+    let zip = h.keep(&h.project_mira, &h.app, "Keep the ZIP");
+    let tabs = h.keep(&h.project_mira, &h.app, "Use tabs");
+    let (mut waiting, file) = waits(&h, "work", &[], "waits");
+    let written = brief_at(&file);
+    for words in ["- Never publish from this Project\n", "- Keep the ZIP\n", "- Use tabs\n"] {
+        assert!(written.contains(words), "{words}: {written}");
+    }
+    assert!(waiting.carries());
+    let rest = |text: &str| text.starts_with("# Handoff brief\n\n## Goal\n\nFix the build\n") && text.ends_with("## Files\n\n- src/build.rs\n");
+
+    // Nothing was changed since: nothing is written, and the file is what it was.
+    assert_eq!(waiting.mend(&h.keeper), 0);
+    assert_eq!(brief_at(&file), written);
+
+    // A note is corrected after the go: what the agent reads is the correction, and the words that were are in no line of the file.
+    let at = Anchor::check(&h.store.read(), &h.project_mira, &h.app).unwrap();
+    let seen = h.revision(&zip);
+    h.memory.change(|book, now| book.edit(&at, &zip, seen, "Keep the ZIP and the checksum", now)).unwrap();
+    assert_eq!(waiting.mend(&h.keeper), 1);
+    let now = brief_at(&file);
+    assert!(now.contains("- Keep the ZIP and the checksum\n") && !now.contains("- Keep the ZIP\n") && now.contains("- Use tabs\n") && now.contains("- Never publish from this Project\n"), "{now}");
+    assert!(rest(&now), "the rest of the brief is as it was: {now}");
+    assert_eq!(waiting.mend(&h.keeper), 0, "and a second look at what is so finds nothing to do");
+
+    // The rule is taken back: it is not in the file, and neither is the heading that said there were rules.
+    h.remove(&rule);
+    assert_eq!(waiting.mend(&h.keeper), 1);
+    let now = brief_at(&file);
+    assert!(!now.contains("Never publish") && !now.contains("Rules that must be kept") && now.contains("- Use tabs\n") && rest(&now), "{now}");
+
+    // A decision that was written after the go was not shown at the go, so the hand-off does not tell it.
+    h.keep(&h.project_mira, &h.app, "Answer in Russian");
+    assert_eq!(waiting.mend(&h.keeper), 0);
+    assert!(!brief_at(&file).contains("Russian"));
+
+    // A note that is narrowed to one agent is not for a hand-off any more.
+    let (seen, at) = (h.revision(&tabs), Anchor::check(&h.store.read(), &h.project_mira, &h.app).unwrap());
+    h.memory.change(|book, now| book.narrow(&at, &tabs, seen, Reach::Agent { agent: "codex".into() }, now)).unwrap();
+    assert_eq!(waiting.mend(&h.keeper), 1);
+    let now = brief_at(&file);
+    assert!(!now.contains("Use tabs") && now.contains("- Keep the ZIP and the checksum\n") && rest(&now), "{now}");
+
+    // The helper is put away: nothing of it is told, and the file says so in the words that a brief always says it in.
+    h.store.archive(&h.project_mira, h.revision_of(&h.project_mira)).unwrap();
+    assert_eq!(waiting.mend(&h.keeper), 1);
+    let now = brief_at(&file);
+    assert!(now.contains(&format!("## Decisions\n\n{NONE_RECORDED}")) && !now.contains("checksum") && rest(&now), "{now}");
+
+    // It is brought back: what the hand-off carried and still holds is told again, and the rule that is gone is not.
+    h.store.restore(&h.project_mira, h.revision_of(&h.project_mira), None).unwrap();
+    assert_eq!(waiting.mend(&h.keeper), 1);
+    let now = brief_at(&file);
+    assert!(now.contains("- Keep the ZIP and the checksum\n") && !now.contains("Never publish") && !now.contains("Use tabs") && !now.contains("Russian") && rest(&now), "{now}");
+}
+
+#[test]
+fn what_a_person_left_out_stays_out_and_a_hand_off_of_another_project_or_account_is_held_against_its_own() {
+    let h = helpers("waits-scope");
+    let rule = h.keep(&h.project_mira, &h.app, "Never publish from this Project");
+    h.make_rule(&rule, true);
+    let tabs = h.keep(&h.project_mira, &h.app, "Use tabs");
+    let zip = h.keep(&h.project_mira, &h.app, "Keep the ZIP");
+    let vendor = h.keep(&h.other_mira, &h.other_app, "Leave the vendor folder alone");
+    let (mut left_out, left_file) = waits(&h, "work", &[&tabs, &rule], "left");
+    let (mut on_home, home_file) = waits(&h, "home", &[], "home");
+    let (mut other, other_file) = {
+        let ask = ask_for(&h.other_app, "work");
+        let told = pick(h.keeper.read(&ask), &ask, &BTreeSet::new());
+        let file = crate::testkit::scratch::fresh("waiting-other").join("brief.md");
+        let text = brief_of(&told);
+        std::fs::write(&file, &text).unwrap();
+        let mut waiting = Waiting::new(ask, BTreeSet::new(), told);
+        waiting.holds(&file, &text);
+        (waiting, file)
+    };
+    let before = brief_at(&left_file);
+    assert!(!before.contains("Use tabs") && before.contains("- Never publish from this Project\n") && before.contains("- Keep the ZIP\n"), "a rule cannot be left out, a note can: {before}");
+
+    // A note that was not left out is taken back: what the person left out stays out, and a rule that was pressed on stays in.
+    h.remove(&zip);
+    assert_eq!(left_out.mend(&h.keeper), 1);
+    let now = brief_at(&left_file);
+    assert!(!now.contains("Use tabs") && !now.contains("Keep the ZIP") && now.contains("- Never publish from this Project\n"), "{now}");
+    // The account that the next agent starts with is no part of what the Project decided, and the other Project's hand-off is nobody's business here.
+    assert_eq!(on_home.mend(&h.keeper), 1);
+    assert!(brief_at(&home_file).contains("Use tabs") && !brief_at(&home_file).contains("Keep the ZIP"));
+    let kept = brief_at(&other_file);
+    assert_eq!(other.mend(&h.keeper), 0);
+    assert_eq!((brief_at(&other_file), kept.contains("vendor")), (kept, true), "what a change in this Project did is not in the other's");
+    h.remove(&vendor);
+    assert_eq!(other.mend(&h.keeper), 1);
+    assert!(!brief_at(&other_file).contains("vendor"));
+}
+
+#[test]
+fn a_hand_off_is_left_as_it_is_where_nothing_is_known_to_be_taken_back_or_the_file_is_not_what_was_written() {
+    let h = helpers("waits-left");
+    let rule = h.keep(&h.project_mira, &h.app, "Never publish from this Project");
+    h.make_rule(&rule, true);
+
+    // Decisions that cannot be read now do not say that a rule was taken back.
+    let (mut waiting, file) = waits(&h, "work", &[], "unread");
+    let written = brief_at(&file);
+    assert_eq!(waiting.mend(&Locked), 0);
+    assert_eq!(brief_at(&file), written);
+    h.remove(&rule);
+    assert_eq!(waiting.mend(&Locked), 0, "and what cannot be read is not guessed even when the rule is gone");
+    assert_eq!(brief_at(&file), written);
+    assert_eq!(waiting.mend(&h.keeper), 1, "it is made again the next time the decisions can be read");
+    assert!(!brief_at(&file).contains("Never publish"));
+
+    // A file that something else wrote over is not written over again, and is tried again at the next change.
+    let rule = h.keep(&h.project_mira, &h.app, "Never delete a branch");
+    h.make_rule(&rule, true);
+    let (mut waiting, file) = waits(&h, "work", &[], "changed");
+    std::fs::write(&file, "Somebody else's notes, with Never delete a branch in them.\n").unwrap();
+    h.remove(&rule);
+    assert_eq!(waiting.mend(&h.keeper), 0);
+    assert_eq!(brief_at(&file), "Somebody else's notes, with Never delete a branch in them.\n");
+
+    // A text that has the block twice (a brief that was quoted in a message) is not told apart from its own, and one that has no block is not a brief to mend.
+    let rule = h.keep(&h.project_mira, &h.app, "Never touch the installer");
+    h.make_rule(&rule, true);
+    let (mut waiting, file) = waits(&h, "work", &[], "twice");
+    let twice = format!("{}\n{}", brief_at(&file), brief_at(&file));
+    std::fs::write(&file, &twice).unwrap();
+    let mut doubled = Waiting::new(ask_for(&h.app, "work"), BTreeSet::new(), pick(h.keeper.read(&ask_for(&h.app, "work")), &ask_for(&h.app, "work"), &BTreeSet::new()));
+    doubled.holds(&file, &twice);
+    h.remove(&rule);
+    assert_eq!(doubled.mend(&h.keeper), 0);
+    assert_eq!(brief_at(&file), twice);
+    std::fs::write(&file, "A note with no decisions in it.\n").unwrap();
+    let mut bare = Waiting::new(ask_for(&h.app, "work"), BTreeSet::new(), pick(Ok(Vec::new()), &ask_for(&h.app, "work"), &BTreeSet::new()));
+    bare.holds(&file, "A note with no decisions in it.\n");
+    assert!(!bare.carries(), "a hand-off that carried nothing has nothing to take back");
+    assert_eq!(bare.mend(&h.keeper), 0);
+    drop(waiting);
+}
+
+#[test]
+fn the_words_that_a_returning_agent_is_told_and_those_of_a_lean_brief_are_made_again_as_well() {
+    let h = helpers("waits-shapes");
+    let rule = h.keep(&h.project_mira, &h.app, "Never publish from this Project");
+    h.make_rule(&rule, true);
+    let note = h.keep(&h.project_mira, &h.app, "Keep the ZIP");
+    let ask = ask_for(&h.app, "work");
+    let told = pick(h.keeper.read(&ask), &ask, &BTreeSet::new());
+    let section = told.section().unwrap();
+
+    // What a returning agent is told (`add_to_delta`) and a lean brief, which has no line for nothing recorded: the block is the same, and so is what is done to it.
+    let delta = add_to_delta(Some("# Handoff brief: since you were last here\n\nThe agent changed a.rs.\n".to_string()), Some(&section)).unwrap();
+    let lean = format!("# Handoff brief\n\nThe plan of it and its to-dos\n\n## Decisions\n\n{section}\n## Plan\n\n- build\n");
+    let place = crate::testkit::scratch::fresh("waiting-shapes");
+    let mut waiting = Waiting::new(ask.clone(), BTreeSet::new(), told);
+    for (name, text) in [("delta.md", &delta), ("lean.md", &lean)] {
+        std::fs::write(place.join(name), text).unwrap();
+        waiting.holds(&place.join(name), text);
+    }
+    h.remove(&note);
+    assert_eq!(waiting.mend(&h.keeper), 2);
+    for name in ["delta.md", "lean.md"] {
+        let now = brief_at(&place.join(name));
+        assert!(now.contains("- Never publish from this Project\n") && !now.contains("Keep the ZIP"), "{name}: {now}");
+    }
+    assert!(brief_at(&place.join("delta.md")).starts_with("# Handoff brief: since you were last here\n\nThe agent changed a.rs.\n"));
+    assert!(brief_at(&place.join("lean.md")).ends_with("## Plan\n\n- build\n"));
+    h.remove(&rule);
+    assert_eq!(waiting.mend(&h.keeper), 2);
+    for name in ["delta.md", "lean.md"] {
+        assert!(brief_at(&place.join(name)).contains(&format!("## Decisions\n\n{NONE_RECORDED}")), "{name}");
+    }
 }

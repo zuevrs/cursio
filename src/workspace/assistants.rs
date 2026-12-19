@@ -109,6 +109,8 @@ pub(super) struct Here {
     stops: RefCell<HashMap<String, FocusHandle>>,
     /// Whoever keeps what was written down for the work, which a hand-off asks for what applies to it (`handoff::recall`). The window keeps nothing of its own: a build whose keeper says nothing hands off as it always did.
     pub(super) keeper: std::sync::Arc<dyn crate::handoff::recall::Keeper>,
+    /// The hand-offs that were made and whose agent may not have read them yet, by the pane that the switch made (`handoff_waiting.rs`).
+    pub(super) waiting: Vec<(PaneId, crate::handoff::waiting::Waiting)>,
 }
 
 impl Here {
@@ -124,6 +126,7 @@ impl Here {
             pending: Vec::new(),
             stops: RefCell::default(),
             keeper: std::sync::Arc::new(crate::handoff::recall::Silent),
+            waiting: Vec::new(),
         }
     }
 
@@ -688,6 +691,8 @@ impl Workspace {
             Ok(()) => {
                 // What waited for its yes goes with it: nothing stands for a handoff of an assistant that is put away.
                 self.delegate_withdraw_lost(cx);
+                // And what its decisions said in a hand-off that its agent has not read yet.
+                self.mend_waiting_hand_offs();
                 self.say_plain_here(tr!("Put away: it is kept, and can be brought back from the list of the assistants that were put away").to_string(), cx);
             }
             Err(fault) => self.say_here(fault.to_string(), true, cx),
@@ -699,7 +704,10 @@ impl Workspace {
     /// Brings an assistant that was put away back, with its name; where another took the name meanwhile the sheet says so and the person chooses another.
     pub(super) fn restore_assistant(&mut self, id: &AssistantId, seen: u64, cx: &mut Context<Self>) {
         match self.assistants.store.restore(id, seen, None) {
-            Ok(()) => self.say_plain_here(tr!("Brought back").to_string(), cx),
+            Ok(()) => {
+                self.mend_waiting_hand_offs();
+                self.say_plain_here(tr!("Brought back").to_string(), cx)
+            }
             Err(fault) => self.say_here(fault.to_string(), true, cx),
         }
         self.assistants.forget();

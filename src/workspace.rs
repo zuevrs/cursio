@@ -46,6 +46,8 @@ mod text_hits;
 mod handoff;
 mod handoff_door;
 mod handoff_preview;
+// A hand-off that was made and is not read yet, held against what was written down for the work (`handoff::waiting`).
+mod handoff_waiting;
 mod harness;
 mod look;
 mod menus;

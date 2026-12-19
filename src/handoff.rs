@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 pub(crate) mod back;
 pub(crate) mod payload;
 pub(crate) mod recall;
+pub(crate) mod waiting;
 
 use payload::{Choices, Part};
 
@@ -664,7 +665,7 @@ impl Brief {
 
         match recall.section() {
             Some(section) => out.push_str(&format!("\n## Decisions\n\n{section}")),
-            None => out.push_str("\n## Decisions\n\nNone recorded: nobody wrote them down, and they are not guessed here.\n"),
+            None => out.push_str(&format!("\n## Decisions\n\n{}", recall::NONE_RECORDED)),
         }
         if !choices.removed.contains(&Part::Files) {
             self.push_files(&mut out, level_for(level, Part::Files, choices), &mut left);

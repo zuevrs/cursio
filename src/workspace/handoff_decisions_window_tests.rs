@@ -3,6 +3,8 @@
 //! next agent starts with, which is part of what the card is a card of and which of the Project's decisions go is no business of it. The assistants, their decisions and the accounts are files of the test's
 //! own, and no agent is started. (`handoff_records_window_tests.rs` is the same card with keepers that a test holds.)
 
+use super::assistant_notes::View;
+use super::assistants_tests::with;
 use super::handoff_preview_window_tests::{after_two_asks, chat_of, continued_with, look_at, press_go, shown, stands, written_with};
 use super::limit_continue_window_tests::{Scene, no_accounts, thread_now};
 use crate::assistant_memory::id::DecisionId;
@@ -13,7 +15,7 @@ use crate::assistant_memory::store::Memory;
 use crate::assistants::id::{AssistantId, ProjectId};
 use crate::assistants::record::Draft;
 use crate::assistants::store::Store;
-use crate::handoff::recall::{Ask, Keeper, Record, Unread};
+use crate::handoff::recall::{Ask, Keeper, NONE_RECORDED, Record, Unread};
 use crate::sessions::Product;
 use crate::testkit::assistants::{of_project, place, seat, store_at};
 use gpui_kit::TestAppContext;
@@ -208,6 +210,71 @@ fn an_assistant_put_away_between_the_look_and_the_press_tells_nothing_more_and_k
     let written = written_with(marker);
     assert_eq!(written.len(), 1);
     assert!(!written[0].contains("DECC-RULE"), "the switch that went on is without it:\n{}", written[0]);
+}
+
+/// The one brief that a switch wrote for `marker`, as the agent would read it now.
+fn the_brief(marker: &str) -> String {
+    let mut found = written_with(marker);
+    assert_eq!(found.len(), 1, "one brief was written: {found:?}");
+    found.remove(0)
+}
+
+#[gpui_kit::test]
+fn a_decision_taken_back_after_the_go_is_taken_out_of_the_brief_that_the_agent_has_not_read_and_nothing_is_added_to_it(cx: &mut TestAppContext) {
+    let _accounts = no_accounts("decided-after");
+    let marker = "Marker decided-after: split the parser";
+    let scene = after_two_asks(cx, "decided-after", marker);
+    let mira = mira_of(cx, &scene, "decided-after");
+    let rule = mira.keep("Never force-push DECD-RULE to main.");
+    mira.require(&rule);
+    let note = mira.keep("Prefer small commits DECD-NOTE.");
+    look_at(cx, &scene, "Codex");
+    press_go(cx, &scene);
+    assert!(continued_with(&thread_now(cx, &scene).1, "Codex"), "the switch went on");
+    let made = the_brief(marker);
+    assert!(made.contains("DECD-RULE") && made.contains("DECD-NOTE"), "the brief carries what was decided at the go:\n{made}");
+
+    // The person opens the card of the assistant and takes the note back, before the agent has read the brief. Another decision was kept after the go.
+    mira.keep("Run the linter DECD-LATE.");
+    with(cx, scene.handle, &scene.ws, |ws, window, cx| ws.open_assistant_notes(mira.owner.clone(), View::Decisions, window, cx));
+    let seen = mira.revision(&note);
+    with(cx, scene.handle, &scene.ws, |ws, _, cx| ws.notes_remove(note.clone(), seen, cx));
+    let now = the_brief(marker);
+    assert!(now.contains("DECD-RULE") && !now.contains("DECD-NOTE"), "the rule stays and the note that was taken back is not read:\n{now}");
+    assert!(!now.contains("DECD-LATE"), "what was kept after the go is not added to what was shown at it:\n{now}");
+    let gone: Vec<&str> = made.lines().filter(|line| !now.lines().any(|other| other == *line)).collect();
+    assert!(gone.iter().any(|line| line.contains("DECD-NOTE")) && gone.len() <= 2, "only the decision and the line over it are gone: {gone:?}");
+    assert!(now.lines().all(|line| made.lines().any(|other| other == line)), "and nothing is new in it:\n{now}");
+
+    // The rule is taken back as well: the brief says what it says where nobody wrote anything down.
+    let seen = mira.revision(&rule);
+    with(cx, scene.handle, &scene.ws, |ws, _, cx| ws.notes_remove(rule.clone(), seen, cx));
+    let none = the_brief(marker);
+    assert!(none.contains(&format!("## Decisions\n\n{NONE_RECORDED}")) && !none.contains("DECD-RULE"), "{none}");
+    assert_eq!(mira.memory.read().of(&mira.owner, &mira.project).count(), 1, "and the decision that was kept after the go is still kept");
+}
+
+#[gpui_kit::test]
+fn an_assistant_put_away_after_the_go_takes_its_decisions_out_of_the_brief_and_brought_back_puts_them_in_again(cx: &mut TestAppContext) {
+    let _accounts = no_accounts("decided-gone");
+    let marker = "Marker decided-gone: split the parser";
+    let scene = after_two_asks(cx, "decided-gone", marker);
+    let mira = mira_of(cx, &scene, "decided-gone");
+    let rule = mira.keep("Never force-push DECE-RULE to main.");
+    mira.require(&rule);
+    look_at(cx, &scene, "Codex");
+    press_go(cx, &scene);
+    assert!(the_brief(marker).contains("DECE-RULE"), "the brief carries the rule at the go");
+
+    let seen = mira.store.read().get(&mira.owner).map(|one| one.revision).expect("Mira is kept");
+    with(cx, scene.handle, &scene.ws, |ws, _, cx| ws.archive_assistant(&mira.owner, seen, cx));
+    let away = the_brief(marker);
+    assert!(away.contains(&format!("## Decisions\n\n{NONE_RECORDED}")) && !away.contains("DECE-RULE"), "an assistant that is put away tells nothing more:\n{away}");
+    assert_eq!(mira.memory.read().of(&mira.owner, &mira.project).count(), 1, "and keeps what it decided");
+
+    let seen = mira.store.read().get(&mira.owner).map(|one| one.revision).expect("Mira is kept");
+    with(cx, scene.handle, &scene.ws, |ws, _, cx| ws.restore_assistant(&mira.owner, seen, cx));
+    assert!(the_brief(marker).contains("DECE-RULE"), "brought back, it tells what the hand-off was shown to carry, as the keeper has it now");
 }
 
 #[gpui_kit::test]

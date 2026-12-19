@@ -24,6 +24,9 @@ pub const MOST_LETTERS: usize = 400;
 /// The most letters of the id of a record.
 const MOST_ID: usize = 120;
 
+/// What a brief says in the place of its decisions where nothing that was written down goes along with it.
+pub const NONE_RECORDED: &str = "None recorded: nobody wrote them down, and they are not guessed here.\n";
+
 /// How a record binds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
@@ -245,6 +248,14 @@ impl Picked {
             }
         }
         Some(out)
+    }
+
+    /// What of this goes along when the keeper says `now`: each record that went along and still does, as it is now (its words, its kind), and none that went along no longer. A record that is new
+    /// is not among them: what a person was shown go along is the most that is said, however much was written down since.
+    pub(super) fn kept_in(&self, now: &Picked) -> Picked {
+        let mut rows: Vec<Row> = self.rows.iter().filter(|row| row.carried).filter_map(|row| now.rows.iter().find(|one| one.carried && one.record.id == row.record.id)).cloned().collect();
+        rows.sort_by(|one, other| (one.record.kind, &one.record.id).cmp(&(other.record.kind, &other.record.id)));
+        Picked { rows, unread: None }
     }
 
     /// What a later look at the records is held against: which, at which revision, of which kind, whether they go along and whether their source can be followed. The words are in the brief, which the

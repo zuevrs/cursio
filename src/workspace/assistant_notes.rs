@@ -372,6 +372,8 @@ impl Workspace {
         let memory = self.assistants.notes.memory.clone();
         let made = memory.change(|book, moment| change(book, moment, &snapshot, &id, project.as_ref()));
         self.notes_reload();
+        // A hand-off that was made and is not read yet says what is kept now, not what was kept when it was made (`handoff_waiting.rs`).
+        self.mend_waiting_hand_offs();
         if let Some(card) = self.assistants.notes.card.as_mut() {
             card.fault = made.as_ref().err().map(fault_words);
         }

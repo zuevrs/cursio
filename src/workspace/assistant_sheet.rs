@@ -577,8 +577,9 @@ impl Workspace {
                         self.focus_current(window, cx);
                     }
                     Which::Edit { .. } => {
-                        // A Project that was taken back takes with it what waited in that Project for a yes.
+                        // A Project that was taken back takes with it what waited in that Project for a yes, and what its decisions said in a hand-off that was not read yet.
                         self.delegate_withdraw_lost(cx);
+                        self.mend_waiting_hand_offs();
                         self.focus_current(window, cx);
                         self.say_plain_here(tr_f!("{name} is changed", name = fields.name.trim()), cx);
                     }

@@ -1183,7 +1183,7 @@ impl Workspace {
             return;
         }
         cx.spawn_in(window, async move |this, cx| {
-            let (payload, saved, plan, delta_saved, visits, goes) = cx
+            let (payload, saved, plan, delta_saved, visits, goes, waiting) = cx
                 .background_executor()
                 .spawn(async move {
                     brief.origin.branch = branch_dir.as_deref().and_then(handoff::branch_of);
@@ -1212,7 +1212,18 @@ impl Workspace {
                     let stamp = u64::try_from(now).unwrap_or(0);
                     let saved = if goes { handoff::save(&handoffs_dir, &from_for_file, &to_name, &payload.markdown, stamp).ok() } else { None };
                     let delta_saved = if goes { plan.delta.as_deref().and_then(|text| handoff::save(&handoffs_dir, &from_for_file, &to_name, text, stamp).ok()) } else { None };
-                    (payload, saved, plan, delta_saved, visits, goes)
+                    // The files that hold what was written down are kept with the choice that made them, to be made again if that is taken back before the agent reads them (`handoff::waiting`).
+                    let waiting = goes.then(|| {
+                        let mut waiting = handoff::waiting::Waiting::new(ask.clone(), extras.choices.left.clone(), payload.recall.clone());
+                        if let Some(path) = &saved {
+                            waiting.holds(path, &payload.markdown);
+                        }
+                        if let (Some(path), Some(text)) = (&delta_saved, plan.delta.as_deref()) {
+                            waiting.holds(path, text);
+                        }
+                        waiting
+                    });
+                    (payload, saved, plan, delta_saved, visits, goes, waiting)
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match (then, goes) {
@@ -1221,7 +1232,7 @@ impl Workspace {
                 (Then::Switch, true) => {
                     let trip = return_trip::Trip { visits, plan, delta_saved, now };
                     let markdown = payload.markdown;
-                    this.finish_continue(pane, entry, line, cwd, kept, mode, (from_name, folder), (markdown, saved), trip, wish, window, cx)
+                    this.finish_continue(pane, entry, line, cwd, kept, mode, (from_name, folder), (markdown, saved), (trip, waiting), wish, window, cx)
                 }
             });
         })
@@ -1240,7 +1251,7 @@ impl Workspace {
         mode: HandoffMode,
         (from_name, folder): (String, String),
         (markdown, saved): (String, Option<PathBuf>),
-        trip: Trip,
+        (trip, waiting): (Trip, Option<handoff::waiting::Waiting>),
         wish: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1309,6 +1320,10 @@ impl Workspace {
                 self.replace_for_agent_switch(pane, &line, cwd, entry.name.clone(), &kept, note, None, Some((prompt, Vec::new(), unsent)), window, cx)
             }
         };
+        // The brief is a file that the agent reads later: what was written down for the work may be taken back before it does (`handoff_waiting.rs`).
+        if let (Some(new_pane), Some(waiting)) = (new_pane, waiting) {
+            self.hold_hand_off(new_pane, waiting);
+        }
         self.switched_into(new_pane, &entry, &line, (wish, resumes), window, cx);
     }
 }
