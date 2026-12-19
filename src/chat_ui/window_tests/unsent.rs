@@ -6,12 +6,18 @@
 
 use super::send_recovery::{followed, line_says, quiet_notes, said_count, send_with};
 use super::*;
+use crate::chat::How;
 use crate::send_policy::{Origin, Standing, Who};
 use crate::sends_kept::{self, Kept};
 use crate::session::Outcome;
 
 fn user(text: &str) -> Event {
     Event::User { text: text.into(), queued: false, files: Vec::new() }
+}
+
+/// The end of the agent's turn, as the Thread is told of it.
+fn turn_over() -> Event {
+    Event::Done { how: How::Fine, words: String::new(), secs: 1 }
 }
 
 /// The records that the next window finds for this Thread, oldest first.
@@ -43,8 +49,10 @@ fn comes_up(cx: &mut TestAppContext, rows: Vec<Event>, up: bool) -> (WindowGuard
     (guard, handle, terminal, view)
 }
 
+// Mended to the new fact: the rows showing the message no longer let its record go (the row is the window's program's word, and a power cut between it and the agent's own disk leaves the
+// agent's session without the message): it goes when the Thread shows the turn after it as over.
 #[gpui_kit::test]
-fn a_message_is_in_the_file_before_the_line_is_told_and_goes_from_it_when_the_rows_show_it(cx: &mut TestAppContext) {
+fn a_message_is_in_the_file_before_the_line_is_told_and_goes_from_it_when_the_turn_after_its_row_is_over(cx: &mut TestAppContext) {
     let drafts = crate::testkit::scrollsave::use_test_draft_dir("unsent-ahead");
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
     cx.update_window(handle, |_, window, cx| {
@@ -59,10 +67,16 @@ fn a_message_is_in_the_file_before_the_line_is_told_and_goes_from_it_when_the_ro
         view.update(cx, |view, cx| view.sync(cx));
         let kept = on_disk(&view, drafts.path(), cx);
         assert_eq!(kept.iter().map(|record| record.standing).collect::<Vec<_>>(), [Standing::Accepted], "read by the server is not yet in the Thread");
-        // The Thread shows it: the record has done its work.
+        // The Thread shows it: nothing is offered, and the words stay in the file while the turn is open.
         terminal.update(cx, |terminal, cx| terminal.hears(&[user("fix the build")], cx));
         view.update(cx, |view, cx| view.sync(cx));
-        assert!(on_disk(&view, drafts.path(), cx).is_empty(), "the rows show the message, and nothing is left to offer");
+        let kept = on_disk(&view, drafts.path(), cx);
+        assert_eq!(kept.iter().map(|record| (record.words.as_str(), record.standing)).collect::<Vec<_>>(), [("fix the build", Standing::Taken)], "the rows show the message, and the turn is not over");
+        assert!(offered(&terminal, &view, cx).is_empty());
+        // The Thread shows the turn over: the record has done its work.
+        terminal.update(cx, |terminal, cx| terminal.hears(&[turn_over()], cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        assert!(on_disk(&view, drafts.path(), cx).is_empty(), "the agent has it, and nothing is left to offer");
         assert!(offered(&terminal, &view, cx).is_empty());
     })
     .unwrap();
@@ -128,8 +142,82 @@ fn a_message_that_the_thread_shows_is_taken_whether_the_agent_is_replying_or_has
     let (_guard, handle, terminal, view) = comes_up(cx, rows, true);
     cx.update_window(handle, |_, _, cx| {
         assert!(offered(&terminal, &view, cx).is_empty(), "while it replies the message is there: no card");
-        assert!(on_disk(&view, drafts.path(), cx).is_empty(), "and the file lets it go");
+        // Mended to the new fact: the file lets it go when the turn is over, and not when the rows show it.
+        let kept = on_disk(&view, drafts.path(), cx);
+        assert_eq!(kept.iter().map(|record| record.standing).collect::<Vec<_>>(), [Standing::Taken], "and the file keeps its words until the agent has finished");
         assert!(view.update(cx, |view, cx| view.unsent_strip(false, cx)).is_none());
+        terminal.update(cx, |terminal, cx| terminal.hears(&[turn_over()], cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        assert!(on_disk(&view, drafts.path(), cx).is_empty(), "the agent has finished: the file lets it go");
+        assert!(offered(&terminal, &view, cx).is_empty());
+    })
+    .unwrap();
+}
+
+/// A window in which a message was sent, the server read it, and the Thread was told its row, and which ends there with the turn open (what a power cut leaves).
+fn a_window_that_ends_with_the_row_shown_and_the_turn_open(cx: &mut TestAppContext, words: &str, drafts: &Path) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| send_with(view, words, &[], window, cx));
+        let tries = followed(&terminal, cx);
+        line_says(&terminal, tries[0], Outcome::Heard, cx);
+        terminal.update(cx, |terminal, cx| terminal.hears(&[user(words)], cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        assert!(offered(&terminal, &view, cx).is_empty(), "the Thread shows the message: nothing is offered");
+        assert_eq!(on_disk(&view, drafts, cx).iter().map(|record| (record.words.as_str(), record.standing)).collect::<Vec<_>>(), [(words, Standing::Taken)], "and its words are in the file");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_message_that_the_thread_showed_and_the_agent_never_wrote_down_is_offered_by_the_next_window_and_by_the_one_after_it(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("unsent-shown-lost");
+    a_window_that_ends_with_the_row_shown_and_the_turn_open(cx, "summarise the diff", drafts.path());
+    // The agent's own session has no such message: the Thread that comes up shows none of the person's.
+    for window in ["the first window after", "the second window after"] {
+        let (_guard, handle, terminal, view) = comes_up(cx, Vec::new(), true);
+        cx.update_window(handle, |_, _, cx| {
+            let cards = offered(&terminal, &view, cx);
+            assert_eq!(cards.iter().map(|(words, standing, _)| (words.as_str(), *standing)).collect::<Vec<_>>(), [("summarise the diff", Standing::Unknown)], "{window}: the words are not lost");
+            assert!(view.update(cx, |view, cx| view.unsent_strip(false, cx)).is_some(), "{window}: and the card is over the field");
+            assert!(said_so().is_empty(), "{window}: nothing is said to the agent by coming up");
+            assert_eq!(on_disk(&view, drafts.path(), cx).iter().map(|record| record.standing).collect::<Vec<_>>(), [Standing::Unknown], "{window}: and the file keeps them until the person decides");
+        })
+        .unwrap();
+    }
+    // The person decides: the words come back into the field, and the file lets them go.
+    let (_guard, handle, terminal, view) = comes_up(cx, Vec::new(), true);
+    cx.update_window(handle, |_, window, cx| {
+        let id = offered(&terminal, &view, cx)[0].2.clone();
+        view.update(cx, |view, cx| view.unsent_put_back(&id, window, cx));
+        assert_eq!(view.update(cx, |view, cx| view.draft(cx)), "summarise the diff");
+        assert_eq!(said_count(), 0, "and nothing was sent by itself");
+        assert!(on_disk(&view, drafts.path(), cx).is_empty());
+    })
+    .unwrap();
+}
+
+// The control of the one above: the agent wrote the message down, so the window that comes up finds its row. No card, nothing said, nothing twice, however many windows come up, until the
+// Thread shows the turn over.
+#[gpui_kit::test]
+fn a_message_that_the_thread_showed_and_the_agent_wrote_down_is_not_offered_by_the_windows_after_it_and_goes_with_its_turn(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("unsent-shown-kept");
+    a_window_that_ends_with_the_row_shown_and_the_turn_open(cx, "summarise the diff", drafts.path());
+    for window in ["the first window after", "the second window after"] {
+        let (_guard, handle, terminal, view) = comes_up(cx, vec![user("summarise the diff")], true);
+        cx.update_window(handle, |_, _, cx| {
+            assert!(offered(&terminal, &view, cx).is_empty(), "{window}: the row is there, so there is no card");
+            assert!(view.update(cx, |view, cx| view.unsent_strip(false, cx)).is_none(), "{window}");
+            assert!(said_so().is_empty(), "{window}: nothing is said again");
+            assert_eq!(on_disk(&view, drafts.path(), cx).iter().map(|record| record.standing).collect::<Vec<_>>(), [Standing::Taken], "{window}: the words stay while the turn is open");
+        })
+        .unwrap();
+    }
+    let (_guard, handle, terminal, view) = comes_up(cx, vec![user("summarise the diff"), turn_over()], true);
+    cx.update_window(handle, |_, _, cx| {
+        assert!(offered(&terminal, &view, cx).is_empty());
+        assert!(said_so().is_empty());
+        assert!(on_disk(&view, drafts.path(), cx).is_empty(), "the Thread shows the turn over: the agent has the message, and the file lets it go");
     })
     .unwrap();
 }
@@ -159,7 +247,8 @@ fn two_messages_of_the_same_words_are_two_attempts_and_the_rows_settle_them_one_
         cx.update_window(handle, |_, _, cx| {
             let cards = offered(&terminal, &view, cx);
             assert_eq!(cards.len(), 1, "one of the two was shown");
-            assert_eq!(on_disk(&view, drafts.path(), cx).len(), 1);
+            // Mended to the new fact: the one that was shown stays in the file until its turn is over, beside the one that was not (it was one record, the one that was not shown).
+            assert_eq!(on_disk(&view, drafts.path(), cx).iter().map(|record| record.standing).collect::<Vec<_>>(), [Standing::Taken, Standing::Unknown]);
         })
         .unwrap();
     }
@@ -498,10 +587,16 @@ fn words_that_waited_for_the_agent_are_followed_from_the_hand_over_and_the_row_t
         assert_eq!(followed(&terminal, cx).len(), 1);
     })
     .unwrap();
-    // The agent tells them: that is the row, and the record has done its work.
+    // The agent tells them: that is the row, and nothing is offered. Mended to the new fact: the record goes with the end of the turn and not with the row.
     hear(cx, handle, &terminal, vec![user("first words")]);
     cx.update_window(handle, |_, _, cx| {
-        assert!(on_disk(&view, drafts.path(), cx).is_empty(), "the Thread shows the message");
+        assert_eq!(on_disk(&view, drafts.path(), cx).iter().map(|record| record.standing).collect::<Vec<_>>(), [Standing::Taken], "the Thread shows the message, and its turn is not over");
+        assert!(offered(&terminal, &view, cx).is_empty());
+    })
+    .unwrap();
+    hear(cx, handle, &terminal, vec![turn_over()]);
+    cx.update_window(handle, |_, _, cx| {
+        assert!(on_disk(&view, drafts.path(), cx).is_empty(), "the turn is over: the agent has the message");
         assert!(offered(&terminal, &view, cx).is_empty());
     })
     .unwrap();

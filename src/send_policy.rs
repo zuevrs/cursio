@@ -54,9 +54,10 @@ pub enum Standing {
     NotSent,
     /// The server read it (the line's proof). The agent has not been seen to take it up.
     Accepted,
-    /// The Thread shows it as a row of the person's: the agent took it up.
+    /// The Thread shows it as a row of the person's: the agent took it up, as far as the rows say. A row is a word of the window's own program and not of the agent's disk, so the words stay in
+    /// the file until the turn is over (`terminal::sends`), and a window that comes up without that row offers them as ones that may not have arrived.
     Taken,
-    /// The Thread shows the turn that began from it as over.
+    /// The Thread shows the turn that began from it as over: the agent has it for good, and nothing of it is kept.
     Finished,
     /// It may have gone and may not: the line ended before it was known, or the window ended while it was on its way and the Thread shows nothing that settles it.
     Unknown,
@@ -132,6 +133,11 @@ pub fn places(pending: &[Pending]) -> Vec<Option<usize>> {
         .collect()
 }
 
+/// Whether the Thread shows the turn that began from the message at row `row` of the person's as over: the end of a turn after that row.
+pub fn turn_is_over(row: usize, shown: Shown) -> bool {
+    shown.ended >= row
+}
+
 /// The standing of each of `pending` (oldest first) once the Thread shows `shown`.
 ///
 /// The agent takes messages up in the order that the line carried them, so the open messages, oldest first, each have a row to come (`places`). A message whose row is shown is `Taken` (or
@@ -150,7 +156,7 @@ pub fn settled(pending: &[Pending], shown: Shown) -> Vec<Standing> {
         open.iter().take(arrived).take_while(|at| pending[**at].standing != Standing::Unknown).count()
     };
     for (nth, at) in open.iter().take(found).enumerate() {
-        now[*at] = if shown.ended >= rows[nth] { Standing::Finished } else { Standing::Taken };
+        now[*at] = if turn_is_over(rows[nth], shown) { Standing::Finished } else { Standing::Taken };
     }
     now
 }

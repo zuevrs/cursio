@@ -6,10 +6,13 @@
 //!   The last two are the ones a person may want to write again, so the words, the chips that stood in them and the files that went with them are kept here, in the pane's own terminal (a message
 //!   that was lost on one pane is never offered on another, and it goes with the pane), until the person brings them back (`ChatView::bring_back_unsent`, `unsent.rs`) or the Thread is let go of;
 //! - the Thread's rows say whether the agent took the message up. A message that the server read is `Accepted` and no more: it stays here, out of the line's follow, until the rows show it
-//!   (`reconcile`, with the one rule of `send_policy::settled`: the rows are counted, never read), so that a window that ends between the server and the agent still has its words.
+//!   (`reconcile`, with the one rule of `send_policy::settled`: the rows are counted, never read), so that a window that ends between the server and the agent still has its words. A row that
+//!   shows it is the window's own program's word and no proof that the agent wrote it anywhere (a power cut between the two leaves the agent's session without it), so the message is `Taken` and
+//!   stays here, out of the card and out of the follow, until the Thread shows the turn that began from it as over (`Held`).
 //!
 //! What is open is written to a file by the view (`sends_kept`), which asks `records` whenever `rev` moves, and read back by the next window (`adopt`): such a record is `unchecked` until the Thread
-//! has been looked at, and offers nothing before. Nothing is sent again by the window: every road out of here is a press of the person's.
+//! has been looked at, and offers nothing before. A held message comes back there as one that the server read: the rows of the new window say whether the agent still has it, and one that they do
+//! not show is offered as one that may not have arrived. Nothing is sent again by the window: every road out of here is a press of the person's.
 //!
 //! Which message is which is the attempt that was made for it and the id that it carries (`send_policy::new_id`), never its words: two messages of the same words, with the same files or none,
 //! are two attempts.
@@ -105,11 +108,13 @@ impl Sent {
             Standing::Unknown => Some(Doubt::Unsure),
             _ => None,
         };
+        // What the window before had seen in its rows is no more than what the server read for the window that reads it: these rows are asked again, and the message is open until they show it.
+        let standing = if kept.standing.is_taken() { Standing::Accepted } else { kept.standing };
         let files = kept.files.iter().map(|file| file.path.clone()).collect();
         let trace = Trace {
             id: kept.id,
             origin: kept.origin,
-            standing: kept.standing,
+            standing,
             rows_before: kept.rows_before,
             at: kept.at,
             who: kept.who,
@@ -159,6 +164,14 @@ impl Sent {
     }
 }
 
+/// A message that the Thread shows as a row of the person's and whose turn it does not show as over. The agent took it up as far as the rows say, so nothing is offered for it and nobody follows
+/// it; its words stay all the same, in the file too, because the row may be all there is of it when the window ends.
+struct Held {
+    sent: Sent,
+    /// Its row among the messages of the person's that the Thread shows (`send_policy::places`): the turn is over when the Thread shows an end of a turn after that row.
+    row: usize,
+}
+
 /// The messages that one Thread follows, in the order that they were sent.
 #[derive(Default)]
 pub(crate) struct Sends {
@@ -166,6 +179,8 @@ pub(crate) struct Sends {
     kept: VecDeque<Sent>,
     /// What the server read and the rows have not shown yet.
     accepted: VecDeque<Sent>,
+    /// What the rows show and the Thread has not shown the turn of as over.
+    held: VecDeque<Held>,
     next_seq: u64,
     /// Counts every change of what is open, so that the view writes the file when it moved and not otherwise.
     rev: u64,
@@ -271,7 +286,7 @@ impl Sends {
     pub(crate) fn adopt(&mut self, records: Vec<Kept>) -> bool {
         let mut any = false;
         for record in records {
-            if self.kept.iter().chain(self.accepted.iter()).any(|sent| sent.trace.id == record.id) {
+            if self.kept.iter().chain(self.accepted.iter()).chain(self.held.iter().map(|held| &held.sent)).any(|sent| sent.trace.id == record.id) {
                 continue;
             }
             let mut sent = Sent::from_kept(record);
@@ -291,14 +306,15 @@ impl Sends {
         any
     }
 
-    /// Whether the rows of the Thread are worth asking: some message may yet be shown in them, or has not been looked for since a file brought it.
+    /// Whether the rows of the Thread are worth asking: some message may yet be shown in them, or has not been looked for since a file brought it, or the turn of one that they show is not over.
     pub(crate) fn needs_a_look(&self) -> bool {
-        self.kept.iter().chain(self.accepted.iter()).any(|sent| sent.trace.unchecked || sent.trace.standing.is_open())
+        !self.held.is_empty() || self.kept.iter().chain(self.accepted.iter()).any(|sent| sent.trace.unchecked || sent.trace.standing.is_open())
     }
 
-    /// Settles every message of the Thread that is `now` that may yet be shown by what the Thread shows (`send_policy::settled`): the ones that the rows show leave the book; one that came from a
-    /// file and that the rows do not show becomes what it was not before, a message that may not have arrived (or one that never left, as it was), and is offered from now on. A message of
-    /// another Thread is not asked of these rows at all. Whether anything changed.
+    /// Settles every message of the Thread that is `now` that may yet be shown by what the Thread shows (`send_policy::settled`): the ones that the rows show stop being followed, and are held
+    /// until the Thread shows the turn after them as over (`Held`: the row is not the agent's disk, and the words are all that a window that ends now would have); one that came from a file and that
+    /// the rows do not show becomes what it was not before, a message that may not have arrived (or one that never left, as it was), and is offered from now on. A message of another Thread is
+    /// not asked of these rows at all. Whether anything changed.
     pub(crate) fn reconcile(&mut self, shown: Shown, now: &Who) -> bool {
         // Every message, in the order that it was handed over in: (its place in that order, in `accepted`, place).
         let mut order: Vec<((bool, u64), bool, usize)> =
@@ -312,14 +328,16 @@ impl Sends {
                 Pending { standing: sent.trace.standing, rows_before: sent.trace.rows_before }
             })
             .collect();
-        let now = send_policy::settled(&pending, shown);
+        let (rows, standings) = (send_policy::places(&pending), send_policy::settled(&pending, shown));
         let mut changed = false;
-        let (mut drop_kept, mut drop_accepted) = (Vec::new(), Vec::new());
-        for (each, standing) in order.iter().zip(now) {
+        // What the rows show, as (in `accepted`, place, its row where the turn after it is not over), and the last row that they showed of it.
+        let (mut leaving, mut last_shown): (Vec<(bool, usize, Option<usize>)>, usize) = (Vec::new(), 0);
+        for ((each, standing), row) in order.iter().zip(standings).zip(rows) {
             let (_, accepted, place) = *each;
             let sent = if accepted { &mut self.accepted[place] } else { &mut self.kept[place] };
             if standing.is_taken() {
-                if accepted { drop_accepted.push(place) } else { drop_kept.push(place) }
+                last_shown = last_shown.max(row.unwrap_or(0));
+                leaving.push((accepted, place, row.filter(|_| standing == Standing::Taken)));
                 changed = true;
             } else if sent.trace.unchecked {
                 sent.trace.unchecked = false;
@@ -332,13 +350,30 @@ impl Sends {
                 changed = true;
             }
         }
-        drop_kept.sort_unstable_by(|a, b| b.cmp(a));
-        drop_accepted.sort_unstable_by(|a, b| b.cmp(a));
-        for place in drop_kept {
-            self.kept.remove(place);
+        // Places are taken out from the back, so that the ones that are still to be taken out stay where they were counted.
+        leaving.sort_unstable_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
+        for (accepted, place, row) in leaving {
+            let went = if accepted { self.accepted.remove(place) } else { self.kept.remove(place) };
+            if let (Some(mut sent), Some(row)) = (went, row) {
+                sent.trace.standing = Standing::Taken;
+                sent.trace.unchecked = false;
+                self.held.push_back(Held { sent, row });
+            }
         }
-        for place in drop_accepted {
-            self.accepted.remove(place);
+        if last_shown > 0 {
+            // What was handed over before the rows showed the messages that left keeps its place behind them: it is counted from the rows that the Thread had then, and those messages were not among them.
+            for sent in self.kept.iter_mut().chain(self.accepted.iter_mut()) {
+                if sent.is_of(now) && sent.trace.standing.is_open() {
+                    sent.trace.rows_before = sent.trace.rows_before.max(last_shown);
+                }
+            }
+        }
+        let before = self.held.len();
+        self.held.retain(|held| !(held.sent.is_of(now) && send_policy::turn_is_over(held.row, shown)));
+        changed |= self.held.len() != before;
+        self.held.make_contiguous().sort_by_key(|held| held.sent.order());
+        while self.held.len() > MOST_KEPT {
+            self.held.pop_front();
         }
         if changed {
             self.rev += 1;
@@ -387,9 +422,10 @@ impl Sends {
             .collect()
     }
 
-    /// What is open, as the file keeps it, in the order that it was handed over in.
+    /// What is open, as the file keeps it, in the order that it was handed over in: what the line follows, what it told as lost, what the server read and the rows have not shown, and what the
+    /// rows show and the Thread has not shown the turn of as over.
     pub(crate) fn records(&self) -> Vec<Kept> {
-        let mut all: Vec<&Sent> = self.kept.iter().chain(self.accepted.iter()).collect();
+        let mut all: Vec<&Sent> = self.kept.iter().chain(self.accepted.iter()).chain(self.held.iter().map(|held| &held.sent)).collect();
         all.sort_by_key(|sent| sent.order());
         all.into_iter().map(Sent::kept).collect()
     }
@@ -404,6 +440,12 @@ impl Sends {
     #[cfg(test)]
     pub(crate) fn accepted_len(&self) -> usize {
         self.accepted.len()
+    }
+
+    /// How many messages the rows show and the Thread has not shown the turn of as over (for the tests).
+    #[cfg(test)]
+    pub(crate) fn held_len(&self) -> usize {
+        self.held.len()
     }
 
     /// The attempts that are in the book, oldest first (for the tests).
@@ -598,6 +640,8 @@ mod tests {
         message
     }
 
+    // Mended to the new fact: a message that the rows show still leaves what the book follows and what it offers, as it did, but its record is no longer let go of with the row: it is held
+    // (`Taken`) until the Thread shows the turn after it as over, because the row is all that a window that ends before the agent has written the message down would have.
     #[test]
     fn a_message_that_the_server_read_leaves_the_book_when_the_rows_show_it_and_not_before() {
         let mut book = Sends::default();
@@ -608,9 +652,12 @@ mod tests {
         assert_eq!(book.accepted_len(), 1);
         assert!(book.reconcile(Shown { users: 4, ended: 3 }, &Who::default()));
         assert_eq!(book.accepted_len(), 0, "the agent took it up");
-        assert!(book.records().is_empty());
+        assert_eq!(book.records().iter().map(|record| (record.words.as_str(), record.standing)).collect::<Vec<_>>(), [("hello", Standing::Taken)], "and its words stay until its turn is over");
+        assert!(book.reconcile(Shown { users: 4, ended: 4 }, &Who::default()));
+        assert!(book.records().is_empty(), "the Thread shows the turn over: the agent has it");
     }
 
+    // Mended to the new fact: the same as above for a message that the rows showed before the line said anything; the record stays until the turn is over.
     #[test]
     fn the_rows_showing_a_message_before_the_line_says_so_leave_the_line_with_nothing_to_report() {
         let mut book = Sends::default();
@@ -618,7 +665,126 @@ mod tests {
         book.follow(at_rows(attempt, "quick", 0));
         assert!(book.reconcile(Shown { users: 1, ended: 0 }, &Who::default()));
         assert_eq!(book.settle(attempt, Outcome::Unsure), None, "the message is in the Thread: no note says that it may not have arrived");
+        assert_eq!(book.records().iter().map(|record| record.standing).collect::<Vec<_>>(), [Standing::Taken], "it is held, not offered");
+        assert!(book.offered(&Who::default()).is_empty() && !book.has_lost());
+        assert!(book.reconcile(Shown { users: 1, ended: 1 }, &Who::default()));
         assert!(book.records().is_empty());
+    }
+
+    // The rows show a message and the agent's program ends before its turn does, as a power cut ends it: the window that comes up finds the words, and finds no row.
+    #[test]
+    fn a_message_that_the_rows_showed_and_the_turn_did_not_end_is_offered_when_the_next_window_finds_no_row_for_it() {
+        let mut book = Sends::default();
+        let attempt = Attempt::next();
+        book.follow(at_rows(attempt, "fix the build", 2));
+        book.settle(attempt, Outcome::Heard);
+        assert!(book.reconcile(Shown { users: 3, ended: 2 }, &Who::default()));
+        assert_eq!(book.held_len(), 1);
+        assert!(book.offered(&Who::default()).is_empty(), "while the Thread shows it, nothing is offered");
+        // The window ends. The next one reads what the file kept, and the agent's own session shows two messages and not this one.
+        let mut next = Sends::default();
+        assert!(next.adopt(book.records()));
+        assert!(next.offered(&Who::default()).is_empty() && next.needs_a_look(), "nothing is offered before the Thread was looked at");
+        assert!(next.reconcile(Shown { users: 2, ended: 2 }, &Who::default()));
+        let offered = next.offered(&Who::default());
+        assert_eq!(offered.len(), 1, "the words of a message that is in no row are not lost");
+        assert_eq!((offered[0].words.as_str(), offered[0].trace.standing, offered[0].trace.earlier), ("fix the build", Standing::Unknown, true));
+        assert!(next.has_lost(), "and the Up arrow has them");
+        // And again after a second window: the person did not decide, so the record is still there, still offered and never said by itself.
+        let mut last = Sends::default();
+        assert!(last.adopt(next.records()));
+        assert!(last.reconcile(Shown { users: 2, ended: 2 }, &Who::default()));
+        assert_eq!(last.offered(&Who::default()).iter().map(|sent| (sent.words.as_str(), sent.trace.standing)).collect::<Vec<_>>(), [("fix the build", Standing::Unknown)]);
+    }
+
+    // The control of the case above: the agent wrote the message down and its turn is not over when the window ends. The window that comes up finds the row, offers nothing and says nothing, and
+    // so does the one after it; the record is let go of when the turn is over.
+    #[test]
+    fn a_message_that_the_agent_wrote_down_is_not_offered_after_a_window_and_is_let_go_of_when_its_turn_is_over() {
+        let mut book = Sends::default();
+        let attempt = Attempt::next();
+        book.follow(at_rows(attempt, "fix the build", 2));
+        book.settle(attempt, Outcome::Heard);
+        book.reconcile(Shown { users: 3, ended: 2 }, &Who::default());
+        let mut next = Sends::default();
+        next.adopt(book.records());
+        assert!(next.reconcile(Shown { users: 3, ended: 2 }, &Who::default()), "the row is there: the message is the Thread's");
+        assert!(next.offered(&Who::default()).is_empty() && !next.has_lost(), "no card, nothing to bring back");
+        assert_eq!(next.records().iter().map(|record| record.standing).collect::<Vec<_>>(), [Standing::Taken], "and it is held again until the turn is over");
+        let mut last = Sends::default();
+        last.adopt(next.records());
+        assert!(last.reconcile(Shown { users: 3, ended: 2 }, &Who::default()));
+        assert!(last.offered(&Who::default()).is_empty() && !last.has_lost(), "the second window finds the same");
+        assert!(last.reconcile(Shown { users: 3, ended: 3 }, &Who::default()));
+        assert!(last.records().is_empty() && !last.needs_a_look(), "the turn is over: nothing is kept and nothing is asked of the rows any more");
+    }
+
+    #[test]
+    fn a_message_is_let_go_of_by_the_turn_that_follows_its_own_row_and_not_by_an_earlier_one() {
+        let mut book = Sends::default();
+        let (first, second) = (Attempt::next(), Attempt::next());
+        book.follow(at_rows(first, "first", 0));
+        book.follow(at_rows(second, "second", 0));
+        book.settle(first, Outcome::Heard);
+        book.settle(second, Outcome::Heard);
+        assert!(book.reconcile(Shown { users: 2, ended: 0 }, &Who::default()));
+        assert_eq!(book.held_len(), 2);
+        assert!(book.reconcile(Shown { users: 2, ended: 1 }, &Who::default()));
+        assert_eq!(book.records().iter().map(|record| record.words.as_str()).collect::<Vec<_>>(), ["second"], "the turn after the first row is over, and the second row's is not");
+        assert!(book.reconcile(Shown { users: 2, ended: 2 }, &Who::default()));
+        assert!(book.records().is_empty());
+    }
+
+    // Two messages that were handed over before the rows showed either: the first is shown, the second is not, and what is left of the second still has its row after the first's.
+    #[test]
+    fn a_message_that_waits_behind_one_that_the_rows_show_keeps_its_place_and_is_offered_when_a_window_finds_no_row_for_it() {
+        let mut book = Sends::default();
+        let (first, second) = (Attempt::next(), Attempt::next());
+        book.follow(at_rows(first, "first", 4));
+        book.follow(at_rows(second, "second", 4));
+        book.settle(first, Outcome::Heard);
+        book.settle(second, Outcome::Heard);
+        let now = Who::default();
+        assert!(book.reconcile(Shown { users: 5, ended: 5 }, &now));
+        assert!(!book.reconcile(Shown { users: 5, ended: 5 }, &now), "the second has its row after the first's: the same rows say nothing more");
+        assert_eq!(book.accepted_len(), 1, "it is not shown by the row that was the first message's");
+        assert_eq!(book.place_of(second, &now), Some(6));
+        let mut next = Sends::default();
+        next.adopt(book.records());
+        assert!(next.reconcile(Shown { users: 5, ended: 5 }, &now));
+        assert_eq!(next.offered(&now).iter().map(|sent| sent.words.as_str()).collect::<Vec<_>>(), ["second"], "the first was written down, and the second was not");
+    }
+
+    #[test]
+    fn what_a_thread_holds_is_let_go_of_by_the_rows_of_that_thread_alone() {
+        let mut book = Sends::default();
+        let (mine, theirs) = (Attempt::next(), Attempt::next());
+        let there = Who { agent: "codex".into(), ..Who::default() };
+        book.follow(at_rows(mine, "mine", 0));
+        let mut message = at_rows(theirs, "theirs", 0);
+        message.trace.who = there.clone();
+        book.follow(message);
+        book.settle(mine, Outcome::Heard);
+        book.settle(theirs, Outcome::Heard);
+        assert!(book.reconcile(Shown { users: 1, ended: 0 }, &Who::default()));
+        assert!(book.reconcile(Shown { users: 1, ended: 0 }, &there));
+        assert_eq!(book.held_len(), 2);
+        assert!(book.reconcile(Shown { users: 1, ended: 1 }, &Who::default()));
+        assert_eq!(book.records().iter().map(|record| record.words.as_str()).collect::<Vec<_>>(), ["theirs"], "the end of a turn of this Thread is not the end of the other Thread's");
+    }
+
+    #[test]
+    fn the_messages_that_the_rows_show_are_held_in_the_order_that_they_were_handed_over_and_no_more_than_the_book_holds() {
+        let mut book = Sends::default();
+        let attempts: Vec<Attempt> = (0..MOST_KEPT + 2).map(|_| Attempt::next()).collect();
+        for (at, attempt) in attempts.iter().enumerate() {
+            book.follow(at_rows(*attempt, &format!("words {at}"), at));
+            book.settle(*attempt, Outcome::Heard);
+            assert!(book.reconcile(Shown { users: at + 1, ended: 0 }, &Who::default()));
+        }
+        let words: Vec<String> = book.records().into_iter().map(|record| record.words).collect();
+        assert_eq!(words.len(), MOST_KEPT);
+        assert_eq!(words.last().map(String::as_str), Some(format!("words {}", MOST_KEPT + 1).as_str()), "the newest is the last, and the oldest went first");
     }
 
     #[test]
@@ -725,6 +891,7 @@ mod tests {
         assert_eq!(kept, ["fix the build"], "the agent may show no row for a command, and a row that never comes would be taken for a message that never arrived");
     }
 
+    // Mended to the new fact: the rows show the turn of the message over (`ended: 1`), which is what lets its record go; with the turn open it is held in the file, as every shown message is.
     #[test]
     fn what_a_file_holds_of_another_thread_is_not_asked_of_these_rows_not_offered_here_and_stays_in_the_file() {
         let mut book = Sends::default();
@@ -733,7 +900,7 @@ mod tests {
         theirs.who = elsewhere.clone();
         book.adopt(vec![theirs, earlier("mine", Standing::Accepted, 0)]);
         // These rows show one message: it is this Thread's, and it must not be taken for the other Thread's.
-        assert!(book.reconcile(Shown { users: 1, ended: 0 }, &Who::default()));
+        assert!(book.reconcile(Shown { users: 1, ended: 1 }, &Who::default()));
         let ids: Vec<String> = book.records().into_iter().map(|record| record.id).collect();
         assert_eq!(ids, ["theirs"], "mine was shown; theirs was not asked, and is kept as it was");
         assert!(book.offered(&Who::default()).is_empty(), "and it is not offered in this Thread");

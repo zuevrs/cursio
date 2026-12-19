@@ -2,9 +2,10 @@
 //! them with it.
 //!
 //! A message leaves the field as soon as the line has taken it, and the field's draft is written empty with it, so before this a window that ended between the line and the agent left no trace of
-//! the words anywhere. The record is written BEFORE the line is asked (`ChatView::keep_request`) and let go of when the Thread shows the message or the person has dealt with it, so what is in the
-//! file is exactly what may be lost. The next window finds it under the same keys as the Thread's draft (`chat-session:` and `chat-pane:`, `view_draft::current_draft_keys`), looks at the
-//! Thread (`send_policy::settled`), and offers what the Thread does not show. Nothing is sent by reading the file.
+//! the words anywhere. The record is written BEFORE the line is asked (`ChatView::keep_request`) and let go of when the Thread shows the turn that began from the message as over or the person has
+//! dealt with it, so what is in the file is what may be lost: a row of the Thread is the window's program's word and not the agent's disk, and a message that the rows show and whose turn is open
+//! is kept all the same. The next window finds it under the same keys as the Thread's draft (`chat-session:` and `chat-pane:`, `view_draft::current_draft_keys`), looks at the Thread
+//! (`send_policy::settled`), and offers what the Thread does not show. Nothing is sent by reading the file.
 //!
 //! The file is a sibling of the queue's (`scrollsave::write_queue_in`), not part of the draft's (`scrollsave::ChatDraft`): a draft is what the person is writing, a record is what they wrote and
 //! sent, and a draft that is carried to another Thread (a switch of agent, a tab that is brought back) must never carry the record with it. It holds the person's words, so it is private to them
