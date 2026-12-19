@@ -262,9 +262,14 @@ pub fn ask(sink: Sink) {
     system::ask(sink);
 }
 
+/// The failure that a script says every talk is to end in, where it says one.
+fn made_to_fail() -> Option<String> {
+    std::env::var("CURSIO_VOICE_FAIL").ok()
+}
+
 /// Opens the microphone.
 pub fn listen(settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
-    if let Ok(why) = std::env::var("CURSIO_VOICE_FAIL") {
+    if let Some(why) = made_to_fail() {
         return Err(why);
     }
     if let Some(words) = pretend() {
@@ -275,6 +280,57 @@ pub fn listen(settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
         return Err(tr!("There is no microphone in a test window").to_string());
     }
     system::listen(settings, sink).map(|ear| Counted::on(&OPEN, Box::new(ear)))
+}
+
+/// Whether a talk in `language` can begin with the recognizer on this computer (`[voice] recognizer = "local"`), as `access` says it for the system's: the reason in words where it cannot, and `Undecided`
+/// while the person has not been asked for the microphone. The system's speech recognition is not used for it, so it is neither looked at nor asked for, and the system's recognizer is never put in
+/// its place (`local::live`).
+pub fn local_access(language: &str) -> Access {
+    let standing = standing();
+    let language = local::catalogue::asked_language(language, || crate::host::system_languages().into_iter().next());
+    let access = local::live::access(&local::live::Here::real(), &language, standing.microphone);
+    // The recognizer is ready, and a program that is not an app cannot ask for the microphone or use it.
+    if matches!(access, Access::Ready | Access::Undecided) && !standing.can_ask {
+        return Access::Refused(system::not_bundled());
+    }
+    access
+}
+
+/// Asks for the microphone alone, which is all that the recognizer on this computer needs of the system. The answer comes as [`Heard::Access`].
+pub fn ask_microphone(sink: Sink) {
+    if pretend().is_some() || pretend_access().is_some() || cfg!(feature = "offscreen") {
+        ASKED.store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = sink.unbounded_send(Heard::Access(Ok(())));
+        return;
+    }
+    system::ask_only_the_microphone(sink);
+}
+
+/// The language of a talk, as `listen` is given it.
+#[cfg(any(target_os = "macos", windows, test))]
+fn language_of(settings: &Settings) -> &str {
+    &settings.language
+}
+
+#[cfg(not(any(target_os = "macos", windows, test)))]
+fn language_of(_: &Settings) -> &str {
+    ""
+}
+
+/// Opens the microphone for the recognizer on this computer: the sound goes to the program that runs the model, and the words come as they do from `listen`. Where the program is not staged for this
+/// computer, or the microphone will not open, it is why, and the system's recognizer is not used in its place.
+pub fn listen_local(settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
+    if let Some(why) = made_to_fail() {
+        return Err(why);
+    }
+    // A window that is drawn for a test has no microphone to open, and nothing is started for it.
+    if cfg!(feature = "offscreen") {
+        return Err(tr!("There is no microphone in a test window").to_string());
+    }
+    let language = local::catalogue::asked_language(language_of(settings), || crate::host::system_languages().into_iter().next());
+    let host = local::live::app_host()?;
+    let keep = settings.keep.clone();
+    local::live::open(host, &language, sink, move |stream| system::open_microphone(stream, keep)).map(|ear| Counted::on(&OPEN, ear))
 }
 
 /// How many microphones this program holds open. Dictation, a conversation and the test of the settings each hold one while they listen, and a part of the program that is about to open one looks first
@@ -471,6 +527,18 @@ mod system {
         Err(tr!("Dictation works on macOS only").to_string())
     }
 
+    pub fn ask_only_the_microphone(sink: Sink) {
+        let _ = sink.unbounded_send(Heard::Access(Err(tr!("Dictation works on macOS only").to_string())));
+    }
+
+    pub fn not_bundled() -> String {
+        tr!("Dictation works on macOS only").to_string()
+    }
+
+    pub fn open_microphone(_: super::local::stream::Stream, _: Option<crate::dictation::keep::Tap>) -> Result<Box<dyn super::local::live::Mic>, String> {
+        Err(tr!("Dictation works on macOS only").to_string())
+    }
+
     pub fn report(_: &str) -> String {
         "Dictation works on macOS only\n".to_string()
     }
@@ -587,6 +655,19 @@ mod system {
         } else {
             ask_microphone(sink);
         }
+    }
+
+    /// Asks for the microphone alone: the recognizer on this computer has no use for the speech recognition of the system, so that is not asked for.
+    pub fn ask_only_the_microphone(sink: Sink) {
+        if !may_ask() {
+            let _ = sink.unbounded_send(Heard::Access(Err(tr!(NOT_BUNDLED).to_string())));
+            return;
+        }
+        ask_microphone(sink);
+    }
+
+    pub fn not_bundled() -> String {
+        tr!(NOT_BUNDLED).to_string()
     }
 
     fn ask_microphone(sink: Sink) {
@@ -778,6 +859,92 @@ mod system {
         }
         let _ = writeln!(out, "languages: {}", languages().join(" "));
         out
+    }
+
+    /// Hands the first channel of `buffer`, and the rate that it was made at, to `put`: nothing where there is no sample in it.
+    fn first_channel(buffer: &AVAudioPCMBuffer, put: impl FnOnce(f64, &[f32])) {
+        // SAFETY: as in `loudness`: the buffer is live for the call, and `frameLength` samples are valid in its first channel.
+        unsafe {
+            let frames = buffer.frameLength() as usize;
+            let channels = buffer.floatChannelData();
+            if channels.is_null() || frames == 0 {
+                return;
+            }
+            let samples = std::slice::from_raw_parts((*channels).as_ptr(), frames);
+            put(buffer.format().sampleRate(), samples);
+        }
+    }
+
+    /// The microphone that feeds the recognizer on this computer: closed when it is told to and when it is let go of.
+    struct Open {
+        engine: Retained<AVAudioEngine>,
+        _tap: RcBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)>,
+        /// The tap, which runs on another thread, is told that the microphone is closed, so that it hands nothing more on.
+        closed: Cell<bool>,
+        over: Arc<AtomicBool>,
+    }
+
+    impl super::local::live::Mic for Open {
+        fn close(&self) {
+            if self.closed.replace(true) {
+                return;
+            }
+            self.over.store(true, Ordering::SeqCst);
+            // SAFETY: the engine and its input are live; the tap is the one that was installed.
+            unsafe {
+                self.engine.stop();
+                self.engine.inputNode().removeTapOnBus(0);
+            }
+        }
+    }
+
+    impl Drop for Open {
+        fn drop(&mut self) {
+            // The microphone is never left open.
+            super::local::live::Mic::close(self);
+        }
+    }
+
+    /// Opens the microphone for the recognizer on this computer: its first channel goes, as it comes, into `stream`, and into `keep` where the person asked for the sound of a talk that fails to be kept.
+    pub fn open_microphone(stream: super::local::stream::Stream, keep: Option<crate::dictation::keep::Tap>) -> Result<Box<dyn super::local::live::Mic>, String> {
+        if !may_ask() {
+            return Err(tr!(NOT_BUNDLED).to_string());
+        }
+        // SAFETY: the engine is made, tapped and started on this thread; the tap runs on the audio thread and does nothing but hand the sound on.
+        let engine = unsafe { AVAudioEngine::new() };
+        let over = Arc::new(AtomicBool::new(false));
+        let finished = over.clone();
+        let tap = RcBlock::new(move |buffer: NonNull<AVAudioPCMBuffer>, _: NonNull<AVAudioTime>| {
+            if finished.load(Ordering::SeqCst) {
+                return;
+            }
+            // SAFETY: the buffer is live for the call.
+            let buffer = unsafe { buffer.as_ref() };
+            first_channel(buffer, |rate, samples| {
+                stream.push(rate, samples);
+                if let Some(keep) = &keep {
+                    keep.push(rate, samples);
+                }
+            });
+        });
+        // SAFETY: as above; the block is kept for as long as the tap is.
+        let started = unsafe {
+            let input = engine.inputNode();
+            let format = input.outputFormatForBus(0);
+            if format.sampleRate() <= 0.0 || format.channelCount() == 0 {
+                return Err(tr!("There is no microphone to listen to").to_string());
+            }
+            let block: *const DynBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)> = &*tap;
+            input.installTapOnBus_bufferSize_format_block(0, 1024, Some(&format), block.cast_mut());
+            engine.prepare();
+            engine.startAndReturnError()
+        };
+        if let Err(error) = started {
+            // SAFETY: undoing what was done.
+            unsafe { engine.inputNode().removeTapOnBus(0) };
+            return Err(tr_f!("The microphone would not open: {why}", why = error.localizedDescription()));
+        }
+        Ok(Box::new(Open { engine, _tap: tap, closed: Cell::new(false), over }))
     }
 
     pub struct Listening {

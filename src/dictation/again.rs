@@ -4,15 +4,12 @@
 //! the optional one of `speech::local`: a program staged beside Cursio and a model that the person downloaded, each held to what was pinned. A build that has no such program has no way to hear the
 //! sound again, and says so (`Local::verified`), so the sound is not kept for nothing.
 
-use crate::speech::local::catalogue::{self, Held, Platform};
-use crate::speech::local::engine::{Host, Setup};
+use crate::speech::local::catalogue;
+use crate::speech::local::engine::Host;
+use crate::speech::local::live;
 use crate::speech::local::ready::Need;
-use crate::speech::local::{
-    says,
-    store::{Standing, Store},
-};
-use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use crate::speech::local::{says, store::Standing};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// What the tests say of the recognizer on this computer, with `CURSIO_VOICE_LOCAL_SAY`: a recognizer that is there, checked, and hears these words after a moment. Only a scripted window has it.
@@ -30,26 +27,14 @@ pub trait Local: Send + Sync {
     fn stop(&self);
 }
 
-/// The recognizer of this app: built the first time it is asked for, and held for as long as the app runs, so that the program is checked once.
+/// The recognizer of this app: the engine that the app holds (`live::app_host`), built the first time it is asked for and held for as long as the app runs, so that the program is checked once, and a
+/// talk that is heard live (`live::open`) and a second try are of one engine, which runs one thing at a time.
 #[derive(Default)]
-pub struct System {
-    host: Mutex<Option<Arc<Host>>>,
-}
+pub struct System;
 
 impl System {
     fn host(&self) -> Result<Arc<Host>, String> {
-        let mut held = self.host.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(host) = held.as_ref() {
-            return Ok(host.clone());
-        }
-        let exe_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
-        let data = crate::config::data_dir();
-        let setup = exe_dir
-            .and_then(|dir| Setup::staged(Platform::this(), &dir, Store::new(data.join("speech")), data.join("speech_work")))
-            .ok_or_else(|| says::need(&Need::NotOffered(Held::NotStaged), "").line)?;
-        let host = Arc::new(Host::new(setup));
-        *held = Some(host.clone());
-        Ok(host)
+        live::app_host()
     }
 }
 
@@ -91,7 +76,7 @@ impl Local for System {
     }
 
     fn stop(&self) {
-        if let Some(host) = self.host.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+        if let Some(host) = live::held_host() {
             // A capture that begins takes the place of the one before: the program that is running for it is ended, and its answer is not given.
             let _ = host.begin();
         }
@@ -102,8 +87,11 @@ impl Local for System {
 mod tests {
     use super::*;
     use crate::speech::local::cancel::Cancel;
+    use crate::speech::local::engine::Setup;
     use crate::speech::local::fake_tests::{model_bytes, model_of};
+    use crate::speech::local::store::Store;
     use crate::testkit::scratch::Scratch;
+    use std::path::Path;
 
     /// A host over a model that stands on the disk as it is given, with no note that Cursio put it there. A program is named and never started: nothing here asks it for words.
     fn host_over(scratch: &Scratch, bytes: &[u8]) -> Host {

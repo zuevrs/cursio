@@ -55,6 +55,51 @@ fn rms(samples: &[i16]) -> f32 {
     (sum / samples.len() as f64).sqrt() as f32
 }
 
+/// What turns sound of any rate into samples of `RATE`: each sample that is kept is the mean of the stretch of the input that it stands for, which is a plain low-pass, so that what lies above
+/// half of the new rate is not folded back into the voice. It holds what a block leaves over, so that the blocks of a long talk join with no gap and no repeat (a stretch is never cut at the end
+/// of a block).
+pub(crate) struct Squeeze {
+    rate: f64,
+    /// How many input samples one output sample stands for.
+    step: f64,
+    /// How much of the sample that is being made has been taken in, in input samples, and the sum of it.
+    taken: f64,
+    sum: f64,
+}
+
+impl Squeeze {
+    pub(crate) fn new(rate: f64) -> Squeeze {
+        Squeeze { rate, step: rate / f64::from(RATE), taken: 0.0, sum: 0.0 }
+    }
+
+    /// The rate of the input that this was made for.
+    pub(crate) fn rate(&self) -> f64 {
+        self.rate
+    }
+
+    /// Takes in `block` (the first channel of a microphone, from -1 to 1) and puts out the samples that it completes.
+    pub(crate) fn feed(&mut self, block: &[f32], mut put: impl FnMut(i16)) {
+        for sample in block {
+            let sample = f64::from(*sample);
+            // How much of this input sample is not yet in an output sample.
+            let mut left = 1.0;
+            while left > 0.0 {
+                let room = self.step - self.taken;
+                if left < room {
+                    self.sum += sample * left;
+                    self.taken += left;
+                    break;
+                }
+                self.sum += sample * room;
+                left -= room;
+                put(((self.sum / self.step).clamp(-1.0, 1.0) * f64::from(i16::MAX)).round() as i16);
+                self.sum = 0.0;
+                self.taken = 0.0;
+            }
+        }
+    }
+}
+
 /// Cuts sound into the pieces of speech between its pauses.
 #[derive(Debug)]
 pub struct Segmenter {

@@ -33,6 +33,10 @@ pub const NOTHING: Duration = Duration::from_secs(8);
 pub const LONGEST: Duration = Duration::from_secs(55);
 /// After the audio has ended, the last words are waited for this long.
 pub const FINISH: Duration = Duration::from_secs(3);
+/// The same where the recognizer answers a phrase at a time, as the one on this computer does: the last phrase is heard when the audio ends, and the program that hears it may have to start first. It
+/// answers or fails by its own limits (`speech::local::engine::Limits`: thirty seconds and the length of the sound), so this is the end of what is waited for, not what it takes; the words that
+/// were heard are typed if it comes to it.
+pub const FINISH_PHRASES: Duration = Duration::from_secs(45);
 
 /// What the user is shown while it goes on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,6 +70,9 @@ pub enum Input {
     Tick,
     /// The person gave it up (`Cancel recording` in the strip over a Thread's field): nothing is typed, and what was heard is let go.
     Cancel,
+    /// Speech is in the sound, with no word to show for it yet: a recognizer that answers a phrase at a time (`FINISH_PHRASES`) changes its words only when a phrase is over, so while one is being
+    /// said a tap that listens on is not over for the silence of the words.
+    Sound,
 }
 
 /// What the strip over a Thread's field shows of a dictation that is on (b3286): where it is, the words heard so far or the reason it could not begin, and the last
@@ -116,7 +123,7 @@ enum Phase {
         /// The key is down.
         held: bool,
         text: String,
-        /// When the words last changed.
+        /// When something was last heard: the words changed, or there was speech in the sound (`Input::Sound`).
         heard_at: Instant,
     },
     Finishing {
@@ -128,6 +135,8 @@ enum Phase {
 pub struct Dictation {
     mode: Mode,
     phase: Phase,
+    /// How long the last words are waited for after the audio has ended: `FINISH`, or `FINISH_PHRASES` for the talk that a recognizer of phrases hears.
+    finish_wait: Duration,
 }
 
 /// Words as they are typed: one line, single spaces, nothing that would be
@@ -142,7 +151,12 @@ pub fn tidy(words: &str) -> String {
 
 impl Dictation {
     pub fn new(mode: Mode) -> Dictation {
-        Dictation { mode, phase: Phase::Idle }
+        Dictation { mode, phase: Phase::Idle, finish_wait: FINISH }
+    }
+
+    /// How long the last words are waited for after the audio has ended, from the next time it does: the recognizer that hears the talk that is about to begin says how long it takes.
+    pub fn wait_for_the_last_words(&mut self, wait: Duration) {
+        self.finish_wait = wait;
     }
 
     /// Whether anything is going on: the microphone is open, or its last
@@ -190,6 +204,10 @@ impl Dictation {
                 *heard_at = now;
                 vec![Effect::Show(Caption::Listening(words))]
             }
+            (Input::Sound, Phase::Listening { heard_at, .. }) => {
+                *heard_at = now;
+                Vec::new()
+            }
             (Input::Heard(words), Phase::Finishing { text, .. }) => {
                 if *text == words {
                     return Vec::new();
@@ -216,7 +234,7 @@ impl Dictation {
                 if age >= LONGEST || (!*held && !words.is_empty() && quiet >= PAUSE) {
                     let text = std::mem::take(text);
                     self.finish(text, now)
-                } else if !*held && words.is_empty() && age >= NOTHING {
+                } else if !*held && words.is_empty() && quiet >= NOTHING {
                     self.phase = Phase::Idle;
                     vec![Effect::Cancel, Effect::Show(Caption::Failed(tr!("Heard nothing").to_string()))]
                 } else {
@@ -224,7 +242,7 @@ impl Dictation {
                 }
             }
             (Input::Tick, Phase::Finishing { since, text }) => {
-                if now.saturating_duration_since(*since) < FINISH {
+                if now.saturating_duration_since(*since) < self.finish_wait {
                     return Vec::new();
                 }
                 let heard = std::mem::take(text);
@@ -473,5 +491,96 @@ mod tests {
         assert!(d.step(Input::Said("run it".into()), t0 + secs(13)).is_empty(), "late words are not typed");
         // Nothing is going on: nothing to give up.
         assert!(d.step(Input::Cancel, t0 + secs(14)).is_empty());
+    }
+
+    #[test]
+    fn the_last_phrase_of_a_recognizer_of_phrases_is_waited_for_as_long_as_it_says() {
+        let t0 = Instant::now();
+        // As it always was: three seconds, and then the words that were heard are typed.
+        let mut d = Dictation::new(Mode::Hold);
+        d.step(Input::Down, t0);
+        d.step(Input::Heard("run the".into()), t0 + secs(1));
+        d.step(Input::Up, t0 + secs(2));
+        assert!(d.step(Input::Tick, t0 + secs(4)).is_empty());
+        let end = d.step(Input::Tick, t0 + secs(5));
+        assert_eq!(end[0], Effect::Cancel);
+        assert_eq!(typed(&end), Some("run the"));
+
+        // The recognizer that answers a phrase at a time is waited for longer, and its last phrase is typed with the rest.
+        let mut d = Dictation::new(Mode::Hold);
+        d.wait_for_the_last_words(FINISH_PHRASES);
+        d.step(Input::Down, t0);
+        d.step(Input::Heard("run the".into()), t0 + secs(1));
+        d.step(Input::Up, t0 + secs(2));
+        assert!(d.step(Input::Tick, t0 + secs(12)).is_empty());
+        assert!(d.busy() && !d.listening());
+        let end = d.step(Input::Said("run the tests".into()), t0 + secs(22));
+        assert_eq!(typed(&end), Some("run the tests"));
+        assert!(!d.busy());
+
+        // Not for ever: when the wait is over the program is let go, and the words that were heard are typed, not lost.
+        let mut d = Dictation::new(Mode::Hold);
+        d.wait_for_the_last_words(FINISH_PHRASES);
+        d.step(Input::Down, t0);
+        d.step(Input::Heard("run the".into()), t0 + secs(1));
+        d.step(Input::Up, t0 + secs(2));
+        assert!(d.step(Input::Tick, t0 + secs(2) + FINISH_PHRASES - secs(1)).is_empty());
+        let end = d.step(Input::Tick, t0 + secs(2) + FINISH_PHRASES);
+        assert_eq!(end[0], Effect::Cancel);
+        assert_eq!(typed(&end), Some("run the"));
+        assert!(!d.busy());
+    }
+
+    #[test]
+    fn speech_in_the_sound_is_not_a_pause_in_the_words() {
+        let t0 = Instant::now();
+        let mut d = Dictation::new(Mode::Hold);
+        d.step(Input::Down, t0);
+        d.step(Input::Up, t0 + Duration::from_millis(100));
+        d.step(Input::Heard("fix the login".into()), t0 + secs(2));
+        // A phrase is being said that has not been answered yet: the words stay as they are while the sound goes on.
+        for at in 3..=8 {
+            assert!(d.step(Input::Sound, t0 + secs(at)).is_empty());
+            assert!(d.step(Input::Tick, t0 + secs(at)).is_empty(), "{at} s into the talk");
+        }
+        assert!(d.listening());
+        // When the sound stops the pause is counted from there.
+        assert!(d.step(Input::Tick, t0 + secs(10)).is_empty());
+        assert_eq!(d.step(Input::Tick, t0 + secs(11))[0], Effect::Stop);
+    }
+
+    #[test]
+    fn speech_in_the_sound_is_not_nothing_either() {
+        let t0 = Instant::now();
+        let mut d = Dictation::new(Mode::Hold);
+        d.step(Input::Down, t0);
+        d.step(Input::Up, t0 + Duration::from_millis(100));
+        // A first phrase that takes ten seconds to say is not given up on for having no words yet.
+        for at in 1..=10 {
+            d.step(Input::Sound, t0 + secs(at));
+        }
+        assert!(d.step(Input::Tick, t0 + secs(11)).is_empty());
+        assert!(d.listening());
+        // Sound that stops is nothing again, from where it stopped.
+        assert_eq!(
+            d.step(Input::Tick, t0 + secs(18)),
+            vec![Effect::Cancel, Effect::Show(Caption::Failed("Heard nothing".into()))]
+        );
+    }
+
+    #[test]
+    fn sound_is_no_news_to_a_dictation_that_is_not_listening() {
+        let t0 = Instant::now();
+        let mut d = Dictation::new(Mode::Hold);
+        assert!(d.step(Input::Sound, t0).is_empty());
+        assert!(!d.busy());
+        d.step(Input::Down, t0);
+        d.step(Input::Heard("run it".into()), t0 + secs(1));
+        d.step(Input::Up, t0 + secs(2));
+        // The last words are waited for from where the audio ended, not from sound that comes after it.
+        assert!(d.step(Input::Sound, t0 + secs(4)).is_empty());
+        let end = d.step(Input::Tick, t0 + secs(5));
+        assert_eq!(end[0], Effect::Cancel);
+        assert_eq!(typed(&end), Some("run it"));
     }
 }

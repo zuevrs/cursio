@@ -2,10 +2,10 @@
 //! screen, and the words that are to go to a pane. The order of things is
 //! [`Dictation`]'s; this does what it asks for.
 
-use crate::config::VoiceConfig;
+use crate::config::{VoiceConfig, VoiceRecognizer};
 use crate::dictation::again::{Local, System};
 use crate::dictation::keep::{Failed, Finish, Moment, Run, Sound, Tap, retryable};
-use crate::dictation::{Bar, Caption, Dictation, Effect, Input, Stage};
+use crate::dictation::{Bar, Caption, Dictation, Effect, FINISH, FINISH_PHRASES, Input, Stage};
 use crate::speech::{self, Access, Ear, Heard, Settings, Sink};
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use std::collections::VecDeque;
@@ -17,6 +17,9 @@ const TYPED_SHOWN: Duration = Duration::from_millis(1600);
 const TROUBLE_SHOWN: Duration = Duration::from_secs(4);
 /// How many of the microphone's last levels the live chart over a Thread's field keeps: two seconds of them, as `speech` gives some fifteen a second.
 const LEVELS: usize = 30;
+/// From this loudness (of 1) the microphone is taken to hear a person talk and not a room: where the recognizer on this computer cuts its phrases (`speech::local::audio::Cut::speech_from`, 300 of the 8000
+/// that a level is reckoned on), and a little over.
+const SPEAKING: f32 = 0.04;
 
 /// Starts listening: the ear, or why there is none.
 pub type Listen = fn(&Settings, Sink) -> Result<Box<dyn Ear>, String>;
@@ -40,9 +43,26 @@ impl Senses {
     }
 }
 
+/// What it takes from the system where the person chose the recognizer on this computer (`[voice] recognizer`): whether a talk in a language can begin (the recognizer is in place and the microphone is
+/// allowed), to ask for the microphone, and to listen. The speech recognition of the system is none of it, and the system's recognizer is never asked in its place. (Tests put their own in.)
+#[derive(Clone, Copy)]
+pub struct LocalSenses {
+    pub access: fn(&str) -> Access,
+    pub ask: fn(Sink),
+    pub listen: Listen,
+}
+
+impl LocalSenses {
+    pub fn system() -> LocalSenses {
+        LocalSenses { access: speech::local_access, ask: speech::ask_microphone, listen: speech::listen_local }
+    }
+}
+
 pub struct Voice {
     config: VoiceConfig,
     senses: Senses,
+    /// What it takes where the recognizer on this computer is the one chosen.
+    own: LocalSenses,
     dictation: Dictation,
     ear: Option<Box<dyn Ear>>,
     sink: Sink,
@@ -62,6 +82,8 @@ pub struct Voice {
     tap: Option<Tap>,
     /// The language that the talk that is going on was begun in: the one its sound is heard again in.
     talk_language: String,
+    /// The talk that is going on is heard by the recognizer on this computer, which answers a phrase at a time.
+    talk_local: bool,
     /// The one failed talk whose sound is held for a second try, and the strip that offers it.
     failed: Option<Failed>,
     /// What hears the sound again: the recognizer that runs on this computer. (Tests put their own in.)
@@ -84,6 +106,7 @@ impl Voice {
             dictation: Dictation::new(config.mode),
             config,
             senses,
+            own: LocalSenses::system(),
             ear: None,
             sink,
             caption: None,
@@ -95,6 +118,7 @@ impl Voice {
             talks: 0,
             tap: None,
             talk_language: String::new(),
+            talk_local: false,
             failed: None,
             local: Arc::new(System::default()),
             clock: Box::new(Moment::now),
@@ -126,30 +150,28 @@ impl Voice {
     /// key would, without anyone having to talk. Nothing is asked if it is
     /// decided already, or the question is on the screen.
     pub fn ask_access(&mut self, now: Instant) {
-        if self.asking || self.dictation.busy() || (self.senses.access)() != Access::Undecided {
+        if self.asking || self.dictation.busy() || self.access_now() != Access::Undecided {
             return;
         }
         self.asking = true;
-        (self.senses.ask)(self.sink.clone());
-        self.show(Caption::Notice(tr!("Allow the microphone and speech recognition when macOS asks").to_string()), now);
+        self.ask_now();
+        self.show(Caption::Notice(self.allow_words()), now);
     }
 
     /// The key went down. The words that are done with, if this was the end
     /// of it, are returned: they are to be typed.
     pub fn pressed(&mut self, now: Instant) -> Option<String> {
         if !self.dictation.busy() {
-            // To begin, the system must have allowed it.
-            match (self.senses.access)() {
+            // To begin, what the person chose must have allowed it: the system's recognizer, or the one on this computer, which is never put in the system's place. Where it cannot be had, the press is refused
+            // with the reason, before anything is asked of the system for it, and no sound is kept for it.
+            match self.access_now() {
                 Access::Ready => {}
                 Access::Undecided => {
                     if !self.asking {
                         self.asking = true;
-                        (self.senses.ask)(self.sink.clone());
+                        self.ask_now();
                     }
-                    self.show(
-                        Caption::Notice(tr!("Allow the microphone and speech recognition when macOS asks").to_string()),
-                        now,
-                    );
+                    self.show(Caption::Notice(self.allow_words()), now);
                     return None;
                 }
                 Access::Refused(why) => {
@@ -183,6 +205,10 @@ impl Voice {
             }
             Heard::Level(level) => {
                 self.level(level);
+                // A recognizer that answers a phrase at a time shows no word while one is being said: the sound is what says that the person is still talking.
+                if self.talk_local && level >= SPEAKING {
+                    let _ = self.dictation.step(Input::Sound, now);
+                }
                 None
             }
             Heard::Access(answer) => {
@@ -288,9 +314,10 @@ impl Voice {
     }
 
     /// Whether dictation would start now, if it was asked to, without asking
-    /// the user anything: it is on, and the system has let it.
+    /// the user anything: it is on, and the recognizer that the person chose (the system's, or
+    /// the one on this computer) has what it needs.
     pub fn ready(&self) -> bool {
-        self.config.enabled && (self.senses.access)() == Access::Ready
+        self.config.enabled && self.access_now() == Access::Ready
     }
 
     /// What to type for the words that were said, and whether Return follows: it does when the setting says so or `Send voice input` was pressed for this talk (`sends_now`), and when one of
@@ -321,6 +348,43 @@ impl Voice {
         }
     }
 
+    /// Whether the person chose the recognizer on this computer (`[voice] recognizer`): they get it, or the reason it is not there, and never the system's in its place (`VoiceConfig::recognizer`).
+    /// The choice is read at each press, so a change of it is taken up by the next one, and a talk that is going on goes on as it began.
+    fn chose_local(&self) -> bool {
+        self.config.recognizer == VoiceRecognizer::Local
+    }
+
+    /// The language that a talk begun now is in: the setting, and where that is `auto` the keyboard's. Only a Mac and a Windows PC have a recognizer to ask it of.
+    fn language_now(&self) -> String {
+        #[cfg(any(target_os = "macos", windows, test))]
+        {
+            language_for(&self.config.language, crate::keymap::live::layout().and_then(|layout| layout.typing_language()))
+        }
+        #[cfg(not(any(target_os = "macos", windows, test)))]
+        {
+            String::new()
+        }
+    }
+
+    /// Whether a talk can begin now, as the recognizer that was chosen says it.
+    fn access_now(&self) -> Access {
+        if self.chose_local() { (self.own.access)(&self.language_now()) } else { (self.senses.access)() }
+    }
+
+    /// Asks the person for what the recognizer that was chosen needs: the microphone and the speech recognition for the system's, the microphone alone for the one on this computer.
+    fn ask_now(&self) {
+        if self.chose_local() { (self.own.ask)(self.sink.clone()) } else { (self.senses.ask)(self.sink.clone()) }
+    }
+
+    /// What the pill says while the system asks.
+    fn allow_words(&self) -> String {
+        if self.chose_local() {
+            tr!("Allow the microphone when macOS asks").to_string()
+        } else {
+            tr!("Allow the microphone and speech recognition when macOS asks").to_string()
+        }
+    }
+
     fn feed(&mut self, input: Input, now: Instant) -> Option<String> {
         let mut typed = None;
         let mut effects: VecDeque<Effect> = self.dictation.step(input, now).into();
@@ -334,10 +398,7 @@ impl Voice {
                     self.let_go();
                     // The sound of this talk is kept in memory only when the person asked for that.
                     self.tap = self.config.keep_failed.then(Tap::default);
-                    #[cfg(any(target_os = "macos", windows, test))]
-                    let language = language_for(&self.config.language, crate::keymap::live::layout().and_then(|layout| layout.typing_language()));
-                    #[cfg(not(any(target_os = "macos", windows, test)))]
-                    let language = String::new();
+                    let language = self.language_now();
                     let settings = Settings {
                         #[cfg(any(target_os = "macos", windows, test))]
                         language: language.clone(),
@@ -346,7 +407,11 @@ impl Voice {
                         keep: self.tap.clone(),
                     };
                     self.talk_language = language;
-                    match (self.senses.listen)(&settings, self.sink.clone()) {
+                    // The talk is heard by the recognizer that is chosen as the key goes down, and goes on as it began. One that answers a phrase at a time has its last phrase to hear when the audio ends.
+                    self.talk_local = self.chose_local();
+                    self.dictation.wait_for_the_last_words(if self.talk_local { FINISH_PHRASES } else { FINISH });
+                    let listen = if self.talk_local { self.own.listen } else { self.senses.listen };
+                    match listen(&settings, self.sink.clone()) {
                         Ok(ear) => self.ear = Some(ear),
                         // Not a microphone to open: that is how it ends, with no sound to keep.
                         Err(why) => {
@@ -470,6 +535,12 @@ impl Voice {
         self.clock = clock;
     }
 
+    /// Puts in what the recognizer on this computer takes from the system: for tests.
+    #[cfg(test)]
+    pub fn standing_in_local(&mut self, own: LocalSenses) {
+        self.own = own;
+    }
+
     fn show(&mut self, caption: Caption, now: Instant) {
         self.hide_at = match caption {
             Caption::Typed(_) => Some(now + TYPED_SHOWN),
@@ -540,6 +611,14 @@ mod trouble_tests;
 /// The sound of a talk that failed, held for a second try: off until it is asked for, one, bounded, let go of at each end of its life, and bound to two minutes from the first failure.
 #[cfg(test)]
 mod keep_tests;
+
+/// The recognizer that the person chose and the dictation of a Thread: `local` is never answered by the system's recognizer, and the system is asked for nothing where it is chosen.
+#[cfg(test)]
+mod choice_tests;
+
+/// The recognizer on this computer, where it is chosen, through a dictation: what a talk takes from it from the key to the words, and what becomes of one that fails or is given up.
+#[cfg(test)]
+mod local_tests;
 
 /// A spoken conversation with an agent, apart from dictation: the person's turns by voice, the agent's last reply read aloud. Its surface is wider than what the window takes of it
 /// (the ways to pause, wake and name things that only its own tests and the stand-ins for its devices use), so the build says so for those parts.

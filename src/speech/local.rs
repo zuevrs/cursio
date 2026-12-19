@@ -13,6 +13,9 @@
 //! - `audio`, `engine`, `ear`: the sound and the program. 16 kHz mono samples cut at the pauses of speech; the engine as a program that is run once for each piece and ended when it is stopped;
 //!   and the `Ear` that reads a source on a thread of its own, says the words as the pieces are answered, and ends all of it on `cancel`.
 //! - `ready`, `says`: what stands between a person and a recognizer that works (a step at a time, in the order they are done), and the words for each, with what to do about it.
+//! - `stream`, `live`: what a dictation takes of all this. The microphone's sound on its way to the ear (converted to 16 kHz as it comes, all of it handed over before its end is told); whether a talk can
+//!   begin (`live::access`, which says what stands in the way and never puts the system's recognizer in its place); and the ear that a press of the key opens, where a stop has the last piece answered
+//!   before the words are said, a cancel ends the program that is running, and an ear that is let go of closes the microphone.
 //!
 //! What the app carries: no model and no engine code. The model is fetched on a person's press and kept in a folder of Cursio's own; the program is a small file beside Cursio's, staged by the
 //! person who builds the package (`pins`, the top of the file). A headless build and a baseline install have neither.
@@ -31,10 +34,12 @@ pub mod disk;
 pub mod ear;
 pub mod engine;
 pub mod fetch;
+pub mod live;
 pub mod pins;
 pub mod ready;
 pub mod says;
 pub mod store;
+pub mod stream;
 pub mod verify;
 
 /// Where this meets what a PC decides for speech (`speech::windows::decide`): the one place that adds this recognizer to the facts of a PC, and says what a person who chose it is told.

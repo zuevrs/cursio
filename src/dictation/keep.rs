@@ -14,7 +14,7 @@
 //!   and when the window closes.
 
 use super::{Stage, tidy};
-use crate::speech::local::audio::RATE;
+use crate::speech::local::audio::{RATE, Squeeze};
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
@@ -102,44 +102,6 @@ impl fmt::Debug for Sound {
     }
 }
 
-/// What turns sound of any rate into samples of `RATE`: each sample that is kept is the mean of the stretch of the input that it stands for, which is a plain low-pass, so that what lies above
-/// half of the new rate is not folded back into the voice.
-struct Squeeze {
-    rate: f64,
-    /// How many input samples one output sample stands for.
-    step: f64,
-    /// How much of the sample that is being made has been taken in, in input samples, and the sum of it.
-    taken: f64,
-    sum: f64,
-}
-
-impl Squeeze {
-    fn new(rate: f64) -> Squeeze {
-        Squeeze { rate, step: rate / f64::from(RATE), taken: 0.0, sum: 0.0 }
-    }
-
-    fn feed(&mut self, block: &[f32], mut put: impl FnMut(i16)) {
-        for sample in block {
-            let sample = f64::from(*sample);
-            // How much of this input sample is not yet in an output sample.
-            let mut left = 1.0;
-            while left > 0.0 {
-                let room = self.step - self.taken;
-                if left < room {
-                    self.sum += sample * left;
-                    self.taken += left;
-                    break;
-                }
-                self.sum += sample * room;
-                left -= room;
-                put(((self.sum / self.step).clamp(-1.0, 1.0) * f64::from(i16::MAX)).round() as i16);
-                self.sum = 0.0;
-                self.taken = 0.0;
-            }
-        }
-    }
-}
-
 struct Tapped {
     sound: Sound,
     squeeze: Option<Squeeze>,
@@ -172,7 +134,7 @@ impl Tap {
         let mut tapped = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let Tapped { sound, squeeze } = &mut *tapped;
         // A microphone that changes its rate in the middle of a talk (another one was plugged in) goes on with the new rate.
-        if squeeze.as_ref().is_none_or(|held| held.rate != rate) {
+        if squeeze.as_ref().is_none_or(|held| held.rate() != rate) {
             *squeeze = Some(Squeeze::new(rate));
         }
         let Some(squeeze) = squeeze else { return };
