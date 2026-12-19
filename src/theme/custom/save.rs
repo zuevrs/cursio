@@ -93,7 +93,11 @@ pub fn plan(draft: &Draft, dir: &Path) -> Result<Plan, String> {
     if draft.in_place_id().is_none() && super::find(&id).is_some() {
         return Err(tr_f!("There is already a scheme with the file name {id}; change a word of the name", id = id));
     }
-    let there = dir.join(format!("{id}.toml")).exists();
+    let file = format!("{id}.toml");
+    if under_another_spelling(dir, &file) {
+        return Err(tr_f!("There is already a scheme with the file name {id}; change a word of the name", id = id));
+    }
+    let there = dir.join(&file).exists();
     if !there && by_hand::files_in(dir).len() >= by_hand::MOST_FILES {
         return Err(tr_f!("Cursio reads {} schemes of your own, and there are that many; delete one first", by_hand::MOST_FILES));
     }
@@ -135,12 +139,28 @@ pub fn file_text(look: &Scheme) -> String {
     )
 }
 
+/// Whether the folder holds a file that the system reads as `file` but that is spelled another way. Windows, and the usual volume of a Mac, take `Midnight.toml` and `midnight.toml` for one
+/// file: `exists` says yes for the second, and a write to it goes into the first, under its own spelling, which the reader of looks (it takes lower-case ids and `.toml` only) leaves out, so the
+/// look that was just saved would be gone from the list and the person's file would hold the words of another. A folder that cannot be listed whole is taken as it always was.
+fn under_another_spelling(dir: &Path, file: &str) -> bool {
+    if !dir.join(file).exists() {
+        return false;
+    }
+    let names: std::io::Result<Vec<_>> = std::fs::read_dir(dir).and_then(|entries| entries.map(|entry| entry.map(|entry| entry.file_name())).collect());
+    names.is_ok_and(|names| names.iter().all(|name| name != file))
+}
+
 /// Writes the file of a plan, whole or not at all. A file that was there is kept beside it as `ID.toml.old` first (the reader takes no file
 /// that does not end in `.toml`), because a look that the person wrote by hand has words that this file does not (`extends`, a comment).
 /// What is there is read as the reader of looks reads a file (`import::read_limited`: a plain file of no more than `by_hand::MOST_BYTES`): a bigger one, or one that is no plain
 /// file (a link to a device never ends), is not read whole into memory to be kept, and it is not written over unread either: the sheet says why, and the person's file is as it was.
+/// A file that the folder holds under another spelling of the name (`under_another_spelling`) is the same: it is neither kept nor written into.
 pub fn write(dir: &Path, plan: &Plan) -> Result<PathBuf, String> {
-    let file = dir.join(format!("{}.toml", plan.id));
+    let name = format!("{}.toml", plan.id);
+    if under_another_spelling(dir, &name) {
+        return Err(tr_f!("There is already a scheme with the file name {id}; change a word of the name", id = plan.id));
+    }
+    let file = dir.join(&name);
     if file.exists() {
         let old = import::read_limited(&file, by_hand::MOST_BYTES)?;
         if old != plan.text.as_bytes() {
@@ -357,3 +377,7 @@ mod tests {
 
 #[cfg(test)]
 mod big_file_tests;
+#[cfg(test)]
+mod alias_tests;
+#[cfg(test)]
+mod alias_plan_tests;
