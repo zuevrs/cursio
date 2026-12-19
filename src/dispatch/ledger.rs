@@ -266,7 +266,7 @@ pub enum Reserved {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Rechecked {
     Gone,
-    /// It is not held any more (taken back, or let go of by its lease): nothing is sent.
+    /// It is not held for the caller any more (taken back, let go of by its lease, or held by another pass on another Computer by now): nothing is sent.
     NotReserved(State),
     /// It still fits.
     Fits { computer: Option<String>, folder: Option<String> },
@@ -422,10 +422,15 @@ impl Ledger {
         (reasons, None)
     }
 
-    /// Looks again at the place that is held for `id`, with what its Computer says now and what the person allows now: the start is only sent when it still fits.
+    /// Looks again at the place that is held for `id`, with what its Computer says now and what the person allows now: the start is only sent when it still fits. `inputs.looks` is what the caller
+    /// looked at again, which is the Computer of the place that it holds. A place on any other Computer is another pass's, for the caller's own was let go of by its lease while it waited and the
+    /// work was given a place again: it is left as it is for that pass to look at and send, and is not judged here by a look that was never made of that Computer.
     pub fn recheck(&mut self, id: &str, inputs: &Inputs<'_>) -> Rechecked {
         let Some(at) = self.at(id) else { return Rechecked::Gone };
         let State::Reserved { computer, .. } = self.items[at].state.clone() else {
+            return Rechecked::NotReserved(self.items[at].state.clone());
+        };
+        let Some(facts) = inputs.looks.of(computer.as_deref()) else {
             return Rechecked::NotReserved(self.items[at].state.clone());
         };
         let item = &self.items[at];
@@ -433,10 +438,9 @@ impl Ledger {
         let verdict = if at_work >= inputs.cap {
             Verdict::Not(Why::ManagerFull { at_work, cap: inputs.cap })
         } else {
-            match (self.target_of(computer.as_deref(), inputs.allowed), inputs.looks.of(computer.as_deref())) {
-                (None, _) => Verdict::Not(Why::NotAllowed),
-                (_, None) => Verdict::Not(Why::Unsaid { what: "anything: it was not asked".to_string() }),
-                (Some(target), Some(facts)) => judge(target, facts, &item.need, self.ours_on(computer.as_deref(), Some(&item.id)), inputs.now),
+            match self.target_of(computer.as_deref(), inputs.allowed) {
+                None => Verdict::Not(Why::NotAllowed),
+                Some(target) => judge(target, facts, &item.need, self.ours_on(computer.as_deref(), Some(&item.id)), inputs.now),
             }
         };
         let item = &mut self.items[at];
