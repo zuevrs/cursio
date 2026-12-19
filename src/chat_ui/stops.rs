@@ -370,7 +370,7 @@ impl ChatView {
     }
 
     /// Whether `handle` is one of the stops that the conversation made for itself (`stop_handle`), as against the field or a place outside the Thread.
-    fn is_a_stop(&self, handle: &FocusHandle) -> bool {
+    pub(super) fn is_a_stop(&self, handle: &FocusHandle) -> bool {
         self.stops.borrow().values().any(|stop| stop == handle)
     }
 

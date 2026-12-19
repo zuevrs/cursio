@@ -461,23 +461,58 @@ impl ChatView {
     /// Opens the list of a row, hung from its chip. The keyboard goes to the list once the press that opened it is over (what was pressed takes it for itself as the press ends).
     pub(super) fn open_attach_list(&mut self, strip: Strip, window: &mut Window, cx: &mut Context<Self>) {
         let focus = cx.focus_handle();
-        let from = window.focused(cx);
+        // The keyboard goes back to what had it, where that is in this Thread. A press on the chip leaves the keyboard where it was (`key_stop`), and in a tab of two Threads that is the
+        // line to write in of the one beside: putting the list away would then carry the keyboard to a pane that the person did not press.
+        let from = window.focused(cx).filter(|_| self.keyboard_in_the_thread(window, cx));
         self.attach.open = Some(Open { strip, focus: focus.clone(), from, seen: Cell::new(false), scroll: ScrollHandle::new() });
         cx.defer_in(window, move |_, window, cx| window.focus(&focus, cx));
         cx.notify();
     }
 
-    /// Puts the list away, and says whether there was one. The keyboard goes back to what had it where the list had it.
+    /// Puts the list away, and says whether there was one. The keyboard goes back to what had it where the list had it: a stop that is not drawn any more (the chip of a row that has
+    /// room for all its files after some were taken off) is no place to give it, and it goes to the place of the row's own (`attach_home`).
     pub(super) fn close_attach_list(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(open) = self.attach.open.take() else { return false };
         if open.focus.contains_focused(window, cx) {
+            let home = self.attach_home(open.strip, cx);
             match open.from {
-                Some(from) => window.focus(&from, cx),
-                None => window.focus(&self.focus, cx),
+                Some(from) => {
+                    window.focus(&from, cx);
+                    // A window whose focus is on a handle that no frame draws sends every key to its root, and the pane would not hear its person (`close_msg_menu`).
+                    if self.is_a_stop(&from) && crate::controls::stop_here(window).is_none() {
+                        window.focus(&home, cx);
+                    }
+                }
+                None => window.focus(&home, cx),
             }
         }
         cx.notify();
         true
+    }
+
+    /// Whether the keyboard is in the complete list of a row's files, on the list, one of its lines or one of their buttons. The list has a handle of its own and hangs over the Thread from
+    /// the chip, outside the line to write in, so the window asks it (`keyboard_in_a_field`) to know which pane has the keyboard. A line and a button are stops of the Thread, and a frame
+    /// that does not draw the list (a pane with no room, `give_up`) does not say that they are in it: they are known by the names that the list gives them.
+    pub(super) fn keyboard_in_attach_list(&self, window: &Window, cx: &App) -> bool {
+        let Some(open) = self.attach.open.as_ref() else { return false };
+        if open.focus.contains_focused(window, cx) {
+            return true;
+        }
+        let lines = format!("{}-", open.strip.list_prefix());
+        self.stops.borrow().iter().any(|(name, stop)| name.starts_with(&lines) && stop.is_focused(window))
+    }
+
+    /// Whether the keyboard is in this Thread: in its line to write in, in a field that it draws beside it, or on a stop of its own.
+    fn keyboard_in_the_thread(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx) || self.keyboard_in_a_field(window, cx) || self.stops.borrow().values().any(|stop| stop.contains_focused(window, cx))
+    }
+
+    /// Where the keyboard goes when the list of `strip` is put away and what had it is not to be had: the box that edits the message for the row of that box, else the line to write in.
+    fn attach_home(&self, strip: Strip, cx: &App) -> FocusHandle {
+        match &self.editing {
+            Some(edit) if strip.kind == Kind::Edit && edit.ix == strip.ix => gpui_kit::Focusable::focus_handle(&edit.field, cx),
+            _ => self.focus.clone(),
+        }
     }
 
     /// Takes the file of a line off, where the row can: the file that is at `at` and is called `path` (a place that names another file is not the one that was meant, and the file is
@@ -765,6 +800,22 @@ impl ChatView {
             .with_priority(crate::layers::Layer::Menu.level())
             .into_any_element(),
         )
+    }
+}
+
+/// What the tests of a window with two Threads read of the field's row of files in each: the controls are known by the same names in both Threads, so they cannot say which is which.
+#[cfg(all(test, feature = "offscreen"))]
+impl ChatView {
+    /// The middle of the chip `More` of the field's row in the last frame that drew it, in points of the window.
+    pub(crate) fn field_chip_middle(&self) -> Option<(f32, f32)> {
+        let chip = self.attach.chips.borrow().get(&Strip::draft()).copied()?;
+        let middle = chip.center();
+        Some((f32::from(middle.x), f32::from(middle.y)))
+    }
+
+    /// Whether the complete list of the field's row is open.
+    pub(crate) fn field_list_is_open(&self) -> bool {
+        self.attach.open.as_ref().is_some_and(|open| open.strip == Strip::draft())
     }
 }
 

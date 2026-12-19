@@ -2305,6 +2305,9 @@ mod thread_scrollback_tests;
 // The keyboard in a pane that is too narrow to draw its field leaves it by the key for the next pane, and what was typed there is in the field when the pane is wide again.
 #[cfg(all(test, feature = "offscreen"))]
 mod narrow_pane_keyboard_tests;
+// The complete list of a row's files in a tab of two narrow Threads: the pane whose list is open has the keyboard, and the keyboard is in that pane's line when the list is put away.
+#[cfg(all(test, feature = "offscreen"))]
+mod attach_list_panes_tests;
 // The keyboard is in one pane after each way of moving it, and what is typed, composed, pasted, undone or put on a pane for later goes to that pane alone while it moves (A1537).
 #[cfg(all(test, feature = "offscreen"))]
 mod keyboard_owner_tests;
