@@ -78,6 +78,32 @@ fn a_limit_that_a_project_runs_into_on_its_own_account_is_the_limit_of_that_acco
     assert!(exhausted("alpha"), "a folder that is in no project runs into the limit of the one in use, as it did");
     assert_ne!(in_use(), alpha, "and the rotation moves it, as it did");
 }
+
+#[test]
+fn a_thread_that_runs_into_the_limit_of_the_account_it_began_on_after_the_one_in_use_moved_writes_that_account_off_and_moves_nothing() {
+    let place = crate::testkit::scratch::fresh("account-left-limit");
+    let base = place.join("accounts");
+    for name in ["alpha", "beta", "gamma"] {
+        accounts::add_in(&base, Product::Claude, name, NOW).unwrap();
+    }
+    accounts::use_profile_in(&base, Product::Claude, "alpha", NOW).unwrap();
+    accounts::set_auto_rotate_in(&base, Some(Product::Claude), true).unwrap();
+    let folder = place.join("other");
+    std::fs::create_dir_all(&folder).unwrap();
+    let now = crate::limits::now();
+    let exhausted = |name: &str| accounts::list_in(&base, Some(Product::Claude), now).into_iter().find(|info| info.profile == name).expect("an account").status.is_exhausted(now);
+    let in_use = || accounts::active_env_in(&base, Product::Claude, now).expect("an account is in use").1;
+    let beta = accounts::profile_dir_in(&base, Product::Claude, "beta");
+
+    // Two Threads began on `alpha`. The first runs into its limit: `alpha` is written off and the rotation moves to `beta`.
+    runs_into_the_limit(&base, &folder, "alpha");
+    assert!(exhausted("alpha"));
+    assert_eq!(in_use(), beta);
+    // The second runs into the same limit afterwards, still on `alpha`: the limit is `alpha`'s. `beta` did not run into it, so it is not written off and the account in use does not move on to `gamma`.
+    runs_into_the_limit(&base, &folder, "alpha");
+    assert!(!exhausted("beta") && !exhausted("gamma"), "the account that did not run into the limit is not written off");
+    assert_eq!(in_use(), beta, "and the account in use stays where the first limit moved it");
+}
 #[test]
 fn a_thread_whose_project_is_given_another_account_asks_for_the_agent_to_begin_again_on_it_and_the_account_in_use_does_not_move_it() {
     let place = crate::testkit::scratch::fresh("account-project-moved");

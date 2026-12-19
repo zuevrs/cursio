@@ -1585,14 +1585,37 @@ impl RateLimitOutcome {
     }
 }
 
+/// Handles a rate-limit error for `product` in `base`, met by an agent that runs on the account in use (`on_rate_limit_of_in` with no account told): what the tests of the rule at a limit ask.
+#[cfg(test)]
+pub fn on_rate_limit_in(
+    base: &Path,
+    product: Product,
+    error_message: &str,
+    now: i64,
+) -> Option<RateLimitOutcome> {
+    on_rate_limit_of_in(base, product, None, error_message, now)
+}
+
+/// The name of the account whose folder is `folder` (what an agent was begun with, `CLAUDE_CONFIG_DIR` and the like), none for any other folder: the person's own login is no account of the store.
+pub fn profile_of_folder_in(base: &Path, product: Product, folder: &Path) -> Option<String> {
+    let name = folder.file_name()?.to_str()?;
+    let store = load_store(base);
+    (profile_names_in(base, &store, product).iter().any(|named| named == name) && crate::os_fs::same_place(&profile_dir_in(base, product, name), folder)).then(|| name.to_string())
+}
+
 /// Handles a rate-limit error for `product` in `base`: marks the current profile exhausted and either
 /// automatically switches the active profile (when `auto_rotate` is enabled) or returns the next ready
 /// profile and its handoff environment without changing `active`. The limit of one model (`model_limit_of`)
 /// marks nothing: the account stays ready for its other models, and neither does a limit met with no account in use
 /// (`limit_of_own_login`).
-pub fn on_rate_limit_in(
+///
+/// `ran_on` is the account that the agent which met the limit was begun on, where that is known (`profile_of_folder_in`). The account in use is the one that met it unless the store moved
+/// since the agent began: the limit of another Thread on the same account moved it first (every Thread on an account meets the same limit, one after the other), or the person did. Then the
+/// limit is the account's that the agent ran on, and the account in use, which did not meet it, is neither written off nor moved off (`limit_of_account_left`).
+pub fn on_rate_limit_of_in(
     base: &Path,
     product: Product,
+    ran_on: Option<&str>,
     error_message: &str,
     now: i64,
 ) -> Option<RateLimitOutcome> {
@@ -1605,6 +1628,9 @@ pub fn on_rate_limit_in(
     let Some(in_use) = profiles.iter().find(|p| p.active) else {
         return Some(limit_of_own_login(base, product, &profiles, should_rotate, now));
     };
+    if let Some(ran) = ran_on.filter(|ran| *ran != in_use.profile).and_then(|ran| profiles.iter().find(|p| p.profile == ran)) {
+        return Some(limit_of_account_left(base, product, ran, in_use, error_message, now));
+    }
     let current = in_use.profile.clone();
     let mut not_saved = None;
     // The limit of one model is not the account's: the account is left as it is, its other models work, and a message to another of them is not warned of. Where a rotation is asked for the
@@ -1648,6 +1674,22 @@ pub fn on_rate_limit_in(
         handoff_env,
         not_saved,
     })
+}
+
+/// What a limit comes to where the agent that met it ran on `ran`, which is not the account in use any more (`on_rate_limit_of_in`). The limit is `ran`'s: it is written down against it, with the time
+/// the message gives, or the one it already had where the message has none. Nothing is rotated: the account in use did not meet the limit, so it keeps its place, and the Thread goes on with it at its next
+/// turn (`Engine::account_moved`). The account in use is told as the next one only while it is not out itself.
+fn limit_of_account_left(base: &Path, product: Product, ran: &ProfileInfo, in_use: &ProfileInfo, error_message: &str, now: i64) -> RateLimitOutcome {
+    let mut not_saved = None;
+    if model_limit_of(error_message).is_none() {
+        let reset_at = parse_reset_at(error_message, now).or(ran.status.effective(now).reset_at());
+        if let Err(why) = set_status_in(base, product, &ran.profile, QuotaStatus::Exhausted { reset_at }, now) {
+            not_saved = Some(why);
+        }
+    }
+    let next_profile = Some(in_use.clone()).filter(|in_use| !in_use.status.is_exhausted(now));
+    let handoff_env = next_profile.as_ref().map(|p| (p.env_var.clone(), p.dir.clone()));
+    RateLimitOutcome { product: product_slug(product).to_string(), exhausted_profile: ran.profile.clone(), next_profile, auto_rotated: false, handoff_env, not_saved }
 }
 
 /// What a limit comes to where no account is in use (`on_rate_limit_in`): the agent ran on its own login, so no account of the store met it, and none is written off. The first of them in the
@@ -1750,6 +1792,25 @@ pub fn another_ready_profile_for_in(base: &Path, product: Product, folder: Optio
 /// Returns another ready profile for `product` in `accounts_dir()`, for a Thread that works in `folder` (`another_ready_profile_for_in`).
 pub fn another_ready_profile_for(product: Product, folder: Option<&Path>) -> Option<ProfileInfo> {
     another_ready_profile_for_in(&accounts_dir(), product, folder, limits::now())
+}
+
+/// `Switch account` at the press, for a Thread that works in `folder`: it switches to `offered`, the account that the button named when it was drawn, and to no other. What was true when the offer was
+/// drawn can be false at the press: the account met its own limit in another Thread since, or the folder's project was given an account of its own. The press then changes nothing and says why. An
+/// account that is still working is switched to even if it is no longer the first in line: the person was told which, and what the order says at the press is for the offer that is drawn next.
+pub fn switch_to_offered_in(base: &Path, product: Product, folder: Option<&Path>, offered: &str, now: i64) -> Result<ProfileInfo, String> {
+    if folder.is_some_and(|folder| project_account_in(base, product, folder).is_some()) {
+        return Err("This project works on an account of its own and stays on it".to_string());
+    }
+    let wanted = list_in(base, Some(product), now).into_iter().find(|info| info.profile == offered).ok_or_else(|| format!("There is no account called {offered}"))?;
+    if wanted.status.is_exhausted(now) {
+        return Err(format!("{offered} has reached its limit since this was offered"));
+    }
+    use_profile_in(base, product, offered, now)
+}
+
+/// `switch_to_offered_in` in `accounts_dir()`.
+pub fn switch_to_offered(product: Product, folder: Option<&Path>, offered: &str) -> Result<ProfileInfo, String> {
+    switch_to_offered_in(&accounts_dir(), product, folder, offered, limits::now())
 }
 
 /// Cycles to the next available profile for `product` (or the next profile in rotation if all are exhausted)
@@ -2088,6 +2149,9 @@ mod tried_tests;
 // The same against windows that a fake agent told: a reset while the page is open, a reading that is out of date, the limit of one model.
 #[cfg(all(test, feature = "gui"))]
 mod fake_window_tests;
+// A limit met at a retry, on a clock of the test's own: the account that took the Thread, the one that was written off, a project that keeps its account, and an offer that went stale.
+#[cfg(all(test, feature = "gui"))]
+mod retry_tests;
 
 #[cfg(test)]
 mod tests {

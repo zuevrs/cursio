@@ -79,3 +79,9 @@ pub fn standings_in(base: &Path, product: Product, now: i64, offset: i64) -> Vec
         })
         .collect()
 }
+
+/// How many seconds until the first of the accounts that the rotation passes by for being out is back, where its limit said when (`Skip::Out`): the moment the account that is next in line can
+/// change with nobody touching anything. None where no account is out for a time that is still to come.
+pub fn soonest_return(rows: &[Standing], now: i64) -> Option<i64> {
+    rows.iter().filter_map(|row| match row.skip { Some(Skip::Out { reset_at: Some(at) }) if at > now => Some(at - now), _ => None }).min()
+}

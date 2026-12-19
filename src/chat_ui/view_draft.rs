@@ -1802,9 +1802,14 @@ impl ChatView {
     pub(super) fn switch_account_and_carry_on(&mut self, profile: String, cx: &mut Context<Self>) {
         let Some(who) = self.terminal.read(cx).chat().map(|log| log.who.clone()) else { return };
         let summary = self.summary_to_carry(cx).unwrap_or_default();
+        let folder = {
+            let terminal = self.terminal.read(cx);
+            terminal.cwd.clone().or_else(|| terminal.chat().and_then(|log| log.folder()))
+        };
+        // The account is the one that the button named when it was drawn: it is checked again at the press and nothing else is chosen where it no longer works (`accounts::switch_to_offered_in`).
         let switched = crate::accounts::product_for_command(&[], &who)
             .ok_or_else(|| tr_f!("{who} has no accounts", who = who))
-            .and_then(|product| crate::accounts::use_profile(product, &profile));
+            .and_then(|product| crate::accounts::switch_to_offered(product, folder.as_deref(), &profile));
         if let Err(error) = switched {
             self.terminal.update(cx, |terminal, cx| terminal.note(&tr_f!("The account did not switch: {error}", error = error), cx));
             return;

@@ -59,6 +59,8 @@ pub(super) struct Seen {
     pub(super) read: Option<Vec<Agent>>,
     reading: Option<Task<()>>,
     polling: Option<Task<()>>,
+    /// The read that is made at the second an account that is out comes back, when that is before the next timed read.
+    returning: Option<Task<()>>,
     /// A change that the read in flight may not show came after it started (the order of the accounts), so another read follows it.
     again: bool,
     sign_outs: HashMap<PathBuf, sign_out::Step>,
@@ -146,11 +148,30 @@ impl SettingsView {
                     this.accounts_page.read = Some(read);
                     cx.notify();
                 }
+                this.accounts_read_when_one_returns(cx);
                 if std::mem::take(&mut this.accounts_page.again) {
                     this.accounts_read(cx);
                 }
             });
         }));
+    }
+
+    /// Reads again at the second the first account that is out comes back, when that is before the next timed read: the account that the rotation moves to next is another from that second, and the
+    /// page would say the old one for the rest of `EVERY`. A time further off is left to the timed reads, each of which looks again.
+    fn accounts_read_when_one_returns(&mut self, cx: &mut Context<Self>) {
+        let (now, _) = limits::clock();
+        let back = self.accounts_page.read.iter().flatten().filter_map(|agent| accounts::standing::soonest_return(&agent.rows, now)).min();
+        let wait = back.map(|secs| Duration::from_secs(secs as u64 + 1)).filter(|wait| *wait < EVERY);
+        self.accounts_page.returning = wait.map(|wait| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.accounts_card_open() {
+                        this.accounts_read(cx);
+                    }
+                });
+            })
+        });
     }
 
     /// Reads the accounts again for a change that the page has just made (the order): a read that is in flight began before it and may not show it, so one more follows that read.
@@ -171,6 +192,7 @@ impl SettingsView {
     pub(in crate::settings_ui) fn sync_accounts_polling(&mut self, cx: &mut Context<Self>) {
         if !self.accounts_card_open() {
             self.accounts_page.polling = None;
+            self.accounts_page.returning = None;
             // What `Sign out` said stands for as long as the person is on the card; a question that was asked is asked again, and a line that said what came of it gives way to the account's own status.
             self.accounts_page.sign_outs.retain(|_, step| matches!(step, sign_out::Step::Asking { .. }));
             return;

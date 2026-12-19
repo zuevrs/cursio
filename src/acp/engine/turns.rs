@@ -595,7 +595,9 @@ impl Engine {
             self.note(out, &shown);
             return false;
         }
-        let outcome = product.and_then(|product| crate::accounts::on_rate_limit_in(base, product, error_text, now));
+        // The limit is the account's that the agent was begun on: the account in use may be another by now, moved by the limit that another Thread on the same account met first (`accounts::on_rate_limit_of_in`).
+        let ran_on = product.zip(self.account_folder()).and_then(|(product, folder)| crate::accounts::profile_of_folder_in(base, product, &folder));
+        let outcome = product.and_then(|product| crate::accounts::on_rate_limit_of_in(base, product, ran_on.as_deref(), error_text, now));
         let rotated = outcome.as_ref().is_some_and(|outcome| outcome.auto_rotated);
         let note = outcome
             .map(|outcome| match &model {
