@@ -387,6 +387,9 @@ pub struct Terminal {
     /// A press on a quote that waits for the pane to settle before the lines are shown: for the picture that the server sends of a pane that is shown again after it let go of its older lines,
     /// and for the first frame that draws a pane that was out of sight (`show_excerpt_when_settled`).
     excerpt_wait: Option<excerpt::Wait>,
+    /// The quote whose lines were shown last, looked after for a few seconds: a width or a picture that comes after the lines were selected takes the selection away, and they are shown again
+    /// (`keep_excerpt_shown`).
+    excerpt_shown: Option<excerpt::Shown>,
     /// Whether the pane stands where a person looks at it: in the tab in front, or in a float of it that is shown. The window tells it at each change of tab and at its own look
     /// (`set_in_front`); a pane that was told nothing is in front.
     in_front: bool,
@@ -866,6 +869,7 @@ impl Terminal {
             scrollback,
             light: false,
             excerpt_wait: None,
+            excerpt_shown: None,
             in_front: true,
             told_output_at: None,
             output_withheld: false,

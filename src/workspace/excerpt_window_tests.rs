@@ -411,6 +411,94 @@ fn a_press_on_the_chip_of_a_terminal_that_let_go_of_its_older_lines_shows_the_li
 }
 
 #[gpui_kit::test]
+fn a_second_press_while_the_picture_of_the_server_is_still_on_its_way_has_the_lines_shown_again_when_it_comes(cx: &mut TestAppContext) {
+    let mut scene = stage(cx, 300);
+    scene.keep_history(1_400, cx);
+    let terminal = scene.terminal(scene.shell, cx);
+    let server = scene.server_copy(1_400, cx);
+    let mut server_marks = Shell::new();
+    server_marks.two_runs(&server, cx);
+    a_long_build_and_then_date(&mut scene.marks, &terminal, cx);
+    a_long_build_and_then_date(&mut server_marks, &server, cx);
+    scene.select_line(LATE, 1, 8, cx);
+    assert!(scene.quote(scene.shell, cx));
+    let chip = scene.chips(cx).remove(0);
+    assert!(cx.update(|cx| terminal.update(cx, |terminal, _| terminal.lighten())), "the Terminal lets go of its older lines");
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.term.lock().selection = None));
+    cx.update(|cx| scene.workspace.update(cx, |ws, _| {
+        let active = ws.active;
+        ws.tabs[active].focused = scene.thread;
+    }));
+    scene.press(&chip, cx);
+    assert!(!cx.update(|cx| terminal.read(cx).is_light()), "the first press asked the server for the rest");
+    assert_eq!(scene.words_selected_in_the_shell(cx), None, "and waits for the picture, which begins with a reset");
+    // Nothing seems to happen, and the chip is pressed again before the picture has come: the Terminal is not light now, so its lines are shown at once, and the picture that comes after takes them away.
+    scene.press(&chip, cx);
+    assert_eq!(scene.words_selected_in_the_shell(cx).map(|words| words.trim_end().to_string()).as_deref(), Some("late two"), "the second press shows the lines that the Terminal holds");
+    let picture = cx.update(|cx| crate::snapshot::snapshot(&mut *server.read(cx).term.lock(), None));
+    cx.update(|cx| terminal.read(cx).first_screen_for_test(&picture));
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.flush_incoming(cx)));
+    assert_eq!(scene.words_selected_in_the_shell(cx).map(|words| words.trim_end().to_string()).as_deref(), Some("late two"), "the lines are shown in the Terminal that has everything again");
+    assert!(cx.update(|cx| terminal.read(cx).history()) > 600, "the lines that were let go of are back");
+    assert!(!excerpt::is_lost(&chip));
+}
+
+#[gpui_kit::test]
+fn the_chips_of_two_terminals_each_show_the_lines_of_their_own_and_leave_the_other_terminal_as_it_was(cx: &mut TestAppContext) {
+    let scene = stage(cx, 320);
+    // A second Terminal in a tab of its own, with a command that began at another moment.
+    let beside = 340;
+    cx.update_window(scene.handle, |_, window, cx| scene.workspace.update(cx, |ws, cx| tab_of(ws, &[beside], "second", window, cx))).unwrap();
+    let second = scene.terminal(beside, cx);
+    let mut elsewhere = Shell::new();
+    elsewhere.say(&second, None, &format!("{PROMPT}ls\r\n"), cx);
+    elsewhere.say(&second, Some(SEQ + 777), "\x1b]133;C\x07one\r\ntwo\r\nthree\r\n", cx);
+    elsewhere.say(&second, Some(SEQ + 827), &format!("\x1b]133;D;0\x07{PROMPT}"), cx);
+    let select_in_the_second = |nth: i32, cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            second.update(cx, |terminal, _| {
+                let (first, _) = {
+                    let term = terminal.term.lock();
+                    Blocks::of(&term).started_at(SEQ + 777).and_then(|block| block.output_range).expect("the run printed what the rows still hold")
+                };
+                let line = Line(first.0 + nth);
+                let mut selection = Selection::new(SelectionType::Simple, Point::new(line, Column(0)), Side::Left);
+                selection.update(Point::new(line, Column(4)), Side::Right);
+                terminal.term.lock().selection = Some(selection);
+            })
+        })
+    };
+    // A quote from each Terminal, into the Thread beside the first.
+    scene.select_line(SEQ, 1, 1, cx);
+    assert!(scene.quote(scene.shell, cx));
+    select_in_the_second(1, cx);
+    let mut capture = cx.update(|cx| second.read(cx).excerpt_of_selection(None)).expect("a quote");
+    capture.record.pane = beside;
+    cx.update_window(scene.handle, |_, window, cx| scene.workspace.update(cx, |ws, cx| assert!(ws.quote_terminal_with(scene.shell, capture, window, cx)))).unwrap();
+    let chips = scene.chips(cx);
+    assert_eq!(chips.len(), 2, "one chip for each Terminal");
+    assert_eq!(std::fs::read_to_string(&chips[1]).unwrap(), "two\n");
+    // The person has selected other lines in each of them since.
+    scene.select_line(ECHO, 0, 8, cx);
+    select_in_the_second(0, cx);
+    let words = |terminal: &Entity<Terminal>, cx: &mut TestAppContext| cx.update(|cx| terminal.read(cx).selection_text()).map(|words| words.trim_end().to_string());
+    // The chip of the second Terminal brings it in front with its lines, and the first is as the person left it.
+    scene.go_to_the_thread(cx);
+    scene.press(&chips[1], cx);
+    assert_eq!(scene.focused(cx), beside);
+    assert_eq!(words(&second, cx).as_deref(), Some("two"), "the lines of the second Terminal are shown in it");
+    let shell = scene.terminal(scene.shell, cx);
+    assert_eq!(words(&shell, cx).as_deref(), Some("hi there"), "and what was selected in the first is still selected");
+    // The chip of the first brings that one in front with its own lines, and the second keeps its.
+    cx.update_window(scene.handle, |_, window, cx| scene.workspace.update(cx, |ws, cx| ws.reveal(scene.thread, window, cx))).unwrap();
+    scene.press(&chips[0], cx);
+    assert_eq!(scene.focused(cx), scene.shell);
+    assert_eq!(words(&shell, cx).as_deref(), Some("2"), "the lines of the first Terminal are shown in it");
+    assert_eq!(words(&second, cx).as_deref(), Some("two"), "and the second keeps the lines that its chip showed");
+    assert!(!excerpt::is_lost(&chips[0]) && !excerpt::is_lost(&chips[1]));
+}
+
+#[gpui_kit::test]
 fn a_press_does_not_go_to_a_pane_that_took_over_the_number_of_the_one_the_words_came_from(cx: &mut TestAppContext) {
     let scene = stage(cx, 140);
     // Another shell in the same tab, with commands of its own: it has the number that the record will name, as a pane that came after the first one closed would.

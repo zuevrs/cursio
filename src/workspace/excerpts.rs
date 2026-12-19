@@ -17,13 +17,13 @@ impl Workspace {
             self.say_for(from, tr!(excerpt::NOT_ONE_COMMAND).to_string(), true, TROUBLED, cx);
             return;
         };
-        let Some(run) = record.run.as_ref() else {
+        if record.run.is_none() {
             self.say_for(from, tr!(excerpt::NOT_ONE_COMMAND).to_string(), true, TROUBLED, cx);
             return;
-        };
+        }
         let held = self.panes.get(&record.pane).filter(|pane| !pane.shows_chat() && pane.browser.is_none());
         let standing = held.map_or(Standing::Gone, |pane| pane.terminal.read(cx).excerpt_standing(&record, &words));
-        let Standing::Here { top, bottom } = standing else {
+        let Standing::Here { .. } = standing else {
             if matches!(standing, Standing::Gone | Standing::Changed) {
                 excerpt::mark_lost(path);
             }
@@ -47,7 +47,8 @@ impl Workspace {
         if let Some(pane) = self.panes.get(&record.pane) {
             pane.terminal.update(cx, |terminal, _| {
                 if in_sight && coming.is_none() {
-                    terminal.show_excerpt(run.started, top, bottom);
+                    // The Terminal looks for the rows once more as it selects them, and looks after them for a few seconds: a width or a picture that comes late takes a selection away.
+                    terminal.show_excerpt_of(&record, &words);
                 } else {
                     terminal.show_excerpt_when_settled(record.clone(), words, coming, !in_sight);
                 }

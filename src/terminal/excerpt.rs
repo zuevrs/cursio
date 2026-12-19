@@ -9,7 +9,8 @@ use crate::cmdblocks::{Block, Rows};
 use crate::excerpt::{self, Capture, Record, Refusal, Run, Standing};
 use alacritty_terminal::event::EventListener;
 
-/// How long a press on a quote waits for the picture that the server sends of the pane (`Terminal::show_excerpt_when_settled`) before it shows the rows that the pane has.
+/// How long a press on a quote waits for the picture that the server sends of the pane (`Terminal::show_excerpt_when_settled`) before it shows the rows that the pane has, and how long the lines
+/// that were shown are looked after for a width or a picture that comes late (`Shown`).
 const PICTURE_WAITS: Duration = Duration::from_secs(5);
 
 /// A press on a quote that waits for its pane to settle: the quote as the chip holds it, and what the pane is waited for.
@@ -20,7 +21,38 @@ pub(super) struct Wait {
     pictures: Option<u64>,
     /// Whether the pane is yet to be drawn: it was out of sight, and the frame that draws it first gives it the size of its space (`laid_out`).
     layout: bool,
+    /// What the pane had selected when it was pressed (`shape_of`): a selection that is another one when the pane has settled was made by the person meanwhile, and is not taken over.
+    held: Option<(SelectionType, i32)>,
     since: Instant,
+}
+
+/// A quote whose lines were shown, looked after for `PICTURE_WAITS` (`Terminal::keep_excerpt_shown`). A pane that is given another width after the lines were selected loses the selection with it
+/// (`Term::resize`), and so does a picture that the server sends of it, which begins with a reset of the screen: the second picture that a pane that is drawn in a space of another size is sent (`cede`),
+/// a picture that comes late on a slow link. The lines are shown again where one of these took them, unless the person selected something since.
+pub(super) struct Shown {
+    record: Record,
+    words: String,
+    /// How many rows apart the ends of the selection that shows the lines are (`shape_of`): what tells it from a selection of the person's, since the places of its ends move up with the output of the pane.
+    rows: i32,
+    /// How many pictures had come and how big the grid was when the selection was last seen standing (`Terminal::excerpt_footing`): what a selection that is gone is gone with, if it is.
+    seen: (u64, usize, usize),
+    since: Instant,
+}
+
+/// What a selection is, without the places of its ends: its kind, and how many rows apart its two ends are. The places move up as the pane's own output pushes its rows up (`Term::scroll_up` takes the
+/// selection with them) and this does not, so it tells a selection that is the same one from another. None where nothing is selected (a click that did not drag selects nothing).
+fn shape_of<T: EventListener>(term: &Term<T>) -> Option<(SelectionType, i32)> {
+    let selection = term.selection.as_ref()?;
+    let range = selection.to_range(term)?;
+    Some((selection.ty, range.end.line.0 - range.start.line.0))
+}
+
+/// Selects the rows from `top` to `bottom`, whole, as a triple click would.
+fn select_lines<T: EventListener>(term: &mut Term<T>, top: i32, bottom: i32) {
+    let last = term.grid().last_column();
+    let mut selection = Selection::new(SelectionType::Lines, Point::new(Line(top), Column(0)), Side::Left);
+    selection.update(Point::new(Line(bottom), last), Side::Right);
+    term.selection = Some(selection);
 }
 
 /// What of `block` the row `from` is in, with the first and the last row of that part: what it printed, or the command as it was typed. A row of the prompt is in neither.
@@ -144,12 +176,15 @@ impl Terminal {
         (self.light && self.restore_asks(history_was_cut(self.history()))).then(|| self.sink.restores())
     }
 
-    /// `show_excerpt` for a pane that is not settled: nothing is shown yet. A pane that `picture_to_come` spoke of waits for `pictures` to be passed, which is the whole of what the server has of it,
+    /// `show_excerpt_of` for a pane that is not settled: nothing is shown yet. A pane that `picture_to_come` spoke of waits for `pictures` to be passed, which is the whole of what the server has of it,
     /// or, where none comes, `PICTURE_WAITS`. A pane that was out of sight (`layout`) waits for the frame that draws it first: the size that it takes there is the one of its space, and a pane that
     /// takes another width loses its selection with it (`Term::resize`), so what was selected before that frame would be gone from it. The rows are looked for again when the pane has settled, and
-    /// shown (`show_excerpt_if_settled`).
+    /// shown (`show_excerpt_if_settled`); what a width or a picture that comes after that takes away is shown again (`keep_excerpt_shown`).
     pub fn show_excerpt_when_settled(&mut self, record: Record, words: String, pictures: Option<u64>, layout: bool) {
-        self.excerpt_wait = Some(Wait { record, words, pictures, layout, since: Instant::now() });
+        // The latest press is the one that is looked after: lines that an earlier one showed are not put back over it.
+        self.excerpt_shown = None;
+        let held = shape_of(&self.term.lock());
+        self.excerpt_wait = Some(Wait { record, words, pictures, layout, held, since: Instant::now() });
     }
 
     /// The pane was drawn in the space that it has (`set_size`, in the frame): a quote that waited for that goes on to wait for what else it needs, or is shown.
@@ -161,36 +196,89 @@ impl Terminal {
     }
 
     /// What `show_excerpt_when_settled` waits for, when it has come: looked at with each look at what the pane was told, and with each frame that draws it. A quote that the settled pane does not
-    /// hold is not shown, and the pane is as it was.
+    /// hold is not shown, and the pane is as it was; nor is it where the person selected something while the pane settled, which stays selected. Where nothing is waited for, the lines that were shown
+    /// last are looked after (`keep_excerpt_shown`).
     pub(super) fn show_excerpt_if_settled(&mut self, cx: &mut Context<Self>) {
-        let Some(wait) = self.excerpt_wait.as_ref() else { return };
+        let Some(wait) = self.excerpt_wait.as_ref() else {
+            self.keep_excerpt_shown(cx);
+            return;
+        };
         let pictured = wait.pictures.is_none_or(|pictures| self.sink.restores() > pictures) || wait.since.elapsed() >= PICTURE_WAITS;
         if wait.layout || !pictured {
             return;
         }
-        let Some(Wait { record, words, .. }) = self.excerpt_wait.take() else { return };
-        if let (Standing::Here { top, bottom }, Some(run)) = (self.excerpt_standing(&record, &words), record.run.as_ref()) {
-            self.show_excerpt(run.started, top, bottom);
+        let Some(Wait { record, words, held, .. }) = self.excerpt_wait.take() else { return };
+        let now = shape_of(&self.term.lock());
+        if now.is_some() && now != held {
+            return;
+        }
+        if self.show_excerpt_of(&record, &words) {
             cx.notify();
         }
     }
 
-    /// Shows the lines from `top` to `bottom` of the command that began at `started`: the command is unfolded where it was folded, the rows are selected as a triple click would select them, and
-    /// the pane is scrolled so that the first of them is at its top. The caller has asked `excerpt_standing` first, which is where the rows come from.
-    pub fn show_excerpt(&mut self, started: u64, top: i32, bottom: i32) {
+    /// Shows the lines that the quote `record` says, where the pane holds them now (`standing_in`): the rows are selected as a triple click would select them, the command is unfolded where it was
+    /// folded, and the pane is scrolled so that the first of the lines is at its top. The rows are looked for and selected while the screen is held once, so that rows that the output of the pane
+    /// moved in between are not selected in their place. Where the pane does not hold the lines nothing is changed, a selection of the person's included. Says whether the lines were shown. They are
+    /// looked after from then on (`keep_excerpt_shown`).
+    pub fn show_excerpt_of(&mut self, record: &Record, words: &str) -> bool {
+        let Some(shown) = self.select_quote(record, words) else { return false };
         // The latest press is the one that is shown: an earlier one that still waits for the pane to settle does not come after it.
         self.excerpt_wait = None;
-        if self.is_folded(started) {
-            self.set_folded(started, false);
-        }
-        {
+        self.excerpt_shown = Some(shown);
+        true
+    }
+
+    /// What `show_excerpt_of` does to the pane, and what it is to be looked after by.
+    fn select_quote(&mut self, record: &Record, words: &str) -> Option<Shown> {
+        let run = record.run.as_ref()?;
+        let (top, rows, seen) = {
             let mut term = self.term.lock();
-            let last = term.grid().last_column();
-            let mut selection = Selection::new(SelectionType::Lines, Point::new(Line(top), Column(0)), Side::Left);
-            selection.update(Point::new(Line(bottom), last), Side::Right);
-            term.selection = Some(selection);
+            let blocks = self.blocks(&term);
+            let Standing::Here { top, bottom } = standing_in(&term, &blocks, record, words) else { return None };
+            select_lines(&mut term, top, bottom);
+            (top, shape_of(&term).map_or(bottom - top, |(_, rows)| rows), self.excerpt_footing(&term))
+        };
+        // Unfolding changes what the pane draws and not its rows, so the selection stands.
+        if self.is_folded(run.started) {
+            self.set_folded(run.started, false);
         }
         self.keep_top(top);
+        Some(Shown { record: record.clone(), words: words.to_string(), rows, seen, since: Instant::now() })
+    }
+
+    /// What a selection of the pane does not outlive: how many pictures of it have come, and the size of its grid. A new width takes a selection with it (`Term::resize`), and a picture begins with a
+    /// reset of the screen.
+    fn excerpt_footing(&self, term: &Term<Proxy>) -> (u64, usize, usize) {
+        (self.sink.restores(), term.columns(), term.screen_lines())
+    }
+
+    /// Lines that were shown (`Shown`) and are not selected now because the pane was given another width, or a picture of it came, since they were last seen standing are shown again, for as long as
+    /// `PICTURE_WAITS` goes on from when they were first shown. A selection of the person's in their place, or that the person cleared, or that the program in the pane cleared with a reset of its own,
+    /// ends it: it is not taken over. Looked at where `show_excerpt_if_settled` is.
+    fn keep_excerpt_shown(&mut self, cx: &mut Context<Self>) {
+        let Some(mut shown) = self.excerpt_shown.take() else { return };
+        if shown.since.elapsed() >= PICTURE_WAITS {
+            return;
+        }
+        let (seen, shape) = {
+            let term = self.term.lock();
+            (self.excerpt_footing(&term), shape_of(&term))
+        };
+        match shape {
+            // Still selected, as it was or moved up by the output of the pane: it stands.
+            Some((SelectionType::Lines, rows)) if rows == shown.rows => shown.seen = seen,
+            // Gone with a width or a picture: the lines are shown again, if the pane holds them still.
+            None if seen != shown.seen => {
+                if let Some(again) = self.select_quote(&shown.record, &shown.words) {
+                    self.excerpt_shown = Some(Shown { since: shown.since, ..again });
+                    cx.notify();
+                }
+                return;
+            }
+            _ => return,
+        }
+        self.excerpt_shown = Some(shown);
     }
 }
 
