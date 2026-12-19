@@ -1976,6 +1976,8 @@ struct SelectState {
     /// Whether its list is open, and the row the keys are on (which is also the row that the pointer is on).
     open: bool,
     cursor: usize,
+    /// Whether the list that is open has been taken to the row that is chosen: it is, once, in the first frame that draws it, and what a person scrolls to after that stays.
+    placed: bool,
     /// Where its chip stood in the frame before: the list is put by it.
     chip: Option<Bounds<Pixels>>,
     /// The keyboard's handle when the caller has not given one of its own, and the list's scroll.
@@ -2043,6 +2045,13 @@ pub fn select(
 /// The words on the chip of a select: those of the option that is chosen, and `empty` where none is, so that a chip that has no choice does not stand blank.
 fn chip_words(options: &[SharedString], chosen: Option<usize>, empty: Option<&SharedString>) -> SharedString {
     chosen.and_then(|at| options.get(at)).or(empty).cloned().unwrap_or_default()
+}
+
+/// The chip as the element that is drawn. A window test reads the node that a reader is given for it (inert outside a test).
+fn announced(chip: Stateful<Div>) -> AnyElement {
+    #[cfg(test)]
+    let chip = chip.test_support();
+    chip.into_any_element()
 }
 
 /// What a select does with the index of the row that was taken.
@@ -2113,19 +2122,21 @@ impl RenderOnce for Select {
         let state = window.use_keyed_state(child("select"), cx, |_, cx| SelectState {
             open: false,
             cursor: 0,
+            placed: true,
             chip: None,
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
         });
         let count = options.len();
-        let (open, cursor, chip_at, own, scroll) = {
+        let (open, cursor, placed, chip_at, own, scroll) = {
             let state = state.read(cx);
-            (state.open && count > 0, state.cursor.min(count.saturating_sub(1)), state.chip, state.focus.clone(), state.scroll.clone())
+            (state.open && count > 0, state.cursor.min(count.saturating_sub(1)), state.placed, state.chip, state.focus.clone(), state.scroll.clone())
         };
         // GPUI reads whether a tracked handle is a stop of the Tab key from the handle itself (the element's own `tab_stop` is for the handle it
         // makes), and a handle that the caller made with `cx.focus_handle()` is not one: the chip would be passed over by Tab.
         let handle = focus.unwrap_or(own).tab_stop(true);
         let value = chip_words(&options, chosen, empty.as_ref());
+        let said = value.clone();
 
         let put_away = {
             let state = state.clone();
@@ -2142,6 +2153,7 @@ impl RenderOnce for Select {
                 state.update(cx, |state, cx| {
                     state.open = true;
                     state.cursor = chosen.unwrap_or(0);
+                    state.placed = false;
                     state.scroll.scroll_to_item(state.cursor);
                     cx.notify();
                 })
@@ -2162,6 +2174,10 @@ impl RenderOnce for Select {
             None => face,
         };
         let chip = key_stop(face, &handle, name, &theme)
+            // What is drawn on the chip is silent to a screen reader (`settings_ui::reader`), so the chip is given to it as what it is: a choice that opens, named by the option that is chosen, and open or not.
+            .role(Role::ComboBox)
+            .aria_expanded(open)
+            .when(!said.is_empty(), |chip| chip.aria_label(said))
             .on_click({
                 let (state, handle, on_pick, put_away, open_it) = (state.clone(), handle.clone(), on_pick.clone(), put_away.clone(), open_it.clone());
                 move |_, window, cx| {
@@ -2233,7 +2249,7 @@ impl RenderOnce for Select {
         let chip = crate::probe::named(chip, move || format!("select-{name}"));
 
         if !open {
-            return chip.into_any_element();
+            return announced(chip);
         }
 
         // Where the list goes: under the chip, its right edge on the chip's, or over it where there is not the room under it. The room and
@@ -2250,6 +2266,14 @@ impl RenderOnce for Select {
             }
             None => (true, crate::scale::lens(select_height(shown))),
         };
+        // The list opens with the row that is chosen in sight, whatever its place in a list that scrolls. GPUI looks for the row that `scroll_to_item` was asked for before it has been told that the list
+        // scrolls (it is told in the same frame, after), so a list that is drawn for the first time would stay at its top over a row that is further down. The room of the list and the pitch of its
+        // rows are known here: the list is taken down by as much as the row needs to end at the foot of the room, and GPUI keeps that to the length of the list.
+        if !placed {
+            state.update(cx, |state, _| state.placed = true);
+            let past = (crate::scale::lens(SELECT_PAD + (cursor + 1) as f32 * MENU_PITCH) - tall).max(0.0);
+            scroll.set_offset(point(gpui_kit::px(0.0), gpui_kit::px(-past)));
+        }
         let wide = chip_at.map_or(0.0, |chip| crate::scale::design(f32::from(chip.size.width)));
         let rows = options.iter().enumerate().map(|(ix, label)| {
             let slug = crate::probe::slug(label, || ix.to_string());
@@ -2351,7 +2375,7 @@ impl RenderOnce for Select {
         // A point at the chip's right edge, a little under it or over it: what is anchored takes it for its corner.
         let corner = div().absolute().right_0().w(gpui_kit::px(0.0)).h(gpui_kit::px(0.0));
         let corner = if below { corner.top(px(CONTROL + SELECT_GAP)) } else { corner.top(px(-SELECT_GAP)) };
-        chip.child(corner.child(scrim).child(list)).into_any_element()
+        announced(chip.child(corner.child(scrim).child(list)))
     }
 }
 

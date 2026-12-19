@@ -16,7 +16,7 @@ const WIDTHS: [f32; 4] = [860.0, 420.0, 226.0, 180.0];
 const SCALES: [u32; 2] = [100, UiScale::MOST];
 
 /// Every name in `names` ready, the Thread's own (Claude Code) the first.
-fn agents(names: &[&str]) -> AgentList {
+pub(super) fn agents(names: &[&str]) -> AgentList {
     let rows: Vec<AgentRow> = names
         .iter()
         .enumerate()
@@ -34,13 +34,13 @@ fn agents(names: &[&str]) -> AgentList {
     AgentList { current: names[0].to_string(), rows, ..AgentList::default() }
 }
 
-fn told(cx: &mut TestAppContext, view: &Entity<ChatView>, list: &AgentList) {
+pub(super) fn told(cx: &mut TestAppContext, view: &Entity<ChatView>, list: &AgentList) {
     let list = list.clone();
     view.update(cx, |view, _| view.set_agents_source(Rc::new(move |_: &gpui_kit::App| Some(list.clone()))));
 }
 
 /// The chip of the model pressed in a window `width` points wide at `percent` per cent, and what is drawn.
-fn opened_at(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, width: f32, percent: u32) -> Boxes {
+pub(super) fn opened_at(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, width: f32, percent: u32) -> Boxes {
     let items = settings();
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
     crate::scale::set(UiScale(percent), Density::Comfortable);
@@ -64,7 +64,7 @@ fn meet(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> bool {
 }
 
 /// The tabs of the strip with their boxes: the star, the agents, the `+`; the lit one counted once, the parts of its inside left out.
-fn tabs_of(boxes: &Boxes) -> Vec<(String, (f32, f32, f32, f32))> {
+pub(super) fn tabs_of(boxes: &Boxes) -> Vec<(String, (f32, f32, f32, f32))> {
     let mut tabs: Vec<(String, (f32, f32, f32, f32))> = boxes
         .iter()
         .filter(|(name, _)| name.starts_with("chat-model-tab-") && !name.ends_with("-lit") && !name.starts_with("chat-model-tab-named-"))
@@ -75,7 +75,7 @@ fn tabs_of(boxes: &Boxes) -> Vec<(String, (f32, f32, f32, f32))> {
 }
 
 /// What the strip must be in one window, where `lit` is the slug of the agent that is lit.
-fn the_strip_holds(boxes: &Boxes, lit: &str, at: &str) {
+pub(super) fn the_strip_holds(boxes: &Boxes, lit: &str, at: &str) {
     let card = *boxes.get("chat-model-menu").unwrap_or_else(|| panic!("{at}: the first menu is drawn: {:?}", boxes.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>()));
     let tabs = tabs_of(boxes);
     assert_eq!(lit_tab(boxes), [lit.to_string()], "{at}: the tab that was lit is the lit one, and is drawn: {tabs:?}");

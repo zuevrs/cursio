@@ -15,16 +15,16 @@ use crate::vendors::VendorId;
 use crate::welcome::stand::Stand;
 use crate::welcome::Agent;
 
-fn vendor(key: &str) -> VendorId {
+pub(super) fn vendor(key: &str) -> VendorId {
     Agent::all().iter().find(|agent| agent.spec().key == key).unwrap_or_else(|| panic!("{key} is one of the agents of the first screen")).id()
 }
 
-fn selected(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Option<VendorId>, Tab) {
+pub(super) fn selected(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Option<VendorId>, Tab) {
     cx.update(|cx| view.read(cx).agent_page_selected())
 }
 
 /// A press on the choice beside the tabs and on the agent that is named in it.
-fn switch_to(cx: &mut TestAppContext, handle: AnyWindowHandle, title_slug: &str) {
+pub(super) fn switch_to(cx: &mut TestAppContext, handle: AnyWindowHandle, title_slug: &str) {
     at_the_top(cx, handle);
     drawn(cx, handle);
     click(cx, handle, "select-agents-switch");

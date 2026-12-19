@@ -666,6 +666,7 @@ mod omp_extension_views;
 mod slash_reply_ink;
 mod model_agent_tabs;
 mod agent_strip_fits_card;
+mod agent_strip_return;
 mod model_tab_names;
 mod model_pick_keeps_draft;
 mod model_tabs_read;

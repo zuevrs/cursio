@@ -589,8 +589,12 @@ impl AgentTabs {
                 first = first.child(element);
             }
         }
-        let rows = div().id("chat-model-tabs").w_full().flex().flex_col().gap(px(TAB_GAP)).child(first).children(own_line);
-        named(rows, || "chat-model-tabs".to_string()).into_any_element()
+        // The tabs are one list to a reader, so that the one that is lit is told among the others.
+        let rows = div().id("chat-model-tabs").role(gpui_kit::Role::TabList).w_full().flex().flex_col().gap(px(TAB_GAP)).child(first).children(own_line);
+        let rows = named(rows, || "chat-model-tabs".to_string());
+        #[cfg(test)]
+        let rows = gpui_kit::TestSupportExt::test_support(rows);
+        rows.into_any_element()
     }
 
     /// Tab `ix` of the row. A tab is as wide as it is tall where the row has the room, and narrower where many agents are ready, down to its mark with a point of air at each side
@@ -639,6 +643,12 @@ impl AgentTabs {
             .map(|tab| crate::controls::fade_hover_with(tab.hover(move |this| this.opacity(1.0)), wash, move |tab| tab.hover(move |this| this.bg(wash).opacity(1.0))))
             // A tab that says its name has no tip that says it again.
             .when(!says_name, |this| this.tooltip(widgets::tip_of(name.clone(), None, *theme)))
+            // What a reader is told of the tab: its name (what the tip of a tab that is only a mark says), and that it is the lit one of the row. The name is the agent's, whole, wherever the row put it.
+            .role(gpui_kit::Role::Tab)
+            .aria_label(SharedString::from(name.clone()))
+            .aria_selected(lit)
+            .aria_position_in_set(ix + 1)
+            .aria_size_of_set(self.tabs.items.len())
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.light_tab(ix, window, cx)));
         let element = if says_name {
             let label = div().text_size(px(TAB_LABEL)).text_color(theme.text).child(SharedString::from(name));
@@ -656,7 +666,11 @@ impl AgentTabs {
             let key = key.clone();
             move || key.clone()
         });
-        if lit { named(element, move || format!("{key}-lit")).into_any_element() } else { element.into_any_element() }
+        let element = if lit { named(element, move || format!("{key}-lit")) } else { element };
+        // A window test reads the node that a reader is given (inert outside a test).
+        #[cfg(test)]
+        let element = gpui_kit::TestSupportExt::test_support(element);
+        element.into_any_element()
     }
 
     /// The field's row: the same one the list's own field has (`model_search::field_row`), with the room of `WELL` round it and its hairline at the foot of that room.
