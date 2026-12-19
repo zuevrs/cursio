@@ -104,6 +104,36 @@ fn a_window_that_comes_later_is_told_the_parts_again_and_whether_a_turn_has_begu
 }
 
 #[test]
+fn a_message_that_waited_behind_a_turn_makes_the_parts_older_when_its_turn_begins_from_the_queue() {
+    // A turn is at work, and `/context` and then another message are typed while it works: both wait, and each begins from the queue with no message told to a window with it, only that the turn
+    // started. Before, the answer stayed from now through the turn of the message that came after it, and a tray drew it against the figures that had moved on.
+    let mut talk = begun_with(CLAUDE, "keep working");
+    for text in ["/context", "and now something else"] {
+        talk.says(chat::Input::Say { text: text.into(), files: Vec::new() });
+    }
+    talk.heard();
+    let prompts = |talk: &Talk| -> Vec<String> {
+        talk.sent.iter().filter(|frame| frame["method"] == "session/prompt").map(|frame| frame["params"]["prompt"][0]["text"].as_str().unwrap_or_default().to_string()).collect()
+    };
+    prompt_ends(&mut talk);
+    assert_eq!(prompts(&talk).last().map(String::as_str), Some("/context"), "the command that waited goes next, once: {:?}", prompts(&talk));
+    talk.update(said(ANSWER));
+    let first = parts_told(&talk.heard());
+    assert_eq!(first.len(), 1, "the answer of the command that waited is read as the answer of one that was typed at rest");
+    assert!(!first[0].1, "it is from now while the turn of the command goes on");
+    talk.says(chat::Input::Resend);
+    assert_eq!(parts_told(&talk.heard()).first().map(|(_, older)| *older), Some(false), "and a window that comes in that turn is told so");
+    // The turn of the command is over and the message that waited behind it begins: a turn begins, and what was said is of before it.
+    prompt_ends(&mut talk);
+    assert_eq!(prompts(&talk).last().map(String::as_str), Some("and now something else"), "{:?}", prompts(&talk));
+    talk.heard();
+    talk.says(chat::Input::Resend);
+    let later = parts_told(&talk.heard());
+    assert_eq!(later.len(), 1);
+    assert_eq!((later[0].0.at, later[0].1), (first[0].0.at, true), "the same snapshot, as it was made, and no longer from now");
+}
+
+#[test]
 fn the_answer_of_omp_to_context_is_told_as_parts_from_its_finished_command_card() {
     let mut talk = omp_thread();
     talk.says(chat::Input::Say { text: "/context".into(), files: Vec::new() });

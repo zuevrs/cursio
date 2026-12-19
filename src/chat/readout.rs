@@ -238,6 +238,14 @@ impl Readout {
                     None => false,
                 }
             }
+            // A turn takes up what was asked of it, and the context grows with it, whatever began it: a message that waited behind another turn was told when it was said and is told no more when
+            // its turn begins, and a report of a helper or a turn of the agent's own is told as no message at all. What was said of the context before is of an earlier moment for every one of them.
+            Event::Started => {
+                if let Some(held) = &mut self.parts {
+                    held.fresh = Fresh::Older;
+                }
+                false
+            }
             // The agent says that it compacts, or that it did: what was said of a context that is summed up is of one that is not there any more.
             Event::Note { text, .. } if compaction_words::done_of(text).is_some() => {
                 self.cut = true;

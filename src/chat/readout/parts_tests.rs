@@ -105,6 +105,27 @@ fn a_message_of_the_person_makes_it_older_and_a_message_that_only_waits_does_not
 }
 
 #[test]
+fn a_turn_that_takes_up_what_waited_makes_it_older_as_a_message_said_at_rest_does() {
+    // A message that waited behind a turn was told when it was said (`queued`) and is told no more when its turn begins: all a window hears of that is `Started`, and it is all it hears of a turn that
+    // a report of a helper or the agent's own work begins. The context grows with each of them, so what was said of it before is of an earlier moment.
+    let mut readout = holding(100);
+    readout.watch(&user("one more", true));
+    assert_eq!(readout.parts().map(|held| held.fresh), Some(Fresh::Current), "while it waits");
+    readout.watch(&Event::Started);
+    assert_eq!(readout.parts().map(|held| (held.fresh, held.snapshot.at)), Some((Fresh::Older, 100)), "its turn has begun");
+    // What is asked in that turn is from after it, and a turn that no message began makes it older all the same.
+    readout.watch(&told(snapshot("s-1", 200, Some("sonnet")), false));
+    assert_eq!(readout.parts().map(|held| (held.fresh, held.snapshot.at)), Some((Fresh::Current, 200)));
+    readout.watch(&Event::Started);
+    assert_eq!(readout.parts().map(|held| (held.fresh, held.snapshot.at)), Some((Fresh::Older, 200)));
+    // Where nothing was said of the context, a turn that begins has nothing to age.
+    let mut none = Readout::default();
+    none.watch(&hello("Claude Code", "s-1"));
+    none.watch(&Event::Started);
+    assert!(none.parts().is_none());
+}
+
+#[test]
 fn an_answer_that_comes_after_a_message_is_current_again() {
     let mut readout = holding(100);
     readout.watch(&user("one more", false));

@@ -1,6 +1,6 @@
 //! What the readout keeps of the parts of the context when the totals say something after them, whatever they say. The totals (`Usage`) and the parts (`ContextParts`) are two readings that two paths
-//! bring, and one is no word on the other: a total that is more, less than the parts add up to, nothing, or in another window does not take the parts away or make them older. What does is a message of
-//! the person, a compaction, a session, an agent or a model that is another, and a snapshot that is newer (`parts_tests`, `omp_parts_tests`).
+//! bring, and one is no word on the other: a total that is more, less than the parts add up to, nothing, or in another window does not take the parts away or make them older. What does is a turn that
+//! begins (a message of the person, one that waited, a report of a helper), a compaction, a session, an agent or a model that is another, and a snapshot that is newer (`parts_tests`, `omp_parts_tests`).
 
 use super::Readout;
 use crate::chat::Event;
