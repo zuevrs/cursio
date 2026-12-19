@@ -1527,11 +1527,15 @@ fn backup_of(config_file: &Path, bytes: &[u8], unix_seconds: u64) -> Result<Path
 }
 
 /// Puts the config back as it was before the last import, and takes the look that came with it away. A config that was
-/// changed since is kept first, in a copy of its own. A look or a record of the undo that cannot be taken away is told after what was done, as the error.
+/// changed since is kept first, in a copy of its own. A look that cannot be read or taken away, or a record of the undo that cannot be taken away, is told after what was done, as the error.
 pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
     let record_path = undo_file(undo_dir);
     let record: serde_json::Value = std::fs::read_to_string(&record_path)
-        .map_err(|_| "there is no import to undo".to_string())
+        // A record that is not there is no import to undo. One that is there and cannot be read (a program holds it) is told as that: it is not for the person to hear that nothing was imported.
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => "there is no import to undo".to_string(),
+            _ => crate::io_words::cannot("read", record_path.display(), &error),
+        })
         .and_then(|text| serde_json::from_str(&text).map_err(|error| format!("what was kept for the undo cannot be read ({})", crate::io_words::json_place(&error))))?;
     let path_of = |key: &str| record.get(key).and_then(|value| value.as_str()).map(PathBuf::from);
     let config = path_of("config").ok_or("what was kept for the undo has no config")?;
@@ -1548,15 +1552,20 @@ pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
             // Whether the config was changed since the import is decided on the text that is replaced, inside the write: `install::rewrite` reads it under its turn and refuses
             // the write if it moves again. A look that was made before the copy was read could be older than the file by as long as that read took (b4550).
             let mut kept = None;
-            crate::install::rewrite(&config, |current| {
+            let put_back = crate::install::rewrite(&config, |current| {
                 if let Some(current) = current
                     && !is_what_the_import_left(current, after.as_deref())
                 {
                     kept = Some(backup_of(&config, current.as_bytes(), unix_seconds + 1)?);
                 }
                 Ok(Some(text))
-            })
-            .map_err(|problem| format!("cannot put the settings file back: {problem}"))?;
+            });
+            if let Err(problem) = put_back {
+                // The copy of what the person saved is made before the file is written over, and a write that is refused (a program holds the file, or it is read only) did not replace it: the file still
+                // has what the copy has, and a copy that stayed would be one more at every try, and in no words of the undo.
+                let stuck = kept.as_deref().and_then(|copy| remove_ours(copy).err().map(|error| format!(" The copy of the settings file in {} could not be taken away: {}.", crate::install::shown(copy), crate::io_words::why_at(copy, &error))));
+                return Err(format!("cannot put the settings file back: {problem}{}", stuck.unwrap_or_default()));
+            }
             if let Some(kept) = kept {
                 said.push(format!("The config had been changed since, and is kept in {}.", crate::install::shown(&kept)));
             }
@@ -1574,17 +1583,25 @@ pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
     if let Some(file) = path_of("scheme_file") {
         // The look is the import's own file, and a person may have changed it since: it goes as it was written, which the record has the hash of (one from before that has none, and its
         // look goes as it did). A look that cannot be read is one that is not known, and it stays.
+        let mut unread = None;
         let changed = match record.get("scheme_after").and_then(|value| value.as_str()) {
             None => false,
             Some(wrote) => match std::fs::read(&file) {
                 Ok(bytes) => crate::sha256::hex(&bytes) != wrote,
-                Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+                // A look that a program holds is not one that is changed: it stays, and is told as what it is.
+                Err(error) => {
+                    unread = Some(crate::io_words::why_at(&file, &error));
+                    false
+                }
             },
         };
         if changed {
             said.push(format!("The look {} was changed since the import, so it is left as it is.", crate::install::shown(&file)));
         } else if still_chosen {
             said.push(format!("The look {} is left as it is: the settings file that is back chooses it.", crate::install::shown(&file)));
+        } else if let Some(why) = unread {
+            left.push(format!("The look {} could not be read, so it is left as it is: {why}.", crate::install::shown(&file)));
         } else {
             match std::fs::remove_file(&file) {
                 // A look that is gone already is as good as taken away.

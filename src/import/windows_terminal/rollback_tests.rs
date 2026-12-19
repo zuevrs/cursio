@@ -671,3 +671,8 @@ fn an_import_that_cannot_be_kept_leaves_no_config_and_no_folder_that_it_made() {
     undo_in(&stand.data, T0 + 200).unwrap();
     assert!(!stand.config.exists(), "the config that the import made is taken away by its undo");
 }
+
+// ---- an undo that a program holds off: what its refusals leave and what they say ----------------------------------------------------
+
+#[cfg(windows)]
+mod held_undo_tests;
