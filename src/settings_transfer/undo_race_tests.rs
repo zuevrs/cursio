@@ -6,6 +6,9 @@
 //!
 //! The last tests are of a way back that is there and cannot be read (shut to this person, a folder where the file should be, not text): it is not a way back that is not there. A transfer is refused before it takes its place, an undo says that it cannot read it, and
 //! neither takes away or puts over it or any other file of the state folder. Where there is none (no record, no state folder, a file for the folder) nothing is different.
+//!
+//! The tests at the very end are of the turn of the state folder, which every writer of the way back works under: a thread that is to put the way back in its place, give it back or take it away waits while another holds the turn, and does nothing to it until it
+//! has it, so that a newer transfer is not made between its look at the way back and the step that follows it.
 
 use super::apply::{self, Fault, Undone};
 use super::fixtures_tests::{Place, doc_text};
@@ -13,6 +16,7 @@ use super::preview::Preview;
 use super::target::{self, told};
 use crate::testkit::atomic_file::kit::{DISK_FULL, WRITE_CUT, WriteCut};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use toml::Value;
 
 /// What the transfer brings: two keys of the look.
@@ -688,4 +692,90 @@ fn a_way_back_that_was_used_is_taken_away_only_while_it_is_the_one_that_was_read
     std::fs::write(record.join("inside.txt"), "something of someone's").unwrap();
     apply::use_up(&record, used);
     assert_eq!(std::fs::read_to_string(record.join("inside.txt")).ok().as_deref(), Some("something of someone's"));
+}
+
+/// A thread that does `work` and then says so on the channel that this gives back. It has begun to run when this returns, so the wait of a test for it is counted from there, and a thread that is slow to start on a busy machine does not make the
+/// wait look short.
+fn running<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> (std::thread::JoinHandle<T>, std::sync::mpsc::Receiver<()>) {
+    let (told, heard) = std::sync::mpsc::channel();
+    let (ready, going) = std::sync::mpsc::channel();
+    let one = std::thread::spawn(move || {
+        ready.send(()).expect("the test is waiting for it");
+        let done = work();
+        let _ = told.send(());
+        done
+    });
+    going.recv().expect("the thread began");
+    (one, heard)
+}
+
+/// How long a test waits to see that a thread that has to wait for the turn of the state folder has done nothing: it does nothing for as long as another holds the turn, so no wait ends it, and this only has to be long enough for one that does not
+/// wait to have been seen doing it.
+const NOTHING_DONE_IN: Duration = Duration::from_millis(300);
+
+/// How long a test waits, once it has let go of the turn, for the thread that waited for it to be done. What that thread does then is files read and written, which a slow disk takes seconds for, so this is long: it is only the time that a test whose
+/// thread is never done takes to fail.
+const DONE_IN: Duration = Duration::from_secs(20);
+
+#[test]
+fn an_undo_takes_the_way_back_it_used_away_only_when_the_turn_of_the_state_folder_is_its_own() {
+    let place = Place::new(None);
+    std::fs::create_dir_all(&place.data).expect("the state folder is made");
+    let record = place.data.join(RECORD);
+    let used = "the way back that the undo read";
+    std::fs::write(&record, used).expect("a way back is kept");
+    // Another thread is in its turn on the state folder: between a look at the way back and the step that follows it.
+    let turn = crate::install::hold(&record);
+    let (one, heard) = running({
+        let record = record.clone();
+        move || apply::use_up(&record, used)
+    });
+    assert!(heard.recv_timeout(NOTHING_DONE_IN).is_err(), "the undo took the way back away while another thread held the turn");
+    assert_eq!(std::fs::read_to_string(&record).ok().as_deref(), Some(used), "the way back is as it was");
+    drop(turn);
+    heard.recv_timeout(crate::testkit::slack_for(DONE_IN)).expect("the turn was not given to the undo when the thread that had it let go");
+    one.join().expect("the undo ends");
+    assert!(!record.exists(), "it takes the way back that it used away once the turn is its own");
+}
+
+#[test]
+fn a_refused_transfer_takes_its_own_way_back_away_only_when_the_turn_of_the_state_folder_is_its_own() {
+    let place = Place::new(None);
+    std::fs::create_dir_all(&place.data).expect("the state folder is made");
+    let record = place.data.join(RECORD);
+    let kept = "the way back of the refused one";
+    std::fs::write(&record, kept).expect("a way back is kept");
+    // There was none before it, so what it does is to take its own away: one step, which a thread that does not wait for the turn is seen to have made in the time that is waited.
+    let turn = crate::install::hold(&record);
+    let (one, heard) = running({
+        let record = record.clone();
+        move || apply::give_back(&record, None, kept)
+    });
+    assert!(heard.recv_timeout(NOTHING_DONE_IN).is_err(), "the refused transfer took its way back away while another thread held the turn");
+    assert_eq!(std::fs::read_to_string(&record).ok().as_deref(), Some(kept), "the way back is as it was");
+    drop(turn);
+    heard.recv_timeout(crate::testkit::slack_for(DONE_IN)).expect("the turn was not given to the refused transfer when the thread that had it let go");
+    one.join().expect("the refused transfer ends");
+    assert!(!record.exists(), "it takes its way back away once the turn is its own");
+}
+
+#[test]
+fn a_transfer_waits_for_the_turn_of_the_state_folder_before_it_reads_the_way_back_and_holds_no_other_turn_meanwhile() {
+    let first = Place::new(Some(FIRST));
+    transfer(&first.config, &first.data);
+    let (kept, made) = (kept_way_back(&first.data), text(&first));
+    let later = later_preview(&first);
+    let turn = crate::install::hold(&first.data.join(RECORD));
+    let (one, heard) = running({
+        let (config, data) = (first.config.clone(), first.data.clone());
+        move || apply::apply_in(&config, &data, &later)
+    });
+    assert!(heard.recv_timeout(NOTHING_DONE_IN).is_err(), "the transfer was made while another thread held the turn");
+    assert_eq!((kept_way_back(&first.data), text(&first)), (kept.clone(), made), "nothing is kept and nothing is written");
+    assert!(!crate::install::hold_for(&first.config, Duration::ZERO, |_| {}).gave_up(), "the turn of the settings file is not held while it waits: the turn of the state folder is asked for first");
+    drop(turn);
+    heard.recv_timeout(crate::testkit::slack_for(DONE_IN)).expect("the turn was not given to the transfer when the thread that had it let go");
+    one.join().expect("the transfer ends").expect("applies");
+    assert_ne!(kept_way_back(&first.data), kept, "the way back is the one of this transfer once the turn is its own");
+    assert_eq!(apply::undo_in(&first.config, &first.data), Ok(Undone { restored: 1, kept: 0 }));
 }

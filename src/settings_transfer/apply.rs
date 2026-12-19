@@ -16,8 +16,12 @@
 //! and leaves the way back of the transfer before it alone. A name that is pointed away after that last look is not followed, since the write is at the place; what stays open is in `target`.
 //!
 //! The way back of a transfer takes the place of the one of the transfer before it, before the file is replaced. A write that is refused after that (the disk is full, a folder stands where the copy of the file is kept) has made no transfer, so
-//! the way back that it kept is taken away and the earlier one is put back (`give_back`), and only while the one in the folder is still the one that it kept: another is a newer transfer's, and is neither taken away nor put over. What stays open is that
-//! this is a look and then a write, with no turn held on the state folder between them.
+//! the way back that it kept is taken away and the earlier one is put back (`give_back`), and only while the one in the folder is still the one that it kept: another is a newer transfer's, and is neither taken away nor put over.
+//!
+//! The state folder is one for every settings file and every window, and the way back in it is one for all of them, so each writer of it works under the turn of the folder (`install::hold`). An apply holds it from before it reads the way back of the transfer
+//! before it until its own is kept or, for a write that is refused, given back; `give_back` and `use_up` hold it for their look at the record and the step that follows it. A newer transfer waits for the turn, so it is never made between a look and a step,
+//! and the way back that is left is the newest one's. The turn of the state folder is asked for before the turn of a settings file and never while one is held (a folder that is both is no different: the turn that a thread has is not waited for again). It is
+//! waited for as long as any turn is, and then the writer goes on without it, as it does for every folder: a way back is not worth a writer that waits for ever.
 //!
 //! The earlier one can be put back only if it was read, so it is read before it is replaced (`earlier_way_back`), and one that is there and cannot be read (shut to this person, held by another program, a folder where the file should be) is not replaced: the
 //! apply is refused before anything is written, and says what could not be read. Only a record that is not there (or a state folder that is not a folder) is no way back. An undo is told the same way: a record that cannot be read is not "nothing to take back", it is
@@ -178,6 +182,9 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, preview: &Preview) -> Resul
         return Err(Fault::Words(format!("{} {why}", config_file.display())));
     };
     let record = record_file(undo_dir);
+    // The turn of the state folder is held to the end of the apply: the way back of the transfer before this one is read, replaced and, for a write that is refused, given back with no other writer of the record between, and no other apply reads, as
+    // the one before it, a way back that this one has kept for a write that is not made yet. It is asked for here, before the turn of the settings file that the writer takes, and nothing is waited for with that one held.
+    let _turn = install::hold(&record);
     let mut kept: Option<Kept> = None;
     let result = install::rewrite_keeping_first(Path::new(&place), |before| {
         // The file must be what the person saw.
@@ -260,7 +267,9 @@ fn is_not_there(error: &std::io::Error) -> bool {
 /// What a write that was refused leaves in the state folder when its way back was kept first: the way back of the transfer before it as it was (`earlier`), and none of its own (`kept`). It is done only while the way back that is there is
 /// the one that was kept: any other is a newer transfer's, and is neither taken away nor put over by an older one, and a record that cannot be read now is left too, since it cannot be told whose it is. Where the earlier one cannot be put back (the disk
 /// is full) none is left, as there is none after a first transfer that is refused. One that could not be read is never met here: the apply is refused before it is replaced (`earlier_way_back`).
+/// The look and the step that follows it are made under the turn of the state folder, which the apply that calls this holds already: a newer transfer is not made between them, so it is neither put over nor taken away.
 pub(super) fn give_back(record: &Path, earlier: Option<&[u8]>, kept: &str) {
+    let _turn = install::hold(record);
     if std::fs::read(record).ok().as_deref() != Some(kept.as_bytes()) {
         return;
     }
@@ -281,8 +290,10 @@ struct WayBack {
 }
 
 /// Takes away the record that an undo used, only while the one in the folder is still the text that it read: the state folder is one for every settings file, and another is a newer transfer's (to this file or to another), which is not
-/// this one's to take away. A record that cannot be read now is left too, as it cannot be told which it is.
+/// this one's to take away. A record that cannot be read now is left too, as it cannot be told which it is. The look and the removal are made under the turn of the state folder: a newer transfer is not made between them, and its way back is not
+/// the one that is taken away.
 pub(super) fn use_up(record: &Path, used: &str) {
+    let _turn = install::hold(record);
     if std::fs::read(record).ok().as_deref() == Some(used.as_bytes()) {
         let _ = std::fs::remove_file(record);
     }
