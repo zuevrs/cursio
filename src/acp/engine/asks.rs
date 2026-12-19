@@ -93,6 +93,8 @@ impl Engine {
         // `cancelled` is what the protocol has as the answer to both.
         if ask.offers.is_empty() || self.cancelling.is_some() {
             out.push(Out::Agent(reply(&id, cancelled())));
+            // What the agent says after it was answered so is no answer, as for the requests that waited when the Stop was pressed (`cancel_turn`).
+            self.stop_cancelled_ask |= self.cancelling.is_some();
             let why = if ask.offers.is_empty() { "it offered no answer to choose" } else { "the turn was stopped" };
             let shown = self.look.dim(&format!("  \u{b7} not asked: {} ({why})", cut(&ask.title, self.room().saturating_sub(40))));
             self.line(out, Block::Tool, &shown);
@@ -244,6 +246,14 @@ impl Engine {
                     self.line(out, Block::Tool, &shown);
                     return;
                 }
+                // Questions that come while the turn is being stopped are for a turn that is over (`ask_form`, `permission`): given up, and put to nobody.
+                if self.cancelling.is_some() {
+                    out.push(Out::Agent(reply(&id, cancelled())));
+                    self.stop_cancelled_ask = true;
+                    let shown = self.look.dim(&format!("  \u{b7} not asked: {} (the turn was stopped)", cut(&first.prompt, self.room().saturating_sub(40))));
+                    self.line(out, Block::Tool, &shown);
+                    return;
+                }
                 if self.too_many_waiting(&id, &first.prompt, cancelled(), out) {
                     return;
                 }
@@ -301,6 +311,12 @@ impl Engine {
                 }
                 if !self.opts.interactive {
                     out.push(Out::Agent(reply(&id, nobody_reply)));
+                    return;
+                }
+                // A plan that comes while the turn is being stopped is shown as the agent wrote it, and is not put to the person: the turn is over (`permission`).
+                if self.cancelling.is_some() {
+                    out.push(Out::Agent(reply(&id, cancelled())));
+                    self.stop_cancelled_ask = true;
                     return;
                 }
                 if self.too_many_waiting(&id, &name, cancelled(), out) {
@@ -494,6 +510,16 @@ impl Engine {
     /// A form that was read (`elicit`, `ask_by_card`) put to the person: its pictures taken out, answered at once where nobody is there to ask or too many asks wait, and queued where not. `async_ask` is
     /// that the agent does not wait for the answer (Codex's `request_user_input_async`): a capsule in the Thread where there is a window to show one, and asked as any form where there is none (`air_later`).
     fn ask_form(&mut self, id: Value, mut form: elicit::Form, left_out: usize, async_ask: bool, out: &mut Vec<Out>) {
+        // A form that comes while the turn is being stopped is for a turn that is over, as a permission that comes then is (`permission`): the agent is told that it was let go of
+        // and nobody is asked.
+        if self.cancelling.is_some() {
+            out.push(Out::Agent(reply(&id, form.let_go())));
+            self.stop_cancelled_ask = true;
+            let what = first_line(&elicit::title_of(&form)).unwrap_or_default();
+            let shown = self.look.dim(&format!("  \u{b7} not asked: {} (the turn was stopped)", cut(&what, self.room().saturating_sub(40))));
+            self.line(out, Block::Tool, &shown);
+            return;
+        }
         form.take_pictures(|text| transcript::extract_pictures(text, &self.opts.cwd));
         if !(self.opts.interactive || self.opts.chat && self.opts.omp_rpc) {
             out.push(Out::Agent(reply(&id, form.not_shown())));

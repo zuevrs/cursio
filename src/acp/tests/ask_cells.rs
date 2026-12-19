@@ -21,14 +21,14 @@ fn opt(label: &str, words: &str) -> (String, String) {
 /// A question of Claude Code's `AskUserQuestion`: what it asks, the short label over it (`header`), its options and whether more than one may be chosen.
 type ClaudeQuestion = (String, String, Vec<(String, String)>, bool);
 
-fn claude_question(question: &str, header: &str, options: Vec<(String, String)>, multi: bool) -> ClaudeQuestion {
+pub(super) fn claude_question(question: &str, header: &str, options: Vec<(String, String)>, multi: bool) -> ClaudeQuestion {
     (question.to_string(), header.to_string(), options, multi)
 }
 
 /// What the adapter of Claude Code sends for the questions of one `AskUserQuestion` (`askUserQuestionsToCreateRequest`): ONE form, a field for each question
 /// (`question_<n>`, its header as the title, the question as the description unless there is only one, which is the message of the form) and a line
 /// of words of the person's own beside each (`question_<n>_custom`).
-fn claude_asks(id: u64, questions: &[ClaudeQuestion]) -> Value {
+pub(super) fn claude_asks(id: u64, questions: &[ClaudeQuestion]) -> Value {
     let single = questions.len() == 1;
     let mut properties = serde_json::Map::new();
     for (at, (question, header, options, multi)) in questions.iter().enumerate() {
@@ -67,14 +67,14 @@ fn claude_asks(id: u64, questions: &[ClaudeQuestion]) -> Value {
 /// A question of Codex's `request_user_input` in its Plan mode: the id, the header, the question, whether an answer of its own is allowed, and its options.
 type CodexQuestion = (String, String, String, bool, Vec<(String, String)>);
 
-fn codex_question(id: &str, header: &str, question: &str, other: bool, options: Vec<(String, String)>) -> CodexQuestion {
+pub(super) fn codex_question(id: &str, header: &str, question: &str, other: bool, options: Vec<(String, String)>) -> CodexQuestion {
     (id.to_string(), header.to_string(), question.to_string(), other, options)
 }
 
 /// What the adapter of Codex sends for them (`buildUserInputSchema`): ONE form whose message is always the same sentence, a field for each question
 /// (the question as its title, the header as its description, every one required), the spare row `None of the above` and the field `<id>_note` for a
 /// question that allows an answer of its own.
-fn codex_asks(id: u64, questions: &[CodexQuestion]) -> Value {
+pub(super) fn codex_asks(id: u64, questions: &[CodexQuestion]) -> Value {
     let mut properties = serde_json::Map::new();
     let mut required = Vec::new();
     for (key, header, question, other, options) in questions {
@@ -649,6 +649,36 @@ fn stop_in_the_middle_of_any_ask_tells_the_agent_and_takes_the_card_away() {
         ends_turn(&mut talk, id);
         talk.says(chat::Input::Say { text: "next".into(), files: vec![] });
         assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt", "{name}");
+    }
+}
+
+#[test]
+fn an_ask_of_any_kind_that_comes_while_the_turn_is_being_stopped_is_given_up_once_and_put_to_nobody() {
+    let cancelled = json!({"outcome": {"outcome": "cancelled"}});
+    let kinds: [(&str, Request, Value); 5] = [
+        ("a permission", a_permission, cancelled.clone()),
+        ("a Claude Code question", a_claude_question, json!({"action": "cancel"})),
+        ("a Codex question", a_codex_question, json!({"action": "cancel"})),
+        ("a Cursor Agent set", a_cursor_question, cancelled.clone()),
+        ("a Cursor Agent plan", a_cursor_plan, cancelled),
+    ];
+    for (name, request, told_to_the_agent) in kinds {
+        let mut talk = at_work();
+        let mut log = chat::ChatLog::default();
+        talk.says(chat::Input::Cancel);
+        thread_of(&mut talk, &mut log);
+        // The request was on its way when the Stop was pressed: it is for a turn that is over.
+        talk.hears(request(301));
+        thread_of(&mut talk, &mut log);
+        assert!(log.asked().is_none() && talk.asks_is_empty(), "{name}: no card is drawn for what comes after a Stop");
+        assert_eq!(answers_to(&talk, &json!(301)), 1, "{name}: the agent is answered once");
+        let at_reply = talk.sent.iter().position(|value| value.get("method").is_none() && value["id"] == 301).unwrap();
+        assert_eq!(talk.sent[at_reply]["result"], told_to_the_agent, "{name}");
+        // What an agent says after it was answered so is no answer: its turn is the person's Stop.
+        let id = last_prompt(&talk);
+        ends_turn(&mut talk, id);
+        let told = talk.heard();
+        assert!(told.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Stopped, .. })), "{name}: the turn ends as a stopped one: {told:?}");
     }
 }
 

@@ -754,6 +754,17 @@ impl Engine {
                         }
                     }
                 }
+                // The steers that omp holds are what a Stop takes back (`withdraw_held_steers`): its `abort` leaves them in its queue.
+                self.omp_steering = update
+                    .get("steering")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(|line| line.trim().to_string())
+                    .filter(|line| !line.is_empty())
+                    .take(MOST_AGENT_QUEUED)
+                    .collect();
                 if matches!(self.phase, Phase::Turn(_)) {
                     while let Some(front) = self.queue.front() {
                         if remote.iter().any(|r| r == &front.text) {

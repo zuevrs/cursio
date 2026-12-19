@@ -7,20 +7,20 @@
 use super::*;
 
 /// One of the two agents: the line that starts it, what it said when its session began, and the levels of effort that two of its models list.
-struct Agent {
-    name: &'static str,
-    options: fn() -> Options,
-    heard: fn() -> Heard,
+pub(super) struct Agent {
+    pub(super) name: &'static str,
+    pub(super) options: fn() -> Options,
+    pub(super) heard: fn() -> Heard,
     /// The id of its option for the effort.
-    effort: &'static str,
+    pub(super) effort: &'static str,
     /// The model that the session begins on, and another one that lists fewer levels.
-    model: &'static str,
-    other: &'static str,
+    pub(super) model: &'static str,
+    pub(super) other: &'static str,
     /// The effort that the session begins on: a level that `other` does not list.
-    began_on: &'static str,
+    pub(super) began_on: &'static str,
     /// The levels that `model` lists, and those that `other` lists.
-    wide: &'static [&'static str],
-    narrow: &'static [&'static str],
+    pub(super) wide: &'static [&'static str],
+    pub(super) narrow: &'static [&'static str],
 }
 
 /// Claude Code's start with the effort on its highest level, which the smaller models do not have.
@@ -41,7 +41,7 @@ fn codex_session() -> Heard {
     heard
 }
 
-const AGENTS: [Agent; 2] = [
+pub(super) const AGENTS: [Agent; 2] = [
     Agent {
         name: "Claude Code",
         options: claude_options,
@@ -67,7 +67,7 @@ const AGENTS: [Agent; 2] = [
 ];
 
 /// The options of a session as its agent lists them when it holds `model` and `effort` and offers `levels` of effort.
-fn listing(options: &Value, model: &str, effort_id: &str, effort: &str, levels: &[&str]) -> Value {
+pub(super) fn listing(options: &Value, model: &str, effort_id: &str, effort: &str, levels: &[&str]) -> Value {
     let mut options = options.clone();
     for option in options.as_array_mut().expect("a list of options") {
         if option["id"] == "model" {
@@ -81,11 +81,11 @@ fn listing(options: &Value, model: &str, effort_id: &str, effort: &str, levels: 
     options
 }
 
-fn up(agent: &Agent) -> Talk {
+pub(super) fn up(agent: &Agent) -> Talk {
     begun((agent.options)(), &(agent.heard)())
 }
 
-fn full_list(agent: &Agent) -> Value {
+pub(super) fn full_list(agent: &Agent) -> Value {
     (agent.heard)().session["configOptions"].clone()
 }
 

@@ -997,6 +997,7 @@ mod first_snapshot_wait;
 mod late_start_kept;
 mod omp_plan_is_no_prompt;
 mod omp_message_once;
+mod omp_stop_steer;
 mod titles;
 mod omp_standin;
 mod omp_home;

@@ -173,6 +173,7 @@ impl Engine {
         self.thought_of = false;
         self.doing = None;
         self.steered.clear();
+        self.omp_steering.clear();
         self.agent_turn_id = None;
         self.pending_steers.clear();
         self.compacting = dialect::is_compact_prompt(&prompt.text);
@@ -671,7 +672,7 @@ impl Engine {
         }
         self.cancelling = Some(self.now);
         // What waited for its turn is not wanted after a Stop: the turn that ends is not followed by the next at once.
-        let dropped = if drop_waiting { self.drop_queue_to_composer(out) } else { 0 };
+        let dropped = if drop_waiting { self.withdraw_held_steers(out) + self.drop_queue_to_composer(out) } else { 0 };
         // The agent is told to stop BEFORE what it asked is answered (b1794, as the protocol has it: the cancel, then the `cancelled` outcome of each request that
         // waits): an agent that is answered first reads a `cancelled` outcome as a refusal and may end its turn as one that went well, and a Stop was then told as
         // `fine`.
@@ -753,6 +754,36 @@ impl Engine {
             self.window(out, chat::Event::QueueDropped { texts, files });
         }
         dropped
+    }
+
+    /// What a Stop does with the messages that Send now moved into the turn of omp and that omp has not taken in: they are taken out of its steering queue, before
+    /// the turn is aborted, and go back to the field as what waited does. omp's `abort` leaves a steer where it is, and a steer that is left may begin a run of its own
+    /// when the stopped one has settled: the words that a Stop was to stop would be sent after it. What omp no longer lists was taken in, and is part of the turn that was
+    /// stopped. Every other agent answers its steer, and one that a Stop overtakes is given back when it does (`give_back_steer`). How many were given back.
+    fn withdraw_held_steers(&mut self, out: &mut Vec<Out>) -> usize {
+        if !self.opts.omp_rpc || self.steered.is_empty() {
+            return 0;
+        }
+        let mut held = std::mem::take(&mut self.omp_steering);
+        let mut back = Vec::new();
+        for text in std::mem::take(&mut self.steered) {
+            match held.iter().position(|line| line.as_str() == text.trim()) {
+                Some(at) => {
+                    held.remove(at);
+                    back.push(text);
+                }
+                None => self.steered.push(text),
+            }
+        }
+        self.omp_steering = held;
+        for text in &back {
+            out.push(Out::Agent(notice("omp/remove_queued_message", json!({"message": text}))));
+        }
+        let count = back.len();
+        if count > 0 {
+            self.window(out, chat::Event::QueueDropped { texts: back, files: Vec::new() });
+        }
+        count
     }
 
     /// What the screen says of the messages that waited and were dropped by a Stop.

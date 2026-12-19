@@ -168,6 +168,7 @@ impl Engine {
         self.thought_of = false;
         self.doing = None;
         self.steered.clear();
+        self.omp_steering.clear();
         self.agent_turn_id = None;
         self.pending_steers.clear();
         self.compacting = false;

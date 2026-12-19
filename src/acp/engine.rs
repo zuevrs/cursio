@@ -1259,6 +1259,9 @@ pub struct Engine {
     instructions: instructions::Watch,
     /// Messages that were promoted (`steer` / `promote_queued_message`) during the current turn in `omp_rpc` or `turn/steer` mode.
     pub(super) steered: Vec<String>,
+    /// What omp's last `queue_update` listed in its steering queue: the messages that were moved into the turn (`steered`) and that omp has not taken in yet. A Stop takes
+    /// the ones that are still listed out of omp's queue (`withdraw_held_steers`), for omp's `abort` leaves a steer where it is.
+    pub(super) omp_steering: Vec<String>,
     /// The agent's own identifier for the active turn when it reports one (`turnId` in session updates or `turn/steer` replies).
     pub(super) agent_turn_id: Option<String>,
     /// In-flight `turn/steer` requests awaiting the agent's answer.
@@ -1567,6 +1570,7 @@ impl Engine {
             effort_note: None,
             instructions: instructions::Watch::default(),
             steered: Vec::new(),
+            omp_steering: Vec::new(),
             agent_turn_id: None,
             pending_steers: Vec::new(),
             air: air::Said::default(),
