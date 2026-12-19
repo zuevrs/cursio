@@ -657,6 +657,12 @@ impl Workspace {
         folder_trouble(path)
     }
 
+    /// `folder_trouble_of` as the kind of trouble it is: the page tells a folder that is gone, which it takes off, from one that the system keeps closed or that is slow to answer, which the person may
+    /// still let in and which is kept where the person put it.
+    pub fn folder_trouble_kind_of(path: &Path) -> Option<FolderTrouble> {
+        folder_trouble_kind(path)
+    }
+
     /// What the window's one tab is, when it is the tab that opening Cursio makes and nothing was done in it: one pane in the home folder, and
     /// either a Terminal (a shell, or nothing yet, and no command run in it: the shell says so when it can, `marks`) or a Thread (nothing said
     /// in it and nothing written in its field; an agent's own screen is neither). None for a tab that was used, and on another computer.
@@ -726,24 +732,71 @@ pub(super) fn folder_cannot_be_gone_to(dir: &Path) -> Option<String> {
     })
 }
 
+/// What is wrong with a folder that was asked to be opened: the words that go after its name, and whether the folder may be fine later with nothing done to it but the person's own say-so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FolderTrouble {
+    /// It is not there (any more).
+    Gone,
+    /// It is there and is no folder.
+    NotAFolder,
+    /// It is there and this program is not let read it: what a Mac says of a folder until the person allows it in Privacy & Security.
+    Closed,
+    /// It is there and cannot be read for another reason (a path that runs through a file, a loop of links, a disk that fails): nothing the person allows changes that.
+    Unreadable,
+    /// It did not answer in time: a system prompt that waits for the person, or a mount that is asleep.
+    Silent,
+}
+
+impl FolderTrouble {
+    /// The words that go after the folder's name.
+    pub fn words(self) -> &'static str {
+        match self {
+            FolderTrouble::Gone => tr!("is not there any more"),
+            FolderTrouble::NotAFolder => tr!("is not a folder"),
+            FolderTrouble::Closed | FolderTrouble::Unreadable => tr!("cannot be read"),
+            FolderTrouble::Silent => tr!("is not answering"),
+        }
+    }
+
+    /// Whether the folder is still the one the person meant and may be taken after the person has let it be read or it has answered. A folder that is gone or is no folder is not: nothing the person does
+    /// to the system brings it back, so it is no use to keep it where it stands.
+    pub fn may_pass(self) -> bool {
+        matches!(self, FolderTrouble::Closed | FolderTrouble::Silent)
+    }
+}
+
 /// What is wrong with a folder that was asked to be opened, in words that go after its name; none when it can be opened.
 pub(super) fn folder_trouble(path: &Path) -> Option<&'static str> {
-    folder_trouble_by(path, trouble_of)
+    folder_trouble_by(path, |dir| trouble_of(dir).map(FolderTrouble::words))
 }
 
 /// `folder_trouble`, with how the folder is asked: it is asked on a thread of its own and waited for a moment, so that a folder on a mount that never answers is one that is not answering, and not a
 /// window that stands still (`stuck_disk`).
 pub(super) fn folder_trouble_by(path: &Path, ask: impl FnOnce(&Path) -> Option<&'static str> + std::marker::Send + 'static) -> Option<&'static str> {
-    let asked = path.to_path_buf();
-    crate::stuck_disk::within(path, crate::stuck_disk::PATIENCE_ASKED, move || ask(&asked)).unwrap_or(Some(tr!("is not answering")))
+    asked_within(path, ask, FolderTrouble::Silent.words())
 }
 
-fn trouble_of(path: &Path) -> Option<&'static str> {
+/// `folder_trouble` as the kind of trouble it is, for a page that must tell a folder that is gone from one that may be let in.
+pub(super) fn folder_trouble_kind(path: &Path) -> Option<FolderTrouble> {
+    asked_within(path, trouble_of, FolderTrouble::Silent)
+}
+
+/// What `ask` says of the folder, within the moment that a person's own press waits for a disk: the folder that has not answered by then is `silent`.
+fn asked_within<T: std::marker::Send + 'static>(path: &Path, ask: impl FnOnce(&Path) -> Option<T> + std::marker::Send + 'static, silent: T) -> Option<T> {
+    let asked = path.to_path_buf();
+    crate::stuck_disk::within(path, crate::stuck_disk::PATIENCE_ASKED, move || ask(&asked)).unwrap_or(Some(silent))
+}
+
+fn trouble_of(path: &Path) -> Option<FolderTrouble> {
     match std::fs::metadata(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(tr!("is not there any more")),
-        Err(_) => Some(tr!("cannot be read")),
-        Ok(meta) if !meta.is_dir() => Some(tr!("is not a folder")),
-        Ok(_) if std::fs::read_dir(path).is_err() => Some(tr!("cannot be read")),
-        Ok(_) => None,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(FolderTrouble::Gone),
+        Err(error) => Some(refused_by(&error)),
+        Ok(meta) if !meta.is_dir() => Some(FolderTrouble::NotAFolder),
+        Ok(_) => std::fs::read_dir(path).err().map(|error| refused_by(&error)),
     }
+}
+
+/// A folder that is there and cannot be looked at: it is closed to this program (the person may open it) or it is not readable at all.
+fn refused_by(error: &std::io::Error) -> FolderTrouble {
+    if error.kind() == std::io::ErrorKind::PermissionDenied { FolderTrouble::Closed } else { FolderTrouble::Unreadable }
 }

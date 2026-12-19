@@ -421,6 +421,9 @@ mod start_in_folder_tests;
 // The first run's own Thread: the agent that the card chose, in the folder that was picked.
 #[cfg(all(test, feature = "offscreen"))]
 mod first_run_thread_tests;
+// The same where the folder is closed to the app or has not answered: nothing opens, and the same folder opens one Thread when it may be read.
+#[cfg(all(test, feature = "offscreen"))]
+mod first_run_closed_folder_tests;
 // The same where the person said where an agent's program is and what a Thread of it starts with.
 #[cfg(all(test, feature = "offscreen"))]
 mod first_run_program_tests;

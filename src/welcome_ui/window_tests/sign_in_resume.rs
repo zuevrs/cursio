@@ -7,12 +7,12 @@ use super::*;
 use folders_page::stand_in_folders;
 
 /// What an agent says of itself when it is asked: it runs, and it is signed in or out.
-fn signed(on: bool) -> Probe {
+pub(super) fn signed(on: bool) -> Probe {
     Probe::Answered { version: Some("1.0".into()), signed_in: Some(on) }
 }
 
 /// The person presses Check again, and the program of `agent` says `said` when it is asked: one question, to that agent alone.
-fn check_again(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<WelcomeView>, agent: Agent, said: Probe) {
+pub(super) fn check_again(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<WelcomeView>, agent: Agent, said: Probe) {
     hold_answers();
     click(cx, handle, view, "welcome-recheck");
     cx.run_until_parked();
@@ -24,7 +24,7 @@ fn check_again(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<W
 }
 
 /// The lines of the review that say which agent and which folder it is for.
-fn who_and_where(said: &str) -> Vec<String> {
+pub(super) fn who_and_where(said: &str) -> Vec<String> {
     said.lines().map(str::trim).filter(|line| line.starts_with("agent: ") || line.starts_with("folder: ")).map(str::to_string).collect()
 }
 

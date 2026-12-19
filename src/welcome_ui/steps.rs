@@ -156,10 +156,10 @@ impl WelcomeView {
             self.go_to(Step::Folder, cx);
             return;
         };
-        // The folder is looked at once more, as the last thing before anything is written: it may be gone, or no longer be a folder, since it was chosen.
-        if let Some(said) = self.refused_folder(&folder) {
-            self.folders.refused = Some(said);
-            self.forget_row(&folder, cx);
+        // The folder is looked at once more, as the last thing before anything is written: it may be gone, or no longer be a folder, since it was chosen, or the system may have closed it. It is
+        // said on the step of the folders; a folder that may yet be let in keeps its row there, ticked, so that the review comes again with the same agent and the same folder.
+        if let Some(refused) = self.refused_folder(&folder) {
+            self.say_refused(&folder, refused, cx);
             self.go_to(Step::Folder, cx);
             return;
         }

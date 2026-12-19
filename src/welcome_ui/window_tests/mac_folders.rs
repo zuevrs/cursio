@@ -16,12 +16,12 @@ const COMPOSED: &str = "Тёмный й проект";
 const DECOMPOSED: &str = "Те\u{308}мный и\u{306} проект";
 
 /// The lines of the page that say which folders it offers, and which is ticked.
-fn folder_lines(said: &str) -> Vec<String> {
+pub(super) fn folder_lines(said: &str) -> Vec<String> {
     said.lines().filter(|line| line.trim_start().starts_with("folder ")).map(|line| line.trim().to_string()).collect()
 }
 
 /// A press on `Choose another folder...` and the dialog's answer.
-fn ask_the_dialog(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<WelcomeView>, answer: Option<Vec<PathBuf>>) {
+pub(super) fn ask_the_dialog(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<WelcomeView>, answer: Option<Vec<PathBuf>>) {
     click(cx, handle, view, "welcome-folders-other");
     assert!(cx.did_prompt_for_paths(), "the dialog was asked for");
     cx.simulate_path_prompt_response(move |options| {
@@ -109,8 +109,11 @@ fn a_folder_that_the_dialog_gives_in_the_other_spelling_of_its_letters_is_the_ro
     finish(&home);
 }
 
-/// A folder that the dialog gives and the system will not let be read (what a refused grant looks like to a program that is not let into a place) is said on the page, and the rows, the agent and
-/// the files are as they were; the same folder, once it may be read, is taken and is the Thread's folder.
+/// A folder that the dialog gives and the system will not let be read (what a refused grant looks like to a program that is not let into a place) is said on the page and STAYS there, ticked at the
+/// top, over the rows that were there, with the agent and the files as they were; Continue says the same of it, and the same folder, once it may be read, is taken and is the Thread's folder.
+///
+/// MENDED to the new fact (the folder that was chosen stays through a refusal that the person can mend, `Refused::stays`): this test used to have the refused folder left off the page and Continue go on
+/// with the folder that was ticked before, which left a person who had just allowed the folder with no row to press Continue on and a dialog to walk through again, for a path that may be long.
 #[gpui_kit::test]
 fn a_folder_that_the_system_will_not_let_be_read_is_said_on_the_page_and_the_same_folder_is_taken_once_it_may_be(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
@@ -135,25 +138,24 @@ fn a_folder_that_the_system_will_not_let_be_read_is_said_on_the_page_and_the_sam
     let files_before = files_under(&home, &places);
     ask_the_dialog(cx, handle, &view, Some(vec![shut.clone()]));
     let said = describe(cx, &view);
-    assert_eq!(folder_lines(&said), rows, "the rows are as they were: {said}");
+    let kept = folder_lines(&said);
+    assert_eq!(kept.len(), 3, "the folder that was chosen is a row, over the two that were there: {said}");
+    assert!(kept[0].starts_with("folder 1: Закрытая папка,") && kept[0].ends_with("[ticked]"), "{kept:?}");
+    let bare = |line: &String| line.split_once(": ").map(|(_, row)| row.trim_end_matches(" [ticked]").to_string()).unwrap_or_default();
+    assert_eq!(kept[1..].iter().map(bare).collect::<Vec<_>>(), rows.iter().map(bare).collect::<Vec<_>>(), "the rows that were there are as they were: {said}");
     assert_eq!(page_of(cx, &view), "folders");
     assert!(said.contains("  refused: ") && said.contains("Закрытая папка") && said.contains("cannot be read"), "{said}");
     assert!(heard_so_far(&heard).is_empty() && fetched().is_empty() && files_under(&home, &places) == files_before, "nothing was started, fetched or written");
-    // Continue goes on with the folder that was ticked before, and says nothing of the refused one.
+    // Continue does not go on with another folder in its place: it says the same of the one that was chosen, which stays ticked.
+    go_on(cx, handle, &view, "welcome-folders-start");
+    assert_eq!(page_of(cx, &view), "folders", "{}", describe(cx, &view));
+    assert_eq!(folder_lines(&describe(cx, &view)), kept);
+    assert!(describe(cx, &view).contains("  refused: ") && heard_so_far(&heard).is_empty(), "{}", describe(cx, &view));
+    // The person lets the folder be read, and presses Continue: it is the folder of the review, with no second walk through the dialog.
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).unwrap();
     go_on(cx, handle, &view, "welcome-folders-start");
     assert_eq!(page_of(cx, &view), "review", "{}", describe(cx, &view));
-    assert!(describe(cx, &view).contains("  folder: alpha ("), "{}", describe(cx, &view));
-    click(cx, handle, &view, "welcome-back");
-    assert_eq!(page_of(cx, &view), "folders");
-    // The person lets the folder be read, and gives it again: it is the first row, ticked.
-    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).unwrap();
-    ask_the_dialog(cx, handle, &view, Some(vec![shut.clone()]));
-    let said = describe(cx, &view);
-    let after = folder_lines(&said);
-    assert!(!said.contains("  refused: "), "{said}");
-    assert_eq!(after.len(), 3, "{after:?}");
-    assert!(after[0].starts_with("folder 1: Закрытая папка,") && after[0].ends_with("[ticked]"), "{after:?}");
-    go_on(cx, handle, &view, "welcome-folders-start");
+    assert!(describe(cx, &view).contains("  folder: Закрытая папка ("), "{}", describe(cx, &view));
     go_on(cx, handle, &view, "welcome-review-open");
     let heard = heard_so_far(&heard);
     assert!(matches!(heard.as_slice(), [Heard::Started { folder, agent: Some(Agent::Claude), .. }] if *folder == shut), "{heard:?}");

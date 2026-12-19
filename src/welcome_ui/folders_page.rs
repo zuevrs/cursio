@@ -4,8 +4,9 @@
 //! once more before the review (the third step, `steps`) that says what will be done.
 //!
 //! The system's dialog gives a folder that is SELECTED (put at the top of the list and ticked), never started in: starting is the review's. A dialog that is cancelled changes nothing. A
-//! folder that is gone, or cannot be read, when it is asked for is said on the step and taken off it, and the agent and the other folders stay. Back keeps the folder; Skip and Esc end the
-//! card with nothing written, fetched or started.
+//! folder that is gone, or is no folder, when it is asked for is said on the step and taken off it, and the agent and the other folders stay. A folder that the system keeps closed, or that
+//! has not answered yet (a prompt of macOS that waits for the person), is said and STAYS, ticked, where the person put it: it is the folder they chose, and they will let it in and press
+//! Continue again, not find it in the dialog again. Back keeps the folder; Skip and Esc end the card with nothing written, fetched or started.
 //!
 //! The history is read in the background once a first run's card is open (`WelcomeView::look_for_folders`). A Continue that comes before the read has ended waits for it, `READ_WAITS` at the
 //! most. A card that is not the first run's (the palette's) never reads and never has the step.
@@ -52,6 +53,13 @@ impl Editors {
     }
 }
 
+/// A folder that was asked for and cannot be gone on with now: what the page says of it, and whether its row stays where the person put it (the system keeps it closed, or it has not answered
+/// yet: it may be let in) or goes (it is gone, or is no folder).
+pub(super) struct Refused {
+    pub(super) said: String,
+    pub(super) stays: bool,
+}
+
 /// What the page of folders holds.
 pub(super) struct Folders {
     /// Whether the read of the history was started: it is started once, by the card of the first run.
@@ -69,7 +77,7 @@ pub(super) struct Folders {
     pub(super) take_keyboard: bool,
     /// Continue was pressed before the read had ended: the step comes when the read ends or has been waited for (`READ_WAITS`).
     waiting: bool,
-    /// What the page says of the folder that was asked for and is not there (or cannot be read), until another one is asked for.
+    /// What the page says of the folder that was asked for and is not there (or cannot be read), until another one is asked for or ticked: the words are about the folder that was ticked.
     pub(super) refused: Option<String>,
     _reading: Option<Task<()>>,
     _waiting: Option<Task<()>>,
@@ -142,8 +150,10 @@ impl Folders {
     fn follow_keyboard(&mut self, window: &Window) {
         let Some(pick) = self.pick.as_mut() else { return };
         let held = (0..pick.rows().len()).find(|&ix| self.stops.get(ix).is_some_and(|stop| stop.is_focused(window)));
-        if let Some(ix) = held {
-            pick.tick(ix);
+        if let Some(ix) = held
+            && pick.tick(ix)
+        {
+            self.refused = None;
         }
     }
 
@@ -335,7 +345,10 @@ impl WelcomeView {
         if ix >= pick.rows().len() {
             return;
         }
-        pick.tick(ix);
+        if pick.tick(ix) {
+            // What was said of the folder that was ticked is not said of this one.
+            self.folders.refused = None;
+        }
         if let Some(stop) = self.folders.stop(ix) {
             window.focus(stop, cx);
         }
@@ -346,12 +359,11 @@ impl WelcomeView {
     fn move_tick(&mut self, down: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(pick) = self.folders.pick.as_mut() else { return };
         let had_keyboard = (0..pick.rows().len()).any(|ix| self.folders.stops.get(ix).is_some_and(|stop| stop.is_focused(window)));
-        if down {
-            pick.down();
-        } else {
-            pick.up();
-        }
+        let moved = if down { pick.down() } else { pick.up() };
         let ticked = pick.ticked();
+        if moved {
+            self.folders.refused = None;
+        }
         if had_keyboard && let Some(stop) = self.folders.stop(ticked) {
             window.focus(stop, cx);
         }
@@ -384,8 +396,8 @@ impl WelcomeView {
     }
 
     /// Continue (or Return) on the folder step: the ticked folder is looked at once more, and the review follows. With no folder to take, where nothing is offered, it is the system's dialog for
-    /// one. A folder that is gone or cannot be read is said on the step and, when it was one of the rows, taken off it: the step, the agent and the other folders stay. `clicks` is the place of the
-    /// click in its gesture (see `Settling`).
+    /// one. A folder that is gone is said on the step and taken off it, the tick going to another row; one that the system keeps closed, or that has not answered, is said and stays ticked, so that
+    /// the next press takes it once it may be read. The step, the agent and the other folders stay either way. `clicks` is the place of the click in its gesture (see `Settling`).
     pub(super) fn leave_folder_step(&mut self, clicks: usize, cx: &mut Context<Self>) {
         if self.ended || !self.settling.takes(Instant::now(), clicks) {
             return;
@@ -394,9 +406,8 @@ impl WelcomeView {
             self.choose_another(cx);
             return;
         };
-        if let Some(said) = self.refused_folder(&folder) {
-            self.folders.refused = Some(said);
-            self.forget_row(&folder, cx);
+        if let Some(refused) = self.refused_folder(&folder) {
+            self.say_refused(&folder, refused, cx);
             cx.notify();
             return;
         }
@@ -404,11 +415,21 @@ impl WelcomeView {
         self.go_to(Step::Review, cx);
     }
 
-    /// What is wrong with a folder that is asked for, as a sentence that names it; none when it can be opened (the question that the window asks after the card has gone, asked while the person
-    /// can still choose another).
-    pub(super) fn refused_folder(&self, folder: &Path) -> Option<String> {
-        let trouble = crate::workspace::Workspace::folder_trouble_of(folder)?;
-        Some(format!("{} {trouble}.", crate::projects::shown(folder, crate::procinfo::home().as_deref())))
+    /// What is wrong with a folder that is asked for, as a sentence that names it, and whether the row stays where it is; none when it can be opened (the question that the window asks after the
+    /// card has gone, asked while the person can still choose another).
+    pub(super) fn refused_folder(&self, folder: &Path) -> Option<Refused> {
+        let trouble = crate::workspace::Workspace::folder_trouble_kind_of(folder)?;
+        let shown = crate::projects::shown(folder, crate::procinfo::home().as_deref());
+        Some(Refused { said: format!("{shown} {}.", trouble.words()), stays: trouble.may_pass() })
+    }
+
+    /// The page says what is wrong with this folder. A folder that is gone has no use for its row, which is taken off; one that may yet be let in or answer keeps its row, ticked, for the person
+    /// chose it and will press Continue again.
+    pub(super) fn say_refused(&mut self, folder: &Path, refused: Refused, cx: &mut Context<Self>) {
+        self.folders.refused = Some(refused.said);
+        if !refused.stays {
+            self.forget_row(folder, cx);
+        }
     }
 
     /// The row of this folder is taken off the page, the tick going to the row that took its place, and the last row of all is what is left when none is: the step of a clean machine.
@@ -449,17 +470,21 @@ impl WelcomeView {
         }));
     }
 
-    /// The dialog gave a folder: it is put at the top of the list, ticked, in place of one that was given by hand before. A folder that cannot be opened is said on the step and selected by
-    /// nobody; the rows that were there stay.
+    /// The dialog gave a folder: it is put at the top of the list, ticked, in place of one that was given by hand before. A folder that is gone, or is no folder, is said on the step and selected
+    /// by nobody; the rows that were there stay. One that the system keeps closed, or that has not answered, is said too, and is put at the top and ticked all the same: it is the folder the
+    /// person chose, in a path that may be long to find again, and Continue takes it once it may be read.
     pub(super) fn take_chosen(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self.ended {
             return;
         }
-        if let Some(said) = self.refused_folder(&path) {
-            self.folders.refused = Some(said);
-            return;
+        match self.refused_folder(&path) {
+            Some(refused) if !refused.stays => {
+                self.folders.refused = Some(refused.said);
+                return;
+            }
+            Some(refused) => self.folders.refused = Some(refused.said),
+            None => self.folders.refused = None,
         }
-        self.folders.refused = None;
         let home = crate::procinfo::home();
         let page = Pick::with_chosen(self.folders.pick.take(), Folder::by_hand(&path, home.as_deref()));
         self.put_folders(Some(page), cx);

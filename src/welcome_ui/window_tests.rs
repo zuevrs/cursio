@@ -163,6 +163,7 @@ mod press_before_look;
 mod three_steps;
 mod windows_folders;
 mod mac_folders;
+mod folder_kept;
 mod sign_in_resume;
 mod program_changed;
 // The lines of the programs that the person said (`[agent_program]`): the card follows them as Settings changes them and as the files come and go.
