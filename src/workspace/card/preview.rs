@@ -60,6 +60,9 @@ mod edit_tests;
 // The ways out of a window over text that was changed and not saved: they ask, show the file, and let the text go only on the second press.
 #[cfg(all(test, feature = "offscreen"))]
 mod edit_leave_tests;
+// Another program writes the file again while the person decides about the first time, and a file that is put away or renamed comes back.
+#[cfg(all(test, feature = "offscreen"))]
+mod edit_outside_writer_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod moved_tests;
 #[cfg(test)]

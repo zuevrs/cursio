@@ -89,6 +89,9 @@ pub(super) struct Edit {
     _typing: Subscription,
     /// The read, the save, the look or the comparison that is out of the way of the window; one at a time.
     work: Option<Task<()>>,
+    /// A look at the disk was asked for while the comparison was being worked out, or was let go with the work that it was: it is made as soon as the comparison is over or left, so that
+    /// a write that came after the comparison began is not left unsaid.
+    look_owed: bool,
 }
 
 impl Edit {
@@ -263,6 +266,7 @@ impl Workspace {
                 epoch: 0,
                 _typing: typing,
                 work: Some(task),
+                look_owed: false,
             });
         }
         self.files_menu = None;
@@ -462,11 +466,17 @@ impl Workspace {
         let Some(preview) = self.files.card.preview.as_mut() else { return };
         let path = preview.path.clone();
         let Some(edit) = preview.edit.as_mut() else { return };
-        // Not while the comparison is being worked out (its work would be let go), and not while a save is out: the save says what the disk is.
-        if !matches!(edit.stage, Stage::Editing | Stage::Apart(_)) || matches!(&edit.stage, Stage::Apart(Apart::Changed { compare: Compare::Working, .. })) {
+        // Not while a save is out: the save says what the disk is.
+        if !matches!(edit.stage, Stage::Editing | Stage::Apart(_)) {
+            return;
+        }
+        // Nor while the comparison is being worked out, since its work would be let go: the look is owed, and is made when the comparison is over, so that the write is not lost.
+        if matches!(&edit.stage, Stage::Apart(Apart::Changed { compare: Compare::Working, .. })) {
+            edit.look_owed = true;
             return;
         }
         let Some(was) = edit.base.as_ref().map(|base| base.revision) else { return };
+        edit.look_owed = false;
         let (epoch, handle, looked_at) = (edit.epoch, edit.window, path.clone());
         edit.work = Some(cx.spawn(async move |this, cx| {
             let looked = crate::read_later::off_the_window(cx.background_executor(), move || quick_edit::look(&looked_at, &was)).await;
@@ -553,6 +563,8 @@ impl Workspace {
         let was = base.text.clone();
         let mine = Self::edit_text(edit, cx);
         let epoch = edit.epoch;
+        // A look at the disk that is out is let go with the work that it is: it is made again when the comparison is done.
+        edit.look_owed |= edit.work.is_some();
         edit.work = Some(cx.spawn(async move |this, cx| {
             let carry = crate::read_later::off_the_window(cx.background_executor(), move || Carry::new(&was, &mine, &their_text)).await;
             let _ = this.update(cx, |this, cx| this.edit_compared(&path, epoch, carry, cx));
@@ -561,13 +573,15 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The comparison is worked out.
+    /// The comparison is worked out. A look at the disk that was asked for meanwhile is made now, and what it finds takes the place of a comparison with the file as it was.
     fn edit_compared(&mut self, path: &Path, epoch: u64, carry: Carry, cx: &mut Context<Self>) {
+        let in_front = self.files.card.preview.as_ref().is_some_and(|preview| preview.path == path);
         let Some(edit) = self.edit_at(path) else { return };
         if edit.epoch != epoch {
             return;
         }
         edit.work = None;
+        let owed = edit.look_owed;
         if let Stage::Apart(Apart::Changed { theirs, compare, .. }) = &mut edit.stage
             && matches!(compare, Compare::Working)
         {
@@ -580,17 +594,25 @@ impl Workspace {
             };
         }
         cx.notify();
+        // A text that was put away meanwhile is looked at when it comes back (`preview_edit_restore`).
+        if owed && in_front {
+            self.preview_edit_look(cx);
+        }
     }
 
-    /// `Back` in the comparison, and Esc: the text is shown again, with the keyboard in it, and what was worked out is let go.
+    /// `Back` in the comparison, and Esc: the text is shown again, with the keyboard in it, and what was worked out is let go. A look at the disk that was out is let go with it, and is made
+    /// again: the bar that comes back says what the disk is now.
     pub(in crate::workspace) fn preview_edit_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(edit) = self.files.card.preview.as_mut().and_then(|preview| preview.edit.as_mut()) else { return };
         if let Stage::Apart(Apart::Changed { compare, .. }) = &mut edit.stage {
             *compare = Compare::Closed;
-            edit.work = None;
+            let owed = edit.work.take().is_some() || edit.look_owed;
             edit.epoch += 1;
             let focus = edit.field.focus_handle(cx);
             window.focus(&focus, cx);
+            if owed {
+                self.preview_edit_look(cx);
+            }
             cx.notify();
         }
     }
@@ -627,7 +649,8 @@ impl Workspace {
         field.update(cx, |field, cx| field.replace_all(result.clone(), window, cx));
         edit.dirty = result != theirs.text;
         edit.base = Some(theirs);
-        edit.work = None;
+        // A look at the disk that was out was for the file as it was shown: it is made again, for what the text stands on now.
+        let owed = edit.work.take().is_some() || edit.look_owed;
         edit.epoch += 1;
         edit.say(
             tr_n!(
@@ -640,6 +663,9 @@ impl Workspace {
         );
         let focus = field.focus_handle(cx);
         window.focus(&focus, cx);
+        if owed {
+            self.preview_edit_look(cx);
+        }
         cx.notify();
     }
 
@@ -653,6 +679,7 @@ impl Workspace {
         edit.base = Some(theirs);
         edit.stage = Stage::Editing;
         edit.work = None;
+        edit.look_owed = false;
         self.preview_edit_save(cx);
     }
 
@@ -673,11 +700,15 @@ impl Workspace {
         edit.stage = Stage::Editing;
         edit.dirty = false;
         edit.sure = None;
-        edit.work = None;
+        // A look at the disk that was out was for the file as it was shown: it is made again, and a file that was written since is taken as well.
+        let owed = edit.work.take().is_some() || edit.look_owed;
         edit.epoch += 1;
         edit.say(tr!("Loaded the file as it is on the disk.").to_string(), Mood::Plain, &text);
         let focus = field.focus_handle(cx);
         window.focus(&focus, cx);
+        if owed {
+            self.preview_edit_look(cx);
+        }
         cx.notify();
     }
 
@@ -713,7 +744,8 @@ impl Workspace {
     pub(in crate::workspace) fn preview_edit_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(path) = self.files.card.preview.as_ref().map(|preview| preview.path.clone()) else { return };
         let Some(edit) = self.files.card.drafts.take(&path) else { return };
-        let focus = edit.field.focus_handle(cx);
+        // A comparison stands in the place of the field, which is not drawn then, and a key goes to nothing there: the keyboard is on the viewer, as it was when the comparison was made.
+        let focus = if edit.comparing() { self.peek_focus.clone() } else { edit.field.focus_handle(cx) };
         if let Some(preview) = self.files.card.preview.as_mut() {
             preview.edit = Some(edit);
         }
@@ -762,7 +794,7 @@ impl Workspace {
     pub(crate) fn unsaved_text_for_test(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let field = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).submit_on_enter(false));
         let typing = cx.subscribe_in(&field, window, |this, field, event: &InputEvent, _, cx| this.edit_heard(field, event, cx));
-        let edit = Edit { field, base: None, stage: Stage::Editing, dirty: true, said: None, sure: None, window: window.window_handle(), epoch: 0, _typing: typing, work: None };
+        let edit = Edit { field, base: None, stage: Stage::Editing, dirty: true, said: None, sure: None, window: window.window_handle(), epoch: 0, _typing: typing, work: None, look_owed: false };
         self.files.card.drafts.keep(path.to_path_buf(), edit);
     }
 }
