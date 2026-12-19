@@ -90,6 +90,22 @@ fn a_link_takes_the_window_to_the_pane_that_holds_the_session_and_opens_no_secon
 }
 
 #[gpui_kit::test]
+fn a_link_names_its_agent_and_a_pane_of_another_agent_in_a_session_of_the_same_number_is_not_taken_to(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, &[&[1], &[2]]);
+    agent_in(cx, &workspace, 2, "claude", Some(SESSION));
+    // The link is Codex's: the session of Claude that has the same number is another Thread, and nothing of Codex's is in the window.
+    let link = Link::Thread { agent: "codex".to_string(), session: SESSION.to_string(), message: None };
+    run(cx, handle, &workspace, |ws, window, cx| ws.open_link(Ok(link), window, cx));
+    let (active, focused, tabs, said) = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        (ws.active, ws.tabs[ws.active].focused, ws.tabs.len(), ws.panes[&1].note.as_ref().map(|note| note.bad))
+    });
+    assert_eq!((active, focused), (0, 1), "the window stays where it was: the pane of the other agent is not the Thread that the link names");
+    assert_eq!(tabs, 2, "and no tab is opened for a session that this Mac does not have");
+    assert_eq!(said, Some(true), "the pane in front says so, as a trouble");
+}
+
+#[gpui_kit::test]
 fn a_link_to_a_session_that_this_mac_does_not_have_opens_nothing_and_says_so_in_the_pane_in_front(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = scene(cx);
     let before = cx.update(|cx| workspace.read(cx).tabs.len());

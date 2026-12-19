@@ -35,12 +35,15 @@ impl Workspace {
         }
     }
 
-    /// A link of a Thread was opened (`Link::Thread`, read already: the agent is one of ours and the session is a plain number): the pane of this window that holds the session is taken
+    /// A link of a Thread was opened (`Link::Thread`, read already: the agent is one of ours and the session is a plain number): the pane of this window that holds the session of that agent is taken
     /// to, any tab and either form; otherwise the session is gone back to as a row of the sessions does it (a tab in its folder, the agent told to carry on from it), as a Thread
     /// where the agent has one, so that the message can be shown. A session that this Mac does not have says so. `message` is the person's N-th (from 1): a Thread that is
     /// there shows it now, and one that is about to begin is told when it does (`Goto::message_waits`).
     pub(super) fn open_thread_link(&mut self, agent: &str, session: &str, message: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(holder) = self.holder_of_session(PaneId::MAX, session, cx) {
+        // A session of another agent that has the same number is another Thread: the pane is the one only where its agent is the one that the link names (a pane that has not told its agent yet is
+        // taken as it is), as for the chip of a quote (`open_quote_source`).
+        let holder = self.holder_of_session(PaneId::MAX, session, cx).filter(|holder| self.product_of_pane(holder.pane, cx).is_none_or(|product| product.key() == agent));
+        if let Some(holder) = holder {
             self.reveal(holder.pane, window, cx);
             if let Some(number) = message {
                 let chat = self.panes.get(&holder.pane).filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone());
