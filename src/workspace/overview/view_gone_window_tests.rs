@@ -1,11 +1,11 @@
 //! A kept view of the Board when a project is not there any more, in windows of GPUI's test platform (`view_menu`, `view_sets`): the words that say what a recall could not bring back stay in sight
 //! however many rows the list has, a press on a kept view while a name is typed leaves the Board up with the keyboard, a second window brings back the view that the first kept and has the keyboard
 //! when its words are put away, what remains of a view is kept when a project is gone and the file holds the rest as it was, a folder that was renamed is not brought back as another one of the same name, and
-//! keeping a view again changes that view and no other. The agents are Threads at work; none of them is a real one. Each test has panes of its own, since what a Thread has written is kept by the
+//! keeping a view again changes that view and no other, and a window that read the file earlier keeps what another window kept and let go of. The agents are Threads at work; none of them is a real one. Each test has panes of its own, since what a Thread has written is kept by the
 //! whole test process under its pane.
 
 use super::*;
-use crate::workspace::overview::view_sets::{Views, kept_for_test::Kept};
+use crate::workspace::overview::view_sets::{Change, Views, change_file, kept_for_test::Kept};
 use crate::workspace::popover_kit;
 use std::collections::BTreeMap;
 
@@ -270,4 +270,44 @@ fn a_folder_that_was_renamed_is_not_brought_back_as_another_folder_of_the_same_n
     boxes(cx, &opened);
     in_window(cx, &opened, |ws, _, cx| ws.view_recall(0, cx));
     assert_eq!(under(cx, &opened, None).0, [580, 581], "and the view shows its two cards");
+}
+
+#[gpui_kit::test]
+fn a_window_that_read_the_file_earlier_keeps_what_another_window_kept_and_let_go_of_and_lets_go_of_the_view_that_it_names(cx: &mut TestAppContext) {
+    let file = crate::testkit::scratch::fresh("board-views-earlier-window").join("board_views.json");
+    let _kept = Kept::at(file.clone());
+    // Two views are kept, and this window reads them when its Board opens.
+    let mut start = Views::default();
+    start.save("Docs", &projects(&["/w/docs"]));
+    start.save("Old", &projects(&["/w/old"]));
+    assert!(start.save_to(&file));
+    let opened = board(cx, 810, SIZE, 1, 3);
+    keep_with(cx, &opened, &["/w/app", "/w/app", "/w/docs", "/w/docs"]);
+    boxes(cx, &opened);
+    let listed = |cx: &mut TestAppContext| read(cx, &opened, |overview| overview.sets.sets.iter().map(|set| set.name.clone()).collect::<Vec<_>>());
+    assert_eq!(listed(cx), ["Docs", "Old"], "the window has what the file had when the Board opened");
+
+    // Another window keeps `Theirs`, calls `Docs` `Manuals` and lets `Old` go. This window has not heard of it.
+    for change in [
+        Change::Keep { name: "Theirs".to_string(), view: projects(&["/w/theirs"]) },
+        Change::Rename { from: "Docs".to_string(), to: "Manuals".to_string() },
+        Change::Delete { name: "Old".to_string() },
+    ] {
+        change_file(&file, &change).expect("the other window changes the file");
+    }
+    assert_eq!(listed(cx), ["Docs", "Old"], "nothing told this window");
+
+    // This window keeps a view of its own, and writes the file: what the other window did is not undone.
+    choose(cx, &opened, Facet::Project, "/w/app");
+    keep_as(cx, &opened, "Mine");
+    let on_disk: Vec<String> = Views::load(&file).sets.iter().map(|set| set.name.clone()).collect();
+    assert_eq!(on_disk, ["Manuals", "Theirs", "Mine"], "the view of the other window and its new name are there, and the view that it let go of is not brought back");
+    assert_eq!(listed(cx), on_disk, "and the list of this window is what the file has");
+
+    // The other window lets `Manuals` go. This window lists it first, and presses the delete of the second row, which is `Theirs` for it: that view goes, and no other.
+    change_file(&file, &Change::Delete { name: "Manuals".to_string() }).expect("the other window changes the file");
+    in_window(cx, &opened, |ws, _, cx| ws.view_delete(1, cx));
+    let on_disk: Vec<String> = Views::load(&file).sets.iter().map(|set| set.name.clone()).collect();
+    assert_eq!(on_disk, ["Mine"], "the view that was named is let go of, `Manuals` stays gone, and the view that stood at that place of the file is not taken for it");
+    assert_eq!(listed(cx), on_disk);
 }

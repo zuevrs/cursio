@@ -8,7 +8,7 @@
 //! needs no window; the rest is the methods of the window.
 
 use super::view_filter::{Facet, Hidden, Known, Lane, View};
-use super::view_sets::{self, Saved};
+use super::view_sets::{self, Change, Done, Saved};
 use super::*;
 use crate::design::{Form, Shaped};
 use std::path::PathBuf;
@@ -261,13 +261,6 @@ impl Workspace {
         view_sets::file_of(self.machine.as_deref())
     }
 
-    /// The kept views are written, when the window keeps what it holds.
-    fn view_keep_written(&self) {
-        if let (Some(file), Some(overview)) = (self.view_file(), self.overview.as_ref()) {
-            overview.sets.save_to(&file);
-        }
-    }
-
     /// A kept view is brought back as far as the Board has what it chose: the rest is let go of and said under the list, which then stays up to say it.
     pub(super) fn view_recall(&mut self, at: usize, cx: &mut Context<Self>) {
         let Some(overview) = self.overview.as_mut() else { return };
@@ -310,8 +303,10 @@ impl Workspace {
     }
 
     /// The name that was typed is kept, or the typing is dropped (`keep` false): the keyboard is the Board's again. A name that cannot be kept (nothing in it, taken by another view, a list that is
-    /// full) is said under the list and the typing goes on.
+    /// full) is said under the list and the typing goes on. The change is said by the names of the views and made in the file as it is now (`view_sets::Change`), since another window may have changed
+    /// it since this one read it; the list of this window is what the file has after.
     pub(super) fn view_name_finish(&mut self, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let file = self.view_file();
         let Some(overview) = self.overview.as_mut() else { return };
         let Some(menu) = overview.menu.as_mut() else { return };
         let Some(naming) = menu.naming.as_ref() else { return };
@@ -319,16 +314,12 @@ impl Workspace {
         let mut said: Option<String> = None;
         if keep {
             let standing = overview.seen.borrow().now.clone();
-            let done = match naming.of {
-                None if overview.sets.sets.len() >= view_sets::MOST && overview.sets.find(&typed).is_none() => {
-                    said = Some(tr_f!("{n} views are kept: delete one first", n = view_sets::MOST));
-                    None
-                }
-                None => overview.sets.save(&typed, &standing),
-                Some(at) => overview.sets.rename(at, &typed).map(|_| at),
+            let change = match naming.of {
+                None => Some(Change::Keep { name: typed, view: standing.clone() }),
+                Some(at) => overview.sets.sets.get(at).map(|set| Change::Rename { from: set.name.clone(), to: typed }),
             };
-            match done {
-                Some(at) => {
+            match change.map(|change| overview.sets.change(file.as_deref(), &change)) {
+                Some(Done::Made(Some(at))) => {
                     // The view that was just kept is the lit row, and the list shows it: it lies under the rows of the choices, which a long list has below its fold.
                     let all = rows(&overview.seen.borrow().known, &standing, &overview.sets.sets);
                     let kept = |row: &Row| matches!(row, Row::Kept { at: place, .. } if *place == at);
@@ -337,8 +328,10 @@ impl Workspace {
                         menu.reveal(place);
                     }
                 }
-                None if said.is_none() => said = Some(tr!("That name is taken or has nothing in it").to_string()),
-                None => {}
+                Some(Done::Full) => said = Some(tr_f!("{n} views are kept: delete one first", n = view_sets::MOST)),
+                // The view that was being renamed is not kept any more, since another window let go of it: the typing is over, and the list shows what is kept now.
+                Some(Done::Gone | Done::Made(None)) => {}
+                Some(Done::Refused) | None => said = Some(tr!("That name is taken or has nothing in it").to_string()),
             }
         }
         if said.is_some() {
@@ -349,23 +342,19 @@ impl Workspace {
         menu.naming = None;
         let focus = overview.focus.clone();
         window.focus(&focus, cx);
-        if keep {
-            self.view_keep_written();
-        }
         cx.notify();
     }
 
-    /// The kept view at `at` is let go of, and the file says so.
+    /// The kept view at `at` is let go of, and the file says so. The view is let go of by its name, in the file as it is now: another window may have moved the views or let go of this one.
     pub(super) fn view_delete(&mut self, at: usize, cx: &mut Context<Self>) {
+        let file = self.view_file();
         let Some(overview) = self.overview.as_mut() else { return };
-        if overview.sets.delete(at).is_none() {
-            return;
-        }
+        let Some(name) = overview.sets.sets.get(at).map(|set| set.name.clone()) else { return };
+        overview.sets.change(file.as_deref(), &Change::Delete { name });
         if let Some(menu) = overview.menu.as_mut() {
             menu.note = None;
             menu.row = menu.row.saturating_sub(1);
         }
-        self.view_keep_written();
         cx.notify();
     }
 

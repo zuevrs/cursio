@@ -514,7 +514,8 @@ pub(super) struct Overview {
     seen: std::cell::RefCell<view_filter::Seen>,
     /// The list that chooses, while it is open (`view_menu`).
     menu: Option<view_menu::Menu>,
-    /// The views that the person keeps under a name: read from their file when the Board opens, and written when one changes (`view_sets`).
+    /// The views that the person keeps under a name: read from their file when the Board opens, and made again from the file by each change that this window makes, since another window may have changed
+    /// it meanwhile (`view_sets`).
     sets: view_sets::Views,
 }
 

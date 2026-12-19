@@ -4,11 +4,17 @@
 //! What a set holds is what was chosen (a folder, a name of an agent, a lane), never a card: a project that was closed since, or an agent that is not on the Board any more, is
 //! not there to choose, and a recall brings back what is there and says what it could not (`recall`), so that a kept view never hides a card for a thing that is gone and never
 //! fails because of it. What is decided here is data in and data out, so that a test makes the sets up; the file is read hard and written whole.
+//!
+//! Every window of the Board that is open has read the file once, and any of them may keep, rename or delete a view while another does the same. So a change is never the list that a window
+//! holds written over the file: it is said by the name of the view (`Change`) and made in the file as it is at that moment, under a lock, with the list of the window made again from what
+//! the file has after (`change_file`). A view that one window kept is not taken away by another, and a view that one window deleted is not brought back by another.
 
 use super::view_filter::{Facet, Known, Lane, View, project_names, said};
 use crate::atomic_file;
+use crate::os_socket::{self, Lock};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// The most views that are kept; a new name past it is not kept, and the list says so.
 pub(super) const MOST: usize = 12;
@@ -18,6 +24,9 @@ const MOST_VALUES: usize = 64;
 
 /// How long a file of views may be and still be read: what a hand or a crash made of it past this is not read, and is kept beside as it is (`atomic_file::keep_what_cannot_be_read`).
 const MOST_BYTES: u64 = 256 * 1024;
+
+/// How long a change waits for the change of another window to end. A change reads and writes a file of a few lines, so this is long for it; a file that is held for longer is not changed.
+const TURN_WAIT: Duration = Duration::from_millis(400);
 
 /// One kept view: its name and its choices, each by the text that `view_filter::Facts` holds (a folder is its path, an agent its name, a lane its key).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,6 +171,45 @@ impl Views {
         (at < self.sets.len()).then(|| self.sets.remove(at))
     }
 
+    /// Makes `change` in these views by the rules of `save`, `rename` and `delete`. The view that a change is about is found by its name, which another window cannot move as it can move a place.
+    pub(super) fn apply(&mut self, change: &Change) -> Done {
+        match change {
+            Change::Keep { name, view } => match self.save(name, view) {
+                Some(at) => Done::Made(Some(at)),
+                // As the window said it before there was a file: a list that is full is told first, whatever else is wrong with the name.
+                None if self.sets.len() >= MOST && self.find(name).is_none() => Done::Full,
+                None => Done::Refused,
+            },
+            Change::Rename { from, to } => match self.find(from) {
+                None => Done::Gone,
+                Some(at) => self.rename(at, to).map_or(Done::Refused, |_| Done::Made(Some(at))),
+            },
+            Change::Delete { name } => match self.find(name) {
+                None => Done::Gone,
+                Some(at) => {
+                    self.delete(at);
+                    Done::Made(None)
+                }
+            },
+        }
+    }
+
+    /// Makes `change` where the views are kept, and these views are what is kept after it. With a file the change is made in what the file has now, and the file is written (`change_file`): a window
+    /// that wrote the list it read when it opened would take away what another window kept since, and bring back what another let go of. Without a file (a window that keeps nothing), or where the
+    /// file cannot be changed (it cannot be read, another change holds it for too long, the disk takes nothing), the change is made in these views alone, as it was when a window was the only one.
+    pub(super) fn change(&mut self, file: Option<&Path>, change: &Change) -> Done {
+        if let Some(file) = file {
+            match change_file(file, change) {
+                Ok((views, done)) => {
+                    *self = views;
+                    return done;
+                }
+                Err(why) => eprintln!("cursio: the saved views of the Board were not written to {}: {why:?}", file.display()),
+            }
+        }
+        self.apply(change)
+    }
+
     /// What a file may hold and the window will believe: names as `clean` leaves them, each name once (the first), at most `MOST` views, and at most `MOST_VALUES` values of a kind, each cut
     /// at a whole cluster.
     fn sane(mut self) -> Views {
@@ -205,6 +253,121 @@ impl Views {
     /// was not kept, and the person keeps it again. Whether it was written.
     pub(super) fn save_to(&self, path: &Path) -> bool {
         serde_json::to_vec(self).ok().is_some_and(|bytes| atomic_file::write_quick(path, &bytes, atomic_file::PRIVATE).is_ok())
+    }
+}
+
+/// What a window did to the kept views, said by the names of the views and not by their places in the list that the window holds: another window may have changed the file since this one read it, and the
+/// view that was at a place may be at another by now, or not be kept at all.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Change {
+    /// `view` is kept under `name` (`Views::save`).
+    Keep { name: String, view: View },
+    /// The view called `from` is called `to` from now on (`Views::rename`).
+    Rename { from: String, to: String },
+    /// The view called `name` is let go of.
+    Delete { name: String },
+}
+
+/// What a change came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Done {
+    /// It was made: the place of the view that was kept or renamed, and none for one that was let go of.
+    Made(Option<usize>),
+    /// The view that the change is about is not kept any more (another window let go of it, or called it by another name): nothing is changed, and nothing is brought back.
+    Gone,
+    /// A name that no view has, and `MOST` views are kept already.
+    Full,
+    /// A name that has nothing in it or that another view has, or a view that chooses nothing.
+    Refused,
+}
+
+/// Why a change was not written to the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NotKept {
+    /// The file is there and cannot be read, or is not views and could not be kept beside before a write took its place: it stays as it is.
+    Unreadable,
+    /// The change of another window went on for longer than `TURN_WAIT`.
+    Busy,
+    /// The file could not be written.
+    Unwritten,
+}
+
+/// Makes `change` in the file at `path` as it is NOW, and writes the file whole. The file is read under a lock that every change of it takes, so that two windows (of one Cursio or of two) that change it at the
+/// same moment do it one after the other, and neither writes over what the other kept. A change that comes to nothing (`Gone`, `Full`, `Refused`) writes nothing. The views that the file has after, and what the
+/// change came to; where it could not be made the file is as it was.
+pub(super) fn change_file(path: &Path, change: &Change) -> Result<(Views, Done), NotKept> {
+    let _turn = Turn::take(path)?;
+    let mut views = current(path).ok_or(NotKept::Unreadable)?;
+    let done = views.apply(change);
+    if matches!(done, Done::Made(_)) && !views.save_to(path) {
+        return Err(NotKept::Unwritten);
+    }
+    Ok((views, done))
+}
+
+/// The views that the file at `path` has, for a change that is about to be written over it. None when the file is there and cannot be read: it is not written over. A file that is not there is no views. One that is
+/// not views (a hand or a crash made it) or is past the room that views need is kept beside as `.bad` first, as `load` keeps one, and is no views either: the change is made on nothing, and the copy is what was
+/// there; where that copy cannot be kept the file is not written over either.
+fn current(path: &Path) -> Option<Views> {
+    use std::io::ErrorKind::NotFound;
+    match std::fs::metadata(path) {
+        Err(error) if error.kind() == NotFound => return Some(Views::default()),
+        Err(_) => return None,
+        Ok(meta) if meta.len() <= MOST_BYTES => match std::fs::read(path) {
+            Ok(bytes) => {
+                if let Ok(views) = serde_json::from_slice::<Views>(&bytes) {
+                    return Some(views.sane());
+                }
+                if bytes.iter().all(u8::is_ascii_whitespace) {
+                    return Some(Views::default());
+                }
+            }
+            Err(error) if error.kind() == NotFound => return Some(Views::default()),
+            Err(_) => return None,
+        },
+        Ok(_) => {}
+    }
+    atomic_file::set_aside(path, atomic_file::Aside::Copy).ok().map(|_| Views::default())
+}
+
+/// The turn to change the file: `NAME.lock` beside it, locked for as long as this value lives (`flock` on Unix, `LockFileEx` on Windows). The lock belongs to the open file, so the system lets go of it when the
+/// process ends, however it ends.
+struct Turn(Option<std::fs::File>);
+
+impl Turn {
+    /// The turn is waited for, up to `TURN_WAIT`. Where there is no folder yet (no file to meet in), where the lock file cannot be made and where the place does not know locks (some network disks), the change goes on
+    /// without a turn, as it did before windows met in a file; a turn that another holds for the whole wait is `Busy`.
+    fn take(path: &Path) -> Result<Turn, NotKept> {
+        #[cfg(unix)]
+        use crate::os_fs::OpenOptionsExt as _;
+        let Some(name) = path.file_name().filter(|_| path.parent().is_some_and(Path::is_dir)) else { return Ok(Turn(None)) };
+        let mut lock = name.to_os_string();
+        lock.push(".lock");
+        let mut options = std::fs::OpenOptions::new();
+        options.create(true).truncate(false).write(true);
+        // The lock file holds nothing, so no one gains by reading it; the mode is for the Unix account of a shared machine.
+        #[cfg(unix)]
+        options.mode(0o600);
+        let Ok(file) = options.open(path.with_file_name(lock)) else { return Ok(Turn(None)) };
+        let started = Instant::now();
+        loop {
+            match os_socket::try_lock(&file) {
+                Lock::Taken => return Ok(Turn(Some(file))),
+                Lock::Unknown => return Ok(Turn(None)),
+                Lock::Busy if started.elapsed() >= TURN_WAIT => return Err(NotKept::Busy),
+                Lock::Busy => std::thread::sleep(Duration::from_millis(2)),
+            }
+        }
+    }
+}
+
+impl Drop for Turn {
+    /// The turn is let go of by name and not by closing the file: a lock that is let go of by closing stays until every copy of the descriptor is closed (a program that another thread starts has one for a moment),
+    /// and the next change would be told `Busy` by a lock that nobody holds.
+    fn drop(&mut self) {
+        if let Some(file) = &self.0 {
+            os_socket::unlock(file);
+        }
     }
 }
 
@@ -272,3 +435,7 @@ pub(super) mod kept_for_test {
 #[cfg(test)]
 #[path = "view_sets_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "view_sets_merge_tests.rs"]
+mod merge_tests;
