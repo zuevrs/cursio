@@ -121,6 +121,7 @@ impl Sim {
         self.asked.borrow().clone()
     }
 
+    #[cfg(unix)]
     fn events(&self) -> Vec<String> {
         self.events.borrow().clone()
     }
@@ -170,17 +171,17 @@ impl Outside for Sim {
 
     fn agents_step(&self, at: usize, plan: &[Has]) -> Option<Vec<Trouble>> {
         let mut trouble = Vec::new();
-        for asked in plan.iter().filter(|has| has.at(at)) {
+        for whom in plan.iter().filter(|has| has.at(at)) {
             if self.cut_after.get() == Some(self.asked.borrow().len()) {
                 panic!("the power went out");
             }
-            self.asked.borrow_mut().push((at, asked.agent));
-            if self.shut.borrow().contains(&(at, asked.agent)) {
-                trouble.push(Trouble { agent: asked.agent, text: format!("{:?}: its file is shut", asked.agent) });
+            self.asked.borrow_mut().push((at, whom.agent));
+            if self.shut.borrow().contains(&(at, whom.agent)) {
+                trouble.push(Trouble { agent: whom.agent, text: format!("{:?}: its file is shut", whom.agent) });
                 continue;
             }
             // What is taken out is whatever the agent has of that part, as a real take-out does: the plan only says whom to ask.
-            if let Some(has) = self.agents.borrow_mut().iter_mut().find(|has| has.agent == asked.agent) {
+            if let Some(has) = self.agents.borrow_mut().iter_mut().find(|has| has.agent == whom.agent) {
                 match at {
                     0 => has.hooks = false,
                     1 => has.skill = false,
@@ -292,7 +293,7 @@ fn what_gained_something_of_cursios_after_the_plan_was_confirmed_is_left_alone_b
     sim.gains(has(VendorId::Codex, true, false, false, false));
     sim.mends();
     let now = sim.agents_have();
-    assert!(now.iter().any(|one| *one == gemini) && now.iter().any(|one| one.agent == VendorId::Claude && one.tools), "all of it is there when the try is made: {now:?}");
+    assert!(now.contains(&gemini) && now.iter().any(|one| one.agent == VendorId::Claude && one.tools), "all of it is there when the try is made: {now:?}");
     let tried = try_again(&host, &sim, &mut ticks);
     assert_eq!(tried, [(2, vec![VendorId::Codex])], "only the step that failed, only for the agent that it failed for");
     assert_eq!(sim.asked()[first.len()..], [(2, VendorId::Codex)]);
@@ -352,9 +353,13 @@ fn still_there(path: &Path) -> bool {
 #[cfg(unix)]
 struct Shut {
     inside: Inside,
-    refused: Rc<RefCell<Vec<PathBuf>>>,
-    tried: Rc<RefCell<Vec<PathBuf>>>,
+    refused: Paths,
+    tried: Paths,
 }
+
+/// A list of places that the test and its disk both hold (a named type, so that clippy's `type_complexity` has nothing to say).
+#[cfg(unix)]
+type Paths = Rc<RefCell<Vec<PathBuf>>>;
 
 #[cfg(unix)]
 impl Disk for Shut {
@@ -372,7 +377,7 @@ impl Disk for Shut {
 
     fn unlink(&self, at: &Path) -> std::io::Result<()> {
         self.tried.borrow_mut().push(at.to_path_buf());
-        if self.refused.borrow().iter().any(|path| path == at) { Err(std::io::ErrorKind::PermissionDenied.into()) } else { self.inside.unlink(at) }
+        if self.refused.borrow().contains(&at.to_path_buf()) { Err(std::io::ErrorKind::PermissionDenied.into()) } else { self.inside.unlink(at) }
     }
 
     fn make_dir(&self, dir: &Path) -> std::io::Result<()> {
@@ -387,7 +392,7 @@ impl Disk for Shut {
 /// A second link of Cursio's, in `~/bin`, which the disk will not take away, beside the one in `~/.local/bin` that `world` made. Returns that second link, the links that are refused and what was asked
 /// of the disk.
 #[cfg(unix)]
-fn with_a_second_link_that_is_refused(host: &mut Host) -> (PathBuf, Rc<RefCell<Vec<PathBuf>>>, Rc<RefCell<Vec<PathBuf>>>) {
+fn with_a_second_link_that_is_refused(host: &mut Host) -> (PathBuf, Paths, Paths) {
     let second = host.home().join("bin").join("cursio");
     std::fs::create_dir_all(second.parent().unwrap()).unwrap();
     crate::os_fs::symlink(host.gathered.binary.as_ref().expect("the program of the app"), &second).unwrap();
