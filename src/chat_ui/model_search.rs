@@ -277,7 +277,7 @@ pub(super) fn context_plan(control: &chat_options::ModelControl) -> Vec<Line<'_>
 /// A menu that begins with a field to search in. `fill` puts the rest of the menu in for what is typed so far (nothing, when it opens);
 /// it is the same for every query, so that the menu has one shape and the field is all that is added. When the words change the menu is
 /// made again, with the field the same one, and the first row that is left is the one that is lit: Enter takes it. `view` is the chat,
-/// which is told where the field is once the keyboard is in it, for a script's `type` to say its words there. `walk` is how many presses of the arrow down
+/// which is told where the field is as the menu is made, for a script's `type` to say its words there while the keyboard is in it. `walk` is how many presses of the arrow down
 /// light the model in use where it is far down the list (`presses_to_in_use`): the menu is walked to it as it is first drawn, so that it opens with that row
 /// in sight, and the keyboard is on that row and not on the field.
 pub(super) fn with_field(
@@ -298,7 +298,7 @@ pub(super) enum Takes {
     /// The list is a menu of its own: the field has the keyboard as the menu opens.
     AtOpen,
     /// The list is a row of another menu, which makes it when that menu is made and draws it only while its row is lit: the field has the keyboard when the keyboard goes into the list (the arrow
-    /// to the right on its row), and not when the row is only passed by or pointed at, or the menu opens.
+    /// to the right on its row), and not when the row is only passed by or pointed at, or the menu opens. The draw of the field's row sees the keyboard come in (`Arrival`).
     OnEntry,
 }
 
@@ -321,9 +321,11 @@ pub(super) fn with_field_asking(
     let known = field.downgrade();
     // The walk is made once, by the first draw of the field's row: it is the first time that the menu is on the screen to take the presses.
     let (walks, walk) = (walk.is_some(), Rc::new(Cell::new(walk)));
+    // A list that is a row of another menu is not given the keyboard as it is made: the draw of its field's row gives it when the key that enters the list has put it there.
+    let arrival = matches!(takes, Takes::OnEntry).then(|| Arrival { own: gpui_kit::Focusable::focus_handle(&menu, cx), field: focus.clone(), taken: Rc::new(Cell::new(false)) });
     // The field is given to what makes the menu each time, not kept by it: what the field's listener holds lives as long as the field, and
     // a field that held itself would never be let go of when its menu is shut.
-    let build = Rc::new(move |menu: PopupMenu, query: &str, field: &Entity<Field>| fill(menu.item(field_item(field, live.clone(), walk.clone())), query));
+    let build = Rc::new(move |menu: PopupMenu, query: &str, field: &Entity<Field>| fill(menu.item(field_item(field, live.clone(), walk.clone(), arrival.clone())), query));
     {
         let build = build.clone();
         cx.subscribe_in(&field, window, move |menu: &mut PopupMenu, field, _: &FieldEvent, window, cx| {
@@ -333,36 +335,46 @@ pub(super) fn with_field_asking(
         })
         .detach();
     }
-    match takes {
-        // The menu takes the keyboard for itself as it opens, after it is made: the field has it after that, so that what is typed is what
-        // is searched for, and the first press of the arrow down begins at the first row.
-        Takes::AtOpen => window.defer(cx, move |window, cx| {
+    // After the menu is made, whatever way the keyboard comes to the field: the chat is told where the field is, for a script's `type` to say its words there (`type_text` asks whether the field has the
+    // keyboard, so a list that is not the one in use is not typed into). A menu of its own takes the keyboard for itself here: the field has it after that, so that what is typed is what is searched
+    // for, and the first press of the arrow down begins at the first row.
+    window.defer(cx, move |window, cx| {
+        if matches!(takes, Takes::AtOpen) {
             focus.focus(window, cx);
             // A menu that is walked to the model in use (`walk`) is walked from where it begins, with no row lit.
             if !walks {
                 press_down(1, window, cx);
             }
-            view.update(cx, |chat, _| chat.model_search = Some(known)).ok();
-        }),
-        // A list that is a row of another menu is made when that menu is, long before it is on the screen, and the key that enters it has lit its first line, which is the row of the field: the
-        // first press of the arrow down goes to the first row under it. The field has the keyboard when it comes into the list, if the list still has it when that is done: a list that is shut
-        // by then (a row was pressed, Escape) does not take it from where the menu gave it back.
-        Takes::OnEntry => {
-            let own = gpui_kit::Focusable::focus_handle(&menu, cx);
-            let watching = own.clone();
-            cx.on_focus_in(&watching, window, move |_, window, cx| {
-                let (own, focus, view, known) = (own.clone(), focus.clone(), view.clone(), known.clone());
-                window.defer(cx, move |window, cx| {
-                    if own.contains_focused(window, cx) {
-                        focus.focus(window, cx);
-                        view.update(cx, |chat, _| chat.model_search = Some(known)).ok();
-                    }
-                });
-            })
-            .detach();
+        }
+        view.update(cx, |chat, _| chat.model_search = Some(known)).ok();
+    });
+    build(menu, "", &field)
+}
+
+/// What gives the keyboard to the field of a list that is a row of another menu (`Takes::OnEntry`). The row of the field asks it as it is drawn, which is only while the list is lit: the key
+/// that enters the list (the arrow to the right on its row) gives the keyboard to the list's own handle, and the next draw sees it there and sends it on to the field, once. A focus event would
+/// say the same, but the window drops the focus paths of its frames while it is not in front (`Window::draw`), and in a scripted run the key to the right left the keyboard on the list for good:
+/// the draw is what every frame has.
+#[derive(Clone)]
+struct Arrival {
+    /// The handle of the list: the keyboard is in it or in what is in it (the field) once the list is entered.
+    own: FocusHandle,
+    field: FocusHandle,
+    /// Whether the keyboard was sent on since the list was entered, so that a key that moves it off the field is not undone by the next draw. The list is not entered while the keyboard is
+    /// elsewhere (the menu's own rows have it while the list is only lit or pointed at), which is how it is let go of.
+    taken: Rc<Cell<bool>>,
+}
+
+impl Arrival {
+    /// Asked by each draw of the field's row. A focus is not moved inside a draw, so the move is made when the draw is over.
+    fn asked(&self, window: &mut Window, cx: &mut App) {
+        if !self.own.contains_focused(window, cx) {
+            self.taken.set(false);
+        } else if !self.field.contains_focused(window, cx) && !self.taken.replace(true) {
+            let field = self.field.clone();
+            window.defer(cx, move |window, cx| field.focus(window, cx));
         }
     }
-    build(menu, "", &field)
 }
 
 /// Lights the first row that is left, as the arrows would. The menu cannot be told which row to light, and it starts at its first item
@@ -380,12 +392,15 @@ fn press_down(times: usize, window: &mut Window, cx: &mut App) {
 }
 
 /// The row of the field (`field_row`), with a hairline under it. It cannot be chosen and is not lit when it is pointed at; it is `chat-model-search` to a script.
-fn field_item(field: &Entity<Field>, live: LiveTheme, walk: Rc<Cell<Option<usize>>>) -> PopupMenuItem {
+fn field_item(field: &Entity<Field>, live: LiveTheme, walk: Rc<Cell<Option<usize>>>, arrival: Option<Arrival>) -> PopupMenuItem {
     let field = field.clone();
     crate::controls::menu_item(move |window, cx| {
         // An action reaches only what has been drawn: the arrows are pressed when this draw is over, and the menu scrolls to the row that the last of them lights.
         if let Some(presses) = walk.take() {
             window.defer(cx, move |window, cx| press_down(presses, window, cx));
+        }
+        if let Some(arrival) = &arrival {
+            arrival.asked(window, cx);
         }
         let theme = live.get();
         let row = named(field_row(&theme, &field, cx), || "chat-model-search".to_string());

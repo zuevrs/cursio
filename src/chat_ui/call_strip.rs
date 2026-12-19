@@ -479,13 +479,13 @@ impl ChatView {
 
     /// The text of the conversation that is on, as a way of the strip beside the gear: a picture of lines. A press takes the Thread to the row where the conversation's first message stands, as the
     /// line that the call leaves takes it there (`show_call_words`), with the strip, the field and what is typed in it where they were; where the Thread is away from its latest the same
-    /// press is the way back to it (the list's own `Back to the latest` does the same), and the picture is lit while it is away. It is a stop of the Tab key like the words beside it.
+    /// press is the way back to it (the list's own `Back to the latest` does the same), and the picture is lit while it is away, where the pill is offered (`is_above_the_latest`). It is a stop of the Tab key like the words beside it.
     pub(super) fn call_text_way(&self, cx: &mut Context<Self>) -> Option<Way> {
         match self.call.as_ref().map(|model| &model.what) {
             Some(What::Call { snapshot }) if !matches!(snapshot.phase, Phase::Ended(_)) => {}
             _ => return None,
         }
-        let away = !self.list.read(cx).is_following_tail();
+        let away = self.is_above_the_latest(cx);
         let view = cx.entity().downgrade();
         let tip = if away { tr!("Back to the latest") } else { tr!("Text of the call") };
         let way = Way::icon("call-text", assets::LIST, tip, move |_: &ClickEvent, window, cx| {
@@ -497,7 +497,7 @@ impl ChatView {
     /// The press on the text of the conversation: the Thread goes back to its latest row where it is away from it, and else to where the conversation's words begin. The keyboard stays where it was:
     /// in the field, where a draft is typed, or on the way if the press was made with a key.
     pub(super) fn call_text_pressed(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        if !self.list.read(cx).is_following_tail() {
+        if self.is_above_the_latest(cx) {
             self.list.update(cx, |list, cx| list.glide_to_end(cx));
             return;
         }

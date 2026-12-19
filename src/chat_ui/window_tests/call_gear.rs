@@ -1,12 +1,13 @@
 //! The gear of the strip of a spoken conversation (`call_gear.rs`) in a window of GPUI's test context: it stands in the strip beside End while a conversation that has begun goes on and nowhere else, it
 //! makes neither the strip nor the field taller, a press (or Enter on it) opens its menu over the Thread, a row that acts asks the window for what it says and puts the menu away, Escape puts it away
-//! and asks nothing, and in both the unsent draft, its caret and the keyboard are where they were. The conversation is the window's (`shell/call.rs`, with its own tests): here the Thread is given
-//! its model by hand, and no microphone is opened, nothing is said aloud and no agent runs.
+//! and asks nothing, and in both the unsent draft, its caret and the keyboard are where they were. A list of the menu is gone into by the arrow that points at it and a choice in it is made with the keys
+//! alone, and the list of the voices has a field that has the keyboard once the list is gone into and finds the voices by the words that are typed there. The conversation is the window's
+//! (`shell/call.rs`, with its own tests): here the Thread is given its model by hand, and no microphone is opened, nothing is said aloud and no agent runs.
 
 use super::composer_axis::drawn_in;
 use super::menus_and_slash::drawn_again;
 use super::mentions_and_drafts::click_on;
-use super::message_time::{Boxes, at};
+use super::message_time::{Boxes, at, middle};
 use super::*;
 use crate::call_panel::{CallChoice, CallPanelEvent, Gear, Model, What};
 use crate::chat_ui::call_gear::Row;
@@ -260,22 +261,111 @@ fn a_row_that_cannot_be_pressed_asks_nothing_and_the_menu_is_still_put_away_by_e
     assert_eq!(field(cx, handle, &view), before, "and the draft and the keyboard are where they were");
 }
 
-#[gpui_kit::test]
-fn a_choice_of_a_list_is_made_with_the_keys_and_asks_the_window_what_it_says_with_the_draft_where_it_was(cx: &mut TestAppContext) {
+/// The arrow that goes into a list of the menu that is drawn: the one that points at the list. The menu opens its lists on the side that has the room for them, so in a window with less room than they
+/// need to the right of the gear they stand on its left, and the key that goes in is the arrow to the left, as it is in the menus of the system. MENDED: the test pressed the arrow to the right in a window
+/// of 900 points, where the lists stand on the left of the menu, and the key went nowhere (a menu that is pressed on the arrow that does not point at its list leaves the keyboard on its own lines).
+fn arrow_into(drawn: &Boxes, row: &str) -> &'static str {
+    let (menu, row) = (middle(at(drawn, MENU)), middle(at(drawn, row)));
+    if row.0 < menu.0 { "left" } else { "right" }
+}
+
+/// The first speed of the list of the speeds, chosen with the keys alone in a window of `width` points (the window of the other tests where none is said): the keyboard goes down the lines of the menu to the
+/// speed, goes into its list by the arrow that points at it, and Enter takes the first of its rows; the window is asked for it once, the menu goes, and the draft, the caret and the keyboard are where they were.
+fn a_speed_by_the_keys(cx: &mut TestAppContext, width: Option<f32>) {
     let (_guard, handle, _terminal, view, asked) = with_the_gear(cx, Phase::Idle, true);
+    if let Some(width) = width {
+        cx.update_window(handle, |_, window, cx| drawn_in(window, cx, width)).unwrap();
+    }
     with_a_draft(cx, handle, &view);
     let before = field(cx, handle, &view);
     open_the_gear(cx, handle);
     // The lines that can be chosen, from the top: the way of listening, the language, the voice and the speed. The list of the speeds opens beside its line, and the first of its rows is lit by the key
     // that enters it.
-    for _ in 0..4 {
+    for _ in 0..3 {
         press(cx, handle, "down");
     }
-    let names = press(cx, handle, "right");
+    let lit = press(cx, handle, "down");
+    let arrow = arrow_into(&lit, "chat-call-gear-speed-slow");
+    let names = press(cx, handle, arrow);
     assert!(names.keys().any(|name| name.starts_with("chat-call-gear-speed-")), "the speeds are drawn beside their line: {:?}", names.keys().collect::<Vec<_>>());
     press(cx, handle, "enter");
-    assert_eq!(*asked.borrow(), [CallPanelEvent::Choose(CallChoice::Speed(SpeechRate::Slow))], "Enter took the first speed of the list and asked for it, once");
+    assert_eq!(*asked.borrow(), [CallPanelEvent::Choose(CallChoice::Speed(SpeechRate::Slow))], "Enter took the first speed of the list and asked for it, once (the arrow {arrow}, a window of {width:?})");
     assert!(!menu_is_open(cx, &view), "the menu is put away");
+    assert_eq!(field(cx, handle, &view), before, "the draft, the caret and the keyboard are where they were");
+}
+
+#[gpui_kit::test]
+fn a_choice_of_a_list_is_made_with_the_keys_and_asks_the_window_what_it_says_with_the_draft_where_it_was(cx: &mut TestAppContext) {
+    a_speed_by_the_keys(cx, None);
+}
+
+#[gpui_kit::test]
+fn a_choice_of_a_list_is_made_with_the_keys_in_a_window_that_has_the_room_for_its_lists_on_the_right_of_the_menu(cx: &mut TestAppContext) {
+    a_speed_by_the_keys(cx, Some(1400.0));
+}
+
+/// Whether the keyboard is in the field that searches the voices: the field that the Thread was told of (`model_search`) has it.
+fn search_has_the_keyboard(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) -> bool {
+    cx.update_window(handle, |_, window, cx| {
+        view.read(cx).model_search.as_ref().and_then(|field| field.upgrade()).is_some_and(|field| field.read(cx).focus.is_focused(window))
+    })
+    .unwrap()
+}
+
+/// A conversation with the gear and a draft that is not sent, the menu open, and the keys that go into the list of the voices: down to the third line that can be chosen (the way of listening, the language,
+/// the voice), and the arrow that points at its list. What it says of the keyboard is what each step of it must leave; `before` is the field as it was.
+fn into_the_voices(cx: &mut TestAppContext) -> (Opened, (String, Position, bool)) {
+    let opened = with_the_gear(cx, Phase::Idle, true);
+    let (handle, view) = (opened.1, opened.3.clone());
+    with_a_draft(cx, handle, &view);
+    let before = field(cx, handle, &view);
+    open_the_gear(cx, handle);
+    for _ in 0..2 {
+        press(cx, handle, "down");
+    }
+    let lit = press(cx, handle, "down");
+    assert!(lit.contains_key("chat-model-search"), "the voices are drawn beside their line with a field to search them: {:?}", lit.keys().collect::<Vec<_>>());
+    assert!(!search_has_the_keyboard(cx, handle, &view), "the keyboard stays on the menu while the line of the voices is only lit");
+    let arrow = arrow_into(&lit, "chat-call-gear-voice-system");
+    press(cx, handle, arrow);
+    drawn_again_in(cx, handle);
+    assert!(search_has_the_keyboard(cx, handle, &view), "the arrow into the list of the voices (the arrow {arrow}) gives the keyboard to its field");
+    assert_eq!(field(cx, handle, &view).0, before.0, "and the draft is what it was");
+    (opened, before)
+}
+
+#[gpui_kit::test]
+fn the_voices_are_searched_by_the_words_that_are_typed_into_their_field_and_enter_takes_the_first_one_left_with_the_draft_where_it_was(cx: &mut TestAppContext) {
+    let ((_guard, handle, _terminal, view, asked), before) = into_the_voices(cx);
+    // The words come as an input method delivers them, to what has the keyboard: the field of the voices.
+    cx.update_window(handle, |_, window, cx| window.input("sam", cx)).unwrap();
+    let found = drawn_again_in(cx, handle);
+    assert!(found.contains_key("chat-call-gear-voice-samantha"), "the voice that says the word stands: {:?}", found.keys().collect::<Vec<_>>());
+    assert!(!found.contains_key("chat-call-gear-voice-system"), "and the one that does not say it is gone: {:?}", found.keys().collect::<Vec<_>>());
+    let draft = field(cx, handle, &view);
+    assert_eq!(draft.0, before.0, "the words went into the search of the voices, and not into the draft");
+    assert_eq!(draft.1, before.1, "and the caret of the draft did not move");
+    press(cx, handle, "enter");
+    assert_eq!(*asked.borrow(), [CallPanelEvent::Choose(CallChoice::Voice("Samantha".into()))], "Enter took the first voice that was left and asked for it, once");
+    assert!(!menu_is_open(cx, &view), "the menu is put away");
+    assert_eq!(field(cx, handle, &view), before, "the draft, the caret and the keyboard are where they were");
+}
+
+#[gpui_kit::test]
+fn what_a_script_types_goes_to_the_search_of_the_voices_and_escape_puts_the_menu_away_with_nothing_asked(cx: &mut TestAppContext) {
+    let ((_guard, handle, _terminal, view, asked), before) = into_the_voices(cx);
+    // The `type` step of a script says its words to what has the keyboard (`type_text`), which is the field of the voices now and the draft again once the menu is away.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_text("sam", window, cx))).unwrap();
+    let found = drawn_again_in(cx, handle);
+    assert!(
+        found.contains_key("chat-call-gear-voice-samantha") && !found.contains_key("chat-call-gear-voice-system"),
+        "the words went into the search of the voices: {:?}",
+        found.keys().collect::<Vec<_>>()
+    );
+    assert_eq!(field(cx, handle, &view).0, before.0, "and none of them into the draft");
+    press(cx, handle, "escape");
+    assert!(!menu_is_open(cx, &view), "Escape put the menu away");
+    assert!(asked.borrow().is_empty(), "and chose nothing: {:?}", asked.borrow());
     assert_eq!(field(cx, handle, &view), before, "the draft, the caret and the keyboard are where they were");
 }
 
