@@ -1860,6 +1860,12 @@ mod decide_tests;
 #[path = "trays_board_answer_tests.rs"]
 mod board_answer_tests;
 
+/// What such a press does to the rail and to the question it was for, with two projects asking the same thing: typed in its own pane and no other,
+/// refused when the question has changed, and the rail's open card left as the person had it.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "trays_board_return_tests.rs"]
+mod board_return_tests;
+
 /// The measure of the Board after its cards took their numbers from the anatomy of the cards (build12_cards_flow): the boxes of the lanes, of a card
 /// closed, asking and open, as they were before.
 #[cfg(all(test, feature = "offscreen"))]

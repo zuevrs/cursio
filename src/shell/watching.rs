@@ -532,6 +532,9 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let mine = self.rail_pending.as_ref().is_some_and(|held| held.serial == serial);
+        // An answer that a card of the Board picked is told to that card, which else says that it is sending it until its note is over; and it is never
+        // kept to be sent when the computer answers again: a person who pressed it on the Board presses it again on the question that is there then.
+        let from_board = self.rail_from_board.take_if(|picked| *picked == serial).is_some();
         // Words that did not get there are the person's own, whatever card is open now: the note says that they did not go, and they are
         // the agent's reply again, once the card has been put in order with the note (`words_back`).
         let words = words.filter(|_| sent.is_err());
@@ -544,6 +547,9 @@ impl Shell {
                     self.rail_pending = None;
                 }
                 self.far.menus.remove(key);
+                if from_board {
+                    self.told_the_board(key, &board_answer::Typed::Over, cx);
+                }
                 if close_card && self.rail_card.as_ref() == Some(key) {
                     self.rail_card = None;
                     self.move_on(key, cx);
@@ -558,8 +564,14 @@ impl Shell {
                 // The ask is still asked, and it is the same one: it goes back to the queue as it was, which is what keeps it from being
                 // told of again as a new one. When nothing reached the computer the answer stays with it, and the card says that it will be
                 // sent again (it is drawn from the queue); the watcher goes on asking the computer, and the answer goes when it is back.
-                let given_back = answers && self.asks.unsent(key, &why, failed.away);
-                if given_back && failed.away {
+                if from_board {
+                    let machine = key.0.as_deref().unwrap_or(tr!("this computer"));
+                    let said = tr_f!("Not sent to {machine}: {why}", machine = machine, why = why);
+                    self.told_the_board(key, &board_answer::Typed::Refused(said), cx);
+                }
+                let keep = failed.away && !from_board;
+                let given_back = answers && self.asks.unsent(key, &why, keep);
+                if given_back && keep {
                     if mine {
                         self.rail_pending = None;
                     }

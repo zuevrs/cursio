@@ -842,6 +842,19 @@ impl Workspace {
         Ok(AnswerKeys { keys, stays_open: crate::menu::leaves_it_open(&menu, option) })
     }
 
+    /// The number of the last thing that the agent of a pane said of itself (its status; the server counts every one it takes): it changes whenever the
+    /// agent says anything, so an answer that was picked while it was one number is not for an agent that says another. None for a pane that says nothing.
+    pub fn pane_status_serial(&self, id: PaneId, cx: &gpui_kit::App) -> Option<u64> {
+        self.panes.get(&id)?.terminal.read(cx).status.as_ref().map(|status| status.serial)
+    }
+
+    /// Whether the agent of a pane has said nothing since `said` was its status number (`pane_status_serial`). When it has, the dialog it shows is the next
+    /// question, or the same one after it was answered where it stands, and the offers that were drawn are not what the press was picked for even when
+    /// the dialog has the very same ones: nothing is made of it.
+    pub fn unchanged_since(&self, id: PaneId, said: Option<u64>, cx: &gpui_kit::App) -> Result<(), Unsent> {
+        if self.pane_status_serial(id, cx) == said { Ok(()) } else { Err(Unsent::Moved) }
+    }
+
     /// Presses keys in a pane one after another, as a person would: a menu
     /// that is read one key at a time would take them all at once for one.
     /// The answer settles what the pane asked: it is no longer news (the rail may tuck), unless its screen asks again a moment later.

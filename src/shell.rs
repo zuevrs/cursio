@@ -530,6 +530,12 @@ pub struct Shell {
     /// What the card of the pane showed when the answer held on the rail was pressed, where it was the choices of a question that a Thread asks
     /// (`thread_offers`): the press goes to a question that still shows exactly that, or to none.
     rail_asked_as: Option<(rail::Key, menu::Menu)>,
+    /// The number (`rail_answers`) of the answer that a card of the Board picked, while it is held or on its way: how it ends is told to that card
+    /// and leaves the rail as it is, for a person who answers on the Board has asked nothing of the rail (`answer_from_board`).
+    rail_from_board: Option<u64>,
+    /// What the agent of a card of the Board had last said of itself (`Workspace::pane_status_serial`) when the answer held for it was picked: the
+    /// answer is typed only while the agent has said nothing since, for one that went on (a new question, with the same offers) asks something else.
+    rail_said: Option<(rail::Key, Option<u64>)>,
     /// How many asks the counts were last told of (those of a muted tab are not counted, `counted_asks`), how many were answered from the
     /// rail, and the last answer that was refused.
     asks_counted: usize,
@@ -843,6 +849,8 @@ impl Shell {
             asks,
             rail_asked: None,
             rail_asked_as: None,
+            rail_from_board: None,
+            rail_said: None,
             asks_counted: 0,
             asks_kept: Vec::new(),
             asks_answered: 0,
@@ -4006,34 +4014,36 @@ impl Shell {
         let Some((label, title)) = picked else {
             return;
         };
-        self.hold_answer(key, option, label, title, window, cx);
+        self.hold_answer(key, option, label, title, false, window, cx);
     }
 
     /// An answer that was picked is held for `[rail] undo` seconds, and then sent (`send_held`), unless it is taken back or another is
     /// picked first. It is what a press on the rail's card comes to (`answer_later`) and what a press on a card of the Board comes to
     /// (`answer_from_board`): the one place that holds an answer, so that the two cannot disagree on how long, on one at a time, or on
-    /// which ask it is for. With no hold (`undo = 0`) it is sent at once.
-    fn hold_answer(&mut self, key: &rail::Key, option: usize, label: String, title: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// which ask it is for. With no hold (`undo = 0`) it is sent at once. `from_board` says that a card of the Board picked it: that card is told
+    /// how it ended, and the rail's own card, and the inbox that follows it, are left as they are (`answered`).
+    #[allow(clippy::too_many_arguments)]
+    fn hold_answer(&mut self, key: &rail::Key, option: usize, label: String, title: String, from_board: bool, window: &mut Window, cx: &mut Context<Self>) {
         let far = self.is_far(key, cx);
         self.send_held(window, cx);
         let hold = self.config.rail.undo;
         self.rail_answers += 1;
         let serial = self.rail_answers;
+        self.rail_from_board = from_board.then_some(serial);
         // The ask that this is the answer to is the one that is shown now: a later ask of the same agent is not answered by it.
         self.rail_asked = self.ask_of(key).map(|ask| (key.clone(), ask));
         // And, where it is the choices of a Thread's question, the card that was pressed: it goes to that very card or to none.
         self.rail_asked_as = self.drawn_offers(key, cx).map(|menu| (key.clone(), menu));
+        // And what the agent had said of itself: a card of the Board is given no number of the ask, so this is what tells its question from the next.
+        self.rail_said = if from_board { Some((key.clone(), self.status_serial_of(key, cx))) } else { None };
         if hold <= 0.0 {
             if far {
                 let held = rail::Pending { key: key.clone(), title, option, label, hold, serial, stage: rail::Stage::Held };
                 self.send_held_far(held, window, cx);
             } else {
                 let typed = self.answer_menu(key, option, Some(&label), cx);
-                self.told_the_board(key, &typed, cx);
-                if !matches!(typed, board_answer::Typed::Stays) {
-                    self.rail_card = None;
-                    self.move_on(key, cx);
-                }
+                self.rail_from_board = None;
+                self.answered(key, &typed, from_board, cx);
             }
             return;
         }
@@ -4052,15 +4062,24 @@ impl Shell {
 
     /// Sends an answer that was held to an agent of a computer that is not open: over ssh, with the card saying so.
     fn send_held_far(&mut self, held: rail::Pending, window: &Window, cx: &mut Context<Self>) {
+        let from_board = self.rail_from_board == Some(held.serial);
+        // The computer reads what the agent asks as it presses, so what the agent had said when a card of the Board was pressed is of no use over ssh.
+        self.rail_said = None;
         // Through the queue first, as an answer typed into a pane here: a second answer to the same ask is not sent.
         if !self.take_ask(&held.key, held.option, cx) {
-            if self.rail_card.as_ref() == Some(&held.key) {
+            if from_board {
+                // The card of the Board that pressed it says why nothing goes, in place of the note of what was to be sent; the rail is left alone.
+                self.rail_from_board = None;
+                let words = self.asks_refused.as_ref().map_or_else(|| tr!("Not sent").to_string(), |refused| refused.words());
+                self.told_the_board(&held.key, &board_answer::Typed::Refused(words), cx);
+            } else if self.rail_card.as_ref() == Some(&held.key) {
                 self.rail_card = None;
             }
             return;
         }
         let job = FarJob::Choose { option: held.option, label: held.label.clone() };
-        self.send_far(held, job, true, window, cx);
+        // The card of the rail is put away by an answer that went from it, not by one that went from the Board.
+        self.send_far(held, job, !from_board, window, cx);
     }
 
     /// Sends the answer that is held, if there is one, without waiting for
@@ -4078,19 +4097,9 @@ impl Shell {
             self.send_held_far(held, window, cx);
             return;
         }
-        // Answered, and the question over: the card of the one that asked has said what it had to. A question that goes on
-        // (a box ticked, the next of several) keeps its card, which shows what comes next.
         let typed = self.answer_menu(&held.key, held.option, Some(&held.label), cx);
-        // A card of the Board that pressed it is told what became of it: the note of the hold goes, or the words say why it was not typed.
-        self.told_the_board(&held.key, &typed, cx);
-        if matches!(typed, board_answer::Typed::Stays) {
-            return;
-        }
-        // The inbox goes on from the card of the one that was answered. A person who has gone to the card of another agent meanwhile keeps it.
-        if self.rail_card.as_ref() == Some(&held.key) {
-            self.rail_card = None;
-            self.move_on(&held.key, cx);
-        }
+        let from_board = self.rail_from_board.take_if(|serial| *serial == held.serial).is_some();
+        self.answered(&held.key, &typed, from_board, cx);
     }
 
     /// Takes back the answer that was held: nothing is sent.
@@ -4104,13 +4113,7 @@ impl Shell {
         if let Some(key) = self.rail_card.clone() {
             self.asks.forget_kept(&key);
         }
-        // A card of the Board that said it was sending it says so no more.
-        if let Some(held) = self.rail_pending.take() {
-            self.told_the_board(&held.key, &board_answer::Typed::Over, cx);
-        }
-        self.rail_pending_task = None;
-        self.rail_asked = None;
-        self.rail_asked_as = None;
+        self.drop_held(cx);
     }
 
     /// The inbox key: the card of the agent that wants the user most, with
