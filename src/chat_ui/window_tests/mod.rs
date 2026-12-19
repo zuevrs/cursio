@@ -1124,6 +1124,8 @@ mod disk_looks;
 mod links_responsive;
 // A draft whose file is in a folder that stops answering: the keys and the frames wait for none of it, nothing is said of a file that the disk did not say, and the words and the other files are kept.
 mod attachment_stall;
+// A message that waits for its moment, with a file in a folder that stops answering: the tick, the frames of its card and the press on `Send now` wait for none of it, and the files that answer keep their say.
+mod later_stall;
 mod shared_index;
 // Words typed on the page of a new pane that has no agent to give them to are kept in the field of the Thread.
 mod start_page_words;

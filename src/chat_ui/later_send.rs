@@ -14,7 +14,7 @@
 
 use super::foot_card::{FootCard, Sign, Way};
 use super::thread_card::Row;
-use super::unsent::{file_mark, file_now, preview};
+use super::unsent::{Looked, file_mark, preview};
 use super::view_draft::with_indent;
 use super::*;
 use crate::later_kept::{self, Claim};
@@ -340,9 +340,12 @@ impl ChatView {
         }
     }
 
-    /// Whether the person may say a held message now: every check of `send_policy::may_say_again` is made again at the press, against the Thread as it is.
-    fn later_may_say(&self, later: &Later, cx: &App) -> bool {
-        send_policy::may_say_again(&later.who, &self.who_now(cx), self.later_facts(cx), &later.files, file_now).is_ok()
+    /// Whether the card of a held message offers `Send now`: every check of `send_policy::may_say_again` is made again, against the Thread as it is. This is asked at every frame, so the files are asked of the
+    /// disk on threads of their own and waited for a blink (`unsent::Looked`): a folder that does not answer holds back its own files for that blink and never the frame, and a file in it stands as it was
+    /// written, which is no word against the message. The press on `Send now` asks again, and waits longer (`later_say_now`).
+    pub(super) fn later_may_say(&self, later: &Later, cx: &App) -> bool {
+        let looked = Looked::of(&later.files, "later", crate::stuck_disk::patience());
+        send_policy::may_say_again(&later.who, &self.who_now(cx), self.later_facts(cx), &later.files, |path| looked.stat(path)).is_ok()
     }
 
     /// `Send now` on a held message: it goes if the Thread is the one it was written for and can be spoken to, as the person's own press, and not otherwise. What an earlier run left of its claim is the
@@ -350,7 +353,16 @@ impl ChatView {
     pub(super) fn later_say_now(&mut self, id: &str, cx: &mut Context<Self>) {
         let now = crate::limits::now();
         let Some(later) = self.at_time.book.item().filter(|later| later.id == id).cloned() else { return };
-        if !self.later_may_say(&later, cx) {
+        // The files are asked again at the press, and a press waits longer than a frame does (`stuck_disk::patience_asked`). A file whose folder does not answer then is not known to be there as it was, so the
+        // message is not said (it would not be known to be the message): the Thread says which file is not answering, and the card stays with the message in it.
+        let looked = Looked::of(&later.files, "later-asked", crate::stuck_disk::patience_asked());
+        if let Some(path) = looked.silent() {
+            let words = tr_f!("{shown} is not answering.", shown = file_name(path));
+            self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+            cx.notify();
+            return;
+        }
+        if send_policy::may_say_again(&later.who, &self.who_now(cx), self.later_facts(cx), &later.files, |path| looked.stat(path)).is_err() {
             cx.notify();
             return;
         }
@@ -379,7 +391,11 @@ impl ChatView {
         let thread = self.later_now(cx);
         let look = Look { now, who: &thread.who, model: &thread.model, rights: &thread.rights, facts: thread.facts, plan: thread.plan.as_ref() };
         let rev = self.at_time.book.rev();
-        match self.at_time.book.look(&look, file_now) {
+        // The tick of the window asks the files as a frame does: on threads of their own, a blink for each folder (`unsent::Looked`). A folder that does not answer holds back its own files for that blink and not the
+        // window, and a file in it stands as it was written: it is neither gone nor changed, so the message is neither held for it nor dropped, and what the others say still decides.
+        let files = self.at_time.book.item().map(|later| later.files.clone()).unwrap_or_default();
+        let looked = Looked::of(&files, "later-due", crate::stuck_disk::patience());
+        match self.at_time.book.look(&look, |path| looked.stat(path)) {
             Some(later) => self.later_dispatch(later, now, cx),
             None if self.at_time.book.rev() != rev => {
                 self.later_save_now(cx);
