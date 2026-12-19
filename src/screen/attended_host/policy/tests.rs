@@ -8,6 +8,7 @@ use serde_json::json;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 mod lease;
+mod outcome;
 
 const THREAD: &str = "thread-1";
 
@@ -216,8 +217,8 @@ fn keys_in(scene: &Scene, grant: &Grant, frame: &Value, field: &str, keys: &[&st
     }))
 }
 
-/// How many keys were put to the window. The fake takes no keys, so a request that was let through ends as a failure there, and one that was refused or asked
-/// about never got that far.
+/// How many keys were put to the window. The fake takes no keys until it is told to (`with_keys`), so a request that was let through ends as a failure there, and one that was
+/// refused or asked about never got that far.
 fn keys_that_reached(scene: &Scene) -> usize {
     scene.fake.seen().iter().filter(|request| request["op"] == "act" && request["action"]["kind"] == "key").count()
 }
@@ -331,6 +332,14 @@ fn everything_selected_and_deleted_asks_the_person_and_no_key_reaches_the_window
 /// A scene with the Do lease lent, and the frame that the agent read.
 fn scene_of_one_lease() -> (Scene, Grant, Value) {
     let scene = scene(Fake::new("Fixture"));
+    let grant = scene.lend(Authority::Do);
+    let frame = scene.frame(&grant);
+    (scene, grant, frame)
+}
+
+/// The same over a window that takes the keys put to it, as a real one does, and stays as it was seen, so that the frame that was read goes on being the one.
+fn scene_of_one_lease_taking_keys() -> (Scene, Grant, Value) {
+    let scene = scene(Fake::new("Fixture").with_keys().with_steady_frames());
     let grant = scene.lend(Authority::Do);
     let frame = scene.frame(&grant);
     (scene, grant, frame)
@@ -780,7 +789,9 @@ fn text_typed_over_a_part_that_a_motion_with_shift_selected_asks_the_person_and_
 
 #[test]
 fn keys_that_write_over_a_part_that_a_motion_with_shift_selected_ask_the_person_and_a_secret_field_is_never_written_over() {
-    let (scene, grant, frame) = scene_of_one_lease();
+    // Mended to a deliberate change: the keys that the yes let through end the selection only when the window took them (a window that refuses them ends nothing, which
+    // `outcome` holds), so this one takes them, and every line below holds as it was.
+    let (scene, grant, frame) = scene_of_one_lease_taking_keys();
     keys_in(&scene, &grant, &frame, "Name", &["shift-up"]);
     assert_eq!(keys_that_reached(&scene), 1, "the selection alone is let through");
     for keys in [&["backspace"][..], &["cmd-x"], &["cmd-v"], &["shift-left", "space"], &["h"]] {
@@ -847,7 +858,8 @@ const BY_CONTROL: [&str; 10] = ["ctrl-h", "ctrl-d", "ctrl-k", "ctrl-y", "CTRL-H"
 
 #[test]
 fn control_keys_that_delete_ask_the_person_after_a_selection_in_every_spelling_and_none_reaches_the_window_unasked() {
-    let (scene, grant, frame) = scene_of_one_lease();
+    // Mended to a deliberate change, as the test above is: the window takes the keys that the yes let through, so that they end the selection.
+    let (scene, grant, frame) = scene_of_one_lease_taking_keys();
     // Nothing is known to be selected: the keys are let through to the window, as the bare delete keys are.
     for key in ["ctrl-h", "ctrl-d", "ctrl-k", "ctrl-y"] {
         keys_in(&scene, &grant, &frame, "Name", &[key]);

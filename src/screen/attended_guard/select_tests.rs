@@ -50,10 +50,13 @@ const LEAVES: &[&[&str]] = &[
     &["cmd-s", "tab", "backspace"],
 ];
 
-/// Lets `request` through and does it, as a host that cleared it does.
+/// Lets `request` through and does it, as a host that cleared it does, and says that it did.
+// Mended to a deliberate change: the note of a selection that keys end is taken away by the host's word that they were delivered (`Guard::delivered`), no longer by their being
+// cleared, so the host that stands in here gives its word, and every line that follows a `done` still holds as it was. What a host that does not say is held to is in `outcome_tests`.
 fn done(guard: &mut Guard, request: &Value, at: Millis) {
     let Verdict::Allow(permit) = guard.decide(request, &facts(), at) else { panic!("{request} was expected to be let through") };
-    guard.execute(permit, &facts(), at).unwrap_or_else(|reason| panic!("{request} was not done: {}", reason.code()));
+    let step = guard.execute(permit, &facts(), at).unwrap_or_else(|reason| panic!("{request} was not done: {}", reason.code()));
+    guard.delivered(step);
 }
 
 /// Does `request`, and asks the person first if the guard wants to, who says yes: a doing that the person has agreed to.
@@ -662,10 +665,12 @@ fn by_control() -> impl Iterator<Item = &'static str> {
     DELETING_BY_CONTROL.iter().chain(PASTING_BY_CONTROL.iter()).copied()
 }
 
-/// Lets `request` through and does it for the host `host`, which is the one of the window that it is for.
+/// Lets `request` through and does it for the host `host`, which is the one of the window that it is for, and says that it did.
+// Mended to a deliberate change, as `done` is: the host gives its word that what it cleared was delivered.
 fn done_in(guard: &mut Guard, request: &Value, host: &Facts, at: Millis) {
     let Verdict::Allow(permit) = guard.decide(request, host, at) else { panic!("{request} was expected to be let through") };
-    guard.execute(permit, host, at).unwrap_or_else(|reason| panic!("{request} was not done: {}", reason.code()));
+    let step = guard.execute(permit, host, at).unwrap_or_else(|reason| panic!("{request} was not done: {}", reason.code()));
+    guard.delivered(step);
 }
 
 #[test]

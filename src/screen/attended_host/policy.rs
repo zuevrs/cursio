@@ -9,6 +9,9 @@
 //! Looking and pointing are one thing and working is another, and what the person's yes was for is the lease's own word, not the request's: a lease to look is no right to work, a
 //! display is only ever looked at, a lease that is held back does nothing, and a lease that this policy was not told of is not judged at all. The controller says all of it first;
 //! it is said again here (`by_the_lease`), so that nothing done to a window rests on the controller having looked.
+//!
+//! The guard clears a step before the platform has made it. What the platform made of it comes back as the controller's word (`Adapter::delivered`), which the policy gives the guard for the one step
+//! that it let through last: a step that was refused, dropped or never answered is not said, and the guard then keeps what it noted of a selection.
 
 use super::super::attended::{self, Adapter, Authority, Code, Controller, Event, Host, LeaseFacts, Op, Response, Scope};
 use super::super::attended_guard::{self as guard, Facts, Guard, Lookup, Reason, Verdict, WindowFacts};
@@ -41,6 +44,9 @@ struct Inner {
     lent: Option<Lent>,
     /// The latest time that the guard was told, which is the controller's clock.
     now: u64,
+    /// The step that was let through last and the Thread it was for, until the platform has said that it was done. Every decision begins by letting it go, so a step whose
+    /// answer never came is never taken for the next one.
+    cleared: Option<(String, guard::Cleared)>,
 }
 
 struct Held {
@@ -106,6 +112,7 @@ impl GuardPolicy {
         let asked = in_the_guards_words(request, &host, &lease);
         let approved = request.get(attended::HOST_KEY).and_then(|host| host.get("approval")).is_some_and(Value::is_string);
         let mut inner = self.inner.locked();
+        inner.cleared = None;
         by_the_lease(request, &lease, &inner)?;
         let now = host.now_ms.max(inner.now);
         inner.now = now;
@@ -121,7 +128,13 @@ impl GuardPolicy {
         }
         let spends = weight_of(host.target.as_ref()) == Some(Risk::Payment);
         match verdict {
-            Verdict::Allow(permit) => inner.guard.execute(permit, &facts, now).map(|_| ()).map_err(|why| refusal(why, &inner, now, spends)),
+            Verdict::Allow(permit) => match inner.guard.execute(permit, &facts, now) {
+                Ok(cleared) => {
+                    inner.cleared = Some((host.thread.clone(), cleared));
+                    Ok(())
+                }
+                Err(why) => Err(refusal(why, &inner, now, spends)),
+            },
             Verdict::Deny(why) => Err(refusal(why, &inner, now, spends)),
         }
     }
@@ -155,6 +168,16 @@ impl Adapter for GuardPolicy {
         match self.decide(request) {
             Ok(()) => Response::yes("allowed").to_value(),
             Err(no) => no.to_value(),
+        }
+    }
+
+    /// The platform did the step that was let through last. The guard is told of it only for the Thread that the step was let through for: a word for any other is no word for this step.
+    fn delivered(&self, thread: &str) {
+        let mut inner = self.inner.locked();
+        if let Some((owner, cleared)) = inner.cleared.take()
+            && owner == thread
+        {
+            inner.guard.delivered(cleared);
         }
     }
 }

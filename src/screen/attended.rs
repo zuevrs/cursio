@@ -1099,6 +1099,11 @@ pub fn forwarded(request: &Request, host: &Host) -> Value {
 /// An adapter, as the controller calls it: the one boundary of the version.
 pub trait Adapter: Send + Sync {
     fn handle(&self, request: &Value) -> Value;
+
+    /// Said to the policy, by the controller, when the platform answered that the step that this policy has just let through for `thread` was done. A policy that
+    /// notes something at the moment it lets a step through, and must not take it back unless the step was done, learns here that it was. A step that is refused, dropped
+    /// or never answered is never said, and the policy then leaves its notes as they are.
+    fn delivered(&self, _thread: &str) {}
 }
 
 impl<F: Fn(&Value) -> Value + Send + Sync> Adapter for F {

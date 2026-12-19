@@ -66,6 +66,10 @@ struct Inner {
     clicks: Vec<String>,
     shown: Vec<String>,
     typed: Vec<(String, String)>,
+    /// Whether it puts keys into the window. A window that cannot take a key refuses it, and the fixture is one until it is told to take them.
+    keys: bool,
+    /// The keys it took, with the name of the element that they were aimed at.
+    keyed: Vec<(String, Vec<String>)>,
     stops: u32,
     pauses: u32,
     resumes: u32,
@@ -114,6 +118,8 @@ impl Fake {
                 clicks: Vec::new(),
                 shown: Vec::new(),
                 typed: Vec::new(),
+                keys: false,
+                keyed: Vec::new(),
                 stops: 0,
                 pauses: 0,
                 resumes: 0,
@@ -142,6 +148,17 @@ impl Fake {
     pub fn with_steady_frames(self) -> Fake {
         locked(&self.inner).steady = true;
         self
+    }
+
+    /// A window that takes the keys that are pressed in it, as a real one does.
+    pub fn with_keys(self) -> Fake {
+        locked(&self.inner).keys = true;
+        self
+    }
+
+    /// Whether the window takes keys from now on: a window that stops taking them while it is worked, because the app is busy or the person has the keyboard, refuses them as the fixture does.
+    pub fn take_keys(&self, takes: bool) {
+        locked(&self.inner).keys = takes;
     }
 
     /// A backend that tells this tree of its window.
@@ -228,6 +245,11 @@ impl Fake {
 
     pub fn typed(&self) -> Vec<(String, String)> {
         locked(&self.inner).typed.clone()
+    }
+
+    /// The keys that it took, in order, with the name of the element that they were aimed at.
+    pub fn keyed(&self) -> Vec<(String, Vec<String>)> {
+        locked(&self.inner).keyed.clone()
     }
 
     pub fn stops(&self) -> u32 {
@@ -386,7 +408,12 @@ impl Inner {
             Some("click") => self.clicks.push(name),
             Some("type") if secure => return no(Code::Protected, "a password is typed by hand"),
             Some("type") => self.typed.push((name, action["text"].as_str().unwrap_or_default().to_string())),
-            _ => return no(Code::Failed, "the fake does only click and type"),
+            Some("key") if secure && self.keys => return no(Code::Protected, "a password is typed by hand"),
+            Some("key") if self.keys => {
+                let keys = action["keys"].as_array().map(|keys| keys.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+                self.keyed.push((name, keys));
+            }
+            _ => return no(Code::Failed, "the fake does only click and type, and keys once it is told to take them"),
         }
         if !self.steady {
             self.frame += 1;

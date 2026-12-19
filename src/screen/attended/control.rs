@@ -827,6 +827,12 @@ impl Controller {
             return refusal.into();
         }
         let done = self.ask(&adapter, &sent);
+        // The policy let the step through before the platform made it, and only the platform's answer says that it was made: a step that it refused, or dropped because the
+        // person took over, is never said to the policy, which then leaves what it noted of the step as it was. The word is given before the lease is looked at again, for a
+        // step that went out has gone out whatever became of the lease.
+        if done.ok {
+            let _ = crate::window_log::catch_quietly(std::panic::AssertUnwindSafe(|| guard.delivered(&asker.thread)));
+        }
         match self.reconcile(&lease, &done, matches!(intent, Intent::Work(_))) {
             Ok(()) => {
                 // A step that was done is looked at once more, so that the agent is told what it came to and not only that it was sent. A lease that lapsed while the

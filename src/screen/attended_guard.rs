@@ -32,7 +32,10 @@
 //! that a menu, a click that selects (two or three in a row, with shift, a drag), a field that selects its text when it
 //! takes the focus, the person or the app made is not known to it, and is not asked about. Nor does a press, a click or
 //! a scroll make a selection, end one or change it: it only leaves what the keys made as it was. Another control letter
-//! is not read as editing: which of them an app takes so is the app's, and no host says.
+//! is not read as editing: which of them an app takes so is the app's, and no host says. A selection is noted when the keys
+//! that make it are cleared, but only the host's word that the keys that end it were delivered takes the note away
+//! (`Guard::delivered`): keys that failed, that were dropped or that have no word yet ended nothing, and a delete or a text
+//! that follows asks again.
 
 use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
@@ -1013,10 +1016,14 @@ impl Permit {
 }
 
 /// The right to do one thing, and only that: what `Guard::execute` gives for a permit whose conditions still hold at
-/// the moment of the doing. The host does what `request` says and then lets this go; it cannot be copied.
+/// the moment of the doing. The host does what `request` says and then lets this go; it cannot be copied. A host that
+/// did all of it says so with `Guard::delivered`, and a `Cleared` that is let go of without that says nothing: what the
+/// guard noted of a selection when it cleared the keys then stays, for it does not know that they were done.
 #[derive(Debug)]
 pub(crate) struct Cleared {
     request: Request,
+    /// The note of a selection that these keys end, to be taken away when they are delivered.
+    release: Option<Release>,
 }
 
 impl Cleared {
@@ -1027,6 +1034,18 @@ impl Cleared {
     pub(crate) fn op(&self) -> Op {
         self.request.op
     }
+}
+
+/// What the host's word that a cleared step was delivered takes away: the note of the selection that the step ends, and
+/// nothing else.
+#[derive(Debug)]
+struct Release {
+    /// The guard that noted the selection: another one has never heard of this window.
+    guard: Arc<()>,
+    /// Which step it is, so that a word that comes late takes away only the note that its own step waited to end.
+    id: u64,
+    window: String,
+    run: String,
 }
 
 /// What the guard says of a request.
@@ -1247,6 +1266,15 @@ fn fresh(request: &Request, seen: &WindowFacts) -> Result<(), Reason> {
 
 // ---- the guard ----------------------------------------------------------------------------------------------------
 
+/// A window (with the run of its app) where something was selected by keys.
+struct Note {
+    window: String,
+    run: String,
+    /// The latest cleared step that ends this selection, while the host has not said that it was delivered. A note that
+    /// waits for such a word stays as it is: a step that was cleared is not a step that was done.
+    release: Option<u64>,
+}
+
 /// The memory of the policy: what it has been told by the host and nothing that came out of a request. It is in memory
 /// only, and a new one is empty: a lease is never kept across a restart.
 #[derive(Default)]
@@ -1267,8 +1295,11 @@ pub(crate) struct Guard {
     /// The windows (each with the run of its app) where something was selected by keys, everything or a part of it, and
     /// no key has removed it since, the oldest first: a delete there, or text written over it, in a request of its own,
     /// takes away what was selected, so it asks as a delete does. It outlives a lease, for the selection is the window's
-    /// and not the lease's, and what is done in another window leaves it as it is.
-    selected: VecDeque<(String, String)>,
+    /// and not the lease's, and what is done in another window leaves it as it is. Only the host's word that the keys that
+    /// end it were delivered takes a note away (`delivered`).
+    selected: VecDeque<Note>,
+    /// The number of the latest step that was cleared to end a selection.
+    releases: u64,
     /// When Escape was last pressed, if the press can still be the first of two.
     last_escape: Option<Millis>,
     /// The number of the latest question to the person.
@@ -1542,10 +1573,22 @@ impl Guard {
         if request.op == Op::Act {
             self.remember_acted(&request, facts);
         }
-        if matches!(request.op, Op::Act | Op::Replay) {
-            self.remember_selection(&request);
+        let release = if matches!(request.op, Op::Act | Op::Replay) { self.remember_selection(&request) } else { None };
+        Ok(Cleared { request: *request, release })
+    }
+
+    /// Takes the host's word that everything of a step that `execute` cleared was delivered, which is what takes away the
+    /// note of a selection that the step ends. Nothing else does: the guard clears a step before the host has done it, and
+    /// a step that failed, was dropped when the person took over, or was never answered for has ended nothing, so the note
+    /// stays and what follows asks again. The note that is taken away is only the one that this step waited to end: a
+    /// word that comes after a later step has left the window selected again, or has waited to end the note itself,
+    /// leaves it as it is. It spends no yes and grants nothing: the yes that the step used is used up either way.
+    pub(crate) fn delivered(&mut self, cleared: Cleared) {
+        let Some(Release { guard, id, window, run }) = cleared.release else { return };
+        if !Arc::ptr_eq(&guard, &self.token) {
+            return;
         }
-        Ok(Cleared { request: *request })
+        self.selected.retain(|note| !(note.window == window && note.run == run && note.release == Some(id)));
     }
 
     /// Everything that a request must satisfy, against the host's facts. It reads and changes nothing. What it answers
@@ -1619,7 +1662,7 @@ impl Guard {
                     return Err(Reason::ProtectedInput);
                 }
                 // A delete is held against a selection that an earlier request made in this window and nothing has undone.
-                let selected = self.selected.iter().any(|(window, run)| *window == lease.window && *run == lease.identity);
+                let selected = self.selected.iter().any(|note| note.window == lease.window && note.run == lease.identity);
                 let from_action = request.action.as_ref().and_then(|action| action.risk().max(action.deletes_what_is_selected(selected)));
                 let from_window = seen.prompt.then_some(Risk::Permission);
                 Ok([from_action, target.risk, from_window].into_iter().max().flatten())
@@ -1631,24 +1674,35 @@ impl Guard {
         self.acted.iter().any(|(acted, run)| acted == thread && run == identity)
     }
 
-    /// Notes whether what was just cleared leaves something selected in the window of the lease, or takes the note away.
-    /// The note of another window stays as it is: nothing done here says what is selected there.
-    fn remember_selection(&mut self, request: &Request) {
-        let Some(lease) = self.lease.as_ref() else { return };
-        let here = (lease.window.clone(), lease.identity.clone());
-        let before = self.selected.contains(&here);
-        let after = request.action.as_ref().is_some_and(|action| action.leaves_something_selected(before));
-        if before == after {
-            return;
+    /// Notes what the step that was just cleared does to what is selected in the window of the lease. A selection that its
+    /// keys make is noted at once, for a question that was not needed costs a press. A selection that they end is not taken
+    /// off the note here, for the host has not done them yet and may never: the answer is what `delivered` takes away if it
+    /// did. A step that leaves the window selected makes any such wait old. The note of another window stays as it is:
+    /// nothing done here says what is selected there.
+    fn remember_selection(&mut self, request: &Request) -> Option<Release> {
+        let lease = self.lease.as_ref()?;
+        let (window, run) = (lease.window.clone(), lease.identity.clone());
+        let noted = self.selected.iter().position(|note| note.window == window && note.run == run);
+        let after = request.action.as_ref().is_some_and(|action| action.leaves_something_selected(noted.is_some()));
+        match (noted, after) {
+            (None, false) => None,
+            (None, true) => {
+                if self.selected.len() == MOST_SELECTED {
+                    self.selected.pop_front();
+                }
+                self.selected.push_back(Note { window, run, release: None });
+                None
+            }
+            (Some(at), true) => {
+                self.selected[at].release = None;
+                None
+            }
+            (Some(at), false) => {
+                self.releases += 1;
+                self.selected[at].release = Some(self.releases);
+                Some(Release { guard: Arc::clone(&self.token), id: self.releases, window, run })
+            }
         }
-        if before {
-            self.selected.retain(|one| *one != here);
-            return;
-        }
-        if self.selected.len() == MOST_SELECTED {
-            self.selected.pop_front();
-        }
-        self.selected.push_back(here);
     }
 
     /// Notes that the Thread did something in this run of an app, so that a replay is only of another one.
@@ -1746,6 +1800,9 @@ mod restart_tests;
 #[cfg(test)]
 #[path = "attended_guard/races_tests.rs"]
 mod races_tests;
+#[cfg(test)]
+#[path = "attended_guard/outcome_tests.rs"]
+mod outcome_tests;
 #[cfg(test)]
 #[path = "attended_guard/model_tests.rs"]
 mod model_tests;
