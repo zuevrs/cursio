@@ -13,7 +13,8 @@ pub const OUTLINE: &str = "\
   [4] AXSecureTextField \"Password\" = \"hunter2\" enabled at 10,80 200x24
 ";
 
-/// The Mac's adapter as a stand-in with the part of it that matters here: one window, one frame that holds until the person is heard. It keeps what it was asked.
+/// The Mac's adapter as a stand-in with the part of it that matters here: one window, one frame that holds until the person is heard. It keeps what it was asked,
+/// and it names the file of a picture in every look, asked for or not, so that what must never leave the link is seen not to.
 pub fn the_mac(asked: Arc<Mutex<Vec<Value>>>) -> impl Fn(&Value) -> Value + Send + Sync + 'static {
     move |request: &Value| {
         asked.locked().push(request.clone());

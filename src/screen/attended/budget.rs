@@ -115,9 +115,10 @@ pub(super) fn shape(tree: Option<Value>, evidence: Option<Value>, asked: bool) -
     Shaped { tree, evidence: Some(Value::Object(kept)), picture: given }
 }
 
-/// The picture that may go on, and why one that was sent does not.
+/// The picture that may go on, and why one that was sent does not. A picture that was asked for and never came is said too: what an agent asks for is given
+/// or told as not given, and a look is never a yes that is silent about it.
 fn admit(picture: Option<Value>, asked: bool) -> (Option<Value>, Option<&'static str>) {
-    let Some(picture) = picture.filter(|picture| !picture.is_null()) else { return (None, None) };
+    let Some(picture) = picture.filter(|picture| !picture.is_null()) else { return (None, asked.then_some("no picture came")) };
     if !asked {
         return (None, Some("no picture was asked for"));
     }

@@ -2,7 +2,7 @@
 //! budget of looks and pictures for one yes.
 
 use super::rig::Rig;
-use super::{Authority, Event, Grant, MOST_IMAGE_BYTES, MOST_IMAGES, MOST_LOOKS_PER_MINUTE, Stats};
+use super::{Authority, Event, Grant, MOST_IMAGE_BYTES, MOST_IMAGES, MOST_LOOKS_PER_MINUTE, Scope, Stats};
 use crate::screen::tree::{MOST_ELEMENT_TEXT, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS};
 use serde_json::{Value, json};
 
@@ -200,6 +200,40 @@ fn a_picture_that_is_too_large_is_dropped_and_not_counted() {
     assert_eq!(got["evidence"]["image_dropped"], "the picture is too large");
     assert_eq!(rig.controller.stats(THREAD).images, 0);
     assert_eq!(picture(&rig, &grant, &got["frame"])["ok"], true, "a picture that was not given was not used");
+}
+
+#[test]
+fn a_picture_that_was_asked_for_and_never_came_is_said_and_not_counted() {
+    // A backend that sends no picture at all, as one that cannot make one: the look is given, and the agent is told that what it asked for is not given.
+    let (rig, grant) = over(super::fake::Fake::new("Fixture"));
+    let first = rig.look(THREAD, &grant);
+    assert!(first["evidence"].get("image_dropped").is_none(), "a look that did not ask has nothing to say of a picture: {first}");
+    let got = picture(&rig, &grant, &first["frame"]);
+    assert_eq!(got["ok"], true, "the look itself is given: {got}");
+    assert!(got["tree"].is_object() && got["evidence"].get("image").is_none(), "{got}");
+    assert_eq!(got["evidence"]["image_dropped"], "no picture came", "it is never a yes that is silent about it: {got}");
+    assert_eq!(rig.controller.stats(THREAD).images, 0);
+    assert_eq!(picture(&rig, &grant, &got["frame"])["ok"], true, "a picture that was not given was not used");
+}
+
+#[test]
+fn a_look_that_gives_neither_a_tree_nor_a_picture_is_a_refusal_for_a_window_and_for_a_screen() {
+    // A backend that tells no tree: a screen that is looked at by its picture, which was not given. What is left is nothing, and nothing is not a yes.
+    for scope in [Scope::Window, Scope::Display] {
+        let rig = Rig::over(super::fake::Fake::new("Fixture").with_tree(Value::Null));
+        rig.open(THREAD);
+        let grant = rig.controller.grant(THREAD, "w1", scope, Authority::View, 60_000).expect("the person's yes is taken");
+        let look = json!({ "v": 1, "op": "preview", "scope": scope.word(), "lease": grant.lease, "window": grant.window, "generation": grant.generation });
+        let said = rig.ask(&Rig::agent(THREAD), look);
+        assert_eq!((said["ok"].clone(), code(&said)), (json!(false), "failed"), "{scope:?}: {said}");
+        assert!(said.get("tree").is_none() && said.get("evidence").is_none(), "{scope:?}: {said}");
+        assert!(rig.told().iter().all(|event| !matches!(event, Event::Looked { .. })), "{scope:?}: no look was done");
+        let counted = rig.controller.stats(THREAD);
+        assert_eq!((counted.requests, counted.refused, counted.trees, counted.images), (1, 1, 0, 0), "{scope:?}");
+    }
+    // A look that has a tree to give is a look, with a picture asked for or not.
+    let (rig, grant) = over(super::fake::Fake::new("Fixture"));
+    assert_eq!(rig.look(THREAD, &grant)["ok"], true);
 }
 
 #[test]

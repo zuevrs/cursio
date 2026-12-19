@@ -107,6 +107,43 @@ fn what_the_mac_cannot_do_is_refused_and_the_mac_is_not_asked() {
 }
 
 #[test]
+fn a_picture_and_a_look_at_a_screen_are_refused_and_the_mac_is_not_asked_so_nothing_is_captured() {
+    let host = host(Caller::Agent, true);
+    let held = json!({ "v": 1, "op": "preview", "lease": "lease-1", "window": "w1", "generation": "g1", "frame": "f1.0" });
+    let with = |more: Value| {
+        let mut request = held.clone();
+        if let (Some(into), Some(from)) = (request.as_object_mut(), more.as_object()) {
+            into.extend(from.clone());
+        }
+        request
+    };
+    for (name, request) in [("a picture of a window", with(json!({ "image": true }))), ("a look at a screen", with(json!({ "scope": "display" })))] {
+        let (mac, asked) = mac_that_says(looked());
+        let said = mac.handle(&call(request, &host));
+        assert_eq!((said["ok"].clone(), code(&said)), (json!(false), "failed"), "{name}: {said}");
+        assert!(said["reason"].as_str().is_some_and(|words| words.contains("picture")), "the words say what is not given: {said}");
+        assert!(asked.locked().is_empty(), "{name}: the Mac was asked, and would have captured the screen for an answer that cannot be given");
+        let carried = said.to_string();
+        for never in ["/private/tmp", "\"path\"", "\"image\"", "\"tree\""] {
+            assert!(!carried.contains(never), "{name}: {never}: {carried}");
+        }
+    }
+}
+
+#[test]
+fn a_look_that_does_not_ask_for_a_picture_is_asked_of_the_mac_without_one() {
+    let (mac, asked) = mac_that_says(looked());
+    let held = json!({ "v": 1, "op": "preview", "lease": "lease-1", "window": "w1", "generation": "g1", "frame": "f1.0" });
+    for request in [held.clone(), json!({ "v": 1, "op": "preview", "lease": "lease-1", "window": "w1", "generation": "g1" })] {
+        let said = mac.handle(&call(request, &host(Caller::Agent, true)));
+        assert_eq!(said["ok"], true, "{said}");
+    }
+    let asked = asked.locked().clone();
+    assert_eq!(asked.len(), 2);
+    assert!(asked.iter().all(|request| request.get("image").is_none()), "a look that said nothing of a picture is not one that asks the Mac for it: {asked:?}");
+}
+
+#[test]
 fn the_lease_the_controller_holds_is_the_one_the_mac_is_told() {
     let (mac, asked) = mac_that_says(done());
     let request = json!({ "v": 1, "op": "act", "lease": "someone-elses", "window": "w9", "generation": "g9", "frame": "f1.0", "selector": { "ref": "2" }, "action": { "kind": "click" } });
@@ -191,6 +228,7 @@ fn the_mac_says_no_in_its_words_and_the_controller_reads_its_own() {
         ("tree_mismatch", "stale"),
         ("no_element", "not_found"),
         ("secret_field", "protected"),
+        ("secret_in_view", "protected"),
         ("no_accessibility", "failed"),
         ("disabled", "failed"),
         ("occluded", "failed"),

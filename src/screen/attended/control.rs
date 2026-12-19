@@ -714,10 +714,17 @@ impl Controller {
                         // The picture would be of a screen that the tree the agent read is not of.
                         return Refusal::new(Code::Stale, "the screen changed since the tree you read: look again, then ask for the picture").into();
                     }
-                    if seen.ok {
+                    let said = self.told(&lease, seen, request.image);
+                    // A look with nothing in it to look at is not a look that was done: a screen that tells no tree is looked at by its picture, and when
+                    // that did not go on, the agent is told so and is not given a yes that is empty.
+                    let pictured = said.evidence.as_ref().is_some_and(|evidence| evidence.get("image").is_some());
+                    if said.ok && said.lease.is_some() && said.tree.is_none() && !pictured {
+                        return Refusal::new(Code::Failed, "the backend gave neither a tree nor a picture: there is nothing to look at").into();
+                    }
+                    if said.ok {
                         self.announce(Event::Looked { thread: asker.thread.clone() });
                     }
-                    self.told(&lease, seen, request.image)
+                    said
                 }
                 Err(refusal) => refusal.into(),
             };

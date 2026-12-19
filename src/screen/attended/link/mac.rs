@@ -8,16 +8,18 @@
 //! The Thread, the lease, the window and its generation are the host's: they are taken from the lease the controller holds, never from what the agent said.
 //! What the Mac cannot do is refused here and never guessed at: it presses, so a `type`, a `key`, a `scroll` or a `focus` is `failed`; it does not look at what is
 //! around an element, so a selector with `within` is `failed`; it keeps its own pictures in a folder of its own, and a path is not a picture that the controller can
-//! give on, so they are not carried: the tree is the way to look. A place on the screen is the one thing of that kind that is carried, and only one: where the Mac drew its mark for a
-//! point (`Op::Show`), in the points of the screens taken as one, for the host to ring the same element on the strip. A look names no place and a press names none: the controller never
-//! works an element by where it is.
+//! give on, so they are not carried: the tree is the way to look. So a picture that an agent asks for (`image`) is `failed` here, and so is a look at a screen,
+//! which is nothing but a picture: the Mac is not asked, so that nothing is captured for an answer that cannot be given, and a yes is never an empty one.
+//! A place on the screen is the one thing of that kind that is carried, and only one: where the Mac drew its mark for a point (`Op::Show`), in the points of the
+//! screens taken as one, for the host to ring the same element on the strip. A look names no place and a press names none: the controller never works an element
+//! by where it is.
 //!
 //! One order differs. The controller looks at a window before it lends it (the first look of a grant has no lease yet), and the Mac looks only once a lease is armed,
 //! which needs the id of the lease that the controller makes when it lends. The window the person picked and the host bound (`Picked`) answers that first look,
 //! and nothing else: it is what the person chose, said back, and the Mac is not asked.
 
 use super::outline;
-use crate::screen::attended::{Action, Adapter, Caller, Code, Host, Op, Refusal, Request, Response, Selector, VERSION};
+use crate::screen::attended::{Action, Adapter, Caller, Code, Host, Op, Refusal, Request, Response, Scope, Selector, VERSION};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Map, Value, json};
 use std::sync::Mutex;
@@ -93,6 +95,15 @@ impl Adapter for Mac {
 fn asked(request: &Request, host: &Host) -> Result<Value, Refusal> {
     if request.op == Op::Replay {
         return Err(Refusal::new(Code::Failed, "the Mac is asked one step at a time: a replay is a look and then an act for each step"));
+    }
+    // What the Mac makes of a window or a screen is a file in its own folder, and nothing here carries a file or pixels to an agent. A picture that was asked for,
+    // and a look at a screen (which has no tree, only its picture), are refused before the Mac is asked: asking would capture the screen for an answer that cannot
+    // be given.
+    if request.image {
+        return Err(Refusal::new(Code::Failed, "the Mac gives no picture of a window to an agent yet: the tree says what the window shows"));
+    }
+    if request.op == Op::Preview && request.scope == Scope::Display {
+        return Err(Refusal::new(Code::Failed, "a screen is looked at by its picture, which the Mac does not give to an agent yet: nothing was captured"));
     }
     let mut out = Map::new();
     out.insert("v".to_string(), json!(VERSION));
@@ -265,7 +276,7 @@ fn code_of(word: &str) -> Code {
         "own_window" => Code::OwnWindow,
         "stale_frame" | "needs_lookup" | "display_changed" | "tree_mismatch" => Code::Stale,
         "no_element" => Code::NotFound,
-        "secret_field" => Code::Protected,
+        "secret_field" | "secret_in_view" => Code::Protected,
         _ => Code::Failed,
     }
 }

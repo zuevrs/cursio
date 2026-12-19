@@ -20,7 +20,8 @@
 //! - `action`: `{"kind": "click"}`, `{"kind": "type", "text": "..."}`, `{"kind": "key", "keys": ["cmd-s"]}`, `{"kind": "scroll", "lines": 3}`,
 //!   `{"kind": "focus"}`; `"click"` and `"focus"` may be the bare word.
 //! - `scope`: `window` (the default) or `display`; a display is looked at (`preview`) and nothing else is done to it.
-//! - `image`: `true` on a `preview` that also asks for a picture of the screen whose `frame` it gives (so after the tree of that frame was read).
+//! - `image`: `true` on a `preview` that also asks for a picture of the screen whose `frame` it gives (so after the tree of that frame was read). What is
+//!   asked for is given, or said as not given: a window that cannot make the picture says so, and is never taken to have said yes.
 //! - `recipe`: (`replay` only) up to 32 steps of `{"selector": ..., "action": ...}`; with none the Thread's own kept steps are replayed.
 //!
 //! An unknown key, an unknown `op`, a value of the wrong kind or size, or a key an `op` does not take, is refused: this is a boundary of power.
@@ -54,8 +55,10 @@
 //! counted as `omitted`), with no place on the screen in it (`frame`, `rect`, `bounds`, `position`, ...) and no value of a protected element (a field that is
 //! `secure`, or of role `AXSecureTextField`, `password` and the like). A picture goes on only when the `preview` asked for it with `image: true`, for the frame
 //! the agent holds, once for a screen, and `MOST_IMAGES` for one lease; one over `MOST_IMAGE_BYTES` is dropped and said so (`evidence.image_dropped`), and
-//! only `mime`, `width`, `height` and `data` of it are kept. At most `MOST_LOOKS_PER_MINUTE` looks in a minute for one lease: over that is `budget`, and the
-//! window is not asked. `Controller::stats(thread)` counts requests, refusals, trees, frames and pictures for an open Thread; nothing of what was on the screen.
+//! only `mime`, `width`, `height` and `data` of it are kept. A picture that was asked for and that no backend sent is said the same way, and a look that has
+//! neither a tree nor a picture (a screen that is looked at by its picture alone) is `failed`: there was nothing to look at, and that is not a yes. At most
+//! `MOST_LOOKS_PER_MINUTE` looks in a minute for one lease: over that is `budget`, and the window is not asked. `Controller::stats(thread)` counts requests,
+//! refusals, trees, frames and pictures for an open Thread; nothing of what was on the screen.
 //!
 //! The host builds the one controller and hands it to `install`; the code that carries an agent's words into the app calls `door(&Asker, &request)`, which
 //! fails closed until then.

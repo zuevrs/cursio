@@ -32,11 +32,12 @@
 //! is not worked on, since the system could not tell which of the two is meant. `show` only says where an element is (`highlight`), for
 //! the host to draw; the adapter itself has no way to move the mouse, type or post an event.
 //!
-//! The tree comes first. A picture of the window is made only where the tree says too little to work from, and only when macOS has let
-//! this record the screen (asking for that is the host's). A screen is a lease of another kind: it is looked at, with a picture of it,
-//! and never worked on; the grant for it names the screen and the way the screens were set up, and a request for it says `scope:
-//! display`. Pictures go into a folder that only the person can open, the last few are kept, and a pause or the end of the lease takes
-//! them away.
+//! The tree comes first. A picture of a window is made only when a `preview` asks for one (`image`), for the look whose tree the asker holds
+//! (`frame`), and only while the window shows no password field and macOS has let this record the screen (asking for that is the host's):
+//! any of those not so is a refusal and nothing is captured, and a look that does not ask never makes a picture. A screen is a lease of
+//! another kind: it is looked at, with a picture of it, and never worked on; the grant for it names the screen and the way the screens were
+//! set up, and a request for it says `scope: display`. Pictures go into a folder that only the person can open, the last few are kept, and a
+//! pause or the end of the lease takes them away.
 //!
 //! The person stays in charge. A lease that acts is armed only while the keyboard and the mouse can be listened to (a tap that only
 //! listens, which needs Input Monitoring: the host asks for it, this never does). A key, a click, a drag, a scroll or a long move of the
@@ -73,7 +74,7 @@ const MOST_NTH: usize = 50;
 const LONGEST_LEASE: u64 = 30 * 60;
 
 /// The keys of a request. Anything else is refused: there is no place in a request for a consent, a point or a window of one's own.
-const KEYS: [&str; 10] = ["v", "op", "thread", "lease", "window", "generation", "frame", "selector", "action", "scope"];
+const KEYS: [&str; 11] = ["v", "op", "thread", "lease", "window", "generation", "frame", "selector", "action", "scope", "image"];
 /// The keys of a selector: an element by its number in the tree that was shown, or by what it is called.
 const SELECTOR_KEYS: [&str; 4] = ["ref", "role", "label", "nth"];
 /// Words that mean a place on the screen, which no part of a request may carry.
@@ -153,6 +154,8 @@ struct Request {
     selector: Option<Selector>,
     action: Option<Action>,
     scope: Scope,
+    /// A `preview` of a window that asks for a picture of it, for the look (`frame`) whose tree the agent holds. Nothing else makes a picture of a window.
+    image: bool,
 }
 
 /// Why a request was not done. Each has a `code` that a program may rely on and `words` for a person.
@@ -191,6 +194,7 @@ enum Refusal {
     WrongTree,
     NoRecording,
     NoWatch(String),
+    SecretInView,
 }
 
 impl Refusal {
@@ -229,6 +233,7 @@ impl Refusal {
             Refusal::WrongTree => "tree_mismatch",
             Refusal::NoRecording => "no_recording",
             Refusal::NoWatch(_) => "no_input_watch",
+            Refusal::SecretInView => "secret_in_view",
         }
     }
 
@@ -271,6 +276,7 @@ impl Refusal {
             Refusal::WrongTree => "what was read is not in the approved window: it may be another window of the app, so nothing is shown or done".to_string(),
             Refusal::NoRecording => "macOS has not let this record the screen (Screen Recording)".to_string(),
             Refusal::NoWatch(why) => format!("nothing is worked on while the keyboard and the mouse cannot be watched: {why}"),
+            Refusal::SecretInView => "a password field is in the window and a picture of it would show it: the tree says what the window holds".to_string(),
         }
     }
 }
@@ -360,7 +366,12 @@ impl Request {
                     .ok_or_else(|| Refusal::BadRequest("`action` is one of: press".into()))?,
             ),
         };
-        Ok(Request {
+        let image = match object.get("image") {
+            None => false,
+            Some(Value::Bool(asked)) => *asked,
+            Some(_) => return Err(Refusal::BadRequest("`image` is true or false".into())),
+        };
+        let request = Request {
             op,
             thread: word("thread")?,
             lease: word("lease")?,
@@ -370,7 +381,19 @@ impl Request {
             selector: object.get("selector").map(parse_selector).transpose()?,
             action,
             scope,
-        })
+            image,
+        };
+        if request.image {
+            // A picture of a window is of the look whose tree the agent holds: it is asked for in a look, at a window, and names the frame.
+            // A screen is pictured by looking at it.
+            if request.op != Op::Preview || request.scope != Scope::Window {
+                return Err(Refusal::BadRequest("a picture is asked for in a look at a window".into()));
+            }
+            if request.frame.is_none() {
+                return Err(Refusal::BadRequest("a picture is of a frame whose tree is held: give the `frame`".into()));
+            }
+        }
+        Ok(request)
     }
 }
 
@@ -1454,12 +1477,17 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
         let (entry, node) = find(&seen, selector)?;
         object.insert("element".into(), element_evidence(entry, node, &window));
     }
-    // The tree comes first; a picture only where the tree does not say enough to work from.
-    if needs_a_picture(&seen.snapshot)
-        && let Some(object) = evidence.as_object_mut()
-    {
-        let image = picture(session, mac, Of::Window(&window)).unwrap_or_else(|why| json!({ "available": false, "code": why.code() }));
-        object.insert("image".into(), image);
+    // The tree comes first, and a picture of the window is made only when one was asked for, of the look that the agent holds the tree of: the window as it is
+    // now must be that look, and show no password field, and macOS must have let this record. Any of those not so is a refusal, and nothing is captured: a look
+    // that was asked to give a picture is not a yes without one.
+    if request.image {
+        if request.frame.as_deref() != Some(seen.frame.as_str()) {
+            return Err(Refusal::Stale);
+        }
+        if shows_a_password(&seen.roots) {
+            return Err(Refusal::SecretInView);
+        }
+        evidence["image"] = picture(session, mac, Of::Window(&window))?;
     }
     if !interlock.unchanged_since(epoch) {
         session.pictures.forget_all();
@@ -1489,10 +1517,9 @@ fn preview_display(session: &mut Session, mac: &mut impl Mac, armed: &Armed, epo
     ))
 }
 
-/// Whether the tree says too little to work from: fewer than three elements that can be pressed or are called anything. Then, and only
-/// then, is a picture of the window worth making.
-fn needs_a_picture(snapshot: &TreeSnapshot) -> bool {
-    snapshot.refs.iter().filter(|entry| entry.can_press || !entry.label.is_empty()).count() < 3
+/// Whether any element of the window is a field that holds a password: a picture of the window shows it, and nothing here can hide one place of a picture.
+fn shows_a_password(roots: &[AxNode]) -> bool {
+    roots.iter().any(|node| node.is_secure() || shows_a_password(&node.children))
 }
 
 // ---- pictures ---------------------------------------------------------------------------------------------
@@ -3771,27 +3798,190 @@ pub(crate) mod tests {
         assert_eq!(rig.fixture.pictures_taken, 0);
     }
 
+    // Mended to the new fact: a window used to be pictured by the adapter itself wherever its tree said little, which was a capture that no one had asked for.
+    // A picture of a window is made now only for a look that asks for it, after the tree, and its absence is a refusal in a word and not a note.
     #[test]
-    fn a_window_that_its_tree_says_little_of_is_pictured_when_macos_allows_and_told_when_not() {
+    fn a_window_is_pictured_only_when_a_look_asks_for_the_picture_of_the_look_it_holds() {
         let mut rig = Rig::armed(true);
-        // A canvas: one element with no name and nothing to press.
+        // A canvas: one element with no name and nothing to press, so the tree says as little as a tree can.
         rig.fixture.trees.insert(FIXTURE_WINDOW, vec![node("AXGroup", "", (100.0, 100.0, 500.0, 300.0))]);
         let reply = rig.ask(rig.request("preview", json!({})));
         assert_eq!(reply["ok"], true, "{reply}");
+        assert!(reply["evidence"].get("image").is_none(), "a look that did not ask for a picture is not given one: {reply}");
+        assert_eq!(rig.fixture.pictures_taken, 0, "and nothing was captured for it");
+        let frame = reply["evidence"]["frame"].as_str().expect("a frame").to_string();
+        let asked = rig.request("preview", json!({ "frame": frame, "image": true }));
+        let reply = rig.ask(asked.clone());
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert!(reply["tree"].as_str().is_some(), "the tree comes first, and goes with the picture: {reply}");
         let image = &reply["evidence"]["image"];
         assert_eq!(image["available"], true, "{reply}");
         assert_eq!((image["width"].as_u64(), image["height"].as_u64()), (Some(600), Some(400)));
         let path = PathBuf::from(image["path"].as_str().expect("a path"));
         assert!(path.starts_with(&rig.fixture.pictures_in) && path.exists());
-        assert_eq!(rig.fixture.pictures_taken, 1);
-        // Without the permission there is no picture, and the tree still comes: asking for it is the host's.
+        assert_eq!((rig.fixture.pictures_taken, rig.fixture.pictured_ids.clone()), (1, vec![FIXTURE_WINDOW]));
+        // Without the permission the look that asked is refused in the word for it, and nothing is made.
         rig.fixture.record = false;
+        let reply = rig.ask(asked);
+        assert_eq!((reply["ok"].clone(), code(&reply)), (json!(false), "no_recording"), "{reply}");
+        assert!(reply.get("tree").is_none_or(Value::is_null) && reply["evidence"].get("image").is_none(), "{reply}");
+        assert_eq!(rig.fixture.pictures_taken, 1);
+    }
+
+    /// A window whose tree is as little as a tree can be and holds no password field: what stands between a request for its picture and the picture is the request.
+    fn a_canvas(rig: &mut Rig) {
+        rig.fixture.trees.insert(FIXTURE_WINDOW, vec![node("AXGroup", "", (100.0, 100.0, 500.0, 300.0))]);
+    }
+
+    #[test]
+    fn a_look_that_does_not_ask_for_a_picture_makes_none_whatever_its_tree_says() {
+        // A full form, a canvas, and a window with nothing in it: none is pictured, whether the look says `image: false` or says nothing of it.
+        for (what, tree) in [("a form", form()), ("a canvas", vec![node("AXGroup", "", (100.0, 100.0, 500.0, 300.0))]), ("nothing", Vec::new())] {
+            let mut rig = Rig::armed(true);
+            rig.fixture.trees.insert(FIXTURE_WINDOW, tree);
+            let frame = rig.frame();
+            for more in [json!({}), json!({ "frame": frame, "image": false })] {
+                let reply = rig.ask(rig.request("preview", more));
+                assert_eq!(reply["ok"], true, "{what}: {reply}");
+                assert!(reply["evidence"].get("image").is_none(), "{what}: {reply}");
+            }
+            assert_eq!((rig.fixture.pictures_taken, rig.fixture.pictured_ids.len()), (0, 0), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_picture_that_is_asked_for_in_a_way_that_is_not_understood_is_refused_and_nothing_is_captured() {
+        let mut rig = Rig::armed(true);
+        a_canvas(&mut rig);
+        let frame = rig.frame();
+        let no_frame = rig.request("preview", json!({ "image": true }));
+        let reply = rig.ask(no_frame);
+        assert_eq!((reply["ok"].clone(), code(&reply)), (json!(false), "bad_request"), "no frame to picture: {reply}");
+        let table = [
+            ("a word and not a flag", json!({ "image": "yes" })),
+            ("a number and not a flag", json!({ "image": 1 })),
+            ("nothing and not a flag", json!({ "image": null })),
+            ("a screen", json!({ "image": true, "scope": "display" })),
+        ];
+        for (what, more) in table {
+            let mut asked = rig.request("preview", json!({ "frame": frame }));
+            if let (Some(into), Some(from)) = (asked.as_object_mut(), more.as_object()) {
+                into.extend(from.clone());
+            }
+            let reply = rig.ask(asked);
+            assert_eq!((reply["ok"].clone(), code(&reply)), (json!(false), "bad_request"), "{what}: {reply}");
+        }
+        // Only a look takes a picture: the rest of the ops are refused for the key, and nothing is done by them.
+        let save = json!({ "role": "AXButton", "label": "Save" });
+        for op in ["show", "act", "replay"] {
+            let asked = rig.request(op, json!({ "frame": frame, "image": true, "selector": save, "action": "press" }));
+            assert_eq!(code(&rig.ask(asked)), "bad_request", "{op}");
+        }
+        assert!(rig.fixture.pressed.is_empty());
+        assert_eq!((rig.fixture.pictures_taken, rig.fixture.pictured_ids.len()), (0, 0));
+    }
+
+    #[test]
+    fn a_picture_of_a_look_that_is_old_or_of_a_window_that_shows_a_password_is_refused_and_nothing_is_captured() {
+        let mut rig = Rig::armed(true);
+        a_canvas(&mut rig);
+        let old = rig.frame();
+        // The window changed after the look that the agent holds the tree of, and a frame that was never given is not one either.
+        rig.fixture.trees.get_mut(&FIXTURE_WINDOW).expect("a tree").push(button("New", (100.0, 100.0, 50.0, 20.0)));
+        for frame in [old, "f1.000000000000000000000000".to_string()] {
+            let reply = rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })));
+            assert_eq!(code(&reply), "stale_frame", "{reply}");
+            assert!(reply.get("tree").is_none_or(Value::is_null), "no tree of a look that the agent did not ask about: {reply}");
+        }
+        assert_eq!(rig.fixture.pictures_taken, 0);
+        // The look as it is now is pictured.
+        let frame = rig.frame();
+        assert_eq!(rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })))["ok"], true);
+        assert_eq!(rig.fixture.pictures_taken, 1);
+        // A password field anywhere in the tree, however deep, is in the picture: it cannot be hidden here, so the window is not pictured.
+        let mut rig = Rig::armed(true);
+        let deep = node("AXGroup", "", (100.0, 100.0, 300.0, 100.0));
+        let mut field = node("AXSecureTextField", "", (120.0, 120.0, 100.0, 20.0));
+        field.value = Some("fixture-secret-value".into());
+        rig.fixture.trees.insert(FIXTURE_WINDOW, vec![AxNode { children: vec![AxNode { children: vec![field], ..deep.clone() }], ..deep }]);
+        let frame = rig.frame();
+        let reply = rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })));
+        assert_eq!((reply["ok"].clone(), code(&reply)), (json!(false), "secret_in_view"), "{reply}");
+        assert!(!reply.to_string().contains("fixture-secret-value") && reply.get("tree").is_none_or(Value::is_null), "{reply}");
+        assert_eq!(rig.fixture.pictures_taken, 0);
+        // Looking goes on all the same, with the field in the tree and its value not in it.
         let reply = rig.ask(rig.request("preview", json!({})));
         assert_eq!(reply["ok"], true, "{reply}");
-        let image = &reply["evidence"]["image"];
-        assert_eq!((image["available"].as_bool(), image["code"].as_str()), (Some(false), Some("no_recording")));
-        assert!(reply["tree"].as_str().is_some(), "{reply}");
-        assert_eq!(rig.fixture.pictures_taken, 1);
+        assert!(!reply.to_string().contains("fixture-secret-value"), "{reply}");
+    }
+
+    #[test]
+    fn a_picture_follows_the_window_and_the_lease_that_were_approved_and_nothing_is_captured_otherwise() {
+        type Change = fn(&mut Rig);
+        let cases: [(&str, Change, &str); 14] = [
+            ("the window was closed", |r| r.fixture.windows.retain(|window| window.id != FIXTURE_WINDOW), "window_gone"),
+            (
+                "another process came to have its number",
+                |r| {
+                    r.fixture.windows[0].pid = 9100;
+                    r.fixture.started.insert(9100, FIXTURE_STARTED);
+                },
+                "window_gone",
+            ),
+            ("its process was started again under the same pid", |r| { r.fixture.started.insert(FIXTURE_PID, FIXTURE_STARTED + 5); }, "window_gone"),
+            ("it was made clear glass", |r| r.fixture.windows[0].alpha = 0.0, "window_gone"),
+            (
+                "a window of the same app, title and place came",
+                |r| {
+                    let twin = Window { id: 61, ..r.fixture.windows[0].clone() };
+                    r.fixture.windows.push(twin);
+                },
+                "window_ambiguous",
+            ),
+            ("what is read of it is not in it", |r| shift(r.fixture.trees.get_mut(&FIXTURE_WINDOW).expect("a tree"), 5000.0), "tree_mismatch"),
+            ("the screens were set up again", |r| r.fixture.displays[0].scale = 1.0, "stale_frame"),
+            ("the person took the mouse", |r| { r.session.interlock.pause(Why::Manual); }, "paused"),
+            ("the person took the lease back", |r| { r.session.interlock.revoke(); }, "revoked"),
+            ("the lease ran out", |r| r.fixture.clock += 601_000, "expired"),
+            ("accessibility was taken away", |r| r.fixture.control = false, "no_accessibility"),
+            ("the permission to record was taken away", |r| r.fixture.record = false, "no_recording"),
+            ("it is not the generation that was approved", |r| r.bound.generation = "c1.0000000000000000".into(), "context_mismatch"),
+            ("it is not the window that was approved", |r| r.bound.window = "w9.9.9".into(), "context_mismatch"),
+        ];
+        for (what, change, wanted) in cases {
+            let mut rig = Rig::armed(true);
+            add_decoys(&mut rig.fixture);
+            a_canvas(&mut rig);
+            let frame = rig.frame();
+            change(&mut rig);
+            let reply = rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })));
+            assert_eq!((reply["ok"].clone(), code(&reply)), (json!(false), wanted), "{what}: {reply}");
+            assert!(reply["evidence"].get("image").is_none() && reply.get("tree").is_none_or(Value::is_null), "{what}: {reply}");
+            assert_eq!((rig.fixture.pictures_taken, rig.fixture.pictured_ids.len()), (0, 0), "{what}");
+            only_the_approved_window_was_touched(&rig, what);
+        }
+        // The Thread and the lease are the host's too: another one that is said is not the one that was approved.
+        for (what, more) in [("another Thread", json!({ "thread": "thread-9" })), ("another lease", json!({ "lease": "lease-9" }))] {
+            let mut rig = Rig::armed(true);
+            a_canvas(&mut rig);
+            let frame = rig.frame();
+            let mut asked = rig.request("preview", json!({ "frame": frame, "image": true }));
+            if let (Some(into), Some(from)) = (asked.as_object_mut(), more.as_object()) {
+                into.extend(from.clone());
+            }
+            let reply = rig.ask(asked);
+            assert_eq!((reply["ok"].clone(), code(&reply)), (json!(false), "context_mismatch"), "{what}: {reply}");
+            assert_eq!(rig.fixture.pictures_taken, 0, "{what}");
+        }
+        // The same request is given its picture when nothing has changed: it is what happened that refused it.
+        let mut rig = Rig::armed(true);
+        add_decoys(&mut rig.fixture);
+        a_canvas(&mut rig);
+        let frame = rig.frame();
+        let reply = rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })));
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!((rig.fixture.pictures_taken, rig.fixture.pictured_ids.clone()), (1, vec![FIXTURE_WINDOW]));
+        only_the_approved_window_was_touched(&rig, "a picture that is given");
     }
 
     #[test]
@@ -3931,12 +4121,14 @@ pub(crate) mod tests {
         assert!(rig.session.pictures.kept.is_empty());
         assert_eq!(state_of(&rig), State::Paused(Why::Manual));
         assert_eq!(std::fs::read_dir(&rig.fixture.pictures_in).map(Iterator::count).unwrap_or(0), 0, "nothing is left on the disk");
-        // The same for a window that is pictured because its tree says little.
+        // The same for a window that a look asked to have pictured.
         let mut rig = Rig::armed(true);
         rig.fixture.trees.insert(FIXTURE_WINDOW, vec![node("AXGroup", "", (100.0, 100.0, 500.0, 300.0))]);
+        let frame = rig.frame();
         rig.fixture.takes_over = Some(rig.session.interlock.clone());
-        let reply = rig.ask(rig.request("preview", json!({})));
+        let reply = rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })));
         assert_eq!(code(&reply), "interrupted", "{reply}");
+        assert!(reply["evidence"].get("image").is_none() && reply.get("tree").is_none_or(Value::is_null), "{reply}");
         assert_eq!(std::fs::read_dir(&rig.fixture.pictures_in).map(Iterator::count).unwrap_or(0), 0);
     }
 
@@ -4391,14 +4583,18 @@ pub(crate) mod tests {
         rig.fixture.record = false;
         assert_eq!(code(&rig.ask(rig.request("preview", json!({ "scope": "display" })))), "no_recording");
         assert_eq!(rig.fixture.pictures_taken, 0);
-        // A window goes on being read by its tree, and where a picture would have said more the agent is told that there is none.
+        // A window goes on being read by its tree, and says nothing of a picture that no one asked for; a look that asks for one is told, in the word for the
+        // permission, that there is none (mended to the new fact: it used to be a note in a look that had not asked).
         let mut rig = Rig::armed(true);
         add_decoys(&mut rig.fixture);
         rig.fixture.trees.insert(FIXTURE_WINDOW, vec![node("AXGroup", "", (100.0, 100.0, 500.0, 300.0))]);
         rig.fixture.record = false;
+        let frame = rig.frame();
         let reply = rig.ask(rig.request("preview", json!({})));
         assert_eq!(reply["ok"], true, "{reply}");
-        assert_eq!(reply["evidence"]["image"]["code"], "no_recording", "{reply}");
+        assert!(reply["evidence"].get("image").is_none(), "{reply}");
+        let asked = rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })));
+        assert_eq!((asked["ok"].clone(), code(&asked)), (json!(false), "no_recording"), "{asked}");
         assert!(rig.fixture.pictured_ids.is_empty());
         only_the_approved_window_was_touched(&rig, "no screen recording");
     }
@@ -4491,10 +4687,18 @@ pub(crate) mod tests {
         said.push_str(&rig.fixture.log.join("\n"));
         assert!(!said.is_empty());
         assert!(!said.contains("fixture-secret-value"), "{said}");
-        // A tree that says little is pictured; what is made is a picture of nothing but a size.
+        // A window that holds a password field is not pictured at all, and what is said of it holds no word of the secret.
+        let mut rig = Rig::armed(true);
+        let frame = rig.frame();
+        let reply = rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })));
+        assert_eq!(code(&reply), "secret_in_view", "{reply}");
+        assert!(!reply.to_string().contains("fixture-secret-value"), "{reply}");
+        assert_eq!(rig.fixture.pictures_taken, 0);
+        // One that holds none is, and what is made is a picture of nothing but a size.
         let mut rig = Rig::armed(true);
         rig.fixture.trees.insert(FIXTURE_WINDOW, vec![node("AXGroup", "", (100.0, 100.0, 500.0, 300.0))]);
-        let reply = rig.ask(rig.request("preview", json!({})));
+        let frame = rig.frame();
+        let reply = rig.ask(rig.request("preview", json!({ "frame": frame, "image": true })));
         let path = PathBuf::from(reply["evidence"]["image"]["path"].as_str().expect("a path"));
         let bytes = std::fs::read(&path).expect("the picture");
         assert!(!String::from_utf8_lossy(&bytes).contains("fixture-secret-value"));
