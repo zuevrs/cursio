@@ -5,8 +5,12 @@
 //! words, tells the guard what is true (which Thread the person has open, which window it is, what the element is) and answers in the controller's codes. The guard's lease is
 //! the controller's: it is granted as the person's yes to work is taken and it ends when the lease does, and a lease that the guard does not hold is no lease. Whatever the guard
 //! cannot be told is refused.
+//!
+//! Looking and pointing are one thing and working is another, and what the person's yes was for is the lease's own word, not the request's: a lease to look is no right to work, a
+//! display is only ever looked at, a lease that is held back does nothing, and a lease that this policy was not told of is not judged at all. The controller says all of it first;
+//! it is said again here (`by_the_lease`), so that nothing done to a window rests on the controller having looked.
 
-use super::super::attended::{self, Adapter, Authority, Code, Controller, Event, Host, LeaseFacts, Response};
+use super::super::attended::{self, Adapter, Authority, Code, Controller, Event, Host, LeaseFacts, Op, Response, Scope};
 use super::super::attended_guard::{self as guard, Facts, Guard, Lookup, Reason, Verdict, WindowFacts};
 use super::risk::{self, Risk};
 use crate::unpoisoned::Locked as _;
@@ -33,11 +37,18 @@ struct Inner {
     guard: Guard,
     /// The lease that the guard was given, to be ended with the controller's.
     held: Option<Held>,
+    /// The lease that was lent last, whatever it allows: what the person's yes named is known of a window that is only looked at and pointed at, and not only of one that is worked.
+    lent: Option<Lent>,
     /// The latest time that the guard was told, which is the controller's clock.
     now: u64,
 }
 
 struct Held {
+    thread: String,
+    lease: String,
+}
+
+struct Lent {
     thread: String,
     lease: String,
     /// The app of the window, as the person's yes named it.
@@ -50,7 +61,8 @@ impl GuardPolicy {
     }
 
     /// Joins the guard's lease to the controller's: what is lent to work is granted to the guard as it is taken, and what ends there ends here. A look-only lease is no
-    /// right to work and the guard is given nothing for it. Call it before anything can be lent.
+    /// right to work and the guard is given nothing for it, but the policy is told which window it is, so that what is pointed at is held to the same rules. Call it before
+    /// anything can be lent: a lease that this policy was not told of is not judged, and nothing is done under it.
     pub fn attach(self: &Arc<Self>, controller: &Arc<Controller>) {
         let (policy, held_by) = (Arc::downgrade(self), Arc::downgrade(controller));
         controller.subscribe(move |event: &Event| {
@@ -61,17 +73,21 @@ impl GuardPolicy {
 
     fn heard(&self, controller: &Controller, event: &Event) {
         match event {
-            // One lease is held at a time, so a lease that is lent means every earlier one is over.
-            Event::Lent { thread, app, authority, expires_ms, .. } => {
+            // One lease is held at a time, so a lease that is lent means every earlier one is over. What it allows is the lease's own word, as the controller holds it now.
+            Event::Lent { thread, app, expires_ms, .. } => {
                 let facts = controller.lease_facts(thread);
                 let mut inner = self.inner.locked();
                 inner.end_held();
-                if let (Authority::Do, Some(facts)) = (authority, facts) {
-                    inner.grant(&facts, app, *expires_ms);
+                inner.lent = None;
+                if let Some(facts) = facts {
+                    inner.lend(&facts, app, *expires_ms);
                 }
             }
             Event::Ended { thread, .. } => {
                 let mut inner = self.inner.locked();
+                if inner.lent.as_ref().is_some_and(|lent| lent.thread == *thread) {
+                    inner.lent = None;
+                }
                 if inner.held.as_ref().is_some_and(|held| held.thread == *thread) {
                     inner.end_held();
                 }
@@ -90,6 +106,7 @@ impl GuardPolicy {
         let asked = in_the_guards_words(request, &host, &lease);
         let approved = request.get(attended::HOST_KEY).and_then(|host| host.get("approval")).is_some_and(Value::is_string);
         let mut inner = self.inner.locked();
+        by_the_lease(request, &lease, &inner)?;
         let now = host.now_ms.max(inner.now);
         inner.now = now;
         let facts = self.facts(&inner, &host, &lease);
@@ -102,15 +119,17 @@ impl GuardPolicy {
                 }
             }
         }
+        let spends = weight_of(host.target.as_ref()) == Some(Risk::Payment);
         match verdict {
-            Verdict::Allow(permit) => inner.guard.execute(permit, &facts, now).map(|_| ()).map_err(|why| refusal(why, &inner, now)),
-            Verdict::Deny(why) => Err(refusal(why, &inner, now)),
+            Verdict::Allow(permit) => inner.guard.execute(permit, &facts, now).map(|_| ()).map_err(|why| refusal(why, &inner, now, spends)),
+            Verdict::Deny(why) => Err(refusal(why, &inner, now, spends)),
         }
     }
 
     fn facts(&self, inner: &Inner, host: &Host, lease: &LeaseFacts) -> Facts {
-        // What the person's yes named is what is known of the window's app; a lease that the guard does not hold has no app, and the guard refuses it before it matters.
-        let app = inner.held.as_ref().filter(|held| held.lease == lease.id).map_or("", |held| held.app.as_str());
+        // What the person's yes named is what is known of the window's app, for a lease to look as much as for one to work; a lease that this policy was not told of has none,
+        // and `by_the_lease` refuses it before it matters.
+        let app = inner.lent.as_ref().filter(|lent| lent.lease == lease.id).map_or("", |lent| lent.app.as_str());
         Facts {
             caller: if host.caller == attended::Caller::Agent { guard::Caller::Agent } else { guard::Caller::Bot },
             thread: Some(host.thread.clone()),
@@ -141,7 +160,16 @@ impl Adapter for GuardPolicy {
 }
 
 impl Inner {
-    fn grant(&mut self, facts: &LeaseFacts, app: &str, expires_ms: u64) {
+    /// A lease was lent: which window it is, as the person's yes named it, is kept, and the guard is given the lease only when the lease itself is the right to work a window.
+    /// A look is no right to work, and a display is only ever looked at, whatever else was said of the lease.
+    fn lend(&mut self, facts: &LeaseFacts, app: &str, expires_ms: u64) {
+        self.lent = Some(Lent { thread: facts.thread.clone(), lease: facts.id.clone(), app: app.to_string() });
+        if facts.authority == Authority::Do && facts.scope == Scope::Window {
+            self.grant(facts, expires_ms);
+        }
+    }
+
+    fn grant(&mut self, facts: &LeaseFacts, expires_ms: u64) {
         // The controller's clock at the moment of the yes: the lease has `left_ms` of it left, and it ends at `expires_ms`.
         let now = expires_ms.saturating_sub(facts.left_ms).max(self.now);
         self.now = now;
@@ -156,7 +184,7 @@ impl Inner {
             caller: guard::Caller::Agent,
         };
         if self.guard.grant(given, now).is_ok() {
-            self.held = Some(Held { thread: facts.thread.clone(), lease: facts.id.clone(), app: app.to_string() });
+            self.held = Some(Held { thread: facts.thread.clone(), lease: facts.id.clone() });
         }
     }
 
@@ -167,18 +195,21 @@ impl Inner {
         let _ = self.guard.decide(&stop, &facts, self.now);
     }
 
-    /// What the person is asked: the one thing, and why it needs their own yes.
-    fn question(&self, now: u64) -> String {
+    /// What the person is asked: the one thing, and why it needs their own yes. The guard knows three kinds and money is told as a kind of its own: it is the graver of what is allowed,
+    /// and `spends` says that what the element does is to pay.
+    fn question(&self, now: u64, spends: bool) -> String {
         match self.guard.pending(now).map(|open| open.risk) {
             Some(guard::Risk::Send) => "this sends something and cannot be taken back".to_string(),
             Some(guard::Risk::Delete) => "this deletes something and cannot be taken back".to_string(),
+            Some(guard::Risk::Permission) if spends => "this spends money and cannot be taken back".to_string(),
             Some(guard::Risk::Permission) => "this allows something and cannot be taken back".to_string(),
             None => "this cannot be taken back".to_string(),
         }
     }
 }
 
-/// The request as the guard reads it: the keys of its version, with the Thread, the lease and the window as the controller holds them and not as the agent wrote them.
+/// The request as the guard reads it: the keys of its version, with the Thread, the lease, the window and what the lease is for as the controller holds them and not as the agent
+/// wrote them.
 fn in_the_guards_words(request: &Value, host: &Host, lease: &LeaseFacts) -> Value {
     let mut out = Map::new();
     out.insert("v".to_string(), json!(1));
@@ -186,7 +217,8 @@ fn in_the_guards_words(request: &Value, host: &Host, lease: &LeaseFacts) -> Valu
     out.insert("thread".to_string(), json!(host.thread));
     out.insert("lease".to_string(), json!(lease.id));
     out.insert("window".to_string(), json!(lease.window));
-    for key in ["generation", "frame", "selector", "action", "scope"] {
+    out.insert("scope".to_string(), json!(lease.scope.word()));
+    for key in ["generation", "frame", "selector", "action"] {
         if let Some(value) = request.get(key).filter(|value| !value.is_null()) {
             out.insert(key.to_string(), value.clone());
         }
@@ -194,12 +226,50 @@ fn in_the_guards_words(request: &Value, host: &Host, lease: &LeaseFacts) -> Valu
     Value::Object(out)
 }
 
+/// What the lease itself allows, held against the request before the guard is asked. The agent's words are claims and the lease is what the host knows: what it is for (a window or a
+/// display), whether it is held back, whether it is for looking or for work, and whether it is one that this policy was told of, which is how it knows the window's app.
+fn by_the_lease(request: &Value, lease: &LeaseFacts, inner: &Inner) -> Result<(), Response> {
+    let Some(op) = request.get("op").and_then(Value::as_str).and_then(Op::parse) else { return Ok(()) };
+    // Holding, stopping and going on are the lease's own business and the guard has its own rules for them.
+    if !matches!(op, Op::Preview | Op::Show | Op::Act | Op::Replay) {
+        return Ok(());
+    }
+    if inner.lent.as_ref().is_none_or(|lent| lent.lease != lease.id) {
+        return Err(Response::no(Code::NoLease, "the host has no record of that lease: ask the person to lend the window again"));
+    }
+    let claimed = match request.get("scope") {
+        None | Some(Value::Null) => Some(Scope::Window),
+        Some(Value::String(word)) => Scope::parse(word),
+        Some(_) => None,
+    };
+    if claimed != Some(lease.scope) {
+        return Err(Response::no(Code::WrongWindow, format!("the lease is for a {}", lease.scope.word())));
+    }
+    let moves = matches!(op, Op::Show | Op::Act | Op::Replay);
+    if moves && lease.paused {
+        return Err(Response::no(Code::Paused, "the lease is held back: the person lets it go on"));
+    }
+    if moves && lease.scope == Scope::Display {
+        return Err(Response::no(Code::ViewOnly, "a display is looked at, and nothing else is done to it"));
+    }
+    if matches!(op, Op::Act | Op::Replay) && lease.authority != Authority::Do {
+        return Err(Response::no(Code::ViewOnly, "the person lent this window for looking, not for working"));
+    }
+    Ok(())
+}
+
+/// What pressing the element that was found cannot take back, if it is something that cannot be: the host's word, which tells money from the rest.
+fn weight_of(target: Option<&Value>) -> Option<Risk> {
+    let facts = target?;
+    let text = |key: &str| facts.get(key).and_then(Value::as_str).unwrap_or_default();
+    risk::risk_of(text("role"), text("name"))
+}
+
 /// The one element that was found, as the guard is told of it. What the backend did not say is not read as safe: a missing word of `secure` is a secret.
 fn lookup(target: Option<&Value>) -> Lookup {
     let Some(facts) = target else { return Lookup::Nothing };
-    let text = |key: &str| facts.get(key).and_then(Value::as_str).unwrap_or_default();
     let flag = |key: &str, otherwise: bool| facts.get(key).and_then(Value::as_bool).unwrap_or(otherwise);
-    let weight = risk::risk_of(text("role"), text("name")).map(|risk| match risk {
+    let weight = weight_of(target).map(|risk| match risk {
         Risk::Send => guard::Risk::Send,
         Risk::Delete => guard::Risk::Delete,
         Risk::Permission | Risk::Payment => guard::Risk::Permission,
@@ -207,21 +277,44 @@ fn lookup(target: Option<&Value>) -> Lookup {
     Lookup::One(guard::Target { risk: weight, protected: flag("secure", true), reachable: flag("enabled", true) })
 }
 
-/// Apps whose windows hold what a person keeps secret: signing in, a password, a key. Nothing is looked at or done in them.
-const SECRETS: &[&str] = &["securityagent", "keychain", "password", "bitwarden", "lastpass", "dashlane", "keepassxc", "enpass", "nordpass"];
+/// Apps whose windows hold what a person keeps secret: signing in, a password, a key. Nothing is pointed at or done in them, under a lease to look as under one to work. The system
+/// names its own apps in the person's language, so the Russian names stand beside the English ones, each cut before the letter that the system may write in two ways.
+const SECRETS: &[&str] = &[
+    "securityagent",
+    "keychain",
+    "password",
+    "bitwarden",
+    "lastpass",
+    "dashlane",
+    "keepassxc",
+    "enpass",
+    "nordpass",
+    "связка ключ",
+    "парол",
+];
 
 /// Apps whose windows ask the person to allow something: anything pressed in them is a permission given, and is asked for each time.
-const PROMPTS: &[&str] = &["usernotificationcenter", "universalaccessauthwarn", "coreservicesuiagent", "system settings", "system preferences", "installer"];
+const PROMPTS: &[&str] = &[
+    "usernotificationcenter",
+    "universalaccessauthwarn",
+    "coreservicesuiagent",
+    "system settings",
+    "system preferences",
+    "installer",
+    "системные настро",
+    "установщик",
+];
 
 fn names(app: &str, list: &[&str]) -> bool {
     let app = app.to_lowercase();
     list.iter().any(|name| app.contains(name))
 }
 
-/// What the person is told and what the agent is told when the guard says no: the controller's code, and the guard's reason in plain words.
-fn refusal(why: Reason, inner: &Inner, now: u64) -> Response {
+/// What the person is told and what the agent is told when the guard says no: the controller's code, and the guard's reason in plain words. `spends` is whether the element that
+/// was found pays, for the words of the question.
+fn refusal(why: Reason, inner: &Inner, now: u64, spends: bool) -> Response {
     let code = match why {
-        Reason::ApprovalNeeded => return Response::no(Code::NeedsApproval, inner.question(now)),
+        Reason::ApprovalNeeded => return Response::no(Code::NeedsApproval, inner.question(now, spends)),
         Reason::AskRefused => Code::Denied,
         Reason::NoLease | Reason::LeaseMismatch => Code::NoLease,
         Reason::LeaseExpired => Code::Expired,
@@ -249,6 +342,11 @@ fn words_of(why: Reason) -> String {
         Reason::ClockWentBack => "the clock went back: nothing is done until it has caught up".to_string(),
         Reason::ActionNotAllowed => "that kind of action is not one that may be asked for".to_string(),
         Reason::AskRefused => "the person said no to this a moment ago".to_string(),
+        Reason::OwnWindow => crate::screen::OWN_WINDOW_REFUSAL.to_string(),
+        Reason::ProtectedInput => "this holds a secret: the person works it by hand, and the Thread is the place to ask them".to_string(),
+        Reason::StaleGeneration | Reason::StaleFrame => "the screen is not as it was seen: look again".to_string(),
+        Reason::WrongWindow | Reason::AppChanged => "that is not the window the person lent".to_string(),
+        Reason::DisplayIsViewOnly => "a display is looked at, and nothing else is done to it".to_string(),
         other => format!("the policy says no ({})", other.code().replace('_', " ")),
     }
 }

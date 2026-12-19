@@ -7,6 +7,8 @@ use crate::screen::attended::{Asker, Caller, Grant, Scope};
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
+mod lease;
+
 const THREAD: &str = "thread-1";
 
 /// What the person has open and in front of them, as the tests turn it.
