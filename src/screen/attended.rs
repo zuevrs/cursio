@@ -73,6 +73,11 @@
 //! `MOST_LOOKS_PER_MINUTE` looks in a minute for one lease: over that is `budget`, and the window is not asked. `Controller::stats(thread)` counts requests,
 //! refusals, trees, frames and pictures for an open Thread; nothing of what was on the screen.
 //!
+//! A picture is counted when it is offered, and comes with `evidence.receipt`, the id that the one it is for answers with. `Controller::receipt(thread, id, Receipt)`
+//! is the host's word, and no op of the boundary, that it was `Taken` or `Refused(Cause)` (stale, unsupported, unmasked, wrong recipient, oversized). A refused
+//! picture was never given: it goes back to the yes (`Stats::images_given_back`) and its screen may be pictured again, at most `MOST_IMAGE_RETRIES` times for a lease.
+//! The first word on a picture is the only one, and a picture that is never answered stays counted.
+//!
 //! The host builds the one controller and hands it to `install`; the code that carries an agent's words into the app calls `door(&Asker, &request)`, which
 //! fails closed until then.
 //!
@@ -199,6 +204,8 @@ mod lifetime_tests;
 #[cfg(test)]
 mod live_tests;
 #[cfg(test)]
+mod picture_receipt_tests;
+#[cfg(test)]
 mod picture_tests;
 #[cfg(test)]
 mod replay_tests;
@@ -216,7 +223,7 @@ mod tests;
 mod voice_handoff_tests;
 
 pub use approval::APPROVAL_MS;
-pub use budget::{ImageBound, MOST_IMAGE_BYTES, MOST_IMAGES, MOST_LOOKS_PER_MINUTE, Stats};
+pub use budget::{Cause, ImageBound, MOST_IMAGE_BYTES, MOST_IMAGE_RETRIES, MOST_IMAGES, MOST_LOOKS_PER_MINUTE, Receipt, Stats};
 pub use control::{Controller, DOUBLE_ESC_MS, Grant, Heard, Mic, Signal};
 pub use ears::{Ears, Hearing, Told, thread_name};
 pub use lease::{Ended, Pause};

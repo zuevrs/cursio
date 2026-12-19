@@ -5,6 +5,10 @@
 //! more, so both are kept to what a task needs: the tree is cut at the bounds of `cursio screen tree`, a picture is the exception and is counted against
 //! the lease, and the number of looks in a minute is limited so that an agent that loops does not wear the window out. Nothing here keeps a word of what
 //! was on the screen: only counts, and the frame that a picture was last given for.
+//!
+//! A picture is counted as soon as it is offered, with an id that its receiver answers with, so that a receiver that says nothing never gets more than the yes
+//! allows. One that the receiver says it did not take (it was stale, of a kind it cannot take, too large, unmasked, or for another recipient) was never given: it is
+//! given back to the yes, and its screen may be pictured again, up to `MOST_IMAGE_RETRIES` times for a yes. The first word on a picture is the only one.
 
 use super::{Code, Refusal};
 use crate::screen::tree::{MOST_ELEMENT_TEXT, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS};
@@ -18,6 +22,10 @@ pub const MOST_IMAGES: u32 = 8;
 
 /// The most characters a picture may be, as it is given (its text form).
 pub const MOST_IMAGE_BYTES: usize = 1_500_000;
+
+/// The most pictures for one yes that are given back because the one they were for did not take them: a second try is for a mistake and not for a loop, so past
+/// this a refused picture stays counted, and a yes never takes more than `MOST_IMAGES` and this many more offers.
+pub const MOST_IMAGE_RETRIES: u32 = 4;
 
 const MINUTE_MS: u64 = 60_000;
 
@@ -38,8 +46,10 @@ pub struct Stats {
     pub trees: u32,
     /// Different observations of the screen given out (the frames).
     pub frames: u32,
-    /// Pictures given.
+    /// Pictures given: counted when offered, and not counted again if the one they were for said it did not take them.
     pub images: u32,
+    /// Pictures that were given back because the one they were for did not take them: they are not in `images`.
+    pub images_given_back: u32,
 }
 
 /// What one lease has used of its yes.
@@ -49,6 +59,10 @@ pub(super) struct Used {
     looks: u32,
     images: u32,
     image_frame: Option<String>,
+    /// The pictures that were offered and have no receipt yet: the id of the offer and the screen it was of. They are in `images`, and never more than it.
+    open: Vec<(String, Option<String>)>,
+    /// How many pictures of this yes were given back.
+    retried: u32,
 }
 
 impl Used {
@@ -77,10 +91,83 @@ impl Used {
         Ok(())
     }
 
-    pub fn gave_picture(&mut self, frame: Option<&str>) {
+    /// A picture of `frame` is offered, under the id `receipt` that its receiver answers with, and is counted until it is said that it was not taken.
+    pub fn gave_picture(&mut self, frame: Option<&str>, receipt: &str) {
         self.images += 1;
         self.image_frame = frame.map(str::to_string);
+        self.open.push((receipt.to_string(), self.image_frame.clone()));
     }
+
+    /// The word of the receiver on the picture offered under `receipt`; none when that is not an open offer of this lease (one that never was, or that has a word
+    /// already, so the first word is the only one). A picture that was refused is given back, unless this yes has given back `MOST_IMAGE_RETRIES` already.
+    pub fn settle(&mut self, receipt: &str, said: Receipt) -> Option<Settled> {
+        let at = self.open.iter().position(|(id, _)| id == receipt)?;
+        let (_, frame) = self.open.remove(at);
+        if said == Receipt::Taken {
+            return Some(Settled::Taken);
+        }
+        if self.retried >= MOST_IMAGE_RETRIES {
+            return Some(Settled::Kept);
+        }
+        self.retried += 1;
+        self.images = self.images.saturating_sub(1);
+        // The screen may be pictured again, unless a picture of another one was offered since: that one is the last, and is what the once-for-a-screen rule holds.
+        if self.image_frame == frame {
+            self.image_frame = None;
+        }
+        Some(Settled::GivenBack)
+    }
+}
+
+/// What the one a picture was offered to (the agent's adapter, or the client behind it) says became of it. It is the host's word and an agent's never: it is no op
+/// of the boundary, so nothing an agent sends can give a picture back (`Controller::receipt`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Receipt {
+    /// It was handed over. It stays counted, and no word after this one changes that.
+    Taken,
+    /// It was not handed over, for `Cause`: it is not a picture that was given.
+    Refused(Cause),
+}
+
+/// Why a picture was not taken. A fixed set, so that what a receiver says carries no text of its own into the log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cause {
+    /// It was of a screen that is not the one seen last, or its ticket was for another screen.
+    Stale,
+    /// It is of a kind that the receiver does not take.
+    Unsupported,
+    /// What is protected on the screen was not said to be hidden in it.
+    Unmasked,
+    /// It was for a recipient other than the one that asked.
+    Recipient,
+    /// It is larger or heavier than the receiver takes.
+    Oversized,
+    /// Anything else that kept it from being handed over.
+    Other,
+}
+
+impl Cause {
+    pub(super) fn word(self) -> &'static str {
+        match self {
+            Cause::Stale => "stale",
+            Cause::Unsupported => "unsupported",
+            Cause::Unmasked => "unmasked",
+            Cause::Recipient => "wrong recipient",
+            Cause::Oversized => "oversized",
+            Cause::Other => "other",
+        }
+    }
+}
+
+/// What a word on an offered picture came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Settled {
+    /// The picture was taken, and stays counted.
+    Taken,
+    /// The picture was refused, and is not counted any more.
+    GivenBack,
+    /// The picture was refused, but this yes has given back as many as it may: it stays counted.
+    Kept,
 }
 
 /// The side, in pixels, and the weight, in bytes, that a picture is kept to: what the agent that asked for it said it can take.
@@ -115,6 +202,8 @@ pub(super) fn shape(tree: Option<Value>, evidence: Option<Value>, asked: Option<
     };
     let said_hidden = evidence.get("masked").and_then(Value::as_bool) == Some(true);
     let picture = evidence.remove("image");
+    // The id that a picture's receiver answers with is the controller's to give: one that a backend sent is not passed on.
+    evidence.remove("receipt");
     let (picture, dropped) = admit(picture, asked, said_hidden);
     let mut kept = Map::new();
     for (key, value) in evidence {

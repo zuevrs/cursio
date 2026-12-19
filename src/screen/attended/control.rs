@@ -15,7 +15,7 @@ pub use signal::{DOUBLE_ESC_MS, Signal};
 pub use spoken::{Heard, Mic};
 
 use super::approval::{self, APPROVAL_MS, Declined, Fingerprint, Pending, Ticket};
-use super::budget::{self, Stats, Used};
+use super::budget::{self, Receipt, Settled, Stats, Used};
 use super::lease::{Desk, Ended, Lease, Pause, Seen, Talk};
 use super::route::{Event, Intent, Target};
 use super::state::{Asking, Lent, State};
@@ -231,6 +231,34 @@ impl Controller {
     /// What the Thread has asked of the window and been given since it opened: counts only.
     pub fn stats(&self, thread: &str) -> Stats {
         self.desk.locked().stats.get(thread).copied().unwrap_or_default()
+    }
+
+    /// The word of the one a picture was offered to (the agent's adapter, or the client behind it) on what became of it, under the id the offer came with
+    /// (`evidence.receipt`). A picture that was `Taken` stays counted. One that was `Refused` was never given: it is given back to the yes and to the Thread's count,
+    /// and its screen may be pictured again, up to `MOST_IMAGE_RETRIES` times for a yes. Whether the word was news: the first word on a picture is the only one, and
+    /// the word of another Thread, for a lease that is over, for an id that was never offered or has a word already, is nothing. What is not told is counted as given.
+    ///
+    /// It is the host's side alone and no op of the boundary, so nothing an agent sends can give a picture back. Like `stop` it never waits for a request that is in
+    /// the middle of the window: it changes `desk` alone.
+    pub fn receipt(&self, thread: &str, id: &str, said: Receipt) -> bool {
+        let settled = {
+            let mut guard = self.desk.locked();
+            let desk = &mut *guard;
+            let Some(live) = desk.lease.as_mut().filter(|live| live.thread == thread) else { return false };
+            let settled = live.used.settle(id, said);
+            if settled == Some(Settled::GivenBack) {
+                let counts = desk.stats.entry(thread.to_string()).or_default();
+                counts.images = counts.images.saturating_sub(1);
+                counts.images_given_back += 1;
+            }
+            settled
+        };
+        let Some(settled) = settled else { return false };
+        if let Receipt::Refused(cause) = said {
+            let after = if settled == Settled::GivenBack { "given back" } else { "still counted" };
+            (self.log)(&format!("attended: a picture was not taken ({}): {after}", cause.word()));
+        }
+        true
     }
 
     /// The person's yes: `thread` may look at (and, with `Authority::Do`, work) `window` for `ttl_ms`. The backend is asked about the window first and nothing
@@ -877,8 +905,13 @@ impl Controller {
                 let counts = desk.stats.entry(lease.thread.clone()).or_default();
                 counts.trees += u32::from(reply.tree.is_some());
                 if shaped.picture {
+                    // Counted now, so that a receiver that never says what became of it is a picture given; the id is what it answers with (`receipt`).
+                    let receipt = (self.ids)("picture");
+                    if let Some(Value::Object(evidence)) = reply.evidence.as_mut() {
+                        evidence.insert("receipt".to_string(), Value::String(receipt.clone()));
+                    }
                     counts.images += 1;
-                    live.used.gave_picture(reply.frame.as_deref());
+                    live.used.gave_picture(reply.frame.as_deref(), &receipt);
                 }
             }
         } else {
