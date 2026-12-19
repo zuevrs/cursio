@@ -122,6 +122,8 @@ impl ChatLog {
             return;
         }
         let new = with.len();
+        // Words that were said into a call are still those words in a line that is combined with another or split: the rows that come in their place are said by the call too.
+        let spoken = (first..=last).any(|row| self.is_spoken_row(row));
         self.touch(first);
         for _ in 0..count {
             self.items.remove(first);
@@ -129,6 +131,11 @@ impl ChatLog {
         for (n, words) in with.into_iter().enumerate() {
             let text = crate::chat_restart::displayed_user_text(&words.text).to_string();
             self.items.insert(first + n, Item::User { text, queued: true, files: words.files });
+        }
+        if spoken {
+            for n in 0..new {
+                self.mark_spoken_row(first + n);
+            }
         }
         // What the window told the program meanwhile is counted from where the places stand after this: the places past the lines that were replaced move by how many lines more or fewer
         // there are now.

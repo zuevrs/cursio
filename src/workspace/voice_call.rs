@@ -188,6 +188,12 @@ impl Workspace {
         (reports.len(), news)
     }
 
+    /// Whether the turn that goes on in the Thread of `pane` began from words that were said into a call, as the Thread's own rows say it (`ChatLog::spoken_turn`). The call is not asked: one that
+    /// ended before the agent's tool came has left the Thread as it was, and what the person asked for in speech is still what they asked for in speech.
+    pub(crate) fn asked_by_voice(&self, pane: PaneId, cx: &App) -> bool {
+        self.panes.get(&pane).is_some_and(|found| found.terminal.read(cx).spoken_turn())
+    }
+
     /// A test brings the tab of the pane to the front and the keyboard to it, as a person who goes to another Thread does.
     #[cfg(test)]
     pub(crate) fn voice_show(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {

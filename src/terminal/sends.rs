@@ -371,6 +371,22 @@ impl Sends {
         send_policy::places(&pending)[at]
     }
 
+    /// Where the Thread shows the messages of this Thread (the one that is `now`) that were said into a call and that `shown` finds in its rows, counted as `place_of` counts them. Asked right
+    /// before `reconcile` lets those messages go: the book has nothing of one afterwards, and what it was said by is what the Thread keeps by the name of its row (`ChatLog::keep_spoken`).
+    /// It settles what `reconcile` settles, with the same rule (`send_policy::settled`), so a message that the rows do not show for certain is not named.
+    pub(crate) fn spoken_shown(&self, shown: Shown, now: &Who) -> Vec<usize> {
+        let mut order: Vec<&Sent> = self.kept.iter().chain(self.accepted.iter()).filter(|sent| sent.is_of(now)).collect();
+        order.sort_by_key(|sent| sent.order());
+        let pending: Vec<Pending> = order.iter().map(|sent| Pending { standing: sent.trace.standing, rows_before: sent.trace.rows_before }).collect();
+        let (places, standings) = (send_policy::places(&pending), send_policy::settled(&pending, shown));
+        order
+            .iter()
+            .zip(places.into_iter().zip(standings))
+            .filter(|(sent, (_, standing))| sent.trace.origin == Origin::Spoken && sent.trace.standing.is_open() && standing.is_taken())
+            .filter_map(|(_, (place, _))| place)
+            .collect()
+    }
+
     /// What is open, as the file keeps it, in the order that it was handed over in.
     pub(crate) fn records(&self) -> Vec<Kept> {
         let mut all: Vec<&Sent> = self.kept.iter().chain(self.accepted.iter()).collect();
@@ -411,6 +427,19 @@ impl Terminal {
     /// The line refused a message that was put in the book before it was asked (`ChatView::keep_request` writes the record first): nothing is followed.
     pub(crate) fn unfollow_send(&mut self, attempt: Attempt) -> bool {
         self.sends.withdraw(attempt)
+    }
+
+    /// The Thread shows the messages that stand at `places` (`Sends::spoken_shown`), and they were said into a call: the Thread keeps that by the names of their rows.
+    pub(crate) fn keep_spoken_rows(&mut self, places: &[usize]) {
+        if let Some(log) = self.chat.as_mut() {
+            log.keep_spoken(places);
+        }
+    }
+
+    /// Whether the turn that goes on in the Thread began from words that were said into a call (`ChatLog::spoken_turn`). It does not ask whether a call is on: one that ended before the agent's
+    /// tool came has left the Thread as it was.
+    pub(crate) fn spoken_turn(&self) -> bool {
+        self.chat.as_ref().is_some_and(|log| log.spoken_turn())
     }
 
     /// What the line says became of a message that was followed: the first time that it went wrong it is said in the Thread, as a plain note that stays where it was said (a red note
@@ -759,5 +788,73 @@ mod tests {
         book.settle(attempt, Outcome::NotSent);
         assert_eq!(book.offered(&Who::default()).len(), 1, "the strip offers it, as it offers a typed one");
         assert!(!book.has_lost() && book.take_lost().is_none(), "and the Up arrow, which is for what was written in the field, does not");
+    }
+
+    fn said_aloud(attempt: Attempt, words: &str, rows_before: usize) -> Sent {
+        let mut message = at_rows(attempt, words, rows_before);
+        message.trace.origin = Origin::Spoken;
+        message
+    }
+
+    #[test]
+    fn the_places_of_the_messages_said_into_a_call_are_told_as_the_rows_show_them_and_asking_lets_go_of_nothing() {
+        let mut book = Sends::default();
+        let (typed, spoken, later) = (Attempt::next(), Attempt::next(), Attempt::next());
+        book.follow(at_rows(typed, "typed", 4));
+        book.follow(said_aloud(spoken, "said", 4));
+        book.follow(said_aloud(later, "said later", 4));
+        for attempt in [typed, spoken, later] {
+            book.settle(attempt, Outcome::Heard);
+        }
+        let now = Who::default();
+        assert!(book.spoken_shown(Shown { users: 4, ended: 4 }, &now).is_empty(), "no new row is shown");
+        assert!(book.spoken_shown(Shown { users: 5, ended: 4 }, &now).is_empty(), "the row that is shown is the typed message's");
+        assert_eq!(book.spoken_shown(Shown { users: 6, ended: 4 }, &now), [6]);
+        assert_eq!(book.spoken_shown(Shown { users: 7, ended: 7 }, &now), [6, 7], "a turn that is over after them does not change where they stand");
+        assert_eq!(book.accepted_len(), 3, "the book lets go of them when the rows are reconciled, and not when this is asked");
+    }
+
+    #[test]
+    fn a_message_that_never_left_a_doubt_before_it_a_typed_message_and_another_thread_are_not_named() {
+        let now = Who::default();
+        // A message that never left has no row to come: the one after it is the first row.
+        let mut book = Sends::default();
+        let (lost, said) = (Attempt::next(), Attempt::next());
+        book.follow(said_aloud(lost, "lost", 0));
+        book.follow(said_aloud(said, "said", 0));
+        book.settle(lost, Outcome::NotSent);
+        book.settle(said, Outcome::Heard);
+        assert_eq!(book.spoken_shown(Shown { users: 1, ended: 0 }, &now), [1]);
+        // The line broke between two messages: either may be the one that arrived, so nothing is named until both rows are shown.
+        let mut doubtful = Sends::default();
+        let (first, second) = (Attempt::next(), Attempt::next());
+        doubtful.follow(at_rows(first, "typed", 2));
+        doubtful.follow(said_aloud(second, "said", 2));
+        doubtful.settle(first, Outcome::Unsure);
+        doubtful.settle(second, Outcome::Heard);
+        assert!(doubtful.spoken_shown(Shown { users: 3, ended: 0 }, &now).is_empty(), "one row is shown, and no count says whose it is");
+        assert_eq!(doubtful.spoken_shown(Shown { users: 4, ended: 0 }, &now), [4], "both are shown: both arrived");
+        // A typed message and a reply are no speech.
+        let mut written = Sends::default();
+        let (typed, reply) = (Attempt::next(), Attempt::next());
+        written.follow(at_rows(typed, "typed", 0));
+        let mut message = at_rows(reply, "reply", 0);
+        message.trace.origin = Origin::Reply;
+        written.follow(message);
+        written.settle(typed, Outcome::Heard);
+        written.settle(reply, Outcome::Heard);
+        assert!(written.spoken_shown(Shown { users: 2, ended: 0 }, &now).is_empty());
+        // A message said in another Thread is not counted against this one's rows, and its own Thread counts its own.
+        let mut twins = Sends::default();
+        let (mine, theirs) = (Attempt::next(), Attempt::next());
+        let there = Who { agent: "codex".into(), ..Who::default() };
+        twins.follow(said_aloud(mine, "said here", 0));
+        let mut message = said_aloud(theirs, "said there", 0);
+        message.trace.who = there.clone();
+        twins.follow(message);
+        twins.settle(mine, Outcome::Heard);
+        twins.settle(theirs, Outcome::Heard);
+        assert_eq!(twins.spoken_shown(Shown { users: 2, ended: 0 }, &now), [1], "the other Thread's message takes no place here");
+        assert_eq!(twins.spoken_shown(Shown { users: 1, ended: 0 }, &there), [1], "and in its own Thread the first place is its own");
     }
 }

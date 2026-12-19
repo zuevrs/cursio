@@ -300,6 +300,12 @@ impl ChatView {
             return;
         }
         let now = self.who_now(cx);
+        // What was said into a call is noted in the Thread, by the names of the rows that show it, before the book lets those messages go: the book has nothing of one afterwards, and a call that
+        // ends before an agent's tool asks for something has no say in what the Thread was asked for (`ChatLog::spoken_turn`).
+        let spoken = self.terminal.read(cx).sends().spoken_shown(shown, &now);
+        if !spoken.is_empty() {
+            self.terminal.update(cx, |terminal, _| terminal.keep_spoken_rows(&spoken));
+        }
         let changed = self.terminal.update(cx, |terminal, _| terminal.sends_mut().reconcile(shown, &now));
         self.unsent.looked = Some((told, self.terminal.read(cx).sends().rev()));
         if changed {

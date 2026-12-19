@@ -2188,6 +2188,10 @@ pub struct ChatLog {
     /// (`put_early`) with the quiet mark of a message that waits. The agent's telling of that message (`Event::User`) is that row and makes no
     /// second one; the first message that it tells ends the wait whatever it says, and so does the start of its turn.
     pub early_words: Option<String>,
+    /// The names of the rows of the messages of the person's that were said into a call (`spoken_rows.rs`), so that what a Thread was asked for in speech is known after the call is over.
+    pub(crate) spoken: Vec<filed_rows::RowId>,
+    /// What a telling again of the session takes through it: where the spoken rows stood and the agent and session they were said to, until the session has told its rows (`Event::Resumed`).
+    pub(crate) spoken_again: Option<spoken_rows::Through>,
     pub working: Option<Working>,
     /// The program ended: nothing more is said, and nothing can be asked.
     pub over: bool,
@@ -2815,8 +2819,11 @@ impl ChatLog {
                     Item::User { text, files, .. } => Some((text.clone(), files.clone())),
                     _ => None,
                 });
+                // The rows are made again, and the ones that were said into a call are named again where the session has told its rows (`spoken_rows.rs`).
+                let spoken_again = self.spoken_through_reset();
                 *self = ChatLog {
                     carried,
+                    spoken_again,
                     told: self.told,
                     news: self.news,
                     // The rows that were shown are gone, and the list that was built of them is built again.
@@ -2987,6 +2994,7 @@ impl ChatLog {
                     self.waking = false;
                 }
                 self.carried_for(session.as_deref());
+                self.spoken_session_named(session.as_deref());
                 self.session = session;
                 self.file_quiet();
                 // The notes that stood before every message of the person come back before the first one that the replay tells.
@@ -3021,6 +3029,8 @@ impl ChatLog {
                         .map(|pos| first + 1 + pos)
                 });
                 if let Some(at) = steered_pos {
+                    // The message that goes back is the same one, said as it was: its row is made again, and keeps what it was said by.
+                    let spoken = self.is_spoken_row(at);
                     self.items.remove(at);
                     // The row is no longer in the turn: it has no mark, and the marks of the rows after it stand one place nearer the top.
                     self.steered.retain(|(row, _)| *row != at);
@@ -3036,6 +3046,9 @@ impl ChatLog {
                         .unwrap_or(self.items.len());
                     self.touch(at.min(first_queued));
                     self.items.insert(first_queued, Item::User { text, queued: true, files });
+                    if spoken {
+                        self.mark_spoken_row(first_queued);
+                    }
                 } else {
                     self.items.push(Item::User { text, queued: true, files });
                 }
@@ -3411,9 +3424,11 @@ impl ChatLog {
             Event::SignInByAgent { on, escape } => self.agent_signing = on.then_some(escape),
             Event::Resumed { loaded, told } => {
                 self.resumed = Some((loaded, told));
+                // What was said into a call is named again among the rows that the session has told, if it has told any (`spoken_rows.rs`).
                 // What was told until now is the session's own history; what waits for its turn at the end is not told, it was typed here.
                 if loaded {
                     self.history = self.tail();
+                    self.spoken_told_again(true);
                     // What an agent replays of a session says its subagents as they were when they began: none of them runs in this program.
                     self.stop_subagents(true);
                     // The same is true of every call that the replay told as begun and never as ended, a child's or the agent's own: the turn that was cut
@@ -3427,6 +3442,8 @@ impl ChatLog {
                     if !self.todos.is_empty() {
                         self.todos_from = self.tail().checked_sub(1).and_then(|last| self.run_of(last)).map_or_else(|| self.run_start(), |run| run.start);
                     }
+                } else {
+                    self.spoken_told_again(false);
                 }
             }
             Event::Todos { phases } => {
@@ -4952,6 +4969,11 @@ mod queue_move_tests;
 pub mod queue_join;
 #[cfg(test)]
 mod queue_join_tests;
+
+/// Which messages of the person's in a Thread were said into a call, kept by the names of their rows, and whether the turn that goes on began from one.
+mod spoken_rows;
+#[cfg(test)]
+mod spoken_rows_tests;
 
 /// The texts that name a Thread's folder, and a path said from it (the rows of the calls, b777).
 pub mod folder_forms;

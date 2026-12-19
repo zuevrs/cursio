@@ -742,7 +742,8 @@ impl Workspace {
             access,
             folder: request.folder.map(PathBuf::from),
             press: request.press,
-            spoken,
+            // A call that is on says it is spoken; one that ended before this tool came leaves the turn that was asked for in speech as it was, and the Thread says so.
+            spoken: spoken || self.asked_by_voice(pane, cx),
         };
         match self.delegate_propose(pane, proposal, window, cx) {
             Ok(Proposed::Asked { op }) => Said::Offered(op),

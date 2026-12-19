@@ -91,7 +91,8 @@ impl Shell {
 
     /// An assistant's tool asks that its person be shown work that it would hand to another agent (`cursio assistant hand`). It is an agent's call and not a person's: the window does not come
     /// forward, and the card stands over the field of that Thread, whichever tab is in front. Whether a spoken conversation is going on with that Thread is told to the card, because work that was
-    /// asked for in speech is begun by a press on it and by nothing else.
+    /// asked for in speech is begun by a press on it and by nothing else. The call is one witness of it: the Thread's own turn is the other (`Workspace::hand_asked`), for the call may have
+    /// ended before the agent's tool came and what was asked for in speech is still that.
     pub fn hand_asked(&mut self, pane: u32, key: &str, window: &mut Window, cx: &mut Context<Self>) -> Said {
         let spoken = self.call_is_on(pane);
         self.local().update(cx, |workspace, cx| workspace.hand_asked(pane, key, spoken, window, cx))
