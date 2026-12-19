@@ -4,7 +4,7 @@
 
 use super::*;
 
-/// The file of a test: in a folder of its own, not made yet.
+/// The file of a test: in a folder of its own, which is made and empty (`scratch::fresh` makes it).
 fn file(name: &str) -> PathBuf {
     crate::testkit::scratch::fresh(&format!("board-views-merge-{name}")).join("board_views.json")
 }
@@ -312,7 +312,8 @@ fn a_change_that_cannot_get_the_turn_is_not_made_and_the_file_is_as_it_was() {
 
 #[test]
 fn the_first_change_makes_the_folder_and_the_file() {
-    let path = file("first");
+    // The folder of the file is one that is not made yet, inside the folder of the test's own.
+    let path = file("first").with_file_name("not-made-yet").join("board_views.json");
     assert!(!path.parent().unwrap().exists());
     let (views, done) = change_file(&path, &keep("First", &["/w/a"])).expect("a folder that is not there is made");
     assert_eq!((names(&views), done), (vec!["First"], Done::Made(Some(0))));
