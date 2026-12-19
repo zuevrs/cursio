@@ -87,6 +87,9 @@ mod secure_input_tests;
 mod banner_buttons_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod banner_windows_tests;
+// A press that the system reports on a banner, through the handler of the app to the Thread, after the tabs, the person and the Threads have changed.
+#[cfg(all(test, feature = "offscreen"))]
+mod banner_return_tests;
 // The picture on a banner, from the shell's side: whose tile the next banner of a pane wears (b3508).
 #[cfg(all(test, feature = "offscreen"))]
 mod banner_picture_tests;

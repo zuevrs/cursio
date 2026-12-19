@@ -544,6 +544,9 @@ mod banner_address;
 mod banner_address_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod banner_windows_tests;
+// The tabs moved as the strip moves them, for the tests of the shell that press a banner after it (`shell/banner_return_tests.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+mod banner_return_support;
 pub(crate) mod limit_resume;
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_resume_window_tests;
