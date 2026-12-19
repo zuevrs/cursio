@@ -7884,7 +7884,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # How fast replies are read aloud: "slow", "normal" (the system's own pace) or "fast".
 # speech_rate = "normal"
 # How the wave button of a Thread begins a spoken conversation: "hands-free" (it listens as soon as you press Start, and after each reply) or "hold" (you hold the key or the button of the
-# strip to talk). The menu of the wave and the gear of the strip write it, so the way you chose last is the next one's. Nothing listens until you press the button.
+# strip to talk). The menu of the wave, the gear of the strip and Settings, Dictation, More write it, so the way you chose last is the next one's. Nothing listens until you press the button.
 # call_mode = "hands-free"
 # Which recognizer hears you: "system" (the one of this computer, and the default) or "local" (a speech model that runs on this computer and sends nothing). Settings, Dictation shows
 # "local" only where it was shown to work better than what the system has, and downloads the model only when you press Download there. A "local" that cannot be kept (no model yet, a
@@ -12756,6 +12756,10 @@ mod voice_speech_tests;
 /// How the wave button begins a conversation (`voice.call_mode`): hands-free until the file or a choice says hold, kept when wrong, written in place.
 #[cfg(test)]
 mod call_mode_tests;
+
+/// A choice of that way over a file that holds a word that is no way: written in place, the file read whole after it, the rest of it as it was.
+#[cfg(test)]
+mod call_mode_recovery_tests;
 
 /// The recognizer that hears the person (`voice.recognizer`): the key read, kept when it is wrong, and written in place.
 #[cfg(test)]

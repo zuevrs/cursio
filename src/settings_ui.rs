@@ -5229,6 +5229,12 @@ impl SettingsView {
                         (tr!(dictation_page::KEY_MODE_TITLE), String::new(), dictation_page::KEY_MODE_WORDS, Some(dictation_page::MORE_ID)),
                         (tr!(dictation_page::SEND_TITLE), tr!(page_words::SENDS_DICTATED).to_string(), dictation_page::SEND_WORDS, Some(dictation_page::MORE_ID)),
                         (
+                            tr!(dictation_page::CALL_MODE_TITLE),
+                            tr!(dictation_page::call_mode_about()).to_string(),
+                            dictation_page::CALL_MODE_WORDS,
+                            Some(dictation_page::MORE_ID),
+                        ),
+                        (
                             tr!(dictation_page::device_title()),
                             tr!(dictation_page::device_about()).to_string(),
                             dictation_page::DEVICE_WORDS,

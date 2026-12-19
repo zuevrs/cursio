@@ -11436,6 +11436,10 @@ A voice call has the voice now	Голос сейчас занят звонком
 No installed voice speaks {language}	Нет установленного голоса для языка {language}
 This Mac has no voice to speak with	На этом Mac нет голоса для речи
 That voice is not installed; the Mac's voice reads	Этого голоса нет на Mac, читает голос системы
+# src/settings_ui/dictation_page.rs (how the next call begins, the row `Call mode` under More)
+Call mode	Режим звонка
+How the next call listens: by itself, or while you hold the key or the button	Как слушает следующий звонок: сам или пока вы удерживаете клавишу или кнопку
+How the next call listens: by itself, or while you hold the button	Как слушает следующий звонок: сам или пока вы удерживаете кнопку
 
 # Help with a connection that does not work (src/connection_help/*, src/workspace/connection_help.rs, `Get help` of a failure's card, the palette's Connection help)
 Get help	Получить помощь

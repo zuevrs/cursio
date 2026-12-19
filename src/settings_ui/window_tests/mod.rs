@@ -812,6 +812,8 @@ mod dictation_trouble;
 mod voice_terms_page;
 // The same page drawn as Windows draws it, over a PC of stand-ins: its rows, what the card says of the language that is set, and the way to where what is missing is mended.
 mod pc_dictation;
+// The row `Call mode` of Dictation, behind More: how the next call begins, a press on either word picks it, a PC has it too, a search finds it and the fold opens for a file that says hold.
+mod call_mode_row;
 // The switch `Key sequence hints` of the Keyboard page (b3178): on until the file says `chain_hints = false`, and a press picks the other end.
 mod chain_hints_row;
 // What the Keyboard page says of a key that the system keeps: told once under the row, with who has it, and still given (b3550).

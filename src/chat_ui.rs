@@ -628,6 +628,10 @@ mod reply_say;
 pub(crate) use reply_say::{reply_file, Handover as ReplyHandover};
 #[cfg(test)]
 pub(crate) use voice_call::{forget_spoken, spoken};
+// The way that the wave begins a conversation in follows a choice at once (`render::call_way_chosen`): the window tells it when the settings change, and a test of the window reads the way that a press would begin in.
+pub(crate) use render::call_way_chosen;
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) use render::{call_is_hands_free, call_way_forgotten};
 // The screen button of the field's bar and what it asks before anything is given: a window or a whole screen shown to this Thread's agent, on the person's yes (`screen_share.rs`, `screen_choose.rs`,
 // `screen_offer.rs`, `screen_card.rs`; the state of a share is `screen::attended_ui`, which holds no window).
 mod screen_ask;

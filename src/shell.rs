@@ -2176,6 +2176,11 @@ impl Shell {
         }
         crate::chat_ui::set_thread_background(&new.thread_background);
         crate::chat_ui::set_thread_projects(&new);
+        // The way that the wave begins the next call in is what the file says now, whoever wrote it (the menu of the wave, the gear of a strip, Settings, a hand): a press that follows the choice
+        // begins in it, and not in the way that was kept a few seconds ago.
+        if new.voice.call_mode != old.voice.call_mode {
+            crate::chat_ui::call_way_chosen(new.voice.call_mode.is_hands_free());
+        }
         self.sync_scene_card(cx);
         notify::marks::set(&new);
         // So does every bar of a plan's limits: it says what is used or what is left from the next frame (`limits::showing_left`).

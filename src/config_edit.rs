@@ -925,7 +925,7 @@ pub enum Pick {
     SpeechVoice(String),
     /// How fast replies are read aloud (`voice.speech_rate`).
     SpeechRate(config::SpeechRate),
-    /// How the wave button begins the next spoken conversation, hands-free or hold to talk (`voice.call_mode`): the way that the person chose last, from the menu of the wave or the gear of the strip.
+    /// How the wave button begins the next spoken conversation, hands-free or hold to talk (`voice.call_mode`): the way that the person chose last, from the menu of the wave, the gear of the strip or Settings.
     CallMode(config::CallMode),
     /// The recognizer that hears the person, the system's or the one on this computer (`voice.recognizer`).
     DictationRecognizer(config::VoiceRecognizer),

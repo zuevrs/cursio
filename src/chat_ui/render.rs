@@ -92,7 +92,7 @@ thread_local! {
 /// Whether the wave (and its row in the overflow of the bar) begins a conversation hands-free: the way that the person chose last (`voice.call_mode`), which is hands-free until a choice or the
 /// file says hold to talk. The settings are read at most once in `DICTATION_KEEP`, as dictation's are, and a way that is chosen in this window is known at once (`call_way_chosen`). Reading it
 /// opens nothing: only a press on the wave begins a conversation.
-pub(super) fn call_is_hands_free() -> bool {
+pub(crate) fn call_is_hands_free() -> bool {
     CALL_WAY.with(|kept| {
         let mut kept = kept.borrow_mut();
         if let Some((at, hands_free)) = kept.as_ref()
@@ -106,14 +106,15 @@ pub(super) fn call_is_hands_free() -> bool {
     })
 }
 
-/// A conversation was begun in this way, by the wave or by a row of its menu: it is the way that the wave begins the next one, before the settings file has been written and read again.
-pub(super) fn call_way_chosen(hands_free: bool) {
+/// A way of beginning a conversation was chosen, by the wave or a row of its menu, in the gear of a strip or in Settings (the window tells it when the file was written): it is the way that the wave
+/// begins the next one at once, and not once the few seconds that the settings are kept for are over, or before the settings file has been written and read again.
+pub(crate) fn call_way_chosen(hands_free: bool) {
     CALL_WAY.with(|kept| *kept.borrow_mut() = Some((Instant::now(), hands_free)));
 }
 
 /// A test that has chosen a way, or has read one from a file of its own, lets go of what the thread kept of it when it is done, for the thread may run another test (`CALL_WAY`).
 #[cfg(all(test, feature = "offscreen"))]
-pub(super) fn call_way_forgotten() {
+pub(crate) fn call_way_forgotten() {
     CALL_WAY.with(|kept| *kept.borrow_mut() = None);
 }
 

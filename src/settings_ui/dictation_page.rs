@@ -1,9 +1,9 @@
 //! The Dictation page of the settings, in the calm shape (`calm.rs`): the switch, its key, the language and the microphone stand before the fold, and what a person sets once (how the key
-//! works, whether Return is pressed after the words, whether the voice stays on the Mac, and the words that send) is behind `More`. When the switch is off nothing stands under it
+//! works, whether Return is pressed after the words, how the next call begins, whether the voice stays on the Mac, and the words that send) is behind `More`. When the switch is off nothing stands under it
 //! (`calm::dependents`): a key, a language and a microphone of a thing that is off were rows that could do nothing.
 //!
 //! A PC has the page too, since a spoken conversation of a Thread is heard through the recognizers that Windows lists (`pc_voice`): the same switch, language and microphone, the voice that
-//! reads a reply, the card that tries what the conversation would hear in, and the switch that keeps the voice on this PC. What only typed dictation reads (the key, how the key is held, the Return
+//! reads a reply, the card that tries what the conversation would hear in, how the next call begins, and the switch that keeps the voice on this PC. What only typed dictation reads (the key, how the key is held, the Return
 //! after the words, the words that send) is not drawn there (`mac_only::ABSENT`): no recognizer of Windows types into a pane, and a PC holds no key for talking (`hotkey::holds_the_talk_key`), so a
 //! conversation there is talked in by the button of its strip.
 
@@ -18,6 +18,12 @@ pub(super) const KEY_MODE_WORDS: &str = "hold toggle push to talk press mode tap
 /// The row of the Return that is pressed after the words (`voice.send`).
 pub(super) const SEND_TITLE: &str = tr_const!("Send with Return");
 pub(super) const SEND_WORDS: &str = "enter send submit return press after the words";
+/// The row of how the next call begins (`voice.call_mode`): hands-free listens by itself, hold to talk waits for the key or the button. The wave of a Thread and the gear of a call write the same
+/// key, so the way that was chosen last, there or here, is the way that the next call begins; a call that is going on keeps the way it has. Its two words are the gear's own.
+pub(super) const CALL_MODE_TITLE: &str = tr_const!("Call mode");
+const CALL_MODE_ABOUT: &str = tr_const!("How the next call listens: by itself, or while you hold the key or the button");
+const CALL_MODE_ABOUT_PC: &str = tr_const!("How the next call listens: by itself, or while you hold the button");
+pub(super) const CALL_MODE_WORDS: &str = "call hands free hold talk push to talk wave voice start";
 /// The row of the recognition that stays on the computer (`voice.on_device`): its name cannot say what it keeps, so its line is drawn. The Mac's words are these, and a PC's are `On this PC`
 /// and the line beside it (`device_title`, `device_about`), which are also the name that the words of a language that Windows cannot hear here give the setting.
 pub(super) const DEVICE_TITLE: &str = tr_const!("On this Mac");
@@ -45,6 +51,11 @@ pub(super) fn device_title() -> &'static str {
 /// The line under that row.
 pub(super) fn device_about() -> &'static str {
     if mac_only::windows_here() { DEVICE_ABOUT_PC } else { DEVICE_ABOUT }
+}
+
+/// The line under the row of how a call begins: a PC holds no key for talking (`hotkey::holds_the_talk_key`), so only the button of the call is named there.
+pub(super) fn call_mode_about() -> &'static str {
+    if mac_only::windows_here() { CALL_MODE_ABOUT_PC } else { CALL_MODE_ABOUT }
 }
 
 /// The line under the switch of the page.
@@ -119,7 +130,7 @@ impl SettingsView {
         rows
     }
 
-    /// What is behind `More`: how the key is held, the Return after the words, the voice that stays on the computer, and which spoken words send (a block of its own, `send_words_row.rs`) and the corrected words (`voice_terms_page.rs`). The three
+    /// What is behind `More`: how the key is held, the Return after the words, how the next call begins, the voice that stays on the computer, and which spoken words send (a block of its own, `send_words_row.rs`) and the corrected words (`voice_terms_page.rs`). The three
     /// that only typed dictation reads are not made where the page is a PC's: a control that is not drawn leaves nothing of the Tab key behind it.
     fn dictation_more(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let voice = &self.config.voice;
@@ -139,6 +150,15 @@ impl SettingsView {
                 self.row(tr!(SEND_TITLE), tr!(page_words::SENDS_DICTATED), SEND_WORDS, voice_send),
             ]));
         }
+        // How a call begins stands with the key and the Return, and a PC has it too: the recognizers of Windows hear a call, and its button is held (or not) by the way that is chosen here.
+        let call_mode = self.segments_said(
+            "voice-call-mode",
+            &[(tr_const!("Hands-free"), config::CallMode::HandsFree), (tr_const!("Hold to talk"), config::CallMode::Hold)],
+            voice.call_mode,
+            Pick::CallMode,
+            cx,
+        );
+        rows.push(self.calm_row(calm::Row::new(CALL_MODE_TITLE).hint(call_mode_about()).words(CALL_MODE_WORDS), call_mode));
         let voice_device = self.switch("voice-device", voice.on_device, Pick::DictationOnDevice, cx);
         rows.push(self.calm_row(calm::Row::new(device_title()).hint(device_about()).words(DEVICE_WORDS), voice_device));
         // A second try needs a recognizer on this computer, and a switch for it is drawn only where there is one to be had.

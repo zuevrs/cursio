@@ -95,11 +95,12 @@ pub(super) fn general_privacy_is_set(config: &crate::config::Config) -> bool {
         || config.ask_before_archive != start.ask_before_archive
 }
 
-/// Whether the fold `More` of Dictation holds something that was set: how the key works, the Return after the words, the recognition on the Mac, the words that send.
+/// Whether the fold `More` of Dictation holds something that was set: how the key works, the Return after the words, how the next call begins, the recognition on the Mac, the words that send.
 pub(super) fn dictation_more_is_set(config: &crate::config::Config) -> bool {
     let (voice, start) = (&config.voice, crate::config::Config::default().voice);
     voice.mode != start.mode
         || voice.send != start.send
+        || voice.call_mode != start.call_mode
         || voice.on_device != start.on_device
         || voice.send_words != start.send_words
         || voice.keep_failed != start.keep_failed

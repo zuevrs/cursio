@@ -102,6 +102,7 @@ dictation	-	Dictation	voice, speech, speak, microphone, transcribe, talk
 dictation	-	Dictation key	push to talk, hold key, voice key, hotkey, mic key
 dictation	dictation-more	Key mode	hold, toggle, tap, press mode, push to talk
 dictation	dictation-more	Send with Return
+dictation	dictation-more	Call mode	hands free, hold to talk, push to talk, voice call, wave button, talk mode
 dictation	dictation-more	On this Mac	on device, offline, local, privacy, private
 dictation	-	Language	speech language, locale, accent, voice language
 dictation	-	Microphone input
