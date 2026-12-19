@@ -15,5 +15,6 @@ mod relay;
 mod reserving;
 mod restart;
 mod saying;
+mod session_reuse;
 mod shown;
 mod waiting;
