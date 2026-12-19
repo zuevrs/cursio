@@ -335,3 +335,21 @@ fn the_menu_is_made_of_what_the_call_is_when_it_opens(cx: &mut TestAppContext) {
         "while a reply is read the way of listening waits"
     );
 }
+
+#[gpui_kit::test]
+fn the_text_of_the_conversation_stands_between_the_gear_and_the_end_and_a_press_on_it_asks_nothing_and_leaves_the_draft_the_caret_and_the_keyboard_where_they_were(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view, asked) = with_the_gear(cx, Phase::Idle, true);
+    with_a_draft(cx, handle, &view);
+    let before = field(cx, handle, &view);
+    let open = drawn(cx, handle);
+    for name in ["call-main", "call-settings", "call-text", "call-end"] {
+        assert!(open.contains_key(name), "{name} is drawn: {:?}", open.keys().collect::<Vec<_>>());
+    }
+    let (gear, text, end) = (at(&open, "call-settings"), at(&open, "call-text"), at(&open, "call-end"));
+    assert!(gear.0 < text.0 && text.0 < end.0, "the text stands between the gear and the end: {gear:?} {text:?} {end:?}");
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "call-text")).unwrap();
+    assert!(asked.borrow().is_empty(), "the Thread goes to its own rows and asks the window nothing: {:?}", asked.borrow());
+    assert_eq!(field(cx, handle, &view), before, "the draft, the caret and the keyboard are where they were");
+    show(cx, handle, &view, None, None);
+    assert!(!drawn(cx, handle).contains_key("call-text"), "no conversation, no text of it");
+}

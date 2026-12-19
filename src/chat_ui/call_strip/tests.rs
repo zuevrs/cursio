@@ -42,10 +42,12 @@ fn way<'a>(plan: &'a Plan, probe: &str) -> &'a Pressing {
     plan.ways.iter().find(|way| way.probe == probe).unwrap_or_else(|| panic!("no way called {probe}: {:?}", probes(plan)))
 }
 
+// MENDED TO THE NEW FACT: the strip had a switch of hands-free of its own beside the button that is held, and the way that a call is talked to is now chosen in the gear's list of modes and nowhere else
+// (`call_gear::plan`), so a conversation at rest has the button that is held and the end.
 #[test]
-fn a_push_to_talk_conversation_at_rest_has_the_button_that_is_held_hands_free_and_the_end() {
+fn a_push_to_talk_conversation_at_rest_has_the_button_that_is_held_and_the_end() {
     let plan = plan(&model(snapshot(Phase::Idle)), 780.0);
-    assert_eq!(probes(&plan), ["call-hands-free", "call-main", "call-end"]);
+    assert_eq!(probes(&plan), ["call-main", "call-end"]);
     assert_eq!(way(&plan, "call-main").event, None, "the button that talks is held, and a press of it asks nothing of its own");
     assert!(way(&plan, "call-main").main && way(&plan, "call-end").danger, "the end is the one that throws away");
     assert_eq!(plan.ways.last().map(|way| way.probe), Some("call-end"), "the end is the last");
@@ -66,9 +68,9 @@ fn a_hands_free_conversation_can_be_paused_dropped_or_ended_and_asks_to_listen_w
     let mut idle = snapshot(Phase::Idle);
     idle.mode = Mode::HandsFree;
     let at_rest = plan(&model(idle.clone()), 780.0);
-    assert_eq!(probes(&at_rest), ["call-hands-free", "call-pause", "call-main", "call-end"]);
+    // MENDED TO THE NEW FACT: no second switch for the way of talking stands in the strip (the gear's list of modes is the one place), so the ways are the pause, the microphone and the end.
+    assert_eq!(probes(&at_rest), ["call-pause", "call-main", "call-end"]);
     assert_eq!(way(&at_rest, "call-main").event, Some(CallPanelEvent::Listen));
-    assert_eq!(way(&at_rest, "call-hands-free").event, Some(CallPanelEvent::HandsFree(false)), "the switch says what it will do");
     let mut pending = snapshot(Phase::Pending);
     pending.mode = Mode::HandsFree;
     pending.words = "run the tests".into();

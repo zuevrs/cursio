@@ -87,9 +87,11 @@ fn the_strip_stands_between_the_rows_and_the_field_as_wide_as_the_card_and_goes_
         assert!(!rest.contains_key("chat-call"), "{who}: no strip while nobody talks: {:?}", strip_names(&rest));
         show(cx, handle, &view, Some(model(who, snapshot(Phase::Idle))));
         let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
-        for name in ["chat-call", "call-main", "call-end", "call-hands-free"] {
+        for name in ["chat-call", "call-main", "call-end", "call-text"] {
             assert!(open.contains_key(name), "{who}: {name} is drawn: {:?}", strip_names(&open));
         }
+        // MENDED TO THE NEW FACT: the strip has no switch of hands-free of its own, the gear's list of modes is the one place for it.
+        assert!(!open.contains_key("call-hands-free"), "{who}: the way of talking is chosen in the gear: {:?}", strip_names(&open));
         let (strip, field) = (at(&open, "chat-call"), at(&open, "chat-field"));
         assert!(strip.1 + strip.3 <= field.1 + 0.5, "{who}: the strip stands over the card: {strip:?} {field:?}");
         assert!((strip.0 - field.0).abs() <= 0.5 && (strip.2 - field.2).abs() <= 0.5, "{who}: as wide as the card: {strip:?} {field:?}");
@@ -127,16 +129,28 @@ fn a_press_of_each_way_asks_the_window_for_what_it_says_and_the_button_that_talk
     show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Idle))));
     cx.update_window(handle, |_, window, cx| {
         drawn_in(window, cx, 900.0);
-        click_on(window, cx, "call-hands-free");
     })
     .unwrap();
-    assert_eq!(*asked.borrow(), [CallPanelEvent::HandsFree(true)], "hands-free is asked for, and nothing more");
-    asked.borrow_mut().clear();
     cx.update_window(handle, |_, window, cx| click_on(window, cx, "call-main")).unwrap();
     assert_eq!(*asked.borrow(), [CallPanelEvent::TalkDown, CallPanelEvent::TalkUp], "a press of the button that talks is a key that goes down and comes up, once each");
     asked.borrow_mut().clear();
     cx.update_window(handle, |_, window, cx| click_on(window, cx, "call-end")).unwrap();
     assert_eq!(*asked.borrow(), [CallPanelEvent::End]);
+}
+
+#[gpui_kit::test]
+fn the_text_of_a_conversation_begins_after_the_last_row_that_the_thread_had_as_it_began_and_nothing_before_it_is_taken_for_it(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = thread_with_rows(cx, "Codex");
+    let rows = terminal.read_with(cx, |terminal, _| terminal.chat().map(|log| crate::chat::rows_end(&log.items).0));
+    assert_eq!(view.read_with(cx, |view, cx| view.call_text_row(cx)), None, "a Thread in no conversation has no text of one");
+    show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Idle))));
+    assert_eq!(view.read_with(cx, |view, cx| view.call_text_row(cx)), None, "nothing has come since the conversation began");
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[user("and the second thing"), said("Done.")], cx)));
+    assert_eq!(view.read_with(cx, |view, cx| view.call_text_row(cx)), rows, "the text begins at the first row after the ones that were there");
+    show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Speaking))));
+    assert_eq!(view.read_with(cx, |view, cx| view.call_text_row(cx)), rows, "and the conversation going on does not move it");
+    show(cx, handle, &view, None);
+    assert_eq!(view.read_with(cx, |view, cx| view.call_text_row(cx)), None, "it is no one's when the conversation is over");
 }
 
 #[gpui_kit::test]

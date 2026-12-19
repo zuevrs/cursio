@@ -11197,8 +11197,6 @@ Cutting in by voice was shut because a sound was taken for you. Use the Stop spe
 End	Завершить
 Send again	Отправить снова
 Stop task	Остановить задачу
-Hands-free: on	Без рук: вкл
-Hands-free: off	Без рук: выкл
 Your voice is recognized on this Mac and does not leave it.	Ваш голос распознаётся на этом Mac и не покидает его.
 Your voice is recognized by Apple, as macOS dictation does for this language.	Ваш голос распознаёт Apple, как и диктовка macOS для этого языка.
 Speech recognition is not available for this language right now, so a call cannot begin.	Распознавание речи для этого языка сейчас недоступно, поэтому звонок начать нельзя.
@@ -12510,3 +12508,6 @@ From your next words	Со следующих ваших слов
 From the next reply	Со следующего ответа
 Microphone and speech access	Доступ к микрофону и распознаванию
 The voice can be heard when you have finished talking	Голос можно послушать, когда вы договорите
+Search voices	Поиск голосов
+No voice found	Голос не найден
+Text of the call	Текст звонка

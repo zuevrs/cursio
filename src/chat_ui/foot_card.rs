@@ -96,12 +96,14 @@ pub(super) struct Way {
     stop: Option<FocusHandle>,
     /// For a way that is a picture: whether the list it opens is open now (`opens_list`).
     list: Option<bool>,
+    /// For a way that is a picture: it is lit while what it stands for is on (`lit`).
+    lit: bool,
 }
 
 impl Way {
     /// A way called `probe` (the name a script presses it by) that says `label` and does `press`.
     pub(super) fn new(probe: &'static str, label: impl Into<SharedString>, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
-        Way { probe, label: label.into(), icon: None, ink: Ink::Dim, waiting: false, press: Box::new(press), hold: None, stop: None, list: None }
+        Way { probe, label: label.into(), icon: None, ink: Ink::Dim, waiting: false, press: Box::new(press), hold: None, stop: None, list: None, lit: false }
     }
 
     /// A way that is held: `down` is asked when the pointer goes down on it, or Space or Return does while it has the keyboard, and `up` when it is let go of (the pointer comes up anywhere, or
@@ -114,12 +116,32 @@ impl Way {
         up: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Self {
         let hold = Hold { held, down: Rc::new(down), up: Rc::new(up) };
-        Way { probe, label: label.into(), icon: None, ink: Ink::Dim, waiting: false, press: Box::new(|_, _, _| {}), hold: Some(hold), stop: None, list: None }
+        Way { probe, label: label.into(), icon: None, ink: Ink::Dim, waiting: false, press: Box::new(|_, _, _| {}), hold: Some(hold), stop: None, list: None, lit: false }
     }
 
     /// A way that is a picture (a path of the assets) with `tip` said when it is rested on: for what is pressed while the person talks and has no eye for words.
     pub(super) fn icon(probe: &'static str, icon: &'static str, tip: &'static str, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
-        Way { probe, label: SharedString::default(), icon: Some((icon, tip)), ink: Ink::Dim, waiting: false, press: Box::new(press), hold: None, stop: None, list: None }
+        Way { probe, label: SharedString::default(), icon: Some((icon, tip)), ink: Ink::Dim, waiting: false, press: Box::new(press), hold: None, stop: None, list: None, lit: false }
+    }
+
+    /// A picture that is held and not pressed, as the button that talks is (`held`): what it asks while it is down and when it is let go of is once for a hold, by the pointer or, where it is a stop
+    /// (`stop`), by Space and Return. `tip` says what it is when it is rested on.
+    pub(super) fn held_icon(
+        probe: &'static str,
+        icon: &'static str,
+        tip: &'static str,
+        held: Rc<Cell<bool>>,
+        down: impl Fn(&mut Window, &mut App) + 'static,
+        up: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        let hold = Hold { held, down: Rc::new(down), up: Rc::new(up) };
+        Way { probe, label: SharedString::default(), icon: Some((icon, tip)), ink: Ink::Dim, waiting: false, press: Box::new(|_, _, _| {}), hold: Some(hold), stop: None, list: None, lit: false }
+    }
+
+    /// A picture that stays lit while what it stands for is on (the microphone while it listens, the text while the Thread is away from its latest).
+    pub(super) fn lit(mut self, on: bool) -> Self {
+        self.lit = on;
+        self
     }
 
     /// A picture that is a stop of the Tab key (`handle` is kept from one frame to the next): the ring of a key is drawn round it and Enter and Space press it, as a click does.
@@ -171,14 +193,48 @@ impl Way {
                 Some(open) => button.selected(open).opens_list(open),
                 None => button,
             };
+            let button = if self.lit { button.selected(true) } else { button };
             return match self.stop {
                 None => named(button.on_click(move |event: &ClickEvent, window, cx| press(event, window, cx)), || probe.to_string()).into_any_element(),
                 // The stop takes the press, from the pointer and from the keys, and the button in it only draws.
                 Some(handle) => {
-                    let stop = crate::controls::key_stop(div().id((probe, 1usize)).flex_none().shaped(Form::Chip), &handle, probe, &theme)
-                        .on_click(move |event: &ClickEvent, window, cx| press(event, window, cx))
-                        .child(button);
-                    named(stop, || probe.to_string()).into_any_element()
+                    let stop = crate::controls::key_stop(div().id((probe, 1usize)).flex_none().shaped(Form::Chip), &handle, probe, &theme);
+                    let stop = match self.hold {
+                        None => stop.on_click(move |event: &ClickEvent, window, cx| press(event, window, cx)),
+                        // A picture that is held goes down once and comes up once, as the held word does.
+                        Some(Hold { held, down, up }) => {
+                            let (pressed, let_go, outside, key_down, key_up) = (held.clone(), held.clone(), held.clone(), held.clone(), held);
+                            let (go_down, key_goes_down) = (down.clone(), down);
+                            let (go_up, outside_goes_up, key_goes_up) = (up.clone(), up.clone(), up);
+                            stop.on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
+                                if !pressed.replace(true) {
+                                    go_down(window, cx);
+                                }
+                            })
+                            .on_mouse_up(MouseButton::Left, move |_: &MouseUpEvent, window, cx| {
+                                if let_go.replace(false) {
+                                    go_up(window, cx);
+                                }
+                            })
+                            .on_mouse_up_out(MouseButton::Left, move |_: &MouseUpEvent, window, cx| {
+                                if outside.replace(false) {
+                                    outside_goes_up(window, cx);
+                                }
+                            })
+                            .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                                if matches!(event.keystroke.key.as_str(), "space" | "enter") && !event.is_held && !key_down.replace(true) {
+                                    key_goes_down(window, cx);
+                                    cx.stop_propagation();
+                                }
+                            })
+                            .on_key_up(move |event: &KeyUpEvent, window, cx| {
+                                if matches!(event.keystroke.key.as_str(), "space" | "enter") && key_up.replace(false) {
+                                    key_goes_up(window, cx);
+                                }
+                            })
+                        }
+                    };
+                    named(stop.child(button), || probe.to_string()).into_any_element()
                 }
             };
         }

@@ -170,6 +170,22 @@ fn hearing_the_voice_says_one_sentence_with_the_microphone_shut_sends_nothing_an
 }
 
 #[gpui_kit::test]
+fn a_voice_that_is_picked_where_the_call_is_quiet_is_heard_once_with_the_microphone_shut_and_nothing_sent(cx: &mut TestAppContext) {
+    let s = scene(cx, "Codex", true);
+    let config = ScratchConfig::held();
+    s.begin(cx, false);
+    s.chooses(cx, 100, CallChoice::Voice("Samantha".into()));
+    assert_eq!(s.chosen(cx).1, "Samantha", "the settings hold it");
+    assert!(config.text().contains("Samantha"), "and the file says it: {}", config.text());
+    assert_eq!(s.voice.borrow().said.len(), 1, "the voice that was picked is heard once");
+    assert_eq!(s.phase(cx), Phase::Speaking, "the conversation says it, as it says a reply");
+    assert!(s.mic.borrow().opened.is_empty() && spoken().is_empty(), "the microphone is shut and nothing was sent");
+    s.voice_ends(cx, 4000);
+    assert_eq!(s.phase(cx), Phase::Idle, "the call is ready again, as it was");
+    s.press(cx, 4500, CallPanelEvent::End);
+}
+
+#[gpui_kit::test]
 fn hearing_the_voice_while_words_are_in_the_making_says_nothing_keeps_the_words_and_the_gear_says_why_not(cx: &mut TestAppContext) {
     let s = scene(cx, "Codex", true);
     let _config = ScratchConfig::held();

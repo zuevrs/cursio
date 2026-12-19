@@ -4,7 +4,8 @@
 //! them by), and the way to where the system lets the microphone and the recognizer be allowed. The strip stays what it was: the gear is a quiet button beside End, and the menu is open only while a person
 //! looks at it, so the field under the strip is never made taller and nothing is explained on the screen for good.
 //!
-//! The words say when each choice takes hold (`Row::When`): a choice never changes what is being said, heard or read, it is the next words' or the next reply's. The choices are the Settings' own, written
+//! The voices are a list with a field to search it in, as the models are (`model_search::with_field_asking`), and a voice that is picked is heard once where the call is quiet. The way that the call is
+//! talked to is chosen here and nowhere else: the strip has no second switch for it. The words say when each choice takes hold (`Row::When`): a choice never changes what is being said, heard or read, it is the next words' or the next reply's. The choices are the Settings' own, written
 //! where the Settings write them (`shell/call/gear.rs`), so that the Settings show the same afterwards. The menu is the small menu of the Thread (`small_menu.rs`): a pick or Escape puts it away
 //! and the keyboard goes back to where it was, which is in the field where a person was typing, so the call is as it was and the unsent draft is as it was.
 //!
@@ -159,6 +160,21 @@ fn item_of(choice: Choice, view: &WeakEntity<ChatView>, theme: Theme) -> PopupMe
     })
 }
 
+/// Whether a voice is found by what is typed: every word of it is in the name of the voice (which says its language too), whatever the case. Nothing typed finds them all.
+pub(super) fn voice_matches(label: &str, query: &str) -> bool {
+    let label = label.to_lowercase();
+    query.split_whitespace().all(|word| label.contains(&word.to_lowercase()))
+}
+
+/// The rows of the list of voices for what is typed: the voices that it finds, in the order of the list, or a quiet line that says there is none.
+fn voices_in(menu: PopupMenu, choices: &[Choice], query: &str, view: &WeakEntity<ChatView>, theme: Theme) -> PopupMenu {
+    let found: Vec<&Choice> = choices.iter().filter(|choice| voice_matches(&choice.label, query)).collect();
+    if found.is_empty() {
+        return menu.item(PopupMenuItem::label(tr!("No voice found")));
+    }
+    found.into_iter().fold(menu, |menu, choice| menu.item(item_of(choice.clone(), view, theme)))
+}
+
 /// The menu's rows, put in `menu`.
 fn fill(menu: PopupMenu, rows: Vec<Row>, view: WeakEntity<ChatView>, theme: Theme, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
     let mut menu = menu.min_w(px(MENU_LEAST));
@@ -167,10 +183,22 @@ fn fill(menu: PopupMenu, rows: Vec<Row>, view: WeakEntity<ChatView>, theme: Them
             Row::When(words) => menu.item(PopupMenuItem::label(words)),
             Row::Rule => menu.separator(),
             Row::Choice(choice) => menu.item(item_of(choice, &view, theme)),
-            Row::List { label, choices, .. } => {
+            Row::List { name, label, choices } => {
                 let view = view.clone();
-                menu.submenu(label, window, cx, move |list, _, _| {
-                    choices.iter().fold(list.min_w(px(LIST_LEAST)).max_h(px(LIST_MOST)).scrollable(true), |list, choice| list.item(item_of(choice.clone(), &view, theme)))
+                menu.submenu(label, window, cx, move |list, window, cx| {
+                    let list = list.min_w(px(LIST_LEAST)).max_h(px(LIST_MOST)).scrollable(true);
+                    // The voices of a Mac are many: their list has a field to search it with, the one that the list of models has (`chat-model-search` to a script), and a pick is heard once where the
+                    // call is quiet (`shell/call/gear.rs`). The list is made with the menu, so its field takes the keyboard when the key to the right enters the list (`Takes::OnEntry`), not as the
+                    // menu opens: the keyboard stays on the menu while a person goes down its lines.
+                    if name == "voice" {
+                        let (choices, view) = (choices.clone(), view.clone());
+                        let live: LiveTheme = std::rc::Rc::new(std::cell::Cell::new(theme));
+                        let takes = super::model_search::Takes::OnEntry;
+                        return super::model_search::with_field_asking(tr!("Search voices"), takes, list, window, cx, live, view.clone(), None, move |menu, query| {
+                            voices_in(menu, &choices, query, &view, theme)
+                        });
+                    }
+                    choices.iter().fold(list, |list, choice| list.item(item_of(choice.clone(), &view, theme)))
                 })
             }
         };

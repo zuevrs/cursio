@@ -202,3 +202,25 @@ fn a_call_that_is_over_changes_no_way_of_listening() {
     let rows = plan(&snapshot(Phase::Ended(End::Person), Mode::PushToTalk), &gear());
     assert!(list(&rows, "mode").iter().all(|choice| !choice.enabled), "nothing about the way of listening is changed in a call that is over");
 }
+
+#[test]
+fn a_voice_is_found_by_every_word_that_is_typed_in_any_case_and_nothing_typed_finds_them_all() {
+    let voices = ["System", "Samantha (English (United States))", "Daniel (English (United Kingdom))", "Milena (Russian)"];
+    let found = |query: &str| voices.iter().filter(|voice| voice_matches(voice, query)).copied().collect::<Vec<_>>();
+    assert_eq!(found("").len(), voices.len(), "nothing typed finds every voice");
+    assert_eq!(found("   ").len(), voices.len(), "and so do blanks");
+    assert_eq!(found("SAM"), ["Samantha (English (United States))"], "the case is nobody's business");
+    assert_eq!(found("english kingdom"), ["Daniel (English (United Kingdom))"], "every word has to be in the name, in whatever order");
+    assert_eq!(found("russian"), ["Milena (Russian)"], "the language is in the name of a voice");
+    assert!(found("zzz").is_empty(), "a word that is in no name finds none");
+}
+
+#[test]
+fn the_voices_that_the_list_has_are_the_settings_own_and_a_pick_of_one_asks_for_it_by_its_id() {
+    let rows = plan(&snapshot(Phase::Idle, Mode::PushToTalk), &gear());
+    let voices = list(&rows, "voice");
+    assert!(!voices.is_empty(), "the gear lists the voices that it is given");
+    for choice in voices {
+        assert!(matches!(&choice.event, CallPanelEvent::Choose(CallChoice::Voice(_))), "{choice:?}: a voice is asked for by its id and nothing else is asked");
+    }
+}

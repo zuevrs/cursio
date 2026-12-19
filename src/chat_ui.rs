@@ -1900,6 +1900,9 @@ pub struct ChatView {
     call_details: bool,
     /// What the gear of the strip is drawn from, while a conversation that has begun is on (`call_gear`).
     call_gear: Option<crate::call_panel::Gear>,
+    /// Where the text of the conversation that is on begins: the row that the Thread ended with when the conversation began (`Some(None)`: it had none), named so that it is still that row when
+    /// others are put in before it. None where no conversation that has begun is tied to this Thread (`call_text_row`).
+    call_from: Option<Option<crate::chat::filed_rows::RowId>>,
     /// When the words of the field last changed: a Backspace on the empty field that comes at once after the one that emptied it is the repeat of that held key, and does not
     /// take a chip off the row (`take_back_chip`).
     last_typed: Option<Instant>,
@@ -2856,6 +2859,7 @@ impl ChatView {
             call_focus_pending: false,
             call_details: false,
             call_gear: None,
+            call_from: None,
             last_typed: None,
             field_as_text: false,
             fold_refused: false,

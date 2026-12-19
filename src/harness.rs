@@ -36,8 +36,9 @@
 //! recall /tmp/n.json  the notes that a switch of agent is told were written down for the work are the JSON list in the file (an offscreen build; `recall_file.rs` has its
 //!                     shape), read again at each look at them, so that the file may change between the card and the press; `recall off` is no notes
 //! callgear [PHASE] [nogear]   the strip of a spoken conversation put into the Thread in front, with the gear that a conversation gives it (or without, `nogear`), for a script cannot hold
-//!                     the conversation, which needs a microphone (an offscreen build): PHASE is `ready`, `speaking` or `paused`. The rows of the gear's menu then ask a window that has no
-//!                     conversation, which does nothing; `ctl call-settings` opens the menu and `key escape` puts it away
+//!                     the conversation, which needs a microphone (an offscreen build): PHASE is `ready`, `speaking` or `paused`, or `off`, which puts the strip away as the end of a conversation does.
+//!                     The rows of the gear's menu then ask a window that has no conversation, which does nothing; `ctl call-settings` opens the menu and `key escape` puts it away. The text of
+//!                     the conversation (`ctl call-text`) begins after the last row that the Thread had when the strip was first put, and goes to it and back
 //! callend 192 3 5     the line that a spoken conversation leaves in the Thread in front when it ends (3:12, three messages said in it, the first of them the fifth message of the person's
 //!                     in the Thread), put as its end puts it, for a script cannot hold the conversation, which needs a microphone (an offscreen build); `callend 65 0` is one that said
 //!                     nothing, and `callend 192 3` one that has no message to go back to (the button of its words is not there, as where a Thread was told again)
@@ -1172,15 +1173,22 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         }
                     });
                 }
-                // The strip of a spoken conversation with its gear, where a script cannot hold the conversation: `callgear [ready|speaking|paused] [nogear]`.
+                // The strip of a spoken conversation with its gear, where a script cannot hold the conversation: `callgear [ready|speaking|paused|off] [nogear]`.
                 #[cfg(feature = "offscreen")]
                 "callgear" => {
                     let words: Vec<&str> = rest.split_whitespace().collect();
                     let phase = words.iter().copied().find(|word| *word != "nogear").unwrap_or("ready");
+                    let off = phase == "off";
                     let (model, gear) = call_gear_seed(phase, !words.contains(&"nogear"));
                     let _ = window.update(cx, |_, _, cx| {
                         if let Some(workspace) = front(&shell, cx) {
-                            workspace.update(cx, |workspace, cx| workspace.put_call_strip(model, gear, cx));
+                            workspace.update(cx, |workspace, cx| {
+                                if off {
+                                    workspace.put_call_strip_away(cx);
+                                } else {
+                                    workspace.put_call_strip(model, gear, cx);
+                                }
+                            });
                         }
                     });
                 }

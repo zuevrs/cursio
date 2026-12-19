@@ -6,7 +6,7 @@
 //! before and after.
 //!
 //! Hearing the voice is the conversation's own act (`Turns::sample`): the call has the voice, so the Settings' `Try` is refused during one, and the microphone is shut while the sentence is said, as
-//! it is for a reply. Nothing is sent to the agent, and no reply is made of it.
+//! it is for a reply. Nothing is sent to the agent, and no reply is made of it. A voice that is picked from the list is heard so, once, where the call is quiet.
 
 use super::*;
 
@@ -25,7 +25,14 @@ impl Shell {
                     turns.set_language(language);
                 }
             }
-            CallChoice::Voice(id) => self.pick(&Pick::SpeechVoice(id.clone()), window, cx),
+            CallChoice::Voice(id) => {
+                self.pick(&Pick::SpeechVoice(id.clone()), window, cx);
+                // A voice that is picked is heard once, where the call is quiet: what is picked is what the next reply will sound like. Where something is being said, heard or put together it
+                // is the next reply's and nothing is said over it (`Hear the voice` is there for a moment that is quiet).
+                if self.call_is_quiet() {
+                    self.call_hear(window, cx);
+                }
+            }
             CallChoice::Speed(rate) => self.pick(&Pick::SpeechRate(*rate), window, cx),
             CallChoice::Hear => self.call_hear(window, cx),
             CallChoice::SoundSettings => {
@@ -49,6 +56,12 @@ impl Shell {
             turns.sample(words, now);
             None
         });
+    }
+
+    /// Whether the call is quiet: ready, with nothing being said, heard, put together or kept that did not go.
+    fn call_is_quiet(&self) -> bool {
+        let now = self.call_clock();
+        self.talk.turns.as_ref().and_then(|turns| turns.snapshot(now)).is_some_and(|snapshot| snapshot.phase == Phase::Idle && snapshot.kept.is_none())
     }
 
     /// What the Thread is given of the gear, or nothing where no conversation has begun or it is over.

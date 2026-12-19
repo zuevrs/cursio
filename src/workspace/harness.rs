@@ -51,6 +51,14 @@ impl Workspace {
         self.voice_set_gear(pane, gear, cx);
     }
 
+    /// The strip that `put_call_strip` put is put away, as the end of a conversation puts it away (`voice_set_bar`), with its gear.
+    #[cfg(feature = "offscreen")]
+    pub(crate) fn put_call_strip_away(&mut self, cx: &mut Context<Self>) {
+        let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
+        self.voice_set_bar(pane, None, cx);
+        self.voice_set_gear(pane, None, cx);
+    }
+
     /// A script cannot hold a spoken conversation, which needs a microphone: it puts the line that one leaves into the Thread in front, through the same call that the end of one makes
     /// (`voice_say_end`), so that the line, the way to the words and the way back can be looked at in the app.
     ///

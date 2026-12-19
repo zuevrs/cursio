@@ -180,11 +180,6 @@ fn ways_of(snapshot: &Snapshot) -> Vec<Pressing> {
     if editable(snapshot) {
         ways.push(way("call-edit", tr!("Edit"), CallPanelEvent::Edit));
     }
-    // Hands-free is chosen while nothing is being said, and not while the conversation stands still.
-    if snapshot.phase == Phase::Idle {
-        let on = snapshot.mode == Mode::HandsFree;
-        ways.push(way("call-hands-free", if on { tr!("Hands-free: on") } else { tr!("Hands-free: off") }, CallPanelEvent::HandsFree(!on)));
-    }
     if call::can_stop_task(snapshot) {
         ways.push(way("call-stop-task", tr!("Stop task"), CallPanelEvent::StopTask));
     }
@@ -464,12 +459,62 @@ impl ChatView {
         if !matches!(model.as_ref().map(|model| &model.what), Some(What::Intro { .. })) {
             self.call_details = false;
         }
+        let begun = |model: Option<&Model>| matches!(model.map(|model| &model.what), Some(What::Call { .. }));
+        let begins = begun(model.as_ref()) && !begun(self.call.as_ref());
         self.call = model;
-        // What the gear is drawn from goes with the strip.
+        // The text of a conversation begins after the last row that the Thread has as it begins.
+        if begins {
+            self.call_from = self.terminal.read(cx).chat().map(|log| {
+                let at = crate::chat::rows_end(&log.items).0;
+                at.checked_sub(1).and_then(|last| log.items.id_of(last))
+            });
+        }
+        // What the gear is drawn from, and where the text begins, go with the strip.
         if self.call.is_none() {
             self.call_gear = None;
+            self.call_from = None;
         }
         cx.notify();
+    }
+
+    /// The text of the conversation that is on, as a way of the strip beside the gear: a picture of lines. A press takes the Thread to the row where the conversation's first message stands, as the
+    /// line that the call leaves takes it there (`show_call_words`), with the strip, the field and what is typed in it where they were; where the Thread is away from its latest the same
+    /// press is the way back to it (the list's own `Back to the latest` does the same), and the picture is lit while it is away. It is a stop of the Tab key like the words beside it.
+    pub(super) fn call_text_way(&self, cx: &mut Context<Self>) -> Option<Way> {
+        match self.call.as_ref().map(|model| &model.what) {
+            Some(What::Call { snapshot }) if !matches!(snapshot.phase, Phase::Ended(_)) => {}
+            _ => return None,
+        }
+        let away = !self.list.read(cx).is_following_tail();
+        let view = cx.entity().downgrade();
+        let tip = if away { tr!("Back to the latest") } else { tr!("Text of the call") };
+        let way = Way::icon("call-text", assets::LIST, tip, move |_: &ClickEvent, window, cx| {
+            view.update(cx, |this, cx| this.call_text_pressed(window, cx)).ok();
+        });
+        Some(way.stop(self.stop_handle("call-text", cx)).lit(away))
+    }
+
+    /// The press on the text of the conversation: the Thread goes back to its latest row where it is away from it, and else to where the conversation's words begin. The keyboard stays where it was:
+    /// in the field, where a draft is typed, or on the way if the press was made with a key.
+    pub(super) fn call_text_pressed(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if !self.list.read(cx).is_following_tail() {
+            self.list.update(cx, |list, cx| list.glide_to_end(cx));
+            return;
+        }
+        if let Some(first) = self.call_text_row(cx) {
+            self.glide_to(first, cx);
+        }
+    }
+
+    /// The row where the text of the conversation that is on begins: the one after the row that the Thread ended with when the conversation began, whichever of the person's messages, the agent's
+    /// words or its work it is. None where no conversation is tied to the Thread, or nothing has come after that row yet.
+    pub(crate) fn call_text_row(&self, cx: &App) -> Option<usize> {
+        let log = self.terminal.read(cx).chat()?;
+        let first = match self.call_from? {
+            None => 0,
+            Some(after) => log.items.place_of(after)? + 1,
+        };
+        (first < crate::chat::rows_end(&log.items).0).then_some(first)
     }
 
     /// Whether the Thread is in a conversation: the wave beside the microphone is lit and ends it.
@@ -525,7 +570,7 @@ impl ChatView {
             "call-settings",
             "call-end",
             "call-stop-task",
-            "call-hands-free",
+            "call-text",
             "call-resend",
             "call-discard",
             "call-open-access",
@@ -548,6 +593,7 @@ impl ChatView {
         let ready_to_begin = matches!(&model.what, What::Intro { place, .. } if !matches!(place, Where::Checking | Where::Nowhere));
         let said = if ready_to_begin && !self.call_details { String::new() } else { said };
         let view = cx.entity().downgrade();
+        let troubled = matches!(&model.what, What::Call { snapshot } if talk_trouble(snapshot).is_some());
         let tell = |event: CallPanelEvent| {
             let view = view.clone();
             move |window: &mut Window, cx: &mut App| {
@@ -568,11 +614,24 @@ impl ChatView {
         let mut ways: Vec<Way> = details
             .into_iter()
             .chain(ways.into_iter().map(|pressing| {
+                // The way that listens is the microphone, a picture, and says what it does when it is rested on; after a talk that did not work it is the words `Try again` again, which the head of
+                // the strip and the way beside it explain.
+                let mic = pressing.probe == "call-main" && !troubled && matches!(pressing.event, None | Some(CallPanelEvent::Listen | CallPanelEvent::StopListening));
                 let way = match pressing.event {
                     // Before a call the way to put the strip away is the cross, as the dictation's is: the words say it when it is rested on.
                     Some(event) if ready_to_begin && pressing.probe == "call-not-now" => {
                         let say = tell(event);
                         return Way::icon(pressing.probe, assets::CLOSE, pressing.label, move |_: &ClickEvent, window, cx| say(window, cx));
+                    }
+                    // The microphone that talks is held, as the button was: the key goes down on the press and up on the release, once each, by the pointer or by Space and Return.
+                    None if mic => {
+                        let stop = self.stop_handle(pressing.probe, cx);
+                        Way::held_icon(pressing.probe, assets::MIC, pressing.label, self.call_held.clone(), tell(CallPanelEvent::TalkDown), tell(CallPanelEvent::TalkUp)).stop(stop)
+                    }
+                    Some(event) if mic => {
+                        let (stop, lit) = (self.stop_handle(pressing.probe, cx), event == CallPanelEvent::StopListening);
+                        let say = tell(event);
+                        Way::icon(pressing.probe, assets::MIC, pressing.label, move |_: &ClickEvent, window, cx| say(window, cx)).stop(stop).lit(lit)
                     }
                     // The button that talks: the key goes down on the press and up on the release, once each, by the pointer or by Space and Return.
                     None => Way::held(pressing.probe, pressing.label, self.call_held.clone(), tell(CallPanelEvent::TalkDown), tell(CallPanelEvent::TalkUp)),
@@ -588,9 +647,12 @@ impl ChatView {
                 }
             }))
             .collect();
-        // The gear stands beside the end, which is the last of the ways.
+        // The gear and the text of the conversation stand beside the end, which is the last of the ways.
         if let Some(gear) = self.call_gear_way(cx) {
             ways.insert(ways.len().saturating_sub(1), gear);
+        }
+        if let Some(text) = self.call_text_way(cx) {
+            ways.insert(ways.len().saturating_sub(1), text);
         }
         // The chart of the microphone is for a call that is on: the explanation before the first one has nothing to measure, and the room it would take goes to its words.
         let on = matches!(model.what, What::Call { .. });

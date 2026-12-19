@@ -289,7 +289,34 @@ pub(super) fn with_field(
     walk: Option<usize>,
     fill: impl Fn(PopupMenu, &str) -> PopupMenu + 'static,
 ) -> PopupMenu {
-    let field = cx.new(|cx| Field::new(tr!("Search models"), live.get(), 12.5, window, cx));
+    with_field_asking(tr!("Search models"), Takes::AtOpen, menu, window, cx, live, view, walk, fill)
+}
+
+/// When the field of a list takes the keyboard (`with_field_asking`).
+#[derive(Clone, Copy)]
+pub(super) enum Takes {
+    /// The list is a menu of its own: the field has the keyboard as the menu opens.
+    AtOpen,
+    /// The list is a row of another menu, which makes it when that menu is made and draws it only while its row is lit: the field has the keyboard when the keyboard goes into the list (the arrow
+    /// to the right on its row), and not when the row is only passed by or pointed at, or the menu opens.
+    OnEntry,
+}
+
+/// `with_field` for a list of another kind (the voices of a call): `ask` is what the empty field says, and `takes` when the field has the keyboard. The field, its row, its keys and the way the
+/// list is made again for what is typed are the same.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn with_field_asking(
+    ask: &'static str,
+    takes: Takes,
+    menu: PopupMenu,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+    live: LiveTheme,
+    view: WeakEntity<ChatView>,
+    walk: Option<usize>,
+    fill: impl Fn(PopupMenu, &str) -> PopupMenu + 'static,
+) -> PopupMenu {
+    let field = cx.new(|cx| Field::new(ask, live.get(), 12.5, window, cx));
     let focus = field.read(cx).focus.clone();
     let known = field.downgrade();
     // The walk is made once, by the first draw of the field's row: it is the first time that the menu is on the screen to take the presses.
@@ -306,16 +333,35 @@ pub(super) fn with_field(
         })
         .detach();
     }
-    // The menu takes the keyboard for itself as it opens, after it is made: the field has it after that, so that what is typed is what
-    // is searched for, and the first press of the arrow down begins at the first row.
-    window.defer(cx, move |window, cx| {
-        focus.focus(window, cx);
-        // A menu that is walked to the model in use (`walk`) is walked from where it begins, with no row lit.
-        if !walks {
-            press_down(1, window, cx);
+    match takes {
+        // The menu takes the keyboard for itself as it opens, after it is made: the field has it after that, so that what is typed is what
+        // is searched for, and the first press of the arrow down begins at the first row.
+        Takes::AtOpen => window.defer(cx, move |window, cx| {
+            focus.focus(window, cx);
+            // A menu that is walked to the model in use (`walk`) is walked from where it begins, with no row lit.
+            if !walks {
+                press_down(1, window, cx);
+            }
+            view.update(cx, |chat, _| chat.model_search = Some(known)).ok();
+        }),
+        // A list that is a row of another menu is made when that menu is, long before it is on the screen, and the key that enters it has lit its first line, which is the row of the field: the
+        // first press of the arrow down goes to the first row under it. The field has the keyboard when it comes into the list, if the list still has it when that is done: a list that is shut
+        // by then (a row was pressed, Escape) does not take it from where the menu gave it back.
+        Takes::OnEntry => {
+            let own = gpui_kit::Focusable::focus_handle(&menu, cx);
+            let watching = own.clone();
+            cx.on_focus_in(&watching, window, move |_, window, cx| {
+                let (own, focus, view, known) = (own.clone(), focus.clone(), view.clone(), known.clone());
+                window.defer(cx, move |window, cx| {
+                    if own.contains_focused(window, cx) {
+                        focus.focus(window, cx);
+                        view.update(cx, |chat, _| chat.model_search = Some(known)).ok();
+                    }
+                });
+            })
+            .detach();
         }
-        view.update(cx, |chat, _| chat.model_search = Some(known)).ok();
-    });
+    }
     build(menu, "", &field)
 }
 
