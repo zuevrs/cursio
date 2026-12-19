@@ -317,7 +317,8 @@ fn scan_painting(painting: &[u8], most: usize) -> (Vec<String>, bool) {
     (rows, ran_out)
 }
 
-/// The letters of a row of the screen, without the empty cells at its end.
+/// The letters of a row of the screen, without the empty cells at its end. A mark that the grid keeps with the letter before it (an accent that is a character of its own, a variation
+/// selector, a joiner) is one of them, as the console paints it in the row that `painted_rows` reads: a row that has one is not met among the rows of the grid else.
 #[cfg(any(windows, test))]
 fn row_text<T: EventListener>(term: &Term<T>, line: usize) -> String {
     let grid = term.grid();
@@ -325,7 +326,7 @@ fn row_text<T: EventListener>(term: &Term<T>, line: usize) -> String {
     let text: String = (0..grid.columns())
         .map(|column| &row[Column(column)])
         .filter(|cell| !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER))
-        .map(|cell| cell.c)
+        .flat_map(|cell| std::iter::once(cell.c).chain(cell.zerowidth().into_iter().flatten().copied()))
         .collect();
     text.trim_end().to_string()
 }

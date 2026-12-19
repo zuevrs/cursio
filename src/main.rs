@@ -288,6 +288,8 @@ mod pane_tail_painting_tests;
 #[cfg(test)]
 mod term_stream_replay_tests;
 #[cfg(test)]
+mod term_frames_tests;
+#[cfg(test)]
 mod term_images_charge_tests;
 #[cfg(test)]
 mod wall_clock_bound_tests;
