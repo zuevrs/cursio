@@ -314,7 +314,7 @@ impl ChatView {
     }
 
     /// Keeps where the list stands, and the card that has the keyboard (`keyboard`), for Back, as a citation does: once, and not again while Back has not been used.
-    pub(super) fn remember_place(&mut self, keyboard: Option<FocusHandle>, cx: &App) {
+    pub(crate) fn remember_place(&mut self, keyboard: Option<FocusHandle>, cx: &App) {
         if self.cite_from.is_none() {
             self.cite_from = Some(CiteFrom { first: self.spans.borrow().first_in_sight(), end: !self.list.read(cx).is_scrolled_up(), chip: None, keyboard });
         }

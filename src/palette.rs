@@ -96,6 +96,11 @@ mod words_tests;
 #[path = "palette/words_filter_tests.rs"]
 mod words_filter_tests;
 
+// What one key typed in the one search holds the window's thread for, by part, on a large index (a measurement, made alone).
+#[cfg(test)]
+#[path = "palette/search_cost_tests.rs"]
+mod search_cost_tests;
+
 #[cfg(test)]
 #[path = "palette/text_folding_tests.rs"]
 mod text_folding_tests;

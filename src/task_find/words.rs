@@ -18,6 +18,11 @@ pub fn no_door() -> &'static str {
     tr!("There are no assistants to look through")
 }
 
+/// What is said where the door answered after the person had gone to another place: the answer took them nowhere.
+pub fn moved_on() -> &'static str {
+    tr!("The task was not opened: you had gone to another place")
+}
+
 /// Why a task is not gone to, in a line that says nothing of what the task was.
 pub fn gone(gone: &Gone) -> String {
     match gone {

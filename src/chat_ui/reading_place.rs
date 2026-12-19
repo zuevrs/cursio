@@ -451,6 +451,12 @@ impl ChatView {
         }
     }
 
+    /// A test reads the Thread away from its end: the list stands at `item`, as it does for a reader who went back to a message by hand (no hand is counted).
+    #[cfg(test)]
+    pub(crate) fn read_at_for_test(&mut self, item: usize, cx: &mut Context<Self>) {
+        self.stand_at(item, cx);
+    }
+
     /// The list goes to the item `ix` and nothing else changes: where `ix` is a row of a run of work that is shut, the list stands at the line of the run, which a reveal would open.
     pub(super) fn stand_at(&mut self, ix: usize, cx: &mut Context<Self>) {
         if ix < self.from {

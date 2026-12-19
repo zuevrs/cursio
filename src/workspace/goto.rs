@@ -784,10 +784,14 @@ impl Workspace {
     /// pane is in comes to the front and is not opened a second time (two panes in one session make each other wait), unless a split beside
     /// this pane was asked for.
     pub(super) fn resume_found(&mut self, past: &sessions::Past, as_chat: bool, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // A step from one pane of this tab to another is no place of the history: Back is told where the person was (`keep_the_way_back`).
+        let from = self.tabs.get(self.active).map(|tab| (tab.id, tab.focused));
         if !beside && self.reveal_holder(&past.id, window, cx) {
+            self.keep_the_way_back(from);
             return;
         }
         self.resume_found_pane(past, as_chat, beside, window, cx);
+        self.keep_the_way_back(from);
     }
 
     /// `resume_found`, and the pane that it started, when it started one (a folder that is not there any more starts none).
@@ -883,6 +887,8 @@ impl Workspace {
             cx.emit(WorkspaceEvent::Tell(gone));
             return;
         }
+        // Where the person is as the message is gone to: a step from one pane of this tab to another is no place of the history, so Back is told where they were (`keep_the_way_back`).
+        let from = self.tabs.get(self.active).map(|tab| (tab.id, tab.focused));
         let past = sessions::Past {
             product: hit.product,
             id: hit.id.clone(),
@@ -902,13 +908,21 @@ impl Workspace {
         {
             self.reveal(holder.pane, window, cx);
             let chat = self.panes.get(&holder.pane).filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone());
+            // The Thread that the person was reading is the one that the message is in: its list is taken from where it stood, and Back puts it there again, once (`remember_place`).
+            let reading_it = from.is_some_and(|(_, pane)| pane == holder.pane);
             if let Some(chat) = chat {
-                chat.update(cx, |chat, cx| match exact {
-                    Some((anchor, occurrence)) => chat.show_exact_hit(hit.words.clone(), hit.nth, anchor, occurrence, cx),
-                    None => chat.show_hit(hit.words.clone(), hit.nth, cx),
+                chat.update(cx, |chat, cx| {
+                    if reading_it {
+                        chat.remember_place(None, cx);
+                    }
+                    match exact {
+                        Some((anchor, occurrence)) => chat.show_exact_hit(hit.words.clone(), hit.nth, anchor, occurrence, cx),
+                        None => chat.show_hit(hit.words.clone(), hit.nth, cx),
+                    }
                 });
             }
             self.goto.found_in = Some(holder.pane);
+            self.keep_the_way_back(from);
             return;
         }
         let as_chat = !own_screen && hit.product.resume_as_chat(&hit.id).is_some();
@@ -920,6 +934,7 @@ impl Workspace {
                     self.goto.hit_exact(pane, anchor, occurrence);
                 }
             }
+            self.keep_the_way_back(from);
         }
     }
 
@@ -933,24 +948,33 @@ impl Workspace {
             return;
         };
         let hit = hit.clone();
+        // Where the person is as the row is pressed: the door answers after a while, and the answer takes them nowhere if they have gone on (`task_opened`).
+        let pressed_in = self.tabs.get(self.active).map(|tab| (tab.id, tab.focused));
         cx.spawn_in(window, async move |this, cx| {
             let opened = cx.background_executor().spawn(async move { door.open(&hit) }).await;
-            let _ = this.update_in(cx, |this, window, cx| this.task_opened(opened, own_screen, beside, window, cx));
+            let _ = this.update_in(cx, |this, window, cx| this.task_opened(opened, pressed_in, own_screen, beside, window, cx));
         })
         .detach();
     }
 
-    /// The door has judged the task again: the Thread opens where it says, or a line says why not. Where the Thread was gone to by a step from one pane of this tab to another, which the history does not
-    /// note as a place, Back is told where the person was (`keep_the_way_back`); a task that was refused moved nobody, so it keeps nothing.
-    fn task_opened(&mut self, opened: Result<crate::task_find::hit::Source, crate::task_find::hit::Gone>, own_screen: bool, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let from = self.tabs.get(self.active).map(|tab| (tab.id, tab.focused));
-        self.go_to_task(opened, own_screen, beside, window, cx);
-        self.keep_the_way_back(from);
-    }
-
-    /// `task_opened` without the way back: the Thread opens where the door says, or a line says why not.
-    fn go_to_task(&mut self, opened: Result<crate::task_find::hit::Source, crate::task_find::hit::Gone>, own_screen: bool, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// The door has judged the task again: the Thread opens where it says, or a line says why not. A person who has gone on since the row was pressed (to another tab or pane) is not taken from it by a
+    /// late answer, which would take the keyboard into another Thread with their words still to be typed: a line says that nothing was opened. The way back is kept by what opens the Thread
+    /// (`open_found_message`, `resume_found`), as it is for any result of the search; a task that was refused moved nobody, so it keeps nothing.
+    fn task_opened(
+        &mut self,
+        opened: Result<crate::task_find::hit::Source, crate::task_find::hit::Gone>,
+        pressed_in: Option<(u64, PaneId)>,
+        own_screen: bool,
+        beside: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         use crate::task_find::hit::{Gone, Source};
+        let now = self.tabs.get(self.active).map(|tab| (tab.id, tab.focused));
+        if now != pressed_in {
+            cx.emit(WorkspaceEvent::Tell(crate::task_find::words::moved_on().to_string()));
+            return;
+        }
         let gone = match opened {
             // The door judged the account of the task a moment ago, against the account in use now (`Tasks::open`).
             Ok(Source::Message(found)) => return self.open_found_message(&found, true, own_screen, beside, window, cx),
@@ -1218,4 +1242,12 @@ mod goto_turned_tests;
 #[cfg(test)]
 #[path = "goto_everywhere_tests.rs"]
 mod goto_everywhere_tests;
+// What a person was writing and reading when the one search was opened, left, gone from to a result and come back from: the words, the files and the place of the Thread are as they were.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "goto_return_tests.rs"]
+mod goto_return_tests;
+// A task that the door of the tasks answers for after the person has gone to another place.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "goto_late_answer_tests.rs"]
+mod goto_late_answer_tests;
 

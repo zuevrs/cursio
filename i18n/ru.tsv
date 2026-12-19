@@ -5817,6 +5817,7 @@ This task has no Thread to open	У этой задачи нет Треда, ко
 This task cannot be looked at any more	Эту задачу больше нельзя открыть
 The Thread of this task is on {computer}	Тред этой задачи находится на компьютере {computer}
 The task could not be opened: {why}	Не удалось открыть задачу: {why}
+The task was not opened: you had gone to another place	Задача не открыта: вы уже перешли в другое место
 # src/workspace/handoff.rs
 Fork this session	Ответвить эту сессию
 # src/workspace/handoff.rs
