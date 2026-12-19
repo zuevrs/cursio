@@ -494,3 +494,7 @@ fn in_a_narrow_board_a_step_brings_the_lane_of_the_question_into_sight_and_the_l
 /// A kept view when a project is not there any more: its words, the keyboard after a press, a second window, what remains and what is kept again.
 #[path = "view_gone_window_tests.rs"]
 mod gone;
+
+/// The step to the next question when what the keys stand on changes under them: a card answered elsewhere, a permission that comes after a question, a view and a project that is gone.
+#[path = "view_next_window_tests.rs"]
+mod next;
