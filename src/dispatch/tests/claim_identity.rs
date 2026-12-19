@@ -8,7 +8,7 @@ use super::super::facts::{Doing, Facts};
 use super::super::judge::Allowance;
 use super::super::ledger::{Assignment, Fault, Order, Request, Sending, State, Store};
 use super::super::shown;
-use crate::testkit::dispatch_sim::{Sim, ask, order, store as ledger_for};
+use crate::testkit::dispatch_sim::{Sim, Start, ask, order, store as ledger_for};
 use std::sync::Mutex;
 
 /// When something happens in a pass, counted from the moment that it was planned.
@@ -20,6 +20,17 @@ enum Moment {
     Closed(u32),
     /// When the nth Computer has been looked at: a look may take long, and what a pass decided before it may be out of date after it.
     Looked(u32),
+    /// When the nth start is about to be made: the program that makes it has not asked its session server for the Manager's number yet.
+    Sent(u32),
+}
+
+/// How often each kind of moment was reached since the last plan.
+#[derive(Default)]
+struct Counts {
+    told: u32,
+    closed: u32,
+    looked: u32,
+    sent: u32,
 }
 
 /// The Computers of `Sim` with this Computer's session server in a run, and the Manager's pane of number 7 in every run: a line that is handed over is typed into the pane of that number in the run
@@ -30,21 +41,20 @@ struct Server<'a> {
     /// The run that each line was typed in, the pane, and the line.
     typed: Mutex<Vec<(u64, u32, String)>>,
     hooks: Mutex<Vec<(Moment, Hook<'a>)>>,
-    /// How many hand-overs, how many questions whether a pane is closed and how many looks at a Computer there were since the last plan.
-    counts: Mutex<(u32, u32, u32)>,
+    counts: Mutex<Counts>,
 }
 
 type Hook<'a> = Box<dyn FnOnce(&Server<'a>) + Send + 'a>;
 
 impl<'a> Server<'a> {
     fn in_run(far: &'a Sim, run: u64) -> Server<'a> {
-        Server { far, run: Mutex::new(Some(run)), typed: Mutex::new(Vec::new()), hooks: Mutex::new(Vec::new()), counts: Mutex::new((0, 0, 0)) }
+        Server { far, run: Mutex::new(Some(run)), typed: Mutex::new(Vec::new()), hooks: Mutex::new(Vec::new()), counts: Mutex::new(Counts::default()) }
     }
 
     /// Does `hook` at `moment`, counted from now.
     fn at(&self, moment: Moment, hook: impl FnOnce(&Server<'a>) + Send + 'a) {
         self.hooks.lock().unwrap().push((moment, Box::new(hook)));
-        *self.counts.lock().unwrap() = (0, 0, 0);
+        *self.counts.lock().unwrap() = Counts::default();
     }
 
     /// The session server is started again: another run, in which the pane of number 7 is another pane.
@@ -88,8 +98,8 @@ impl Computers for Server<'_> {
     fn closed(&self, _managers: &[u32]) -> Vec<u32> {
         let asked = {
             let mut counts = self.counts.lock().unwrap();
-            counts.1 += 1;
-            counts.1
+            counts.closed += 1;
+            counts.closed
         };
         self.reach(Moment::Closed(asked));
         // A pane of the number 7 is there in every run.
@@ -97,17 +107,27 @@ impl Computers for Server<'_> {
     }
 
     fn look(&self, computer: Option<&str>, ask: &Ask<'_>) -> Facts {
-        let facts = self.far.look(computer, ask);
+        let mut facts = self.far.look(computer, ask);
+        // This Computer's panes are listed by the very session server that the Manager is a pane of, and say which run it is in (`World::look`); the simulated Computer keeps a run of its own.
+        if computer.is_none() && !ask.panes.is_empty() {
+            facts.server = *self.run.lock().unwrap();
+        }
         let looked = {
             let mut counts = self.counts.lock().unwrap();
-            counts.2 += 1;
-            counts.2
+            counts.looked += 1;
+            counts.looked
         };
         self.reach(Moment::Looked(looked));
         facts
     }
 
     fn send(&self, sending: &Sending) -> Sent {
+        let sent = {
+            let mut counts = self.counts.lock().unwrap();
+            counts.sent += 1;
+            counts.sent
+        };
+        self.reach(Moment::Sent(sent));
         self.far.send(sending)
     }
 
@@ -122,8 +142,8 @@ impl Computers for Server<'_> {
         }
         let told = {
             let mut counts = self.counts.lock().unwrap();
-            counts.0 += 1;
-            counts.0
+            counts.told += 1;
+            counts.told
         };
         self.reach(Moment::Told(told));
         came
@@ -500,4 +520,113 @@ fn the_roster_of_a_pane_is_the_starts_of_the_manager_that_is_that_pane_in_the_ru
     // Where the window cannot say which run it is in, it is the number alone, as it always was.
     assert_eq!(of(7, None), [earlier.id, mine.id, unwritten.id]);
     assert_eq!(of(8, Some(200)), [another.id]);
+}
+
+#[test]
+fn a_local_worker_of_an_earlier_run_is_not_kept_at_work_by_the_pane_that_has_its_number_now() {
+    // What the session server could say of its run when the Manager asked, whether it is started again before the next beat, and whether the worker's own pane ends in its run.
+    let cases = [("same run", true, false, false), ("started again", true, true, false), ("no run written down", false, true, false), ("ends in its run", true, false, true)];
+    for (case, known, restart, ends) in cases {
+        let sim = Sim::new();
+        // This Computer has room, so that the work begins here, in a pane of the very session server that the Manager is a pane of.
+        sim.add("devbox", 3);
+        let store = ledger_for(&sim, &format!("local-reap-{case}"));
+        let world = Server::in_run(&sim, 100);
+        if !known {
+            world.forget_run();
+        }
+        let placed = request(&store, &world, ask("w")).unwrap().0;
+        let pane = here_pane(&placed);
+        if restart {
+            // The session server is started again: a pane that has the number of the worker's is another pane, and it is at work (the simulated Computer lists the number as it listed the worker's).
+            world.start_again(200);
+        }
+        if ends {
+            sim.with(None, |host| host.worker_ends(pane, 0));
+        }
+        beat(&sim, &world, &store);
+        let now = item(&store, &placed.id);
+        if ends || (known && restart) {
+            assert!(matches!(now.state, State::Over { computer: None, pane: over, .. } if over == pane), "{case}: the worker is over, and its place is free: {now:?}");
+        } else {
+            assert!(matches!(now.state, State::Started { computer: None, .. }), "{case}: {now:?}");
+        }
+    }
+}
+
+/// The session server is in `run` from now on (none: it cannot say which).
+fn be_in(server: &Server<'_>, run: Option<u64>) {
+    match run {
+        Some(run) => server.start_again(run),
+        None => server.forget_run(),
+    }
+}
+
+/// A start that is made while the session server may be started again: where the work begins, which pane asks for it, and the run that the server is in when the Manager asks, when the program that
+/// makes the start asks for it (the looks are over) and after the start was made (none: it cannot say).
+struct Race {
+    name: &'static str,
+    here: bool,
+    manager: u32,
+    asked: Option<u64>,
+    before: Option<u64>,
+    after: Option<u64>,
+    refused: bool,
+    held: bool,
+}
+
+impl Race {
+    fn here(name: &'static str, asked: Option<u64>, before: Option<u64>, after: Option<u64>, held: bool) -> Race {
+        Race { name, here: true, manager: 7, asked, before, after, refused: false, held }
+    }
+}
+
+#[test]
+fn a_start_made_here_while_the_session_server_was_started_again_is_held_for_the_person_and_never_made_again() {
+    let races = [
+        Race::here("it stays in its run", Some(100), Some(100), Some(100), false),
+        Race::here("it is started again", Some(100), Some(100), Some(200), true),
+        Race::here("it cannot say its run after", Some(100), Some(100), None, false),
+        Race::here("no run was written down", None, Some(100), Some(200), true),
+        Race::here("it could not be asked before", Some(100), None, Some(200), true),
+        // A start for no Manager is a child of no pane; one on another Computer carries no pane of this one's, and the run that its own server is in is never the Manager's; and one that was refused
+        // began nothing, so that there is no worker to be held.
+        Race { manager: 0, ..Race::here("no Manager asked", None, Some(100), Some(200), false) },
+        Race { here: false, ..Race::here("on devbox, it is started again", Some(250), Some(250), Some(300), false) },
+        Race { refused: true, ..Race::here("it is refused, and the server is started again", Some(100), Some(100), Some(200), false) },
+    ];
+    for Race { name, here, manager, asked, before, after, refused, held } in races {
+        let sim = Sim::new();
+        if here {
+            sim.add("devbox", 3);
+        } else {
+            devbox_has_room(&sim);
+        }
+        let place = (!here).then_some("devbox");
+        if refused {
+            sim.with(place, |host| host.start = Start::Refuses("six workers are at work".to_string()));
+        }
+        let store = ledger_for(&sim, &format!("send-{name}"));
+        let world = Server::in_run(&sim, 100);
+        be_in(&world, asked);
+        world.at(Moment::Looked(1), move |server| be_in(server, before));
+        world.at(Moment::Sent(1), move |server| be_in(server, after));
+        let placed = request(&store, &world, Request { manager, ..ask("w") }).unwrap().0;
+        if refused {
+            assert!(matches!(&placed.state, State::Refused { .. }), "{name}: it began nothing, and that is a clean no: {placed:?}");
+        } else if held {
+            assert!(
+                matches!(&placed.state, State::Unknown { computer: None, why, .. } if why.contains("started again")),
+                "{name}: the worker may be a child of the pane that has the number 7 now, and it is not the Manager's to follow: {placed:?}"
+            );
+        } else {
+            assert!(matches!(&placed.state, State::Started { computer, .. } if computer.as_deref() == place), "{name}: {placed:?}");
+        }
+        // It was made once (or refused once), whatever the beats bring it is not made again, and a place that it holds is kept until the person lets go of it.
+        for _ in 0..3 {
+            beat(&sim, &world, &store);
+        }
+        assert_eq!((sim.began(), sim.of(place, |host| host.sent.len())), (usize::from(!refused), 1), "{name}");
+        assert_eq!(item(&store, &placed.id).state.place(), (!refused).then_some(place), "{name}");
+    }
 }

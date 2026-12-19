@@ -8,7 +8,7 @@
 
 use super::facts::Facts;
 use super::judge::Allowance;
-use super::ledger::{Assignment, Fault, Inputs, Looks, Rechecked, Request, Reserved, Sending, State, Store, candidates, random_id};
+use super::ledger::{Assignment, Fault, Inputs, Looks, RESTARTED_DURING_START, Rechecked, Request, Reserved, Sending, State, Store, candidates, random_id, same_run};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a start came to, as the Computer that made it says.
@@ -75,8 +75,8 @@ pub trait Computers: Sync {
         Told::Refused("this world tells no Manager".to_string())
     }
     /// The run of this Computer's session server that is there now. A pane's number is its own only within one run, and a server that was started again gives the numbers to other panes, so the
-    /// run that a Manager asked in is written down with its work (`Assignment::manager_server`) and compared with this one before anything is started or told for it. None where the server cannot be
-    /// asked: not knowing is not another run.
+    /// run that a Manager asked in is written down with its work (`Assignment::manager_server`) and compared with this one before anything is started or told for it, and again after a start on this
+    /// Computer was made (`send_held`). None where the server cannot be asked: not knowing is not another run.
     fn session_run(&self) -> Option<u64> {
         None
     }
@@ -131,7 +131,7 @@ pub fn place(store: &Store, world: &dyn Computers, id: &str, seen: &mut Seen) ->
 fn send_held(store: &Store, world: &dyn Computers, id: &str, computer: Option<&str>, earlier: &Looks) -> Result<(), Fault> {
     let ledger = store.read()?;
     let Some(item) = ledger.get(id) else { return Ok(()) };
-    let now = store.now();
+    let (now, manager_run) = (store.now(), item.manager_server);
     // Looked at again, with the settings as they are now: a Computer that was taken back, or filled, or whose commit moved since the first look is not sent to.
     let mut looks = Looks::default();
     let folders: Vec<String> = world.allowed().iter().find(|allowance| Some(allowance.name.as_str()) == computer).map(|allowance| allowance.folders.clone()).unwrap_or_default();
@@ -164,7 +164,17 @@ fn send_held(store: &Store, world: &dyn Computers, id: &str, computer: Option<&s
         Ok(ledger.mark_sent(id, now))
     })?;
     let Some(sending) = marked else { return Ok(()) };
-    let sent = world.send(&sending);
+    let mut sent = world.send(&sending);
+    // A start made on this Computer is a child of the pane that its program names, in whichever run of the session server takes it, and that program connects after the run was asked above. If the
+    // server was started again in between, the pane that has the Manager's number is another pane and the worker may be its child: it is not followed as the Manager's, and it is not closed, since
+    // its pane cannot be told from here, but held for the person and never made again, as every start that cannot be told. A start on another Computer carries no pane of this one's, one that was
+    // refused began nothing, and a server that cannot say its run is not another run.
+    if matches!(sent, Sent::Pane(_)) && sending.computer.is_none() && sending.manager != 0 {
+        let after = world.session_run();
+        if [run, manager_run].into_iter().any(|then| !same_run(then, after)) {
+            sent = Sent::Lost(RESTARTED_DURING_START.to_string());
+        }
+    }
     store.change(|ledger, now| {
         ledger.result(id, sent, now);
         Ok(())

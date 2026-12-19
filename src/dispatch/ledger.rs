@@ -182,6 +182,9 @@ impl Assignment {
 /// Why work of an earlier run of the session server is let go of: its Manager's number is another pane's now.
 pub const EARLIER_RUN: &str = "the Manager that asked for it was in a session that ended (the session server was started again)";
 
+/// Why a start that was made is held for the person: the session server was started again while it was made, so the worker may be a child of the pane that has its Manager's number now.
+pub const RESTARTED_DURING_START: &str = "the session server was started again while the start was made, so the worker may be a child of another Manager's pane";
+
 /// What a step of the ledger could not do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fault {
@@ -534,6 +537,9 @@ impl Ledger {
 
     /// Frees the places of workers that `computer` says are over or gone, among the panes that it was asked about (`asked`). A Computer that did not say how its panes stand, or could not be
     /// reached, frees nothing; and neither does what it said before a worker began for a pane that it was not asked about: that pane is not in its list because it was not there yet.
+    ///
+    /// A worker of this Computer began in the run of the session server that its Manager asked in (`Assignment::manager_server`), and went with that run: a server that was started again lists other
+    /// panes under the same numbers, and what it says of a number is not evidence about the worker. Where both runs are known and differ the worker is gone, whatever the list says of its number.
     pub fn reap(&mut self, computer: Option<&str>, asked: &[u32], facts: &Facts, now: u64) -> Vec<String> {
         let mut over = Vec::new();
         if facts.down.is_some() {
@@ -545,7 +551,8 @@ impl Ledger {
                 continue;
             }
             let pane = *pane;
-            match facts.standing_of(pane) {
+            let standing = if computer.is_none() && !same_run(item.manager_server, facts.server) { Some(None) } else { facts.standing_of(pane) };
+            match standing {
                 Some(Some(Standing::AtWork)) | None => {}
                 Some(Some(Standing::Over) | None) => {
                     item.state = State::Over { computer: there.clone(), pane, at: now };

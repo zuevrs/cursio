@@ -519,8 +519,12 @@ impl Computers for World {
             Some(name) => self.another(name, ask),
             None => {
                 let mut facts = fit_here(ask.folders, ask.agent);
-                if !ask.panes.is_empty() {
-                    facts.panes = panes_here().map(|panes| standing_among(&panes, ask.panes));
+                if !ask.panes.is_empty()
+                    && let Some((run, panes)) = session_here()
+                {
+                    // The panes and the run come from one conversation, so that what is said of a number is known to be said of that run (`Ledger::reap`). A server that did not say its run says 0.
+                    facts.server = Some(run).filter(|run| *run != 0);
+                    facts.panes = Some(standing_among(&panes, ask.panes));
                 }
                 facts
             }
