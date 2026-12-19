@@ -1657,6 +1657,7 @@ Port {local} here is forwarded already, for {}.	Порт {local} здесь уж
 Say which file of {} to send.	Скажите, какой файл с {} отправить.
 Sent {} ({}) to {to}.	Отправлено {} ({}) в {to}.
 Fetched {} ({}) to {to}.	Получено {} ({}) в {to}.
+Fetched {} ({}) from {at} to {to}.	Получено {} ({}) с {at} в {to}.
 home is not known	домашняя папка неизвестна
 On {name}: where it goes, or the file to fetch	На {name}: куда положить или какой файл получить
 Reconnect now	Переподключить сейчас

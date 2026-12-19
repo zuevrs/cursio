@@ -7,11 +7,11 @@ use super::*;
 use crate::settings_ui::window_tests::{drawn, settings_window};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
-fn machine(name: &str, host: &str) -> MachineConfig {
+pub(super) fn machine(name: &str, host: &str) -> MachineConfig {
     MachineConfig { name: name.into(), host: host.into(), command: None, ssh_args: Vec::new(), watch: false }
 }
 
-fn file_of(machines: &[MachineConfig]) -> Config {
+pub(super) fn file_of(machines: &[MachineConfig]) -> Config {
     Config { machines: machines.to_vec(), ..Config::default() }
 }
 
@@ -27,6 +27,11 @@ fn asked_of(computer: &MachineConfig) -> transfer::Plan {
         guard: transfer::Guard { who: "far|501|/home/me".into(), sum: transfer::Sum::Shasum, place: transfer::Place::Nothing, real: None },
         target: transfer::target_of(computer),
     }
+}
+
+/// A plan to fetch a file of the Computer into this Mac, for the Computer as it is reached now.
+fn fetch_of(computer: &MachineConfig) -> transfer::Plan {
+    transfer::Plan { direction: transfer::Direction::Fetch, from: "/home/me/inbox/notes.txt".into(), to: "/Users/me/notes.txt".into(), ..asked_of(computer) }
 }
 
 /// A file that is on its way to the Computer, as the number `op`, and the flag that tells its job to stop.
@@ -50,7 +55,7 @@ fn window(cx: &mut TestAppContext, machines: &[MachineConfig]) -> (crate::probe:
     (guard, handle, view)
 }
 
-fn with_view<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, then: impl FnOnce(&mut SettingsView, &mut Window, &mut Context<SettingsView>) -> R) -> R {
+pub(super) fn with_view<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, then: impl FnOnce(&mut SettingsView, &mut Window, &mut Context<SettingsView>) -> R) -> R {
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| then(view, window, cx))).expect("the window is open")
 }
 
@@ -370,6 +375,38 @@ fn a_file_that_went_to_the_host_that_was_asked_says_so_when_its_name_means_anoth
         let (words, failed) = said(&*view).expect("the end is told");
         assert!(!failed, "the file did go: it is not told as a failure");
         assert!(words.contains("me@studio:/home/me/inbox/notes.txt"), "the host that has the file is named: {words}");
+        assert!(!words.contains("me@other"), "{words}");
+    });
+}
+
+#[gpui_kit::test]
+fn a_file_that_came_from_the_host_that_was_asked_says_so_when_its_name_means_another_host_now(cx: &mut TestAppContext) {
+    let studio = machine("studio", "me@studio");
+    let (_guard, handle, view) = window(cx, &[studio.clone()]);
+    let plan = fetch_of(&studio);
+    let fetching = |op: u64| Moving::Underway { machine: "studio".into(), plan: plan.clone(), done: 3, cancel: Arc::new(AtomicBool::new(false)), op };
+    let said = |view: &SettingsView| match &view.computers.moving {
+        Some(Moving::Finished { words, failed, .. }) => Some((words.clone(), *failed)),
+        _ => None,
+    };
+    // Reached as it was when the far end was asked: the file is said to be here, and no host is named.
+    with_view(cx, handle, &view, |view, _, cx| {
+        view.computers.moving = Some(fetching(1));
+        view.moved(1, "studio", "me@studio", &plan, Err(Ok(())), cx);
+        let (words, failed) = said(&*view).expect("the end is told");
+        assert!(!failed);
+        assert!(words.contains("/Users/me/notes.txt") && !words.contains("me@studio"), "{words}");
+    });
+    // The Computer is pointed at another host while the last of the file comes: the job is told to stop, cannot be stopped, and the file that is here is of the host that was asked. The sheet does not
+    // leave it to be read as a file of the Computer that the name means now.
+    with_view(cx, handle, &view, |view, _, cx| {
+        view.computers.moving = Some(fetching(2));
+        view.show(&file_of(&[machine("studio", "me@other")]), ThemeChoice::Auto, cx);
+        view.moved(2, "studio", "me@studio", &plan, Err(Ok(())), cx);
+        let (words, failed) = said(&*view).expect("the end is told");
+        assert!(!failed, "the file did come: it is not told as a failure");
+        assert!(words.contains("me@studio:/home/me/inbox/notes.txt"), "the host that it came from is named: {words}");
+        assert!(words.contains("/Users/me/notes.txt"), "and where it is: {words}");
         assert!(!words.contains("me@other"), "{words}");
     });
 }

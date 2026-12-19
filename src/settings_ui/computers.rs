@@ -416,15 +416,19 @@ pub(super) struct Extras {
     far: Option<(String, Arc<Far>)>,
     home: HashMap<String, String>,
     listing: Option<Listing>,
-    /// A window test dials no computer: the connection that asks one about its folders is then a far end that nobody answers for (`no_far_end`), whichever computer it is made for.
+    /// How a window test makes the connection to a computer (about its folders, about its load): a far end of the test's own, which says what the test makes it say. A test that has none gets a far end that
+    /// nobody answers for (`no_far`), so that no test dials a computer.
     #[cfg(test)]
-    dials_nothing: bool,
+    far_for: Option<Arc<dyn Fn(&MachineConfig) -> Arc<Far> + Send + Sync>>,
     /// Redraws now and then while a block is open: the states of forwards change by themselves.
     watching: Option<Task<()>>,
     /// In-memory ring of the last 10 load readings per computer (and `THIS_MAC_KEY`).
     pub(super) meters: HashMap<String, Ring>,
-    /// Computers that have a load question in flight right now: a slow answer never queues a second question.
-    meters_in_flight: HashSet<String>,
+    /// Computers that have a load question in flight right now, each with the number of that question: a slow answer never queues a second question, and an answer is taken only while the number that it
+    /// brings is the one that stands here (`SettingsView::metered`). The question that is on its way to this Mac stands under `THIS_MAC_KEY`, as `0`.
+    meters_in_flight: HashMap<String, u64>,
+    /// How many load questions of computers were asked in this run: the number of the last one.
+    meters_asked: u64,
     /// Long-lived `Far` connections per computer so `cursio --far` keeps its previous CPU ticks across 5-second polls.
     meter_fars: HashMap<String, Arc<Far>>,
     /// In-process sampler for this Mac, asked off the window thread.
@@ -511,10 +515,11 @@ impl Extras {
             home: HashMap::new(),
             listing: None,
             #[cfg(test)]
-            dials_nothing: false,
+            far_for: None,
             watching: None,
             meters,
-            meters_in_flight: HashSet::new(),
+            meters_in_flight: HashMap::new(),
+            meters_asked: 0,
             meter_fars: HashMap::new(),
             local_sampler: Arc::new(Mutex::new(local_sampler)),
             meters_polling: None,
@@ -581,9 +586,7 @@ impl Extras {
         self.updates.remove(name);
         self.previous.remove(name);
         self.wake_failed.remove(name);
-        self.meters.remove(name);
-        self.meters_in_flight.remove(name);
-        self.meter_fars.remove(name);
+        self.let_go_meters(name);
         self.checks.forget(name);
         self.heard.remove(name);
         self.unfolded.remove(name);
@@ -642,6 +645,21 @@ impl Extras {
         self.home.remove(name);
     }
 
+    /// A load question is asked of the Computer: its number, which its answer has to bring to be taken.
+    fn meter_asked(&mut self, name: &str) -> u64 {
+        self.meters_asked += 1;
+        self.meters_in_flight.insert(name.to_string(), self.meters_asked);
+        self.meters_asked
+    }
+
+    /// `name` is not on the list any more, or is reached another way: what was read of its load, the question that is on its way to it and the connection that was made for it are of the computer that was there. They are
+    /// let go, so that the computer that stands under the name next is asked for itself and shows nothing of the other, and what the old one says when its answer comes is put on nothing (`SettingsView::metered`).
+    pub(super) fn let_go_meters(&mut self, name: &str) {
+        self.meters.remove(name);
+        self.meters_in_flight.remove(name);
+        self.meter_fars.remove(name);
+    }
+
     /// What the far end said of the folder that was asked about (`ask`: the Computer and the folder), through `through`. It is taken only while that connection is the one that the Computer is reached by:
     /// a Computer that was taken off the list, or that is reached another way since, has let it go (`let_go_far`), and what it says now is of a computer that does not stand under the name any more.
     /// Whether it was taken.
@@ -689,11 +707,10 @@ impl Extras {
     /// end that no one answers for, so that nothing is dialled.
     #[cfg(test)]
     pub(super) fn no_far_end(&mut self, name: &str) {
-        self.dials_nothing = true;
         self.far = Some((name.to_string(), no_far(name)));
     }
 
-    /// The connection that asks `spec` about its folders: a window test dials nothing, also for a connection that is made anew after the old one was let go (`let_go_far`).
+    /// The connection that asks `spec` about its folders or its load: a window test dials nothing, also for a connection that is made anew after the old one was let go (`let_go_far`).
     #[cfg(not(test))]
     fn far_to(&self, spec: &MachineConfig) -> Arc<Far> {
         Far::new(spec)
@@ -701,14 +718,28 @@ impl Extras {
 
     #[cfg(test)]
     fn far_to(&self, spec: &MachineConfig) -> Arc<Far> {
-        if self.dials_nothing { no_far(&spec.name) } else { Far::new(spec) }
+        match &self.far_for {
+            Some(make) => make(spec),
+            None => no_far(&spec.name),
+        }
+    }
+
+    /// The connection that asks `machine` for its load, kept from one question to the next: the far end keeps its previous CPU ticks, to say the CPU over the time between two.
+    fn meter_far(&mut self, machine: &MachineConfig) -> Arc<Far> {
+        let name = machine.name.trim();
+        if let Some(far) = self.meter_fars.get(name) {
+            return far.clone();
+        }
+        let far = self.far_to(machine);
+        self.meter_fars.insert(name.to_string(), far.clone());
+        far
     }
 
     /// A window test that answers a check on its own: the computer that answered is asked for its load next, which is a connection of its own, and no test makes one. A computer that is
     /// said to have its question on its way is not asked again.
     #[cfg(test)]
     pub(super) fn meters_not_asked(&mut self, names: &[&str]) {
-        self.meters_in_flight.extend(names.iter().map(|name| name.to_string()));
+        self.meters_in_flight.extend(names.iter().map(|name| (name.to_string(), 0)));
     }
 
     /// A computer that was called `from` is called `to`: what is kept of it (its line pressed open, its readings, what an update said of it) stays with it.
@@ -731,7 +762,8 @@ impl Extras {
         self.checks.renamed(from, to);
         moved_in(&mut self.unfolded, from, to);
         moved_in(&mut self.details_open, from, to);
-        // A question that is on its way, and the connection that was made for it, are of the name that was asked: they are made again.
+        // A question that is on its way, and the connection that was made for it, are of the name that was asked: its answer is let go of (`SettingsView::metered`), and the next question is asked through a
+        // connection that is made again.
         self.meters_in_flight.remove(from);
         self.meter_fars.remove(from);
         if self.over.as_deref() == Some(from) {
@@ -820,8 +852,8 @@ impl SettingsView {
         if self.page != Page::Computers {
             return;
         }
-        if !self.computers.meters_in_flight.contains(THIS_MAC_KEY) {
-            self.computers.meters_in_flight.insert(THIS_MAC_KEY.to_string());
+        if !self.computers.meters_in_flight.contains_key(THIS_MAC_KEY) {
+            self.computers.meters_in_flight.insert(THIS_MAC_KEY.to_string(), 0);
             let sampler = self.computers.local_sampler.clone();
             cx.spawn(async move |this, cx| {
                 let reading = cx
@@ -854,53 +886,59 @@ impl SettingsView {
                 }
                 continue;
             }
-            if self.computers.meters_in_flight.contains(&name) {
+            if self.computers.meters_in_flight.contains_key(&name) {
                 continue;
             }
-            self.computers.meters_in_flight.insert(name.clone());
-            let far = self
-                .computers
-                .meter_fars
-                .entry(name.clone())
-                .or_insert_with(|| Far::new(&machine))
-                .clone();
-            let asked_name = name.clone();
+            let ticket = self.computers.meter_asked(&name);
+            let far = self.computers.meter_far(&machine);
+            let (asked_name, asked_through) = (name.clone(), far.clone());
             cx.spawn(async move |this, cx| {
                 let outcome = cx
                     .background_executor()
                     .spawn(async move { far.ask_within(Question::Load, Duration::from_secs(10)) })
                     .await;
-                let _ = this.update(cx, |this, cx| {
-                    this.computers.meters_in_flight.remove(&asked_name);
-                    if this.machine_named(&asked_name).is_none() {
-                        return;
-                    }
-                    let now = this.meters_now();
-                    let ring = this.computers.meters.entry(asked_name.clone()).or_default();
-                    match outcome {
-                        Ok(told) => {
-                            if let Some(reading) = told.load {
-                                ring.push_heard(reading, now);
-                            } else if let Some(err) = told.error.as_deref()
-                                && crate::far::is_older(err)
-                            {
-                                ring.mark_update();
-                            }
-                        }
-                        Err(why) => {
-                            if crate::far::is_older(&why) {
-                                ring.mark_update();
-                            } else {
-                                this.computers.meter_fars.remove(&asked_name);
-                                ring.mark_offline();
-                            }
-                        }
-                    }
-                    cx.notify();
-                });
+                let _ = this.update(cx, |this, cx| this.metered(&asked_name, ticket, &asked_through, outcome, cx));
             })
             .detach();
         }
+    }
+
+    /// What the far end of `name` said to the load question numbered `ticket`, asked through `through`. It is taken only while that question is the one that stands for the Computer: one that was taken off the list,
+    /// reached another way or called by another name since has let it go (`Extras::let_go_meters`, `Extras::renamed`), and what the far end says then is of a computer that does not stand under the name any more.
+    /// An answer that comes late does not end the question of the Computer that has the name now, does not take its connection and does not mark it offline.
+    fn metered(&mut self, name: &str, ticket: u64, through: &Arc<Far>, outcome: Result<crate::far::Told, String>, cx: &mut Context<Self>) {
+        if self.computers.meters_in_flight.get(name) != Some(&ticket) {
+            return;
+        }
+        self.computers.meters_in_flight.remove(name);
+        if self.machine_named(name).is_none() {
+            return;
+        }
+        let now = self.meters_now();
+        let ring = self.computers.meters.entry(name.to_string()).or_default();
+        match outcome {
+            Ok(told) => {
+                if let Some(reading) = told.load {
+                    ring.push_heard(reading, now);
+                } else if let Some(err) = told.error.as_deref()
+                    && crate::far::is_older(err)
+                {
+                    ring.mark_update();
+                }
+            }
+            Err(why) => {
+                if crate::far::is_older(&why) {
+                    ring.mark_update();
+                } else {
+                    ring.mark_offline();
+                    // The connection that failed is let go, and the next question makes another.
+                    if self.computers.meter_fars.get(name).is_some_and(|kept| Arc::ptr_eq(kept, through)) {
+                        self.computers.meter_fars.remove(name);
+                    }
+                }
+            }
+        }
+        cx.notify();
     }
 
     fn meters_now(&self) -> i64 {
@@ -1216,7 +1254,7 @@ impl SettingsView {
     }
 
     /// What the job of the file numbered `op` says: how much has gone, or how it ended. Only the file that is on its way takes its news: a job that was let go (its computer was edited or taken off the list, the sheet
-    /// was put away) may still say how it ended, and that is no word about the file that stands here now. `host` is the one that the file was sent to, as it was written when the far end was asked.
+    /// was put away) may still say how it ended, and that is no word about the file that stands here now. `host` is the one that the file was sent to or fetched from, as it was written when the far end was asked.
     fn moved(&mut self, op: u64, name: &str, host: &str, plan: &transfer::Plan, news: Result<u64, Result<(), transfer::Failure>>, cx: &mut Context<Self>) {
         if !matches!(&self.computers.moving, Some(Moving::Underway { op: going, .. }) if *going == op) {
             return;
@@ -1232,14 +1270,16 @@ impl SettingsView {
                     Ok(()) => {
                         // One whole sentence for each way, with the file, its size and where it went as holes: the verb is not a word to put into a sentence of another shape.
                         let (from, size) = (base_name(&plan.from), crate::figures::size_words(plan.size));
+                        // The Computer is named while it is reached the way it was when the far end was asked. One that was edited since was told to stop, and a file that had all gone could not be stopped: it is at
+                        // the host that was asked (or came from it), and a name that means another host now would say that it is there (or came from there).
+                        let as_asked = self.machine_named(name).is_some_and(|now| transfer::target_of(&now) == plan.target);
                         let said = match plan.direction {
                             transfer::Direction::Send => {
-                                // The Computer is named while it is reached the way it was when the far end was asked. One that was edited since was told to stop, and a file that had all gone could not be
-                                // stopped: it is at the host that was asked, and a name that means another host now would say that it is there.
-                                let went = if self.machine_named(name).is_some_and(|now| transfer::target_of(&now) == plan.target) { name } else { host };
+                                let went = if as_asked { name } else { host };
                                 tr_f!("Sent {} ({}) to {to}.", from, size, to = format!("{went}:{}", plan.to))
                             }
-                            transfer::Direction::Fetch => tr_f!("Fetched {} ({}) to {to}.", from, size, to = plan.to),
+                            transfer::Direction::Fetch if as_asked => tr_f!("Fetched {} ({}) to {to}.", from, size, to = plan.to),
+                            transfer::Direction::Fetch => tr_f!("Fetched {} ({}) from {at} to {to}.", from, size, at = format!("{host}:{}", plan.from), to = plan.to),
                         };
                         (said, false)
                     }
@@ -3361,6 +3401,8 @@ mod hostile_tests;
 mod route_tests;
 #[cfg(test)]
 mod move_tests;
+#[cfg(test)]
+mod meter_tests;
 #[cfg(test)]
 mod tests {
     use super::{keeps_redrawing, says_how_it_stands, Standing};

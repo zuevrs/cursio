@@ -404,3 +404,27 @@ fn the_original_computer_put_back_is_asked_again_and_the_old_question_does_not_c
     assert_eq!(ends.at("studio", "inbox/notes.txt").as_deref(), Some(NEW));
     assert_eq!(ends.at("other", "inbox/notes.txt"), None);
 }
+
+#[gpui_kit::test]
+fn a_file_that_was_fetched_stays_where_it_is_when_its_computer_is_pointed_elsewhere(cx: &mut TestAppContext) {
+    let ends = Ends::new("move-fetched-stays");
+    std::fs::create_dir_all(ends.dir.join("got")).unwrap();
+    let (_guard, sheet) = Sheet::open(cx, &[("studio", "me@studio")]);
+    let _ssh = program_in_test(&ends.ssh);
+    // The far file comes into a folder here that has none of that name: nothing is asked, and it comes at once.
+    sheet.opens_files(cx, "studio", Computing::Fetch);
+    sheet.fills(cx, &ends.dir.join("got").to_string_lossy(), "~/inbox/notes.txt");
+    sheet.presses(cx, "fetch-file-0");
+    let stands = sheet.stands(cx).unwrap_or_default();
+    assert!(stands.starts_with("done with studio"), "{stands:?}");
+    assert_eq!(std::fs::read_to_string(ends.dir.join("got/notes.txt")).unwrap(), OLD);
+    // The name is pointed at the other computer: what was told of the file of the old one is not told under it, and the file, which is whole, is not touched.
+    sheet.file_says(cx, &[("studio", "me@other")]);
+    assert_eq!(sheet.stands(cx), None, "the words of what was done to the old computer are not said of the one that took its name");
+    assert_eq!(std::fs::read_to_string(ends.dir.join("got/notes.txt")).unwrap(), OLD, "the file that came is as it came");
+    let mut here: Vec<String> = std::fs::read_dir(ends.dir.join("got")).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+    here.sort();
+    assert_eq!(here, ["notes.txt"], "and nothing half-written is left beside it");
+    let gets = ends.calls().into_iter().filter(|call| call.split(' ').nth(1) == Some("get")).count();
+    assert_eq!(gets, 1, "the file was brought once: {:?}", ends.calls());
+}
