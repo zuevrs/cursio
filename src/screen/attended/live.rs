@@ -29,7 +29,8 @@
 //! What the person's presses on the Thread's strip are here: a yes to a look is `share` with `Authority::View`; the right to work the same window is `share` again with
 //! `Authority::Do` (a second yes of a Thread ends its first lease before another window is bound); Pause is `hold`, the person's own word, which only the person lets go
 //! on from; Resume is `go_on`; Stop is `take_back`; an answer to a question that the controller put is `controller().approve` or
-//! `decline`, with the id of the approval. A display is not offered: no call here lends one. What the strip shows comes from the controller's events (`subscribe`): `Lent`
+//! `decline`, with the id of the approval. A whole screen is lent by `share_display`, to be looked at and never worked, and is over when the platform says it is not the one that was
+//! picked (`poll`). What the strip shows comes from the controller's events (`subscribe`): `Lent`
 //! begins a share, `Held` and `Resumed` hold it back and let it go on, `Pointed` and `Worked` mark an element, `Approval` asks and `Approved`, `Declined` or `Withdrawn`
 //! closes the question, and `Ended` ends it (an end by `Replaced` is followed at once by the `Lent` that replaced it). `close` is the person's switch turned off again.
 
@@ -94,6 +95,23 @@ pub trait Platform: Send + Sync {
     fn allow_resume(&self);
 
     fn standing(&self) -> Standing;
+
+    /// The screens that can be lent to be looked at, each by the system's number for it and a name for the person to tell them by, the main one first. A platform that lends none
+    /// says none, and the person is offered no screen. It is asked when a list opens and never waits for a request that is being served.
+    fn displays(&self) -> Vec<(u32, String)> {
+        Vec::new()
+    }
+
+    /// Binds the screen that the person picked, by the system's number for it, and says what it is. A screen is lent to be looked at and nothing more: a platform that lends none refuses.
+    fn pick_display(&self, _display: u32) -> Result<Picked, String> {
+        Err("this computer does not lend a screen".to_string())
+    }
+
+    /// Why the screen that is lent is not the one that was picked any more (it was unplugged, the screens were set up another way, or the system no longer lets it be recorded), or none
+    /// while it is, and for a lease that is not of a screen. It never waits for a request that is being served: it is asked again at the next tick.
+    fn display_lost(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The agent's adapter as the host drives it.
@@ -139,6 +157,15 @@ pub struct Live {
     making: Mutex<()>,
     /// The person's switch was turned off (`close`): nothing is lent or bound again by this assembly.
     closed: AtomicBool,
+    /// Why the screen that was lent is gone, where `poll` found it so (`screen_lost`): what the person is told when that lease ends. The next yes clears it.
+    lost: Mutex<Option<String>>,
+}
+
+/// What a yes is for, by the system's number for it: one window, which may be worked, or one whole screen, which is only looked at.
+#[derive(Clone, Copy)]
+enum Pick {
+    Window(u32),
+    Display(u32),
 }
 
 impl Live {
@@ -166,7 +193,17 @@ impl Live {
         install(controller.clone()).map_err(|_| Refusal::new(Code::Busy, "window control is already open"))?;
         let door = Arc::new(Door::new(controller.clone()));
         agent.connect(door.clone());
-        let live = Arc::new(Live { controller, door, mac, platform, agent, bound: Mutex::new(HashSet::new()), making: Mutex::new(()), closed: AtomicBool::new(false) });
+        let live = Arc::new(Live {
+            controller,
+            door,
+            mac,
+            platform,
+            agent,
+            bound: Mutex::new(HashSet::new()),
+            making: Mutex::new(()),
+            closed: AtomicBool::new(false),
+            lost: Mutex::new(None),
+        });
         *OPEN.locked() = Some(live.clone());
         Ok(live)
     }
@@ -216,6 +253,17 @@ impl Live {
     /// its place: the platform lets go of the old window before it binds another, and the controller ends the old lease as replaced when it makes the new. If the new yes
     /// does not come to be, nothing is left lent.
     pub fn share(&self, thread: &str, window: u32, authority: Authority, ttl_ms: u64) -> Result<Grant, Refusal> {
+        self.share_of(thread, Pick::Window(window), authority, ttl_ms)
+    }
+
+    /// The person's yes to a whole screen, numbered `display` by the system: `thread` may look at it for `ttl_ms`, and never work it. It is the same yes as `share` in every step (a yes of
+    /// a Thread that holds a lease takes its place, a yes that does not come to be leaves nothing lent), and a screen that is lent to another Thread is refused the same way. The platform is
+    /// asked to bind that screen and no other: where it lends none, or the screen is not there, nothing is lent.
+    pub fn share_display(&self, thread: &str, display: u32, ttl_ms: u64) -> Result<Grant, Refusal> {
+        self.share_of(thread, Pick::Display(display), Authority::View, ttl_ms)
+    }
+
+    fn share_of(&self, thread: &str, pick: Pick, authority: Authority, ttl_ms: u64) -> Result<Grant, Refusal> {
         let _making = self.making.locked();
         if self.is_closed() {
             return Err(switched_off());
@@ -223,12 +271,13 @@ impl Live {
         if self.controller.lent_to_another(thread) {
             return Err(Refusal::new(Code::Busy, "another Thread is using the screen: stop it first"));
         }
+        *self.lost.locked() = None;
         let replacing = self.controller.lease_of(thread).is_some();
         if replacing {
             self.platform.disarm();
             self.mac.forget();
         }
-        let lent = self.lend(thread, window, authority, ttl_ms);
+        let lent = self.lend(thread, pick, authority, ttl_ms);
         if lent.is_err() && replacing {
             self.controller.signal(Signal::Stop);
         }
@@ -236,12 +285,16 @@ impl Live {
     }
 
     /// A yes, step by step: a pick, then a lease, then the platform armed with the lease's own id.
-    fn lend(&self, thread: &str, window: u32, authority: Authority, ttl_ms: u64) -> Result<Grant, Refusal> {
-        let picked = self.platform.pick(window).map_err(|why| Refusal::new(Code::Failed, why))?;
+    fn lend(&self, thread: &str, pick: Pick, authority: Authority, ttl_ms: u64) -> Result<Grant, Refusal> {
+        let (picked, scope) = match pick {
+            Pick::Window(window) => (self.platform.pick(window), Scope::Window),
+            Pick::Display(display) => (self.platform.pick_display(display), Scope::Display),
+        };
+        let picked = picked.map_err(|why| Refusal::new(Code::Failed, why))?;
         self.mac.pick(picked.clone());
         let lent = self
             .controller
-            .grant(thread, &picked.window, Scope::Window, authority, ttl_ms)
+            .grant(thread, &picked.window, scope, authority, ttl_ms)
             .and_then(|grant| self.controller.lease_facts(thread).map(|facts| (grant, facts)).ok_or_else(|| Refusal::new(Code::NoLease, "the lease ended at once")));
         let (grant, facts) = match lent {
             Ok(lent) => lent,
@@ -335,6 +388,22 @@ impl Live {
             }
             Standing::Running => false,
         };
+        // A screen that was lent and is not the one the person picked any more (it was unplugged, set up another way, or may not be recorded now) ends the lease as a window that went does,
+        // and nothing is lent in its place: the person picks again, and the platform is asked for the screens as they are then.
+        if let Some(why) = self.platform.display_lost() {
+            *self.lost.locked() = Some(why);
+            self.controller.signal(Signal::WindowGone);
+        }
+    }
+
+    /// The screens that the platform lends to be looked at, for the list the person chooses from: each by the system's number and a name, the main one first, and none where it lends none.
+    pub fn displays(&self) -> Vec<(u32, String)> {
+        self.platform.displays()
+    }
+
+    /// Why the screen that was lent is gone, where `poll` found it so: what the person is told when that lease ends. None for a lease that ended any other way, and after the next yes.
+    pub fn screen_lost(&self) -> Option<String> {
+        self.lost.locked().clone()
     }
 
     // ---- the agent ----------------------------------------------------------------------------------------------------------

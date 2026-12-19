@@ -83,3 +83,6 @@ impl AgentPort for AgentAdapter {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, target_os = "macos"))]
+mod pending_tests;

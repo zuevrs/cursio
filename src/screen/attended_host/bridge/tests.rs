@@ -236,7 +236,7 @@ fn a_yes_to_the_right_to_work_that_an_agent_asked_for_gives_it() {
 #[test]
 fn what_cannot_be_done_is_told_to_the_strip_as_it_is_and_not_as_if_it_were_done() {
     let scene = scene();
-    // A whole display is not lent by window control.
+    // A whole screen that the platform does not lend is refused in words (this stand-in lends none until a test says so: a platform that does is in `station/screen_tests.rs`).
     scene.bridge.request(scene.show(ui::Scope::Display { id: 1, name: "Built-in".to_string() }));
     assert!(matches!(scene.strip.step(), ui::Step::Ended(ref ended) if matches!(ended.why, ui::EndWhy::Refused(_))), "{:?}", scene.strip.step());
     assert!(!scene.lent());
@@ -255,6 +255,7 @@ fn what_cannot_be_done_is_told_to_the_strip_as_it_is_and_not_as_if_it_were_done(
     let listen = scene.strip.press(ui::Intent::Listen(true)).expect("the press asks");
     scene.bridge.request(listen);
     assert!(!scene.strip.live().listening);
+    // A platform that lends no screen offers none.
     assert!(scene.bridge.displays().is_empty());
 }
 

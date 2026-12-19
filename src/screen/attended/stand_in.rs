@@ -53,6 +53,12 @@ pub struct Machine {
     pub standing: Mutex<Standing>,
     /// What happens while the platform is being armed.
     pub during_arm: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// The screens that `displays` says can be lent: the system's number and a name. None until a test says so, as it is on a computer that lends none.
+    pub screens: Mutex<Vec<(u32, String)>>,
+    /// What `pick_display` says: a refusal, as on a computer that lends no screen, until a test says that it lends some (`lends`).
+    pub screen_picks: Mutex<Result<Picked, String>>,
+    /// What `display_lost` says: why the screen that is lent is gone, once a test says it is.
+    pub screen_lost: Mutex<Option<String>>,
     mac: Box<dyn Fn(&Value) -> Value + Send + Sync>,
 }
 
@@ -68,6 +74,9 @@ impl Machine {
             arms: Mutex::new(Ok(())),
             standing: Mutex::new(Standing::Running),
             during_arm: Mutex::new(None),
+            screens: Mutex::new(Vec::new()),
+            screen_picks: Mutex::new(Err("this computer does not lend a screen".to_string())),
+            screen_lost: Mutex::new(None),
         }
     }
 
@@ -77,6 +86,13 @@ impl Machine {
 
     pub fn stands(&self, standing: Standing) {
         *self.standing.locked() = standing;
+    }
+
+    /// The platform lends these screens from now on, the main one first, and binds the one that is picked.
+    pub fn lends(&self, screens: &[(u32, &str)]) {
+        *self.screens.locked() = screens.iter().map(|(id, name)| (*id, name.to_string())).collect();
+        *self.screen_picks.locked() =
+            Ok(Picked { window: "d1.1".to_string(), generation: "c1.0000".to_string(), app: "Screen 1".to_string(), title: "1440 x 900 points".to_string() });
     }
 }
 
@@ -114,6 +130,19 @@ impl Platform for Machine {
 
     fn standing(&self) -> Standing {
         *self.standing.locked()
+    }
+
+    fn displays(&self) -> Vec<(u32, String)> {
+        self.screens.locked().clone()
+    }
+
+    fn pick_display(&self, display: u32) -> Result<Picked, String> {
+        self.log.locked().push(format!("pick_display {display}"));
+        self.screen_picks.locked().clone()
+    }
+
+    fn display_lost(&self) -> Option<String> {
+        self.screen_lost.locked().clone()
     }
 }
 

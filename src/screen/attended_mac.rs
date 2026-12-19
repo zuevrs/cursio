@@ -47,7 +47,8 @@
 //! has stopped.
 //!
 //! For the host: `state`, `revoke`, `highlight`, `allow_resume` and `permissions` never wait for a request that is being served, so an
-//! interface thread may call them on every frame; `bind`, `arm` and `disarm` do wait, so they are called off it.
+//! interface thread may call them on every frame; `bind`, `arm` and `disarm` do wait, so they are called off it. A `pause` or a `stop` that comes through `handle` takes its effect before it
+//! waits, too: what is being served is made old at that moment, and the press that it is about to make is not made.
 
 use super::tree::mac::{Found, Pressed};
 use super::tree::{AxNode, MOST_ELEMENT_TEXT, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS, TreeRef, TreeSnapshot, build_outline};
@@ -979,8 +980,30 @@ impl Session {
 /// Boundary v1. Never panics and never blocks on the person: the reply says `ok`, why not (`reason`, and `evidence.code` to rely on),
 /// and the `tree` and `evidence` of what was asked.
 pub(crate) fn handle(request: &Value) -> Value {
+    let paused = take_power_away(&INTERLOCK, request);
     let mut session = lock_session();
+    if paused {
+        RealMac.note("attended: paused");
+    }
     guarded(&mut session, &mut RealMac, request)
+}
+
+/// A `pause` or a `stop` only takes power away, so it takes effect before it waits for the request that is being served (`disarm` is the same for the host's own stop): the lease is held back
+/// or ended at the moment that was asked, and whatever that request has begun is made old, down to the press that it is about to make. The request itself is served in its turn, and the
+/// lease is cleared there. It says whether a lease that was running was held back here, for the line that the person's log is given then.
+fn take_power_away(interlock: &Interlock, request: &Value) -> bool {
+    match Request::parse(request).map(|request| request.op) {
+        Ok(Op::Pause) => {
+            let was_running = interlock.read().0 == State::Running;
+            interlock.pause(Why::Asked);
+            was_running
+        }
+        Ok(Op::Stop) => {
+            interlock.stop();
+            false
+        }
+        _ => false,
+    }
 }
 
 /// The host's side of the door: what the person picked, for the grant. It waits for a request that is being served, so a host calls it
@@ -993,6 +1016,24 @@ pub(crate) fn bind(window: u32) -> Result<Bound, String> {
 /// The host's side of the door: the screen that the person picked to be looked at, for the grant.
 pub(crate) fn bind_display(display: u32) -> Result<Bound, String> {
     bind_display_in(&RealMac, display).map_err(|why| why.words())
+}
+
+/// The host's side of the door: the screens that can be lent to be looked at, each by the system's number and a name for the person to tell them by, the main one first. It reads the
+/// system's list and waits for nothing, so a host asks it when a list opens.
+pub(crate) fn displays_to_lend() -> Vec<(u32, String)> {
+    displays_in(&RealMac)
+}
+
+/// The host's side of the door: whether the word that a grant names its target by is a screen's.
+pub(crate) fn is_display_token(token: &str) -> bool {
+    display_id(token).is_some()
+}
+
+/// The host's side of the door: why the screen that is lent is not the one that was picked any more, or none while it is. A lease that is not of a screen, and none, are never lost here.
+/// It never waits for a request that is being served: a session that is busy is asked again at the next tick.
+pub(crate) fn display_lost() -> Option<String> {
+    let session = SESSION.try_lock().ok()?;
+    display_lost_in(&session, &RealMac)
 }
 
 /// The host's side of the door: the person said yes. Nothing in a request does this. It waits for a request that is being served (and
@@ -1136,6 +1177,41 @@ fn bind_display_in(mac: &impl Mac, id: u32) -> Result<Bound, Refusal> {
         app: format!("Screen {id}"),
         title: format!("{} x {} points, scale {}", found.width.round(), found.height.round(), found.scale),
     })
+}
+
+/// The screens that can be lent, as the person is offered them: the main one first (it lies at the origin of the screens' own space), then the others from left to right, each by its
+/// number and a name that tells it from the rest. A screen whose scale cannot be told is none of them: it would be refused where it is picked.
+fn displays_in(mac: &impl Mac) -> Vec<(u32, String)> {
+    let Ok(mut displays) = mac.displays() else { return Vec::new() };
+    displays.retain(Display::scale_is_known);
+    let at_origin = |display: &Display| display.x == 0.0 && display.y == 0.0;
+    displays.sort_by(|a, b| at_origin(b).cmp(&at_origin(a)).then(a.x.total_cmp(&b.x)).then(a.y.total_cmp(&b.y)).then(a.id.cmp(&b.id)));
+    displays
+        .iter()
+        .enumerate()
+        .map(|(place, display)| {
+            let size = format!("{} x {}", display.width.round(), display.height.round());
+            let name = if at_origin(display) { format!("Main, {size}") } else { format!("Screen {}, {size}", place + 1) };
+            (display.id, name)
+        })
+        .collect()
+}
+
+/// Why the screen of the lease is not the one that was picked any more: it was unplugged, the screens are not set up as they were (one was plugged in, moved or set to another scale), or
+/// the system no longer lets a picture of it be made, which is all that a lease for a screen is for. None for a lease that is of a window and for none: only a screen is watched here, and
+/// a request that finds the screen changed is refused on its own (`live_display`), which ends nothing.
+fn display_lost_in(session: &Session, mac: &impl Mac) -> Option<String> {
+    let armed = session.armed.as_ref()?;
+    armed.display?;
+    if !mac.can_record() {
+        return Some("macOS no longer lets Cursio record the screen".to_string());
+    }
+    match live_display(armed, mac) {
+        Ok(_) => None,
+        Err(Refusal::OffScreen) => Some("the screen was unplugged".to_string()),
+        Err(Refusal::DisplayChanged) => Some("the screens were set up another way".to_string()),
+        Err(other) => Some(other.words()),
+    }
 }
 
 /// The lease for a screen: looked at, never worked on.
@@ -1837,10 +1913,14 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
     }
     // The press finds the window and the element again, and what it finds is judged there, in the same moment, by what was looked at: a window
     // that closed leaves the app's next window to be taken for it, and a list that was laid out again puts another element at the end of the
-    // same path. What is found is not told to the agent or written down.
-    let meant = |found: &Found| is_the_window(&window, found.window_number, found.window_frame) && is_the_element(entry, &found.element);
+    // same path. What is found is not told to the agent or written down. The walk is slow, and this is the last moment in which the person's hands can still be heard: one that came in
+    // during it makes the press old, as it makes everything else that was in flight.
+    let meant = |found: &Found| {
+        interlock.unchanged_since(epoch) && is_the_window(&window, found.window_number, found.window_frame) && is_the_element(entry, &found.element)
+    };
     if mac.press(&window, &entry.path, &meant).map_err(Refusal::Platform)? == Pressed::Another {
-        return Err(Refusal::Stale);
+        // Nothing was pressed: another element or window stood there, or the person came in, and then it is told as that.
+        return Err(if interlock.unchanged_since(epoch) { Refusal::Stale } else { Refusal::Interrupted });
     }
     session.ran.record(&armed.grant.thread, armed.identity);
     Ok(done(
@@ -2324,6 +2404,9 @@ pub(crate) mod tests {
         pressed_objects: Vec<(u32, String, String)>,
         /// A change in the app that comes after the last check and before the press, which is when the platform walks the path again.
         after_the_last_check: Option<Change>,
+        /// What happens inside the next press, while the platform has the window and walks the path to the element, before it asks whether that is what was meant: the last moment
+        /// there is for a person's hands (or a pause from the controller) to come in.
+        while_the_path_is_walked: Option<Change>,
     }
 
     /// Gives each fixture a folder of its own for pictures.
@@ -2421,6 +2504,7 @@ pub(crate) mod tests {
                 ax_numbers: true,
                 pressed_objects: Vec::new(),
                 after_the_last_check: None,
+                while_the_path_is_walked: None,
             }
         }
 
@@ -2553,7 +2637,10 @@ pub(crate) mod tests {
         }
         fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Found) -> bool) -> Result<Pressed, String> {
             // As the platform does it: the window is found again, the path is walked in it, what stands at its end is shown to `meant`, and if that
-            // says yes it is pressed.
+            // says yes it is pressed. The walk is the slow part, and what a person or the controller does in it comes before `meant`.
+            if let Some(change) = self.while_the_path_is_walked.take() {
+                change(self);
+            }
             let at = self.ax_window(window).ok_or_else(|| format!("{} has no accessible windows", window.app))?;
             let node = self.trees.get(&at.id).and_then(|roots| node_at(roots, path)).ok_or_else(|| "the element is stale".to_string())?;
             let found = Found {
@@ -2715,9 +2802,38 @@ pub(crate) mod tests {
     pub(crate) struct Stage {
         run: Mutex<(Session, Fixture)>,
         interlock: Arc<Interlock>,
-        takeover: Mutex<Takeover>,
+        takeover: Arc<Mutex<Takeover>>,
         /// Every request the door was given, as the host wrote it.
         asked: Mutex<Vec<Value>>,
+    }
+
+    /// What a person's hands do at the moment that a test chooses, heard by the takeover as the tap hears them.
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) enum Hands {
+        /// A mouse button goes down.
+        Click,
+        /// Esc, and Esc again soon after.
+        EscapeTwice,
+    }
+
+    /// The change that makes `hands` come in, as the tap hears them, for a hook that runs inside the press. The lease has been running for longer than the grace in which the first
+    /// inputs of a yes are not judged.
+    fn the_hands(takeover: &Arc<Mutex<Takeover>>, interlock: &Arc<Interlock>, hands: Hands) -> Change {
+        let (takeover, interlock) = (takeover.clone(), interlock.clone());
+        Box::new(move |fixture: &mut Fixture| {
+            fixture.clock += GRACE_MS + 1;
+            let mut takeover = takeover.lock().unwrap_or_else(PoisonError::into_inner);
+            let key = Input { kind: Kind::KeyDown, from_pid: 0, mark: 0, key: KEY_ESCAPE, moved: 0.0 };
+            match hands {
+                Hands::Click => {
+                    takeover.hear(Input { kind: Kind::Press, key: 0, ..key }, fixture.clock, &interlock);
+                }
+                Hands::EscapeTwice => {
+                    takeover.hear(key, fixture.clock, &interlock);
+                    takeover.hear(key, fixture.clock + 100, &interlock);
+                }
+            }
+        })
     }
 
     /// The window of the made-up app, by the number that the host picks it with.
@@ -2728,19 +2844,70 @@ pub(crate) mod tests {
             let interlock = Arc::new(Interlock::new());
             let fixture = Fixture::new();
             let takeover = Takeover::new(i64::from(fixture.own_pid));
-            Stage { run: Mutex::new((Session::new(interlock.clone()), fixture)), interlock, takeover: Mutex::new(takeover), asked: Mutex::new(Vec::new()) }
+            Stage {
+                run: Mutex::new((Session::new(interlock.clone()), fixture)),
+                interlock,
+                takeover: Arc::new(Mutex::new(takeover)),
+                asked: Mutex::new(Vec::new()),
+            }
         }
 
         fn run(&self) -> MutexGuard<'_, (Session, Fixture)> {
             self.run.lock().unwrap_or_else(PoisonError::into_inner)
         }
 
-        /// One request, served as the door of the app serves it.
+        /// One request, served as the door of the app serves it: a pause or a stop takes its effect before it waits for the request that is being served.
         pub(crate) fn call(&self, request: &Value) -> Value {
             self.asked.lock().unwrap_or_else(PoisonError::into_inner).push(request.clone());
+            let paused = take_power_away(&self.interlock, request);
             let mut run = self.run();
             let (session, fixture) = &mut *run;
+            if paused {
+                fixture.note("attended: paused");
+            }
             guarded(session, fixture, request)
+        }
+
+        /// What was really pressed in the made-up app: the window whose tree was walked, and the kind and the name of what stood at the end of the path. It waits for a request that is being served.
+        pub(crate) fn pressed(&self) -> Vec<(u32, String, String)> {
+            self.run().1.pressed_objects.clone()
+        }
+
+        /// The person's hands come in during the next press: after the adapter has made its last check, while the platform finds the window and walks the path to the element, which is the
+        /// slow part of a press and the last moment before it is made.
+        pub(crate) fn during_the_next_press(&self, hands: Hands) {
+            self.run().1.while_the_path_is_walked = Some(the_hands(&self.takeover, &self.interlock, hands));
+        }
+
+        /// The next press is held where the platform walks the path, with the adapter's session in the made-up app locked, until `go` is told or let go of. `reached` is told when the press is
+        /// there: everything the adapter checks before a press is behind it, and the press itself is not made yet.
+        pub(crate) fn hold_the_next_press(&self, reached: std::sync::mpsc::Sender<()>, go: std::sync::mpsc::Receiver<()>) {
+            self.run().1.while_the_path_is_walked = Some(Box::new(move |_: &mut Fixture| {
+                let _ = reached.send(());
+                let _ = go.recv();
+            }));
+        }
+
+        /// The number of the window is another process's now: the app was closed and another one opened a window that came to have the same number.
+        pub(crate) fn give_the_window_number_to_another_process(&self) {
+            let mut run = self.run();
+            let fixture = &mut run.1;
+            fixture.windows.iter_mut().filter(|window| window.id == FIXTURE_WINDOW).for_each(|window| window.pid = FIXTURE_PID + 1);
+            fixture.started.insert(FIXTURE_PID + 1, FIXTURE_STARTED + 5_000_000);
+            fixture.front = Some(Front { name: "Fixture App".into(), bundle: None, pid: Some(FIXTURE_PID + 1) });
+        }
+
+        /// The person's hands, heard now by the takeover as the tap hears them.
+        pub(crate) fn the_person(&self, hands: Hands) {
+            let mut run = self.run();
+            the_hands(&self.takeover, &self.interlock, hands)(&mut run.1);
+        }
+
+        /// Another window of the made-up app, with the same form in it and so the same handles for its elements, in front of the first.
+        pub(crate) fn open_another_window(&self, id: u32, title: &str) {
+            let mut run = self.run();
+            run.1.add_window_of_the_app(id, title, 40.0);
+            run.1.bring_to_front(id);
         }
 
         /// What the door was given, in order.
@@ -2752,6 +2919,44 @@ pub(crate) mod tests {
             let mut run = self.run();
             let (session, fixture) = &mut *run;
             bind_in(session, fixture, window).map_err(|why| why.words())
+        }
+
+        /// The screens of the made-up Mac, as the host offers them to be lent.
+        pub(crate) fn displays(&self) -> Vec<(u32, String)> {
+            displays_in(&self.run().1)
+        }
+
+        pub(crate) fn pick_display(&self, display: u32) -> Result<Bound, String> {
+            bind_display_in(&self.run().1, display).map_err(|why| why.words())
+        }
+
+        /// Why the screen that is lent is lost, as the host's poll asks it: it never waits for a request that is being served (a press that is held has the session), and is asked again at the
+        /// next tick.
+        pub(crate) fn display_lost(&self) -> Option<String> {
+            let run = self.run.try_lock().ok()?;
+            display_lost_in(&run.0, &run.1)
+        }
+
+        /// Another screen is plugged in, with its left edge `x` points from the main one's (the main one is at 0, and a screen to its left is at less).
+        pub(crate) fn plug_in_a_screen(&self, id: u32, x: f64) {
+            self.run().1.displays.push(Display { id, x, y: 0.0, width: 2560.0, height: 1440.0, scale: 1.0 });
+        }
+
+        /// The cable of the screen `id` is pulled.
+        pub(crate) fn unplug_a_screen(&self, id: u32) {
+            self.run().1.displays.retain(|display| display.id != id);
+        }
+
+        /// The monitor on the cable of the screen `id` is another one, which the system numbers the same: it is another size.
+        pub(crate) fn swap_a_screen_for_another(&self, id: u32) {
+            for display in self.run().1.displays.iter_mut().filter(|display| display.id == id) {
+                (display.width, display.height, display.scale) = (1920.0, 1080.0, 1.0);
+            }
+        }
+
+        /// The person takes the permission to record the screen away.
+        pub(crate) fn take_recording_away(&self) {
+            self.run().1.record = false;
         }
 
         pub(crate) fn arm(&self, grant: Grant) -> Result<(), String> {
@@ -2814,6 +3019,30 @@ pub(crate) mod tests {
 
     fn code(reply: &Value) -> &str {
         reply["evidence"]["code"].as_str().unwrap_or("")
+    }
+
+    /// A request of the agent for the lease of `bound`, as the host writes it, with what the agent said beside it.
+    fn staged_request(bound: &Bound, op: &str, rest: Value) -> Value {
+        let mut request = json!({
+            "v": 1, "op": op, "thread": "thread-1", "lease": "lease-1",
+            "window": bound.window, "generation": bound.generation,
+        });
+        if let (Some(into), Some(from)) = (request.as_object_mut(), rest.as_object()) {
+            into.extend(from.clone());
+        }
+        request
+    }
+
+    /// Waits until `ready` says yes, and says whether it did before the deadline of a quiet machine times the slack of this one: the deadline only ends a hang.
+    fn becomes(ready: impl Fn() -> bool) -> bool {
+        let until = std::time::Instant::now() + crate::testkit::slack_for(std::time::Duration::from_secs(10));
+        while !ready() {
+            if std::time::Instant::now() >= until {
+                return false;
+            }
+            std::thread::yield_now();
+        }
+        true
     }
 
     #[test]
@@ -4453,6 +4682,99 @@ pub(crate) mod tests {
         assert_eq!(code(&reply), "interrupted", "{reply}");
         assert!(rig.fixture.pressed.is_empty());
         assert_eq!(state_of(&rig), State::Revoked);
+    }
+
+    #[test]
+    fn a_hand_that_comes_while_the_path_to_the_element_is_walked_stops_the_press_that_is_about_to_be_made() {
+        for (hands, left) in [(Hands::Click, State::Paused(Why::Manual)), (Hands::EscapeTwice, State::Revoked)] {
+            let mut rig = Rig::armed(true);
+            let frame = rig.frame();
+            let takeover = Arc::new(Mutex::new(Takeover::new(i64::from(rig.fixture.own_pid))));
+            rig.fixture.while_the_path_is_walked = Some(the_hands(&takeover, &rig.session.interlock, hands));
+            let request = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+            let reply = rig.ask(request);
+            assert_eq!(code(&reply), "interrupted", "{hands:?}: {reply}");
+            assert!(rig.fixture.pressed.is_empty(), "{hands:?}: the press was made after the person's hands had come in");
+            assert_eq!(state_of(&rig), left, "{hands:?}");
+        }
+    }
+
+    #[test]
+    fn a_pause_or_a_stop_that_comes_while_a_press_is_being_made_does_not_wait_for_it_and_the_press_is_not_made() {
+        for (op, left) in [("pause", "paused"), ("stop", "idle")] {
+            let stage = Stage::new();
+            let bound = stage.pick(STAGE_WINDOW).expect("the window is there");
+            stage.arm(grant(&bound, true)).expect("armed");
+            let looked = stage.call(&staged_request(&bound, "preview", json!({})));
+            let frame = looked["evidence"]["frame"].as_str().expect("a frame").to_string();
+            let press = staged_request(&bound, "act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+            let (reached, held) = std::sync::mpsc::channel();
+            let (go, wait) = std::sync::mpsc::channel();
+            stage.hold_the_next_press(reached, wait);
+            let (pressed, said, heard) = std::thread::scope(|scope| {
+                let pressing = scope.spawn(|| stage.call(&press));
+                held.recv_timeout(crate::testkit::slack_for(std::time::Duration::from_secs(10))).expect("the press is held at the path");
+                let saying = scope.spawn(|| stage.call(&json!({ "v": 1, "op": op })));
+                // What was said takes its effect while the press is still held: the lease is not running any more.
+                let heard = becomes(|| stage.state_and_cause().0 != State::Running);
+                go.send(()).expect("the press is waiting");
+                (pressing.join().expect("the press ended"), saying.join().expect("the word was answered"), heard)
+            });
+            assert!(heard, "{op}: the word waited for the press that was being made");
+            assert_eq!(code(&pressed), "interrupted", "{op}: {pressed}");
+            assert_eq!((said["ok"].clone(), said["evidence"]["state"].clone()), (json!(true), json!(left)), "{op}: {said}");
+            assert!(stage.pressed().is_empty(), "{op}: the press was made after the word");
+        }
+    }
+
+    #[test]
+    fn a_pause_or_a_stop_takes_power_away_before_the_wait_and_nothing_else_that_is_asked_gives_any_back() {
+        let said = |op: &str| json!({ "v": 1, "op": op });
+        // Nothing is armed: nothing is held back or ended, and there is nothing to tell the person's log.
+        for op in ["pause", "stop"] {
+            let interlock = Interlock::new();
+            assert!(!take_power_away(&interlock, &said(op)), "{op}");
+            assert_eq!(interlock.read().0, State::Idle, "{op}");
+        }
+        // A lease that runs: the pause holds it back and says so, the stop ends it, and what was begun on it is old at that moment.
+        for (op, left, told) in [("pause", State::Paused(Why::Asked), true), ("stop", State::Idle, false)] {
+            let interlock = Interlock::new();
+            interlock.arm(1_000).expect("armed");
+            let (_, begun) = interlock.read();
+            assert_eq!(take_power_away(&interlock, &said(op)), told, "{op}");
+            assert_eq!(interlock.read().0, left, "{op}");
+            assert!(!interlock.unchanged_since(begun), "{op}: what was begun is good after it");
+            // Said again it is the same: the person's log is not told twice, and nothing makes the lease run.
+            assert!(!take_power_away(&interlock, &said(op)), "{op}");
+            assert_eq!(interlock.read().0, left, "{op}");
+        }
+        // A person's go on to a held back lease is not taken back by a pause that comes after it, which is no new power either.
+        let interlock = Interlock::new();
+        interlock.arm(1_000).expect("armed");
+        interlock.pause(Why::Manual);
+        interlock.allow_resume();
+        assert!(!take_power_away(&interlock, &said("pause")));
+        assert_eq!((interlock.read().0, interlock.may_resume()), (State::Paused(Why::Manual), true));
+        // Whatever else is asked leaves the lease as it is, whether it runs, is held back or was taken back: a look, a press, a go on and what is not understood alike.
+        let others = [said("preview"), said("show"), said("act"), said("resume"), said("replay"), said("dance"), json!({ "op": 5 }), json!(null)];
+        for request in &others {
+            for lease in ["running", "held back", "taken back"] {
+                let interlock = Interlock::new();
+                interlock.arm(1_000).expect("armed");
+                match lease {
+                    "held back" => {
+                        interlock.pause(Why::Asked);
+                    }
+                    "taken back" => {
+                        interlock.revoke();
+                    }
+                    _ => {}
+                }
+                let before = (interlock.read(), interlock.may_resume());
+                assert!(!take_power_away(&interlock, request), "{lease}: {request}");
+                assert_eq!((interlock.read(), interlock.may_resume()), before, "{lease}: {request}");
+            }
+        }
     }
 
     #[test]

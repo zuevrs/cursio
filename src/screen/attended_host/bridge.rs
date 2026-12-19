@@ -12,7 +12,7 @@ use super::risk::{Risk, risk_of};
 use crate::screen::attended::{self, Authority, Code, Live};
 use crate::screen::attended_ui as ui;
 use crate::unpoisoned::Locked as _;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 // The strip's microphone is the Thread's own dictation, asked for by the person's press and lit only when the window says its microphone is open.
@@ -150,6 +150,11 @@ fn question_of(target: &attended::Target) -> ui::AskKind {
 /// What the controller told, as the strip's own events, applied to the strip. What is told of a Thread that does not hold the strip's share is none of the strip's business, and the
 /// questions that were asked for it are forgotten.
 fn tell(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event) {
+    tell_of(strip, asks, event, None);
+}
+
+/// The same, where the share is of a whole screen: `screen` is why the screen went, and a lease that ends as a window that went is told as that, for a screen is never closed.
+fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, screen: Option<&str>) {
     use attended::Event as Heard;
     let thread = event.thread();
     if !strip.is_of(thread) {
@@ -172,7 +177,11 @@ fn tell(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event) {
         Heard::Held { why, .. } => strip.apply(ui::Event::Paused(pause_of(*why))),
         Heard::Resumed { .. } => strip.apply(ui::Event::Resumed),
         Heard::Ended { why, .. } => {
-            if let Some(why) = end_of(*why) {
+            let said = match (why, screen) {
+                (attended::Ended::WindowGone, Some(lost)) => Some(ui::EndWhy::Lost(lost.to_string())),
+                _ => end_of(*why),
+            };
+            if let Some(why) = said {
                 asks.forget_thread(thread);
                 asks.work_asked = false;
                 strip.apply(ui::Event::Ended(why));
@@ -228,12 +237,24 @@ pub struct Bridge {
     over: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// The press of the strip's microphone that is going on, and the Thread's own dictation that it asks (`mic.rs`).
     mic: mic::Mic,
+    /// The share that was asked for last is of a whole screen: a lease of it that ends as a window that went is a screen that went, and the strip says so.
+    screen: AtomicBool,
 }
 
 impl Bridge {
     /// The bridge over an open assembly, listening to its controller. It joins nothing to the app's strip until `plug` does.
     pub fn new(live: Arc<Live>, face: Arc<dyn Face>, run: Runner) -> Arc<Bridge> {
-        let bridge = Arc::new_cyclic(|me| Bridge { me: me.clone(), live, face, run, asks: Mutex::new(Asks::default()), stops: AtomicU64::new(0), over: Mutex::new(None), mic: mic::Mic::default() });
+        let bridge = Arc::new_cyclic(|me| Bridge {
+            me: me.clone(),
+            live,
+            face,
+            run,
+            asks: Mutex::new(Asks::default()),
+            stops: AtomicU64::new(0),
+            over: Mutex::new(None),
+            mic: mic::Mic::default(),
+            screen: AtomicBool::new(false),
+        });
         let weak = Arc::downgrade(&bridge);
         bridge.live.controller().subscribe(move |event| {
             if let Some(bridge) = weak.upgrade() {
@@ -260,9 +281,16 @@ impl Bridge {
     }
 
     fn heard(&self, event: &attended::Event) {
+        // A screen that went (it was unplugged, set up another way, or may not be recorded now) is not told as a window that was closed: the person is told why it went.
+        let went = match event {
+            attended::Event::Ended { why: attended::Ended::WindowGone, .. } if self.screen.load(Ordering::SeqCst) => {
+                Some(self.live.screen_lost().unwrap_or_else(|| "the screen is not the one that was chosen any more".to_string()))
+            }
+            _ => None,
+        };
         {
             let mut asks = self.asks.locked();
-            self.face.with(&mut |strip| tell(strip, &mut asks, event));
+            self.face.with(&mut |strip| tell_of(strip, &mut asks, event, went.as_deref()));
         }
         // An end by `Replaced` is the share going on under a new yes; every other end is the end of what the person said yes to.
         if let attended::Event::Ended { why, .. } = event
@@ -308,24 +336,33 @@ impl Bridge {
         });
     }
 
-    /// The person's yes to a window, for a look or for work: the one lease of the desktop is made for it, a stop that came while it was being made undoes it, and a pause that came while it
-    /// was being made is kept (`keep_the_pause`).
+    /// The person's yes to a window, for a look or for work, or to a whole screen, for a look: the one lease of the desktop is made for it, a stop that came while it was being made undoes it,
+    /// and a pause that came while it was being made is kept (`keep_the_pause`). A screen is looked at and never worked: a yes to work one is not taken, and what is shown goes on as it was.
     fn lend(&self, owner: String, scope: ui::Scope, authority: Authority) {
-        let ui::Scope::Window { id, .. } = scope else {
-            return self.ended(&owner, ui::EndWhy::Refused("a whole display is not shown: choose one window".to_string()));
-        };
-        let began = self.stops.load(Ordering::SeqCst);
-        self.job(move |bridge| match bridge.live.share(&owner, id, authority, LEASE_MS) {
-            Ok(_) => {
-                if bridge.stops.load(Ordering::SeqCst) != began {
-                    bridge.live.take_back();
-                } else {
-                    bridge.keep_the_pause(&owner);
-                }
+        let (screen, id) = match scope {
+            ui::Scope::Window { id, .. } => (false, id),
+            ui::Scope::Display { .. } if authority == Authority::Do => {
+                crate::window_log::note("window control: a whole screen is looked at and never worked");
+                return;
             }
-            Err(refusal) => {
-                bridge.ended(&owner, ui::EndWhy::Refused(refusal.reason));
-                bridge.is_over();
+            ui::Scope::Display { id, .. } => (true, id),
+        };
+        self.screen.store(screen, Ordering::SeqCst);
+        let began = self.stops.load(Ordering::SeqCst);
+        self.job(move |bridge| {
+            let shared = if screen { bridge.live.share_display(&owner, id, LEASE_MS) } else { bridge.live.share(&owner, id, authority, LEASE_MS) };
+            match shared {
+                Ok(_) => {
+                    if bridge.stops.load(Ordering::SeqCst) != began {
+                        bridge.live.take_back();
+                    } else {
+                        bridge.keep_the_pause(&owner);
+                    }
+                }
+                Err(refusal) => {
+                    bridge.ended(&owner, ui::EndWhy::Refused(refusal.reason));
+                    bridge.is_over();
+                }
             }
         });
     }
@@ -392,9 +429,9 @@ impl ui::Controller for Bridge {
         }
     }
 
-    // No display is offered: a whole screen is not lent by window control, so the strip's list of displays is empty.
+    // The screens that the platform lends to be looked at, each as the strip names a share of one, the main one first: none where it lends none.
     fn displays(&self) -> Vec<ui::Scope> {
-        Vec::new()
+        self.live.displays().into_iter().map(|(id, name)| ui::Scope::Display { id, name }).collect()
     }
 }
 
@@ -404,5 +441,7 @@ mod marks_tests;
 mod mic_tests;
 #[cfg(test)]
 mod pause_tests;
+#[cfg(all(test, target_os = "macos"))]
+mod screen_tests;
 #[cfg(test)]
 mod tests;

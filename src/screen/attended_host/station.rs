@@ -296,9 +296,10 @@ impl ui::Controller for Station {
         }
     }
 
-    // No display is offered: a whole screen is not lent by window control.
+    // The screens that the platform lends to be looked at, as the list of what to show offers them, the main one first. It is asked of the platform when the list opens, before any Go: nothing
+    // is open for it, and what is asked is only which screens are there.
     fn displays(&self) -> Vec<ui::Scope> {
-        Vec::new()
+        self.platform.displays().into_iter().map(|(id, name)| ui::Scope::Display { id, name }).collect()
     }
 }
 
@@ -352,5 +353,7 @@ pub fn start() -> Option<Arc<Station>> {
 pub(in crate::screen::attended_host) mod tests;
 #[cfg(test)]
 mod refusal_tests;
+#[cfg(test)]
+mod screen_tests;
 #[cfg(test)]
 mod target_tests;

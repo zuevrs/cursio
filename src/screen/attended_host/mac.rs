@@ -39,17 +39,27 @@ impl Platform for MacPlatform {
         let (state, escaped) = attended_mac::state_and_cause();
         standing_of(state, escaped)
     }
+
+    fn displays(&self) -> Vec<(u32, String)> {
+        attended_mac::displays_to_lend()
+    }
+
+    fn pick_display(&self, display: u32) -> Result<Picked, String> {
+        let bound = attended_mac::bind_display(display)?;
+        Ok(Picked { window: bound.window, generation: bound.generation, app: bound.app, title: bound.title })
+    }
+
+    fn display_lost(&self) -> Option<String> {
+        attended_mac::display_lost()
+    }
 }
 
-/// What the person said yes to, as the adapter is given it: the lease the controller made, and the window and generation that were picked.
+/// What the person said yes to, as the adapter is given it: the lease the controller made, and the window or the screen and the generation that were picked. A screen is told from a window
+/// by the word it is named with, and the adapter looks at it and never works it, whatever `acts` says.
 fn grant_of(thread: &str, lease: &str, picked: &Picked, acts: bool, seconds: u64) -> Grant {
-    Grant {
-        thread: thread.to_string(),
-        lease: lease.to_string(),
-        target: Target::Window { window: picked.window.clone(), generation: picked.generation.clone() },
-        acts,
-        seconds,
-    }
+    let (named, generation) = (picked.window.clone(), picked.generation.clone());
+    let target = if attended_mac::is_display_token(&named) { Target::Display { display: named, generation } } else { Target::Window { window: named, generation } };
+    Grant { thread: thread.to_string(), lease: lease.to_string(), target, acts, seconds }
 }
 
 /// Where the lease stands, as the host is told it. `escaped` says that it was Esc twice that took it back (`attended_mac::state_and_cause`): a lease that is not taken back has no
@@ -102,6 +112,19 @@ impl Platform for Staged {
         let (state, escaped) = self.0.state_and_cause();
         standing_of(state, escaped)
     }
+
+    fn displays(&self) -> Vec<(u32, String)> {
+        self.0.displays()
+    }
+
+    fn pick_display(&self, display: u32) -> Result<Picked, String> {
+        let bound = self.0.pick_display(display)?;
+        Ok(Picked { window: bound.window, generation: bound.generation, app: bound.app, title: bound.title })
+    }
+
+    fn display_lost(&self) -> Option<String> {
+        self.0.display_lost()
+    }
 }
 
 #[cfg(test)]
@@ -133,5 +156,73 @@ mod tests {
         let grant = grant_of("thread-1", "lease-1", &picked, false, 90);
         assert_eq!((grant.thread.as_str(), grant.lease.as_str(), grant.acts, grant.seconds), ("thread-1", "lease-1", false, 90));
         assert!(matches!(&grant.target, Target::Window { window, generation } if window == "w1.7.1.2" && generation == "g1"));
+    }
+
+    #[test]
+    fn a_screen_that_was_picked_is_granted_as_a_screen_and_a_window_as_a_window() {
+        let screen = Picked { window: "d1.2".to_string(), generation: "c1.0123456789abcdef".to_string(), app: "Screen 2".to_string(), title: "2560 x 1440 points".to_string() };
+        let grant = grant_of("thread-1", "lease-1", &screen, false, 90);
+        assert!(matches!(&grant.target, Target::Display { display, generation } if display == "d1.2" && generation == "c1.0123456789abcdef"));
+        let window = Picked { window: "w1.7.1.2".to_string(), generation: "g1".to_string(), app: "Notes".to_string(), title: "Notes".to_string() };
+        assert!(matches!(grant_of("thread-1", "lease-1", &window, false, 90).target, Target::Window { .. }));
+    }
+
+    /// The made-up Mac, with a look at its main screen armed.
+    fn looking_at_the_main_screen() -> (Arc<attended_mac::tests::Stage>, Staged) {
+        let stage = Arc::new(attended_mac::tests::Stage::new());
+        let platform = Staged(stage.clone());
+        let picked = platform.pick_display(1).expect("the main screen is there");
+        platform.arm("thread-1", "lease-1", &picked, false, 60).expect("a look at a screen is armed");
+        (stage, platform)
+    }
+
+    #[test]
+    fn the_screens_of_the_made_up_mac_are_listed_main_first_and_only_one_that_is_there_is_picked() {
+        let stage = Arc::new(attended_mac::tests::Stage::new());
+        let platform = Staged(stage.clone());
+        let ids = |platform: &Staged| platform.displays().into_iter().map(|(id, _)| id).collect::<Vec<u32>>();
+        assert_eq!(ids(&platform), [1], "the one screen that the made-up Mac has");
+
+        // One to the left of the main one and one to its right: the main one is first, wherever it is numbered, and the others go from left to right.
+        stage.plug_in_a_screen(7, -2560.0);
+        stage.plug_in_a_screen(3, 1440.0);
+        assert_eq!(ids(&platform), [1, 7, 3]);
+        let mut names: Vec<String> = platform.displays().into_iter().map(|(_, name)| name).collect();
+        assert!(names.iter().all(|name| !name.is_empty()), "each is named: {names:?}");
+        let listed = names.len();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), listed, "and no two by the same name");
+
+        let picked = platform.pick_display(7).expect("a screen that is there is picked");
+        assert_eq!(picked.window, "d1.7", "by the number that the system gave it");
+        assert!(platform.pick_display(9).is_err(), "a screen that is not there is not picked, and no other is picked in its place");
+        assert_eq!(platform.display_lost(), None, "nothing is lent yet, so nothing is lost");
+    }
+
+    #[test]
+    fn a_screen_is_looked_at_and_never_worked_and_each_way_of_losing_it_is_told_in_its_own_words() {
+        let (stage, platform) = looking_at_the_main_screen();
+        assert_eq!(platform.display_lost(), None, "a screen that is as it was is not lost");
+        let picked = platform.pick_display(1).expect("the main screen is there");
+        assert!(platform.arm("thread-1", "lease-2", &picked, true, 60).is_err(), "the adapter looks at a screen and never works it, whatever it is told");
+
+        stage.plug_in_a_screen(2, 1440.0);
+        let set_up_another_way = platform.display_lost().expect("a screen is lost when the screens are not set up as they were");
+
+        let (stage, platform) = looking_at_the_main_screen();
+        stage.swap_a_screen_for_another(1);
+        let swapped = platform.display_lost().expect("a screen is lost when another monitor is on its cable");
+
+        let (stage, platform) = looking_at_the_main_screen();
+        stage.unplug_a_screen(1);
+        let unplugged = platform.display_lost().expect("a screen is lost when it is unplugged");
+
+        let (stage, platform) = looking_at_the_main_screen();
+        stage.take_recording_away();
+        let not_recorded = platform.display_lost().expect("a screen is lost when it may not be recorded");
+
+        assert_eq!(swapped, set_up_another_way, "another monitor on the cable is a screen that is not set up as it was");
+        assert!(unplugged != set_up_another_way && unplugged != not_recorded && set_up_another_way != not_recorded, "{unplugged:?}, {set_up_another_way:?}, {not_recorded:?}");
     }
 }
