@@ -267,6 +267,9 @@ struct Slot {
     /// A moment that this engine told done (it ran, was made up, or came too late): its time is gone for good. The history cannot always say so after a correction of the clock, for a run that
     /// went on at the correction began before the moment by the clock that was put right (`put_back`), so a clock that is put back across it, or a zone that is taken up, asks this and not the history.
     used: bool,
+    /// The latest time of a calendar (`daily 09:00`) that has come due, as `start_due` found it, and what a run that begins for its time from now on is the run of (`Engine::moments`): a time of a calendar
+    /// has no key to say that it was used, so the line of that run is the only word that it was. An interval, an event and a moment have none here (a moment has its own instant, `schedule::instant_of`).
+    came: Option<Unix>,
 }
 
 impl Slot {
@@ -408,7 +411,8 @@ pub struct Engine {
     /// The time limit (`max_minutes`) that each Automation had when the config last named it, so that a run which goes on when its Automation is taken out of the config (removed, renamed, a line
     /// half written) keeps the limit it was given and is not timed out at an hour. In memory only.
     limits: HashMap<String, u32>,
-    /// For a run that this engine began for a moment (`at ...`) by its time or as a catch-up: the instant of that moment. A run by hand is no run of the moment. In memory only (`as_written`).
+    /// For a run that this engine began for a moment (`at ...`) or for a time of a calendar (`daily 09:00`), by that time or as a catch-up: the instant of that time. A run by hand is no run of a time.
+    /// In memory only (`as_written`).
     moments: HashMap<u64, Unix>,
 }
 
@@ -476,18 +480,18 @@ impl Engine {
                 .slots
                 .iter_mut()
                 .find(|slot| same(&slot.schedule, schedule))
-                .map(|slot| (slot.due, slot.used, slot.queued.take(), slot.changed.take(), slot.github_trouble.take()));
-            let (due, used, queued, changed, github_trouble) = match carried {
+                .map(|slot| (slot.due, slot.used, slot.queued.take(), slot.changed.take(), slot.github_trouble.take(), slot.came));
+            let (due, used, queued, changed, github_trouble, came) = match carried {
                 Some(carried) => carried,
                 None => {
                     if !remember && schedule.enabled {
                         save_armed(&schedule.name, now);
                     }
-                    (first_due(&self.runs, &spec, &zone, schedule, now, remember), false, None, None, None)
+                    (first_due(&self.runs, &spec, &zone, schedule, now, remember), false, None, None, None, None)
                 }
             };
             let local = schedule.tz.as_deref().is_none_or(|tz| tz.trim().is_empty()) && matches!(spec, Spec::At(_) | Spec::Once { .. });
-            slots.push(Slot { schedule: schedule.clone(), spec, zone, due, queued, changed, github_trouble, local, used });
+            slots.push(Slot { schedule: schedule.clone(), spec, zone, due, queued, changed, github_trouble, local, used, came });
         }
         self.config = config;
         self.slots = slots;
@@ -527,7 +531,7 @@ impl Engine {
     }
 
     /// The clock went back by `by` seconds: what the runs that go on hold of it goes back with it (when each began, and when its panes are ended). A run would otherwise stand at a negative age
-    /// until the clock caught up, and its time-out, and the sight that a seat has ended, would be put off for that long. The history is written otherwise for the run of a moment (`as_written`).
+    /// until the clock caught up, and its time-out, and the sight that a seat has ended, would be put off for that long. The history is written otherwise for the run of a moment or of a time of a calendar (`as_written`).
     fn put_back(&mut self, by: i64) {
         let mut going = Vec::new();
         for run in self.runs.iter_mut().filter(|run| !run.status.over()) {
@@ -625,9 +629,10 @@ impl Engine {
         }
     }
 
-    /// A run as the history is to have it. A clock that is put back takes the start of a run that goes on back with it (`put_back`), and the run of a moment then begins before its moment: its line could no
-    /// longer say whose run it is, and a start of the server that finds neither the key of the entry (a config that cannot be written never has it) nor another line would make the moment again
-    /// (`once_ran`). The run of a moment is written as begun at its moment at the earliest and as long as it went on, so that its line goes on saying whose it is. Any other run is written as it is.
+    /// A run as the history is to have it. A clock that is put back takes the start of a run that goes on back with it (`put_back`), and the run of a moment, or of a time of a calendar, then begins before its time: its line
+    /// could no longer say whose run it is. A start of the server that finds neither the key of the entry (a config that cannot be written never has it; a calendar has none) nor another line would make a moment
+    /// again (`once_ran`), and would find the time of a calendar still to come after that line and make it up (`last_began`). The run of a time is written as begun at that time at the earliest and as long as it
+    /// went on, so that its line goes on saying whose it is. Any other run (an interval's, an event's, one by hand) is written as it is.
     fn as_written(&self, mut run: Run) -> Run {
         if let Some(&at) = self.moments.get(&run.id)
             && run.started < at
@@ -679,7 +684,7 @@ impl Engine {
         let schedule = self.slots[i].schedule.clone();
         self.slots[i].changed = None;
         if matches!(why, "schedule" | "catch-up")
-            && let Some(at) = schedule::instant_of(&self.slots[i].spec, &self.slots[i].zone)
+            && let Some(at) = schedule::instant_of(&self.slots[i].spec, &self.slots[i].zone).or(self.slots[i].came)
         {
             self.moments.insert(id, at);
         }
@@ -916,6 +921,9 @@ impl Engine {
             let late = now - latest;
             let limit = if matches!(slot.spec, Spec::Every(_)) { LATE_WINDOW } else { CATCH_UP };
             let name = slot.schedule.name.clone();
+            if matches!(slot.spec, Spec::At(_)) {
+                slot.came = Some(latest);
+            }
             // A moment has only this one time: whatever comes of it (a run, a run that was made up, or one that was too late and is only told),
             // the entry is done, and no start of the server makes it again.
             if matches!(slot.spec, Spec::Once { .. }) {
@@ -1723,7 +1731,7 @@ const RETRY_EVERY: i64 = 15;
 /// A moment is kept from running twice by three things that each stand alone: the thread's own memory (`Slot::used`), the key of its entry and the line of its run in the history. The key and the line outlast a start
 /// of the server, and one of them is enough. When neither can be written, only the memory is left, which holds for as long as the thread lives: a start of the server after that finds nothing that says the moment
 /// ran, and runs it again, at its time when that is still ahead (a clock that was put back) and at once when it is not more than `CATCH_UP` behind. There is no way round that: what could not be saved cannot be
-/// found again, and the thread keeps trying until it can.
+/// found again, and the thread keeps trying until it can. A time of a calendar (`daily 09:00`) has the line alone, and no key: a line that is never written is a time that a start of the server makes up, once, as a catch-up.
 #[derive(Default)]
 struct Unsaved {
     /// The runs by their numbers, as they stood when they last changed.
@@ -2023,6 +2031,9 @@ mod server_life_tests;
 
 #[cfg(test)]
 mod thread_tests;
+
+#[cfg(test)]
+mod repeating_tests;
 
 #[cfg(test)]
 mod tests {

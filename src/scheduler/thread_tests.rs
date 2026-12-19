@@ -15,7 +15,7 @@ const T0: Unix = 1_760_000_000;
 const WHEN: &str = "at 2026-11-06 09:00";
 
 /// The instant, in UTC, of a day and a time on it.
-fn utc(year: i64, month: i64, day: i64, hour: i64, minute: i64) -> Unix {
+pub(super) fn utc(year: i64, month: i64, day: i64, hour: i64, minute: i64) -> Unix {
     days_from_civil(year, month, day) * DAY + hour * 3600 + minute * 60
 }
 
@@ -26,21 +26,21 @@ fn moment() -> Unix {
 
 /// A host whose seats are up and whose agents have not said that they are done, or have, as `look` says; a start is refused with `refuse` when that says why. `configs` counts the times that it was told a config.
 #[derive(Default)]
-struct Quiet {
-    started: Vec<Job>,
-    refuse: Option<String>,
-    look: Option<Look>,
-    configs: usize,
+pub(super) struct Quiet {
+    pub(super) started: Vec<Job>,
+    pub(super) refuse: Option<String>,
+    pub(super) look: Option<Look>,
+    pub(super) configs: usize,
 }
 
 impl Quiet {
     /// A host whose agents are done by the time that they are looked at.
-    fn done() -> Quiet {
+    pub(super) fn done() -> Quiet {
         Quiet { look: Some(Look::Done), ..Quiet::default() }
     }
 
     /// A host that cannot start anything.
-    fn broken() -> Quiet {
+    pub(super) fn broken() -> Quiet {
         Quiet { refuse: Some("no seat came up".into()), ..Quiet::default() }
     }
 }
@@ -79,38 +79,38 @@ impl Host for Quiet {
     }
 }
 
-fn entry(name: &str, when: &str, more: &str) -> String {
+pub(super) fn entry(name: &str, when: &str, more: &str) -> String {
     format!("[[schedule]]\nname = \"{name}\"\nwhen = \"{when}\"\ntz = \"UTC\"\ncommand = \"./deploy.sh\"\nproject = \"/tmp\"\n{more}\n")
 }
 
 /// A run of an earlier life of the server, over, as its history has it.
-fn old_run(id: u64, name: &str, started: Unix) -> Run {
+pub(super) fn old_run(id: u64, name: &str, started: Unix) -> Run {
     Run { id, schedule: name.into(), started, finished: Some(started + 60), status: Status::Done, why: "schedule".into(), seats: Vec::new(), note: None, read: true }
 }
 
 /// The files of one test: the config in `conf/` and the history in `state/`, each in a folder of its own, so that a test can shut away the one without the other.
-struct Files {
+pub(super) struct Files {
     dir: PathBuf,
 }
 
 impl Files {
-    fn new(name: &str, config: &str) -> Files {
+    pub(super) fn new(name: &str, config: &str) -> Files {
         let dir = fresh(name);
         std::fs::create_dir_all(dir.join("conf")).unwrap();
         std::fs::write(dir.join("conf").join("config.toml"), config).unwrap();
         Files { dir }
     }
 
-    fn config(&self) -> PathBuf {
+    pub(super) fn config(&self) -> PathBuf {
         self.dir.join("conf").join("config.toml")
     }
 
-    fn history(&self) -> PathBuf {
+    pub(super) fn history(&self) -> PathBuf {
         self.dir.join("state").join("history.jsonl")
     }
 
     /// What the standing server has, on these files.
-    fn setup(&self) -> Setup {
+    pub(super) fn setup(&self) -> Setup {
         let read = self.config();
         Setup {
             socket: self.dir.join("no-socket"),
@@ -123,26 +123,26 @@ impl Files {
     }
 
     /// A thread that begins at `now` on these files: each call is a start of the server, as many as a test has.
-    fn begin(&self, now: Unix) -> Thread {
+    pub(super) fn begin(&self, now: Unix) -> Thread {
         Thread::begin(self.setup(), now).0
     }
 
-    fn text(&self) -> String {
+    pub(super) fn text(&self) -> String {
         std::fs::read_to_string(self.config()).unwrap()
     }
 
     /// The first Automation of the file as the file says it now.
-    fn entry(&self) -> ScheduleConfig {
+    pub(super) fn entry(&self) -> ScheduleConfig {
         Config::parse(&self.text()).unwrap().schedules.list[0].clone()
     }
 
     /// The person's own write of the config.
-    fn put(&self, text: &str) {
+    pub(super) fn put(&self, text: &str) {
         std::fs::write(self.config(), text).unwrap();
     }
 
     /// The config is read only, as a person makes a file that an agent is not to change: it is read as ever and no writer of Cursio's changes it.
-    fn read_only(&self, on: bool) {
+    pub(super) fn read_only(&self, on: bool) {
         let path = self.config();
         #[cfg(unix)]
         {
@@ -158,17 +158,17 @@ impl Files {
     }
 
     /// The history as the next start would read it.
-    fn runs(&self) -> Vec<Run> {
+    pub(super) fn runs(&self) -> Vec<Run> {
         runs::load(&self.history())
     }
 
     /// The folder of the history cannot be had (a disk that was taken away): what is in it is put aside, and a file stands where it was.
-    fn take_history_away(&self) {
+    pub(super) fn take_history_away(&self) {
         std::fs::rename(self.dir.join("state"), self.dir.join("away")).unwrap();
         std::fs::write(self.dir.join("state"), "not a folder").unwrap();
     }
 
-    fn give_history_back(&self) {
+    pub(super) fn give_history_back(&self) {
         std::fs::remove_file(self.dir.join("state")).unwrap();
         std::fs::rename(self.dir.join("away"), self.dir.join("state")).unwrap();
     }
