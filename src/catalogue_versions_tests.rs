@@ -230,7 +230,7 @@ fn what_is_kept_is_bounded_and_the_newest_answer_stays() {
     let book: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     let programs = book["programs"].as_object().unwrap();
     assert_eq!(programs.len(), 64);
-    assert!(programs.contains_key(&last.to_string_lossy().into_owned()), "the last one asked is kept");
+    assert!(programs.contains_key(&crate::os_fs::place_text(&last)), "the last one asked is kept");
     // And a program that cannot be looked at is asked every time and never kept.
     let gone = dir.join("bin").join("not-there");
     let mut asked = 0;

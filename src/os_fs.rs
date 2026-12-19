@@ -512,6 +512,19 @@ pub fn same_place(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// A place as text that is the same for every spelling that `same_place` takes for one place: on a Unix the path as it is written, on Windows its `place_key` (`\` between the folders, no
+/// `\\?\` in front, no difference of case). A kept answer that is filed under a place asks for this, so that what was kept under one spelling of a file is found, and let go of, under the others.
+pub fn place_text(path: &Path) -> String {
+    #[cfg(unix)]
+    {
+        path.to_string_lossy().into_owned()
+    }
+    #[cfg(windows)]
+    {
+        place_key(&path.to_string_lossy())
+    }
+}
+
 /// Whether `path` is `root` or lies under it, by their words: `Path::starts_with` on a Unix, and on Windows after the spelling is made the same
 /// (see `same_place`).
 pub fn is_within(path: &Path, root: &Path) -> bool {

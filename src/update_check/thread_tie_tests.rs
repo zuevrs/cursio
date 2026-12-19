@@ -57,6 +57,37 @@ fn an_older_copy_that_a_thread_runs_is_where_the_agent_stayed_and_the_changed_co
 }
 
 #[test]
+fn a_thread_that_runs_the_copy_that_changed_under_another_spelling_of_its_place_is_told_as_it_took_on_a_pc_and_nothing_is_read() {
+    use std::cell::Cell;
+    // The copy that the line changed is the program of the installer; the folders are those of an account whose name is in another alphabet and has a space in it, and no file is on any disk.
+    let changed = PathBuf::from(r"C:\Users\Анна Иванова\AppData\Local\Programs\Claude\claude.exe");
+    let script = PathBuf::from(r"C:\Users\Анна Иванова\AppData\Roaming\npm\claude.cmd");
+    let words = changed.to_string_lossy().into_owned();
+    let reads = Cell::new(0);
+    let read = |_: &Path| -> Result<String, String> {
+        reads.set(reads.get() + 1);
+        Ok("2.1.2".to_string())
+    };
+    // What the Thread runs is named again by the next walk of the PATH: in capitals, between `/`, or in the long form. A PC takes each for the copy that changed (the rule that the update ties a Thread by) and
+    // reads nothing; where those are other names the file is another one, and it is read.
+    for spelled in [words.to_uppercase(), words.replace('\\', "/"), format!(r"\\?\{words}")] {
+        let before = reads.get();
+        let came = tie("2.1.9", &changed, &Next::Found(PathBuf::from(&spelled)), crate::agents::copies::same_file, newer, read);
+        if cfg!(windows) {
+            assert_eq!(came, Tie::Took, "{spelled}");
+            assert_eq!(reads.get(), before, "{spelled}: the copy that changed is not asked its version again");
+        } else {
+            assert_eq!(came, Tie::Stayed { still: "2.1.2".into(), elsewhere: Some((PathBuf::from(&spelled), changed.clone())) }, "{spelled}");
+        }
+    }
+    // The script of npm is another copy on every system: it is read, and what is told is its own version at its own place.
+    let before = reads.get();
+    let came = tie("2.1.9", &changed, &Next::Found(script.clone()), crate::agents::copies::same_file, newer, read);
+    assert_eq!(came, Tie::Stayed { still: "2.1.2".into(), elsewhere: Some((script, changed)) });
+    assert_eq!(reads.get(), before + 1);
+}
+
+#[test]
 fn a_program_that_the_person_named_is_where_the_agent_stayed_and_is_never_named_back() {
     let (updated, named) = (place("one"), place("named-by-the-person"));
     let came = tie("2.1.9", &updated, &Next::Named(named.clone()), same, newer, says("2.1.2"));

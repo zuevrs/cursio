@@ -37,6 +37,17 @@ impl Stamp {
     pub fn word(&self) -> String {
         format!("{} {} {}", self.size, self.changed, self.path.display())
     }
+
+    /// Whether `word` (as `word` makes it) is of this file: the same size, the same time of change and the same place, by the words of the place as a PC spells them (`os_fs::place_text`: `C:\Ann\npm\codex.cmd` and
+    /// `c:/ann/NPM/codex.cmd` are one file), so that a file that is looked at under another spelling of its place is not read again as if it were another. On a Unix the words are the ones that `word` wrote.
+    fn is_kept_as(&self, word: &str) -> bool {
+        let mut fields = word.splitn(3, ' ');
+        matches!(
+            (fields.next(), fields.next(), fields.next()),
+            (Some(size), Some(changed), Some(place))
+                if size == self.size.to_string() && changed == self.changed.to_string() && crate::os_fs::place_text(Path::new(place)) == crate::os_fs::place_text(&self.path)
+        )
+    }
 }
 
 /// The place that a kept word names: the third of its fields.
@@ -54,7 +65,7 @@ impl Record {
     /// trusted for a program (`reread` reads again where it does not hold, and the look at the copies tells the kept version of a copy only where it does), so a file that was changed in its place, or put
     /// under another name, is not the file that the version was read from.
     pub fn keeps(&self, key: &str, stamp: &Stamp) -> bool {
-        self.file_of(key) == Some(stamp.word().as_str())
+        self.file_of(key).is_some_and(|word| stamp.is_kept_as(word))
     }
 
     /// Keeps the file that the version of the agent with this key was read from: one entry for each agent.
@@ -185,7 +196,7 @@ pub fn apply(mut record: Record, found: &[Reread]) -> Record {
     for read in found {
         let key = read.vendor.spec().key;
         let Some(at) = record.agents.iter().position(|look| look.key == key) else { continue };
-        let moved = record.file_of(key).and_then(path_of).is_some_and(|was| Path::new(was) != read.program);
+        let moved = record.file_of(key).and_then(path_of).is_some_and(|was| !crate::os_fs::same_place(Path::new(was), &read.program));
         if record.agents[at].installed != read.installed {
             record.agents[at].installed = read.installed.clone();
             record.unstick(key);

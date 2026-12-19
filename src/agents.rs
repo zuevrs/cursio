@@ -1617,6 +1617,9 @@ mod copies_tests;
 // The rule that picks the copy (`copies.rs`): the shell's where the folders have it, the order of the folders where not, and what is kept of the shell's word.
 #[cfg(test)]
 mod copy_rule_tests;
+// One copy named two ways on a PC (a capital, the long form, a separator) is one copy, and two copies that are named alike are two: the rule that asks whether a copy is still the selected one.
+#[cfg(test)]
+mod copy_alias_tests;
 // The prefix that the person's own `.npmrc` says, as a PC writes the file: with the mark of UTF-8, in a code page, and with a folder in Cyrillic that has a space in it.
 #[cfg(test)]
 mod npm_prefix_tests;

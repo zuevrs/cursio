@@ -18,7 +18,8 @@ pub(super) fn selected(agent: VendorId) -> PathBuf {
 /// to and when the agent was last asked are let go of (`at_hand::forget`: they were the other copy's, and the selected one has not been asked, so the window asks it at its next tick), and the caller
 /// lets go of the answer itself, with nothing said of it.
 pub(super) fn left_behind(agent: VendorId, name: &str, asked: &Path) -> bool {
-    let left = selected(agent) != asked;
+    // One copy is one copy by whatever spelling its place has now (`agents::copies::same_file`, the rule that the update ties a copy to a Thread by): on a PC a PATH that names the folder in another case does not make another copy.
+    let left = !crate::agents::copies::same_file(&selected(agent), asked);
     if left {
         super::at_hand::forget(name);
     }

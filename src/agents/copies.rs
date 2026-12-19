@@ -78,9 +78,11 @@ pub fn generation() -> u64 {
     MOVED.load(Ordering::Acquire)
 }
 
-/// Whether two ways are one file: the same way, or two ways that lead to the same file (a link).
+/// Whether two ways are one file: the same way, two spellings of one place that a PC does not tell apart (`os_fs::same_place`: `C:\Ann\npm\codex.cmd` and `c:/ann/NPM/CODEX.CMD`, a `\\?\` in front), which
+/// the words alone say and which holds for a copy that is gone too, or two ways that lead to the same file (a link). What asks whether a copy is still the selected one off the window's thread (the update's tie
+/// to the Thread, the other copies of a row, the question about the plan) asks this, so that a copy is not another one for the spelling of its place; the window's own thread asks `os_fs::same_place`, which reads no disk.
 pub(crate) fn same_file(one: &std::path::Path, other: &std::path::Path) -> bool {
-    one == other || matches!((std::fs::canonicalize(one), std::fs::canonicalize(other)), (Ok(one), Ok(other)) if one == other)
+    one == other || crate::os_fs::same_place(one, other) || matches!((std::fs::canonicalize(one), std::fs::canonicalize(other)), (Ok(one), Ok(other)) if one == other)
 }
 
 /// The copy of the card's program `binary` that the shell runs, where `dirs` have it: `said` (what the shell gave for the name) when it is the program of that name in one of `dirs`, and none where the shell said

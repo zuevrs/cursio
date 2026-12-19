@@ -515,6 +515,9 @@ mod failure_words_tests;
 mod feed_tests;
 #[cfg(test)]
 mod reread_tests;
+// The same on a Windows PC that has two copies of an agent and names a place more than one way: stand-ins in folders of the test's own, and nothing started.
+#[cfg(all(test, windows))]
+mod reread_windows_tests;
 // Whether an update that took on one copy is one for the program that the next Thread runs: the decision alone, with the disk, the places and the person's words handed in.
 #[cfg(test)]
 mod thread_tie_tests;

@@ -100,7 +100,7 @@ impl Versions {
     pub(super) fn version_of(&self, program: &Path, ask: impl FnOnce() -> Option<String>) -> Option<String> {
         let asked = clock();
         let stamp = stamp_of(program);
-        let key = program.to_string_lossy().into_owned();
+        let key = key_of(program);
         let now = seconds_now();
         if let Some((size, changed)) = stamp
             // What was let go of after the file was read is not believed, whatever it held: an update has ended since.
@@ -136,7 +136,7 @@ impl Versions {
     /// Forgets what was kept of `program`: an update that ended may have changed what the program says without changing what the file looks like (a shim, or a launcher that npm unpacks with the
     /// size and the time that every version of it has), and the answer that was kept would be believed for a day.
     pub(super) fn forget(&self, program: &Path) {
-        let key = program.to_string_lossy().into_owned();
+        let key = key_of(program);
         let_go(&key);
         if let Ok(mut held) = self.known.lock()
             && held.0.programs.remove(&key).is_some()
@@ -157,6 +157,12 @@ impl Versions {
         let Ok(bytes) = serde_json::to_vec(&held.0) else { return };
         let _ = crate::atomic_file::write(&self.file, &bytes, crate::atomic_file::PRIVATE);
     }
+}
+
+/// What an answer is filed under for `program`: its place, spelled so that every spelling of one place is one key (`os_fs::place_text`; on a PC `C:\Ann\npm\codex.cmd` and `c:/ann/NPM/codex.cmd` are one file). An update that
+/// ended lets go of the answer by the spelling that it found the program by, and a list that reads the version by another spelling of it must not believe what was kept before the update.
+fn key_of(program: &Path) -> String {
+    crate::os_fs::place_text(program)
 }
 
 /// The size and the time of change of the file that `program` stands for (a link is followed: it is the file that is run), or nothing where
@@ -198,3 +204,7 @@ mod forget_tests;
 #[cfg(all(test, windows))]
 #[path = "catalogue_versions_shim_tests.rs"]
 mod shim_tests;
+
+#[cfg(all(test, windows))]
+#[path = "catalogue_versions_alias_tests.rs"]
+mod alias_tests;

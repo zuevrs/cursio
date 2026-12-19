@@ -76,6 +76,50 @@ fn an_answer_is_for_the_file_that_was_asked_and_not_for_the_one_that_is_there_wh
 }
 
 #[test]
+fn a_late_answer_of_the_old_copy_is_let_go_of_and_the_selected_copy_is_heard_again_after_a_failed_read_whatever_way_a_pc_spells_its_place() {
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    // The two copies that a PC has when npm and the agent's own installer both put the agent there, in the folders of an account whose name is in another alphabet and has a space in it. No file of
+    // them is on any disk: what is asked is the words of the places, which is all that an answer and the lookup of the page have of a copy.
+    let wrapper = PathBuf::from(r"C:\Users\Анна Иванова\AppData\Roaming\npm\codex.cmd");
+    let exe = PathBuf::from(r"C:\Users\Анна Иванова\AppData\Local\Programs\Codex\codex.exe");
+    let capitals = PathBuf::from(exe.to_string_lossy().to_uppercase());
+    let slashes = PathBuf::from(exe.to_string_lossy().replace('\\', "/"));
+    let ran: Result<(), String> = Ok(());
+    let failed: Result<(), String> = Err("it could not be run: no such file".to_string());
+    let heard = |asked: &PathBuf, said: &Result<(), String>, selected: &PathBuf| {
+        let selected = selected.clone();
+        rows::answers_for_the_file_that_is_there(vec![("codex".to_string(), asked.clone(), said.clone())], &move |_: &str| Some(selected.clone()))
+    };
+
+    // The script of npm was asked and the program of the installer is the selected copy when its answer comes: neither the answer nor the failed read is a word for the copy that is there.
+    assert!(heard(&wrapper, &ran, &exe).is_empty());
+    assert!(heard(&wrapper, &failed, &exe).is_empty());
+    // The selected copy is heard, in what it said when it failed and in what it said when it ran.
+    assert_eq!(heard(&exe, &failed, &exe), [("codex".to_string(), failed.clone())]);
+    assert_eq!(heard(&exe, &ran, &exe), [("codex".to_string(), ran.clone())]);
+    // A PATH that names its folder in capitals, or between `/`, names the same copy on a PC and another file on a system where those are other names.
+    for again in [&capitals, &slashes] {
+        assert_eq!(heard(&exe, &ran, again).len(), usize::from(cfg!(windows)), "{again:?}");
+        assert_eq!(heard(&exe, &failed, again).len(), usize::from(cfg!(windows)), "{again:?}");
+    }
+
+    // What the page keeps of a row after the three turns: the late answer left no mark, the failed read was told, and the read that recovered, under the other spelling of the same place, is the row's now.
+    let mut kept: HashMap<String, Result<(), String>> = HashMap::new();
+    for (asked, said, selected) in [(&wrapper, &ran, &exe), (&exe, &failed, &exe), (&exe, &ran, &capitals)] {
+        kept.extend(heard(asked, said, selected));
+    }
+    let row = kept.get("codex");
+    if cfg!(windows) {
+        assert_eq!(row, Some(&ran), "the recovery is taken");
+        assert_eq!(stands(&State::Found, None, row), (State::Found, Stand::Found));
+    } else {
+        assert_eq!(row, Some(&failed), "another file is not the copy that failed: the row keeps what it was told until it is asked again");
+        assert_eq!(stands(&State::Found, None, row), (State::Failed("it could not be run: no such file".into()), Stand::Failed));
+    }
+}
+
+#[test]
 fn a_program_that_is_gone_keeps_no_answer_and_the_one_put_in_its_place_is_found_and_has_not_run() {
     use std::collections::HashMap;
     let ran: Result<(), String> = Ok(());

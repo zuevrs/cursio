@@ -86,12 +86,13 @@ pub(in crate::settings_ui) fn has_run(ran: Option<&Result<(), String>>, checked:
 }
 
 /// What the asking of versions answered, less what was said of a file that is not the agent's program now. An answer is for the file that was asked: one for a file that has gone since, or that
-/// another copy has since come before, says nothing of the program that is there (`here_now` says, by id, which file that is).
+/// another copy has since come before, says nothing of the program that is there (`here_now` says, by id, which file that is). A file is the same file by the words of its place, as a PC spells them
+/// (`os_fs::same_place`): the window's thread reads no disk for it, and a PATH that names the folder of the copy in another case is no other copy.
 pub(in crate::settings_ui) fn answers_for_the_file_that_is_there(
     asked: Vec<(String, std::path::PathBuf, Result<(), String>)>,
     here_now: &dyn Fn(&str) -> Option<std::path::PathBuf>,
 ) -> Vec<(String, Result<(), String>)> {
-    asked.into_iter().filter(|(id, file, _)| here_now(id).as_deref() == Some(file.as_path())).map(|(id, _, said)| (id, said)).collect()
+    asked.into_iter().filter(|(id, file, _)| here_now(id).is_some_and(|now| crate::os_fs::same_place(&now, file))).map(|(id, _, said)| (id, said)).collect()
 }
 
 /// The answers that are kept, less those of a program that is not here (`seen`): what a file said when it ran is no word for the one that is put in its place, which is asked afresh.

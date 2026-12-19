@@ -8,7 +8,8 @@ use crate::testkit::scratch;
 fn written_for(program: &Path, version: &str, asked_at: u64) -> String {
     let meta = std::fs::metadata(program).unwrap();
     let changed = meta.modified().unwrap().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-    let (key, said) = (serde_json::to_string(&program.to_string_lossy()).unwrap(), serde_json::to_string(version).unwrap());
+    // An answer is filed under the place of the program as `os_fs::place_text` spells it: the place itself on a Unix, and on a PC the one spelling that every case and separator of it has.
+    let (key, said) = (serde_json::to_string(&crate::os_fs::place_text(program)).unwrap(), serde_json::to_string(version).unwrap());
     format!("{{\"programs\":{{{key}:{{\"size\":{},\"changed\":{changed},\"asked_at\":{asked_at},\"version\":{said}}}}}}}", meta.len())
 }
 
