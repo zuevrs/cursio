@@ -336,6 +336,29 @@ fn of_the_rollouts_of_codex_a_time_within_ten_minutes_of_the_clock_is_taken_as_i
     }
 }
 
+/// Gives the file `name` of the rollouts that `rollout` made the time `at` (Unix seconds) for when it was written to, which is what a clock that was ahead stamps a file with.
+fn stamped(home: &Path, name: &str, at: i64) {
+    crate::os_fs::set_modified(&home.join("sessions/2026/10/12").join(name), UNIX_EPOCH + Duration::from_secs(at as u64)).unwrap();
+}
+
+#[test]
+fn of_the_rollouts_of_codex_the_files_that_a_clock_that_was_ahead_stamped_do_not_take_every_place_that_is_read() {
+    let home = folder("rollouts-stamped");
+    // Six Threads told their limits when the clock was three hours ahead, and the system stamped their files with that time: more of them than there are places for the files that are read.
+    for n in 0..6u8 {
+        let name = format!("rollout-2026-10-12T13-0{n}-00-wrong{n}.jsonl");
+        rollout(&home, &name, 41.0 + f32::from(n), &format!("2026-10-12T13:0{n}:00Z"));
+        stamped(&home, &name, NOW + 3 * HOUR + i64::from(n) * MINUTE);
+    }
+    // One Thread told its limits after the clock was put right: by the stamp of its file it is older than every one of the six.
+    rollout(&home, "rollout-2026-10-12T10-20-00-right.jsonl", 55.0, "2026-10-12T10:20:00Z");
+    stamped(&home, "rollout-2026-10-12T10-20-00-right.jsonl", NOW + 20 * MINUTE);
+    assert_eq!(newest_by(&home, "2026-10-12T10:25:00Z"), Some(55.0), "the file that the clock can have stamped is read, and what it told stands");
+    // Once the clock has gone on past all of them they are in order by their stamps, as ever, and the newest five are read.
+    assert_eq!(newest_by(&home, "2026-10-12T14:00:00Z"), Some(46.0));
+    let _ = fs::remove_dir_all(&home);
+}
+
 #[test]
 fn of_what_claude_code_told_in_its_file_and_in_the_folder_of_the_account_the_reading_that_the_clock_can_have_told_is_the_later() {
     let wrong = NOW + 3 * HOUR;

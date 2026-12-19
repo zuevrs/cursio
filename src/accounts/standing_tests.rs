@@ -121,7 +121,7 @@ fn the_account_marked_next_is_the_one_the_rotation_gives_back_in_every_state_tha
 }
 
 #[test]
-fn an_account_is_said_with_the_windows_that_its_own_folder_holds_and_the_long_one_by_its_length() {
+fn an_account_is_said_with_the_windows_that_its_own_folder_holds_each_in_the_place_that_it_was_told_in() {
     use crate::limits::{Limits, Window};
     let base = kit::folder("standing-windows");
     let work = add_in_a_click(&base, Product::Claude, "work", NOW).unwrap();
@@ -134,7 +134,7 @@ fn an_account_is_said_with_the_windows_that_its_own_folder_holds_and_the_long_on
         seen_at: NOW - 30,
         plan: None,
     };
-    // What the engine of a Thread that runs on the account keeps in its folder, and a window of a plan that has a month in the week's place.
+    // What the engine of a Thread that runs on the account keeps in its folder, and a week that resets far off (a clock that was put back moves the reset of any window further from it).
     limits::save_claude(&work.dir, &told(42.0, 20.0, 3 * 86_400), NOW).unwrap();
     limits::save_claude(&team.dir, &told(7.0, 60.0, 20 * 86_400), NOW).unwrap();
     let rows = standings_in(&base, Product::Claude, NOW, 0);
@@ -142,7 +142,9 @@ fn an_account_is_said_with_the_windows_that_its_own_folder_holds_and_the_long_on
     let said = by_name("work").said.as_ref().expect("what its folder holds is said");
     assert_eq!((said.five.as_ref().map(|part| part.percent), said.week.as_ref().map(|part| part.percent), said.month.is_none()), (Some(42), Some(20), true));
     let said = by_name("team").said.as_ref().expect("said");
-    assert_eq!((said.week.is_none(), said.month.as_ref().map(|part| part.percent)), (true, Some(60)), "a window that resets further off than a week reaches is the month's");
+    // Mended to the new fact: this said that a week of Claude Code that resets further off than a week reaches is the month's. The file names the week, and the ring of the Thread keeps it as the
+    // week whatever its reset says, so the page does too; the month is a window that Codex names a month (`bars_and_ring_tests`), and a window that the store kept names none and goes by its reset.
+    assert_eq!((said.month.is_none(), said.week.as_ref().map(|part| part.percent)), (true, Some(60)), "the week that Claude Code told is the week, however far off its reset is");
     assert!(by_name("idle").said.is_none(), "an account that was told nothing says nothing, and has no bars");
     assert_eq!(by_name("idle").info.status, QuotaStatus::Ok);
     // A window that has reset is not what the account has used any more.

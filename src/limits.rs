@@ -16,6 +16,7 @@
 
 use crate::sessions::Product;
 use fresh::{newer, newest, told_when};
+pub(crate) use fresh::told_no_earlier;
 use login::Logins;
 use serde_json::{Value, json};
 use std::fs::{self, File};
@@ -447,7 +448,9 @@ pub fn newest_codex(sessions: &Path, now: i64) -> Option<Limits> {
             Some((meta.modified().ok()?, meta.len(), path))
         })
         .collect();
-    stamped.sort_by_key(|(at, _, _)| std::cmp::Reverse(*at));
+    // The few that are read are the newest by when they were written to, by the clock `now` (`fresh`): a file that a clock that was ahead wrote says a time that no clock could have told yet, so it is not newer than
+    // one that was written since the clock was put right, and a handful of such files does not take every place and keep that one out.
+    stamped.sort_by_key(|(at, _, _)| std::cmp::Reverse((told_when(unix(*at), now), *at)));
     stamped.truncate(NEWEST);
     stamped
         .into_iter()
@@ -2768,3 +2771,8 @@ mod writers_tests;
 /// across a switch of the account and in what the files of Codex and of Claude Code say.
 #[cfg(test)]
 mod rollback_tests;
+
+/// The bars of the Accounts page and the ring of a Thread say the same of one reading: the same periods, a zero as a zero, and one rule for which of two times is the later, after a clock that stepped back, for
+/// the week and the month, and when one of two accounts is told a new reading.
+#[cfg(test)]
+mod bars_and_ring_tests;

@@ -885,8 +885,19 @@ fn build_profile_info(
     build_profile(base, store, product, profile, now).0
 }
 
-/// The profile as `build_profile_info` says it, and the windows it was told as the plan's card needs them (`limits::said` makes the bars of them): none where it was told none. The
-/// long window is the account's `week`; one that resets further off than a week reaches is the month's, which a plan that has one keeps in the week's place (Codex on Free and Go).
+/// Where the long window of a plan that the store kept belongs. The store holds it in the account's `week` whatever it is (a plan that has a month keeps it there: Codex on Free and Go), and says no length of its
+/// own, so it is told by how far off its reset is, as every window that says none is (`Period::by_reach`): the month's where it resets further off than a week reaches, the week's otherwise.
+fn kept_long_window(window: Option<Window>, now: i64) -> (Option<Window>, Option<Window>) {
+    match window {
+        Some(window) if limits::Period::by_reach(window.resets_at - now) == limits::Period::Month => (None, Some(window)),
+        other => (other, None),
+    }
+}
+
+/// The profile as `build_profile_info` says it, and the windows it was told as the plan's card needs them (`limits::said` makes the bars of them): none where it was told none. A reading in the account's folder
+/// names the period of each window itself (Claude Code's file says the 5 hours and the week, the rollouts of Codex say the week or the month by the length that the window has), and it is kept in that slot, as the
+/// feed that the Thread's ring reads keeps it, so that the bars and the ring never say another period of one window, whatever the clock says. What the store kept names none (`kept_long_window`). The long
+/// window is the account's `week`.
 fn build_profile(base: &Path, store: &Store, product: Product, profile: &str, now: i64) -> (ProfileInfo, Option<Limits>) {
     let slug = product_slug(product);
     let ps = store.products.get(slug);
@@ -895,10 +906,11 @@ fn build_profile(base: &Path, store: &Store, product: Product, profile: &str, no
     let dir = profile_dir_in(base, product, profile);
     let probed = probe_profile_limits(&dir, product, now);
 
-    let (five_hour, week, status, seen_at) = match (stored, probed) {
-        (Some(s), Some(p)) if s.updated_at.is_none_or(|u| p.seen_at >= u) => {
-            (p.five_hour, p.long(), QuotaStatus::from_limits(&p, now), p.seen_at)
-        }
+    // The reading in the folder stands where it was told no earlier than what the store kept, by the clock now: a time that no clock could have told yet (the clock stepped back since one of them was written) is
+    // not the later one (`limits::told_no_earlier`), as it is not for the feed, so that a limit or a reading that the old clock stamped does not keep out what the clock tells next.
+    let folder_is_later = |told: &Limits| stored.is_none_or(|s| s.updated_at.is_none_or(|kept| limits::told_no_earlier(told.seen_at, kept, now)));
+    let (five_hour, week, month, status, seen_at) = match (stored, probed) {
+        (_, Some(p)) if folder_is_later(&p) => (p.five_hour, p.week, p.month, QuotaStatus::from_limits(&p, now), p.seen_at),
         (Some(s), _) => {
             let five = s.five_hour.map(Window::from);
             let seven = s.week.map(Window::from);
@@ -913,10 +925,10 @@ fn build_profile(base: &Path, store: &Store, product: Product, profile: &str, no
             } else {
                 effective
             };
-            (five, seven, status, s.updated_at.unwrap_or(now))
+            let (week, month) = kept_long_window(seven, now);
+            (five, week, month, status, s.updated_at.unwrap_or(now))
         }
-        (None, Some(p)) => (p.five_hour, p.long(), QuotaStatus::from_limits(&p, now), p.seen_at),
-        (None, None) => (None, None, probe_profile_error(&dir, now).unwrap_or(QuotaStatus::Ok), now),
+        (None, _) => (None, None, None, probe_profile_error(&dir, now).unwrap_or(QuotaStatus::Ok), now),
     };
 
     let pct_of = |w: Option<Window>| -> Option<u8> {
@@ -929,13 +941,9 @@ fn build_profile(base: &Path, store: &Store, product: Product, profile: &str, no
         None
     };
 
-    let told = (five_hour.is_some() || week.is_some()).then(|| {
-        let (week, month) = match week {
-            Some(window) if window.resets_at - now > limits::WEEK => (None, Some(window)),
-            other => (other, None),
-        };
-        Limits { five_hour, week, month, seen_at, plan: None }
-    });
+    // The account's `week` is its long window, the month's where a plan has one in the week's place.
+    let long = week.or(month);
+    let told = (five_hour.is_some() || long.is_some()).then_some(Limits { five_hour, week, month, seen_at, plan: None });
 
     let info = ProfileInfo {
         product: slug.to_string(),
@@ -946,7 +954,7 @@ fn build_profile(base: &Path, store: &Store, product: Product, profile: &str, no
         env_var: env_var(product).unwrap_or_default().to_string(),
         status,
         five_hour_pct: pct_of(five_hour),
-        seven_day_pct: pct_of(week),
+        seven_day_pct: pct_of(long),
         exhausted_at,
     };
     (info, told)

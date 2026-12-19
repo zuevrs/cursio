@@ -18,10 +18,16 @@ pub(super) fn told_when(seen_at: i64, now: i64) -> (bool, i64) {
     (seen_at > 0 && seen_at <= now.saturating_add(AHEAD), seen_at)
 }
 
+/// Whether something that was told at `told` was told no earlier than something told at `than`, by the clock `now`: the question of `newer` for two plain times (a time that no clock could have told yet is
+/// the earlier one, `told_when`), and the same answer at a tie. What the page of the accounts asks where the reading in an account's folder meets the limit that the store kept of it.
+pub(crate) fn told_no_earlier(told: i64, than: i64, now: i64) -> bool {
+    told_when(told, now) >= told_when(than, now)
+}
+
 /// Of two readings of one agent's limits, the one that was told later by the clock `now` (`told_when`): the second, where they were told at the same time, for it is the one that was asked for.
 pub(super) fn newer(first: Option<Limits>, second: Option<Limits>, now: i64) -> Option<Limits> {
     match (first, second) {
-        (Some(first), Some(second)) => Some(if told_when(second.seen_at, now) >= told_when(first.seen_at, now) { second } else { first }),
+        (Some(first), Some(second)) => Some(if told_no_earlier(second.seen_at, first.seen_at, now) { second } else { first }),
         (first, None) => first,
         (None, second) => second,
     }
