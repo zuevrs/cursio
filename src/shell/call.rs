@@ -21,6 +21,8 @@ use crate::voice::call::{self, Unavailable};
 use crate::voice::turns::{Config, Fix, Lack, Look, Mode, Phase, Place as Where, Ready, Reading, Refusal, Submission, Submitted, TurnId, Turns};
 #[cfg(test)]
 use crate::voice::turns::Snapshot;
+// How long a yes that Quit's question was given stands is the window's own time for every such question, written once in `workspace/confirm.rs`.
+use crate::workspace::confirm::KEPT_FOR;
 use std::time::SystemTime;
 
 /// How often the conversation is looked after while it lasts: the devices are asked what happened and time goes on for it.
@@ -88,6 +90,9 @@ struct Seat {
     handed: Vec<Handed>,
     /// How many reports of helpers the Thread held when it was last looked at: what comes after is news for the person, and is told once (`Workspace::voice_helper_news`).
     helpers: usize,
+    /// The words of the message that the person said yes to letting go of, when the end of the window asked about it (`call_message_waits`), and when they said it. The yes stands for those words
+    /// for as long as a question does, so that the question that follows it in the same end does not bring this one back; other words, or a lapse of time, ask about them anew.
+    let_go: Option<(String, Instant)>,
     /// The voice of the window is the conversation's for as long as the seat is (see `HasTheVoice`).
     _voice: HasTheVoice,
 }
@@ -215,6 +220,7 @@ impl Shell {
             gear: None,
             handed: Vec::new(),
             helpers: 0,
+            let_go: None,
             _voice: HasTheVoice::new(),
         });
         if let Some(reading) = reading {
@@ -923,6 +929,30 @@ impl Shell {
         self.talk.task = None;
         self.talk.beating = false;
         cx.notify();
+    }
+
+    /// The end of the app, or the close of the window, lets go of the message that a conversation has not sent (`call_quit`): the words that the person put together in it and the ones that the Thread
+    /// refused (`Turns::unsent`) are held by the window alone, and nothing else keeps them. A way out that would drop them asks first, as it does for text that was changed and not saved (`texts_wait`):
+    /// the first press names the call and the end waits, the same press again, after the time to read it, goes on (`Workspace::ask_before_dropping_call_message`). A press that is not the answer, or one
+    /// that is left to lapse, changes nothing: the words stay in the conversation with the same Thread, unsent, and nothing is handed over, moved or kept. Words that may have gone are no part of it
+    /// (`KeptWhy::Uncertain`: the Thread's own book has them), and neither is a window that is only put away. It asks in a run that is scripted too. A yes stands for those words for as long as a question
+    /// does (`Seat::let_go`), so that the question that comes after it in the same end, which also waits for its own yes, does not ask about them again. True when it asked and the end waits.
+    pub(super) fn call_message_waits(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(words) = self.talk.turns.as_ref().and_then(Turns::unsent) else { return false };
+        let Some((pane, agent, said)) = self.talk.seat.as_ref().map(|seat| (seat.pane, seat.agent.clone(), seat.let_go.clone())) else { return false };
+        let now = Instant::now();
+        if said.is_some_and(|(held, at)| held == words && now.saturating_duration_since(at) < KEPT_FOR) {
+            return false;
+        }
+        // The question is put in the window in front, where it is read: the Thread of the call may be in another tab, or on another computer.
+        let front = self.workspace().unwrap_or_else(|| self.local());
+        if !front.update(cx, |workspace, cx| workspace.ask_before_dropping_call_message(pane, &agent, &words, cx)) {
+            return true;
+        }
+        if let Some(seat) = self.talk.seat.as_mut() {
+            seat.let_go = Some((words, now));
+        }
+        false
     }
 
     /// Whether a spoken conversation is going on with the Thread of `pane` on this Mac: work that its assistant hands out while one is on may have been asked for in speech, so it is shown to be

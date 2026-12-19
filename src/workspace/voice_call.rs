@@ -11,6 +11,19 @@ use crate::voice::call::{self, Target, Unavailable};
 use crate::voice::turns::{Binding, Facts, Look};
 use gpui_kit::App;
 
+/// What marks the question "discard the message of the call that was not sent?" among the questions that `closing_pinned` asks: it has the top bit, as the ends of the window do, and the bit below the
+/// ones that `TEXTS_END_ASKED` and `REVIEW_ENDS_ASKED` use (the groups of tabs and `RESTART_ASKED` have that bit without the top one). The bits under it name what is asked about.
+const CALL_MESSAGE_ASKED: u64 = (1_u64 << 63) | (1_u64 << 59);
+
+/// The key of the question about `words`, which the conversation with the Thread of `pane` (its agent is `agent`) has not sent. The same press answers it only while the Thread, the agent and the
+/// words are the ones that it named: a message that the person went on writing, or a conversation with another Thread, is asked about anew and is never answered by a yes that was said for other words.
+fn call_message_asked(pane: PaneId, agent: &str, words: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (pane, agent, words).hash(&mut hasher);
+    CALL_MESSAGE_ASKED | (hasher.finish() & ((1_u64 << 58) - 1))
+}
+
 impl Workspace {
     /// The Thread of `pane` as a conversation can be held with it, or why it cannot. The identity in it (`Binding`) is the number of the pane, the computer, the agent, the account that the
     /// agent runs on and which run of the agent it is: the pane keeps its number through a switch of the agent in it and through a restart, and the run is what changes then.
@@ -215,5 +228,44 @@ impl Workspace {
         let Some(chat) = self.voice_chat_to_stop(pane) else { return false };
         chat.update(cx, |chat, cx| chat.keep_unsent_words(words, cx));
         true
+    }
+
+    /// Whether the end of the window may go on while the conversation with the Thread of `pane` (`agent` is its name) holds `words` that it has not sent (`Turns::unsent`): the first press says that
+    /// they go and the window stays, the same press again, after the time to read it, says yes (`confirm.rs`), and only for the words that the question named (`call_message_asked`). The question
+    /// moves, sends and keeps nothing: a press that is not its answer leaves the words where they are, in the conversation, for the Thread that they were said to.
+    pub(crate) fn ask_before_dropping_call_message(&mut self, pane: PaneId, agent: &str, words: &str, cx: &mut Context<Self>) -> bool {
+        if !self.closing_pinned.press(call_message_asked(pane, agent, words), Instant::now(), false) {
+            self.put_question(tr_f!("Discard the unsent message of the voice call with {agent}? Do it again to confirm", agent = agent), cx);
+            return false;
+        }
+        self.question_over(cx);
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_question_about_a_message_that_was_not_sent_is_about_those_words_in_that_call() {
+        let asked = call_message_asked(61, "Codex", "fix the parser");
+        assert_eq!(asked, call_message_asked(61, "Codex", "fix the parser"), "the same words of the same call are the same question");
+        assert_ne!(asked, call_message_asked(61, "Codex", "fix the parser and the lexer"), "other words are another question: a yes is never said for words that nobody read");
+        assert_ne!(asked, call_message_asked(62, "Codex", "fix the parser"), "another Thread is another question");
+        assert_ne!(asked, call_message_asked(61, "Claude Code", "fix the parser"), "so is another agent in the same pane");
+    }
+
+    #[test]
+    fn the_key_of_that_question_is_in_the_place_among_the_keys_of_closing_that_no_other_question_has() {
+        // `tab_select::group_confirm_key` keeps the top four bits clear, a pane's own key has the bit below the top one, and the questions of the end of the window name themselves by the bits
+        // 63 with 62, 61 or 60 (`peek.rs`, `edit_leave.rs`) or by 63 alone (`tab_ops.rs`).
+        for words in ["a", "fix the parser", "run the tests\n\nand then the build"] {
+            let key = call_message_asked(61, "Codex", words);
+            assert_ne!(key & (1_u64 << 63), 0, "it is a question of the end of the window");
+            assert_ne!(key & (1_u64 << 59), 0, "with the bit of its own");
+            assert_eq!(key & (0b111_u64 << 60), 0, "and none of the bits that the other questions of the end of the window are told apart by");
+            assert_eq!(key & (1_u64 << 58), 0, "the words are named by the bits under it");
+        }
     }
 }

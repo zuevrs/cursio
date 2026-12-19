@@ -17,7 +17,7 @@ fn edited(text: &str) -> CallPanelEvent {
 
 impl Scene {
     /// What the Thread of `pane` keeps over its field for the person to put in or let go of.
-    fn held_over(&self, cx: &mut TestAppContext, pane: PaneId) -> Option<String> {
+    pub(super) fn held_over(&self, cx: &mut TestAppContext, pane: PaneId) -> Option<String> {
         self.o.shell.read_with(cx, |shell, cx| shell.local().read(cx).voice_chat_to_stop(pane).and_then(|chat| chat.read(cx).kept_dictation_for_test()))
     }
 }

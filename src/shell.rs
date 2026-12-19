@@ -2619,10 +2619,10 @@ impl Shell {
         self.quit_now(window, cx);
     }
 
-    /// What Quit asks before it ends anything: the text that was changed and not saved, the review comments that no prompt has taken, the panes that no server holds, the program of the Quick
-    /// Terminal's shell. Each is a line in the window in front. True when one was put and the end waits for the same press again.
+    /// What Quit asks before it ends anything: the text that was changed and not saved, the review comments that no prompt has taken, the message that a spoken conversation has not sent, the panes
+    /// that no server holds, the program of the Quick Terminal's shell. Each is a line in the window in front. True when one was put and the end waits for the same press again.
     fn quit_asks(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.texts_wait(window, cx) || self.comments_wait(cx) {
+        if self.texts_wait(window, cx) || self.comments_wait(cx) || self.call_message_waits(cx) {
             return true;
         }
         // Where no server kept the panes they end with the app, and Quit is `Quit and End All Panes` for them: it asks as that command does, in ONE question that names the panel's program too.
@@ -2650,7 +2650,7 @@ impl Shell {
     /// first where the end would stop something (`asks_before_ending`), and a yes that a person has just said to a question of its own is the answer (`EndAsked::Answered`), so one yes ends the panes
     /// and the window asks nothing more.
     fn quit_and_end(&mut self, asked: EndAsked, window: &mut Window, cx: &mut Context<Self>) {
-        if (asked.asks() && (self.texts_wait(window, cx) || self.comments_wait(cx))) || self.asks_before_ending(asked, cx) {
+        if (asked.asks() && (self.texts_wait(window, cx) || self.comments_wait(cx) || self.call_message_waits(cx))) || self.asks_before_ending(asked, cx) {
             return;
         }
         self.note_window(window, cx);
@@ -2713,8 +2713,8 @@ impl Shell {
         // Where no server holds the panes of this window they end with it, and a person who closes it is asked as `Quit and End All Panes` asks: the first press says what ends and the window
         // stays, the same press again closes it. A window that is always at hand is only hidden, and nothing ends.
         // Review comments that no prompt has taken go with a window that does not stay at hand: that is asked first, in the same way. So does text that was changed in a file and not saved,
-        // which is asked before them.
-        if !self.resident && (self.texts_wait(window, cx) || self.comments_wait(cx)) {
+        // which is asked before them, and the message that a spoken conversation has not sent, which is asked after them (a window that is only put away lets go of none of it).
+        if !self.resident && (self.texts_wait(window, cx) || self.comments_wait(cx) || self.call_message_waits(cx)) {
             return false;
         }
         if !self.resident && self.ends_the_panes(cx) && self.asks_before_ending(EndAsked::ByCommand, cx) {
