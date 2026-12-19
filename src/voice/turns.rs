@@ -23,10 +23,11 @@
 //!   twice, nothing told again from the history. A question of the agent that waits on the screen is never answered by voice.
 //! - One thing speaks or listens at a time: the microphone is shut while a reply is said and for a moment after, and what it hears after that
 //!   is looked at for the voice's own words. Stopping the voice stops the voice and nothing else; the agent is stopped from the Thread.
-//! - The one exception is a choice of the person's, off until they make it (`Config::interrupt_by_voice`, `barge`): in hands-free, on a sound path that keeps the voice out of the
-//!   microphone and that was tried on real equipment (none was yet, so it is off in every build), the microphone is open for its level alone while a reply is said, the system's own
-//!   sign of an open microphone shows it, nothing it hears then is kept, recognized or sent until a person is heard, and it is shut again at once when it hears the voice instead.
-//!   Where that is not so, a key or the button cuts the voice short, as always, and the strip says what is missing.
+//! - The one exception is a wish of the person's (`Config::interrupt_by_voice`, `barge`), off where they set nothing and no way was tried on real equipment (none was yet,
+//!   so it is off in every build): in hands-free, on a sound path that keeps the voice out of the microphone and that was tried on real equipment, the microphone is open
+//!   for its level alone while a reply is said, the system's own sign of an open microphone shows it, nothing it hears then is kept, recognized or sent until a person is
+//!   heard, and it is shut again at once when it hears the voice instead. Where that is not so, a key or the button cuts the voice short, as always, and the strip says
+//!   what is missing.
 //!
 //! How a window uses it is written at `Turns` (`driver`). The order of it, which can be run with no devices and no clock, is `Machine`. The voice
 //! that reads is the Mac's own or the one that Windows has (`speak`), the microphone is the one that dictation has on a Mac and the port of Windows

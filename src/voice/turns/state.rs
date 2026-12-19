@@ -1,6 +1,6 @@
 //! What a conversation can be, how it is set, and what it says of itself.
 
-use super::barge::{CutIn, PROVEN, Platform, Proven};
+use super::barge::{CutIn, PROVEN, Platform, Proven, offered};
 use super::ids::{Binding, Call};
 use super::onset::Tuning;
 use std::time::Duration;
@@ -353,8 +353,9 @@ pub struct Config {
     pub on_device: bool,
     /// The most that is read aloud of one reply, in characters; the rest is on the screen.
     pub most_spoken: usize,
-    /// The person has asked to cut a reply short by speaking over it (`barge`). It is off unless they ask, and asking is not enough: it also needs hands-free, a sound path that
-    /// keeps the voice out of the microphone and a way that was tried on real equipment. Where any of it is missing the voice is cut by a key or the button, as always.
+    /// The person wants to cut a reply short by speaking over it (`barge`). A person who said nothing is taken to want it only where a way was tried on real equipment on this system
+    /// (`offered`), so it is off in every build now. Wanting it is not enough: it also needs hands-free, a sound path that keeps the voice out of the microphone and a way that was tried
+    /// on real equipment. Where any of it is missing the voice is cut by a key or the button, as always.
     pub interrupt_by_voice: bool,
     /// The system this conversation runs on, for what is built to listen while the voice is on.
     pub platform: Platform,
@@ -372,7 +373,7 @@ impl Default for Config {
             language: String::new(),
             on_device: true,
             most_spoken: 1600,
-            interrupt_by_voice: false,
+            interrupt_by_voice: offered(Platform::here(), PROVEN),
             platform: Platform::here(),
             proven: PROVEN,
             tuning: Tuning::default(),

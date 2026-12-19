@@ -10,14 +10,14 @@
 //!   let go of, unread. Words cannot be sent from a watch, because none were made. Nothing of what it hears is kept here: a level is a number that is looked at and forgotten.
 //! - What is told apart from the voice is a person who begins to speak: a stretch of level well above the room that lasts and swings as speech does (`onset`). A watch that cannot be opened,
 //!   that is lost, that gives no level, or whose room is so loud that nobody could be told from the voice (it leaks) shuts cutting in for the rest of the call or until the route
-//!   changes, and the voice goes on being said. The key and the button always cut the voice short, whatever happens to a watch.
+//!   changes (a reading that names no route is no change), and the voice goes on being said. The key and the button always cut the voice short, whatever happens to a watch.
 //! - A person who is told apart cuts the voice short in the very step that tells it, and the microphone of the watch becomes their talk (`Effect::Adopt`), with the sound from just before
 //!   the first word. The voice is silenced and nothing else is: the agent's task is not touched, nothing is approved and nothing is sent. What they say goes the way of every talk that
 //!   hands-free listens to: the phrase waits out its grace period and can be cancelled, and it is refused where the Thread cannot take words (a question of the agent on the screen)
 //!   and where it is the reply's own words. What the voice or the watch says late, by the number of what is no longer, is let go of and counted.
 //! - A cut that no words follow was made for something that is no person: cutting in is shut for the route, and the voice that was cut is not said again.
 
-use super::super::barge::{CutIn, Limit, Sound, Way, decide};
+use super::super::barge::{CutIn, Limit, Route, Sound, Way, decide};
 use super::super::onset::{Onset, Sight};
 use super::*;
 
@@ -59,10 +59,14 @@ impl Machine {
         }
     }
 
-    /// The system says where the voice goes now. A route that is not the one that was measured gives what shut cutting in another chance.
+    /// The system says where the voice goes now. A route that is not the one that was measured gives what shut cutting in another chance. A reading that names no route is no evidence of
+    /// a change, and the one that comes after it is held to the route that was last named: a lock is never lifted for want of an answer.
     pub(super) fn sounded(&mut self, sound: Sound) {
-        if sound.route != self.sound.route {
-            self.shut = None;
+        if sound.route != Route::Unknown {
+            if sound.route != self.named {
+                self.shut = None;
+            }
+            self.named = sound.route;
         }
         self.sound = sound;
     }

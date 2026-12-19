@@ -17,7 +17,7 @@
 //! - A message that the person puts together (`Input::Edit`) by typing, pasting and speaking is theirs to send: while it is under their hands nothing goes by itself, neither at the end of a
 //!   pause, nor at the end of a talk, nor with the last words that come late (`editing`).
 
-use super::barge::{Limit, Sound};
+use super::barge::{Limit, Route, Sound};
 use super::clean;
 use super::echo;
 use super::evidence::Evidence;
@@ -282,6 +282,8 @@ pub struct Machine {
     ignored: u32,
     /// The sound path as the system last said it (`Input::Sound`).
     sound: Sound,
+    /// The last route that the system named, which a reading that names none leaves as it was: what shut cutting in is held to it.
+    named: Route,
     /// Why cutting in was shut for what remains of this route, when what the watch met shut it.
     shut: Option<Limit>,
     /// The microphone, open for its level alone while a reply is said.
@@ -336,6 +338,7 @@ impl Machine {
             ask_waits: false,
             ignored: 0,
             sound: Sound::default(),
+            named: Route::Unknown,
             shut: None,
             watch: None,
             onsets: 0,

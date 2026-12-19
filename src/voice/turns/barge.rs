@@ -6,7 +6,7 @@
 //!
 //! Three things are told apart on purpose, because each can be true without the others:
 //!
-//! - the person's choice (`consent`): they switched it on, or they did not, and nothing here ever switches it on for them;
+//! - the person's choice (`consent`): what they set counts; where they said nothing it follows what was proven on this system (`offered`), so it is off while nothing was;
 //! - what the sound path could do (`Sound::route`): where the voice goes and where the microphone is, as the system says it now;
 //! - what is really done to the microphone's sound (`Sound::processing`): read back from the capture that is open, never taken from what was asked of the system.
 //!
@@ -110,6 +110,13 @@ pub type Proven = &'static [(Platform, Way)];
 /// What was tried on real equipment, and held. None: see the top of this file before adding one.
 pub const PROVEN: Proven = &[];
 
+/// Whether a person who has not said either way is taken to want to cut a reply short by speaking: only on a system where something is built to listen and a way was tried on real
+/// equipment, so never while nothing is proven. This is no permission: `decide` still asks for hands-free, a microphone that can be watched, a route that keeps the voice out and
+/// the way that route allows, in every reply, and the key and the button cut the voice short whatever it says.
+pub fn offered(platform: Platform, proven: Proven) -> bool {
+    platform.has_a_path() && proven.iter().any(|(system, _)| *system == platform)
+}
+
 /// Why a person cannot cut in by speaking just now. Each says exactly what is missing, so that the window can say it and the key or the button is left as the way.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Limit {
@@ -209,6 +216,24 @@ mod tests {
             assert_eq!(decide(Platform::Mac, true, true, &sound(route, Processing::Unknown), PROVEN), Err(Limit::NotProven(Way::Isolated)), "{route:?}");
         }
         assert_eq!(decide(Platform::Mac, true, true, &sound(Route::Speakers, Processing::On), PROVEN), Err(Limit::NotProven(Way::Cancelled)));
+        // Nothing is proven, so a person who said nothing is taken to want nothing here, on any system.
+        for platform in [Platform::Mac, Platform::Windows, Platform::Other] {
+            assert!(!offered(platform, PROVEN), "{platform:?}");
+        }
+    }
+
+    #[test]
+    fn a_person_who_said_nothing_is_taken_to_want_it_only_where_a_way_was_tried_and_something_is_built() {
+        assert!(!offered(Platform::Mac, &[]));
+        assert!(offered(Platform::Mac, MAC_PROVEN));
+        assert!(offered(Platform::Mac, BOTH_PROVEN));
+        // A way tried on one system says nothing of another, and where nothing is built a way that is listed is no way.
+        assert!(!offered(Platform::Mac, WINDOWS_PROVEN));
+        assert!(!offered(Platform::Mac, OTHER_PROVEN));
+        assert!(!offered(Platform::Windows, MAC_PROVEN));
+        assert!(!offered(Platform::Other, MAC_PROVEN));
+        assert!(!offered(Platform::Windows, WINDOWS_PROVEN));
+        assert!(!offered(Platform::Other, OTHER_PROVEN));
     }
 
     #[test]
