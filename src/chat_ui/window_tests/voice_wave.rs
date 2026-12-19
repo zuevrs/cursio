@@ -11,15 +11,15 @@ use super::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-fn hello(who: &str) -> Event {
+pub(super) fn hello(who: &str) -> Event {
     Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some(format!("wave-{who}")) }
 }
 
 /// The wave is drawn in the windows of this thread for as long as this is held, whether the test ends well or not (the flag is the thread's own, and a thread may run another test after this one).
-struct WaveOn;
+pub(super) struct WaveOn;
 
 impl WaveOn {
-    fn held() -> Self {
+    pub(super) fn held() -> Self {
         crate::chat_ui::voice_call::wave_in_test(true);
         WaveOn
     }
@@ -48,7 +48,7 @@ impl Drop for DictationOff {
 }
 
 /// What the window is asked for by the Thread: each conversation that was begun, by its way (`false` is push to talk, `true` is hands-free).
-fn asked_for(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Rc<RefCell<Vec<bool>>> {
+pub(super) fn asked_for(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Rc<RefCell<Vec<bool>>> {
     let asked = Rc::new(RefCell::new(Vec::new()));
     let listening = asked.clone();
     cx.update(|cx| {
@@ -197,10 +197,10 @@ fn shut_the_list(window: &mut Window, cx: &mut App, boxes: &std::collections::BT
 
 // ---- the menu of the microphone and of the wave has a way in that needs no pointer: the menu key ----
 
-const DRAFT: &str = "half of a thought that is not for the agent yet";
+pub(super) const DRAFT: &str = "half of a thought that is not for the agent yet";
 
 /// The field has these words in it, and its flag of being empty is set as its change would set it (`set_value` makes no change that the view hears).
-fn write_draft(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, words: &str) {
+pub(super) fn write_draft(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, words: &str) {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             view.composer.update(cx, |input, cx| input.set_value(words, window, cx));
@@ -211,7 +211,7 @@ fn write_draft(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<C
 }
 
 /// Tab is pressed from the field until the keyboard is on the stop `name`.
-fn tab_until(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, name: &str) {
+pub(super) fn tab_until(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, name: &str) {
     let field = view.read(cx).focus.clone();
     window.focus(&field, cx);
     window.render_frame(cx);

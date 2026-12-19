@@ -1544,6 +1544,9 @@ mod switch_agents_door_tests;
 // The messages that waited in the queue of a Thread come back in the field of the Thread that goes on with another agent.
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_waiting_tests;
+// The same in a window that is narrow, and through a second switch.
+#[cfg(all(test, feature = "offscreen"))]
+mod switch_waiting_narrow_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_tools_window_tests;
 // The head of a pane at rest is one rule for every card: a Thread of each card of the registry is walked through one table of states.

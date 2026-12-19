@@ -9,7 +9,7 @@ use crate::chat::{Event, Item};
 use gpui_kit::TestAppContext;
 
 /// Two messages that wait behind the turn that ended, the second with a file.
-fn two_wait(cx: &mut TestAppContext, scene: &Scene, file: &std::path::Path) {
+pub(super) fn two_wait(cx: &mut TestAppContext, scene: &Scene, file: &std::path::Path) {
     cx.update(|cx| {
         let terminal = scene.ws.read(cx).panes[&PANE].terminal.clone();
         terminal.update(cx, |terminal, cx| {
@@ -35,14 +35,19 @@ fn id_of(cx: &mut TestAppContext, scene: &Scene, name: &str) -> String {
 
 /// The agent is chosen in the list of the Thread, and the switch is made (its brief is made away from the window, and the pane is given the new agent when it is there).
 fn choose(cx: &mut TestAppContext, scene: &Scene, agent: &str) {
+    choose_in(cx, scene, PANE, agent);
+}
+
+/// The same for the Thread in `pane`: a Thread that has been switched once stands in the pane that the switch gave it, not in the one it began in.
+pub(super) fn choose_in(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, agent: &str) {
     let id = id_of(cx, scene, agent);
-    cx.update_window(scene.handle, |_, window, cx| scene.ws.update(cx, |ws, cx| ws.pick_agent(PANE, &id, false, window, cx))).unwrap();
+    cx.update_window(scene.handle, |_, window, cx| scene.ws.update(cx, |ws, cx| ws.pick_agent(pane, &id, false, window, cx))).unwrap();
     settle(cx, scene.handle);
     settle(cx, scene.handle);
 }
 
 /// What the Thread in the focused pane of the window has in its field, and which files go along with the next message.
-fn field_and_files(cx: &mut TestAppContext, scene: &Scene) -> (String, Vec<std::path::PathBuf>) {
+pub(super) fn field_and_files(cx: &mut TestAppContext, scene: &Scene) -> (String, Vec<std::path::PathBuf>) {
     cx.update(|cx| {
         let ws = scene.ws.read(cx);
         let chat = ws.panes[&ws.tabs[0].focused].chat.clone().expect("the pane shows a Thread");
@@ -52,7 +57,7 @@ fn field_and_files(cx: &mut TestAppContext, scene: &Scene) -> (String, Vec<std::
 }
 
 /// How many messages wait in the Thread of the focused pane.
-fn waiting_now(cx: &mut TestAppContext, scene: &Scene) -> usize {
+pub(super) fn waiting_now(cx: &mut TestAppContext, scene: &Scene) -> usize {
     thread_now(cx, scene).1.iter().filter(|item| matches!(item, Item::User { queued: true, .. })).count()
 }
 

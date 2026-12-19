@@ -37,6 +37,8 @@ mod cut_chip_tests;
 mod wave_tests;
 #[cfg(test)]
 mod screen_tests;
+#[cfg(test)]
+mod list_tests;
 
 /// How high every control of the bar is (the card's `field::CONTROLS`, the Send button's too), and the room between one and the next.
 pub(super) const HEIGHT: f32 = field::CONTROLS;
@@ -897,6 +899,20 @@ const LIST_LEAST: f32 = 260.0;
 const LIST_MOST: f32 = 352.0;
 /// The most that it is high before it scrolls: the menus of a ring, two settings and a mode are taller than a pane that is short.
 const LIST_HIGH: f32 = 360.0;
+/// How far from the edge of the window the library keeps a popup, in real points (it does not say it, so it is written here again). A popup that is wider or taller than the window less this
+/// on both sides is put against the near edge and left to run out of the far one, and a row that runs out is a row that cannot be reached.
+const POPUP_EDGE: f32 = 8.0;
+/// The least that the list is cut to, however small the window: a window that has less room than this has no room for a list, and is none that the app opens (its least is 560 by 360 points).
+const LIST_FLOOR: f32 = 120.0;
+
+/// How wide the list behind the overflow is at least and at most, and how high it is before it scrolls, in a window `across` wide and `down` high (design points). Where the window has room
+/// they are the numbers above and nothing changes; where it has less (a short window at the largest interface size, a window that a layout squeezed) the list is cut to the room that is there, so that
+/// the end of a row and the last row stand inside the window and not past its edge.
+fn list_limits(across: f32, down: f32) -> (f32, f32, f32) {
+    let edge = crate::scale::design(POPUP_EDGE);
+    let room = |side: f32| (side - 2.0 * edge).max(LIST_FLOOR);
+    (LIST_LEAST.min(room(across)), LIST_MOST.min(room(across)), LIST_HIGH.min(room(down)))
+}
 
 /// The list behind the overflow: the menus of the controls that did not fit, one after the other with a rule between, in the order of the
 /// bar. What is behind it is what the bar planned for the frame before the menu was opened.
@@ -915,8 +931,10 @@ fn more_menu(behind: Behind, lists: Vec<(Slot, Listing)>) -> impl Fn(PopupMenu, 
             menu = rows(menu, window, cx);
             first = false;
         }
-        // Each menu sets its own size; the list is as wide as the widest of them and scrolls where it is tall.
-        menu.min_w(px(LIST_LEAST)).max_w(px(LIST_MOST)).max_h(px(LIST_HIGH)).scrollable(true)
+        // Each menu sets its own size; the list is as wide as the widest of them and scrolls where it is tall, and is never wider or taller than the window it opens in has room for.
+        let window_size = crate::scale::viewport(window);
+        let (least, most, high) = list_limits(f32::from(window_size.width), f32::from(window_size.height));
+        menu.min_w(px(least)).max_w(px(most)).max_h(px(high)).scrollable(true)
     }
 }
 
