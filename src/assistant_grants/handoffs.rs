@@ -299,9 +299,14 @@ impl Handoffs<'_> {
         Ok(Revoked { operation, withdrawn })
     }
 
-    /// Starts the task that was said yes to, once, through the guarded door.
+    /// Starts the task that was said yes to, once, through the guarded door. A start that comes to nothing leaves no task looking ready under a yes that was taken back meanwhile: a Project that a person
+    /// took back while the try was being made was not reached by the window's own look (a task that is being tried is left alone), and the task would otherwise wait for a yes that nothing may start under.
     pub fn start(&self, operation: &OperationId, here: &Here<'_>) -> Result<Dispatched, Refused> {
-        Ok(self.with_dispatcher(|dispatcher| dispatcher.dispatch(operation, here))?)
+        let started = self.with_dispatcher(|dispatcher| dispatcher.dispatch(operation, here));
+        if started.is_err() {
+            self.withdraw_orphans();
+        }
+        Ok(started?)
     }
 
     /// Stops the work of the Thread of one task, and of no other, as `by` asks: a person, or the Thread that handed the task out (a task is not stopped by another Thread). What it wrote and its Worktree

@@ -47,7 +47,7 @@ pub fn bound(grant: &Grant, task: &Operation, people: &Snapshot, confinement: &d
     if grant.task != task.digest {
         return Err(Refused::Changed("what the task would run as"));
     }
-    rule::held(people, &grant.owner, &grant.project, &grant.standing).map_err(|_| Refused::Standing)?;
+    rule::held_since(people, &grant.owner, &grant.project, &grant.standing, task.made).map_err(|_| Refused::Standing)?;
     preview.targets_hold().map_err(|(path, why)| Refused::Target { path, why })?;
     match confinement.hold(&preview.executor().agent, preview.access()) {
         Held::Yes { how } if how == preview.held() => Ok(()),

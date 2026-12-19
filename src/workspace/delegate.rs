@@ -896,7 +896,11 @@ impl Workspace {
         extra.version += 1;
         extra.notice = notice;
         if let Ok(id) = OperationId::try_from(old.to_string()) {
-            let _ = self.delegate_take_back(&id);
+            // What was begun, or is being begun, is no card to make again: it has gone to its agent, and a second preview of it would hand it over twice.
+            if matches!(self.delegate_take_back(&id), Err(Refused::Used | Refused::Uncertain | Refused::Changed(_))) {
+                self.delegate.forget();
+                return;
+            }
         }
         match self.delegate_offer(&extra) {
             Ok(made) => {

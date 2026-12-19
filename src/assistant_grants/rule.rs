@@ -56,6 +56,17 @@ pub fn held<'a>(people: &'a Snapshot, owner: &AssistantId, project: &ProjectId, 
     }
 }
 
+/// `held`, for a task that was made at `made`, and for the preview and the yes that were made for it: an allowance of the project that is newer than the task is a decision of its own. The first
+/// one was taken back, or replaced because the folder had to be looked at again, and a new one gives back nothing that the first one covered, as it gives back no result of a task (`Assistant::answers_for`).
+/// Where the allowance is not newer this is `held`.
+pub fn held_since<'a>(people: &'a Snapshot, owner: &AssistantId, project: &ProjectId, standing: &str, made: u64) -> Result<&'a Assistant, Why> {
+    let one = held(people, owner, project, standing)?;
+    if one.allowed.iter().any(|allowed| &allowed.project == project && made < allowed.since) {
+        return Err(Why::Project);
+    }
+    Ok(one)
+}
+
 /// Whether the assistant `owner` has lost the access that any yes for `project` needs of it: it was put away or is not there, or the project is not one of its places any more. Nothing else is
 /// asked: a role, an agent, or another place that was added or taken away is what `held` says, and a press on the preview makes it again. Nothing is changed.
 pub fn access_lost(people: &Snapshot, owner: &AssistantId, project: &ProjectId) -> Option<Why> {

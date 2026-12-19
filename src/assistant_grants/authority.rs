@@ -29,7 +29,7 @@ impl Covering<'_> {
         let grant = book.grant_for(&task.id)?;
         grant.covers(task, self.grants.now())?;
         let people = self.people.read();
-        if rule::held(&people, &grant.owner, &grant.project, &grant.standing).is_err() {
+        if rule::held_since(&people, &grant.owner, &grant.project, &grant.standing, task.made).is_err() {
             return Err(Refused::Standing);
         }
         Ok(grant.id.clone())
