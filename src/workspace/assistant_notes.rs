@@ -5,7 +5,7 @@
 //!
 //! WHAT IT TOUCHES is the file of the decisions (`assistant_memory`) and nothing else; the background work and the history are read and changed through `Wake`, which the window gives it. Looking at
 //! the card starts no agent, asks no model and opens no Thread; saving a decision writes that file and the assistants' file is only read. A decision is told to work that the assistant starts, once,
-//! and gives no permission: the words at the top of the list say so.
+//! and gives no permission: the line at the top of the list says whose the decisions are, and says the rest where it is rested on.
 //!
 //! WHAT IT NEVER DOES is guess. A change is made from the view that the card holds of ONE decision and is refused, in words, when the decision was changed since (another window, another
 //! change): the card then reads the file again. The place a decision came from is opened only when the assistant's own bindings have that conversation (`assistant_memory::source::way`), and
@@ -44,6 +44,12 @@ const INSET: f32 = 12.0;
 
 /// The most rows of the history that the card draws: the rest is older than anyone reads.
 const MOST_HISTORY: usize = 200;
+
+/// The least width of what is said of a decision (what it is for, where it came from), so that the buttons that do not fit beside it wrap under it and do not squeeze it to a word to a line.
+const SAID_LEAST: f32 = 96.0;
+
+/// What stands between the things that are said of one decision.
+const JOINT: &str = " \u{b7} ";
 
 /// The stops of the Tab key that the three views have, by the name that each is drawn and kept under (`Here::stop_of`).
 const VIEW_STOPS: [&str; 3] = ["assistant-notes-decisions", "assistant-notes-background", "assistant-notes-history-view"];
@@ -648,7 +654,8 @@ impl Workspace {
         probe::named(body, move || id).into_any_element()
     }
 
-    /// One decision: its words (or the line that corrects them), what it is for and where it came from, and what can be done with it.
+    /// One decision in two lines: its words (or the line that corrects them), and under them what it is for and where it came from with what can be done with it at the end of the same
+    /// line. The buttons go under the words only where they do not fit beside what is said of it.
     fn notes_decision(&self, card: &Card, at: usize, one: &Decision, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (id, seen) = (one.id.clone(), one.revision);
@@ -656,7 +663,7 @@ impl Workspace {
         let editing = card.edit.as_ref().filter(|edit| edit.id == one.id);
         let mut facts: Vec<String> = Vec::new();
         if one.state == State::Proposed {
-            facts.push(tr!("Waiting for your yes: nothing is told to anyone until you say yes").to_string());
+            facts.push(tr!("Waiting for your yes").to_string());
         }
         if let Reach::Agent { agent } = &one.reach {
             facts.push(tr_f!("Only for {agent}", agent = agent_name(agent)));
@@ -677,13 +684,14 @@ impl Workspace {
             Way::Earlier(_) => Some(tr!("From a Thread of an account it had before: it is not opened as the one in use").to_string()),
             Way::NotYours => Some(tr!("Its Thread is not one of this assistant's, so nothing is opened").to_string()),
         });
-        let mut parts: Vec<gpui_kit::AnyElement> = Vec::new();
-        match editing {
-            Some(edit) => parts.push(self.notes_well(&edit.field, "assistant-notes-edit-line", window, cx)),
-            None => parts.push(self.notes_words(&one.text, format!("assistant-notes-text-{at}"))),
-        }
+        let text = match editing {
+            Some(edit) => self.notes_well(&edit.field, "assistant-notes-edit-line", window, cx),
+            None => self.notes_words(&one.text, format!("assistant-notes-text-{at}")),
+        };
         let warn = one.state == State::Proposed || !in_reach;
-        parts.extend(facts.into_iter().map(|words| Self::notes_line(words, if warn { theme.warn } else { theme.text_dim })));
+        // What it is for and where it came from are said on one line, and it is the card's head that says once what is true of every decision in the list.
+        let said = (!facts.is_empty())
+            .then(|| anatomy::sub(if warn { theme.warn } else { theme.text_dim }).flex_1().min_w(px(SAID_LEAST)).child(SharedString::from(facts.join(JOINT))));
         let mut acts: Vec<gpui_kit::AnyElement> = Vec::new();
         if let (Way::Open { agent, session, message }, Some(source)) = (came, one.source.as_ref()) {
             let title = if source.title.is_empty() { tr!("a Thread").to_string() } else { source.title.clone() };
@@ -728,6 +736,8 @@ impl Workspace {
             let gone = id.clone();
             acts.push(self.notes_button(format!("assistant-notes-remove-{at}"), words, widgets::Kind::Quiet, cx, move |this, _, cx| this.notes_remove(gone.clone(), seen, cx)));
         }
+        // The buttons keep to the right edge where they stand beside what is said of the decision and where they wrap under it (the auto margin takes the room that it leaves).
+        let buttons = div().flex().flex_wrap().items_center().justify_end().ml_auto().gap(px(design::XS)).children(acts);
         let row = div()
             .id(SharedString::from(format!("assistant-notes-row-{at}")))
             .w_full()
@@ -738,8 +748,8 @@ impl Workspace {
             .py(px(design::SM))
             .bg(design::wash(&theme))
             .shaped(design::Form::Control)
-            .children(parts)
-            .child(div().flex().flex_wrap().items_center().gap(px(design::XS)).children(acts));
+            .child(text)
+            .child(div().w_full().flex().flex_wrap().items_center().gap_x(px(design::SM)).gap_y(px(design::XS)).children(said).child(buttons));
         probe::named(row, move || format!("assistant-notes-row-{at}")).into_any_element()
     }
 
@@ -900,17 +910,21 @@ impl Workspace {
             body.push(Self::notes_line(words.clone(), theme.danger));
         }
 
-        // Where the decisions are kept and who has them come first: the promise that they are the Project's and this assistant's alone is not left to be guessed.
-        let about: Vec<String> = match (card.view, card.places.get(card.at())) {
-            (View::Decisions, Some(place)) => vec![
-                tr_f!("In {project} on this Computer, for this assistant alone", project = place.name),
-                tr!("Only what you say yes to is told to its new work, and it never gives permission to do anything").to_string(),
-            ],
-            (View::Decisions, None) => vec![tr!("Only what you say yes to is told to its new work, and it never gives permission to do anything").to_string()],
-            (View::Background, _) => vec![tr!("What wakes it without you. Nothing runs by itself until you have tried it and turned it on").to_string()],
-            (View::History, _) => vec![tr!("What it did in the background: one row for each run, and for each event that was left").to_string()],
+        // The head is a name and one line. Where the decisions are kept and who has them come first: that they are the Project's and this assistant's alone is not left to be guessed. What is told
+        // of them, and that none of it gives a permission, is said where the line is rested on, and is the line itself where there is no Project to name.
+        let promise = tr!("Only what you say yes to is told to its new work, and it never gives permission to do anything");
+        let (about, tip): (String, Option<String>) = match (card.view, card.places.get(card.at())) {
+            (View::Decisions, Some(place)) => (tr_f!("In {project} on this Computer, for this assistant alone", project = place.name), Some(promise.to_string())),
+            (View::Decisions, None) => (promise.to_string(), None),
+            (View::Background, _) => (tr!("What wakes it without you. Nothing runs by itself until you have tried it and turned it on").to_string(), None),
+            (View::History, _) => (tr!("What it did in the background: one row for each run, and for each event that was left").to_string(), None),
         };
-        let head = anatomy::head(&theme, card.name.clone(), about.into_iter().map(|line| anatomy::sub(theme.text_dim).child(SharedString::from(line))));
+        let about = anatomy::sub(theme.text_dim).id("assistant-notes-about").child(SharedString::from(about));
+        let about = match tip {
+            Some(tip) => about.tooltip(widgets::tip_of(tip, None, theme)),
+            None => about,
+        };
+        let head = anatomy::head(&theme, card.name.clone(), []).child(probe::named(about, || "assistant-notes-about".to_string()));
         // The list is what scrolls. The head, the line of a new decision and the foot keep their places, and the list gives way to them: the cap is a little under what is left, and the frame is
         // bounded by the window as well, so that the card is inside it however the lines of the head wrap.
         let scroll = div()
