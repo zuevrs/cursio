@@ -374,9 +374,9 @@ fn escape_of(kind: &str, size: usize, end: &[u8]) -> Vec<u8> {
     bytes
 }
 
-/// How the string of a picture can end, by the name of the end and its bytes. The scanner of pictures ends a string at `BEL` as well as at `ESC \`, but the emulator ends an APC string (the picture
-/// of Kitty) at `ESC \` only: a `BEL` is a part of it, and the text after it is still inside the string for the emulator, whatever the reads. That is not what is asked here, where the end of a picture
-/// is an end for both; an OSC string (the picture of iTerm2) ends at either.
+/// How the string of a picture can end, by the name of the end and its bytes. An APC string (the picture of Kitty) ends at `ESC \` only, for the scanner of pictures as for the emulator: a `BEL` is a part
+/// of it, and the text after it is still inside the string (`term_images_interrupted_tests` asks that of both), so it is no end of a picture here, where each end is one for both. An OSC string (the
+/// picture of iTerm2) ends at either.
 fn ends_of(kind: &str) -> Vec<(&'static str, &'static [u8])> {
     let mut ends = vec![("ST", &b"\x1b\\"[..])];
     if kind != "kitty" {

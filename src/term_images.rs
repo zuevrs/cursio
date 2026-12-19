@@ -1496,7 +1496,8 @@ enum ApcState {
     Escape,
     Collect(ApcKind),
     CollectEscape(ApcKind),
-    Skip,
+    /// A string that is left out (one of an OSC that is no picture of iTerm2, or one that is longer than the bound), by the kind of the string, which says what ends it (`step`).
+    Skip(ApcKind),
     SkipEscape,
 }
 
@@ -1576,7 +1577,7 @@ impl ApcParser {
                     break;
                 };
                 i += off;
-            } else if self.state == ApcState::Skip {
+            } else if matches!(self.state, ApcState::Skip(_)) {
                 let Some(off) = bytes[i..].iter().position(|&b| matches!(b, 0x07 | 0x1b | 0x18 | 0x1a)) else {
                     break;
                 };
@@ -1677,7 +1678,10 @@ impl ApcParser {
                 None
             }
             ApcState::Collect(kind) => match byte {
-                0x07 => {
+                // A `BEL` ends the string of an OSC (the picture of iTerm2) and not the string of an APC (the picture of Kitty), which ends at `ESC \` only: the emulator keeps what follows a `BEL` in an APC
+                // string as a part of it, and a scanner that took the `BEL` for the end would place a picture and be out of a string where the emulator is in it. In the string of an APC a `BEL` is data of the
+                // picture, which is not one then (the data of a picture is base64).
+                0x07 if kind == ApcKind::Osc => {
                     self.state = ApcState::Ground;
                     Some(kind)
                 }
@@ -1693,12 +1697,12 @@ impl ApcParser {
                 _ => {
                     if kind == ApcKind::Osc && self.payload.len() < 5 && b"1337;"[self.payload.len()] != byte {
                         self.payload.clear();
-                        self.state = ApcState::Skip;
+                        self.state = ApcState::Skip(kind);
                         return None;
                     }
                     if self.payload.len() >= APC_MAX_PAYLOAD {
                         self.payload = Vec::new();
-                        self.state = ApcState::Skip;
+                        self.state = ApcState::Skip(kind);
                     } else {
                         self.payload.push(byte);
                     }
@@ -1730,11 +1734,12 @@ impl ApcParser {
                     None
                 }
             },
-            ApcState::Skip => {
+            ApcState::Skip(kind) => {
                 self.state = match byte {
-                    0x07 | 0x18 | 0x1a => ApcState::Ground,
+                    0x07 if kind == ApcKind::Osc => ApcState::Ground,
+                    0x18 | 0x1a => ApcState::Ground,
                     0x1b => ApcState::SkipEscape,
-                    _ => ApcState::Skip,
+                    _ => ApcState::Skip(kind),
                 };
                 None
             }
@@ -1953,3 +1958,7 @@ mod console_tests;
 #[cfg(test)]
 #[path = "term_images_head_cap_tests.rs"]
 mod head_cap_tests;
+
+#[cfg(test)]
+#[path = "term_images_interrupted_tests.rs"]
+mod interrupted_tests;
