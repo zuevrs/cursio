@@ -7,6 +7,7 @@ use super::super::drive::{Ask, Computers, Sent, Told, request, tick};
 use super::super::facts::{Doing, Facts};
 use super::super::judge::Allowance;
 use super::super::ledger::{Assignment, Fault, Order, Request, Sending, State, Store};
+use super::super::shown;
 use crate::testkit::dispatch_sim::{Sim, ask, order, store as ledger_for};
 use std::sync::Mutex;
 
@@ -17,6 +18,8 @@ enum Moment {
     Told(u32),
     /// When the nth question whether the Managers' panes are still there is asked.
     Closed(u32),
+    /// When the nth Computer has been looked at: a look may take long, and what a pass decided before it may be out of date after it.
+    Looked(u32),
 }
 
 /// The Computers of `Sim` with this Computer's session server in a run, and the Manager's pane of number 7 in every run: a line that is handed over is typed into the pane of that number in the run
@@ -27,21 +30,21 @@ struct Server<'a> {
     /// The run that each line was typed in, the pane, and the line.
     typed: Mutex<Vec<(u64, u32, String)>>,
     hooks: Mutex<Vec<(Moment, Hook<'a>)>>,
-    /// How many hand-overs and how many questions whether a pane is closed there were since the last plan.
-    counts: Mutex<(u32, u32)>,
+    /// How many hand-overs, how many questions whether a pane is closed and how many looks at a Computer there were since the last plan.
+    counts: Mutex<(u32, u32, u32)>,
 }
 
 type Hook<'a> = Box<dyn FnOnce(&Server<'a>) + Send + 'a>;
 
 impl<'a> Server<'a> {
     fn in_run(far: &'a Sim, run: u64) -> Server<'a> {
-        Server { far, run: Mutex::new(Some(run)), typed: Mutex::new(Vec::new()), hooks: Mutex::new(Vec::new()), counts: Mutex::new((0, 0)) }
+        Server { far, run: Mutex::new(Some(run)), typed: Mutex::new(Vec::new()), hooks: Mutex::new(Vec::new()), counts: Mutex::new((0, 0, 0)) }
     }
 
     /// Does `hook` at `moment`, counted from now.
     fn at(&self, moment: Moment, hook: impl FnOnce(&Server<'a>) + Send + 'a) {
         self.hooks.lock().unwrap().push((moment, Box::new(hook)));
-        *self.counts.lock().unwrap() = (0, 0);
+        *self.counts.lock().unwrap() = (0, 0, 0);
     }
 
     /// The session server is started again: another run, in which the pane of number 7 is another pane.
@@ -94,7 +97,14 @@ impl Computers for Server<'_> {
     }
 
     fn look(&self, computer: Option<&str>, ask: &Ask<'_>) -> Facts {
-        self.far.look(computer, ask)
+        let facts = self.far.look(computer, ask);
+        let looked = {
+            let mut counts = self.counts.lock().unwrap();
+            counts.2 += 1;
+            counts.2
+        };
+        self.reach(Moment::Looked(looked));
+        facts
     }
 
     fn send(&self, sending: &Sending) -> Sent {
@@ -419,4 +429,75 @@ fn an_agents_pane_sees_and_takes_back_only_the_work_of_its_own_pane_of_this_run_
     // Where the run of the pane cannot be asked, it is the number alone, as it always was.
     assert_eq!([&earlier, &mine, &another, &unwritten].map(|placed| placed.is_for(Some(7), None)), [true, true, false, true]);
     assert_eq!([&earlier, &mine, &another, &unwritten].map(|placed| placed.is_for(Some(8), Some(200))), [false, false, true, false]);
+}
+
+/// This Computer and devbox both full, so that what the Manager hands out waits.
+fn both_full(sim: &Sim) {
+    sim.add("devbox", 3);
+    for name in [None, Some("devbox")] {
+        sim.with(name, |host| {
+            host.working = Some(1);
+            host.limit = Some(1);
+        });
+    }
+}
+
+#[test]
+fn a_start_is_not_made_for_a_manager_whose_session_ended_while_the_computers_were_looked_at() {
+    // What the server could say of its run when the Manager asked, and whether it is started again while the Computers are looked at.
+    for (case, known, restart) in [("same run", true, false), ("started again", true, true), ("no run written down", false, true)] {
+        let sim = Sim::new();
+        both_full(&sim);
+        let store = ledger_for(&sim, &format!("start-{case}"));
+        let world = Server::in_run(&sim, 100);
+        if !known {
+            world.forget_run();
+        }
+        let placed = request(&store, &world, ask("w")).unwrap().0;
+        assert_eq!(placed.state, State::Waiting, "{case}");
+        // devbox is freed and the next pass takes the work to it. The looks that decide it take long, and the session server is started again while they do.
+        sim.with(Some("devbox"), |host| host.working = Some(0));
+        sim.tick(120);
+        if restart {
+            world.at(Moment::Looked(1), |server| server.start_again(200));
+        }
+        tick(&store, &world).unwrap();
+        let now = item(&store, &placed.id);
+        let ended = known && restart;
+        if ended {
+            assert_eq!(sim.began(), 0, "{case}: a start was made for the pane that has the number 7 now: {now:?}");
+            assert!(matches!(&now.state, State::Refused { why } if why.contains("session")), "{case}: {now:?}");
+        } else {
+            assert_eq!(sim.began(), 1, "{case}: {now:?}");
+            assert!(matches!(now.state, State::Started { computer: Some(_), .. }), "{case}: {now:?}");
+        }
+        // Whatever the beats bring, nothing is made later.
+        for _ in 0..3 {
+            beat(&sim, &world, &store);
+        }
+        assert_eq!(sim.began(), if ended { 0 } else { 1 }, "{case}");
+    }
+}
+
+#[test]
+fn the_roster_of_a_pane_is_the_starts_of_the_manager_that_is_that_pane_in_the_run_of_the_session_server() {
+    let sim = Sim::new();
+    both_full(&sim);
+    let store = ledger_for(&sim, "roster");
+    let world = Server::in_run(&sim, 100);
+    let earlier = request(&store, &world, ask("a")).unwrap().0;
+    world.start_again(200);
+    let mine = request(&store, &world, ask("b")).unwrap().0;
+    let another = request(&store, &world, Request { manager: 8, ..ask("c") }).unwrap().0;
+    world.forget_run();
+    let unwritten = request(&store, &world, ask("d")).unwrap().0;
+    let rows = shown::rows_of(&store.read().unwrap().items);
+    assert_eq!(rows.len(), 4, "all of them wait");
+    let of = |pane: u32, run: Option<u64>| shown::rows_for(&rows, pane, run).map(|row| row.id.clone()).collect::<Vec<_>>();
+    // The pane 7 of run 200: what it asked for, and what says no run (by the number); not what the pane 7 of run 100 asked for, and not another Manager's.
+    assert_eq!(of(7, Some(200)), [mine.id.clone(), unwritten.id.clone()]);
+    assert_eq!(of(7, Some(100)), [earlier.id.clone(), unwritten.id.clone()]);
+    // Where the window cannot say which run it is in, it is the number alone, as it always was.
+    assert_eq!(of(7, None), [earlier.id, mine.id, unwritten.id]);
+    assert_eq!(of(8, Some(200)), [another.id]);
 }

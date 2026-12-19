@@ -150,22 +150,26 @@ pub struct Assignment {
     pub manager_server: Option<u64>,
 }
 
+/// Whether a Manager that asked in the run `then` of the session server may be the Manager of the same number in the run `now`: not where both runs are known and differ, for the session server that
+/// was started again gives the numbers to other panes. Where either is not known (an older ledger, a server that could not be asked) the number alone decides: not knowing is not another run.
+pub fn same_run(then: Option<u64>, now: Option<u64>) -> bool {
+    then.zip(now).is_none_or(|(then, now)| then == now)
+}
+
 impl Assignment {
     /// Whether the Manager that asked was a pane of an earlier run of the session server than `run`, which is there now.
     pub fn of_an_earlier_run(&self, run: u64) -> bool {
-        self.manager != 0 && self.manager_server.is_some_and(|then| then != run)
+        self.manager != 0 && !same_run(self.manager_server, Some(run))
     }
 
-    /// Whether the Manager that asked is the pane `pane` of the run `run` that is there now: the same number, and, where the work says which run it was asked in, the same run. A number is another pane's
-    /// once the session server was started again. Work that says no run (an older ledger, a server that could not be asked) and a run that is not known go by the number alone: not knowing is not another run.
+    /// Whether the Manager that asked is the pane `pane` of the run `run` that is there now: the same number, and, where both say which run, the same run (`same_run`).
     pub fn is_of(&self, pane: u32, run: Option<u64>) -> bool {
-        self.manager == pane && !run.is_some_and(|run| self.of_an_earlier_run(run))
+        self.manager == pane && same_run(self.manager_server, run)
     }
 
-    /// Whether `other` was handed out by the same Manager: the same number and, where both say which run it was asked in, the same run. Where one of them says none, it may be the same Manager and is
-    /// counted as it.
+    /// Whether `other` was handed out by the same Manager: the same number and the same run (`same_run`), so that what is not known to be another Manager's is counted as this one's.
     fn is_of_the_manager_of(&self, other: &Assignment) -> bool {
-        self.manager == other.manager && self.manager_server.zip(other.manager_server).is_none_or(|(mine, theirs)| mine == theirs)
+        self.manager == other.manager && same_run(self.manager_server, other.manager_server)
     }
 
     /// Whether a caller may look at it and take it back: a person's shell (`pane` none) may for every assignment, and an agent's pane (its number, and the run of the session server that it is in, as far as
@@ -580,15 +584,15 @@ impl Ledger {
     }
 
     /// Lets go of what a Manager of an earlier run of the session server handed out (`drive::let_go_of_closed`): its number is another pane's now, which must not be told of the work or be the
-    /// Manager that a start is made for. What waits is not started, and what was to be told of a worker on another Computer is let go of and the following of it ends. A start that was sent or
-    /// that began is left as it is.
+    /// Manager that a start is made for. What waits, or has a place held that its start is not written down for yet, is not started, and what was to be told of a worker on another Computer is let go
+    /// of and the following of it ends. A start that was sent or that began is left as it is.
     pub fn let_go_of_stale(&mut self, run: u64, now: u64) -> Vec<String> {
         let mut gone = Vec::new();
         for item in &mut self.items {
             if !item.of_an_earlier_run(run) {
                 continue;
             }
-            if item.state == State::Waiting {
+            if matches!(item.state, State::Waiting | State::Reserved { .. }) {
                 item.state = State::Refused { why: EARLIER_RUN.to_string() };
                 item.updated = now;
                 gone.push(item.id.clone());

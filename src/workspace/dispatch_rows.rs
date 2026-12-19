@@ -80,9 +80,11 @@ fn waiting_of(row: &shown::Row) -> family::Waiting {
 }
 
 impl Workspace {
-    /// The starts of the Manager in pane `chat` that are no pane yet, in the order they were asked, as the roster over its field says them.
+    /// The starts of the Manager in pane `chat` that are no pane yet, in the order they were asked, as the roster over its field says them. A Thread that has the number of a pane of an earlier run of the
+    /// session server (it was started again, and the numbers began again) is not the Manager that asked for what is left of that run in the ledger (`shown::rows_for`).
     pub(in crate::workspace) fn chat_waiting(&self, chat: PaneId) -> Vec<family::Waiting> {
-        self.dispatch.rows.iter().filter(|row| row.manager == chat).map(waiting_of).collect()
+        let run = Some(self.session.server_id()).filter(|run| *run != 0);
+        shown::rows_for(&self.dispatch.rows, chat, run).map(waiting_of).collect()
     }
 
     /// Starts the timer that looks at the ledger while the window is open, when the window is this Computer's (the ledger of another Computer is its own window's to look at). It does nothing

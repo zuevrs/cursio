@@ -152,8 +152,18 @@ fn send_held(store: &Store, world: &dyn Computers, id: &str, computer: Option<&s
     if !matches!(rechecked, Rechecked::Fits { .. }) {
         return Ok(());
     }
+    // The looks above can take long, and the session server may have been started again since this pass began: the Manager's number is another pane's then, and a start made for it would be a child
+    // of that pane and wake it when it ends. The run is asked as late as it can be, before the ledger is taken, and what a Manager of an earlier run holds is let go of in the very step that writes
+    // the start down.
+    let run = world.session_run();
     // Written down BEFORE it is made. If this program dies from here to the answer, the assignment says `Sent`, and once `ACK_WAIT` has passed it is held for the person: it is never sent again.
-    let Some(sending) = store.change(|ledger, now| Ok(ledger.mark_sent(id, now)))? else { return Ok(()) };
+    let marked = store.change(|ledger, now| {
+        if let Some(run) = run {
+            ledger.let_go_of_stale(run, now);
+        }
+        Ok(ledger.mark_sent(id, now))
+    })?;
+    let Some(sending) = marked else { return Ok(()) };
     let sent = world.send(&sending);
     store.change(|ledger, now| {
         ledger.result(id, sent, now);

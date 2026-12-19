@@ -3,7 +3,7 @@
 //! the plain sentence of why it waits.
 
 use super::judge::Why;
-use super::ledger::{Assignment, State, Store};
+use super::ledger::{Assignment, State, Store, same_run};
 use super::words;
 use std::time::SystemTime;
 
@@ -25,6 +25,8 @@ pub struct Row {
     pub id: String,
     /// The pane of the Manager that asked.
     pub manager: u32,
+    /// The run of the session server that the Manager was a pane of when it asked (`Assignment::manager_server`): none where that was not written down.
+    pub server: Option<u64>,
     /// What the work is called: its name, else its program.
     pub name: String,
     pub stand: Stand,
@@ -91,12 +93,18 @@ pub fn row_of(item: &Assignment) -> Option<Row> {
         State::Unknown { computer, why, .. } => (Stand::Held, Some(computer.clone()), Some(crate::graphemes::head(why.lines().next().unwrap_or_default(), 160).to_string())),
         State::Started { .. } | State::Over { .. } | State::Refused { .. } | State::Cancelled { .. } => return None,
     };
-    Some(Row { id: item.id.clone(), manager: item.manager, name, stand, computer, why })
+    Some(Row { id: item.id.clone(), manager: item.manager, server: item.manager_server, name, stand, computer, why })
 }
 
 /// The rows of every assignment that has one, oldest first.
 pub fn rows_of(items: &[Assignment]) -> Vec<Row> {
     items.iter().filter_map(row_of).collect()
+}
+
+/// The rows of the Manager that is the pane `pane` of the run `run` of the session server now, in the order they were asked: the pane that has the number after the server was started again is not
+/// the Manager that asked before (`same_run`), and a row that says no run goes by the number alone.
+pub fn rows_for(rows: &[Row], pane: u32, run: Option<u64>) -> impl Iterator<Item = &Row> {
+    rows.iter().filter(move |row| row.manager == pane && same_run(row.server, run))
 }
 
 /// Whether something is still to be done for a row: it waits for a Computer or its start is being made. A row that is held waits for the person only.
