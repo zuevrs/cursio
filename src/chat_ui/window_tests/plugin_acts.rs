@@ -35,13 +35,13 @@ fn source(on: Rc<Cell<bool>>, target: Target) -> impl Fn(&App, ActWhat) -> Vec<A
 
 /// What the Thread told the window, in order: the askings and the new Threads that were asked for.
 #[derive(Default)]
-struct Heard {
-    asked: Vec<ActAsk>,
-    new_threads: Vec<String>,
+pub(super) struct Heard {
+    pub(super) asked: Vec<ActAsk>,
+    pub(super) new_threads: Vec<String>,
 }
 
 /// A window over three turns with the stand-in source set, and what the Thread says to the window gathered.
-fn window(cx: &mut TestAppContext, on: &Rc<Cell<bool>>, target: Target) -> (WindowGuard, AnyWindowHandle, Entity<ChatView>, Rc<RefCell<Heard>>) {
+pub(super) fn window(cx: &mut TestAppContext, on: &Rc<Cell<bool>>, target: Target) -> (WindowGuard, AnyWindowHandle, Entity<ChatView>, Rc<RefCell<Heard>>) {
     let (guard, handle, _terminal, view) = chat_window(cx, true, three_turns(false));
     let heard = Rc::new(RefCell::new(Heard::default()));
     let listening = heard.clone();
@@ -70,12 +70,12 @@ fn message_line(on: OnMessage) -> ActLine {
     line("planner", "task", Kind::Message, Target::NewThread, ActWhat::Message(on, Role::Agent))
 }
 
-fn rewrite_line(on: OnDraft) -> ActLine {
+pub(super) fn rewrite_line(on: OnDraft) -> ActLine {
     line("notes", "report", Kind::Transform, Target::Draft, ActWhat::Draft(on))
 }
 
 /// The quiet lines of the Thread, which is where the window says why nothing was done.
-fn quiet_notes(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<String> {
+pub(super) fn quiet_notes(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<String> {
     cx.update(|cx| {
         let terminal = view.read(cx).terminal.clone();
         let log = terminal.read(cx);
@@ -83,16 +83,16 @@ fn quiet_notes(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<String> 
     })
 }
 
-fn describe(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<String> {
+pub(super) fn describe(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<String> {
     cx.update(|cx| view.read(cx).plugin_act_describe())
 }
 
 /// The answer reaches the Thread under `ticket`, as the window gives it.
-fn hear(cx: &mut TestAppContext, view: &Entity<ChatView>, ticket: u64, answer: Result<Value, String>) -> bool {
+pub(super) fn hear(cx: &mut TestAppContext, view: &Entity<ChatView>, ticket: u64, answer: Result<Value, String>) -> bool {
     cx.update(|cx| view.update(cx, |view, cx| view.plugin_act_heard(ticket, answer, cx)))
 }
 
-fn draw(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn draw(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.update_window(handle, |_, window, cx| {
         for _ in 0..2 {
             window.render_frame(cx);
@@ -102,12 +102,12 @@ fn draw(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 }
 
 /// The main button of the card, pressed as a hand does.
-fn say_yes(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn say_yes(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-plugin-act-go")).unwrap();
     cx.run_until_parked();
 }
 
-fn chips(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<(String, std::ops::Range<usize>, String)> {
+pub(super) fn chips(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<(String, std::ops::Range<usize>, String)> {
     cx.update(|cx| view.read(cx).composer.read(cx).tokens().iter().map(|span| (span.token().id().to_string(), span.range(), span.token().label().to_string())).collect())
 }
 

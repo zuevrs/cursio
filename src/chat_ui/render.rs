@@ -1229,8 +1229,10 @@ impl ChatView {
             // Undo takes away the chip that a long paste made, where nothing has been done to the draft since (`take_pasted_chip`); else it puts back the chip that was taken off a moment ago, where
             // no letter has been typed since (`put_back_chip`); else it is the field's own.
             // The rewrite that a plugin made of the draft, which a yes put in, is the last thing that was done to it while no letter was typed since: Undo takes it back, once (`undo_plugin_change`).
+            // A rewrite lets go of the steps of the chips that stood before it, so the steps that stand are later than it, and they come first: a quote taken off after a rewrite is put back by the next Undo,
+            // and the one after that takes the rewrite back.
             .capture_action(cx.listener(|this, _: &Undo, window, cx| {
-                if this.undo_plugin_change(window, cx) || this.take_pasted_chip(cx) || this.put_back_chip(cx) {
+                if this.take_pasted_chip(cx) || this.put_back_chip(cx) || this.undo_plugin_change(window, cx) {
                     cx.stop_propagation();
                 }
             }))

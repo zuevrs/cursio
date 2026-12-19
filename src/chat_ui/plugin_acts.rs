@@ -327,12 +327,13 @@ impl ChatView {
         self.start_act(line.offer.clone(), ActWhat::Draft(on), material, binding, Held::Draft { range, whole, was, masked }, cx);
     }
 
-    /// The asking goes to the window under a ticket of its own and waits for its answer for `ANSWER_WITHIN`; what stood before (a card, a rewrite that could be taken back) is put away.
+    /// The asking goes to the window under a ticket of its own and waits for its answer for `ANSWER_WITHIN`; the card that stood before is put away. A rewrite that could be taken back stays so: an asking
+    /// that ends without writing anything (given up, failed, too slow, nothing to make) must not cost the person the way back from the rewrite before it. Writing another rewrite, a word typed, or words put
+    /// in the draft ends it (`put_rewrite`, `let_go_of_change`).
     fn start_act(&mut self, offer: ActOffer, what: ActWhat, material: Material, binding: Binding, held: Held, cx: &mut Context<Self>) {
         let ticket = crate::plugin_action::next_ticket();
         let argument = material.argument(&offer.provider.id);
         self.acts.shown = None;
-        self.acts.changed = None;
         let clock = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(ANSWER_WITHIN).await;
             this.update(cx, |this, cx| this.plugin_act_timed_out(ticket, cx)).ok();
@@ -449,12 +450,15 @@ impl ChatView {
         Saved { text: field.value().to_string(), chips: prompt_chips::kept(field.tokens(), 0), selected: field.selected_range() }
     }
 
-    /// The field takes `saved` back, the chips as chips where their words stand as they were. The keyboard is not taken: where it is it stays, and a Thread that is not in front is not given it.
+    /// The field takes `saved` back, the chips as chips where their words stand as they were. The keyboard is not taken: where it is it stays, and a Thread that is not in front is not given it. The
+    /// words are another draft now, as a typed word makes them, so what Undo kept of the chips before them is let go of, and the places that wait for a picture (a list of files that is open) are told of
+    /// the change, which the field does not say of itself here.
     fn put_draft_back(&mut self, saved: &Saved, window: &mut Window, cx: &mut Context<Self>) {
         self.composer.update(cx, |input, cx| {
             input.set_value(prompt_chips::restored(&saved.text, &saved.chips), window, cx);
             input.set_selected_range(saved.selected.clone(), cx);
         });
+        self.placing_follows(cx);
         self.detached.clear();
         self.pasted = None;
         self.taken_paste = None;
@@ -483,30 +487,37 @@ impl ChatView {
             self.add_text(words, window, cx);
             return;
         }
+        // The words are written in, so the rewrite that stood is not the last thing done to them any more.
+        self.acts.let_go_of_change();
         let before = self.draft_saved(cx);
         let text = format!("{}{}", before.text, added(&before.text, words));
         let end = text.len();
         self.put_draft_back(&Saved { text, chips: before.chips, selected: end..end }, window, cx);
     }
 
-    /// Undo, while the draft stands as a rewrite left it: it is what stood before, once. The next Undo is the field's own. Whether the key was this one's.
+    /// Undo, while the draft stands as a rewrite left it: it is what stood before, once. The next Undo is the field's own. Whether the key was this one's. The key comes here after the steps of the chips
+    /// (`render`): what was taken off or pasted after the rewrite is later than it. The card's own button comes here whatever stands, so those steps are kept through the words that go back, and are
+    /// still Undo's afterwards.
     pub(super) fn undo_plugin_change(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(Changed { before, after, .. }) = self.acts.changed.take() else { return false };
         let now = self.draft_saved(cx);
         if bind::draft_revision(&now.text, &now.chips) != after {
             return false;
         }
+        let steps = (std::mem::take(&mut self.detached), self.pasted.take(), self.taken_paste.take());
         self.put_draft_back(&before, window, cx);
+        (self.detached, self.pasted, self.taken_paste) = steps;
         true
     }
 
-    /// Escape, with a card up or an asking waiting: it is put away and nothing is done. False where there is none, and so where only a rewrite stands that could be taken back: Escape is then the Thread's own
-    /// (it stops the agent), and Undo is what takes the rewrite back.
+    /// Escape, with a card up or an asking waiting: it is put away and nothing is done; a rewrite that stood before it can still be taken back. False where there is none, and so where only a rewrite
+    /// stands that could be taken back: Escape is then the Thread's own (it stops the agent), and Undo is what takes the rewrite back.
     pub(crate) fn cancel_plugin_act(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.acts.waiting.is_none() && self.acts.shown.is_none() {
             return false;
         }
-        self.acts = Acts { source: self.acts.source.take(), ..Acts::default() };
+        self.acts.waiting = None;
+        self.acts.shown = None;
         window.focus(&self.focus, cx);
         cx.notify();
         true

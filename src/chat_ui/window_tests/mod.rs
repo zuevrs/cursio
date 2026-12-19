@@ -145,6 +145,8 @@ mod composer_and_bar;
 mod plugin_line;
 // The lines that plugins add to the menus of a message, of selected words and of the field, and what they make (`plugin_acts.rs`).
 mod plugin_acts;
+// The same when the answer is late: what goes along with the draft (quotes, files, pastes) through the yes, Cancel, a retry and Undo (`plugin_acts_late.rs`).
+mod plugin_acts_late;
 mod permit_card;
 mod always_says_what_it_covers;
 // The kinds of call that a Thread allowed for its session, as the page of its agent lists them and forgets one.
