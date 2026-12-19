@@ -247,9 +247,9 @@ impl Workspace {
                     this.note_focus(id, cx);
                     this.fork_pane_from(id, *ix, window, cx);
                 }
-                ChatEvent::RestartFrom { keep, say } => {
+                ChatEvent::RestartFrom { keep, say, waiting } => {
                     this.note_focus(id, cx);
-                    this.restart_pane_from(id, *keep, say.clone(), window, cx);
+                    this.restart_pane_from(id, *keep, say.clone(), waiting.clone(), window, cx);
                 }
                 // The card at the end of a turn that changed files asks for the list of changes, of the project of this pane.
                 ChatEvent::Review => {
@@ -1955,6 +1955,10 @@ mod restart_picks_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "fork_at_window_tests.rs"]
 mod fork_at_window_tests;
+// The messages that waited in the queue of a Thread that is started again from an earlier message (the arrow, Send of the edit box) come back in the field of the Thread that takes its place.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "restart_waiting_tests.rs"]
+mod restart_waiting_tests;
 
 // What a person set on the agent's own screen is what the Thread shows when it comes back.
 #[cfg(all(test, feature = "offscreen"))]

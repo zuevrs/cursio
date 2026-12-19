@@ -163,6 +163,8 @@ mod mentions_and_drafts;
 // An `@` in a Thread whose agent has more than one folder (`more_files`).
 mod more_folders_at;
 mod draft_carry;
+// A Thread that is started again from an earlier message keeps the messages that waited in its queue: what the restart tells, and how they come back in the field.
+mod restart_waiting;
 // The field of a Thread whose first message waits for a worktree: what was written in it after the press goes on with the Thread, and the words that were pressed do not.
 mod first_message_field;
 // Escape twice on the empty field of a Thread of an agent that is not omp: the edit of the last message.

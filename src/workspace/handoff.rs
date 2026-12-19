@@ -356,7 +356,16 @@ impl Workspace {
     /// Goes back to before message `keep` by forking the agent's own session at the answer before it, for the agents that fork at a message (`fork_at_a_message`): the pane's Thread goes on in a branch that has the
     /// real history up to the cut, the rows before the cut stay as they were, and `say` (an edit's new words) goes to the branch as its first message with nothing told in its place. False where this is not the way (the
     /// agent does not fork at a message, less than all was chosen to go along, nothing was answered before the cut, or the line cannot be written): the caller starts the agent again with a brief, as it always did.
-    fn restart_by_fork(&mut self, id: PaneId, keep: usize, say: &Option<(String, Vec<String>)>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    /// What waited in the queue (`waiting`, `restart_pane_from`) is given back in the field of the branch and told to nobody.
+    fn restart_by_fork(
+        &mut self,
+        id: PaneId,
+        keep: usize,
+        say: &Option<(String, Vec<String>)>,
+        waiting: &[(String, Vec<String>)],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(source) = self.source_of_pane(id, cx) else { return false };
         if !self.can_fork_at(id, &source, cx) || self.handoff_choice(id, cx).0 != HandoffMode::Full {
             return false;
@@ -376,20 +385,28 @@ impl Workspace {
         };
         let parent = self.inheritance_of(id, cx);
         let first_prompt = say.as_ref().map(|(words, files)| (words.clone(), files.clone(), unsent_edit_words(words)));
-        if let Some(new_pane) = self.replace_chat_in_pane(id, &command, folder, who, &rows, crate::chat_restart::FORK_NOTE.to_string(), None, first_prompt, window, cx) {
-            self.carry_options_into(new_pane, parent.settings, window, cx);
+        match self.replace_chat_in_pane(id, &command, folder, who, &rows, crate::chat_restart::FORK_NOTE.to_string(), None, first_prompt, window, cx) {
+            Some(new_pane) => {
+                self.carry_options_into(new_pane, parent.settings, window, cx);
+                self.give_waiting_back(new_pane, waiting, window, cx);
+            }
+            None => self.restart_failed(id, say, waiting, window, cx),
         }
         true
     }
 
     /// Starts the agent of `id` again in-place as a new session, seeded with the turns before `keep` and told what was said before
     /// the cut (`say` is `None` for the arrow, where the prelude waits for the next message, and `Some((words, files))` for an inline
-    /// edit's Send, where the brief and the new words go together in the first prompt).
+    /// edit's Send, where the brief and the new words go together in the first prompt). The list was cut before this is asked, and the messages that waited in the queue of the old
+    /// agent (sent while it was busy, or held back after a turn that failed) went with the cut: `waiting` is the words and the files of each, in the order they were sent. The queue was
+    /// that session's own and the new session knows none of it, so they come back in the field of the Thread that takes the pane's place, in front of what is written
+    /// (`give_waiting_back`), and nothing is said to the new agent. Where the Thread cannot be put in a new pane they are put back in the old one (`restart_failed`).
     pub(super) fn restart_pane_from(
         &mut self,
         id: PaneId,
         keep: usize,
         say: Option<(String, Vec<String>)>,
+        waiting: Vec<(String, Vec<String>)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -410,7 +427,7 @@ impl Workspace {
                 return;
             }
         }
-        if self.restart_by_fork(id, keep, &say, window, cx) {
+        if self.restart_by_fork(id, keep, &say, &waiting, window, cx) {
             return;
         }
         let source = self.source_of_pane(id, cx);
@@ -461,6 +478,7 @@ impl Workspace {
         } else {
             String::new()
         };
+        let said_again = say.clone();
         let (prelude, first_prompt) = match say {
             None => {
                 let p = crate::chat_restart::restart_prompt(&brief_markdown, None);
@@ -474,7 +492,7 @@ impl Workspace {
         // What the person chose in the Thread (the model, the effort, the mode) is not the new session's: it begins at the agent's own. The new session is asked for them once its agent is up,
         // as a fork is, and the words that go with Send wait for that: the flag is put in this same update, before any look is taken (`Terminal::picks_wait`).
         let parent = self.inheritance_of(id, cx);
-        if let Some(new_pane) = self.replace_chat_in_pane(
+        match self.replace_chat_in_pane(
             id,
             &command,
             cwd,
@@ -486,8 +504,42 @@ impl Workspace {
             window,
             cx,
         ) {
-            self.carry_options_into(new_pane, parent.settings, window, cx);
+            Some(new_pane) => {
+                self.carry_options_into(new_pane, parent.settings, window, cx);
+                self.give_waiting_back(new_pane, &waiting, window, cx);
+            }
+            None => self.restart_failed(id, &said_again, &waiting, window, cx),
         }
+    }
+
+    /// The messages that waited in the queue of the Thread that was let go of (`waiting`: the words and the files of each, in the order they were sent) come back in the field of the Thread in
+    /// `pane`, which takes its place: the queue was the old session's own, and the new session knows none of it (`ChatView::take_back_waiting`, which a switch of agent uses as well). Nothing is said
+    /// to the new agent, and what the person had written in the field stays after them.
+    fn give_waiting_back(&mut self, pane: PaneId, waiting: &[(String, Vec<String>)], window: &mut Window, cx: &mut Context<Self>) {
+        if waiting.is_empty() {
+            return;
+        }
+        if let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone()) {
+            chat.update(cx, |chat, cx| chat.take_back_waiting(waiting, window, cx));
+        }
+    }
+
+    /// The Thread of `pane` could not be put in a new pane, so it goes on as it was, and nothing of the person's is lost with the try. Its agent still holds the queue whose rows the cut of the list
+    /// took: the rows are put at the end again, where a message that waits stands, so that the person sees them wait and a second try finds them to take along (they go in the other way round,
+    /// because what is put goes before the messages that wait). They are not put in the field as well: the agent would say them, and so would a Send. The words of an edit were not said and the box
+    /// that held them is shut: they go to the end of the field with their files, to be said again, as they do where the agent cannot be told them.
+    fn restart_failed(&mut self, pane: PaneId, say: &Option<(String, Vec<String>)>, waiting: &[(String, Vec<String>)], window: &mut Window, cx: &mut Context<Self>) {
+        let Some(held) = self.panes.get(&pane) else { return };
+        held.terminal.update(cx, |terminal, cx| {
+            for (text, files) in waiting.iter().rev() {
+                terminal.chat_put(chat::Item::User { text: text.clone(), queued: true, files: files.clone() }, cx);
+            }
+        });
+        let (Some((words, files)), Some(chat)) = (say, held.chat.clone()) else { return };
+        chat.update(cx, |chat, cx| {
+            chat.add_text(words, window, cx);
+            chat.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
+        });
     }
 
     /// Replaces the chat program in `id` with `command`, seeding the new pane's conversation with `items` and `note`, preserving the

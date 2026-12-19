@@ -812,7 +812,7 @@ fn revert_to_here_and_edit_send_emit_restart_from_when_local_and_not_when_remote
     let recorded = restarts.clone();
     cx.update(|cx| {
         cx.subscribe(&view, move |_, event: &ChatEvent, _| {
-            if let ChatEvent::RestartFrom { keep, say } = event {
+            if let ChatEvent::RestartFrom { keep, say, .. } = event {
                 recorded.borrow_mut().push((*keep, say.clone()));
             }
         })
@@ -1151,7 +1151,7 @@ pub(super) fn watch_events(view: &Entity<ChatView>, cx: &mut TestAppContext) -> 
                 ChatEvent::OpenTerminal => "terminal".to_string(),
                 ChatEvent::Review => "review".to_string(),
                 ChatEvent::ForkFrom(ix) => format!("fork {ix}"),
-                ChatEvent::RestartFrom { keep, say } => format!("restart {keep} {}", say.is_some()),
+                ChatEvent::RestartFrom { keep, say, .. } => format!("restart {keep} {}", say.is_some()),
                 ChatEvent::AgentSettings(vendor) => format!("settings {}", vendor.spec().key),
                 _ => "other".to_string(),
             };

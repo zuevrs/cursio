@@ -405,10 +405,11 @@ impl ChatView {
 
     /// The messages that waited in the queue of a Thread that a switch of agent let go of come back in the field of the Thread that takes its place: the queue was the old session's own and
     /// the new agent's session knows none of it, so what a person sent while the agent was busy, or while it held the queue back after a turn that failed, is not lost with the switch
-    /// (`Workspace::replace_for_agent_switch`). They stand IN FRONT of what is written, a paragraph for each, in the order they were sent (the other way of a switch does the same,
-    /// `carry_waiting_messages`), and their files are added after the ones on the field, each once. The keyboard stays where it is.
+    /// (`Workspace::replace_for_agent_switch`), nor with a Thread that is started again from an earlier message (`Workspace::restart_pane_from`). They stand IN FRONT of what is written, a paragraph
+    /// for each, in the order they were sent (the other way of a switch does the same, `carry_waiting_messages`), and their files are added after the ones on the field, each once. A message
+    /// comes back as the field held it when it was sent, with the indent of its first line (`with_indent`). The keyboard stays where it is.
     pub(crate) fn take_back_waiting(&mut self, waiting: &[(String, Vec<String>)], window: &mut Window, cx: &mut Context<Self>) {
-        let words: Vec<&str> = waiting.iter().map(|(words, _)| words.trim()).filter(|words| !words.is_empty()).collect();
+        let words: Vec<String> = waiting.iter().map(|(words, _)| with_indent(words)).filter(|words| !words.is_empty()).collect();
         if !words.is_empty() {
             let blank = self.composer.read(cx).value().trim().is_empty();
             let front = if blank { words.join("\n\n") } else { format!("{}\n\n", words.join("\n\n")) };

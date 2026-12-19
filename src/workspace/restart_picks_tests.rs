@@ -77,7 +77,7 @@ fn a_thread_started_again_from_a_message_is_asked_for_what_its_person_chose_befo
         log.items.iter().rposition(|item| matches!(item, Item::User { .. })).expect("the second message is a row")
     });
     asked_in_test();
-    with(cx, handle, &workspace, |ws, window, cx| ws.restart_pane_from(PANE, keep, Some(("second, edited".to_string(), Vec::new())), window, cx));
+    with(cx, handle, &workspace, |ws, window, cx| ws.restart_pane_from(PANE, keep, Some(("second, edited".to_string(), Vec::new())), Vec::new(), window, cx));
     let new_pane = cx.update(|cx| workspace.read(cx).tabs[0].focused);
     assert_ne!(new_pane, PANE, "the Thread goes on in a new session, in a pane of its own");
     assert!(words_wait(cx, &workspace, new_pane), "the edited words wait for the new agent to come up");

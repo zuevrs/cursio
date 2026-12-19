@@ -1468,8 +1468,11 @@ pub enum ChatEvent {
     /// The path on a row of a tool (a file that was read or changed) was pressed: show that file in the window's Files.
     OpenFile(PathBuf),
     /// Restart the conversation in-place as a fresh session of the same agent, seeded with the turns before `keep` (`say` is `None`
-    /// for the arrow, which puts the message in the field, and `Some((words, files))` for an inline edit's Send).
-    RestartFrom { keep: usize, say: Option<(String, Vec<String>)> },
+    /// for the arrow, which puts the message in the field, and `Some((words, files))` for an inline edit's Send). The list was cut
+    /// before this is told, and the cut took the messages that waited in the queue with it: `waiting` is the words and the files of
+    /// each, in the order they were sent, for the Thread that takes the pane's place to give back in its field (the window cannot
+    /// read them in the list any more).
+    RestartFrom { keep: usize, say: Option<(String, Vec<String>)>, waiting: Vec<(String, Vec<String>)> },
     /// Open, on a row of the roster of the panes this chat started (`family_bar`): go to that pane.
     FamilyOpen(u32),
     /// Stop, on a row of that roster: interrupt that pane.

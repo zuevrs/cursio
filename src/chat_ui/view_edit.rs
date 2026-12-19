@@ -91,7 +91,8 @@ impl ChatView {
     pub(crate) fn revert_to_here(&mut self, ix: usize, force_overwrite: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.terminal.read(cx).chat().is_some_and(|log| !log.over && (log.working.is_some() || log.asked().is_some())) {
             if self.local {
-                cx.emit(ChatEvent::RestartFrom { keep: ix, say: None });
+                // Nothing is cut here: the window answers that the agent is at work, and the queue stays where it is.
+                cx.emit(ChatEvent::RestartFrom { keep: ix, say: None, waiting: Vec::new() });
             }
             return;
         }
@@ -112,9 +113,11 @@ impl ChatView {
                 });
                 this.empty = text.trim().is_empty();
             }
+            // What waits in the queue goes with the cut, and is told with the restart: the Thread that takes the pane's place gives it back in its field.
+            let waiting = this.waiting_from(keep, cx);
             this.cut_to(keep, cx);
             if this.local {
-                cx.emit(ChatEvent::RestartFrom { keep, say: None });
+                cx.emit(ChatEvent::RestartFrom { keep, say: None, waiting });
             } else if this.terminal.read(cx).send_chat(&chat::Input::Truncate { keep }) && files_stay {
                 this.say_files_stay(cx);
             }
@@ -282,6 +285,21 @@ impl ChatView {
         cx.defer_in(window, |this, window, cx| this.address(window, cx));
         window.focus(&self.focus, cx);
         cx.notify();
+    }
+
+    /// The messages that wait for their turn from the row `keep` on, as the words and the files of each in the order they were sent: what a cut of the list at `keep` takes off the
+    /// queue. They stand after every turn, so a cut at a message takes all of them. Read before the cut (`cut_to`), which is what makes them unreadable: the Thread that takes the pane's place
+    /// gets them in `ChatEvent::RestartFrom` and gives them back in its field.
+    fn waiting_from(&self, keep: usize, cx: &App) -> Vec<(String, Vec<String>)> {
+        let Some(log) = self.terminal.read(cx).chat() else { return Vec::new() };
+        log.items
+            .iter()
+            .skip(keep)
+            .filter_map(|item| match item {
+                Item::User { text, queued: true, files } => Some((text.clone(), files.clone())),
+                _ => None,
+            })
+            .collect()
     }
 
     /// The second half: the list is cut before the item `keep` in the window at once, as the program is told to cut its own (the
@@ -751,11 +769,12 @@ impl ChatView {
         if self.local {
             self.edit_drafts.remove(&ix);
             self.editing = None;
+            let waiting = self.waiting_from(keep, cx);
             self.cut_to(keep, cx);
             self.recall.push(&words, &files);
             window.focus(&self.focus, cx);
             self.list.update(cx, |list, cx| list.scroll_to_end(cx));
-            cx.emit(ChatEvent::RestartFrom { keep, say: Some((words, files)) });
+            cx.emit(ChatEvent::RestartFrom { keep, say: Some((words, files)), waiting });
             cx.notify();
             return true;
         }

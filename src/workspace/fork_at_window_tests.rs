@@ -61,7 +61,7 @@ fn edit_the_third(cx: &mut TestAppContext, product: Product, name: &str, forkabl
     let (_guard, handle, workspace) = scene(cx, PANE, product, &session, &root);
     three_turns(cx, handle, &workspace, forkable);
     let keep = rows_of(cx, &workspace, PANE).iter().rposition(|item| matches!(item, Item::User { .. })).expect("the third message is a row");
-    with(cx, handle, &workspace, |ws, window, cx| ws.restart_pane_from(PANE, keep, Some(("third, edited".to_string(), Vec::new())), window, cx));
+    with(cx, handle, &workspace, |ws, window, cx| ws.restart_pane_from(PANE, keep, Some(("third, edited".to_string(), Vec::new())), Vec::new(), window, cx));
     let new_pane = cx.update(|cx| workspace.read(cx).tabs[0].focused);
     assert_ne!(new_pane, PANE, "the Thread goes on in a pane of its own");
     let typed = cx.update(|cx| command_of(workspace.read(cx), new_pane, cx));
@@ -115,7 +115,7 @@ fn the_first_message_taken_back_has_no_answer_to_fork_at_and_begins_a_new_sessio
     let (root, session) = (dir.join("project"), session_of(Product::Claude));
     let (_guard, handle, workspace) = scene(cx, PANE, Product::Claude, &session, &root);
     three_turns(cx, handle, &workspace, true);
-    with(cx, handle, &workspace, |ws, window, cx| ws.restart_pane_from(PANE, 0, Some(("first, edited".to_string(), Vec::new())), window, cx));
+    with(cx, handle, &workspace, |ws, window, cx| ws.restart_pane_from(PANE, 0, Some(("first, edited".to_string(), Vec::new())), Vec::new(), window, cx));
     let new_pane = cx.update(|cx| workspace.read(cx).tabs[0].focused);
     let typed = cx.update(|cx| command_of(workspace.read(cx), new_pane, cx));
     assert!(!typed.contains("--fork"), "nothing was answered before the first message: {typed}");
