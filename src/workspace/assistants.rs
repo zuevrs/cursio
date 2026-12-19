@@ -17,7 +17,7 @@ use crate::agents_health::{self, Found};
 use crate::assistants::agent::{Facts, Next, Part, Why};
 use crate::assistants::binding::Identity;
 use crate::assistants::boundary::Cleared;
-use crate::assistants::id::AssistantId;
+use crate::assistants::id::{AssistantId, BindingId, ProjectId};
 use crate::assistants::lines::{self, Away, Line, Pulse};
 use crate::assistants::opening::{self, Opening};
 use crate::assistants::permit::Refused;
@@ -49,6 +49,19 @@ impl Pending {
     fn still_holds(&self, one: &Assistant) -> bool {
         one.is_active() && one.seat_for(Part::Talks).agent == self.who.agent && one.allowed.iter().any(|allowed| allowed.project == self.cleared.project)
     }
+}
+
+/// Whose work the Thread of a pane is, as the decisions are held to it (`assistant_memory::context::Use`): the assistant, and the Project, the Computer, the agent and the account that its tie, or the
+/// Thread that waits for one, is for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Of {
+    pub(super) assistant: AssistantId,
+    pub(super) project: ProjectId,
+    pub(super) host: String,
+    pub(super) agent: String,
+    pub(super) account: String,
+    /// The tie of its conversation: none while the agent has not said which conversation it is.
+    pub(super) binding: Option<BindingId>,
 }
 
 /// What a press on an assistant comes to (`assistant_act`).
@@ -111,6 +124,8 @@ pub(super) struct Here {
     pub(super) keeper: std::sync::Arc<dyn crate::handoff::recall::Keeper>,
     /// The hand-offs that were made and whose agent may not have read them yet, by the pane that the switch made (`handoff_waiting.rs`).
     pub(super) waiting: Vec<(PaneId, crate::handoff::waiting::Waiting)>,
+    /// The decisions as this window last read them, for what an assistant's Thread is told with its first words (`assistant_told.rs`).
+    pub(super) told: RefCell<super::assistant_told::Seen>,
 }
 
 impl Here {
@@ -127,6 +142,7 @@ impl Here {
             stops: RefCell::default(),
             keeper: std::sync::Arc::new(crate::handoff::recall::Silent),
             waiting: Vec::new(),
+            told: RefCell::default(),
         }
     }
 
@@ -138,6 +154,11 @@ impl Here {
     /// The next look reads the file again: this window changed it.
     pub(super) fn forget(&self) {
         *self.seen.borrow_mut() = Seen::default();
+    }
+
+    /// The next look reads the decisions again: this window changed them.
+    pub(super) fn forget_decisions(&self) {
+        *self.told.borrow_mut() = super::assistant_told::Seen::default();
     }
 }
 
@@ -364,16 +385,37 @@ impl Workspace {
 
     /// The assistant whose Thread `pane` is: the one whose tie names the conversation that the pane's agent said, or that the pane was begun for and has not said its conversation yet.
     pub(super) fn assistant_of_pane(&self, pane: PaneId, snapshot: &Snapshot, cx: &gpui_kit::App) -> Option<AssistantId> {
+        self.tie_of_pane(pane, snapshot, cx).map(|of| of.assistant)
+    }
+
+    /// Whose work the Thread `pane` is, where it is an assistant's: from the tie that names the conversation that the pane's agent said, or from what the Thread that was begun for an assistant and has
+    /// not said its conversation yet waits for. The one place that says which assistant a Thread is, and for which Project, agent and account.
+    pub(super) fn tie_of_pane(&self, pane: PaneId, snapshot: &Snapshot, cx: &gpui_kit::App) -> Option<Of> {
         let session = self.panes.get(&pane)?.terminal.read(cx).session().map(str::to_string);
         let tied = session.and_then(|session| {
-            snapshot
-                .active()
-                .find(|one| one.bindings.iter().any(|binding| binding.is_active() && binding.conversation.as_deref() == Some(session.as_str())))
-                .map(|one| one.id.clone())
+            snapshot.active().find_map(|one| {
+                let binding = one.bindings.iter().find(|binding| binding.is_active() && binding.conversation.as_deref() == Some(session.as_str()))?;
+                Some(Of {
+                    assistant: one.id.clone(),
+                    project: binding.project.clone(),
+                    host: binding.who.host.clone(),
+                    agent: binding.who.agent.clone(),
+                    account: binding.who.account.clone(),
+                    binding: Some(binding.id.clone()),
+                })
+            })
         });
         tied.or_else(|| {
             let waiting = self.assistants.pending.iter().find(|waiting| waiting.pane == pane)?;
-            snapshot.get(&waiting.id).filter(|one| waiting.still_holds(one)).map(|one| one.id.clone())
+            let one = snapshot.get(&waiting.id).filter(|one| waiting.still_holds(one))?;
+            Some(Of {
+                assistant: one.id.clone(),
+                project: waiting.cleared.project.clone(),
+                host: waiting.who.host.clone(),
+                agent: waiting.who.agent.clone(),
+                account: waiting.who.account.clone(),
+                binding: None,
+            })
         })
     }
 
@@ -394,18 +436,6 @@ impl Workspace {
             self.config.project_label(&root)
         });
         Some(crate::chat_ui::Addressee { name, role, project })
-    }
-
-    /// What the assistant whose Thread `pane` is is told of who it is, with the first message that the person says in it (`chat_ui::standing`): the note of its name and its role as they are now, so
-    /// that two assistants of one agent and one model with two roles are not told the same. None for every other Thread, which is told nothing, and in a window of another Computer, which has no assistants.
-    pub(super) fn standing_of(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<String> {
-        if self.machine.is_some() {
-            return None;
-        }
-        let look = self.assistants_seen();
-        let id = self.assistant_of_pane(pane, &look.snapshot, cx)?;
-        let one = look.snapshot.get(&id)?;
-        Some(crate::acp::standing_note(&one.name, &one.role))
     }
 
     /// The list of the palette: the assistants that are in use, in the order of the sidebar, to open the Thread of the one that is picked.

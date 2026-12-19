@@ -95,7 +95,7 @@ impl Workspace {
             let evidence_here = workspace.clone();
             // Whose Thread this is, where it is an assistant's: its name over the Thread and in the words of the empty field (`chat_ui::addressee`).
             let addressed = workspace.clone();
-            // What the assistant of this Thread is told of who it is, with the first message that is said in it (`chat_ui::standing`).
+            // What the assistant of this Thread is told of who it is and of what its person decided for it, with the first message that is said in it (`chat_ui::standing`).
             let standing_here = workspace.clone();
             // How many Threads a restart cut and that are offered to go on: with two or more the strip of each says `Continue all 3` (`chat_ui::continue_where`).
             let cut = workspace.clone();
@@ -126,7 +126,21 @@ impl Workspace {
                     assistants_here.upgrade().map(|workspace| workspace.read(cx).assistant_mentions(id, typed, cx)).unwrap_or_default()
                 }));
                 chat.set_addressee_source(std::rc::Rc::new(move |cx: &gpui_kit::App| addressed.upgrade()?.read(cx).addressee_of(id, cx)));
-                chat.set_standing_source(std::rc::Rc::new(move |cx: &gpui_kit::App| standing_here.upgrade()?.read(cx).standing_of(id, cx)));
+                chat.set_standing_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
+                    let made = standing_here.upgrade()?.read(cx).standing_of(id, cx)?;
+                    // Once a message has taken the note, the window marks what it told of the decisions as told (`Workspace::standing_sent`).
+                    let sent = made.told.map(|told| {
+                        let here = standing_here.clone();
+                        let then: std::rc::Rc<dyn Fn(&mut gpui_kit::App)> = std::rc::Rc::new(move |cx: &mut gpui_kit::App| {
+                            let cx: &gpui_kit::App = cx;
+                            if let Some(workspace) = here.upgrade() {
+                                workspace.read(cx).standing_sent(id, &told, cx);
+                            }
+                        });
+                        then
+                    });
+                    Some(crate::chat_ui::StandingNote { words: made.note, sent })
+                }));
                 chat.set_delegate_source(std::rc::Rc::new(move |cx: &gpui_kit::App| delegation_here.upgrade().map(|workspace| workspace.read(cx).delegation_of(id, cx)).unwrap_or_default()));
                 chat.set_evidence_source(std::rc::Rc::new(move |cx: &gpui_kit::App| evidence_here.upgrade().map(|workspace| workspace.read(cx).delegate_evidences(id)).unwrap_or_default()));
                 chat.set_branch_ways_source(std::rc::Rc::new(move |cx: &gpui_kit::App| branching.upgrade()?.read(cx).branch_facts(id, cx)));

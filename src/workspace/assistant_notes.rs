@@ -31,6 +31,7 @@ use crate::assistants::binding::Ended;
 use crate::assistants::id::{AssistantId, ProjectId};
 use crate::assistants::lines::agent_name;
 use crate::assistants::snapshot::Snapshot;
+use crate::assistants::store::is_home;
 use crate::controls::{self, FieldState};
 use crate::design::{self, Tone, card as anatomy};
 use crate::field::{Field, FieldEvent};
@@ -66,6 +67,15 @@ pub(super) enum View {
 struct Place {
     project: ProjectId,
     name: String,
+    /// The folder is the one that Cursio made for this assistant alone (`assistants::store::is_home`), which no Project of the person's is: it is not named by its folder.
+    home: bool,
+}
+
+impl Place {
+    /// What names the place on a chip: the name of the Project's folder, and for the folder of the assistant's own what it is.
+    fn chip(&self) -> String {
+        if self.home { tr!("Its own folder").to_string() } else { self.name.clone() }
+    }
 }
 
 /// The decision that is being corrected, the revision of it that the person was looking at, and the line that the words are typed in.
@@ -125,6 +135,17 @@ impl Card {
     /// The Project that is shown, none where it is the decisions that are out of reach.
     pub(super) fn project(&self) -> Option<&ProjectId> {
         self.places.get(self.at()).map(|place| &place.project)
+    }
+
+    /// Whether the place that is shown is the folder that Cursio made for the assistant alone (`assistants::store::is_home`): the head of the card says what it is, and does not name it by its folder.
+    pub(super) fn in_its_own_folder(&self) -> bool {
+        self.places.get(self.at()).is_some_and(|place| place.home)
+    }
+
+    /// The names that the places have on the chips, in the order of the card.
+    #[cfg(test)]
+    pub(super) fn place_names(&self) -> Vec<String> {
+        self.places.iter().map(Place::chip).collect()
     }
 
     /// The Project that background work is made in, and its name: the one that is shown, and the first that the assistant may work in where what is shown is what is out of reach.
@@ -292,7 +313,11 @@ impl Workspace {
             self.say_here(tr!("That assistant is not there any more").to_string(), true, cx);
             return;
         };
-        let places: Vec<Place> = one.allowed.iter().map(|allowed| Place { project: allowed.project.clone(), name: self.config.project_label(Path::new(&allowed.root)) }).collect();
+        let places: Vec<Place> = one
+            .allowed
+            .iter()
+            .map(|allowed| Place { project: allowed.project.clone(), name: self.config.project_label(Path::new(&allowed.root)), home: is_home(&allowed.root) })
+            .collect();
         // The Project of the folder that the person is in comes first, where the assistant is allowed there.
         let here = self.memory_key_of(self.current_directory(cx).as_deref());
         let at = here.and_then(|here| one.allowed.iter().position(|allowed| Path::new(&allowed.root) == here.as_path())).unwrap_or(0);
@@ -392,6 +417,8 @@ impl Workspace {
         let snapshot = self.assistants.store.read();
         let memory = self.assistants.notes.memory.clone();
         let made = memory.change(|book, moment| change(book, moment, &snapshot, &id, project.as_ref()));
+        // What a Thread of an assistant is told with its first words is made from what the decisions are now, not from what they were when it last looked (`assistant_told.rs`).
+        self.assistants.forget_decisions();
         self.notes_reload();
         // A hand-off that was made and is not read yet says what is kept now, not what was kept when it was made (`handoff_waiting.rs`).
         self.mend_waiting_hand_offs();
@@ -826,7 +853,7 @@ impl Workspace {
         if card.count() > 1 {
             let mut chips: Vec<gpui_kit::AnyElement> = Vec::new();
             for (at, place) in card.places.iter().enumerate() {
-                chips.push(self.notes_place_chip(card, at, place.name.clone(), cx));
+                chips.push(self.notes_place_chip(card, at, place.chip(), cx));
             }
             if !card.out_of_reach().is_empty() {
                 chips.push(self.notes_place_chip(card, card.places.len(), tr!("Not allowed any more").to_string(), cx));
@@ -962,6 +989,8 @@ impl Workspace {
         // of them, and that none of it gives a permission, is said where the line is rested on, and is the line itself where there is no Project to name.
         let promise = tr!("Only what you say yes to is told to its new work, and it never gives permission to do anything");
         let (about, tip): (String, Option<String>) = match (card.view, card.places.get(card.at())) {
+            // The folder that Cursio made for the assistant alone is no Project that the person named, so it is not named by its folder.
+            (View::Decisions, Some(_)) if card.in_its_own_folder() => (tr!("In its own folder on this Computer, for this assistant alone").to_string(), Some(promise.to_string())),
             (View::Decisions, Some(place)) => (tr_f!("In {project} on this Computer, for this assistant alone", project = place.name), Some(promise.to_string())),
             (View::Decisions, None) => (promise.to_string(), None),
             (View::Background, _) => (tr!("What wakes it without you. Nothing runs by itself until you have tried it and turned it on").to_string(), None),

@@ -523,8 +523,10 @@ pub use hand_over::Handing;
 // Whom a Thread is with, where it is an assistant's: its name and Project over the Thread and in the words of the empty field.
 mod addressee;
 pub use addressee::Addressee;
-// What an assistant's agent is told of who it is, once, in front of the person's first message in the Thread.
+// What an assistant's agent is told of who it is and of what its person decided for it, once, in front of the person's first message in the Thread.
 mod standing;
+mod standing_latch;
+pub use standing_latch::StandingNote;
 // The work that the assistant of a Thread would hand to another agent, shown over the field before anything is started, and the yes that may become a standing rule (rows 1 to 3 of the assistants' handoffs).
 mod delegate;
 pub use delegate::{Act as DelegateAct, Delegation, Keep as DelegateKeep, Kind as DelegateKind, Offer as DelegateOffer, Piece as DelegatePiece, Rule as DelegateRule};
@@ -1850,11 +1852,10 @@ pub struct ChatView {
     assistants_source: Option<hand_over::Source>,
     /// Whose Thread this is, where it is an assistant's (`addressee.rs`): none where nothing gave it, which is no assistant's.
     addressee_source: Option<addressee::Source>,
-    /// What the window says the assistant of this Thread is told of who it is (`standing.rs`): none where nothing gave it, which is no assistant's, and the note as it was asked at the last frame.
+    /// What the window says the assistant of this Thread is told of who it is (`standing.rs`): none where nothing gave it, which is no assistant's.
     standing_source: Option<standing::Source>,
-    standing: Option<String>,
-    /// The note went in front of a message already (it is not told again while this Thread stays open).
-    standing_told: bool,
+    /// The note as it was asked at the last frame, and where it is on its way to the agent: it goes in front of one message and is not told again while this Thread stays open (`standing_latch.rs`).
+    standing: standing_latch::Latch,
     /// The work that the assistant of this Thread would hand to another agent, and which cards are open (`delegate.rs`).
     delegate: delegate::State,
     /// Where to ask what the window made of the results that were told in this Thread (`evidence.rs`).
@@ -2868,8 +2869,7 @@ impl ChatView {
             assistants_source: None,
             addressee_source: None,
             standing_source: None,
-            standing: None,
-            standing_told: false,
+            standing: standing_latch::Latch::default(),
             delegate: delegate::State::default(),
             evidence: evidence::State::default(),
             arrived: HashMap::new(),

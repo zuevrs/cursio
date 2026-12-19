@@ -81,9 +81,9 @@ fn two_assistants_of_one_agent_with_two_roles_are_each_told_their_own_name_and_r
         cx.update(|cx| terminal.update(cx, |terminal, _| terminal.cwd = Some(root.clone())));
     }
     changed(cx, &ws);
-    let told = |cx: &mut TestAppContext, pane: PaneId| ws.read_with(cx, |ws, cx| ws.standing_of(pane, cx));
-    assert_eq!(told(cx, HELD), Some(crate::acp::standing_note("Mira", "reviews diffs")), "the Thread of Mira is told hers");
-    assert_eq!(told(cx, TALKED), Some(crate::acp::standing_note("Wren", "writes the changelog")), "and the Thread of the other assistant of the same agent is told its own");
+    let told = |cx: &mut TestAppContext, pane: PaneId| ws.read_with(cx, |ws, cx| ws.standing_of(pane, cx).map(|made| made.note));
+    assert_eq!(told(cx, HELD), Some(crate::acp::standing_note_with("Mira", "reviews diffs", "")), "the Thread of Mira is told hers");
+    assert_eq!(told(cx, TALKED), Some(crate::acp::standing_note_with("Wren", "writes the changelog", "")), "and the Thread of the other assistant of the same agent is told its own");
     assert_eq!(told(cx, BLANK), None, "a Thread that holds no assistant's conversation is told nothing");
     cx.update(|cx| ws.update(cx, |ws, _| ws.machine = Some("far".to_string())));
     assert_eq!(told(cx, HELD), None, "and a window of another Computer has no assistants to be with");

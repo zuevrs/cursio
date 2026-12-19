@@ -2,8 +2,9 @@
 //! account between the moment the words were chosen and the moment they were sent. A helper of the person's own that goes by the same name is another helper, and nothing but the words of a decision
 //! ever reaches the request.
 //!
-//! Two readers of the decisions exist: the hand-off (`keeper`, which `handoff::recall::pick` chooses from and the card shows) and the words for the first message of new work (`context`). Only the
-//! hand-off asks them in the app today: no request that a helper starts by itself carries a decision, so what is pinned here for `context` is its choice of words and its refusals, not a delivery.
+//! Two readers of the decisions exist: the hand-off (`keeper`, which `handoff::recall::pick` chooses from and the card shows) and the words for the first message of a conversation with a helper
+//! (`context`, asked by the window for the Thread that says it: `workspace::assistant_told`). No request that a helper starts by itself carries a decision, so what is pinned here for `context` is its
+//! choice of words and its refusals; that a Thread is told them with its first words, once, and not after they were taken away is pinned with the window (`workspace::assistant_told_tests`).
 //!
 //! A hand-off is made at the go and read by the agent later (a quiet switch says its pointer with the person's next message): `handoff::waiting` holds what it carried against what is written down
 //! until then, and the tests at the end are for what the agent reads of a hand-off that was made and waits.

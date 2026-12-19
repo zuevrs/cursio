@@ -141,9 +141,10 @@ pub use self::dialect::subagent_args_of;
 pub(crate) use self::dialect::is_omp_uri;
 // The one test of whether a text is the note of the person's standing instructions that goes before their words (`system_paragraph::first_turn_note`), which no replay and no title takes for what the person said.
 pub(crate) use self::system_paragraph::{after_the_note, begins_with_the_note, begins_with_the_standing_note};
-// What the Thread of an assistant says of who it is with the person's first words (`system_paragraph::standing_note`), asked by the window that knows whose Thread it is (the session server has no window).
+// What the Thread of an assistant says of who it is, and of what the person decided for it, with the person's first words (`system_paragraph::standing_note_with`), asked by the window that knows whose
+// Thread it is (the session server has no window).
 #[allow(unused_imports)]
-pub(crate) use self::system_paragraph::standing_note;
+pub(crate) use self::system_paragraph::standing_note_with;
 // The note as it is put before the person's words, for the tests of the previews of the agents' own records (`vendors::preview_note_tests`): they are held to what the note IS, so that a change of its words changes what is left out with them.
 #[cfg(test)]
 pub(crate) use self::system_paragraph::first_turn_note_with;

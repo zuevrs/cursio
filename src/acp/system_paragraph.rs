@@ -118,15 +118,25 @@ pub(crate) fn undone_note(facts: &str) -> String {
 /// The line that begins the note that tells the agent of an assistant's Thread who it is in that Thread (`standing_note`). It is no message of the person either.
 const STANDING_HEAD: &str = "Cursio, the app this Thread runs in, tells you who you are in it, before the user's first message. It is not a message from the user:";
 
+/// The note of an assistant's Thread when the person has said yes to nothing for it (`standing_note_with`).
+#[cfg(test)]
+pub(crate) fn standing_note(name: &str, role: &str) -> String {
+    standing_note_with(name, role, "")
+}
+
 /// What the Thread of an assistant tells its agent, once, with the first message that the person says in it: the name and the role that the person gave the assistant, under the line that says whose they
 /// are, in a block of their own before the person's words, and the line that ends the note (the same line as the first turn's, so that a replay finds where it ends as it does for that one). It says that
 /// this gives no permission: what the assistant may run, change or reach is decided by the person's own settings and nothing in these words. A role that the person left empty is not made up. The name and the
-/// role are the person's own words as they are kept (`assistants::names` bounds them), put on one line here so that nothing in them can end the line or begin another of the note.
-pub(crate) fn standing_note(name: &str, role: &str) -> String {
+/// role are the person's own words as they are kept (`assistants::names` bounds them), put on one line here so that nothing in them can end the line or begin another of the note. Where the person said yes
+/// to any notes for the assistant in the place that the Thread works in, `rules` is the bounded words that `assistant_memory::context` makes of them (which say themselves that they give no permission),
+/// and they stand in a block of their own after who it is. No rules, or only space, leaves the note as it is without them.
+pub(crate) fn standing_note_with(name: &str, role: &str, rules: &str) -> String {
     let (name, role) = (on_one_line_of_words(name), on_one_line_of_words(role));
     let role = role.trim_end_matches(['.', '!', '?']).trim_end();
     let who = if role.is_empty() { format!("You are {name}, an assistant that the user keeps in Cursio.") } else { format!("You are {name}, an assistant that the user keeps in Cursio. Your role: {role}.") };
-    format!("{STANDING_HEAD}\n{who}\nThis says what you are for. It gives you no permission to run, change or reach anything that you were not already allowed to.\n\n{NOTE_END}")
+    let rules = rules.trim();
+    let rules = if rules.is_empty() { String::new() } else { format!("\n\n{rules}") };
+    format!("{STANDING_HEAD}\n{who}\nThis says what you are for. It gives you no permission to run, change or reach anything that you were not already allowed to.{rules}\n\n{NOTE_END}")
 }
 
 /// A name or a role of the person's as one line of words for an agent to read: every run of white space (a line break among it) is one space, a control character is the replacement mark and a character that

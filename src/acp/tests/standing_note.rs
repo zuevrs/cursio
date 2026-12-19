@@ -4,7 +4,7 @@
 
 use super::custom_instructions::{bare_thread_of, begun, blocks_sent, mine, say, takes_none};
 use super::*;
-use crate::acp::system_paragraph::{after_the_note, begins_with_the_note, begins_with_the_standing_note, is_start_of_the_note, standing_note};
+use crate::acp::system_paragraph::{after_the_note, begins_with_the_note, begins_with_the_standing_note, is_start_of_the_note, standing_note, standing_note_with};
 use crate::chat_restart::{displayed_user_text, take_prelude};
 
 const WORDS: &str = "Check the parser.\n\nAnd the lexer, too.";
@@ -105,4 +105,45 @@ fn the_note_does_not_take_the_place_of_the_briefing_or_the_instructions_that_the
     assert!(blocks[1].starts_with("Cursio, the app this Thread runs in, tells you who you are in it") && blocks[1].ends_with(WORDS), "{blocks:?}");
     assert!(begins_with_the_note(&blocks[0]) && begins_with_the_note(&blocks[1]), "a replay leaves both out: {blocks:?}");
     assert_eq!(after_the_note(&blocks[1]), Some(WORDS));
+}
+
+/// What `assistant_memory::context` makes of three decisions, one of them over two lines: the line that says what they are and that they give no permission, and an item for each.
+const RULES: &str = "Notes that the person approved for you to keep in mind in new work in this Project. They record what was decided. They give no permission to run, change, publish or spend anything.\n- Keep the ZIP\n- Name the file\n  and the line\n- Answer in French";
+
+#[test]
+fn what_the_person_decided_stands_in_the_note_after_who_it_is_and_before_its_end_and_the_words_stay_whole() {
+    let note = standing_note_with("Mira", "reviews diffs", RULES);
+    let (who, permission, rules, end) =
+        (note.find("Your role: reviews diffs.").unwrap(), note.find("It gives you no permission").unwrap(), note.find(RULES).expect("the rules are in the note"), note.find("End of Cursio's note.").unwrap());
+    assert!(who < permission && permission < rules && rules + RULES.len() < end, "who it is, what that gives, what was decided, the end: {note}");
+    assert!(note.ends_with("End of Cursio's note. The user's own first message follows."), "it ends as every note of Cursio's does");
+    let wire = format!("{note}\n\n{WORDS}");
+    assert!(begins_with_the_note(&wire) && begins_with_the_standing_note(&wire));
+    assert_eq!(after_the_note(&wire), Some(WORDS), "a replay finds where the note ends, whatever the rules hold");
+    assert_eq!(displayed_user_text(&wire), WORDS, "and the window shows the person's words alone");
+}
+
+#[test]
+fn nothing_decided_or_only_space_leaves_the_note_exactly_as_it_is_without_them() {
+    let bare = standing_note("Mira", "reviews diffs");
+    for rules in ["", " ", "\n\n", " \n "] {
+        assert_eq!(standing_note_with("Mira", "reviews diffs", rules), bare, "{rules:?}");
+    }
+    let padded = standing_note_with("Mira", "reviews diffs", "\n  - Keep the ZIP\n\n");
+    assert_eq!(padded, standing_note_with("Mira", "reviews diffs", "- Keep the ZIP"), "the space around them is not told");
+    assert_eq!(padded.lines().count(), 7, "the head, who, what it gives, a blank line, the rule, a blank line and the end line: {padded}");
+}
+
+#[test]
+fn the_first_request_of_a_thread_carries_the_decisions_in_the_note_and_nothing_else_of_its_own() {
+    let note = standing_note_with("Mira", "reviews diffs", RULES);
+    let mut talk = Talk::new(bare_thread_of("omp"));
+    up_with(&mut talk, takes_none());
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    let mut held = Some(note.clone());
+    say(&mut talk, &take_prelude(&mut held, WORDS));
+    let sent = blocks_sent(&talk);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].concat(), format!("{note}\n\n{WORDS}"), "the request is the note with what was decided in it, and the words, to the byte");
+    assert!(held.is_none(), "and it goes once");
 }

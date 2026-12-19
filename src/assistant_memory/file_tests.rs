@@ -174,3 +174,20 @@ fn two_conversations_that_are_told_the_words_at_one_moment_are_both_marked() {
     }
     assert_eq!(memory.read().context(&world.all, &work(&world, "task-c")).items.len(), 1, "other work still is");
 }
+
+#[test]
+fn the_stamp_of_the_file_is_none_until_it_is_written_and_moves_with_each_change() {
+    let path = place("stamp");
+    let world = people();
+    let at = world.anchor(&world.mira, &world.app);
+    let memory = memory_at(&path);
+    assert_eq!(memory.stamp(), None, "a file that is not there has no stamp");
+    let id = memory.change(|book, now| book.save(&at, "Keep the ZIP", None, now)).unwrap();
+    let first = memory.stamp().expect("the file is there now");
+    assert_eq!(memory.stamp(), Some(first), "a look changes nothing");
+    memory.change(|book, now| book.save(&at, "Keep the ZIP and say so in the title", None, now)).unwrap();
+    let second = memory.stamp().expect("still there");
+    assert_ne!(second, first, "a longer file is another stamp, whatever the clock of the disk says");
+    memory.change(|book, _| book.remove(&id, 1).map(|_| ())).unwrap();
+    assert_ne!(memory.stamp(), Some(second), "and so is one that a decision was taken out of");
+}

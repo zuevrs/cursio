@@ -1,0 +1,93 @@
+//! What an assistant is told with the first message of a conversation: who it is, and what its person decided for it in the place it works in (`chat_ui::standing`).
+//!
+//! The decisions that a person said yes to for one assistant in one Project are made into the bounded words of `assistant_memory::context` for the Thread that asks, and for it alone: the assistant of its
+//! tie, the Project, the agent and the Computer of its tie, so that another assistant's words, the words of another Project of the same assistant, a decision that is for another agent, and anything that was
+//! taken back, put away or not yet said yes to are never in them. The window asks at each frame until the first words are said, and what it answers is made again from the decisions as they are NOW,
+//! so that a rule removed after the person pressed Return and before the agent was up is not told (`chat_ui::standing_latch`).
+//!
+//! Once a message has really taken the words, the decisions in them are marked as told to the conversation of the tie (`Memory::given`), so that a conversation that is gone back to is told what was added
+//! or changed since and never the same words again, and a card that takes a decision away can say how many conversations were told it. A Thread that waits for its tie when its first words go marks
+//! nothing, and tells them again with the first words after it is opened again. Nothing here is a permission: the words say so, and no grant is read or made from them.
+
+use super::assistants::Of;
+use super::*;
+use crate::assistant_memory::book::Book;
+use crate::assistant_memory::context::{Context as Words, Use};
+use crate::assistants::id::BindingId;
+use std::time::SystemTime;
+
+/// The decisions as this window last read them, and what their file looked like then.
+#[derive(Default)]
+pub(super) struct Seen {
+    stamp: Option<(SystemTime, u64)>,
+    book: Option<Rc<Book>>,
+}
+
+/// What the Thread of an assistant is told with its first words.
+pub(super) struct Made {
+    /// The note, as it is put in front of the person's words.
+    pub(super) note: String,
+    /// What it told of the decisions, to be marked as told once a message has taken it: none where it told none.
+    pub(super) told: Option<Told>,
+}
+
+/// The decisions that a note told, and whose work they were made for.
+#[derive(Clone)]
+pub(super) struct Told {
+    of: Of,
+    words: Words,
+}
+
+impl Of {
+    /// What the decisions are asked for: this work, for the conversation `key`. Words that are made before the conversation is known ask for the key none, and are marked for the one that it is.
+    fn using<'a>(&'a self, key: &'a str) -> Use<'a> {
+        Use { assistant: &self.assistant, project: &self.project, host: &self.host, agent: &self.agent, account: &self.account, key, binding: None }
+    }
+}
+
+impl Workspace {
+    /// What the assistant whose Thread `pane` is is told with the first message that the person says in it: the note of its name and its role as they are now, so that two assistants of one agent and one
+    /// model with two roles are not told the same, and the decisions that its person said yes to for it in the Project that the Thread works in, which the conversation was not told yet. None for every
+    /// other Thread, which is told nothing, and in a window of another Computer, which has no assistants.
+    pub(super) fn standing_of(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<Made> {
+        if self.machine.is_some() {
+            return None;
+        }
+        let look = self.assistants_seen();
+        let of = self.tie_of_pane(pane, &look.snapshot, cx)?;
+        let one = look.snapshot.get(&of.assistant)?;
+        let key = of.binding.as_ref().map_or("", BindingId::as_str);
+        let words = self.decisions_seen().context(&look.snapshot, &of.using(key));
+        let note = crate::acp::standing_note_with(&one.name, &one.role, &words.text);
+        let told = (!words.items.is_empty()).then(|| Told { of, words });
+        Some(Made { note, told })
+    }
+
+    /// A message took the note of the Thread `pane`, with the decisions in `told`: they are marked as told to the conversation that the Thread is of now (`Memory::given`). A Thread that does not hold a
+    /// conversation of the assistant yet, or is not the work that the words were made for any more (another assistant, Project or agent), marks nothing: what was not marked is told at the next first
+    /// message, and it is never marked as told to work that did not get it.
+    pub(super) fn standing_sent(&self, pane: PaneId, told: &Told, cx: &gpui_kit::App) {
+        let snapshot = self.assistants.store.read();
+        let Some(now) = self.tie_of_pane(pane, &snapshot, cx) else { return };
+        let Some(binding) = now.binding.as_ref() else { return };
+        if now.assistant != told.of.assistant || now.project != told.of.project || now.agent != told.of.agent {
+            return;
+        }
+        if self.assistants.notes.memory.given(&told.of.using(binding.as_str()), &told.words).is_ok() {
+            self.assistants.forget_decisions();
+        }
+    }
+
+    /// The decisions as the file holds them, read again only where it is not as it was (this window or another wrote it): the Thread asks at each frame until its first words are said.
+    fn decisions_seen(&self) -> Rc<Book> {
+        let memory = &self.assistants.notes.memory;
+        let stamp = memory.stamp();
+        let mut seen = self.assistants.told.borrow_mut();
+        if let Some(book) = seen.book.as_ref().filter(|_| seen.stamp == stamp) {
+            return book.clone();
+        }
+        let book = Rc::new(memory.read());
+        *seen = Seen { stamp, book: Some(book.clone()) };
+        book
+    }
+}

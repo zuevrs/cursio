@@ -1632,8 +1632,12 @@ mod delegate;
 // What an assistant keeps in mind and what it did in the background, on a card.
 mod assistant_notes;
 mod assistant_notes_background;
+// What the first message of a conversation with an assistant tells of who it is and of what its person decided for it (`chat_ui::standing`).
+mod assistant_told;
 #[cfg(all(test, feature = "offscreen"))]
 mod assistant_notes_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod assistant_told_tests;
 // What would be handed to an assistant named with `@` in a Thread, shown on a card before anything is handed over.
 mod handover_card;
 #[cfg(all(test, feature = "offscreen"))]

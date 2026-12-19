@@ -33,6 +33,13 @@ impl Memory {
         Memory { clock, ..self }
     }
 
+    /// What the file looks like from the outside, when it was written and how long it is, with nothing read of it: a window that holds a reading of the decisions looks at this to know that a window
+    /// wrote the file since, this one or another. None where the file is not there.
+    pub fn stamp(&self) -> Option<(std::time::SystemTime, u64)> {
+        let meta = std::fs::metadata(&self.file).ok()?;
+        Some((meta.modified().ok()?, meta.len()))
+    }
+
     /// The decisions as the file holds them now. A file that cannot be read is kept beside itself and the answer is none (`Book::found` says so); one that a newer build wrote is left as it is and the
     /// answer is none as well, until that build is back.
     pub fn read(&self) -> Book {
