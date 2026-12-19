@@ -187,3 +187,39 @@ fn the_keys_bound_again_do_not_turn_a_mode_on_twice_or_run_its_keys_twice(cx: &m
     one.press(cx, "ctrl-g h");
     assert_eq!(one.ran(), ["focus left"], "one interceptor and one answer for each action, however often the keys were bound");
 }
+
+#[gpui_kit::test]
+fn what_a_mode_that_is_on_would_do_with_a_key_is_asked_without_doing_it_and_only_where_the_mode_hears(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let _clock = widgets::step_clock_in_test();
+    let one = open(cx, &panes(), "Terminal");
+    let ask = |cx: &mut TestAppContext, keys: &str| {
+        let press = crate::testkit::keys::parse(keys).expect("a key");
+        cx.update_window(one.handle, |_, window, _| listen::mode_would(one.handle, &press, &window.context_stack())).expect("the window is open")
+    };
+    assert_eq!(ask(cx, "h"), None, "no mode is on: no key is a mode's");
+    one.press(cx, "ctrl-g");
+    let (name, does) = ask(cx, "h").expect("`h` is a key of the mode that is on");
+    assert_eq!(name, "panes");
+    assert!(!does.is_empty(), "the key's command is said in words");
+    assert_eq!(ask(cx, "x"), None, "a key that is none of the mode's goes on as if no mode were on");
+    assert!(one.ran().is_empty() && one.program().is_empty(), "nothing ran and nothing was typed for the asking: {:?} {:?}", one.ran(), one.program());
+    assert_eq!(on(one.handle).as_deref(), Some("panes"), "and the mode is as it was");
+    one.press(cx, "h");
+    assert_eq!(one.ran(), ["focus left"], "the key that was asked about does what the answer said, when it is pressed");
+}
+
+#[gpui_kit::test]
+fn a_mode_is_not_asked_for_where_it_does_not_hear_its_keys(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let _clock = widgets::step_clock_in_test();
+    // Where an agent is typed to a mode's keys are not heard unless it says so, and the question says the same.
+    let typed_to = open(cx, &panes(), "Composer");
+    typed_to.press(cx, "ctrl-g");
+    assert_eq!(on(typed_to.handle).as_deref(), Some("panes"));
+    let press = crate::testkit::keys::parse("h").expect("a key");
+    let asked = cx.update_window(typed_to.handle, |_, window, _| listen::mode_would(typed_to.handle, &press, &window.context_stack())).expect("the window is open");
+    assert_eq!(asked, None, "the field of a Thread is the agent's: the mode does not hear it");
+    typed_to.press(cx, "h");
+    assert!(typed_to.ran().is_empty(), "and the press is not the mode's: {:?}", typed_to.ran());
+}

@@ -26,7 +26,7 @@ use super::taps::Taps;
 use super::{edit, live};
 use crate::actions::{EnterKeyMode, KeyModeLeave};
 use crate::widgets;
-use gpui_kit::{AnyWindowHandle, App, Global, Keystroke, Subscription, Window};
+use gpui_kit::{AnyWindowHandle, App, Global, KeyContext, Keystroke, Subscription, Window};
 use std::cell::{Cell, RefCell};
 use std::time::Instant;
 
@@ -140,6 +140,26 @@ pub fn active_mode(window: AnyWindowHandle) -> Option<String> {
 pub fn mode_anywhere() -> Option<String> {
     let name = MODE.with(|on| on.borrow().switch.active().map(str::to_string))?;
     live::modes().named(&name).map(|mode| mode.name.clone())
+}
+
+/// What the key mode that is on in `window` would do with `press`, where the keyboard is (`stack`: the contexts of the element that has it), asked as a dry run for `Explain a shortcut`, which holds the
+/// window's own hearing back while it waits (`hold`): the mode is not changed and nothing runs. The name of the mode and what the key does, in the window's words; none where no mode is on in the
+/// window or the press is none of the mode's (it goes on as if no mode were on), which is what `mode_heard` decides with the same question.
+pub fn mode_would(window: AnyWindowHandle, press: &Keystroke, stack: &[KeyContext]) -> Option<(String, String)> {
+    let name = MODE.with(|on| {
+        let on = on.borrow();
+        if on.window == Some(window) { on.switch.active().map(str::to_string) } else { None }
+    })?;
+    let modes = live::modes();
+    let mode = modes.named(&name)?;
+    let chord = Chord::new(edit::mods_of(press), &press.key);
+    let place = modes::place(|word| stack.iter().any(|context| context.contains(word)));
+    let does = match mode.hear(&chord, place, live::layout().as_deref()) {
+        modes::Heard::Pass => return None,
+        modes::Heard::Do(does) => does,
+        modes::Heard::Leave => modes::Does::Leave,
+    };
+    Some((mode.name.clone(), modes::words_of(&does)))
 }
 
 /// Turns the key mode `name` on in `window`, in place of any that is on. False, and nothing changed, when the file defines no mode of that name.

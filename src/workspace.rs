@@ -1263,6 +1263,9 @@ mod key_run_tests;
 // `Explain a shortcut`: the next press is said in a line and run by nobody, and each end of the wait leaves the next press to go where it goes.
 #[cfg(all(test, feature = "offscreen"))]
 mod explain_key_window_tests;
+// What the answer says against where the press really goes: Russian presses, the keyboard moving between a Terminal and a Thread, two commands on one key, a key mode, and what is kept.
+#[cfg(all(test, feature = "offscreen"))]
+mod explain_key_recipient_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod key_mode_palette_tests;
 // The window as the editor of a colour scheme sees it: the preview and the way back (`build185_rex_theme_editor`).

@@ -95,6 +95,42 @@ pub(super) fn picks_row(pc: bool, keys: &Keystroke) -> Option<usize> {
     Some(usize::from(digit - b'1'))
 }
 
+/// Whether a press is Control-C, which stops the agent as it does on the screen of a program: the field has no use for it.
+pub(super) fn interrupts(keys: &Keystroke) -> bool {
+    keys.key == "c" && keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt
+}
+
+/// What the Thread's own listener (the `on_key_down` of its body, `render.rs`) does with a press that no row of the table has, in the words of a command: the keys that it reads whoever of the Thread has
+/// the keyboard, and of which the field of text gets nothing. It asks the very questions that the listener asks, so that `Explain a shortcut` says where the press really goes. The keys that
+/// are read only while something is up (the card that asks, a sheet, the bar of the find) are not here: Escape ends the explanation, and the others depend on what is on the screen.
+fn read_by_the_thread(pc: bool, keys: &Keystroke) -> Option<&'static str> {
+    if interrupts(keys) {
+        Some(tr!("Stop the Agent"))
+    } else if super::render::opens_the_plan(pc, keys) {
+        Some(tr!("Show or hide the plan"))
+    } else if super::render::opens_the_models(pc, keys) {
+        Some(tr!("Change model, effort or mode"))
+    } else if cycles_the_effort(pc, keys) {
+        Some(tr!("Switch to the next level of thinking"))
+    } else if opens_the_access(pc, keys) {
+        Some(tr!("Pick the access"))
+    } else if let Some(forward) = super::render::steps_the_find(keys) {
+        Some(if forward { tr!("Find next") } else { tr!("Find previous") })
+    } else if edits_the_nearest(pc, keys) {
+        Some(tr!("Edit message"))
+    } else {
+        None
+    }
+}
+
+impl ChatView {
+    /// What a Thread does by itself with `keys`, when it is one of the keys that it reads and no row of the table has (`read_by_the_thread`): for `Explain a shortcut`, which says where a press really
+    /// goes. The same in every Thread, so it asks no one.
+    pub(crate) fn reads_by_itself(keys: &Keystroke) -> Option<&'static str> {
+        read_by_the_thread(crate::keymap::windows::windows_keys(), keys)
+    }
+}
+
 /// The level after the one that is in use, round to the first after the last: none where there is no other level to go to, and the first where the agent has not said which one is in use.
 pub(super) fn next_level(rows: &[Pick]) -> Option<&Pick> {
     if rows.len() < 2 {
@@ -256,5 +292,44 @@ mod tests {
         ] {
             assert!(!option_types_a_letter(&keys(typed)), "{typed} ({why}) leaves the chord");
         }
+    }
+
+    #[test]
+    fn the_keys_that_the_thread_reads_by_itself_are_told_with_the_command_each_is_and_a_key_of_the_field_is_not() {
+        let mut told = Vec::new();
+        for (text, what) in [
+            ("ctrl-c", "the agent is stopped"),
+            ("alt-cmd-l", "the plan"),
+            ("cmd-/", "the menu of the model"),
+            ("cmd-shift-/", "the level of thinking"),
+            ("cmd-.", "the access"),
+            ("f3", "the find, forward"),
+            ("shift-f3", "the find, back"),
+            ("cmd-shift-i", "the nearest message"),
+        ] {
+            let words = read_by_the_thread(false, &keys(text));
+            assert!(words.is_some(), "{text} ({what}) is read by the Thread");
+            told.push(words);
+        }
+        told.dedup();
+        assert_eq!(told.len(), 8, "each of the eight is a command of its own: {told:?}");
+        for (text, why) in [
+            ("a", "a letter"),
+            ("a->\u{43b}", "a letter of another alphabet"),
+            ("enter", "the field's own"),
+            ("cmd-k", "a command of the table"),
+            ("cmd-shift-p", "a command of the table"),
+            ("ctrl-alt-l", "another system's key for the plan"),
+            ("alt-f3", "Option with F3 is another key"),
+        ] {
+            assert_eq!(read_by_the_thread(false, &keys(text)), None, "{text} ({why}) is no key that the Thread reads by itself");
+        }
+    }
+
+    #[test]
+    fn a_pc_reads_the_same_keys_by_its_own_secondary_key() {
+        assert!(read_by_the_thread(true, &keys("ctrl-/")).is_some(), "Control-/ opens the menu of the model there");
+        assert!(read_by_the_thread(true, &keys("ctrl-.")).is_some(), "Control-. opens the access");
+        assert_eq!(read_by_the_thread(true, &keys("cmd-/")), None, "Command is no key of a PC's");
     }
 }

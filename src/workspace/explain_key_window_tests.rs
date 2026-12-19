@@ -33,17 +33,22 @@ impl Drop for InFront {
     }
 }
 
-struct Scene {
+pub(super) struct Scene {
     _guard: crate::probe::WindowGuard,
     _front: InFront,
-    handle: AnyWindowHandle,
-    ws: Entity<Workspace>,
+    pub(super) handle: AnyWindowHandle,
+    pub(super) ws: Entity<Workspace>,
     /// How many times a press of F9 reached its action.
-    reached: Rc<Cell<usize>>,
+    pub(super) reached: Rc<Cell<usize>>,
 }
 
 /// A window of one tab and two panes (stand-ins: nothing runs in them) with the app's keys bound, and F9 bound to an action of the test's own.
 fn scene(cx: &mut TestAppContext) -> Scene {
+    scene_with(cx, &crate::config::KeysConfig::default())
+}
+
+/// The same window with the keys of `keys` bound as the app binds them (a prefix, a key mode).
+pub(super) fn scene_with(cx: &mut TestAppContext, keys: &crate::config::KeysConfig) -> Scene {
     listen::reset();
     let front = InFront::new();
     let (guard, handle, ws) = window(cx, |window, cx| {
@@ -54,7 +59,7 @@ fn scene(cx: &mut TestAppContext) -> Scene {
     let reached = Rc::new(Cell::new(0));
     let seen = reached.clone();
     cx.update(|cx| {
-        crate::app::bind_keys_with(cx, &crate::config::KeysConfig::default());
+        crate::app::bind_keys_with(cx, keys);
         cx.bind_keys([gpui_kit::KeyBinding::new("f9", Probed, None)]);
         cx.on_action(move |_: &Probed, _| seen.set(seen.get() + 1));
     });
@@ -65,7 +70,7 @@ fn scene(cx: &mut TestAppContext) -> Scene {
 }
 
 /// A frame is drawn twice, as a window on the screen has drawn before a key is pressed in it: an action goes to what the last frame put under the keyboard.
-fn settle(cx: &mut TestAppContext, scene: &Scene) {
+pub(super) fn settle(cx: &mut TestAppContext, scene: &Scene) {
     cx.update_window(scene.handle, |_, window, cx| {
         window.render_frame(cx);
         window.render_frame(cx);
@@ -74,13 +79,13 @@ fn settle(cx: &mut TestAppContext, scene: &Scene) {
 }
 
 /// `Explain a shortcut` is run, as the palette's row runs it.
-fn ask(cx: &mut TestAppContext, scene: &Scene) {
+pub(super) fn ask(cx: &mut TestAppContext, scene: &Scene) {
     cx.update_window(scene.handle, |_, window, cx| scene.ws.update(cx, |ws, cx| ws.run_command(Command::ExplainShortcut, window, cx))).expect("the window is open");
     settle(cx, scene);
 }
 
 /// Keys are pressed as the keyboard makes them, through the window's own input path.
-fn press(cx: &mut TestAppContext, scene: &Scene, keys: &str) {
+pub(super) fn press(cx: &mut TestAppContext, scene: &Scene, keys: &str) {
     settle(cx, scene);
     cx.simulate_keystrokes(scene.handle, keys);
     cx.run_until_parked();
@@ -88,20 +93,20 @@ fn press(cx: &mut TestAppContext, scene: &Scene, keys: &str) {
 }
 
 /// A modifier tapped by itself, which the keyboard reports as a press of the modifier's own key.
-fn tap(cx: &mut TestAppContext, scene: &Scene, key: &str) {
+pub(super) fn tap(cx: &mut TestAppContext, scene: &Scene, key: &str) {
     cx.dispatch_keystroke(scene.handle, gpui_kit::Keystroke { modifiers: gpui_kit::Modifiers::default(), key: key.to_string(), key_char: None });
     cx.run_until_parked();
 }
 
-fn waiting(cx: &mut TestAppContext, scene: &Scene) -> bool {
+pub(super) fn waiting(cx: &mut TestAppContext, scene: &Scene) -> bool {
     scene.ws.read_with(cx, |ws, _| ws.explaining_a_shortcut())
 }
 
-fn line(cx: &mut TestAppContext, scene: &Scene) -> Option<String> {
+pub(super) fn line(cx: &mut TestAppContext, scene: &Scene) -> Option<String> {
     scene.ws.read_with(cx, |ws, _| ws.notice_text_for_test())
 }
 
-fn palette_is_open(cx: &mut TestAppContext, scene: &Scene) -> bool {
+pub(super) fn palette_is_open(cx: &mut TestAppContext, scene: &Scene) -> bool {
     scene.ws.read_with(cx, |ws, _| ws.palette.is_some())
 }
 

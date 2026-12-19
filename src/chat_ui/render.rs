@@ -8,7 +8,7 @@ use crate::design::{Form, Shaped};
 /// Control-Alt-L on a PC (`windows::secondary`: a PC read the Windows key here, which the system keeps for itself and no person holds for a chord). The other system's
 /// secondary key (Control on a Mac, the Windows key on a PC) and Shift are no part of it. On a PC, Control and Alt together is also what the AltGr key of a keyboard sends, and
 /// where that key types a letter with the L (`ł` on a Polish one) the press is the letter, which the field takes, and not the chord. A Mac reads the press as it always did.
-fn opens_the_plan(pc: bool, keys: &Keystroke) -> bool {
+pub(super) fn opens_the_plan(pc: bool, keys: &Keystroke) -> bool {
     let held = &keys.modifiers;
     keys.key == "l"
         && crate::keymap::windows::secondary_as(pc, held)
@@ -20,13 +20,13 @@ fn opens_the_plan(pc: bool, keys: &Keystroke) -> bool {
 
 /// Whether a press opens the first menu of the model from the field (the owner's A959, P4; Cursor's key): the secondary key of the system and the slash, and no other modifier:
 /// Command-/ on a Mac and Control-/ on a PC. The table binds neither, and nothing in the Thread read them before.
-fn opens_the_models(pc: bool, keys: &Keystroke) -> bool {
+pub(super) fn opens_the_models(pc: bool, keys: &Keystroke) -> bool {
     keys.key == "/" && crate::keymap::windows::secondary_alone_as(pc, &keys.modifiers)
 }
 
 /// Whether a press steps the find, and which way: F3 is the next match (b3571) and Shift-F3 the one before it (b3655), as Command-G and Shift-Command-G are. No other chord with it is (Option and
 /// Control with F3 are other keys, and Command is the system's).
-fn steps_the_find(keys: &Keystroke) -> Option<bool> {
+pub(super) fn steps_the_find(keys: &Keystroke) -> Option<bool> {
     let held = &keys.modifiers;
     (keys.key == "f3" && !held.control && !held.platform && !held.alt).then_some(!held.shift)
 }
@@ -1803,7 +1803,7 @@ impl ChatView {
                         && plain
                         && this.empty
                         && this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some());
-                    let interrupt = keys.key == "c" && keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt;
+                    let interrupt = field_keys::interrupts(keys);
                     if escape || interrupt {
                         this.stop(cx);
                         cx.stop_propagation();

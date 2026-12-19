@@ -186,3 +186,47 @@ fn the_prefix_and_the_first_key_of_a_sequence_are_said_before_the_keymap_is_aske
     assert_eq!(in_thread.starts, None, "{in_thread:?}");
     assert_eq!(in_thread.goes_to, Some(Where::Thread));
 }
+
+#[gpui_kit::test]
+fn a_key_of_a_key_mode_that_is_on_is_said_to_be_the_modes_before_the_prefix_and_the_keymap_and_the_pane_is_given_nothing(cx: &mut TestAppContext) {
+    bound(cx);
+    let none = Armed::default();
+    let plain = said_in(cx, &press("cmd-shift-p"), "Terminal", Where::Terminal, &none, None);
+    assert!(!plain.holders.is_empty(), "{plain:?}");
+    let in_mode = plain.clone().in_key_mode("panes", "Focus pane left");
+    assert_eq!(in_mode.starts, Some(Starts::Mode("panes".to_string(), "Focus pane left".to_string())), "{in_mode:?}");
+    assert_eq!(in_mode.goes_to, None, "the pane is not given it");
+    assert_eq!(in_mode.holders, plain.holders, "what the keymap has stays told: it is what runs when no mode is on");
+    let words = in_mode.words();
+    assert!(words.contains("panes") && words.contains("Focus pane left"), "the line names the mode and what its key does: {words}");
+
+    // The mode hears before the prefix does: a key that is both is the mode's.
+    let prefix = Armed { prefix: Some(chord("ctrl-a")), ..Armed::default() };
+    let both = said_in(cx, &press("ctrl-a"), "Terminal", Where::Terminal, &prefix, None).in_key_mode("panes", "Zoom pane");
+    assert!(matches!(both.starts, Some(Starts::Mode(..))), "{both:?}");
+}
+
+#[gpui_kit::test]
+fn a_key_that_the_pane_reads_by_itself_is_the_last_place_of_the_press_and_not_the_field(cx: &mut TestAppContext) {
+    bound(cx);
+    let none = Armed::default();
+    // No command has the key: what the pane reads is the answer, and the field gets nothing of it.
+    let bare = said_in(cx, &press("f3"), "Chat", Where::Thread, &none, None);
+    assert_eq!(bare.goes_to, Some(Where::Thread), "{bare:?}");
+    let read = bare.read_by_the_pane("Find next", Place::Thread);
+    assert_eq!(read.goes_to, None, "{read:?}");
+    assert_eq!(first(&read), Some(("Find next", Some(Place::Thread))));
+
+    // A command has the key: the pane's reading stands behind it, as a press that is passed on reaches it.
+    let held = said_in(cx, &press("cmd-g"), "Chat", Where::Thread, &none, None).read_by_the_pane("Stop the Agent", Place::Thread);
+    assert!(held.holders.len() >= 2, "{held:?}");
+    assert_eq!(held.holders.last().map(|last| last.title.as_str()), Some("Stop the Agent"), "the pane has the press last");
+    let again = held.clone().read_by_the_pane("Stop the Agent", Place::Thread);
+    assert_eq!(again.holders, held.holders, "the same reading is told once");
+
+    // A key that the window's own listener takes first never gets to the pane.
+    let prefix = Armed { prefix: Some(chord("ctrl-a")), ..Armed::default() };
+    let taken = said_in(cx, &press("ctrl-a"), "Chat", Where::Thread, &prefix, None).read_by_the_pane("Stop the Agent", Place::Thread);
+    assert_eq!(taken.starts, Some(Starts::Prefix), "{taken:?}");
+    assert!(taken.holders.iter().all(|held| held.title != "Stop the Agent"), "{taken:?}");
+}

@@ -12374,6 +12374,9 @@ this place	это место
 On this keyboard {keys} stands for {bound}	На этой клавиатуре {keys} заменяет {bound}
 {command} has the same key and never gets it	У команды {command} та же клавиша, но она её не получает
 When no next key comes, {command} runs	Если следующей клавиши нет, запускается {command}
+{keys} runs {command} in the key mode {mode}, and the pane is not given it	{keys} запускает {command} в режиме клавиш «{mode}», и панель её не получает
+Show or hide the plan	Показать или скрыть план
+Pick the access	Выбрать доступ
 A password is being typed here, so no key is listened for	Здесь вводят пароль, поэтому клавиши не слушаются
 Press the shortcut to explain. Esc cancels	Нажмите сочетание, чтобы его объяснить. Esc — отмена
 Explain a shortcut	Объяснить сочетание клавиш

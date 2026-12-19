@@ -626,6 +626,16 @@ impl Workspace {
         cx.notify();
     }
 
+    /// `tell_to_read` for words that name what was just pressed (`Explain a shortcut`): the line at the foot says them for as long as they are read, and the list of notices, which keeps
+    /// what the foot says, does not take them in, so that a letter that was typed is written down nowhere.
+    pub fn tell_to_read_unlisted(&mut self, text: String, cx: &mut Context<Self>) {
+        self.drop_notes_saying(&text);
+        if let Some(timer) = self.notices.tell_to_read(&text) {
+            self.notice_timer(timer, cx);
+        }
+        cx.notify();
+    }
+
     /// What a script says in the window (`notice`, `note` and `toast` of `harness.rs`): the words at a level, in the line at the foot, as the note of the pane in front, or as the
     /// message of the plugin that the script names with `plugin` (its key and its name; what comes after a `|` is the message's second line). They go the way the code's own words go. The
     /// level `offer` or `ask` makes the line at the foot one with the button of a worktree that a task left behind (`Remove worktree`, of a folder that is not there), which goes by itself or waits.

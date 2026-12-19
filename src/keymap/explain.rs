@@ -90,13 +90,15 @@ impl Holder {
     }
 }
 
-/// What the window waits for after the press, which no command of the keymap is asked about: the listener reads it before the keymap does.
+/// What the window's own listener takes the press for before the keymap is asked about it: what it waits for after it (a prefix, the first key of a sequence), or a key of the key mode that is on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Starts {
     /// The press is the prefix: the key after it picks a command, and the pane is not given it.
     Prefix,
     /// The press is the first key of a sequence of this command.
     Sequence(&'static str),
+    /// The press is a key of the key mode that is on, which hears it before the prefix and the keymap do: the name of the mode and what its key does, in the window's words (`listen::mode_would`).
+    Mode(String, String),
 }
 
 /// What a press comes to.
@@ -211,12 +213,34 @@ fn plain_words(action: &str) -> String {
 }
 
 impl Said {
+    /// The press is a key of the key mode that is on (`listen::mode_would`): the mode hears it before the prefix, the sequences and the keymap, so its command is the one that runs and the pane is given
+    /// nothing. What the keymap has for the press stays told behind it: it is what runs when no mode is on.
+    pub fn in_key_mode(mut self, mode: &str, does: &str) -> Said {
+        self.starts = Some(Starts::Mode(mode.to_string(), does.to_string()));
+        self.goes_to = None;
+        self
+    }
+
+    /// The pane reads the press by itself (the keys of a Thread's own, which no row of the table has): that is the last place the press goes to, behind the commands of the keymap, which have it first
+    /// and pass it on only if they do not take it. It is not the field of text that gets the press then. A press that the window's listener takes first (a prefix, a sequence, a mode) never gets to the pane.
+    pub fn read_by_the_pane(mut self, what: &str, place: Place) -> Said {
+        if self.starts.is_some() {
+            return self;
+        }
+        if !self.holders.iter().any(|held| held.title == what && held.place == Some(place)) {
+            self.holders.push(Holder { title: what.to_string(), place: Some(place), bound: None });
+        }
+        self.goes_to = None;
+        self
+    }
+
     /// The whole answer in one line, in the order a person asks: what the key does, and then what is behind it.
     pub fn words(&self) -> String {
         let keys = self.received.as_str();
         let first = match (&self.starts, self.holders.first(), self.goes_to) {
             (Some(Starts::Prefix), _, _) => tr_f!("{keys} is the prefix: the key after it picks a command, and the pane is not given it", keys = keys),
             (Some(Starts::Sequence(command)), _, _) => tr_f!("{keys} starts the keys of {command}: the next keys follow one after another", keys = keys, command = *command),
+            (Some(Starts::Mode(mode, does)), _, _) => tr_f!("{keys} runs {command} in the key mode {mode}, and the pane is not given it", keys = keys, command = does, mode = mode),
             (None, Some(first), _) => {
                 let others: Vec<String> = self.holders.iter().skip(1).map(Holder::said).collect();
                 if others.is_empty() {
@@ -233,7 +257,7 @@ impl Said {
         let stands_for = self.holders.first().and_then(|held| held.bound.as_deref()).filter(|_| self.starts.is_none());
         let stands_for = stands_for.map(|bound| tr_f!("On this keyboard {keys} stands for {bound}", keys = keys, bound = bound));
         let behind = match (&self.starts, self.holders.first()) {
-            (Some(Starts::Prefix), Some(held)) => Some(tr_f!("{command} has the same key and never gets it", command = held.said())),
+            (Some(Starts::Prefix) | Some(Starts::Mode(..)), Some(held)) => Some(tr_f!("{command} has the same key and never gets it", command = held.said())),
             (Some(Starts::Sequence(_)), Some(held)) => Some(tr_f!("When no next key comes, {command} runs", command = held.said())),
             _ => None,
         };
