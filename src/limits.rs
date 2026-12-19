@@ -2598,6 +2598,8 @@ mod fresh;
 mod last;
 // Whose a reading of the limits is: the login that an agent is on, which the feed, the kept readings and the questions put to the agents all go by (`login.rs`).
 mod login;
+// Which copy of an agent's program a question about its plan is put to, and whether its answer is still for the copy that is selected (`source.rs`).
+mod source;
 // Antigravity's quotas, which a person asks its CLI for (`antigravity_ask.rs`).
 mod antigravity_ask;
 mod codex_ask;
@@ -2781,3 +2783,8 @@ mod rollback_tests;
 /// the week and the month, and when one of two accounts is told a new reading.
 #[cfg(test)]
 mod bars_and_ring_tests;
+
+/// With two copies of one agent on the computer, a question about the plan goes to the selected copy and an answer of a copy that is not selected any more is let go of: a late answer or refusal of the first
+/// is not said of the second, and the second's own refusal and answer, when it is asked again, are.
+#[cfg(test)]
+mod source_tests;

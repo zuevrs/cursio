@@ -66,6 +66,14 @@ impl Which {
         }
     }
 
+    /// The agent as the cards know it: the program that is asked is the one that its card names (`VendorSpec::tui_binary`).
+    const fn vendor(self) -> VendorId {
+        match self {
+            Which::Grok => VendorId::Grok,
+            Which::Omp => VendorId::Omp,
+        }
+    }
+
     /// The place of the agent in the lists that are kept for both.
     const fn at(self) -> usize {
         match self {
@@ -76,10 +84,7 @@ impl Which {
 
     #[cfg(not(test))]
     fn binary(self) -> &'static str {
-        match self {
-            Which::Grok => VendorId::Grok.spec().tui_binary,
-            Which::Omp => VendorId::Omp.spec().tui_binary,
-        }
+        self.vendor().spec().tui_binary
     }
 
     /// How the agent's document is read.
@@ -300,7 +305,8 @@ fn start(which: Which, pressed: bool) -> bool {
     }
     in_the_background(move || {
         let on = super::login::on(which.product());
-        settle(which, ask(which, &on), super::now(), pressed, &on.login)
+        let program = super::source::selected(which.vendor());
+        finish(which, ask(which, &on, &program), super::now(), pressed, &on.login, &program)
     });
     true
 }
@@ -314,6 +320,19 @@ fn in_the_background(job: impl FnOnce() + Send + 'static) {
 #[cfg(test)]
 fn in_the_background(job: impl FnOnce() + Send + 'static) {
     job();
+}
+
+/// What follows the end of a question that was put to the copy `program` of the agent on the login `asked_on`: where another copy is the selected one by now, the answer is let go of, with nothing said of it
+/// and the end of the question not counted, so that the selected copy is asked at the next tick of the window (`source::left_behind`, `codex_ask::finish`); else `settle` takes it.
+pub(super) fn finish(which: Which, outcome: Result<Limits, Failure>, now: i64, pressed: bool, asked_on: &str, program: &Path) {
+    if super::source::left_behind(which.vendor(), which.who(), program) {
+        with_book(which, |book| {
+            book.standing = Standing::Idle;
+            book.finished = None;
+        });
+        return;
+    }
+    settle(which, outcome, now, pressed, asked_on);
 }
 
 /// What follows an answer: what the agent said goes where `read` and the feed take it from, and what went wrong is kept for the card to say where a person pressed the sign. Either way the time of the end is
@@ -362,17 +381,17 @@ fn put_in_the_feed(which: Which, told: Limits) {
 #[cfg(test)]
 fn put_in_the_feed(_: Which, _: Limits) {}
 
-/// The question, on the program that this computer has. It is started and read as Antigravity's CLI is (`antigravity_ask::run_text_on`: no terminal, a group of its own, a deadline, what it prints on both
-/// streams read), with the folder of Cursio's own as its place and no word of any Thread.
+/// The question, to the copy of the program that is selected (`program`, from `source::selected`). It is started and read as Antigravity's CLI is (`antigravity_ask::run_text_on`: no terminal, a group of its
+/// own, a deadline, what it prints on both streams read), with the folder of Cursio's own as its place and no word of any Thread.
 #[cfg(not(test))]
-fn ask(which: Which, on: &super::login::On) -> Result<Limits, Failure> {
-    let (text, success) = run_text_on(&Launch { program: crate::agents::on_path(which.binary()), args: which.args() }, WITHIN, on.env.as_ref())?;
+fn ask(which: Which, on: &super::login::On, program: &Path) -> Result<Limits, Failure> {
+    let (text, success) = run_text_on(&Launch { program: program.to_path_buf(), args: which.args() }, WITHIN, on.env.as_ref())?;
     usage_json::read(which.style(), &text, success, super::now())
 }
 
 /// A build for a test starts nothing: the question is answered what the test said (`answer_in_test`), or that the program is not installed.
 #[cfg(test)]
-fn ask(which: Which, _: &super::login::On) -> Result<Limits, Failure> {
+fn ask(which: Which, _: &super::login::On, _: &Path) -> Result<Limits, Failure> {
     ANSWERS.with(|answers| answers.borrow()[which.at()].clone()).unwrap_or(Err(Failure::NotInstalled))
 }
 

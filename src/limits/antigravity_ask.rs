@@ -17,8 +17,9 @@
 
 use super::codex_ask::Launch;
 use super::{Ask, Limits, Period, Window};
+use crate::vendors::VendorId;
 use std::io::{BufRead as _, BufReader, Read as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 #[cfg(not(test))]
@@ -141,7 +142,7 @@ pub fn can_ask(name: &str) -> bool {
 /// are not walked on the thread that draws it.
 #[cfg(not(test))]
 pub fn installed() -> bool {
-    crate::agents::kept_there("agy")
+    crate::agents::kept_there(VendorId::Antigravity.spec().tui_binary)
 }
 
 #[cfg(test)]
@@ -227,7 +228,8 @@ pub fn ask_now(name: &str) -> bool {
     }
     in_the_background(|| {
         let on = super::login::on(crate::sessions::Product::Antigravity);
-        settle(ask(&on), super::now(), &on.login)
+        let program = super::source::selected(VendorId::Antigravity);
+        finish(ask(&on, &program), super::now(), &on.login, &program)
     });
     true
 }
@@ -241,6 +243,16 @@ fn in_the_background(job: impl FnOnce() + Send + 'static) {
 #[cfg(test)]
 fn in_the_background(job: impl FnOnce() + Send + 'static) {
     job();
+}
+
+/// What follows the end of a question that was put to the copy `program` of Antigravity on the login `asked_on`: where another copy is the selected one by now, the answer is let go of, with nothing said of it,
+/// and the selected copy is asked at the next tick of the window (`source::left_behind`, `codex_ask::finish`); else `settle` takes it.
+pub(super) fn finish(outcome: Result<Limits, Failure>, now: i64, asked_on: &str, program: &Path) {
+    if super::source::left_behind(VendorId::Antigravity, "Antigravity", program) {
+        with_book(|book| book.standing = Standing::Idle);
+        return;
+    }
+    settle(outcome, now, asked_on);
 }
 
 /// What follows an answer: what Antigravity said goes where `read` and the feed take it from, and what went wrong is kept for the card to say. The question was put to the login that was in use when it began
@@ -282,15 +294,15 @@ fn asking(program: PathBuf) -> Launch {
     Launch { program, args: vec!["-p".to_string(), "/usage".to_string()] }
 }
 
-/// The question, on the Antigravity that this computer has, on the account that is in use (`on`).
+/// The question, to the copy of Antigravity that is selected (`program`, from `source::selected`), on the account that is in use (`on`).
 #[cfg(not(test))]
-fn ask(on: &super::login::On) -> Result<Limits, Failure> {
-    run_on(&asking(crate::agents::on_path("agy")), WITHIN, super::now(), on.env.as_ref())
+fn ask(on: &super::login::On, program: &Path) -> Result<Limits, Failure> {
+    run_on(&asking(program.to_path_buf()), WITHIN, super::now(), on.env.as_ref())
 }
 
 /// A build for a test starts nothing: the question is answered what the test said (`answer_in_test`), or that there is no Antigravity.
 #[cfg(test)]
-fn ask(_: &super::login::On) -> Result<Limits, Failure> {
+fn ask(_: &super::login::On, _: &Path) -> Result<Limits, Failure> {
     ANSWER.with(|answer| answer.borrow().clone()).unwrap_or(Err(Failure::NotInstalled))
 }
 
@@ -1109,6 +1121,6 @@ mod tests {
     #[test]
     fn with_no_answer_given_a_build_for_a_test_starts_no_program() {
         ANSWER.with(|answer| assert!(answer.borrow().is_none()));
-        assert_eq!(ask(&crate::limits::login::On::own()), Err(Failure::NotInstalled));
+        assert_eq!(ask(&crate::limits::login::On::own(), Path::new("agy")), Err(Failure::NotInstalled));
     }
 }

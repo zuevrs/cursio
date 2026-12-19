@@ -9,12 +9,13 @@
 //! is a plain function of lines and a writer, so it is tested without a program; `run` is tried with a stand-in that is a few lines of `sh` (of PowerShell on Windows).
 
 use super::{Limits, parse_codex_rate_limits_read};
+use crate::vendors::VendorId;
 use serde_json::{Value, json};
 use std::io::Write;
 // What `run` and `Launch` use: they are built where the question is asked, and for the tests of `run`, which start a stand-in (a few lines of `sh`, or of PowerShell).
 use std::{
     io::{BufRead as _, BufReader, Read as _},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Stdio,
 };
 #[cfg(not(test))]
@@ -190,7 +191,8 @@ pub fn ask_now(name: &str) -> bool {
     }
     in_the_background(|| {
         let on = super::login::on(crate::sessions::Product::Codex);
-        settle(ask(&on), super::now(), &on.login)
+        let program = super::source::selected(VendorId::Codex);
+        finish(ask(&on, &program), super::now(), &on.login, &program)
     });
     true
 }
@@ -204,6 +206,16 @@ fn in_the_background(job: impl FnOnce() + Send + 'static) {
 #[cfg(test)]
 fn in_the_background(job: impl FnOnce() + Send + 'static) {
     job();
+}
+
+/// What follows the end of a question that was put to the copy `program` of Codex on the login `asked_on`: where another copy is the selected one by now, the answer is that copy's to give and not this one's,
+/// so it is let go of, with nothing said of it (not what it told and not why it failed), and the selected copy is asked at the next tick of the window (`source::left_behind`); else `settle` takes it.
+pub(super) fn finish(outcome: Result<Limits, Failure>, now: i64, asked_on: &str, program: &Path) {
+    if super::source::left_behind(VendorId::Codex, "Codex", program) {
+        with_standing(|standing| *standing = Standing::Idle);
+        return;
+    }
+    settle(outcome, now, asked_on);
 }
 
 /// What follows an answer: what Codex said goes where `read` and the feed take it from, and what went wrong is kept for the card to say. The question was put to the login that was in use when it began
@@ -240,15 +252,15 @@ fn put_in_the_feed(told: Limits, now: i64) {
 #[cfg(test)]
 fn put_in_the_feed(_: Limits, _: i64) {}
 
-/// The question, on the Codex that this computer has, on the account that is in use (`on`).
+/// The question, to the copy of Codex that is selected (`program`, from `source::selected`), on the account that is in use (`on`).
 #[cfg(not(test))]
-fn ask(on: &super::login::On) -> Result<Limits, Failure> {
-    run_on(&Launch { program: crate::agents::on_path("codex"), args: vec!["app-server".to_string()] }, WITHIN, super::now(), on.env.as_ref())
+fn ask(on: &super::login::On, program: &Path) -> Result<Limits, Failure> {
+    run_on(&Launch { program: program.to_path_buf(), args: vec!["app-server".to_string()] }, WITHIN, super::now(), on.env.as_ref())
 }
 
 /// A build for a test starts nothing: the question is answered what the test said (`answer_in_test`), or that there is no Codex.
 #[cfg(test)]
-fn ask(_: &super::login::On) -> Result<Limits, Failure> {
+fn ask(_: &super::login::On, _: &Path) -> Result<Limits, Failure> {
     ANSWER.with(|answer| answer.borrow().clone()).unwrap_or(Err(Failure::NotInstalled))
 }
 
@@ -644,6 +656,6 @@ mod tests {
     fn with_no_answer_given_a_build_for_a_test_starts_no_program() {
         // `ask` in a test never reaches `Command`: with nothing said it is "not installed", and that is what the real asker would say with no `codex` in the PATH.
         ANSWER.with(|answer| assert!(answer.borrow().is_none()));
-        assert_eq!(ask(&crate::limits::login::On::own()), Err(Failure::NotInstalled));
+        assert_eq!(ask(&crate::limits::login::On::own(), Path::new("codex")), Err(Failure::NotInstalled));
     }
 }

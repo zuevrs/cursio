@@ -117,8 +117,9 @@ pub(super) fn note(name: &str, outcome: Outcome) {
     }
 }
 
-/// Lets go of what the last question put to the agent of this name came to, and of when it was last asked, for the login that was left (`limits::forget_asked`): a sign-in that was asked for, or a plan that
-/// had no limits, is that login's and not the one now in use, and the login now in use has not been asked, so the window asks it at its next tick.
+/// Lets go of what the last question put to the agent of this name came to, and of when it was last asked, for the login that was left (`limits::forget_asked`) or the copy of its program that was left
+/// behind (`source::left_behind`): a sign-in that was asked for, or a plan that had no limits, is that login's and not the one now in use, and a refusal is that copy's and not the one that is selected; the
+/// login now in use, and the copy now selected, have not been asked, so the window asks them at its next tick.
 pub(super) fn forget(name: &str) {
     if let Some(at) = place(name) {
         with_outcomes(|outcomes| outcomes[at] = None);
