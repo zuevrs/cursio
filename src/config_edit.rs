@@ -2378,11 +2378,12 @@ fn take_out_of_top(doc: &mut DocumentMut, name: &str) {
     }
 }
 
-/// What stands before the key or table `name` of the top level, when it is words and not only blank lines.
+/// What stands before the key, table or list of tables (`[[voice_term]]`, over the header of its first table) `name` of the top level, when it is words and not only blank lines.
 fn words_before(root: &Table, name: &str) -> Option<String> {
     let decor = match root.get(name)? {
         Item::Value(_) => root.key(name)?.leaf_decor(),
         Item::Table(table) if !table.is_dotted() => header_decor(table)?,
+        Item::ArrayOfTables(tables) => tables.get(0)?.decor(),
         _ => return None,
     };
     decor.prefix().and_then(|prefix| prefix.as_str()).filter(|words| !words.trim().is_empty()).map(str::to_string)
@@ -2430,6 +2431,7 @@ fn put_before_first(doc: &mut DocumentMut, words: &str) {
         Some(first) if matches!(root.get(&first), Some(Item::Value(_))) => root.key_mut(&first).map(|mut key| before(key.leaf_decor_mut())).is_some(),
         Some(first) => match root.get_mut(&first) {
             Some(Item::Table(table)) if !table.is_dotted() => header_decor_mut(table).map(before).is_some(),
+            Some(Item::ArrayOfTables(tables)) => tables.get_mut(0).map(|table| before(table.decor_mut())).is_some(),
             _ => false,
         },
         None => false,
@@ -2449,6 +2451,8 @@ fn take_words_before(root: &mut Table, name: &str) -> Option<String> {
         root.key_mut(name)?.leaf_decor_mut().set_prefix("");
     } else if let Some(Item::Table(table)) = root.get_mut(name) {
         header_decor_mut(table)?.set_prefix("");
+    } else if let Some(Item::ArrayOfTables(tables)) = root.get_mut(name) {
+        tables.get_mut(0)?.decor_mut().set_prefix("");
     }
     Some(words)
 }
@@ -2614,7 +2618,8 @@ fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
                     }
                 }
             }
-            Change::VoiceTerm(change) => voice_terms::edit(&mut doc, change)?,
+            // The first entry is the first thing of a file that was only comments (the template is) until a word was kept, and the words at the top of the file stay when it goes.
+            Change::VoiceTerm(change) => keeping_the_words_at_the_top(&mut doc, |doc| voice_terms::edit(doc, change))?,
         }
     }
     let mut after = doc.to_string();

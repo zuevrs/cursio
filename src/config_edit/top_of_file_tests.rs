@@ -1,7 +1,9 @@
-//! What stands at the very top of the settings file when its first thing is taken out (`Change::Unset`): a note of the person's and the comments of the template are the file's and not that thing's, so they
-//! stay, whether a blank line sets them apart or not; what stands over any other thing still goes with it.
+//! What stands at the very top of the settings file when its first thing is taken out (`Change::Unset`, a reset for a project or an agent, a corrected word of dictation): a note of the person's and the
+//! comments of the template are the file's and not that thing's, so they stay, whether a blank line sets them apart or not; what stands over any other thing still goes with it.
 
+use super::voice_terms::TermEdit;
 use super::*;
+use crate::config::VoiceTerm;
 
 fn taken_out(text: &str, table: &'static str, key: &'static str) -> String {
     apply(text, &[Change::Unset { table, key }]).expect("the writer takes it out")
@@ -172,4 +174,50 @@ fn a_reset_that_leaves_the_first_table_of_a_project_changes_that_key_only_and_on
     assert_eq!(changed_with_either_line_end(text, &[reset("/work/alpha", "", "checkpoints")]), "# the template\n\n[projects.\"/work/alpha\"]\nchat_tools = \"none\"\n");
     assert_eq!(changed_with_either_line_end(text, &[reset("/work/alpha", "", "worktree_idle_days")]), text, "a key that is not there");
     assert_eq!(changed_with_either_line_end(text, &[reset("/work/gamma", "", "checkpoints")]), text, "a project that is not there");
+}
+
+fn word(heard: &str, text: &str) -> VoiceTerm {
+    VoiceTerm { heard: heard.to_string(), text: text.to_string(), project: None, machine: None }
+}
+
+/// The entry for these words taken out of the corrected words, as the Settings page asks for it.
+fn taken_word(heard: &str) -> Change {
+    Change::VoiceTerm(TermEdit::Remove(word(heard, "")))
+}
+
+#[test]
+fn the_words_at_the_top_stay_when_the_first_corrected_word_is_taken_out_of_a_file_that_was_only_comments() {
+    // The template is only comments; the first word that is kept is made after them, and is the first thing of the file.
+    let template = "# the template\n# says what each key does\n";
+    let kept = apply(template, &[Change::VoiceTerm(TermEdit::Add(word("курсио", "Cursio")))]).expect("the word is kept");
+    assert!(kept.starts_with(template) && kept.contains("[[voice_term]]"), "{kept}");
+    assert_eq!(changed_with_either_line_end(&kept, &[taken_word("курсио")]), template, "the file is as it was before the word was kept");
+    // A note that touches the first entry is the file's too, and a file that had no words has none.
+    let note = "# my note\n[[voice_term]]\nheard = \"курсио\"\ntext = \"Cursio\"\n";
+    assert_eq!(changed_with_either_line_end(note, &[taken_word("курсио")]), "# my note\n");
+    assert_eq!(changed_with_either_line_end("[[voice_term]]\nheard = \"курсио\"\ntext = \"Cursio\"\n", &[taken_word("курсио")]), "");
+}
+
+#[test]
+fn the_words_at_the_top_go_before_the_next_entry_and_what_stands_over_an_entry_that_is_not_first_goes_with_it() {
+    let text = "# the template\n\n[[voice_term]]\nheard = \"курсио\"\ntext = \"Cursio\"\n\n# about cursor\n[[voice_term]]\nheard = \"курсор\"\ntext = \"Cursor\"\n";
+    assert_eq!(
+        changed_with_either_line_end(text, &[taken_word("курсио")]),
+        "# the template\n\n# about cursor\n[[voice_term]]\nheard = \"курсор\"\ntext = \"Cursor\"\n",
+        "the next entry is first now, with the words at the top and its own"
+    );
+    assert_eq!(changed_with_either_line_end(text, &[taken_word("курсор")]), "# the template\n\n[[voice_term]]\nheard = \"курсио\"\ntext = \"Cursio\"\n");
+    // Where something else is first, the words stay with it, and what stood over the entry goes with the entry.
+    let under = "# the template\n\ntheme = \"dark\"\n\n# about cursio\n[[voice_term]]\nheard = \"курсио\"\ntext = \"Cursio\"\n\n[font]\nsize = 14\n";
+    assert_eq!(changed_with_either_line_end(under, &[taken_word("курсио")]), "# the template\n\ntheme = \"dark\"\n\n[font]\nsize = 14\n");
+}
+
+#[test]
+fn a_corrected_word_that_is_changed_or_added_leaves_the_words_at_the_top_where_they_are() {
+    let text = "# the template\n\n[[voice_term]]\nheard = \"курсио\"\ntext = \"Cursio\"\n";
+    let edit = TermEdit::Replace { was: word("курсио", "Cursio"), now: word("курсио", "Cursio IDE") };
+    let edited = changed_with_either_line_end(text, &[Change::VoiceTerm(edit)]);
+    assert!(edited.starts_with("# the template\n\n[[voice_term]]\n") && edited.contains("\"Cursio IDE\"") && !edited.contains("\"Cursio\""), "{edited}");
+    let more = changed_with_either_line_end(text, &[Change::VoiceTerm(TermEdit::Add(word("курсор", "Cursor")))]);
+    assert!(more.starts_with(text) && more.contains("\"курсор\""), "{more}");
 }
