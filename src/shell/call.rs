@@ -37,6 +37,8 @@ pub(super) struct Talk {
     task: Option<Task<()>>,
     /// The system is being read for what the conversation needs of it (`call_read_system`): dropped, it is not waited for any more.
     checking: Option<Task<()>>,
+    /// How many conversations were given a seat in this window: each seat has its number (`Seat::number`), so that what comes late for one is told from what is for the next.
+    seats: u64,
     /// What the screen control made of words that it heard in this conversation and the Thread has not been told of yet (`ears.rs`).
     overheard: ears::Overheard,
     /// The person's informed yes to hearing through the online dictation of Windows. It is kept for as long as this window is, in memory only: it is written nowhere, and a new run asks again.
@@ -59,8 +61,24 @@ pub(super) struct Talk {
     pub(super) clock: Option<std::rc::Rc<std::cell::Cell<Instant>>>,
 }
 
+/// What a reading of the system was asked for, and for which conversation (`call_read_system`): its answer is that conversation's, and for these settings, and no other's.
+#[derive(Clone, PartialEq)]
+struct ReadFor {
+    /// The seat that asked (`Seat::number`).
+    seat: u64,
+    language: String,
+    /// The person asked to stay on this PC.
+    on_device: bool,
+    /// The person said yes to hearing through the online dictation of Windows.
+    online: bool,
+    /// The recognizer that the person chose.
+    recognizer: crate::config::VoiceRecognizer,
+}
+
 /// The conversation that is on (or about to begin), and what is tied to it.
 struct Seat {
+    /// Which conversation this is among the ones of this window: what comes late is for the seat that it names, or for nobody.
+    number: u64,
     workspace: Entity<Workspace>,
     pane: PaneId,
     agent: String,
@@ -148,7 +166,10 @@ impl Shell {
         if let Some(seat) = &self.talk.seat {
             // The one that is going on is shown and left alone: another is not begun over it, nor is it moved to the Thread that was asked for now.
             if seat.workspace == *source && seat.pane == pane {
-                if hands_free {
+                if seat.intro.is_some() {
+                    // It has not begun: the system is being read, or the explanation of a first one is up. The way that was asked for last is the way that it begins in.
+                    self.call_way_asked(hands_free, cx);
+                } else if hands_free {
                     // The person asked for it to listen by itself, so it does, as one that is begun so does.
                     self.call_do(window, cx, |turns, now| {
                         let sent = turns.hands_free(true, now);
@@ -195,7 +216,9 @@ impl Shell {
             })
         };
         let now = self.call_clock();
+        self.talk.seats += 1;
         self.talk.seat = Some(Seat {
+            number: self.talk.seats,
             workspace: source.clone(),
             pane,
             agent: target.agent.clone(),
@@ -226,6 +249,18 @@ impl Shell {
         cx.notify();
     }
 
+    /// The person asked again, in a way, for the conversation that has not begun: that is the way it begins in (`call_start`), as it is the way that the next one does (`call_mode_chosen`).
+    fn call_way_asked(&mut self, hands_free: bool, cx: &mut Context<Self>) {
+        let Some(seat) = self.talk.seat.as_mut() else { return };
+        seat.hands_free = hands_free;
+        if let Some(intro) = seat.intro.as_mut() {
+            intro.hands_free = hands_free;
+        }
+        let now = self.call_clock();
+        self.call_refresh(now, cx);
+        cx.notify();
+    }
+
     /// What the conversation reads of the system before it begins, where the system has to be read (Windows), or nothing where it is not (a Mac asks at the first word).
     fn call_reading(&self) -> Option<Reading> {
         // A person who chose the recognizer on this computer is told that it does not hear calls yet, and the system is not read for them: no recognizer of it and no network takes its place.
@@ -239,19 +274,46 @@ impl Shell {
         crate::voice::turns::reading()
     }
 
+    /// What a reading of the system is asked for now, for the conversation that holds seat number `seat`: the language, whether to stay on this PC, the yes to hearing online, and the recognizer
+    /// that the person chose.
+    fn call_read_for(&self, seat: u64) -> ReadFor {
+        ReadFor { seat, language: self.call_language(), on_device: self.config.voice.on_device, online: self.talk.online_ok, recognizer: self.config.voice.recognizer }
+    }
+
     /// The system is read off the window's thread (the microphones and the installed languages are asked of Windows, and it is not quick), and the strip says so until it has the answer.
     fn call_read_system(&mut self, reading: Reading, window: &mut Window, cx: &mut Context<Self>) {
-        let (language, on_device, online) = (self.call_language(), self.config.voice.on_device, self.talk.online_ok);
+        let Some(seat) = self.talk.seat.as_ref().map(|seat| seat.number) else { return };
+        let asked = self.call_read_for(seat);
         self.talk.checking = Some(cx.spawn_in(window, async move |this, cx| {
+            let (language, on_device, online) = (asked.language.clone(), asked.on_device, asked.online);
             let read = cx.background_executor().spawn(async move { reading(&language, on_device, online) }).await;
-            this.update_in(cx, |this, window, cx| this.call_system_read(read, window, cx)).ok();
+            this.update_in(cx, |this, window, cx| this.call_system_read(&asked, read, window, cx)).ok();
         }));
     }
 
     /// The system answered what the conversation can hear with. A conversation that it is ready for begins at once unless its first explanation is still to be read; what is missing is said in the
     /// strip, with the one thing that mends it, and no conversation begins on it.
-    fn call_system_read(&mut self, read: Result<Ready, Lack>, window: &mut Window, cx: &mut Context<Self>) {
+    ///
+    /// An answer is the answer of the conversation that asked for it, to the settings that it asked with. One that names another seat (the conversation that asked was put away, and another began in
+    /// its place) is nobody's, and opens nothing. One for settings that are not the person's now (the language, staying on this PC, the yes to hearing online or the recognizer was changed while the
+    /// system was read) is let go of, and the system is read again for what is asked now: no call begins on an answer to a question that nobody asks any more.
+    fn call_system_read(&mut self, asked: &ReadFor, read: Result<Ready, Lack>, window: &mut Window, cx: &mut Context<Self>) {
+        let waiting = self.talk.seat.as_ref().filter(|seat| seat.number == asked.seat && seat.intro.is_some()).map(|seat| seat.number);
+        let Some(seat) = waiting else { return };
         self.talk.checking = None;
+        if *asked != self.call_read_for(seat)
+            && let Some(reading) = self.call_reading()
+        {
+            if let Some(intro) = self.talk.seat.as_mut().and_then(|seat| seat.intro.as_mut()) {
+                intro.place = Where::Checking;
+                intro.lack = None;
+            }
+            self.call_read_system(reading, window, cx);
+            let now = self.call_clock();
+            self.call_refresh(now, cx);
+            cx.notify();
+            return;
+        }
         let Some(intro) = self.talk.seat.as_mut().and_then(|seat| seat.intro.as_mut()) else { return };
         let begins = match read {
             Ok(ready) => {
@@ -365,19 +427,28 @@ impl Shell {
         // What is said is heard by the screen control of the Thread first, where the host has one (`ears.rs`).
         turns.overhear(self.call_ears(&workspace, pane, cx));
         workspace.update(cx, |workspace, cx| workspace.voice_tap(pane, true, cx));
+        // The engine is told where the person is before it is asked to listen: a call can begin when the person is not at its Thread (the answer of the system that was read comes late), and a
+        // microphone that is opened there is open where it cannot be seen, if only until the next beat.
+        let in_front = self.call_in_front(window, cx);
+        let _ = turns.focus(in_front, now);
         // The engine begins in hands-free when it is allowed it, so a conversation that the person did not ask to be hands-free is put back to push to talk: the key that is held is
         // their turn, and the microphone is not opened by anything but the key.
         let wants_hands_free = self.talk.seat.as_ref().is_some_and(|seat| seat.hands_free);
         let _ = turns.hands_free(wants_hands_free, now);
         // A conversation that was asked to be hands-free listens from its first moment: that is what the person asked it for, and a strip that said Ready and waited for a key to be held would be
-        // the push to talk that they did not ask for. Where the Thread cannot be listened to just now, the engine says why, as it does for a key.
+        // the push to talk that they did not ask for. Where the Thread cannot be listened to just now, the engine says why, as it does for a key; where the person is not at it, it stands still
+        // until they are back and resume it, as one does that they left.
         if wants_hands_free {
             let _ = turns.listen(now);
+            if !in_front {
+                let _ = turns.focus(false, now);
+            }
         }
         self.talk.turns = Some(turns);
         // What the helpers had told before the call began is not news in it.
         let reports = workspace.read(cx).voice_reports(pane, cx);
         if let Some(seat) = self.talk.seat.as_mut() {
+            seat.focus = Some(in_front);
             seat.intro = None;
             seat.wall = (SystemTime::now(), now);
             seat.begun = Some(now);
@@ -562,11 +633,16 @@ impl Shell {
         self.call_do(window, cx, |turns, now| if down { turns.key_down(false, false, now) } else { turns.key_up(now) });
     }
 
+    /// Whether the person is where the conversation is: the window is in front, as the app counts that, and the Thread that it is tied to is the one in front of it.
+    fn call_in_front(&self, window: &Window, cx: &App) -> bool {
+        let in_front = self.talk.seat.as_ref().is_some_and(|seat| self.workspace().as_ref() == Some(&seat.workspace) && seat.workspace.read(cx).voice_pane_in_front(seat.pane));
+        crate::notify::window_active(window) && self.visible && in_front
+    }
+
     /// The window came to the front or left it, as the app counts that (`notify::window_active`, which a script may set), or the Thread that the conversation is tied to did: another tab, another
     /// computer, or the Terminal of the pane came in front of it. The strip is in that Thread, and a microphone that is open where it cannot be seen is not left open.
     pub(super) fn call_focus(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let in_front = self.talk.seat.as_ref().is_some_and(|seat| self.workspace().as_ref() == Some(&seat.workspace) && seat.workspace.read(cx).voice_pane_in_front(seat.pane));
-        let active = crate::notify::window_active(window) && self.visible && in_front;
+        let active = self.call_in_front(window, cx);
         let Some(seat) = self.talk.seat.as_mut() else { return };
         if seat.focus == Some(active) {
             return;
@@ -927,6 +1003,7 @@ impl Shell {
             self.call_hold_nothing(&seat.workspace, cx);
         }
         self.talk.task = None;
+        self.talk.checking = None;
         self.talk.beating = false;
         cx.notify();
     }

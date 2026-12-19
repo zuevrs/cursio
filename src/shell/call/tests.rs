@@ -909,6 +909,7 @@ mod follow_up;
 mod switching;
 mod editing;
 mod windows;
+mod windows_late;
 mod local_choice;
 mod paused;
 mod strip;

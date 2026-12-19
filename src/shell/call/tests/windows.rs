@@ -12,10 +12,10 @@ use crate::voice::turns::{Fix, WindowsInput, WindowsStandIn, ready_from};
 use std::sync::{Arc, Mutex};
 
 /// What the window asked of a PC, a row for each reading: the language that was asked for, whether the person asked to stay on this PC, and whether they said yes to hearing online.
-type Asked = Arc<Mutex<Vec<(String, bool, bool)>>>;
+pub(super) type Asked = Arc<Mutex<Vec<(String, bool, bool)>>>;
 
 /// The PC as `facts` say it is, read as the window reads one: nothing is opened or asked of anybody, and what each reading was asked is kept.
-fn pc_reading(facts: Facts) -> (Reading, Asked) {
+pub(super) fn pc_reading(facts: Facts) -> (Reading, Asked) {
     let asked: Asked = Arc::default();
     let seen = Arc::clone(&asked);
     let reading: Reading = Arc::new(move |language, on_device, online| {
@@ -26,7 +26,7 @@ fn pc_reading(facts: Facts) -> (Reading, Asked) {
 }
 
 /// The window reads a PC that is as `facts` say, with the language and the staying on this PC that the person set for the voice.
-fn on_a_pc(s: &Scene, cx: &mut TestAppContext, facts: Facts, language: &str, on_device: bool) -> Asked {
+pub(super) fn on_a_pc(s: &Scene, cx: &mut TestAppContext, facts: Facts, language: &str, on_device: bool) -> Asked {
     let (reading, asked) = pc_reading(facts);
     s.o.shell.update(cx, |shell, _| {
         shell.talk.reading = Some(reading);
@@ -44,22 +44,22 @@ fn pc_with_russian() -> Arc<Fake> {
 }
 
 /// What the strip says before a conversation: where the voice would be recognized, and what is missing.
-fn intro_of(s: &Scene, cx: &mut TestAppContext) -> (Where, Option<Lack>) {
+pub(super) fn intro_of(s: &Scene, cx: &mut TestAppContext) -> (Where, Option<Lack>) {
     match s.model(cx).what {
         What::Intro { place, lack, .. } => (place, lack),
         What::Call { .. } => panic!("the conversation began"),
     }
 }
 
-fn is_on(s: &Scene, cx: &mut TestAppContext) -> bool {
+pub(super) fn is_on(s: &Scene, cx: &mut TestAppContext) -> bool {
     matches!(s.model(cx).what, What::Call { .. })
 }
 
-fn heard_nothing(s: &Scene) -> bool {
+pub(super) fn heard_nothing(s: &Scene) -> bool {
     s.mic.borrow().opened.is_empty() && s.mic.borrow().asked == 0
 }
 
-fn online_ok(s: &Scene, cx: &mut TestAppContext) -> bool {
+pub(super) fn online_ok(s: &Scene, cx: &mut TestAppContext) -> bool {
     s.o.shell.read_with(cx, |shell, _| shell.talk.online_ok)
 }
 
@@ -255,12 +255,12 @@ fn on_a_pc_the_button_of_the_strip_is_held_and_let_go_as_it_is_on_a_mac(cx: &mut
 // ---- a whole turn over the stand-ins of Windows ---------------------------------------------------------------------------------------------------
 
 /// The Windows voice over a stand-in for SAPI, the recognizer of a PC, and the PC that the window reads: put where the window looks for its devices.
-struct Devices {
-    pc: Arc<Fake>,
+pub(super) struct Devices {
+    pub(super) pc: Arc<Fake>,
     voice: WindowsStandIn,
 }
 
-fn over_windows(s: &Scene, cx: &mut TestAppContext, pc: Arc<Fake>, language: &str) -> Devices {
+pub(super) fn over_windows(s: &Scene, cx: &mut TestAppContext, pc: Arc<Fake>, language: &str) -> Devices {
     let (speaker, voice) = WindowsStandIn::new();
     let facts = pc.facts.lock().expect("the facts").clone();
     let (reading, _) = pc_reading(facts);

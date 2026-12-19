@@ -6,10 +6,38 @@ use super::*;
 use crate::speech::windows::tests::fake::{Fake, capture_id, wait_until};
 use crate::speech::windows::{Event, Trouble, Way};
 use crate::speech::{held_by_calls, listening};
+use std::cell::Cell;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 fn input(pc: &Arc<Fake>) -> WindowsInput {
     WindowsInput::over(WindowsMic::with(pc.clone()))
+}
+
+thread_local! {
+    /// What time it is for the tail of a talk in the tests that name it: the test's own, which goes on only when the test says (`set`).
+    static ROOM: Cell<Option<(Instant, u64)>> = const { Cell::new(None) };
+}
+
+fn room_clock() -> Instant {
+    ROOM.with(|room| {
+        let (start, ms) = room.get().unwrap_or_else(|| (Instant::now(), 0));
+        room.set(Some((start, ms)));
+        start + Duration::from_millis(ms)
+    })
+}
+
+/// Time in the room goes on to `ms`.
+fn set(ms: u64) {
+    ROOM.with(|room| {
+        let (start, _) = room.get().unwrap_or_else(|| (Instant::now(), 0));
+        room.set(Some((start, ms)));
+    });
+}
+
+/// The tail of a talk, in milliseconds.
+fn tail() -> u64 {
+    u64::try_from(RELEASE_TAIL.as_millis()).expect("a few milliseconds")
 }
 
 /// Polls until `done` says that what was told is enough, and returns all of it.
@@ -135,4 +163,92 @@ fn windows_asks_nobody_for_the_microphone_so_no_question_is_ever_waited_for() {
     mic.ask();
     assert!(!mic.busy());
     assert!(mic.poll().is_empty());
+}
+
+// ---- the end of the last word: the microphone of a talk stays open for a moment after it was asked to stop, as the Mac's does ------------------------------
+
+#[test]
+fn the_recognizer_is_asked_for_its_last_words_when_the_tail_is_over_and_only_once() {
+    set(0);
+    let pc = Fake::english();
+    let mut mic = input(&pc).with_clock(room_clock);
+    let id = capture_id();
+    assert_eq!(mic.open(id, "en-US", true), Ok(()));
+    wait_until("the recognizer is open", || pc.opened().len() == 1);
+    pc.tell(Event::Listening);
+    pc.phrase("run the tests", 1);
+    pc.when_finished(vec![Event::Ended]);
+    mic.stop(id);
+    set(tail() - 1);
+    let early = mic.poll();
+    // The recognizer's thread has had time to be asked, if it were going to be.
+    std::thread::sleep(Duration::from_millis(60));
+    assert_eq!(pc.script().finish_asked, 0, "the microphone is still open for the end of the last word");
+    assert!(!early.iter().any(|event| matches!(event, MicEvent::Heard(_, Heard::Said(_)))), "{early:?}");
+    assert_eq!(mic.holds(), 1);
+    set(tail());
+    let told = told_until(&mut mic, "the capture says its last", last_is_told);
+    assert_eq!(told.last(), Some(&MicEvent::Heard(id, Heard::Said("run the tests".into()))), "{told:?}");
+    assert_eq!(pc.script().finish_asked, 1, "asked for its last words once the tail was over");
+    // Asked to stop again after it has said its last: nothing more is asked of anybody.
+    mic.stop(id);
+    set(5000);
+    let _ = mic.poll();
+    assert_eq!(pc.script().finish_asked, 1);
+    assert_eq!(mic.holds(), 0);
+}
+
+#[test]
+fn a_second_stop_does_not_move_the_moment_that_the_first_one_set() {
+    set(0);
+    let pc = Fake::english();
+    let mut mic = input(&pc).with_clock(room_clock);
+    let id = capture_id();
+    assert_eq!(mic.open(id, "en-US", true), Ok(()));
+    wait_until("the recognizer is open", || pc.opened().len() == 1);
+    pc.when_finished(vec![Event::Ended]);
+    mic.stop(id);
+    set(tail() / 2);
+    mic.stop(id);
+    set(tail());
+    let told = told_until(&mut mic, "the capture says its last", last_is_told);
+    assert!(matches!(told.last(), Some(MicEvent::Heard(_, Heard::Said(_)))), "the tail ran from the first stop: {told:?}");
+    assert_eq!(pc.script().finish_asked, 1);
+}
+
+#[test]
+fn a_talk_that_is_cancelled_while_its_microphone_waits_out_the_tail_is_never_asked_for_its_last_words() {
+    set(0);
+    let pc = Fake::english();
+    let mut mic = input(&pc).with_clock(room_clock);
+    let id = capture_id();
+    assert_eq!(mic.open(id, "en-US", true), Ok(()));
+    wait_until("the recognizer is open", || pc.opened().len() == 1);
+    pc.phrase("delete everything", 1);
+    mic.stop(id);
+    mic.cancel(id);
+    assert_eq!(mic.holds(), 0, "it is let go of at once");
+    set(1000);
+    assert!(mic.poll().is_empty(), "what a recognizer says after its capture was cancelled is nobody's");
+    wait_until("the recognizer is dropped", || pc.released() == 1);
+    assert_eq!(pc.script().finish_asked, 0, "a talk that was let go of has no last words to give");
+    assert!(!mic.busy());
+}
+
+#[test]
+fn a_talk_that_fails_before_its_tail_is_over_says_why_once_and_is_not_asked_for_its_last_words_after_it() {
+    set(0);
+    let pc = Fake::english();
+    let mut mic = input(&pc).with_clock(room_clock);
+    let id = capture_id();
+    assert_eq!(mic.open(id, "en-US", true), Ok(()));
+    wait_until("the recognizer is open", || pc.opened().len() == 1);
+    mic.stop(id);
+    pc.tell(Event::Trouble(Trouble::DeviceLost));
+    let told = told_until(&mut mic, "the capture says its last", last_is_told);
+    assert_eq!(told.last(), Some(&MicEvent::Heard(id, Heard::Failed(Trouble::DeviceLost.say()))), "{told:?}");
+    assert_eq!(mic.holds(), 0);
+    set(1000);
+    assert!(mic.poll().is_empty(), "the tail of a talk that is over asks nobody for anything");
+    assert_eq!(pc.script().finish_asked, 0);
 }
