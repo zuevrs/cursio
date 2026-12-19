@@ -109,6 +109,11 @@ pub(crate) mod escapes {
 pub(crate) mod facts {
     pub(crate) use crate::facts::card;
 }
+pub(crate) mod far {
+    pub(crate) mod stalled {
+        pub(crate) use crate::far::stalled::quickly;
+    }
+}
 pub(crate) mod firstrun {
     pub(crate) use crate::firstrun::install_lines;
 }

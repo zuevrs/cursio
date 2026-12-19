@@ -1,6 +1,7 @@
 //! The window of a Computer whose folders answer one by one (`testkit::far_computer`, the real `Far` over pipes): while one folder stalls, the folders that are ready show their
 //! project at once and can be chosen, the stalled one keeps the branch it had and is asked again when its question ended, and an answer that comes late changes nothing that is
-//! not its own. The folders are made up (`/srv/...`) and the Computer is a stand-in in this process: no program runs, no disk of this machine is read, no network is used.
+//! not its own. The folders are made up (`/srv/...`) and the Computer is a stand-in in this process: no program runs, no disk of this machine is read, no network is used. The tests of `far_end` are the one
+//! exception: their far end is the real one, and it reads folders that the test made for itself in the temporary folder.
 
 use super::*;
 use crate::far::Far;
@@ -279,3 +280,6 @@ fn a_folder_that_has_not_answered_yet_does_not_make_the_ready_ones_asked_at_ever
     assert!(computer.times_asked(FAST) <= 2, "the ready folder was asked {} times by frames that had nothing to look for", computer.times_asked(FAST));
     assert_eq!(computer.times_asked(SLOW), 1);
 }
+
+// The same Computer with the real far end, while one folder of its disk does not answer.
+mod far_end;

@@ -27,6 +27,9 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+// What the far end does for a folder of its disk that does not answer (`answer_in`).
+pub(crate) mod stalled;
+
 /// What the far end says once it is there. Anything before it on the way (a
 /// banner, a message of the day) is not part of the conversation.
 pub const READY: &str = "cursio-far-ready";
@@ -335,29 +338,45 @@ pub fn answer(question: &Question) -> Told {
 pub fn answer_in(question: &Question, place: &dyn Fn() -> asked::Place) -> Told {
     let mut told = Told::default();
     match question {
+        // The four questions that read one folder of the disk are answered under `stalled`: a folder that does not answer is let go of after a moment, and holds no more of this program than one thread.
         Question::Root { dir } => {
-            let root = disk::root_of(Path::new(dir));
-            told.branch = disk::branch_of(&root);
-            told.root = Some(root.to_string_lossy().into_owned());
-            told.home = home();
+            let asked = std::path::PathBuf::from(dir);
+            let home_text = home();
+            told = stalled::answer(stalled::Ask::Root, dir, move || {
+                let root = disk::root_of(&asked);
+                Told { branch: disk::branch_of(&root), root: Some(root.to_string_lossy().into_owned()), home: home_text, ..Told::default() }
+            });
         }
         Question::Project { dir } => {
-            let home_dir = crate::procinfo::home();
-            if let Some(found) = crate::projects::find(Path::new(dir), home_dir.as_deref()) {
-                told.root = Some(found.root.to_string_lossy().into_owned());
-                told.branch = found.branch;
-                told.project_copy = found.copy.map(|copy| copy.to_string_lossy().into_owned());
-            }
-            told.home = home();
+            let asked = std::path::PathBuf::from(dir);
+            let (home_dir, home_text) = (crate::procinfo::home(), home());
+            told = stalled::answer(stalled::Ask::Project, dir, move || {
+                let mut told = Told { home: home_text, ..Told::default() };
+                if let Some(found) = crate::projects::find(&asked, home_dir.as_deref()) {
+                    told.root = Some(found.root.to_string_lossy().into_owned());
+                    told.branch = found.branch;
+                    told.project_copy = found.copy.map(|copy| copy.to_string_lossy().into_owned());
+                }
+                told
+            });
         }
         Question::List { dir } => {
-            let listing = disk::list(Path::new(dir));
-            told.items = listing.entries.into_iter().map(|entry| Item { name: entry.name, dir: entry.dir, link: entry.link, target: entry.target }).collect();
-            told.more = listing.more;
+            let asked = std::path::PathBuf::from(dir);
+            told = stalled::answer(stalled::Ask::List, dir, move || {
+                let listing = disk::list(&asked);
+                Told {
+                    items: listing.entries.into_iter().map(|entry| Item { name: entry.name, dir: entry.dir, link: entry.link, target: entry.target }).collect(),
+                    more: listing.more,
+                    ..Told::default()
+                }
+            });
         }
         Question::Index { root } => told.files = disk::index(Path::new(root)),
         Question::Text { root, words } => told.text = Some(crate::text_find::find(Path::new(root), words, &|| false)),
-        Question::Branch { root } => told.branch = disk::branch_of(Path::new(root)),
+        Question::Branch { root } => {
+            let asked = std::path::PathBuf::from(root);
+            told = stalled::answer(stalled::Ask::Branch, root, move || Told { branch: disk::branch_of(&asked), ..Told::default() });
+        }
         Question::Home => told.home = home(),
         Question::Status { root } => match disk::status(Path::new(root)) {
             Ok(changes) => told.changes = changes,
@@ -419,7 +438,8 @@ pub fn answer_in(question: &Question, place: &dyn Fn() -> asked::Place) -> Told 
     told
 }
 
-/// How many questions are answered at once; another waits for one of them. A window that asks about many folders keeps no more out than this.
+/// How many questions are answered at once; another waits for one of them. A window that asks about many folders keeps no more out than this. A question that reads one folder lets go of it after a
+/// moment (`stalled`), so a folder that does not answer holds one of these for that moment and no longer.
 pub(crate) const AT_ONCE: usize = 8;
 
 /// The most sessions that are told of at once.
@@ -2269,3 +2289,8 @@ mod far_folders_tests;
 #[cfg(test)]
 #[path = "far_channels_tests.rs"]
 mod far_channels_tests;
+
+// What the far end does while a folder of its disk does not answer: the other folders are answered, and a question that is asked again or answered late is told as the one it is.
+#[cfg(test)]
+#[path = "far_stalled_tests.rs"]
+mod far_stalled_tests;

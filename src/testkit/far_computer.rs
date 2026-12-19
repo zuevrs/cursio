@@ -2,8 +2,8 @@
 //! (`Say`), at once, after a pause, or only when the test lets it (`When`). Every question is answered on a thread of its own, as a far end whose disks are slow
 //! does it, so a folder that is held holds nothing else, and what was asked is counted: which folders, in what order, and how many at once.
 //!
-//! It reads no disk and runs no program: `far::serve_in`, which does, is not used here. The connection is a pair of pipes, so the window's side is the real
-//! `Far` with its real reader, its patience and its way of telling that a question is not answered.
+//! It reads no disk and runs no program: `far::serve_in`, which does, is not used here (but in `serving_here`, whose far end is the real one, for the tests of a folder that does not answer). The connection is a
+//! pair of pipes, so the window's side is the real `Far` with its real reader, its patience and its way of telling that a question is not answered.
 
 use crate::far::{Asked, Far, Line, Question, READY, Told, VERSION};
 use crate::testkit::slack_for;
@@ -214,6 +214,24 @@ impl Drop for FolderComputer {
         self.shared.lock().closed = true;
         self.shared.changed.notify_all();
     }
+}
+
+/// The window's side of a Computer whose far end is the real one (`far::serve_in`), over pipes in this process, reading the disk of THIS machine: for the tests of what a folder that does not answer
+/// does to the others (`disk_watch::Watch::stalling`), with folders that the test makes itself. No other computer is reached and no program runs.
+pub fn serving_here() -> Arc<Far> {
+    Far::over(
+        "devbox".to_string(),
+        Duration::from_millis(50),
+        Arc::new(|| -> std::io::Result<Line> {
+            let (far_reads, window_writes) = std::io::pipe()?;
+            let (window_reads, far_writes) = std::io::pipe()?;
+            std::thread::spawn(move || {
+                let place = Arc::new(|| crate::asked::Place { candidates: Vec::new(), found: Default::default(), exe: std::path::PathBuf::new() });
+                let _ = crate::far::serve_in(far_reads, far_writes, place);
+            });
+            Ok(Line { input: Box::new(window_writes), output: Box::new(window_reads), said: Arc::default(), hang_up: Box::new(|| {}) })
+        }),
+    )
 }
 
 fn serve(shared: &Arc<Shared>, reads: PipeReader, writes: PipeWriter) {
