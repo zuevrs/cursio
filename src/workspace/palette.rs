@@ -94,6 +94,7 @@ impl Workspace {
     pub(super) fn open_one(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         // A search that was left by a message that it found is not come back to once another has been opened.
         self.nav.search_return = None;
+        self.goto.looks_again();
         // The Board is put away as the search opens: the card that its keys are on is asked now, for the three rows that stand for its buttons (`overview/acts_by_name.rs`).
         self.goto.board = self.board_doors(cx);
         let sources = self.goto_sources(cx);
@@ -447,6 +448,7 @@ impl Workspace {
             page.set_returns(false);
             page.restored(window, cx);
         });
+        self.goto.looks_again();
         self.refresh_palette(cx);
         self.refresh_standings(cx);
         self.keep_standings_fresh(cx);
@@ -471,6 +473,7 @@ impl Workspace {
         });
         // What the search lists may have moved on while it stood behind another page: the tabs are as they are now, and the ages go on.
         if page.read(cx).is_one() {
+            self.goto.looks_again();
             self.refresh_palette(cx);
             self.refresh_standings(cx);
             self.keep_standings_fresh(cx);

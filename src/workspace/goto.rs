@@ -67,6 +67,9 @@ pub(super) struct Goto {
     /// The account in use of each agent as the store of accounts said it when the Threads were last read: what the words that were read are for. A switch of account is told to no window, so the
     /// store is asked again while the search is open (`account_turned`), and words that were read for the account that was left are not listed.
     accounts_read: Option<AccountsInUse>,
+    /// The account in use of each agent when the last read of the Threads came to no files (`words_came`), until the person looks at the search again or another account is in use: no read is begun for those
+    /// meanwhile (`wants_a_read`), so that a Cursio that is at the files is not asked again by every look that the window makes by itself, once a second while the account is turned.
+    words_failed: Option<AccountsInUse>,
     /// The Threads that were opened from a message that was found, and have not begun yet: what to look for in each, by its pane. A Thread
     /// is told when it begins (`chat_changed`), and the list is kept short, the oldest let go of.
     waiting_hits: Vec<(PaneId, session_index::Words, usize)>,
@@ -130,6 +133,7 @@ impl Goto {
             words_at: None,
             reading_words: None,
             accounts_read: None,
+            words_failed: None,
             waiting_hits: Vec::new(),
             waiting_exact: Vec::new(),
             here: None,
@@ -244,12 +248,55 @@ impl Goto {
         self.sessions_accounts = None;
     }
 
+    /// Whether what the window holds of the words of the Threads is old enough to be read again (`WORDS_FRESH`), or was never read, or was let go of by a switch of account.
+    fn words_are_stale(&self) -> bool {
+        self.words_at.is_none_or(|at| at.elapsed() >= WORDS_FRESH)
+    }
+
+    /// Whether the Threads are to be read now: none is being read, what is held is not fresh or was let go of, and the last read did not come to no files with the accounts that are in use now.
+    fn wants_a_read(&self) -> bool {
+        self.reading_words.is_none() && self.words_are_stale() && self.words_failed.as_ref().is_none_or(|failed| *failed != accounts_in_use())
+    }
+
+    /// The person looks at the search again, opened or brought in front: a read that came to no files is no reason any more not to read the Threads (`wants_a_read`).
+    pub(super) fn looks_again(&mut self) {
+        self.words_failed = None;
+    }
+
+    /// A read of the Threads is over. `outcome` is what it found: how the index came out and where the Threads lie (`Here`), and None where the folders of the agents could not be asked; `in_use` is the
+    /// account of each agent as the store said it when the read began, and `known` what the last run saved, which is held while nothing else is. A read that came to no files, because another Cursio was at
+    /// them (`Refreshed::Busy`) or the folders could not be asked, is no look at the Threads: it is no empty answer and it is remembered as nothing, neither its time (what is held stays as old as it was) nor
+    /// the account the words are for nor where the Threads lie, so that the words of the account that was left are not taken for the account in use's. The Threads are read again when the person looks at the
+    /// search again or turns to another account, and not by a look that the window makes by itself, which would ask the other Cursio over and over. Whether the search is to look again now: it is where a
+    /// read looked, and not where it did not.
+    fn words_came(&mut self, in_use: AccountsInUse, outcome: Option<(session_index::Refreshed, Here)>, known: Option<Arc<session_index::Index>>) -> bool {
+        use session_index::Refreshed;
+        let Some((refreshed, here)) = outcome.filter(|(refreshed, _)| !matches!(refreshed, Refreshed::Busy)) else {
+            if self.words.is_none() {
+                self.words = known;
+            }
+            self.words_failed = Some(in_use);
+            return false;
+        };
+        self.words_failed = None;
+        self.words_at = Some(Instant::now());
+        self.accounts_read = Some(in_use);
+        self.set_here(here);
+        match refreshed {
+            Refreshed::New(index) => self.words = Some(index),
+            _ if self.words.is_none() => self.words = known,
+            _ => {}
+        }
+        true
+    }
+
     /// The search of the words of the Threads is off (or Cursio was told to forget them): what was read is let go of, and the index that is
     /// kept on the disk is taken away, so that no word of any Thread stays there. The next time it is turned on it is built again.
     pub(super) fn forget_words(&mut self) {
         self.words = None;
         self.words_at = None;
         self.accounts_read = None;
+        self.words_failed = None;
         session_index::forget(&session_index::path());
     }
 
@@ -380,9 +427,8 @@ impl Workspace {
         if turned {
             self.goto.words_stale();
         }
-        let stale = self.goto.words_at.is_none_or(|at| at.elapsed() >= WORDS_FRESH);
         // The tests of the window never read the sessions of the computer they run on (they are given an index: `set_test_words`).
-        if stale && self.goto.reading_words.is_none() && !cfg!(test) {
+        if self.goto.wants_a_read() && !cfg!(test) {
             let before = self.goto.words.clone();
             let projects = self.scope_projects(cx);
             // Asked before the read begins: a switch while it goes on is then seen by the next look, which reads again.
@@ -422,18 +468,9 @@ impl Workspace {
                         this.forget_thread_words();
                         return;
                     }
-                    this.goto.words_at = Some(Instant::now());
-                    this.goto.accounts_read = Some(in_use);
-                    let outcome = outcome.map(|(refreshed, here)| {
-                        this.goto.set_here(here);
-                        refreshed
-                    });
-                    match outcome {
-                        Some(session_index::Refreshed::New(index)) => this.goto.words = Some(index),
-                        _ if this.goto.words.is_none() => this.goto.words = known,
-                        _ => {}
+                    if this.goto.words_came(in_use, outcome, known) {
+                        this.refresh_palette(cx);
                     }
-                    this.refresh_palette(cx);
                 });
             }));
         }

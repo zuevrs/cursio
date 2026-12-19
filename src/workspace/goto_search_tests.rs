@@ -39,7 +39,7 @@ fn hit_for(index: &Index, query: &str) -> Hit {
     index.search(&Words::parse(query).unwrap(), 8).hits.into_iter().next().expect("a Thread says the words")
 }
 
-fn here_of(accounts: Vec<(Product, PathBuf)>, projects: Vec<(PathBuf, Vec<PathBuf>)>) -> Here {
+pub(super) fn here_of(accounts: Vec<(Product, PathBuf)>, projects: Vec<(PathBuf, Vec<PathBuf>)>) -> Here {
     Here { accounts, projects, begun: std::collections::HashSet::new() }
 }
 
@@ -56,7 +56,7 @@ pub(super) fn tell_lines(cx: &mut TestAppContext, workspace: &Entity<Workspace>)
     (heard, listening)
 }
 
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+pub(super) fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
     let keystroke = crate::testkit::keys::parse(keys).expect("a key");
     handle.update(cx, move |_, window, cx| window.dispatch_keystroke(keystroke, cx)).expect("the window is open");
     cx.run_until_parked();
@@ -395,7 +395,7 @@ pub(super) fn goes_back(cx: &mut TestAppContext, handle: AnyWindowHandle, worksp
 }
 
 /// How many rows the search in front lists, and None where no search is in front.
-fn results_of_the_search(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<usize> {
+pub(super) fn results_of_the_search(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<usize> {
     said_by_the_search(cx, workspace)?.lines().next()?.rsplit(", ").next()?.split(' ').next()?.parse().ok()
 }
 
