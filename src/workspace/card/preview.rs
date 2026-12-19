@@ -817,7 +817,7 @@ impl Workspace {
     /// The file that is looked at is the file as it is now. When an agent, an editor or a script has written to it, or taken it away, since it was
     /// read (its size or the time it was written is not what it was), it is read again and what shows is what is in it: the place that was scrolled
     /// to stays, and so do the lines that were picked while the file still has them, and a table stays a table while the text of a file that may be
-    /// a table stays its text. The disk is asked about it (one look, out of the way of the window) at most once in `PREVIEW_EVERY` and the file is
+    /// a table stays its text (a table that was written over with bytes that are no text is the table again when it is one). The disk is asked about it (one look, out of the way of the window) at most once in `PREVIEW_EVERY` and the file is
     /// read only when it has changed, so nothing is read for every frame; `forced` is for when the folder was heard to change (`card_catch_up`),
     /// which does not wait for the time. A file of another computer and a plugin's document are not looked at again here; the find of a text that
     /// is read again looks in it again (`put_read`). A picture is looked at the same way, but what the disk is asked is what the file is (`picture_read`) and what the cache holds of it is let go of, so
@@ -843,7 +843,9 @@ impl Workspace {
             .unwrap_or_default();
         let Some(preview) = self.files.card.preview.as_mut() else { return };
         let settled = !matches!(preview.shown, Shown::Reading) && preview.opened().is_none();
-        let form = if matches!(preview.shown, Shown::Table { .. } | Shown::Pdf(_)) { Form::Natural } else { Form::Text };
+        // A table or a PDF is asked for as what it is, and a text as its text (the text of a file that may be a table stays so). A file that is no text at the moment has no word on it, and is asked for as
+        // it was when it was opened: a table that was written over with zeros is the table again when it is one.
+        let form = if matches!(preview.shown, Shown::Table { .. } | Shown::Pdf(_) | Shown::Binary) { Form::Natural } else { Form::Text };
         let (root, path) = (preview.root.clone(), preview.path.clone());
         let Some(follow) = preview.follow.as_mut().filter(|_| settled) else { return };
         if follow.looking.is_some() {

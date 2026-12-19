@@ -9,6 +9,7 @@ use gpui_kit::TestAppContext;
 fn kind(cx: &mut TestAppContext, opened: &Opened) -> &'static str {
     opened.2.read_with(cx, |ws, _| match ws.files.card.preview.as_ref().map(Preview::file) {
         Some(Shown::Text { .. }) => "text",
+        Some(Shown::Table { .. }) => "table",
         Some(Shown::Binary) => "binary",
         Some(Shown::Image) => "image",
         Some(Shown::NotPicture) => "not a picture",
@@ -54,4 +55,24 @@ fn a_text_written_over_with_a_picture_or_with_zeros_is_a_file_that_is_not_text_a
     later(cx, 3);
     frames(cx, &opened);
     assert_eq!(said(cx, &opened), "back");
+}
+
+#[gpui_kit::test]
+fn a_table_written_over_with_zeros_is_a_file_that_is_not_text_and_is_the_table_again_when_it_is_one(cx: &mut TestAppContext) {
+    let folder = Folder::new("table-binary-table");
+    let path = folder.file("b.csv");
+    write(&path, "name,count\napple,3\n", 1);
+    let opened = open(cx, &folder.0);
+    show(cx, &opened, &path);
+    assert_eq!(kind(cx, &opened), "table");
+
+    write(&path, [0u8, 1, 2, 255], 2);
+    later(cx, 3);
+    frames(cx, &opened);
+    assert_eq!(kind(cx, &opened), "binary", "zeros are no table");
+
+    write(&path, "name,count\npear,12\n", 3);
+    later(cx, 3);
+    frames(cx, &opened);
+    assert_eq!(kind(cx, &opened), "table", "a file of a table's name that is a table again is shown as the table, as it was when it was opened, and not as its text");
 }
