@@ -10,6 +10,10 @@
 //!
 //! The way back is kept in the state folder, which every settings file shares, so it says which file it was kept for (`target`), and it is used only for that file: an undo that is asked of another
 //! one is refused (`Fault::OtherFile`) and leaves the way back where it is, for the file that it is for.
+//!
+//! What a name leads to can change while this runs (a link is pointed at another folder), so the name is asked once, the file is written at the place that came out, and the name is asked again under the turn
+//! before anything is written or used up (`target::still_reaches`): an undo whose name leads elsewhere by then writes nothing, uses nothing up and says `Fault::OtherFile`, and an apply says `Fault::Changed`
+//! and leaves the way back of the transfer before it alone. A name that is pointed away after that last look is not followed, since the write is at the place; what stays open is in `target`.
 
 use super::allow;
 use super::keys::SAFE_ACTIONS;
@@ -33,7 +37,8 @@ pub enum Fault {
     Nothing,
     /// There is nothing to take back.
     NothingToUndo,
-    /// What was kept for taking the last transfer back is for another settings file, or does not say which one: nothing was changed, and it is left for the file it is for.
+    /// What was kept for taking the last transfer back is for another settings file, or does not say which one, or the name of the file was pointed at another file while the undo was made: nothing was
+    /// changed, and it is left for the file it is for.
     OtherFile,
     /// The words for a person.
     Words(String),
@@ -158,9 +163,15 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, preview: &Preview) -> Resul
     {
         return Err(Fault::Words(tr_f!("{} is not a file, so nothing is written to it", config_file.display())));
     }
+    // The name is asked once, and the file is written at the place that it led to: a name that is pointed at another folder after this is not followed. A file whose place cannot be told is not written,
+    // since what is written could not be taken back by it afterwards.
+    let Some(place) = target::identity(config_file) else {
+        let why = tr_f!("cannot keep how to take it back: {why}", why = tr!("it cannot be told which file the settings are in"));
+        return Err(Fault::Words(format!("{} {why}", config_file.display())));
+    };
     let record = record_file(undo_dir);
     let mut wrote_record = false;
-    let result = install::rewrite_keeping_first(config_file, |before| {
+    let result = install::rewrite_keeping_first(Path::new(&place), |before| {
         // The file must be what the person saw.
         if stamp(before) != preview.base() {
             return Err(CHANGED.to_string());
@@ -177,8 +188,12 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, preview: &Preview) -> Resul
         if let Some(wrong) = items.iter().find(|item| lookup(&written, item.table, item.key) != item.after.as_ref()) {
             return Err(tr_f!("`{key}` would not read back as it was asked to be, so nothing was changed", key = wrong.key));
         }
+        // The last look, before the way back is touched (the one of the transfer before this stays as it is when this is refused): the name must still lead to the place that is written.
+        if !target::still_reaches(config_file, &place) {
+            return Err(CHANGED.to_string());
+        }
         // The way back is kept before the file is replaced: a file that cannot be taken back is never written.
-        keep_the_way_back(undo_dir, config_file, &items, &after)?;
+        keep_the_way_back(undo_dir, config_file, &place, &items, &after)?;
         wrote_record = true;
         Ok(Some(after))
     });
@@ -200,12 +215,9 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, preview: &Preview) -> Resul
     }
 }
 
-/// The way back of the apply that is being made. It names the place that the write reaches (`target`), which is what an undo holds the file it is asked of to; a file whose place cannot be told
-/// is not written, since what is written could not be taken back by it afterwards.
-fn keep_the_way_back(undo_dir: &Path, config_file: &Path, items: &[Item], after: &str) -> Result<(), String> {
-    let Some(place) = target::identity(config_file) else {
-        return Err(tr_f!("cannot keep how to take it back: {why}", why = tr!("it cannot be told which file the settings are in")));
-    };
+/// The way back of the apply that is being made. It names the place that the write reaches (`target`), which is what an undo holds the file it is asked of to: the `place` that the file is written at,
+/// and not what the name leads to by now.
+fn keep_the_way_back(undo_dir: &Path, config_file: &Path, place: &str, items: &[Item], after: &str) -> Result<(), String> {
     let list: Vec<serde_json::Value> = items
         .iter()
         .map(|item| serde_json::json!({ "table": item.table, "key": item.key, "before": item.before, "after": item.after }))
@@ -216,15 +228,21 @@ fn keep_the_way_back(undo_dir: &Path, config_file: &Path, items: &[Item], after:
         .map_err(|error| tr_f!("cannot keep how to take it back: {why}", why = crate::io_words::why(&error)))
 }
 
+/// What an undo goes by: the place that the file it is asked of reaches, which is the place that the way back was kept for and where it is written, and the keys to put back there.
+struct WayBack {
+    place: String,
+    items: Vec<Item>,
+}
+
 /// What the record says to put back into `config_file`, which is what it was kept for and no other file: the state folder is one for every settings file, and what another file says of these keys is no
-/// reason to give it what this one was. It is asked before anything of the record is read, and it leaves the record alone: it is still the way back of the file it names. An entry that names a key this
-/// Cursio does not carry is left out: a record is a file, and what is written from it is only ever what the list carries.
-fn read_the_way_back(config_file: &Path, undo_dir: &Path) -> Result<Vec<Item>, Fault> {
+/// reason to give it what this one was. It is asked before anything of the record is read, and it leaves the record alone: it is still the way back of the file it names. The name is asked here once, and
+/// the place that it led to is where the undo writes. An entry that names a key this Cursio does not carry is left out: a record is a file, and what is written from it is only ever what the list carries.
+fn read_the_way_back(config_file: &Path, undo_dir: &Path) -> Result<WayBack, Fault> {
     let text = std::fs::read_to_string(record_file(undo_dir)).map_err(|_| Fault::NothingToUndo)?;
     let record: serde_json::Value = serde_json::from_str(&text).map_err(|error| Fault::Words(tr_f!("what was kept for taking it back cannot be read ({place})", place = crate::io_words::json_place(&error))))?;
-    if !target::belongs_to(&record, config_file) {
+    let Some(place) = target::reach(&record, config_file) else {
         return Err(Fault::OtherFile);
-    }
+    };
     let entries = record.get("items").and_then(serde_json::Value::as_array).ok_or(Fault::NothingToUndo)?;
     let mut items = Vec::new();
     for entry in entries {
@@ -233,40 +251,61 @@ fn read_the_way_back(config_file: &Path, undo_dir: &Path) -> Result<Vec<Item>, F
         let side = |name: &str| entry.get(name).filter(|value| !value.is_null()).and_then(|value| serde_json::from_value::<Value>(value.clone()).ok());
         items.push(Item { table, key, before: side("before"), after: side("after") });
     }
-    Ok(items)
+    Ok(WayBack { place, items })
+}
+
+/// What a way back makes of the file as it is now: the text to write (none when nothing is to change), how many keys it puts back and how many it leaves.
+struct Put {
+    text: Option<String>,
+    restored: usize,
+    kept: usize,
+}
+
+/// Puts back every key of `items` that still says what the transfer wrote in `before`, the text of the file now (none when there is no file, which is not made). A key that was changed since is left.
+fn put_back(before: Option<&str>, items: &[Item]) -> Result<Put, String> {
+    let Some(text) = before else {
+        return Ok(Put { text: None, restored: 0, kept: items.len() });
+    };
+    let now = parse_table(text)?;
+    let mut kept = 0;
+    let mut changes = Vec::new();
+    for item in items {
+        let current = lookup(&now, item.table, item.key);
+        if current != item.after.as_ref() {
+            kept += 1;
+            continue;
+        }
+        match item.before.as_ref().map(setting_of) {
+            Some(Some(setting)) => changes.push(Change::Set { table: item.table, key: item.key, value: setting }),
+            // Not a kind of value that a setting is written as: it is left rather than guessed at.
+            Some(None) => kept += 1,
+            None => changes.push(Change::Unset { table: item.table, key: item.key }),
+        }
+    }
+    let restored = changes.len();
+    let text = if changes.is_empty() { None } else { Some(config_edit::apply(text, &changes)?) };
+    Ok(Put { text, restored, kept })
 }
 
 /// Puts back every key that the last apply wrote and that still says what it wrote. A key that was changed since, and everything else in the file, stays.
 pub fn undo_in(config_file: &Path, undo_dir: &Path) -> Result<Undone, Fault> {
-    let items = read_the_way_back(config_file, undo_dir)?;
+    let back = read_the_way_back(config_file, undo_dir)?;
     let (mut restored, mut kept) = (0, 0);
-    let result = install::rewrite_keeping_first(config_file, |before| {
-        let Some(text) = before else {
-            kept = items.len();
-            return Ok(None);
-        };
-        let now = parse_table(text)?;
-        let mut changes = Vec::new();
-        for item in &items {
-            let current = lookup(&now, item.table, item.key);
-            if current != item.after.as_ref() {
-                kept += 1;
-                continue;
-            }
-            match item.before.as_ref().map(setting_of) {
-                Some(Some(setting)) => changes.push(Change::Set { table: item.table, key: item.key, value: setting }),
-                // Not a kind of value that a setting is written as: it is left rather than guessed at.
-                Some(None) => kept += 1,
-                None => changes.push(Change::Unset { table: item.table, key: item.key }),
-            }
-        }
-        restored = changes.len();
-        if changes.is_empty() {
+    let mut moved = false;
+    // The file is written at the place that was checked, not at the name: a name that is pointed at another folder after the check is not followed.
+    let result = install::rewrite_keeping_first(Path::new(&back.place), |before| {
+        let put = put_back(before, &back.items)?;
+        (restored, kept) = (put.restored, put.kept);
+        // The last look, under the turn and before anything is written or the way back is used up: a name that leads to another file by now is not the file that the way back is for.
+        if !target::still_reaches(config_file, &back.place) {
+            moved = true;
             return Ok(None);
         }
-        Ok(Some(config_edit::apply(text, &changes)?))
+        Ok(put.text)
     });
     match result {
+        // Nothing was written, and the way back is still the one of the file it is for.
+        Ok(_) if moved => Err(Fault::OtherFile),
         // The record is the last transfer's: it is gone once it has been used, whatever it found.
         Ok(_) => {
             let _ = std::fs::remove_file(record_file(undo_dir));
