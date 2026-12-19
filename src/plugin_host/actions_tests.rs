@@ -322,7 +322,10 @@ fn the_guide_says_the_registration_and_the_bounds_that_the_code_holds() {
     assert!(section.contains(&format!("cursio = \"{ACTIONS_SINCE}\"")), "the build that first reads them");
     assert!(section.contains(&format!("up to {} lines", ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight"][MAX_ACTIONS])), "the most lines of a plugin in a table");
     assert!(section.contains("Twelve lines") && MAX_SHOWN_CONTROLS == 12, "the lines of a menu");
+    // The two limits of the words are held by `plugin_action`, which is the window's: they are read from there in a build that has a window, and never written a second time here.
+    #[cfg(feature = "gui")]
     assert!(section.contains(&format!("Up to {} KiB go", crate::plugin_action::material::MAX_TEXT / 1024)), "the most words that a plugin is given");
+    #[cfg(feature = "gui")]
     assert!(section.contains(&format!("Up to {} KiB come back", crate::plugin_action::outcome::MAX_TEXT / 1024)), "the most words that it may answer with");
     assert!(section.contains("`act_ID`") && section.contains("`transform_ID`"), "the functions that the ids name");
     for word in OnMessage::WORDS.iter().chain(OnDraft::WORDS.iter()).chain(Role::WORDS.iter()).chain(Target::WORDS.iter()) {

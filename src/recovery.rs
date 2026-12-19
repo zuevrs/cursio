@@ -25,13 +25,15 @@ pub(crate) fn is_offer_window() -> bool {
     std::env::var_os(choice::VAR).is_some()
 }
 
-/// The offer's window, until the person has chosen: the process ends with the choice.
+/// The offer's window, until the person has chosen: the process ends with the choice. Only a build with a window has it.
+#[cfg(feature = "gui")]
 pub(crate) fn offer_window() {
     let facts = std::env::var(choice::VAR).ok().and_then(|text| Facts::of_text(&text)).unwrap_or_default();
     window::run(facts);
 }
 
-/// What a window of a safe start says once (`safe::notice`), and the end of its own folder (`safe::remove_own`).
+/// What a window of a safe start says once (`safe::notice`), and the end of its own folder (`safe::remove_own`): only the window asks for them.
+#[cfg(feature = "gui")]
 pub(crate) use safe::{notice as safe_notice, remove_own as end_safe_start};
 
 /// Offers the way out for a build whose last starts did not get to a working window, and says what the start does next. A card that cannot be shown or crashes leaves the usual start.

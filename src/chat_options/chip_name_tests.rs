@@ -184,6 +184,7 @@ fn the_chip_of_a_control_and_the_second_line_of_a_helper_say_the_model_and_the_i
     assert_eq!(control.name_in_use(), "OpenCode Go / Hy4 flash");
     assert_eq!(control.rows.iter().map(|row| (row.title.as_str(), row.value.as_str())).collect::<Vec<_>>(), [(names[0], "opencode-go/m0"), (names[1], "opencode-go/m1"), (names[2], "opencode-go/m2")]);
     assert_eq!(control.chip_with_room(), None, "the row has nothing more to say of it");
-    // The second line of a helper's row is made of the same chip.
+    // The second line of a helper's row is made of the same chip. `family` is the window's, so this one line is read in a build that has a window.
+    #[cfg(feature = "gui")]
     assert_eq!(crate::family::how_words(&footer).as_deref(), Some("Hy4 flash"));
 }
