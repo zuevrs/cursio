@@ -195,8 +195,12 @@ pub fn may_be_told(panes: &[PaneInfo], manager: u32) -> Result<u32, Told> {
 
 /// What is told to the Manager `manager` over the conversation `line` with this Computer's session server (`World::tell`): to the pane that is the Manager now, and to a pane that is no agent's, never.
 /// A Thread keeps a line that comes while its turn goes on in its own queue, where the person sees it wait (`Queued`) until the turn that takes it begins, so it is told at once. A program on a screen is
-/// typed into only when it is idle and its person is not typing, and the server holds the line until then.
-pub fn tell_over(line: &mut crate::server::Line, manager: u32, text: &str) -> Told {
+/// typed into only when it is idle and its person is not typing, and the server holds the line until then. `run` is the run of the session server that the Manager asked in, where that is known
+/// (`Computers::tell`): the conversation says which server it is with, and the line is typed over this very conversation, so that a server that was started again since is found here and never typed into.
+pub fn tell_over(line: &mut crate::server::Line, manager: u32, run: Option<u64>, text: &str) -> Told {
+    if let Some(gone) = Told::of_another_run(run, line.server_id()) {
+        return gone;
+    }
     let panes = match crate::control::panes_of(line) {
         Ok(panes) => panes,
         Err(why) => return Told::Refused(why),
@@ -523,9 +527,9 @@ impl Computers for World {
         sent_from(run_child(command, SEND_WITHIN))
     }
 
-    fn tell(&self, manager: u32, text: &str) -> Told {
+    fn tell(&self, manager: u32, run: Option<u64>, text: &str) -> Told {
         match crate::control::connect_to(None, false) {
-            Ok(mut line) => tell_over(&mut line, manager, text),
+            Ok(mut line) => tell_over(&mut line, manager, run, text),
             Err(why) => Told::Refused(why),
         }
     }

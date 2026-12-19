@@ -110,6 +110,9 @@ pub fn begin(manager: u32, notify: Option<&str>, now: u64) -> Option<Relay> {
 pub struct Claim {
     pub id: String,
     pub manager: u32,
+    /// The run of the session server that the Manager was a pane of when it asked, where that is known (`Assignment::manager_server`): the number is another pane's in a later run, so the notice
+    /// is handed over only into a session of this one (`Computers::tell`).
+    pub server: Option<u64>,
     pub kind: Kind,
     /// Which notice it is, and which claim of it: the answer is written down only for this one.
     pub made: u64,
@@ -184,6 +187,11 @@ fn decide(relay: &mut Relay, tells_ends: bool, facts: &Facts, pane: u32, now: u6
     news.then(|| (kind, worker.said.clone()))
 }
 
+/// Whether the notice that `relay` holds is the one that `claim` was taken for, and the claim is the one that is held (`Notice::claimed`).
+fn holds(relay: &Relay, claim: &Claim) -> bool {
+    relay.notice.as_ref().is_some_and(|notice| notice.made == claim.made && notice.claimed == Some(claim.claimed))
+}
+
 impl Ledger {
     /// The Computers and panes that are followed.
     pub fn followed(&self) -> Vec<(String, u32)> {
@@ -238,17 +246,31 @@ impl Ledger {
             .filter_map(|at| {
                 let item = &self.items[at];
                 let notice = item.relay.as_ref()?.notice.as_ref()?;
-                Some(Claim { id: item.id.clone(), manager: item.manager, kind: notice.kind, made: notice.made, claimed: now, text: super::words::notice(item, notice) })
+                Some(Claim {
+                    id: item.id.clone(),
+                    manager: item.manager,
+                    server: item.manager_server,
+                    kind: notice.kind,
+                    made: notice.made,
+                    claimed: now,
+                    text: super::words::notice(item, notice),
+                })
             })
             .collect()
+    }
+
+    /// Whether `claim` is still the claim that the ledger holds for its notice, as it is right before the notice is handed over: not answered, not replaced by a newer notice, not let go of since (its
+    /// Manager was closed, or its session ended) and not taken again by another program after `CLAIM_STALE`. Of the claims that one pass takes together, the later ones wait for the hand-overs before
+    /// them, and what another program let go of in the meantime is not handed to anyone.
+    pub fn relay_holds(&self, claim: &Claim) -> bool {
+        self.get(&claim.id).and_then(|item| item.relay.as_ref()).is_some_and(|relay| holds(relay, claim))
     }
 
     /// Writes down what came of handing a claimed notice over. An answer for a notice that was replaced by a newer one is dropped. A notice that was taken is done; one that the Manager's pane did
     /// not take is handed over again later, and let go of (and counted) once it has had its tries; one for a Manager whose pane is gone ends the following.
     pub fn relay_told(&mut self, claim: &Claim, told: &Told, now: u64) {
         let Some(relay) = self.items.iter_mut().find(|item| item.id == claim.id).and_then(|item| item.relay.as_mut()) else { return };
-        let ours = relay.notice.as_ref().is_some_and(|notice| notice.made == claim.made && notice.claimed == Some(claim.claimed));
-        if !ours {
+        if !holds(relay, claim) {
             return;
         }
         match told {

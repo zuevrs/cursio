@@ -243,7 +243,7 @@ impl Computers for Sim {
         facts
     }
 
-    fn tell(&self, manager: u32, text: &str) -> Told {
+    fn tell(&self, manager: u32, _run: Option<u64>, text: &str) -> Told {
         let refused = self.refuses.lock().unwrap().clone().map(Told::Refused);
         let came = self.tells.lock().unwrap().pop_front().or(refused).unwrap_or(Told::Delivered);
         self.handed.lock().unwrap().push((manager, text.to_string(), came.clone()));

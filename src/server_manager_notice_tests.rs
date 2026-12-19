@@ -58,7 +58,7 @@ fn a_notice_for_a_thread_that_is_at_work_is_typed_at_once_to_wait_in_the_threads
     assert!(server.pane(7).expect("the pane").info().thread, "a Thread");
     server.say_test_pane(7, AgentState::Working, Some("claude"), None);
     let mut line = line_to(&server);
-    assert_eq!(tell_over(&mut line, 7, NOTICE), Told::Delivered);
+    assert_eq!(tell_over(&mut line, 7, None, NOTICE), Told::Delivered);
     assert_eq!(typed(&input), format!("{NOTICE}\r"), "one line, and then the Return: the Thread shows it waiting behind its turn");
     assert_eq!(held(&server, 7), 0, "nothing waits in the server, where nobody would see it and nothing would type it");
     assert!(nothing_typed(&input), "once");
@@ -72,7 +72,7 @@ fn a_notice_for_a_thread_that_is_idle_is_typed_at_once() {
     let input = server.add_test_pane(7, None, "cursio", Some("chat"));
     server.say_test_pane(7, AgentState::Done, Some("claude"), None);
     let mut line = line_to(&server);
-    assert_eq!(tell_over(&mut line, 7, NOTICE), Told::Delivered);
+    assert_eq!(tell_over(&mut line, 7, None, NOTICE), Told::Delivered);
     assert_eq!(typed(&input), format!("{NOTICE}\r"));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -84,7 +84,7 @@ fn a_notice_for_a_thread_that_waits_for_its_person_is_refused_to_be_handed_over_
     let input = server.add_test_pane(7, None, "cursio", Some("chat"));
     server.say_test_pane(7, AgentState::Waiting, Some("claude"), Some("Which branch?"));
     let mut line = line_to(&server);
-    assert!(matches!(tell_over(&mut line, 7, NOTICE), Told::Refused(why) if why.contains("waiting")));
+    assert!(matches!(tell_over(&mut line, 7, None, NOTICE), Told::Refused(why) if why.contains("waiting")));
     assert!(nothing_typed(&input), "what the person has to answer first is not answered over by a line");
     assert_eq!(held(&server, 7), 0, "and it is not kept, for it is handed over again");
     let _ = std::fs::remove_dir_all(&dir);
@@ -97,7 +97,7 @@ fn a_notice_for_a_program_on_a_screen_that_is_at_work_is_held_by_the_server_and_
     let input = server.add_test_pane(7, None, "claude", None);
     server.say_test_pane(7, AgentState::Working, Some("claude"), None);
     let mut line = line_to(&server);
-    assert_eq!(tell_over(&mut line, 7, NOTICE), Told::Delivered, "the server has it");
+    assert_eq!(tell_over(&mut line, 7, None, NOTICE), Told::Delivered, "the server has it");
     assert!(nothing_typed(&input), "typed over a turn that goes on, it would be lost in what the program is saying");
     assert_eq!(held(&server, 7), 1);
     server.say_test_pane(7, AgentState::Done, Some("claude"), None);
@@ -117,7 +117,7 @@ fn a_notice_for_a_program_on_a_screen_whose_person_is_typing_waits_until_the_per
     let pane = server.pane(7).expect("the pane");
     lock(&pane.inner).last_human_key_at = Some(Instant::now());
     let mut line = line_to(&server);
-    assert_eq!(tell_over(&mut line, 7, NOTICE), Told::Delivered);
+    assert_eq!(tell_over(&mut line, 7, None, NOTICE), Told::Delivered);
     assert!(nothing_typed(&input), "the person is in the middle of a word");
     assert_eq!(held(&server, 7), 1);
     server.flush_parent_inbox(7, Instant::now());
@@ -144,15 +144,15 @@ fn a_notice_for_a_manager_whose_pane_was_replaced_is_typed_into_the_pane_that_to
     replace(&server, 7, 12);
     assert!(server.pane(7).is_none(), "the old pane is gone");
     let mut line = line_to(&server);
-    assert_eq!(tell_over(&mut line, 7, NOTICE), Told::Delivered);
+    assert_eq!(tell_over(&mut line, 7, None, NOTICE), Told::Delivered);
     assert_eq!(typed(&new), format!("{NOTICE}\r"), "the Thread that stands there now hears what the worker asks");
     assert!(nothing_typed(&old));
     // And the pane that replaced the replacement is found by either of the numbers that the Manager had.
     let newest = server.add_test_pane(15, None, "cursio", Some("chat"));
     replace(&server, 12, 15);
-    assert_eq!(tell_over(&mut line, 7, NOTICE), Told::Delivered);
+    assert_eq!(tell_over(&mut line, 7, None, NOTICE), Told::Delivered);
     assert_eq!(typed(&newest), format!("{NOTICE}\r"));
-    assert_eq!(tell_over(&mut line, 12, NOTICE), Told::Delivered);
+    assert_eq!(tell_over(&mut line, 12, None, NOTICE), Told::Delivered);
     assert_eq!(typed(&newest), format!("{NOTICE}\r"));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -165,12 +165,30 @@ fn a_notice_that_was_refused_is_typed_into_the_pane_that_took_the_managers_place
     server.say_test_pane(7, AgentState::Waiting, Some("claude"), Some("Which branch?"));
     let new = server.add_test_pane(12, None, "cursio", Some("chat"));
     let mut line = line_to(&server);
-    assert!(matches!(tell_over(&mut line, 7, NOTICE), Told::Refused(_)), "the person has a question to answer first");
+    assert!(matches!(tell_over(&mut line, 7, None, NOTICE), Told::Refused(_)), "the person has a question to answer first");
     assert!(nothing_typed(&old));
     // The Manager is switched to another agent in the same place before the line is handed over again.
     replace(&server, 7, 12);
-    assert_eq!(tell_over(&mut line, 7, NOTICE), Told::Delivered, "the number the worker knows is still the Manager's");
+    assert_eq!(tell_over(&mut line, 7, None, NOTICE), Told::Delivered, "the number the worker knows is still the Manager's");
     assert_eq!(typed(&new), format!("{NOTICE}\r"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_notice_for_a_manager_that_asked_in_another_run_of_the_server_is_not_typed_into_the_pane_that_has_its_number() {
+    let dir = scratch::fresh("notice-other-run");
+    let server = server_in(&dir);
+    let input = server.add_test_pane(7, None, "cursio", Some("chat"));
+    server.say_test_pane(7, AgentState::Done, Some("claude"), None);
+    let mut line = line_to(&server);
+    // The conversation says which server it is with, and the notice is compared with that run in the same breath as it is handed over.
+    let run = line.server_id();
+    assert!(matches!(tell_over(&mut line, 7, Some(run.wrapping_add(1)), NOTICE), Told::Gone(why) if why.contains("session")), "the Manager of another run is nobody to tell");
+    assert!(nothing_typed(&input), "the pane that has its number now never asked for the work");
+    assert_eq!(tell_over(&mut line, 7, Some(run), NOTICE), Told::Delivered, "the Manager of this run is told");
+    assert_eq!(typed(&input), format!("{NOTICE}\r"));
+    assert_eq!(tell_over(&mut line, 7, None, NOTICE), Told::Delivered, "and one that asked where the run was not known goes by its number, as it always did");
+    assert_eq!(typed(&input), format!("{NOTICE}\r"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -182,15 +200,15 @@ fn a_notice_is_never_typed_into_a_shell_not_even_one_that_a_manager_mark_stayed_
     let input = server.add_test_shell(3);
     assert!(server.pane(3).expect("the pane").info().manager, "marked");
     let mut line = line_to(&server);
-    assert!(matches!(tell_over(&mut line, 3, NOTICE), Told::Refused(why) if why.contains("shell")), "held off, for the agent may be started there again");
+    assert!(matches!(tell_over(&mut line, 3, None, NOTICE), Told::Refused(why) if why.contains("shell")), "held off, for the agent may be started there again");
     assert!(nothing_typed(&input));
     assert_eq!(held(&server, 3), 0);
     // A shell that nobody marked is no Manager's at all.
     server.pane(3).expect("the pane").manager.store(false, Ordering::Release);
-    assert!(matches!(tell_over(&mut line, 3, NOTICE), Told::Gone(why) if why.contains("shell")));
+    assert!(matches!(tell_over(&mut line, 3, None, NOTICE), Told::Gone(why) if why.contains("shell")));
     assert!(nothing_typed(&input));
     // Nor is a pane that is gone.
-    assert!(matches!(tell_over(&mut line, 99, NOTICE), Told::Gone(_)));
+    assert!(matches!(tell_over(&mut line, 99, None, NOTICE), Told::Gone(_)));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

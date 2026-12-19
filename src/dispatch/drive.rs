@@ -33,6 +33,14 @@ pub enum Told {
     Gone(String),
 }
 
+impl Told {
+    /// What handing a line to a Manager that asked in the run `asked` of the session server comes to when the server that would take it is in the run `now`: where those differ the Manager is gone, for its
+    /// number is another pane's in this run (`Computers::tell`). None where they are the same, and where the run it asked in is not known: not knowing is not another run.
+    pub fn of_another_run(asked: Option<u64>, now: u64) -> Option<Told> {
+        asked.filter(|then| *then != now).map(|_| Told::Gone(super::ledger::EARLIER_RUN.to_string()))
+    }
+}
+
 /// What a Computer is asked about.
 pub struct Ask<'a> {
     /// The project folders to look at (empty: none).
@@ -60,8 +68,10 @@ pub trait Computers: Sync {
     /// Makes the start on the Computer, with `sending.id` as its key. It is called once for an assignment: what it does not answer is never asked for again.
     fn send(&self, sending: &Sending) -> Sent;
     /// Hands the Manager in pane `manager` of this Computer the line `text`, as an agent's words and never as the user's. It is the only way anything of a worker on another Computer reaches its
-    /// Manager, and it is made again where it was not taken (`relay`).
-    fn tell(&self, _manager: u32, _text: &str) -> Told {
+    /// Manager, and it is made again where it was not taken (`relay`). `run` is the run of the session server that the Manager was a pane of when it asked (`Assignment::manager_server`), where that
+    /// is known. It is compared with the run of the server that takes the line by the very conversation that hands the line over (`Told::of_another_run`), so that a server that was started again
+    /// after the last look, or between two hand-overs of one pass, cannot give the line to the pane that has the number now: that is `Told::Gone`. None goes by the number alone.
+    fn tell(&self, _manager: u32, _run: Option<u64>, _text: &str) -> Told {
         Told::Refused("this world tells no Manager".to_string())
     }
     /// The run of this Computer's session server that is there now. A pane's number is its own only within one run, and a server that was started again gives the numbers to other panes, so the
@@ -287,7 +297,9 @@ fn reap(store: &Store, world: &dyn Computers) -> Result<(), Fault> {
 }
 
 /// Hands each notice that is due to the pane of the Manager it is for, and writes down what came of it. The notice is claimed in the ledger first, so that of two programs that go through the same
-/// ledger one hands it over; a Manager whose pane was closed is not told, and its notices are let go of.
+/// ledger one hands it over; a Manager whose pane was closed is not told, and its notices are let go of. The claims of one pass are handed over one after the other, and what is true of the session
+/// server at the start of the pass is not true of the later ones: each is looked at again in the ledger just before it is handed over (`relay_holds`), and is handed over with the run that its Manager
+/// asked in (`Computers::tell`), so that a server that was started again between two hand-overs gives a later one to nobody.
 fn deliver(store: &Store, world: &dyn Computers) -> Result<(), Fault> {
     let claims = store.change(|ledger, now| Ok(ledger.relay_take(now)))?;
     if claims.is_empty() {
@@ -296,7 +308,14 @@ fn deliver(store: &Store, world: &dyn Computers) -> Result<(), Fault> {
     let managers: BTreeSet<u32> = claims.iter().map(|claim| claim.manager).collect();
     let closed = world.closed(&managers.into_iter().collect::<Vec<u32>>());
     for claim in claims {
-        let told = if closed.contains(&claim.manager) { Told::Gone("the Manager that asked for it was closed".to_string()) } else { world.tell(claim.manager, &claim.text) };
+        if !store.read()?.relay_holds(&claim) {
+            continue;
+        }
+        let told = if closed.contains(&claim.manager) {
+            Told::Gone("the Manager that asked for it was closed".to_string())
+        } else {
+            world.tell(claim.manager, claim.server, &claim.text)
+        };
         store.change(|ledger, now| {
             ledger.relay_told(&claim, &told, now);
             Ok(())

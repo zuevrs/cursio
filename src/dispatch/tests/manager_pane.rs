@@ -117,7 +117,11 @@ impl Computers for WithPanes<'_> {
         self.far.send(sending)
     }
 
-    fn tell(&self, manager: u32, text: &str) -> Handed {
+    fn tell(&self, manager: u32, run: Option<u64>, text: &str) -> Handed {
+        // As `World::tell` does, over the conversation that says which run it is with: a Manager of another run is nobody to tell.
+        if let Some(gone) = (*self.run.lock().unwrap()).and_then(|now| Handed::of_another_run(run, now)) {
+            return gone;
+        }
         match real::may_be_told(&self.panes.lock().unwrap(), manager) {
             Ok(pane) => {
                 self.typed.lock().unwrap().push((pane, text.to_string()));
