@@ -9,6 +9,12 @@
 //! The picture is asked for only after the page has said that it hid them all (`picker::shot_verdict`): a page too big to look through in its budget, or a script that failed, gets no picture, and
 //! the element stays a chip that can be commented on without one.
 //!
+//! The part of the page that is taken is the box that the click found the element in, so it is the element's only where the page is laid out as it was. The page says where the element is NOW
+//! when it answers about its fields (`picker::decode_seen`), and the height that the page last told is looked at again when the picture comes. Where either is not what the click found (the box
+//! moved or changed its size, the window is another size, the page is another height) no picture is asked for, or the one that came is let go of: it goes the way of a picture that could not be
+//! made, so what was hidden is given back, the Thread says so, the element stays a chip with its words, and the pick goes on or ends as it would have. A page that cannot say where the element
+//! is is told by its height, and one that is as tall as it was is taken at its word as before. What a page moves inside a window of the same size and height after it has said is not seen.
+//!
 //! The pick is of THIS page, as it is now. It ends where the card does not show the page any more (scrolled out, another tab, the page replaced or stopped, its view let go of), at the
 //! click of a person who does not hold Shift, and at Escape in the page or a second press of the pill, whatever is awaited then. A picture that comes after the pick ended is let go of, and nothing
 //! of it is kept.
@@ -109,7 +115,7 @@ pub(super) fn heard(window: u64, key: Key, event: Event, cx: &mut App) {
             if let Some(part) = masking
                 && let Some(hidden) = picker::decode_masked(&json, &nonce)
             {
-                masked(window, key, part, hidden, &view, cx);
+                masked(window, key, part, hidden, picker::decode_seen(&json, &nonce), &view, cx);
                 return;
             }
             match picker::decode(&json, &nonce) {
@@ -163,25 +169,53 @@ fn picked_element(window: u64, key: Key, nonce: &str, picked: picker::Picked, vi
             return;
         }
     }
+    // Where the page stood at the click: what it says of the element after, and the height it tells then, are told from this (`masked`, `shot_came`).
+    let clicked = picker::Seen::of_click([rect.x, rect.y, rect.width, rect.height], picked.viewport);
+    let height = inline::page_height(key);
     inline::with_pick(key, |pick| {
         pick.shooting = true;
         pick.pointing = keep_pointing;
         pick.masking = Some(part);
+        pick.clicked = Some(clicked);
+        pick.height = height;
     });
     // The fields that could hold a secret are hidden first, and the picture is asked for when the page has said that they are (`masked`): a page that could not say so gets none.
     let asked = inline::script_in(window, key, picker::SHOT_MASK) && inline::script_in(window, key, &picker::shot_verdict(nonce));
     if !asked {
-        masked(window, key, part, false, view, cx);
+        masked(window, key, part, false, None, view, cx);
         return;
     }
     redraw(view, cx);
 }
 
-/// The page said whether it hid what must not be in the picture of the element. Where it did, the picture is asked for. Where it did not (a page too big to look through in its budget, a step of
-/// the script that failed), no picture is made: what was hidden is given back, the Thread says so, and the element stays a chip that can be commented on without a picture.
-fn masked(window: u64, key: Key, part: [f64; 4], hidden: bool, view: &WeakEntity<ChatView>, cx: &mut App) {
-    inline::with_pick(key, |pick| pick.masking = None);
-    if hidden && inline::shoot(window, key, part) {
+/// Whether the page is as tall as it said it was (it tells its height in whole points, and the card holds that): a page that has said none, or is not known, gives no reason to say it moved.
+fn same_height(then: Option<f32>, now: Option<f32>) -> bool {
+    match (then, now) {
+        (Some(then), Some(now)) => (then - now).abs() < 0.5,
+        _ => true,
+    }
+}
+
+/// The page said whether it hid what must not be in the picture of the element, and where the element is now (`seen`). Where it did, and the element is where the click found it, the picture is
+/// asked for. Where it did not (a page too big to look through in its budget, a step of the script that failed), or the page was laid out again since the click (the box moved, the window or the
+/// page's height changed: the part that was to be taken is of something else now), no picture is made: what was hidden is given back, the Thread says so, and the element stays a chip that can
+/// be commented on without a picture.
+fn masked(window: u64, key: Key, part: [f64; 4], hidden: bool, seen: Option<picker::Seen>, view: &WeakEntity<ChatView>, cx: &mut App) {
+    let height = inline::page_height(key);
+    let still = inline::with_pick(key, |pick| {
+        pick.masking = None;
+        let still = match (&pick.clicked, &seen) {
+            // The page measured the element again: it is where the click found it, or it is not.
+            (Some(then), Some(now)) => then.is_still(now),
+            // A page that could not say is told by its height.
+            _ => same_height(pick.height, height),
+        };
+        // From here the picture is what is waited for, and it is of the page as it is now: a height that changes before it comes is a page that moved after.
+        pick.height = height;
+        still
+    })
+    .unwrap_or(true);
+    if hidden && still && inline::shoot(window, key, part) {
         redraw(view, cx);
         return;
     }
@@ -201,16 +235,19 @@ fn masked(window: u64, key: Key, part: [f64; 4], hidden: bool, view: &WeakEntity
 fn shot_came(window: u64, key: Key, png: Option<Vec<u8>>, view: &WeakEntity<ChatView>, cx: &mut App) {
     // What was hidden for the picture is given back whatever came of it.
     inline::script_in(window, key, picker::SHOT_UNMASK);
-    let pointing = inline::with_pick(key, |pick| {
+    let height = inline::page_height(key);
+    let standing = inline::with_pick(key, |pick| {
         pick.shooting = false;
-        pick.pointing
+        (pick.pointing, same_height(pick.height, height))
     });
-    let Some(pointing) = pointing else { return };
+    let Some((pointing, still)) = standing else { return };
     if !pointing {
         inline::end_pick(window, key);
     }
     redraw(view, cx);
-    let bytes = match png {
+    // A page that is another height than it was when the picture was asked for has moved under the part that was taken: those pixels are not the element's, and they are let go of whole, as a
+    // picture that could not be made is.
+    let bytes = match png.filter(|_| still) {
         Some(bytes) if !bytes.is_empty() && bytes.len() <= MOST_SHOT => bytes,
         Some(_) => {
             say(view, tr!("The picture of the element is too large to attach").to_string(), cx);
@@ -260,6 +297,16 @@ mod tests {
         assert_eq!(part_in_view(10.0, 20.0, f64::INFINITY, 50.0, view), None);
         // A page may say anything of its own size: the part asked for is bounded.
         assert_eq!(part_in_view(0.0, 0.0, 1.0e9, 1.0e9, (20_000, 20_000)), Some([0.0, 0.0, 4000.0, 4000.0]));
+    }
+
+    #[test]
+    fn a_page_is_as_tall_as_it_said_to_within_half_a_point_and_a_page_that_said_nothing_is_not_taken_to_have_moved() {
+        assert!(same_height(Some(200.0), Some(200.0)));
+        assert!(same_height(Some(200.0), Some(200.4)), "the page tells whole points, and a card holds what it told");
+        assert!(!same_height(Some(200.0), Some(201.0)), "a point is a change that the card makes (`Live::hear`)");
+        assert!(!same_height(Some(320.0), Some(200.0)));
+        // Nothing to go by is no reason to say that a page moved: a pick that has no height, or a visual that the book does not know, is not refused for it.
+        assert!(same_height(None, Some(200.0)) && same_height(Some(200.0), None) && same_height(None, None));
     }
 
     #[test]

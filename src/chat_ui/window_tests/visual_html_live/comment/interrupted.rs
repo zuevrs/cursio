@@ -28,12 +28,12 @@ enum Cut {
 }
 
 /// What the pick script says at Escape.
-fn end_message(nonce: &str) -> String {
+pub(super) fn end_message(nonce: &str) -> String {
     json!({"k": "end", "nonce": nonce}).to_string()
 }
 
 /// A picture that is not the one before it: the same bytes are the same file, and a file stands in the words once.
-fn picture(n: u8) -> Vec<u8> {
+pub(super) fn picture(n: u8) -> Vec<u8> {
     let mut bytes = PNG.to_vec();
     bytes.push(n);
     bytes
@@ -45,19 +45,19 @@ fn beat() -> Said {
 }
 
 /// The word of the pick that began last, read from the newest script that begins one.
-fn latest_nonce(stub: &seam::Stub) -> String {
+pub(super) fn latest_nonce(stub: &seam::Stub) -> String {
     let scripts = stub.scripts.borrow();
     let (_, begun) = scripts.iter().rev().find(|(_, source)| source.contains("\"nonce\":\"")).unwrap_or_else(|| panic!("a pick was begun: {scripts:?}"));
     nonce_of(begun)
 }
 
 /// How many scripts the page's view was given, and how many pictures it was asked for.
-fn counts(stub: &seam::Stub) -> (usize, usize) {
+pub(super) fn counts(stub: &seam::Stub) -> (usize, usize) {
     (stub.scripts.borrow().len(), stub.shots.borrow().len())
 }
 
 /// What the page's view was given after the first `sent` scripts.
-fn told_since(stub: &seam::Stub, sent: usize) -> Vec<String> {
+pub(super) fn told_since(stub: &seam::Stub, sent: usize) -> Vec<String> {
     stub.scripts.borrow()[sent..].iter().map(|(_, source)| source.clone()).collect()
 }
 
@@ -86,7 +86,7 @@ fn waiting(cx: &mut TestAppContext, handle: AnyWindowHandle, stub: &seam::Stub, 
 }
 
 /// A pick from the press of the pill to the picture in the words, with no Shift: what shows, after an interruption, that a new pick goes through. `n` makes its picture its own.
-fn a_whole_pick(cx: &mut TestAppContext, handle: AnyWindowHandle, stub: &seam::Stub, key: inline::Key, id: usize, n: u8) {
+pub(super) fn a_whole_pick(cx: &mut TestAppContext, handle: AnyWindowHandle, stub: &seam::Stub, key: inline::Key, id: usize, n: u8) {
     press(cx, handle, &pill_of(id));
     let nonce = latest_nonce(stub);
     hear(cx, handle, stub, key, Said::Picked(click_message(&nonce, false)));
@@ -295,23 +295,29 @@ fn card_grown_while_waiting(cx: &mut TestAppContext, awaiting: Awaiting) {
     assert!(now > was, "the place is taller: {was} then {now} ({awaiting:?})");
     assert!(inline::picking(key), "a card that is taller still shows its page, and the pick is on ({awaiting:?})");
     assert_eq!(counts(&stub), before, "nothing is asked of the page or given back for it ({awaiting:?})");
-    // The pick goes on from where it was.
+    // Mended to the new fact: the picture used to be asked for, and kept, of a page that had grown since the click. A page that is another height than it was when the element was clicked (or when
+    // the picture was asked for) was laid out again under the part that is to be taken, so that part is of something else: no picture is asked for, or the one that comes is let go of, and the
+    // pick goes on, the fields are given back and the Thread says so (`reflowed` has the rest of it).
     if awaiting == Awaiting::Word {
         hear(cx, handle, &stub, key, Said::Picked(masked_message(&nonce, true)));
-        assert_eq!(counts(&stub).1, before.1 + 1, "the picture is asked for when the page says yes ({awaiting:?})");
+        assert_eq!(counts(&stub).1, before.1, "no picture is asked for of a page that was laid out again since the click ({awaiting:?})");
+    } else {
+        hear(cx, handle, &stub, key, Said::Shot(Some(picture(1))));
     }
-    hear(cx, handle, &stub, key, Said::Shot(Some(picture(1))));
-    assert_eq!(pictures_in_words(cx, &view), 1, "and the picture is kept ({awaiting:?})");
+    assert_eq!(pictures_in_words(cx, &view), 0, "and none is kept ({awaiting:?})");
     assert_eq!(stub.scripts.borrow().last().map(|(_, source)| source.as_str()), Some(picker::SHOT_UNMASK), "with the fields shown again ({awaiting:?})");
+    assert_eq!(notes_of(cx, &view).len(), 1, "the Thread says that there is no picture ({awaiting:?})");
+    assert_eq!(annotations(cx, &view), [1], "what was clicked stays a chip ({awaiting:?})");
+    assert!(inline::picking(key), "and Shift was held, so the page is still pointed at ({awaiting:?})");
 }
 
 #[gpui_kit::test]
-fn a_page_that_grows_while_the_fields_are_asked_about_keeps_its_pick(cx: &mut TestAppContext) {
+fn a_page_that_grows_while_the_fields_are_asked_about_keeps_its_pick_and_gets_no_picture(cx: &mut TestAppContext) {
     card_grown_while_waiting(cx, Awaiting::Word);
 }
 
 #[gpui_kit::test]
-fn a_page_that_grows_while_its_picture_is_awaited_keeps_its_pick_and_the_picture(cx: &mut TestAppContext) {
+fn a_page_that_grows_while_its_picture_is_awaited_keeps_its_pick_and_the_picture_is_let_go_of(cx: &mut TestAppContext) {
     card_grown_while_waiting(cx, Awaiting::Picture);
 }
 

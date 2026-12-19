@@ -12,6 +12,8 @@ use serde_json::json;
 
 // A pick that is cut short while the fields are asked about or the picture is awaited: Escape, a page that goes silent or ends, a pick that is stopped and begun again, a card that is resized or leaves.
 mod interrupted;
+// A pick whose page is laid out again between the click and the picture: the part that the click found the element in is of something else then, and no picture is made of it.
+mod reflowed;
 
 const PNG: [u8; 6] = [0x89, b'P', b'N', b'G', 1, 2];
 

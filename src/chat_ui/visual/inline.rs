@@ -139,6 +139,12 @@ pub(crate) struct Picking {
     /// The part of the page to take the picture of, kept while the page has not yet said that it hid what must not be in it: the picture is asked for when it has said so (`comment`), and a
     /// page that could not say so gets none.
     pub(crate) masking: Option<[f64; 4]>,
+    /// Where the page said the element stood when it was clicked: the part that the picture is of is the box that it had there, and it is the element's only where the page is laid out as it was.
+    /// The page says where the element is again when it answers about its fields, and the two are told apart there (`comment`).
+    pub(crate) clicked: Option<crate::browser::native::pick::Seen>,
+    /// How tall the page had said that it is when the element was clicked, and again when the picture was asked for: what a page that says nothing of the element is told by, and what the picture
+    /// is told by when it comes. A page that is another height by then has moved under the part that was taken.
+    pub(crate) height: Option<f32>,
 }
 
 #[derive(Default)]
@@ -480,7 +486,7 @@ pub(crate) fn begin_pick(window: u64, key: Key, view: WeakEntity<ChatView>, nonc
     let Some(host) = live_host(window) else { return false };
     let begun = BOOK.with(|book| match book.borrow_mut().entries.get_mut(&key) {
         Some(entry) if entry.opened && entry.window == window && entry.live.stopped().is_none() && entry.pick.is_none() => {
-            entry.pick = Some(Picking { nonce, view, pointing: true, shooting: false, masking: None });
+            entry.pick = Some(Picking { nonce, view, pointing: true, shooting: false, masking: None, clicked: None, height: None });
             true
         }
         _ => false,
@@ -494,6 +500,12 @@ pub(crate) fn begin_pick(window: u64, key: Key, view: WeakEntity<ChatView>, nonc
 /// Whether a pick is on in the visual (its card's pill is lit): the page is pointed at, or the picture of what was picked is waited for.
 pub(crate) fn picking(key: Key) -> bool {
     BOOK.with(|book| book.borrow().entries.get(&key).is_some_and(|entry| entry.pick.is_some()))
+}
+
+/// How tall the page of a visual last said that it is, in points as the card holds it (`html::height_of`); none where the book does not know the visual. It is read apart from `with_pick`, which
+/// has the book borrowed.
+pub(crate) fn page_height(key: Key) -> Option<f32> {
+    BOOK.with(|book| book.borrow().entries.get(&key).map(|entry| entry.live.height))
 }
 
 /// Reads or changes what the pick of a visual holds; none where it has no pick.

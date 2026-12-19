@@ -315,11 +315,16 @@ pub const SHOT_UNMASK: &str = r#"(function(){var W=window,S='__cursioShotMask',h
 for(var i=0;i<hit.length;i++){try{var el=hit[i][0];el.style.setProperty('visibility',hit[i][1],hit[i][2]);if(!hit[i][3]&&el.getAttribute('style')===''){el.removeAttribute('style');}}catch(e){}}
 W[S]=null;})();"#;
 
-/// The script that says whether `SHOT_MASK` got to the end: `{k: "masked", ok, nonce}` by the call of the system, as a script of its own that is run right after the mask, so that a mask that
+/// The script that says whether `SHOT_MASK` got to the end: `{k: "masked", ok, box, nonce}` by the call of the system, as a script of its own that is run right after the mask, so that a mask that
 /// fails in the middle still says so. A mask that is not there says no. The window asks for the picture when it hears yes, and not before.
+///
+/// `box` is where the element that was clicked last is NOW, read again: the corner and the size of its box and the size of the page's window (`Seen`), so that the window can tell a page that
+/// was laid out again since the click from one that was not, before it asks for the part of the page that the click found the element in. It only measures: it reads no value and no text,
+/// and where it cannot (no pick state, no element, a step that fails) it says `null` and the yes or no stands as it was.
 #[cfg(any(target_os = "macos", test))]
-const VERDICT_JS: &str = r#"(function(){var W=window,h=W.__cursioShotMask,ok=false;try{ok=!!(h&&h.ok===true);}catch(e){}
-try{__POST__(JSON.stringify({k:'masked',ok:ok,nonce:__NONCE__}));}catch(e){}})();"#;
+const VERDICT_JS: &str = r#"(function(){var W=window,ok=false,box=null;try{var h=W.__cursioShotMask;ok=!!(h&&h.ok===true);}catch(e){}
+try{var P=W.__cursioPickState,el=P&&P.last;if(el){var b=el.getBoundingClientRect();box=[b.left,b.top,b.width,b.height,W.innerWidth,W.innerHeight];}}catch(e){box=null;}
+try{__POST__(JSON.stringify({k:'masked',ok:ok,box:box,nonce:__NONCE__}));}catch(e){}})();"#;
 
 /// `VERDICT_JS` for the pick of the session `nonce`, with the call that this system's web view gives the script's world.
 #[cfg(any(target_os = "macos", test))]
@@ -431,6 +436,58 @@ pub fn decode_masked(json: &str, nonce: &str) -> Option<bool> {
         return None;
     }
     value.get("ok").and_then(Value::as_bool)
+}
+
+/// How far each number of an element's box may be from the one that the click found and the element still be where it was, in points. A page that moves a little of its own in the moments between a
+/// click and a picture is no other element's place; a page that is laid out again is far from it.
+#[cfg(any(target_os = "macos", test))]
+const SLACK: f64 = 2.0;
+
+/// Where an element stands in the page's window as the page measures it: the corner and the size of its box, and the size of the window, in the page's points. The click says it (`Seen::of_click`),
+/// and the page says it again when it is asked whether it hid its fields (`decode_seen`), so that a page that was laid out again between the two is told from one that was not: the part of the
+/// page that the click's box covers is the element's only where the page is as it was.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seen {
+    pub rect: [f64; 4],
+    pub window: [f64; 2],
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl Seen {
+    /// Where the click found the element: its box as `annotate::pick` read it, and the size of the window that the click said.
+    pub fn of_click(rect: [f64; 4], viewport: (u32, u32)) -> Seen {
+        Seen { rect, window: [f64::from(viewport.0), f64::from(viewport.1)] }
+    }
+
+    /// Whether `now` is the same place as this one: each number of the box within `SLACK` of the one before, and the window of the size that it was. An element that is not in the page any more has no
+    /// box at all, which is far from any box that was clicked.
+    pub fn is_still(&self, now: &Seen) -> bool {
+        self.window == now.window && self.rect.iter().zip(&now.rect).all(|(was, is)| (was - is).abs() <= SLACK)
+    }
+}
+
+/// Where the page said that the element clicked last is now, in what `shot_verdict` said: nothing when the word is not one of this session (`nonce`), is too big, is not that, or says no place (a
+/// page that could not measure, which the window takes as no word on it, and not as a move). The numbers are bounded as the click's box is, so that the two are told apart by the page and not by
+/// what a page may make absurd.
+#[cfg(any(target_os = "macos", test))]
+pub fn decode_seen(json: &str, nonce: &str) -> Option<Seen> {
+    if json.len() > MOST_BYTES {
+        return None;
+    }
+    let value: Value = serde_json::from_str(json).ok()?;
+    if value.get("nonce").and_then(Value::as_str) != Some(nonce) || value.get("k").and_then(Value::as_str) != Some("masked") {
+        return None;
+    }
+    let numbers: Vec<f64> = value.get("box")?.as_array()?.iter().map(Value::as_f64).collect::<Option<_>>()?;
+    let [x, y, width, height, wide, high] = numbers.as_slice() else { return None };
+    if !numbers.iter().all(|number| number.is_finite()) {
+        return None;
+    }
+    let rect = annotate::Rect { x: *x, y: *y, width: *width, height: *height }.bounded();
+    // The window is told as the click tells it (`decode`): whole points, within what a window may be.
+    let size = |points: f64| points.clamp(0.0, 20_000.0).trunc();
+    Some(Seen { rect: [rect.x, rect.y, rect.width, rect.height], window: [size(*wide), size(*high)] })
 }
 
 /// The annotation and the outline of what was pointed at, read as the agent's browser is read: `url` and `title` are where the page stands.
@@ -696,6 +753,64 @@ mod tests {
         assert_eq!(decode_masked("not json", NONCE), None);
         assert_eq!(decode_masked(&json!({"k": "masked", "nonce": NONCE, "ok": true, "pad": "x".repeat(MOST_BYTES)}).to_string(), NONCE), None, "more than a word weighs");
         assert!(decode(&said(json!(true)), NONCE).is_none(), "the word of the mask is no pick, and no end of one");
+    }
+
+    #[test]
+    fn the_place_that_the_page_says_the_clicked_element_is_at_is_heard_with_the_sessions_word_only_and_as_six_numbers() {
+        let said = |place: Value| json!({"k": "masked", "nonce": NONCE, "ok": true, "box": place}).to_string();
+        let seen = decode_seen(&said(json!([10.5, 20, 200, 40.25, 800, 200.9])), NONCE).expect("a place");
+        assert_eq!(seen, Seen { rect: [10.5, 20.0, 200.0, 40.25], window: [800.0, 200.0] }, "the window is in whole points, as a click says it");
+        assert_eq!(decode_seen(&said(json!([1, 2, 3, 4, 5, 6])), "another"), None, "another session's word");
+        assert_eq!(decode_seen(&json!({"k": "masked", "ok": true, "box": [1, 2, 3, 4, 5, 6]}).to_string(), NONCE), None, "no word");
+        assert_eq!(decode_seen(&said(Value::Null), NONCE), None, "a page that could not measure says none, which is no word on where the element is");
+        assert_eq!(decode_seen(&json!({"k": "masked", "nonce": NONCE, "ok": true}).to_string(), NONCE), None, "and so is a message with no place in it");
+        for wrong in [json!([1, 2, 3, 4, 5]), json!([1, 2, 3, 4, 5, 6, 7]), json!([1, 2, 3, 4, 5, "6"]), json!([1, 2, 3, 4, 5, null]), json!("1,2,3,4,5,6"), json!({"left": 1})] {
+            assert_eq!(decode_seen(&said(wrong.clone()), NONCE), None, "{wrong}");
+        }
+        assert_eq!(decode_seen(&json!({"k": "pick", "nonce": NONCE, "box": [1, 2, 3, 4, 5, 6]}).to_string(), NONCE), None, "a message of another kind");
+        assert_eq!(decode_seen("not json", NONCE), None);
+        assert_eq!(decode_seen(&json!({"k": "masked", "nonce": NONCE, "box": [1, 2, 3, 4, 5, 6], "pad": "x".repeat(MOST_BYTES)}).to_string(), NONCE), None, "more than a word weighs");
+        // What a page may make absurd is bounded as the box of a click is, so that the two are told apart by the page and not by that.
+        let wild = decode_seen(&said(json!([1.0e12, -1.0e12, 5.0, 5.0, 1.0e9, -3])), NONCE).expect("a place");
+        assert_eq!((wild.rect, wild.window), ([1.0e6, -1.0e6, 5.0, 5.0], [20_000.0, 0.0]));
+        // The yes or no of the same message is read as it was, with a place in it or without one.
+        assert_eq!(decode_masked(&said(json!([1, 2, 3, 4, 5, 6])), NONCE), Some(true));
+        assert_eq!(decode_masked(&said(Value::Null), NONCE), Some(true));
+    }
+
+    #[test]
+    fn an_element_is_still_where_it_was_when_each_number_of_its_box_is_within_the_slack_and_the_window_is_the_size_it_was() {
+        let then = Seen::of_click([10.0, 20.0, 200.0, 40.0], (800, 200));
+        let at = |rect: [f64; 4], window: [f64; 2]| Seen { rect, window };
+        assert!(then.is_still(&then));
+        assert!(then.is_still(&at([11.5, 18.5, 201.9, 38.1], [800.0, 200.0])), "a page that moved a little of its own");
+        assert!(then.is_still(&at([12.0, 22.0, 202.0, 42.0], [800.0, 200.0])), "the slack itself is in");
+        for (what, moved) in [
+            ("left", [12.5, 20.0, 200.0, 40.0]),
+            ("top", [10.0, 23.0, 200.0, 40.0]),
+            ("width", [10.0, 20.0, 204.0, 40.0]),
+            ("height", [10.0, 20.0, 200.0, 35.0]),
+            ("an element that is not in the page any more has no box", [0.0, 0.0, 0.0, 0.0]),
+        ] {
+            assert!(!then.is_still(&at(moved, [800.0, 200.0])), "{what}");
+        }
+        assert!(!then.is_still(&at([10.0, 20.0, 200.0, 40.0], [799.0, 200.0])), "a window that is narrower: the page is laid out again");
+        assert!(!then.is_still(&at([10.0, 20.0, 200.0, 40.0], [800.0, 640.0])), "a window that is taller");
+    }
+
+    #[test]
+    fn the_script_that_says_whether_the_mask_got_to_the_end_also_says_where_the_clicked_element_is_and_only_measures() {
+        let script = shot_verdict("cv-1");
+        // It asks the pick's own state for the element that was clicked last, and says its box and the window's size beside the yes or no.
+        assert!(script.contains("__cursioPickState") && script.contains("P.last") && script.contains("getBoundingClientRect()"));
+        assert!(script.contains("box:box") && script.contains("W.innerWidth,W.innerHeight"));
+        // Where it cannot measure it says none, and that does not stop the yes or no from being said: the measure is a step of its own, and so is the call that says.
+        assert!(script.contains("catch(e){box=null;}"));
+        assert_eq!(script.matches("try{").count(), 3, "the yes or no, the measure and the call that says, each a step that may fail alone");
+        // It reads no value and no word of the page, and changes nothing in it.
+        for read in [".value", "innerHTML", "innerText", "textContent", "setAttribute", "style", "eval("] {
+            assert!(!script.contains(read), "{read}");
+        }
     }
 
     #[test]
