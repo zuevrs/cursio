@@ -384,6 +384,82 @@ fn the_part_that_a_fetch_left_when_its_process_was_cut_off_is_taken_away_by_the_
     assert_eq!(std::fs::read(&world.target).unwrap(), NEW);
 }
 
+#[test]
+fn the_parts_that_a_process_left_under_another_case_of_the_files_name_are_taken_away_by_the_next_fetch_and_no_other_is() {
+    // The disk reads `data.bin` and `DATA.BIN` as one file, so what a try left under one name is the part of the file for a try that names it under the other (a far name that is typed in another case,
+    // a far disk that does not tell the two apart). Each name has a number of its own: two that differ by the case of a letter alone are one file here.
+    let (gone, gone_too) = (2_000_000_001_u32, 2_000_000_005_u32);
+    let world = World::new("fetch-held-case");
+    let taken = [format!(".DATA.BIN.cursio-part-{gone}-4"), format!(".Data.Bin.cursio-part-{gone}"), format!(".dAtA.bIn.cursio-part-{gone_too}-5")];
+    let stay = [
+        // The parts of other files, in any case, and of names that only end or begin as this one does.
+        format!(".OTHER.BIN.cursio-part-{gone}-4"),
+        format!(".data.bin2.cursio-part-{gone}-3"),
+        format!(".xdata.bin.cursio-part-{gone}-3"),
+        // The part of a process that runs, and what is no part: a word where the number goes, a word after it, no dot before the name, nothing after the start.
+        format!(".DATA.BIN.cursio-part-{}-900000", std::process::id()),
+        format!(".DATA.BIN.cursio-part-{gone}-x"),
+        format!(".DATA.BIN.cursio-part-{gone}-3.txt"),
+        format!("DATA.BIN.cursio-part-{gone}-3"),
+        ".DATA.BIN.cursio-part-".to_string(),
+    ];
+    for name in taken.iter().chain(&stay) {
+        std::fs::write(world.dir().join(name), b"half").unwrap();
+    }
+    world.fetch(NEW, NEW.len(), &|| {}, Ends::Whole, &AtomicBool::new(false)).expect("a fetch that nothing holds");
+    let mut every: Vec<String> = World::neighbours().into_iter().map(|(file, _)| file).collect();
+    every.push("data.bin".to_string());
+    every.extend(stay);
+    every.sort();
+    assert_eq!(names_in(world.dir()), every, "the parts of the file are taken away in any case of its name, and nothing else of the folder is");
+    assert_eq!(std::fs::read(&world.target).unwrap(), NEW);
+}
+
+#[test]
+fn the_parts_of_a_name_in_another_alphabet_are_taken_away_in_any_case_of_its_letters_and_those_of_another_letter_are_not() {
+    let gone = 2_000_000_001_u32;
+    // A name in Cyrillic letters ("Otchyot" with a yo, then `.bin`) as it is written with a capital and small letters, in capitals, and in small letters; the one with a ye where the first has a yo is another file.
+    let (title, capitals, small, other) = ("\u{41e}\u{442}\u{447}\u{451}\u{442}.bin", "\u{41e}\u{422}\u{427}\u{401}\u{422}.BIN", "\u{43e}\u{442}\u{447}\u{451}\u{442}.bin", "\u{41e}\u{442}\u{447}\u{435}\u{442}.bin");
+    let mut world = World::empty("fetch-held-case-alphabet");
+    world.target = world.dir().join(title);
+    let (title_part, capitals_part, small_part, other_part) =
+        (format!(".{title}.cursio-part-{gone}-3"), format!(".{capitals}.cursio-part-{gone}-4"), format!(".{small}.cursio-part-{gone}-5"), format!(".{other}.cursio-part-{gone}-3"));
+    for name in [&title_part, &capitals_part, &small_part, &other_part] {
+        std::fs::write(world.dir().join(name), b"half").unwrap();
+    }
+    world.fetch(NEW, NEW.len(), &|| {}, Ends::Whole, &AtomicBool::new(false)).expect("a fetch that nothing holds");
+    let mut every: Vec<String> = World::neighbours().into_iter().map(|(file, _)| file).collect();
+    every.extend([title.to_string(), other_part]);
+    every.sort();
+    assert_eq!(names_in(world.dir()), every, "the parts of the file are taken away in each of its cases, and the part of the file that has another letter is not this fetch's to take");
+    assert_eq!(std::fs::read(&world.target).unwrap(), NEW);
+}
+
+#[test]
+fn a_retry_that_names_the_far_file_in_another_case_asks_about_the_file_that_is_there_and_takes_away_what_the_try_before_left() {
+    let gone = 2_000_000_001_u32;
+    let world = World::new("fetch-held-far-case");
+    // The first try named the far file `data.bin` and left its part when its process was cut off; the retry names the same far file as `DATA.BIN`.
+    let left = world.dir().join(format!(".data.bin.cursio-part-{gone}-3"));
+    std::fs::write(&left, b"half").unwrap();
+    let typed = "/home/me/DATA.BIN";
+    let mut plan = prepare_fetch(&Has(typed), "me@devbox", typed, world.dir()).expect("a plan for the retry");
+    // The file that is there, under whatever case, is the one that was looked at, and the yes is asked for it.
+    assert_eq!(plan.confirm, [Confirm::Overwrite(plan.to.clone())]);
+    assert_eq!(plan.seen, Some(Seen::at(&world.target)));
+    plan.size = NEW.len() as u64;
+    fetch(&Far { body: NEW, between: &|| {}, ends: Ends::Whole }, "me@devbox", &plan, &AtomicBool::new(false), &mut |_| {}).expect("a retry that nothing holds");
+    assert_eq!(std::fs::read(&world.target).unwrap(), NEW);
+    assert!(!left.exists(), "the part that the first try left is taken away");
+    // One file is in the folder under the name, in the case that the fetch gave it, and nothing of the fetch beside it.
+    let mut every: Vec<String> = World::neighbours().into_iter().map(|(file, _)| file.to_lowercase()).collect();
+    every.push("data.bin".to_string());
+    every.sort();
+    let mut now: Vec<String> = names_in(world.dir()).into_iter().map(|name| name.to_lowercase()).collect();
+    now.sort();
+    assert_eq!(now, every, "what is in the folder: {:?}", names_in(world.dir()));
+}
+
 /// The variable that says that a process of the test below is the one that does the work.
 const CHILD: &str = "CURSIO_TRANSFER_HELD_PART_CHILD";
 
