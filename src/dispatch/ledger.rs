@@ -156,6 +156,16 @@ pub fn same_run(then: Option<u64>, now: Option<u64>) -> bool {
     then.zip(now).is_none_or(|(then, now)| then == now)
 }
 
+/// Whether `a` and `b` are the same Computer (none: this Computer). The settings find a machine however its name is written in capitals (`Config::machine`), so the ledger counts, holds and lets go
+/// of places by it the same way: a Computer that the person wrote with other capitals is the machine that it was, with the workers that it already has, and not a new one with a limit of its own.
+pub fn same_computer(a: Option<&str>, b: Option<&str>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a.trim().eq_ignore_ascii_case(b.trim()),
+        _ => false,
+    }
+}
+
 impl Assignment {
     /// Whether the Manager that asked was a pane of an earlier run of the session server than `run`, which is there now.
     pub fn of_an_earlier_run(&self, run: u64) -> bool {
@@ -299,9 +309,9 @@ impl Ledger {
         self.items.iter().find(|item| item.is_of(manager, run) && item.key.as_deref() == Some(key))
     }
 
-    /// How many places on `computer` (none: this Computer) assignments are using, `apart` excepted.
+    /// How many places on `computer` (none: this Computer) assignments are using, `apart` excepted: the same Computer however its name is written in capitals (`same_computer`).
     pub fn ours_on(&self, computer: Option<&str>, apart: Option<&str>) -> u32 {
-        self.items.iter().filter(|item| Some(item.id.as_str()) != apart).filter(|item| item.state.place() == Some(computer)).count() as u32
+        self.items.iter().filter(|item| Some(item.id.as_str()) != apart).filter(|item| item.state.place().is_some_and(|place| same_computer(place, computer))).count() as u32
     }
 
     /// The panes of this Computer that the ledger started for the Manager `manager` of the run `run` of the session server and still holds: the server lists them too, so a count of the live panes leaves
@@ -462,7 +472,7 @@ impl Ledger {
     fn target_of<'a>(&self, computer: Option<&str>, allowed: &'a [Allowance]) -> Option<Target<'a>> {
         match computer {
             None => Some(Target::Here),
-            Some(name) => allowed.iter().find(|allowance| allowance.name == name).map(Target::There),
+            Some(name) => allowed.iter().find(|allowance| same_computer(Some(&allowance.name), Some(name))).map(Target::There),
         }
     }
 

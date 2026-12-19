@@ -33,12 +33,13 @@ const MOST_SAID: usize = 64 * 1024;
 /// The most project folders that one Computer is asked about at once.
 const MOST_FOLDERS: usize = 16;
 
-/// The Computers that the person allowed new work to go to: the entries of `[[orchestration.computer]]` that have a name, the first of each name.
+/// The Computers that the person allowed new work to go to: the entries of `[[orchestration.computer]]` that have a name, the first of each name however it is written in capitals: the settings find
+/// one machine for them, so a second entry for it is not a second Computer with a limit of its own.
 pub fn allowances(config: &Config) -> Vec<Allowance> {
     let mut seen: Vec<Allowance> = Vec::new();
     for entry in &config.orchestration.computers {
         let name = entry.name.trim();
-        if name.is_empty() || seen.iter().any(|known| known.name == name) {
+        if name.is_empty() || seen.iter().any(|known| known.name.eq_ignore_ascii_case(name)) {
             continue;
         }
         seen.push(Allowance { name: name.to_string(), workers: entry.workers, folders: entry.folders.iter().map(|folder| folder.trim().to_string()).filter(|folder| !folder.is_empty()).collect() });

@@ -221,7 +221,7 @@ impl Computers for Sim {
 
     fn look(&self, computer: Option<&str>, ask: &Ask<'_>) -> Facts {
         let mut hosts = self.hosts.lock().unwrap();
-        let Some(host) = hosts.get_mut(&computer.map(str::to_string)) else { return Facts::down("no such Computer", 0) };
+        let Some(host) = host_named(&mut hosts, computer) else { return Facts::down("no such Computer", 0) };
         host.looked += 1;
         if !host.up {
             return Facts::down(host.why_down.clone(), 0);
@@ -252,7 +252,7 @@ impl Computers for Sim {
 
     fn send(&self, sending: &Sending) -> Sent {
         let mut hosts = self.hosts.lock().unwrap();
-        let host = hosts.get_mut(&sending.computer).expect("a start is only sent to a Computer that exists");
+        let host = host_named(&mut hosts, sending.computer.as_deref()).expect("a start is only sent to a Computer that exists");
         host.sent.push(sending.id.clone());
         match host.start.clone() {
             Start::Works => Sent::Pane(begin(host, sending)),
@@ -264,6 +264,12 @@ impl Computers for Sim {
             Start::NeverArrives => Sent::Lost("the connection broke".to_string()),
         }
     }
+}
+
+/// The Computer called `name` however it is written in capitals, as the settings find a machine (`Config::machine`); none is this one. Only the looks and starts that the world gets go by it: a
+/// test that opens one Computer's record (`with`, `of`) names it as it was added.
+fn host_named<'a>(hosts: &'a mut BTreeMap<Option<String>, Host>, name: Option<&str>) -> Option<&'a mut Host> {
+    hosts.iter_mut().find(|(key, _)| matches!((key.as_deref(), name), (None, None)) || matches!((key.as_deref(), name), (Some(a), Some(b)) if a.eq_ignore_ascii_case(b))).map(|(_, host)| host)
 }
 
 /// What a Computer does with a start: it hands back the pane of a key it remembers, and else begins one.

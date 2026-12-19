@@ -81,6 +81,27 @@ name = "mini"
 }
 
 #[test]
+fn one_machine_written_with_other_capitals_is_one_computer_with_the_limit_that_came_first() {
+    let config = Config::parse(
+        r#"
+[[orchestration.computer]]
+name = "Mini"
+workers = 1
+
+[[orchestration.computer]]
+name = "mini"
+workers = 5
+
+[[orchestration.computer]]
+name = "minimal"
+"#,
+    )
+    .unwrap();
+    let allowed: Vec<(String, u32)> = real::allowances(&config).into_iter().map(|allowance| (allowance.name, allowance.workers)).collect();
+    assert_eq!(allowed, [("Mini".to_string(), 1), ("minimal".to_string(), 1)], "the settings find one machine for both, and a name that only begins like it is another");
+}
+
+#[test]
 fn a_config_that_lists_no_computer_allows_none() {
     assert!(real::allowances(&Config::default()).is_empty());
     assert!(real::allowances(&Config::parse("[orchestration]\nmax_children = 3\n").unwrap()).is_empty());

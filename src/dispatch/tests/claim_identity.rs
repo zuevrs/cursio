@@ -3,6 +3,7 @@
 //! it started and what an agent may see of the ledger are the Manager's of that run. Work that says no run goes by the number alone. The Computers and the Manager's session server are simulated;
 //! nothing here runs a program or reaches a network.
 
+mod computer_names;
 mod two_computers;
 
 use super::super::drive::{Ask, Computers, Sent, Told, request, tick};
