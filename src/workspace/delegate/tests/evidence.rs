@@ -248,6 +248,13 @@ fn said_in(cx: &mut TestAppContext, world: &World, pane: PaneId) -> Option<bool>
     cx.update(|cx| world.ws.read(cx).panes[&pane].note.as_ref().map(|note| note.bad))
 }
 
+/// Mira as the list of the assistants keeps her now, put away or not, and the revision that a change of her is asked with.
+fn mira_now(world: &World) -> (crate::assistants::id::AssistantId, u64) {
+    let people = world.stores.people.read();
+    let one = people.all().iter().find(|one| one.name == "Mira").expect("Mira is kept");
+    (one.id.clone(), one.revision)
+}
+
 /// `Go to recent pane`: the keyboard goes to the pane that had it before the one that has it now.
 fn back_to_the_pane_before(cx: &mut TestAppContext, world: &World) {
     with(cx, world.handle, &world.ws, |ws, window, cx| ws.go_to_recent_pane(false, window, cx));
@@ -603,6 +610,46 @@ fn a_worktree_that_is_closed_between_the_details_and_the_press_opens_nothing_and
     assert_eq!(front(cx, &world), (0, MINE), "the way back leads to the assistant that was asked");
     assert!(keyboard_in(cx, &world, MINE), "with the keyboard in its field");
     assert_eq!(draft_in(cx, &world, MINE), "a question that is half written", "and what was typed in it");
+}
+
+#[gpui_kit::test]
+fn an_assistant_that_is_put_away_between_the_details_and_the_press_reads_no_file_and_the_same_press_reads_it_when_the_assistant_is_brought_back(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("evidence-away");
+    let (world, file) = lab(cx, "evidence-away");
+    if repo(&world).is_none() {
+        return println!("SKIPPED: git is not here");
+    }
+    let op = begin_edit(cx, &world, "Fix the parser");
+    let tree = tree_of(&world, &op);
+    change_line(&tree, "src/lib.rs", 9, "changed");
+    deliver(cx, &world, Some(&file), &op, "Fix the parser", "report-a", "One file changed.");
+    let at = reports(cx, &world)[0];
+    let (row, _) = file_of(cx, &world, CHILD, "src/lib.rs");
+    write_to_mira(cx, &world, "a question that is half written");
+    show_the_project_tree(cx, &world);
+    open_details(cx, &world, at);
+    let press = |cx: &mut TestAppContext| {
+        click(cx, world.handle, "chat-evidence-", &format!("chat-evidence-file-{at}-{row}"));
+        for _ in 0..3 {
+            settle(cx, world.handle);
+        }
+    };
+
+    // Mira is put away while the details stand open: the look was made under the answer of its own moment, and the press asks again before it reads the disk.
+    let (mira, seen) = mira_now(&world);
+    world.stores.people.archive(&mira, seen).expect("Mira is put away");
+    press(cx);
+    assert_eq!(opened(cx, &world), None, "no file is read while the assistant may not be used in the folder of its task");
+    assert_eq!(said_in(cx, &world, MINE), Some(true), "the pane says so, as a trouble");
+    assert_eq!((front(cx, &world), draft_in(cx, &world, MINE).as_str()), ((0, MINE), "a question that is half written"), "nothing moved, and nothing that was typed was lost");
+    assert!(keyboard_in(cx, &world, MINE), "the keyboard stayed in the field");
+
+    // Brought back, the same press reads the file: the refusal was about the assistant and not about the row.
+    let (mira, seen) = mira_now(&world);
+    world.stores.people.restore(&mira, seen, None).expect("Mira is brought back");
+    press(cx);
+    assert_eq!(opened(cx, &world), Some(tree.join("src/lib.rs")), "the file of the Worktree of the task is read again");
+    assert_eq!(picked(cx, &world), "preview picked: L9", "at the line where its change begins");
 }
 
 #[cfg(unix)]

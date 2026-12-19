@@ -9,7 +9,7 @@
 //! WHOSE RESULT IT IS. Everything is kept for a pair: the Thread that was told (the assistant's) and the Thread of the helper that did the work. The row that was told says which task it is of
 //! and what it said. The Thread of the helper is taken in only where it is the conversation that the task was begun in (`Binding::owns_thread`), so rows of another Thread are no checks of this
 //! task; a look that comes back late, or after another look was asked for the same row, is let go of; and the line stands under that row only (`chat_ui::EvidenceAct`). What a press on a line asks
-//! for is done only for a link that the result of that very row holds, and a file is opened only inside the Worktree of the task.
+//! for is done only for a link that the result of that very row holds, and a file is opened only inside the Worktree of the task and only while the assistant may still be used in its folder (asked again at the press).
 //!
 //! WHAT A RESTART KEEPS. The disk holds the record of the task (its Worktree, its Thread, and what the helper reported with the moment it did) and the helper's own Thread. Nothing that was looked at is
 //! kept: not the line, not the result, not where the task stood when its result first came. A Cursio that starts again draws no line under a result that was told before, and a result that is told to it
@@ -17,7 +17,7 @@
 //! a change that left no file behind, such as a file taken back to what it was, is not seen.
 
 use super::*;
-use crate::assistant_tasks::evidence::{Assessment, Facts as Told, GitWitness, Ledger, Link as Spot, Stamp, Taken, assess};
+use crate::assistant_tasks::evidence::{Assessment, Facts as Told, GitWitness, Ledger, Link as Spot, Reach, Stamp, Taken, assess};
 use crate::chat_ui::{EvidenceAct, Evidenced, Evidences};
 use std::collections::BTreeMap;
 use std::path::Component;
@@ -227,7 +227,7 @@ impl Workspace {
         if matches!(spot, Spot::Page { .. }) {
             return;
         }
-        let (bound, looked_at) = {
+        let (bound, looked_at, task) = {
             let looked = &self.delegate.evidence;
             let Some(row) = looked.rows.get(&(parent, child)) else { return };
             if !looked.shows(parent, child, &row.said) {
@@ -237,13 +237,21 @@ impl Workspace {
             if !names(result, &spot) {
                 return;
             }
-            (result.binding.clone(), looked.roots.get(row.task.as_str()).cloned())
+            (result.binding.clone(), looked.roots.get(row.task.as_str()).cloned(), row.task.clone())
         };
         // The person pressed in this Thread, so it is the pane that the way back from the place that the press leads to comes to, and its field has the keyboard when what was opened is put away. A press
         // that comes to nothing leaves the keyboard, and what was typed, where it was.
         self.focus_pane(parent, window, cx);
         match spot {
-            Spot::Diff { path, line } => self.delegate_show_file(&bound.path, looked_at.as_deref(), &path, line, window, cx),
+            Spot::Diff { path, line } => {
+                // The details may have stood open while the assistant was put away or its Project was taken back, and a look is made under the answer of its own moment: a file is read only while the assistant
+                // may still be used in the folder of the task, asked of the files and the disk again here as the look asks it (`Reach`).
+                if !self.delegate_may_read(&task) {
+                    self.say_here(tr!("The assistant may not be used in that folder now").to_string(), true, cx);
+                    return;
+                }
+                self.delegate_show_file(&bound.path, looked_at.as_deref(), &path, line, window, cx)
+            }
             Spot::Output { thread: said, call } => {
                 // The card of a command is in the Thread that the task was begun in, and that Thread is the one in the pane of the helper: another is not where this command ran.
                 let here = bound.thread == said && self.panes.get(&child).is_some_and(|pane| pane.terminal.read(cx).session() == Some(said.as_str()));
@@ -262,6 +270,13 @@ impl Workspace {
             }
             Spot::Page { .. } => {}
         }
+    }
+
+    /// Whether the assistant that answers for the task `task` may be used in the folder of the task now, as the files of the assistants and the disk say it at this moment (the answer of `Reach`, never
+    /// one from before). A task that its record no longer holds is not one that a file is read for.
+    fn delegate_may_read(&self, task: &OperationId) -> bool {
+        let held = self.delegate.stores.tasks.read().get(task).cloned();
+        held.is_some_and(|task| self.delegate.stores.people.still(&task).is_ok())
     }
 
     /// Shows a file that a task changed, at the line where its change begins: the viewer of the Files panel opens it from the Worktree of the task, whichever project the panel shows. The path is the
