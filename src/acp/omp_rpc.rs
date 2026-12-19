@@ -4410,6 +4410,8 @@ pub struct OmpRpcBridge {
     jobs: jobs::Jobs,
     host_tool_defs: Vec<RpcHostToolDef>,
     host_tool_backends: Vec<HostToolBackend>,
+    /// What each of the backends listed when it was last asked, whole and in the order of the backends: the tools that omp was told are the first of each name among them (`registered`).
+    host_tool_listed: Vec<Vec<RpcHostToolDef>>,
     host_tool_routes: HashMap<String, usize>,
     in_flight_host_tools: HashMap<String, crate::mcp::Cancel>,
     /// What the helpers said, which is kept between their frames until a block of it ends (`omp_helper`).
@@ -4658,6 +4660,7 @@ impl OmpRpcBridge {
             jobs: jobs::Jobs::default(),
             host_tool_defs: Vec::new(),
             host_tool_backends: Vec::new(),
+            host_tool_listed: Vec::new(),
             host_tool_routes: HashMap::new(),
             in_flight_host_tools: HashMap::new(),
             helper_words: super::omp_helper::Words::default(),
@@ -4703,6 +4706,10 @@ impl OmpRpcBridge {
         if matches!(cmd, RpcCommand::Abort | RpcCommand::AbortAndPrompt { .. } | RpcCommand::AbortAndRestoreQueue) {
             self.cancel_all_host_tools();
         }
+        // What the person says reaches omp with the tools of the servers as they are now, told before it: a turn does not begin with the tools of the start of the session.
+        if matches!(cmd, RpcCommand::Prompt { .. } | RpcCommand::Steer { .. } | RpcCommand::FollowUp { .. } | RpcCommand::AbortAndPrompt { .. }) {
+            self.refresh_host_tools(out_rpc);
+        }
         let id = self.alloc_rpc_id(cmd.kind_name());
         out_rpc.push(cmd.into_frame(id.clone()).to_json_line());
         id
@@ -4729,6 +4736,7 @@ impl OmpRpcBridge {
         }
         let mut defs: Vec<RpcHostToolDef> = Vec::new();
         let mut backends: Vec<HostToolBackend> = Vec::new();
+        let mut listed: Vec<Vec<RpcHostToolDef>> = Vec::new();
         let mut routes: HashMap<String, usize> = HashMap::new();
         // The servers that did not start: how the session calls each, and why.
         let mut unstarted: Vec<(String, String)> = Vec::new();
@@ -4777,14 +4785,14 @@ impl OmpRpcBridge {
                     && let Some(result) = reply.get("result")
                 {
                     let srv_defs = mcp_tools_to_host_defs(result);
-                    if !srv_defs.is_empty() {
-                        let backend_idx = backends.len();
-                        backends.push(HostToolBackend::Cursio(std::sync::Arc::new(server)));
-                        for def in srv_defs {
-                            if let std::collections::hash_map::Entry::Vacant(e) = routes.entry(def.name.clone()) {
-                                e.insert(backend_idx);
-                                defs.push(def);
-                            }
+                    // Kept though it lists nothing yet: what a server of Cursio's own lists changes while a session goes on, and only a server that is kept is asked again (`refresh_host_tools`).
+                    let backend_idx = backends.len();
+                    backends.push(HostToolBackend::Cursio(std::sync::Arc::new(server)));
+                    listed.push(srv_defs.clone());
+                    for def in srv_defs {
+                        if let std::collections::hash_map::Entry::Vacant(e) = routes.entry(def.name.clone()) {
+                            e.insert(backend_idx);
+                            defs.push(def);
                         }
                     }
                 }
@@ -4797,6 +4805,7 @@ impl OmpRpcBridge {
                         if !srv_defs.is_empty() {
                             let backend_idx = backends.len();
                             backends.push(HostToolBackend::Stdio(std::sync::Arc::new(std::sync::Mutex::new(client))));
+                            listed.push(srv_defs.clone());
                             for def in srv_defs {
                                 if let std::collections::hash_map::Entry::Vacant(e) = routes.entry(def.name.clone()) {
                                     e.insert(backend_idx);
@@ -4814,6 +4823,7 @@ impl OmpRpcBridge {
 
         self.host_tool_defs = defs.clone();
         self.host_tool_backends = backends;
+        self.host_tool_listed = listed;
         self.host_tool_routes = routes;
         if !defs.is_empty() {
             self.send_cmd(RpcCommand::SetHostTools { tools: defs }, to_rpc);
@@ -4826,6 +4836,49 @@ impl OmpRpcBridge {
             }
         }
         notes
+    }
+
+    /// The tools that omp is told of, and the backend that a call of each goes to, from what each backend lists: the first backend that names a tool serves it, as when a session lists its servers.
+    fn registered(listed: &[Vec<RpcHostToolDef>]) -> (Vec<RpcHostToolDef>, HashMap<String, usize>) {
+        let mut defs = Vec::new();
+        let mut routes = HashMap::new();
+        for (backend, tools) in listed.iter().enumerate() {
+            for def in tools {
+                if let std::collections::hash_map::Entry::Vacant(slot) = routes.entry(def.name.clone()) {
+                    slot.insert(backend);
+                    defs.push(def.clone());
+                }
+            }
+        }
+        (defs, routes)
+    }
+
+    /// The tool servers that run in this program are asked for their tools again, and omp is told the whole set once more when it is not the one it has. What a server of Cursio's own lists changes
+    /// while a session goes on (a plugin that was switched on or off, a window that the person lent to this Thread or took back), and omp takes its host tools only from what it is told, so a
+    /// session that listed them once would never see the change. It is asked before what the person says goes on to omp (`send_cmd`), so a turn begins with the tools as they are now; a tool
+    /// that was taken away while a turn went on is refused by its server when it is called. A server that does not answer keeps what it listed before, and a server that is a program of its own
+    /// is not asked here: the question would wait for it. Whether omp was told.
+    fn refresh_host_tools(&mut self, to_rpc: &mut Vec<String>) -> bool {
+        let cancel = crate::mcp::Cancel::new(std::sync::atomic::AtomicBool::new(false));
+        let mut listed = self.host_tool_listed.clone();
+        for (at, backend) in self.host_tool_backends.iter().enumerate() {
+            let HostToolBackend::Cursio(server) = backend else { continue };
+            let asked = server.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}), &cancel);
+            if let Some(result) = asked.as_ref().and_then(|reply| reply.get("result"))
+                && let Some(slot) = listed.get_mut(at)
+            {
+                *slot = mcp_tools_to_host_defs(result);
+            }
+        }
+        let (defs, routes) = Self::registered(&listed);
+        self.host_tool_listed = listed;
+        if defs == self.host_tool_defs {
+            return false;
+        }
+        self.host_tool_defs = defs.clone();
+        self.host_tool_routes = routes;
+        self.send_cmd(RpcCommand::SetHostTools { tools: defs }, to_rpc);
+        true
     }
 
     fn prepare_host_tool(&mut self, id: &str, tool_name: &str, args: &Value) -> Option<PendingHostToolCall> {
@@ -7232,6 +7285,10 @@ mod jobs_tests;
 /// What the bridge tells the engine of a `!command` that is stopped, and of an answer that comes late for one that the turn went on without.
 #[cfg(test)]
 mod bash_tests;
+
+/// The tools that omp is told of while a session goes on: a server of Cursio's own that lists another set before what the person says goes on to omp.
+#[cfg(test)]
+mod host_tools_refresh_tests;
 
 #[cfg(test)]
 mod tests {
