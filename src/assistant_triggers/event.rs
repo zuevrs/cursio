@@ -27,6 +27,12 @@ pub const GITHUB_MEMORY: i64 = 30 * 60;
 /// How many pull requests that one look at GitHub makes a run of: the rest is told once, and left.
 pub const GITHUB_AT_ONCE: usize = 1;
 
+/// The three ways to say when that a person is offered most, in the words of an Automation: a time of day on weekdays, every hour, and a change in the files of the Project. A person reads
+/// what is put in the line, and changes it as they like; each of them is accepted by `Source::parse`.
+pub const WHEN_WEEKDAYS: &str = "weekdays 09:00";
+pub const WHEN_HOURLY: &str = "every 1h";
+pub const WHEN_FILES: &str = r#"on file_changed "src/**""#;
+
 /// What a trigger waits for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {

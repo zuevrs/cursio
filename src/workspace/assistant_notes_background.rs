@@ -1,11 +1,16 @@
 //! What wakes an assistant in the background, as the card of its notes shows it (`assistant_notes.rs`): for each trigger what it waits for and when it is next due, who would do the work and where, with
 //! what rights, what is looked at without a model, whether a request that costs may start, how much of each limit is used, what the last wake came to, what was left and why, and what the runs cost
-//! as far as the agent said. Four buttons ask for the only things a person can do from here: try it once by hand, turn it on, pause it, and resume it.
+//! as far as the agent said. Four buttons ask for the only things a person can do with one that is there: try it once by hand, turn it on, pause it, and resume it. Under the list stands the one way
+//! to add another: when it wakes, what it should do, and a press on `Add`.
 //!
-//! WHAT IT TOUCHES is nothing of its own. The card asks `Wake` for what to show and for the four things above; the window's own `Wake` reads the files of the triggers and the tasks and asks the `Driver`
-//! (`assistant_triggers::driver`) and writes nothing else. Showing a trigger starts no agent and asks no model, and a trigger that was only made starts nothing until a person has tried it as it is
-//! and said yes to turning it on, in two presses, here or anywhere. A trigger that is on wakes only in a step of the window's clock (`Wake::clock`, stepped while one is on), and a run that wakes is
-//! offered as a try is: it waits for a yes.
+//! WHAT IT TOUCHES is nothing of its own. The card asks `Wake` for what to show, for the four things above and for adding one; the window's own `Wake` reads the files of the triggers and the tasks and
+//! asks the `Driver` (`assistant_triggers::driver`) and writes nothing else. Showing a trigger starts no agent and asks no model, and a trigger that was only made starts nothing until a person has
+//! tried it as it is and said yes to turning it on, in two presses, here or anywhere. A trigger that is on wakes only in a step of the window's clock (`Wake::clock`, stepped while one is on), and a
+//! run that wakes is offered as a try is: it waits for a yes.
+//!
+//! WHAT ADDING IS. A new one is made SWITCHED OFF, from the conversation that the assistant itself has had in the Project, and from no other Thread: where it has not had its first conversation there
+//! is nothing to make it from, and the card says so and offers nothing (`making_of`). It only reads, is held to the limits that every trigger has, and is refused in words, with what was typed kept,
+//! where the data layer refuses it. Making it is no yes to anything: the person tries it once, looks at what it did, and turns it on, each by a press of its own.
 //!
 //! WHAT IT KEEPS APART is what is easily taken for one: a run that was LEFT (nothing changed, a limit was used, the Computer was asleep) is no failure and is never told as one; a LIMIT counts runs
 //! and is never money; and spend that nobody reported is NOT NONE.
@@ -16,12 +21,15 @@ use super::*;
 use crate::assistant_memory::history::Row;
 use crate::assistant_tasks::record::Access;
 use crate::assistant_triggers::Fault as WakeFault;
+use crate::assistant_triggers::event::{WHEN_FILES, WHEN_HOURLY, WHEN_WEEKDAYS};
 use crate::assistant_triggers::history::outcome_of;
 use crate::assistant_triggers::preview::{Check, First, Preview, Waits, Who};
 use crate::assistant_triggers::record::{Pause, Stage, Stand, TriggerId};
 use crate::assistant_triggers::status::{Line, Said, Status};
-use crate::assistants::id::AssistantId;
+use crate::assistants::agent::Part;
+use crate::assistants::id::{AssistantId, ProjectId};
 use crate::assistants::lines::agent_name;
+use crate::assistants::snapshot::Snapshot;
 use crate::design;
 
 /// What a person can ask of one trigger from the card.
@@ -43,7 +51,48 @@ pub(super) struct Wakes {
     pub(super) preview: Result<Preview, WakeFault>,
 }
 
-/// Where the card gets what wakes an assistant and what became of it, and how it asks for the four things above. Each call reads the files as they are now: the card holds no copy that could be old.
+/// What a person says when background work is added. Who it is for is the card's assistant, and the Thread that it is made from is that assistant's own conversation in `project`: neither is said
+/// here, so that neither can be anything else.
+pub(super) struct Ask {
+    pub(super) project: ProjectId,
+    /// What it waits for, in the words of an Automation (`schedule.rs`): `weekdays 09:00`, `every 1h`, `on file_changed "src/**"`.
+    pub(super) when: String,
+    /// What the assistant is told each time it wakes, as the person wrote it.
+    pub(super) brief: String,
+}
+
+/// Whether background work can be added to an assistant in a Project, and if not, why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Making {
+    /// It has talked in that Project: the conversation it had there is what the work is made from, and where what it finds is owed.
+    Ready(ProjectId),
+    /// There is no Project that it may work in to make anything in.
+    NoProject,
+    /// It has not had its first conversation in that Project, so there is nothing to make the work from. Nothing is guessed in its place.
+    NotYet,
+}
+
+/// Where background work can be added for `who` in `project`, as the assistants stand in `base`: only where the assistant has had its first conversation there, on this Computer.
+pub(super) fn making_of(base: &Snapshot, who: &AssistantId, project: Option<&ProjectId>) -> Making {
+    let Some(project) = project else { return Making::NoProject };
+    match base.binding_of(who, Part::Talks, project) {
+        Some(binding) if binding.who.host.is_empty() && binding.conversation.is_some() => Making::Ready(project.clone()),
+        _ => Making::NotYet,
+    }
+}
+
+/// The most letters of what a piece of background work is called when the person only said what it does.
+const MOST_NAME: usize = 60;
+
+/// What a piece of background work is called: the first words of what it does, on one line, and never a word cut in half.
+pub(super) fn name_of(brief: &str) -> String {
+    let line = brief.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cut = crate::graphemes::head(&line, MOST_NAME);
+    let whole = if cut.len() < line.len() && !line[cut.len()..].starts_with(' ') { cut.rsplit_once(' ').map_or(cut, |(front, _)| front) } else { cut };
+    whole.trim_end().to_string()
+}
+
+/// Where the card gets what wakes an assistant and what became of it, and how it asks for the things above. Each call reads the files as they are now: the card holds no copy that could be old.
 pub(super) trait Wake {
     /// The triggers of `who` and how each stands at the moment `now`, in the order they were made.
     fn shown(&self, who: &AssistantId, now: i64) -> Vec<Wakes>;
@@ -51,6 +100,11 @@ pub(super) trait Wake {
     fn rows(&self, who: &AssistantId) -> Vec<Row>;
     /// A person's press. What is refused comes back as it was said.
     fn act(&self, id: &TriggerId, what: Do, now: i64) -> Result<(), WakeFault>;
+    /// Adds the background work that `ask` says to `who`, SWITCHED OFF, and says which it is. What is refused comes back as it was said, and nothing is made then.
+    fn make(&self, who: &AssistantId, ask: Ask, now: i64) -> Result<TriggerId, WakeFault> {
+        let _ = (who, ask, now);
+        Err(WakeFault::Unsupported(tr!("Background work cannot be added from this window")))
+    }
     /// What steps the triggers that are on while the window is open, where there is one: the card itself only asks, and a trigger that is on wakes only in a step of this.
     fn clock(&self) -> Option<Clock> {
         None
@@ -418,8 +472,86 @@ impl Workspace {
         probe::named(block, move || format!("assistant-notes-wake-{at}")).into_any_element()
     }
 
-    /// The list of what wakes the assistant.
-    pub(super) fn notes_background_view(&self, card: &Card, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+    /// A press on `Add`, or Return in one of its lines: the background work that the lines say is made SWITCHED OFF, from the conversation that the assistant has had in the Project. A refusal keeps
+    /// what was typed and says why in the card. What is made is listed at once, with the press that tries it: nothing is run, said yes to or turned on by this one.
+    pub(super) fn notes_make_wake(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        let Making::Ready(project) = card.making() else { return };
+        let (who, lines) = (card.id.clone(), (card.when.clone(), card.what.clone()));
+        let (when, brief) = (lines.0.read(cx).text().trim().to_string(), lines.1.read(cx).text().trim().to_string());
+        if when.is_empty() || brief.is_empty() {
+            if let Some(card) = self.assistants.notes.card.as_mut() {
+                card.fault = Some(tr!("Say when it should wake and what it should do").to_string());
+            }
+            cx.notify();
+            return;
+        }
+        let wake = self.assistants.notes.wake.clone();
+        let made = wake.make(&who, Ask { project, when, brief }, self.notes_now());
+        self.notes_reload();
+        if let Some(card) = self.assistants.notes.card.as_mut() {
+            card.fault = made.as_ref().err().map(wake_fault_words);
+        }
+        if made.is_ok() {
+            for line in [&lines.0, &lines.1] {
+                line.update(cx, |field, cx| field.clear(window, cx));
+            }
+            self.say_plain_here(tr!("Added, and switched off. Try it once, look at what it did, then turn it on").to_string(), cx);
+        }
+        cx.notify();
+    }
+
+    /// A press on one of the times that are asked for most: its words are put in the line, to be read, changed and refused like anything typed there.
+    fn notes_preset_when(&mut self, words: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        card.fault = None;
+        let line = card.when.clone();
+        line.update(cx, |field, cx| field.preset(words, window, cx));
+        let focus = line.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// What stands under the list: the words that say why nothing can be added yet, or the lines that add it.
+    fn notes_wake_new(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let note = |words: &'static str, name: &'static str| probe::named(div().child(Self::notes_line(words.to_string(), theme.text_dim)), move || name.to_string()).into_any_element();
+        let Some((_, place)) = card.work_place() else {
+            return note(tr!("It may work in no Project yet, so no background work can be added: allow one in its settings first"), "assistant-notes-wake-no-project");
+        };
+        if card.making() == Making::NotYet {
+            return note(
+                tr!("Background work is made from the assistant's own Thread in the Project, and it has none here yet: talk with it once first, and it can be added"),
+                "assistant-notes-wake-first",
+            );
+        }
+        let caption = Self::notes_line(tr_f!("Add background work in {project}. It is switched off until you turn it on", project = place), theme.text);
+        let when = self.notes_well(&card.when, "assistant-notes-wake-when", window, cx);
+        let times: Vec<gpui_kit::AnyElement> = [("weekdays", tr!("Weekdays"), WHEN_WEEKDAYS), ("hourly", tr!("Hourly"), WHEN_HOURLY), ("files", tr!("On file change"), WHEN_FILES)]
+            .into_iter()
+            .map(|(key, words, text)| self.notes_button(format!("assistant-notes-wake-when-{key}"), words, widgets::Kind::Quiet, cx, move |this, window, cx| this.notes_preset_when(text, window, cx)))
+            .collect();
+        let what = self.notes_well(&card.what, "assistant-notes-wake-what", window, cx);
+        let add = self.notes_button("assistant-notes-wake-add".to_string(), tr!("Add"), widgets::Kind::Primary, cx, |this, window, cx| this.notes_make_wake(window, cx));
+        let block = div()
+            .id("assistant-notes-wake-new")
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(design::XS))
+            .px(px(design::SM))
+            .py(px(design::SM))
+            .bg(design::wash(&theme))
+            .shaped(design::Form::Control)
+            .child(caption)
+            .child(when)
+            .child(div().flex().flex_wrap().items_center().gap(px(design::XS)).children(times))
+            .child(div().flex().items_center().gap(px(design::SM)).child(div().flex_1().min_w_0().child(what)).child(add));
+        probe::named(block, || "assistant-notes-wake-new".to_string()).into_any_element()
+    }
+
+    /// The list of what wakes the assistant, and under it the way to add more.
+    pub(super) fn notes_background_view(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
         let moment = self.notes_now();
         let mut out = vec![Self::notes_line(tr!("Limits count runs and never money. What a run cost is only what the agent reported, and not reported is not none").to_string(), theme.text_dim)];
@@ -427,6 +559,10 @@ impl Workspace {
             out.push(Self::notes_line(tr!("Nothing wakes this assistant in the background yet").to_string(), theme.text_dim));
         }
         out.extend(card.wakes.iter().enumerate().map(|(at, wake)| self.notes_wake_block(wake, at, moment, cx)));
+        out.push(self.notes_wake_new(card, window, cx));
         out
     }
 }
+
+#[cfg(test)]
+mod make_tests;

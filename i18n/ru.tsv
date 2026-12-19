@@ -12129,6 +12129,9 @@ A new decision could not be told from the others on this Computer	Новое р�
 A request may have been made, and its cost was not reported	Запрос мог быть сделан, а его стоимость не сообщили
 A run of it is going or waits for your yes	Его запуск идёт или ждёт вашего «да»
 A run you ask for may start now, and may cost a request	Запуск, который вы запросите, может начаться сейчас и может стоить одного запроса
+Added, and switched off. Try it once, look at what it did, then turn it on	Добавлено и выключено. Попробуйте один раз, посмотрите, что она сделала, и затем включите
+Background work cannot be added from this window	Из этого окна фоновую работу добавить нельзя
+Background work is made from the assistant's own Thread in the Project, and it has none here yet: talk with it once first, and it can be added	Фоновая работа создаётся из собственного Треда ассистента в Проекте, а здесь его ещё нет: сначала поговорите с ним один раз, и её можно будет добавить
 Background work that was removed	Фоновая работа, которую удалили
 It is not known whether it started, so it is not started again by itself	Неизвестно, начался ли запуск, поэтому сам он заново не запускается
 Check once now	Проверить один раз сейчас
@@ -12137,16 +12140,19 @@ Dismissed	Отклонено
 From a Thread of an account it had before: it is not opened as the one in use	Из Треда прежней учётной записи: он не открывается как действующий
 From a Thread of the agent it had before: it is not opened as the one in use	Из Треда прежнего агента: он не открывается как действующий
 From a Thread on another Computer: it is not opened here	Из Треда на другом Компьютере: здесь он не открывается
+It has no Thread of its own in that Project yet: background work is made from that Thread	В этом Проекте у него ещё нет своего Треда: фоновая работа создаётся из этого Треда
 It is allowed in no Project yet, so nothing can be kept for it: allow one in its settings first	Он пока не разрешён ни в одном Проекте, поэтому сохранить для него нечего: сначала разрешите Проект в его настройках
 It is on: it runs by itself only for an event that passed every check	Он включён: сам он запускается только при событии, прошедшем все проверки
 It is over: nothing runs	Он завершён: ничего не запускается
 It may change files, in a Worktree of its own and never in the Project's folder	Он может менять файлы, но только в своём Рабочем дереве, а не в папке Проекта
+It may work in no Project yet, so no background work can be added: allow one in its settings first	Ему пока не разрешён ни один Проект, поэтому фоновую работу добавить нельзя: сначала разрешите Проект в его настройках
 It only reads: it changes no file	Он только читает: ни один файл не меняется
 It was changed somewhere else meanwhile: the list is read again, look at it and try once more	Тем временем это изменили в другом месте: список прочитан заново, посмотрите на него и попробуйте ещё раз
 It was not tried as it is now: try it once, look at what it did, then turn it on	Его не пробовали в нынешнем виде: запустите один раз, посмотрите, что он сделал, и затем включите
 Its Thread is not one of this assistant's, so nothing is opened	Этот Тред не принадлежит этому ассистенту, поэтому ничего не открывается
 Left without a run	Оставлено без запуска
 Limits count runs and never money. What a run cost is only what the agent reported, and not reported is not none	Лимиты считают запуски, а не деньги. Стоимость запуска — только то, что сообщил агент, а «не сообщили» не значит «ноль»
+News on GitHub does not wake background work from this window yet: use a time or a change of files	Новости GitHub пока не будят фоновую работу из этого окна: выберите время или изменение файлов
 No moment is left	Больше нет моментов запуска
 No request has been made yet, so nothing has been spent	Запросов пока не было, поэтому ничего не потрачено
 No request was made, so nothing was spent	Запрос не делался, поэтому ничего не потрачено
@@ -12182,6 +12188,7 @@ Paused: what it runs as has changed	На паузе: изменилось то, 
 Removed	Убрано
 Save decision	Сохранить решение
 Say it once, in a few words	Скажите один раз, в нескольких словах
+Say when it should wake and what it should do	Скажите, когда будить и что делать
 That decision is not there any more: it may have been removed	Этого решения больше нет: возможно, его убрали
 That one is not there any more: it may have been deleted	Этого больше нет: возможно, его удалили
 The Computer was asleep	Компьютер спал
@@ -12199,8 +12206,10 @@ Took too long	Шёл слишком долго
 Tried as it is. Nothing runs by itself until you turn it on	Пробный запуск был. Сам он ничего не запускает, пока вы его не включите
 Try once	Попробовать один раз
 What it did in the background: one row for each run, and for each event that was left	Что он делал в фоне: по строке на каждый запуск и на каждое событие, оставленное без запуска
+What it should do each time	Что делать каждый раз
 What to keep	Что сохранить
 What wakes it without you. Nothing runs by itself until you have tried it and turned it on	Что будит его без вас. Сам он ничего не запускает, пока вы не попробовали и не включили
+When, like weekdays 09:00 or every 2h	Когда, например weekdays 09:00 или every 2h
 Written here	Записано здесь
 a Thread	Треда
 the Computer	Компьютер
@@ -12215,6 +12224,7 @@ the news	новости
 on this Computer	на этом Компьютере
 who it runs as	от чьего имени он работает
 A run you ask for cannot start now: {why}	Запуск, который вы запросите, сейчас не начнётся: {why}
+Add background work in {project}. It is switched off until you turn it on	Добавить фоновую работу в Проекте {project}. Она выключена, пока вы её не включите
 Failed runs in a row: {n} of {most}. At {most} it pauses by itself	Неудачных запусков подряд: {n} из {most}. При {most} он сам встанет на паузу
 From {title}, message {n}	Из {title}, сообщение {n}
 In {project} on this Computer, for this assistant alone	В Проекте {project} на этом Компьютере, только для этого помощника

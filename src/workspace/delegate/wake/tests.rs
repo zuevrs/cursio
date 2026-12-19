@@ -10,6 +10,8 @@ use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::testkit::assistants::{of_project, place, seat, store_at};
 use crate::workspace::assistants_tests::tie;
 
+mod made;
+
 const NOW: i64 = 1_800_000_000;
 
 /// The agents: a start is a line in a list that says the Thread it made, and nothing is told, found or spent.

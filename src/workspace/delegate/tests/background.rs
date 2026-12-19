@@ -12,6 +12,8 @@ use crate::workspace::delegate::wake::Engine;
 use crate::workspace::glass_edges_window_tests::resize;
 use std::cell::Cell;
 
+mod make;
+
 const BRIEF: &str = "Look at what changed and say whether it needs a person.";
 /// What wakes the trigger of the scenarios: a change of the Rust files of the Project, once it has stayed as it is for a second.
 const CHANGE: &str = r#"on file_changed "src/**/*.rs" debounce 1s"#;

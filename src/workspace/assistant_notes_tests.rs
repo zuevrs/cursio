@@ -224,7 +224,9 @@ fn looking_at_the_card_writes_nothing_starts_nothing_and_closing_it_gives_the_wi
 
     // The other two views read what the window gives them, and with nothing that wakes an assistant they are empty, not broken.
     press(cx, handle, "assistant-notes-background");
-    assert!(drawn(cx, handle, &ws, "assistant-notes-wake-").is_empty(), "nothing wakes it yet");
+    // MENDED TO THE NEW FACT: nothing at all was drawn under `assistant-notes-wake-`. The view now also says why nothing can be added before the assistant has had its own Thread in the Project
+    // (`assistant-notes-wake-first`); there is still no rule, and no line or `Add` to make one from.
+    assert_eq!(drawn(cx, handle, &ws, "assistant-notes-wake-"), ["assistant-notes-wake-first"], "nothing wakes it yet, and there is no way to add before its first Thread");
     press(cx, handle, "assistant-notes-history-view");
     assert!(!boxes(cx, handle, &ws).contains_key("assistant-notes-history-0"), "and it did nothing");
 

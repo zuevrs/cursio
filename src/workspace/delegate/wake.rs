@@ -3,7 +3,8 @@
 //!
 //! WHAT IT READS is the file of the triggers and the file of the tasks, as they are now, and it asks the `Driver` of the triggers (`assistant_triggers::driver`) what the card shows and what a press
 //! comes to. A try or a check by hand is not begun here: it is OFFERED, as every handoff is, as the preview that a person says yes to on the card over the Thread that made the trigger
-//! (`delegate.rs`), with the yes, the no and the rule that card has. So a run that a person asked for waits for a person, and that card is the one place that says yes.
+//! (`delegate.rs`), with the yes, the no and the rule that card has. So a run that a person asked for waits for a person, and that card is the one place that says yes. The one thing that it writes of
+//! its own is a new trigger, when the card asks for one (`Wake::make`): SWITCHED OFF, made from the assistant's own conversation in the Project and from no other Thread, and refused where it has had none.
 //!
 //! THE CLOCK. While a trigger is on, the window steps the `Driver` every few seconds (`Workspace::keep_triggers_stepped`): a time that came due, or files that changed and stayed as they are for
 //! the time the trigger waits, wake it, once for each change, and files that did not change wake nothing. A step is made on a worker (a look at the files of a Project may take seconds) over the
@@ -13,14 +14,16 @@
 //! press): the window begins that one itself, as it does for an unspoken request (`delegate_propose`), and every other run waits for the press of its card. What is written is what the `Driver`
 //! writes of the triggers (the receipt of a wake, and how it stands once its task moved) and the offer that every handoff writes.
 
-use super::super::assistant_notes_background::{Do, Wake, Wakes};
+use super::super::assistant_notes_background::{Ask, Do, Wake, Wakes, name_of};
 use super::*;
 use crate::assistant_memory::history::Row;
 use crate::assistant_tasks::record::Operation;
 use crate::assistant_triggers::door::{Barred, Door, Launched, Shot, TaskDoor, land};
 use crate::assistant_triggers::driver::{Driver, Meter, Remembered, Woke};
+use crate::assistant_triggers::event::Source;
 use crate::assistant_triggers::limits::{Caps, Held};
-use crate::assistant_triggers::record::{Cause, Spent, Stand, Trigger, TriggerId};
+use crate::assistant_triggers::make::Make;
+use crate::assistant_triggers::record::{Cause, Quota, Spent, Stand, Trigger, TriggerId};
 use crate::assistant_triggers::store::Triggers;
 use crate::assistant_triggers::watch::Disk;
 use crate::assistant_triggers::{Fault as WakeFault, history, one_line};
@@ -152,6 +155,33 @@ impl Wake for Engine {
             Do::Resume => driver.resume(id, now),
         })
     }
+
+    /// Adds background work for `who`, SWITCHED OFF. It is made from the conversation that the assistant itself has had in the Project, on this Computer, and from no other Thread and no guess: where
+    /// it has had none, nothing is made. It only reads, is made with the limits that every trigger starts with, and is given the time zone of this Computer. Nothing is looked at, armed or asked of
+    /// a model by making it (`Triggers::make`).
+    fn make(&self, who: &AssistantId, ask: Ask, now: i64) -> Result<TriggerId, WakeFault> {
+        // The news of GitHub is not handed to the triggers by this window (`Driver::github` has no caller here), so one that waits for it would be turned on and never wake: it is not made.
+        if matches!(Source::parse(&ask.when), Ok(Source::Github(_))) {
+            return Err(WakeFault::Unsupported(tr!("News on GitHub does not wake background work from this window yet: use a time or a change of files")));
+        }
+        let (folder, source) = {
+            let people = self.stores.people.read();
+            let one = people.get(who).filter(|one| one.is_active()).ok_or_else(|| WakeFault::Scope(tr!("That assistant is not there any more").to_string()))?;
+            let allowed = one
+                .allowed
+                .iter()
+                .find(|allowed| allowed.project == ask.project)
+                .ok_or_else(|| WakeFault::Scope(tr!("The assistant is not allowed in that Project").to_string()))?;
+            let tie = people.binding_of(who, Part::Talks, &ask.project).filter(|binding| binding.who.host.is_empty());
+            let (binding, thread) = tie
+                .and_then(|binding| binding.conversation.clone().map(|thread| (binding, thread)))
+                .ok_or_else(|| WakeFault::Scope(tr!("It has no Thread of its own in that Project yet: background work is made from that Thread").to_string()))?;
+            (PathBuf::from(&allowed.root), Caller { host: String::new(), agent: binding.who.agent.clone(), thread, binding: Some(binding.id.clone()) })
+        };
+        let name = name_of(&ask.brief);
+        let made = Make { assistant: who.clone(), folder, name, when: ask.when, tz: None, brief: ask.brief, access: Access::Read, source, quota: Quota::default() };
+        self.triggers.make(&self.stores.people, &self.stores.tasks, made, now)
+    }
 }
 
 impl Workspace {
@@ -222,8 +252,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// What a trigger of the assistant called `who` is made of: who she is, a Project of hers, the Thread of hers that is open and tied to her, and the files that it is made over. Nothing in the product
-    /// makes a trigger yet, so a scripted run is given one to look at, try and turn on (the step `wake`, `harness.rs`). The offscreen build only.
+    /// What a trigger of the assistant called `who` is made of: who she is, a Project of hers, the Thread of hers that is open and tied to her, and the files that it is made over. A scripted run is
+    /// given one to look at, try and turn on without typing it into the card (the step `wake`, `harness.rs`). The offscreen build only.
     #[cfg(feature = "offscreen")]
     pub(crate) fn seed_for_script(&self, who: &str, cx: &gpui_kit::App) -> Result<Seed, Lacks> {
         let people = self.delegate.stores.people.clone();

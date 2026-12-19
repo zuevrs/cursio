@@ -13,7 +13,7 @@
 //!
 //! Local windows share the decisions with hand-offs. A remote window never consults this computer’s store.
 
-use super::assistant_notes_background::{Wake, Wakes};
+use super::assistant_notes_background::{Making, Wake, Wakes, making_of};
 use super::delegate::wake::{Engine, Look};
 use super::*;
 use crate::assistant_memory::Fault;
@@ -94,6 +94,9 @@ pub(super) struct Card {
     pub(super) history: Vec<Row>,
     /// The line that a new decision is typed in.
     pub(super) draft: Entity<Field>,
+    /// The two lines that new background work is typed in: when it wakes, and what it should do (`assistant_notes_background.rs`).
+    pub(super) when: Entity<Field>,
+    pub(super) what: Entity<Field>,
     pub(super) edit: Option<Edit>,
     /// `Clear all` was pressed once: the next press does it.
     asked_to_clear: bool,
@@ -122,6 +125,16 @@ impl Card {
     /// The Project that is shown, none where it is the decisions that are out of reach.
     pub(super) fn project(&self) -> Option<&ProjectId> {
         self.places.get(self.at()).map(|place| &place.project)
+    }
+
+    /// The Project that background work is made in, and its name: the one that is shown, and the first that the assistant may work in where what is shown is what is out of reach.
+    pub(super) fn work_place(&self) -> Option<(&ProjectId, &str)> {
+        self.places.get(self.at()).or_else(|| self.places.first()).map(|place| (&place.project, place.name.as_str()))
+    }
+
+    /// Whether background work can be made for this assistant now, as the assistants stood at the last look.
+    pub(super) fn making(&self) -> Making {
+        making_of(&self.base, &self.id, self.work_place().map(|(project, _)| project))
     }
 
     /// The decisions that are shown: the proposals first, then the others, the newest first.
@@ -290,12 +303,18 @@ impl Workspace {
         }
         let theme = self.theme;
         let draft = cx.new(|cx| Field::new(tr!("Say it once, in a few words"), theme, 13.0, window, cx));
+        let when = cx.new(|cx| Field::new(tr!("When, like weekdays 09:00 or every 2h"), theme, 13.0, window, cx));
+        let what = cx.new(|cx| Field::new(tr!("What it should do each time"), theme, 13.0, window, cx));
         // What was typed when the card was left for a Thread is put back, for the assistant it was typed for and for no other.
         match self.assistants.notes.kept.take() {
             Some((kept_for, words)) if kept_for == id => draft.update(cx, |field, cx| field.preset(&words, window, cx)),
             other => self.assistants.notes.kept = other,
         }
-        let typing = vec![cx.subscribe(&draft, |this, _, _: &FieldEvent, cx| this.assistant_notes_typed(cx))];
+        let typing = vec![
+            cx.subscribe(&draft, |this, _, _: &FieldEvent, cx| this.assistant_notes_typed(cx)),
+            cx.subscribe(&when, |this, _, _: &FieldEvent, cx| this.assistant_notes_typed(cx)),
+            cx.subscribe(&what, |this, _, _: &FieldEvent, cx| this.assistant_notes_typed(cx)),
+        ];
         self.wake_look(&id);
         let wake = self.assistants.notes.wake.clone();
         let (wakes, history) = (wake.shown(&id, self.notes_now()), wake.rows(&id));
@@ -315,6 +334,8 @@ impl Workspace {
             wakes,
             history,
             draft,
+            when,
+            what,
             edit: None,
             asked_to_clear: false,
             fault: None,
@@ -583,10 +604,14 @@ impl Workspace {
             "enter" => {
                 // Return belongs to the card only where words are typed, and it does what the line that has the keyboard is for. A button or a choice that has the keyboard is pressed by Return
                 // itself (GPUI does it as the key comes up), and what is typed in a line is then neither kept nor lost by it.
-                let (in_correction, in_draft) = self.assistants.notes.card.as_ref().map_or((false, false), |card| {
-                    (card.edit.as_ref().is_some_and(|edit| edit.field.read(cx).focus.is_focused(window)), card.draft.read(cx).focus.is_focused(window))
+                let (in_correction, in_draft, in_wake) = self.assistants.notes.card.as_ref().map_or((false, false, false), |card| {
+                    (
+                        card.edit.as_ref().is_some_and(|edit| edit.field.read(cx).focus.is_focused(window)),
+                        card.draft.read(cx).focus.is_focused(window),
+                        card.when.read(cx).focus.is_focused(window) || card.what.read(cx).focus.is_focused(window),
+                    )
                 });
-                if !in_correction && !in_draft {
+                if !in_correction && !in_draft && !in_wake {
                     return;
                 }
                 cx.stop_propagation();
@@ -595,6 +620,8 @@ impl Workspace {
                 }
                 if in_correction {
                     self.notes_save_edit(window, cx);
+                } else if in_wake {
+                    self.notes_make_wake(window, cx);
                 } else {
                     self.notes_save_draft(window, cx);
                 }
@@ -905,7 +932,7 @@ impl Workspace {
 
         let mut body: Vec<gpui_kit::AnyElement> = match card.view {
             View::Decisions => self.notes_decisions_view(card, window, cx),
-            View::Background => self.notes_background_view(card, cx),
+            View::Background => self.notes_background_view(card, window, cx),
             View::History => self.notes_history_view(card, cx),
         };
         if let Some(words) = &card.fault {
