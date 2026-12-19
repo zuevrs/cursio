@@ -38,7 +38,8 @@
 //! callgear [PHASE] [nogear]   the strip of a spoken conversation put into the Thread in front, with the gear that a conversation gives it (or without, `nogear`), for a script cannot hold
 //!                     the conversation, which needs a microphone (an offscreen build): PHASE is `ready`, `speaking` or `paused`, or `off`, which puts the strip away as the end of a conversation does.
 //!                     The rows of the gear's menu then ask a window that has no conversation, which does nothing; `ctl call-settings` opens the menu and `key escape` puts it away. The text of
-//!                     the conversation (`ctl call-text`) begins after the last row that the Thread had when the strip was first put, and goes to it and back
+//!                     the conversation (`ctl call-text`) is the first message that the conversation itself said, after the last row that the Thread had when the strip was first put, and the press
+//!                     goes to it and back; a script cannot say one by voice, so there the press moves nothing, and only the way back to the latest works, where the Thread is away from it
 //! callend 192 3 5     the line that a spoken conversation leaves in the Thread in front when it ends (3:12, three messages said in it, the first of them the fifth message of the person's
 //!                     in the Thread), put as its end puts it, for a script cannot hold the conversation, which needs a microphone (an offscreen build); `callend 65 0` is one that said
 //!                     nothing, and `callend 192 3` one that has no message to go back to (the button of its words is not there, as where a Thread was told again)

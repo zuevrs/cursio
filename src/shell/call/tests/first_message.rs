@@ -1,5 +1,6 @@
 //! Which message the line that a call leaves in its Thread goes back to: the first one that the person SAID in that call, and no other, whatever was written between the spoken ones, however many calls
-//! the Thread has had, whether a message never left or a question kept it from going, and after the Thread was opened again. The engine is the real one with stand-ins for the microphone, the voice
+//! the Thread has had, whether a message never left or a question kept it from going, and after the Thread was opened again; and the same for the text button of the strip of a call that is on,
+//! which never takes the words of a call before it for its own, though the agent tells them after it began. The engine is the real one with stand-ins for the microphone, the voice
 //! and the clock; the Thread is the pane's stand-in whose program tells what an agent tells. Nothing is sent to an agent or run.
 
 use super::*;
@@ -89,6 +90,14 @@ impl Scene {
         self.a_turn(cx, agent, words, REPLY);
         self.at(cx, from + 2000);
         self.voice_ends(cx, from + 8000);
+    }
+
+    /// The row that the text button of the strip of the Thread in `PANE` would take the Thread to now: where the words of the conversation that is on begin, or none.
+    fn text_row(&self, cx: &mut TestAppContext) -> Option<usize> {
+        self.o.shell.read_with(cx, |shell, cx| {
+            let chat = shell.local().read(cx).voice_chat_to_stop(PANE)?;
+            chat.read(cx).call_text_row(cx)
+        })
     }
 
     /// The person writes `words` in the Thread and the agent answers them: the conversation has no part in either.
@@ -212,6 +221,34 @@ fn each_of_two_calls_in_one_thread_goes_back_to_its_own_first_message(cx: &mut T
         assert_eq!((call.by_name, call.by_note, call.by_button), (Some(first), Some(first), Some(first)), "the line at row {} goes to row {first}", call.note);
     }
     assert!(one < two, "and the second call's first message is after the first call's");
+}
+
+#[gpui_kit::test]
+fn the_text_button_of_the_next_call_never_goes_to_the_late_words_of_the_call_before(cx: &mut TestAppContext) {
+    const SECOND: &str = "begin the second call";
+    let s = scene(cx, "Codex", true);
+    s.begin(cx, false);
+    let first_call = s.snapshot(cx).call;
+    // The first call says a message and the line reads it, and the call is over before the agent has told it.
+    s.talk(cx, 1000, 2500, FIRST);
+    s.line_says(cx, Outcome::Heard);
+    s.at(cx, 2700);
+    s.press(cx, 20_000, CallPanelEvent::End);
+    // The next call begins in the same Thread and has said nothing.
+    s.begin_again(cx, 100_000);
+    assert_ne!(s.snapshot(cx).call, first_call, "it is another call: the number of the first is not its own");
+    assert_eq!(s.text_row(cx), None, "the call has said nothing, and the first one's message is not a row yet");
+    // The agent tells the first call's message now, before the second has said a word: it is a row after the one that the second call began at.
+    s.a_turn(cx, Agent::Codex, FIRST, REPLY);
+    s.at(cx, 100_500);
+    let late = row_of(&s.rows(cx, PANE), FIRST);
+    assert_eq!(s.text_row(cx), None, "those words are the first call's: the press moves nothing, and no message of the call before is taken for the start of this one");
+    // The second call speaks: its text begins at its own first message, and not at the late one that stands before it.
+    s.a_spoken_turn(cx, Agent::Codex, SECOND, 101_000);
+    let own = row_of(&s.rows(cx, PANE), SECOND);
+    assert!(late < own, "the late words stand before the call's own");
+    assert_eq!(s.text_row(cx), Some(own), "the text begins at the first message that this call said");
+    s.press(cx, 160_000, CallPanelEvent::End);
 }
 
 // ---- a call that said nothing ---------------------------------------------------------------------------------------------------------------------

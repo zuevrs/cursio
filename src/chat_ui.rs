@@ -1947,7 +1947,8 @@ pub struct ChatView {
     /// What the gear of the strip is drawn from, while a conversation that has begun is on (`call_gear`).
     call_gear: Option<crate::call_panel::Gear>,
     /// Where the words of the conversation that is on can begin: after the row that the Thread ended with when the conversation began (`Some(None)`: it had none), named so that it is still that row
-    /// when others are put in before it. The text begins at the first message said into the conversation after it. None where no conversation that has begun is tied to this Thread (`call_text_row`).
+    /// when others are put in before it. The text begins at the first message that the conversation itself said after it (what an earlier conversation said and the agent told late is not it).
+    /// None where no conversation that has begun is tied to this Thread (`call_text_row`).
     call_from: Option<Option<crate::chat::filed_rows::RowId>>,
     /// When the words of the field last changed: a Backspace on the empty field that comes at once after the one that emptied it is the repeat of that held key, and does not
     /// take a chip off the row (`take_back_chip`).

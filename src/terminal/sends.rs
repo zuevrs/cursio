@@ -57,6 +57,9 @@ pub(crate) struct Trace {
     pub(crate) earlier: bool,
     /// It was read from the file and the Thread has not been looked at for it yet: it is not offered, and not counted as lost, before.
     pub(crate) unchecked: bool,
+    /// The number of the call that said it (`voice::turns::Call`), when it was said by a call of this window: the Thread keeps it with the row, so that a call knows its own words from the ones
+    /// that an earlier call said and the agent told late. It is the process's own number and is never written to the file: a message that a file brings has none, and none is a call's.
+    pub(crate) call: Option<u64>,
 }
 
 /// A message of the person's as the field held it when it was sent: what is needed to write it again.
@@ -92,6 +95,7 @@ impl Sent {
             marks,
             earlier: false,
             unchecked: false,
+            call: None,
         };
         Sent { attempt, words, chips, files, doubt: None, seq: 0, trace }
     }
@@ -122,6 +126,7 @@ impl Sent {
             marks: kept.files,
             earlier: true,
             unchecked: true,
+            call: None,
         };
         Sent { attempt: Attempt::next(), words: kept.words, chips: kept.chips, files, doubt, seq: 0, trace }
     }
@@ -415,6 +420,17 @@ impl Sends {
     /// before `reconcile` lets those messages go: the book has nothing of one afterwards, and what it was said by is what the Thread keeps by the name of its row (`ChatLog::keep_spoken`).
     /// It settles what `reconcile` settles, with the same rule (`send_policy::settled`), so a message that the rows do not show for certain is not named.
     pub(crate) fn spoken_shown(&self, shown: Shown, now: &Who) -> Vec<usize> {
+        self.spoken_sent(shown, now).into_iter().map(|(place, _)| place).collect()
+    }
+
+    /// `spoken_shown` with the number of the call that said each message (`Trace::call`), for the ones whose call is known: a message that a file brought, or that no call of this window handed
+    /// over, is left out. The Thread keeps it beside the name of the row (`ChatLog::keep_spoken_in`), so that a call knows its own words from the ones that an earlier call said.
+    pub(crate) fn spoken_calls_shown(&self, shown: Shown, now: &Who) -> Vec<(usize, u64)> {
+        self.spoken_sent(shown, now).into_iter().filter_map(|(place, sent)| Some((place, sent.trace.call?))).collect()
+    }
+
+    /// The messages that `spoken_shown` names, each with the place that it is named at.
+    fn spoken_sent(&self, shown: Shown, now: &Who) -> Vec<(usize, &Sent)> {
         let mut order: Vec<&Sent> = self.kept.iter().chain(self.accepted.iter()).filter(|sent| sent.is_of(now)).collect();
         order.sort_by_key(|sent| sent.order());
         let pending: Vec<Pending> = order.iter().map(|sent| Pending { standing: sent.trace.standing, rows_before: sent.trace.rows_before }).collect();
@@ -423,8 +439,16 @@ impl Sends {
             .iter()
             .zip(places.into_iter().zip(standings))
             .filter(|(sent, (_, standing))| sent.trace.origin == Origin::Spoken && sent.trace.standing.is_open() && standing.is_taken())
-            .filter_map(|(_, (place, _))| place)
+            .filter_map(|(sent, (place, _))| place.map(|place| (place, *sent)))
             .collect()
+    }
+
+    /// The message of `attempt` was said by the call with the number `call` (`Trace::call`); false where the book holds nothing of it. It is told right after the message is put in the book, before
+    /// the Thread can show a row for it, and what the file keeps of it is not changed: the number is this process's own.
+    pub(crate) fn said_in_call(&mut self, attempt: Attempt, call: u64) -> bool {
+        let Some(sent) = self.kept.iter_mut().chain(self.accepted.iter_mut()).find(|sent| sent.attempt == attempt) else { return false };
+        sent.trace.call = Some(call);
+        true
     }
 
     /// What is open, as the file keeps it, in the order that it was handed over in: what the line follows, what it told as lost, what the server read and the rows have not shown, and what the
@@ -480,6 +504,13 @@ impl Terminal {
     pub(crate) fn keep_spoken_rows(&mut self, places: &[usize]) {
         if let Some(log) = self.chat.as_mut() {
             log.keep_spoken(places);
+        }
+    }
+
+    /// The same for the messages whose call is known (`Sends::spoken_calls_shown`): the Thread keeps the number of the call that said each one, by the name of its row.
+    pub(crate) fn keep_spoken_calls(&mut self, said: &[(usize, u64)]) {
+        if let Some(log) = self.chat.as_mut() {
+            log.keep_spoken_in(said);
         }
     }
 
@@ -1001,6 +1032,38 @@ mod tests {
         assert_eq!(book.spoken_shown(Shown { users: 6, ended: 4 }, &now), [6]);
         assert_eq!(book.spoken_shown(Shown { users: 7, ended: 7 }, &now), [6, 7], "a turn that is over after them does not change where they stand");
         assert_eq!(book.accepted_len(), 3, "the book lets go of them when the rows are reconciled, and not when this is asked");
+    }
+
+    #[test]
+    fn the_call_that_said_a_message_is_told_with_its_place_and_a_message_of_no_known_call_is_left_out() {
+        let mut book = Sends::default();
+        let (before, this, unknown, typed) = (Attempt::next(), Attempt::next(), Attempt::next(), Attempt::next());
+        book.follow(said_aloud(before, "said in the call before", 0));
+        book.follow(said_aloud(this, "said in this call", 0));
+        book.follow(said_aloud(unknown, "said by a call that is not known", 0));
+        book.follow(at_rows(typed, "typed", 0));
+        assert!(book.said_in_call(before, 41), "the line follows it still");
+        for attempt in [before, this, unknown, typed] {
+            book.settle(attempt, Outcome::Heard);
+        }
+        assert!(book.said_in_call(this, 42), "and the server has read it, and the rows do not show it yet");
+        let now = Who::default();
+        assert_eq!(book.spoken_calls_shown(Shown { users: 1, ended: 0 }, &now), [(1, 41)], "one row is shown, and it is the call before's");
+        assert_eq!(book.spoken_calls_shown(Shown { users: 4, ended: 0 }, &now), [(1, 41), (2, 42)], "all are shown: the typed message is no speech, and a call that is not known is left out");
+        assert_eq!(book.spoken_shown(Shown { users: 4, ended: 0 }, &now), [1, 2, 3], "the places of what was spoken are told as before, the unknown one's too");
+        assert_eq!(book.accepted_len(), 4, "asking lets go of nothing");
+    }
+
+    #[test]
+    fn a_message_that_the_book_does_not_hold_has_no_call_and_one_that_a_file_brings_has_none() {
+        let mut book = Sends::default();
+        assert!(!book.said_in_call(Attempt::next(), 7), "the book holds nothing of it");
+        // The number is the process's own and is never written: what a window before this one kept is read back without it.
+        let mut message = said_aloud(Attempt::next(), "said before the window began", 0);
+        message.trace.call = Some(7);
+        let back = Sent::from_kept(message.kept());
+        assert_eq!(back.trace.call, None);
+        assert_eq!(back.trace.origin, Origin::Spoken, "it is still the words of a call, of no call that is known");
     }
 
     #[test]

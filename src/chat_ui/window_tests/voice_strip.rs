@@ -152,8 +152,21 @@ fn the_thread_is_told(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal
     .expect("the window is open");
 }
 
+/// The row of the message of the person's that says `words`, as the Thread shows it now.
+fn row_saying(cx: &mut TestAppContext, terminal: &Entity<Terminal>, words: &str) -> Option<usize> {
+    terminal.read_with(cx, |terminal, _| {
+        terminal.chat().and_then(|log| log.items.iter().position(|item| matches!(item, crate::chat::Item::User { text, .. } if text == words)))
+    })
+}
+
+/// What the agent tells of a message that it takes up and answers.
+fn a_turn_for(words: &str) -> [Event; 4] {
+    [user(words), Event::Started, said("Heard."), Event::Done { how: How::Fine, words: "done".into(), secs: 3 }]
+}
+
 /// MENDED TO THE NEW FACT: the text of a conversation begins at the first message that was SAID into it, not at the first row that came after it began. A message that is written in the Thread, and
-/// what the agent does for it, stand among the rows and are no text of a conversation in which nothing has been said; the press on the strip moves nothing until a message is said.
+/// what the agent does for it, stand among the rows and are no text of a conversation in which nothing has been said; the press on the strip moves nothing until a message is said. The message is
+/// said BY the conversation (`say_by_voice_in`, as the window's hand-over names its call): what no call is known to have said is no text of any.
 #[gpui_kit::test]
 fn the_text_of_a_conversation_begins_at_the_first_message_said_into_it_and_nothing_written_or_run_before_it_is_taken_for_it(cx: &mut TestAppContext) {
     let _link = crate::terminal::pretend_link_up();
@@ -176,18 +189,59 @@ fn the_text_of_a_conversation_begins_at_the_first_message_said_into_it_and_nothi
     the_thread_is_told(cx, handle, &terminal, &view, &written);
     assert_eq!(text_row(cx, &view), None, "what was written and what the agent did are no text of a conversation in which nothing was said");
     // Then the person says something, by the road that a conversation uses, and the Thread shows the words.
-    cx.update(|cx| view.update(cx, |view, cx| view.say_by_voice("now by voice", false, cx))).expect("the words went");
-    let spoken = [user("now by voice"), Event::Started, said("Heard."), Event::Done { how: How::Fine, words: "done".into(), secs: 3 }];
-    the_thread_is_told(cx, handle, &terminal, &view, &spoken);
-    let first = terminal.read_with(cx, |terminal, _| {
-        terminal.chat().and_then(|log| log.items.iter().position(|item| matches!(item, crate::chat::Item::User { text, .. } if text == "now by voice")))
-    });
+    cx.update(|cx| view.update(cx, |view, cx| view.say_by_voice_in("now by voice", false, Call(1), cx))).expect("the words went");
+    the_thread_is_told(cx, handle, &terminal, &view, &a_turn_for("now by voice"));
+    let first = row_saying(cx, &terminal, "now by voice");
     assert!(first.is_some(), "the Thread shows the words that were said");
     assert_eq!(text_row(cx, &view), first, "the text begins at the first message that was said into the conversation");
     show(cx, handle, &view, Some(model("Claude Code", snapshot(Phase::Speaking))));
     assert_eq!(text_row(cx, &view), first, "and the conversation going on does not move it");
     show(cx, handle, &view, None);
     assert_eq!(text_row(cx, &view), None, "it is no one's when the conversation is over");
+}
+
+/// The words of a conversation that is over can come to the Thread after the next conversation began and before it has said a word (the agent tells a message late): they stand after the row that the
+/// new conversation began at, and are not its text. The press on the strip moves nothing until the new conversation has said something, and then goes to that: never to the late words of the one before.
+#[gpui_kit::test]
+fn the_late_words_of_an_earlier_conversation_are_never_taken_for_the_text_of_the_one_that_began_after_them(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("call-text-late");
+    let (_guard, handle, terminal, view) = thread_with_rows(cx, "Claude Code");
+    // The first conversation says a message: the line has read it, and the agent has not told it yet when that conversation is over.
+    show(cx, handle, &view, Some(model("Claude Code", snapshot(Phase::Idle))));
+    cx.update(|cx| view.update(cx, |view, cx| view.say_by_voice_in("said in the first conversation", false, Call(1), cx))).expect("the words went");
+    show(cx, handle, &view, None);
+    // The second conversation begins and has said nothing.
+    show(cx, handle, &view, Some(model("Claude Code", Snapshot { call: Call(2), ..snapshot(Phase::Idle) })));
+    assert_eq!(text_row(cx, &view), None, "the second conversation has said nothing, and the first one's message is not a row yet");
+    // The agent tells the first one's message now: it is a row after the one that the second began at.
+    the_thread_is_told(cx, handle, &terminal, &view, &a_turn_for("said in the first conversation"));
+    let late = row_saying(cx, &terminal, "said in the first conversation").expect("the Thread shows the late words");
+    assert_eq!(text_row(cx, &view), None, "they are the first conversation's: the second has no text yet, and the press moves nothing");
+    // The second conversation speaks: its text begins at its own first message, and not at the late one that stands before it.
+    cx.update(|cx| view.update(cx, |view, cx| view.say_by_voice_in("said in the second conversation", false, Call(2), cx))).expect("the words went");
+    the_thread_is_told(cx, handle, &terminal, &view, &a_turn_for("said in the second conversation"));
+    let own = row_saying(cx, &terminal, "said in the second conversation").expect("the Thread shows the words that were said");
+    assert!(late < own, "the late words stand before the conversation's own");
+    assert_eq!(text_row(cx, &view), Some(own), "the text begins at the first message that the second conversation said");
+    show(cx, handle, &view, Some(model("Claude Code", Snapshot { call: Call(2), ..snapshot(Phase::Speaking) })));
+    assert_eq!(text_row(cx, &view), Some(own), "and the conversation going on does not move it");
+}
+
+/// Words that no call is known to have said are a message of the person's and a spoken one, and they are no call's text: they could as well be the late words of a call before, and no place is guessed.
+#[gpui_kit::test]
+fn words_that_no_conversation_is_known_to_have_said_are_no_text_of_the_one_that_is_on(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("call-text-unknown");
+    let (_guard, handle, terminal, view) = thread_with_rows(cx, "Claude Code");
+    show(cx, handle, &view, Some(model("Claude Code", snapshot(Phase::Idle))));
+    cx.update(|cx| view.update(cx, |view, cx| view.say_by_voice("said by no known call", false, cx))).expect("the words went");
+    the_thread_is_told(cx, handle, &terminal, &view, &a_turn_for("said by no known call"));
+    assert!(row_saying(cx, &terminal, "said by no known call").is_some(), "the Thread shows the words");
+    assert_eq!(text_row(cx, &view), None, "the press moves nothing: the words are no conversation's");
+    cx.update(|cx| view.update(cx, |view, cx| view.say_by_voice_in("said by the conversation", false, Call(1), cx))).expect("the words went");
+    the_thread_is_told(cx, handle, &terminal, &view, &a_turn_for("said by the conversation"));
+    assert_eq!(text_row(cx, &view), row_saying(cx, &terminal, "said by the conversation"), "and the conversation's own first message is where the text begins");
 }
 
 #[gpui_kit::test]

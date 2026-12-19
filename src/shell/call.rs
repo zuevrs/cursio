@@ -619,7 +619,10 @@ impl Shell {
             // model that is being updated cannot be read.
             let chat = workspace.read(cx).voice_chat_to_say(pane, cx);
             let said = match chat {
-                Some((chat, account_moved)) => chat.update(cx, |chat, cx| chat.say_by_voice_placed(&submission.text, account_moved, submission.delivery, cx)),
+                // The call that says it goes with the message, so that the Thread can tell this call's words from the ones of a call before it that the agent tells late.
+                Some((chat, account_moved)) => {
+                    chat.update(cx, |chat, cx| chat.say_by_voice_placed(&submission.text, account_moved, submission.delivery, Some(submission.turn.call()), cx))
+                }
                 None => Err(Refusal::NoText),
             };
             match said {

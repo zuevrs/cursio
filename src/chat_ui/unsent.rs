@@ -210,6 +210,7 @@ impl ChatView {
             marks: files.iter().map(|path| file_mark(path)).collect(),
             earlier: false,
             unchecked: false,
+            call: None,
         };
         self.terminal.update(cx, |terminal, _| terminal.follow_send(Sent::said(attempt, words, chips, files, trace)));
         self.sends_save_now(cx);
@@ -296,6 +297,9 @@ impl ChatView {
         let spoken = self.terminal.read(cx).sends().spoken_shown(shown, &now);
         if !spoken.is_empty() {
             self.terminal.update(cx, |terminal, _| terminal.keep_spoken_rows(&spoken));
+            // And by which call said it, where the book knows: a call that is on takes its first words from its own, and the agent may tell the words of an earlier call after it began.
+            let calls = self.terminal.read(cx).sends().spoken_calls_shown(shown, &now);
+            self.terminal.update(cx, |terminal, _| terminal.keep_spoken_calls(&calls));
         }
         let changed = self.terminal.update(cx, |terminal, _| terminal.sends_mut().reconcile(shown, &now));
         self.unsent.looked = Some((told, self.terminal.read(cx).sends().rev()));

@@ -8,6 +8,10 @@
 //! A session that is told again from its beginning (`Event::Reset`) makes every row again, so the places of the spoken ones are taken through the telling and named again when it has told its
 //! rows (`Event::Resumed`): the agent tells the same messages in the same order, and a turn that was at work through the telling is the spoken one's still.
 //!
+//! The call that said a message is kept too, for the messages that a call handed over while the window was up (`keep_spoken_in`), because the agent may tell a message of one call only after the next
+//! call has begun: a call that is on asks for its first words among the rows of its own number (`first_spoken_row_in`). The number is the process's own and is written nowhere, so a telling again of the
+//! session, a file and a new log have none, and a row without one is the words of no call.
+//!
 //! The one question that the window asks of it is `spoken_turn`, asked when an agent's tool wants something begun for the person (`Workspace::hand_asked`): work that was asked for in speech is begun
 //! by a press on it and by nothing else, and the call that is on is only one witness of it.
 
@@ -24,8 +28,7 @@ impl ChatLog {
     /// Notes that the messages that stand at `places` were said into a call. A place is a number among the messages of the person's that the agent has been told, from 1, counted as
     /// `send_policy::Shown::users` counts them: the row that the window put for what was said before the agent was up is not one of them. A place that no row stands at is let be.
     pub fn keep_spoken(&mut self, places: &[usize]) {
-        let early = self.early_row();
-        let rows: Vec<usize> = self.items.iter().enumerate().filter(|(at, item)| matches!(item, Item::User { .. }) && Some(*at) != early).map(|(at, _)| at).collect();
+        let rows = self.told_message_rows();
         for place in places {
             if let Some(at) = place.checked_sub(1).and_then(|nth| rows.get(nth)) {
                 self.mark_spoken_row(*at);
@@ -33,19 +36,57 @@ impl ChatLog {
         }
     }
 
+    /// `keep_spoken` for messages whose call is known: each place comes with the number of the call that said the message. The row is named as a spoken one and as that call's, which is what a call
+    /// that is on asks for its own first words (`first_spoken_row_in`). A place that no row stands at is let be, and a message that no call is known to have said is named by `keep_spoken` alone.
+    pub fn keep_spoken_in(&mut self, said: &[(usize, u64)]) {
+        let rows = self.told_message_rows();
+        for &(place, call) in said {
+            if let Some(&at) = place.checked_sub(1).and_then(|nth| rows.get(nth)) {
+                self.mark_spoken_row(at);
+                self.mark_spoken_call(at, call);
+            }
+        }
+    }
+
+    /// The rows of the messages of the person's that the agent has been told, in order: the ones that a place of `keep_spoken` counts.
+    fn told_message_rows(&self) -> Vec<usize> {
+        let early = self.early_row();
+        self.items.iter().enumerate().filter(|(at, item)| matches!(item, Item::User { .. }) && Some(*at) != early).map(|(at, _)| at).collect()
+    }
+
     /// Whether the row at `at` is of a message that was said into a call.
     pub(super) fn is_spoken_row(&self, at: usize) -> bool {
         !self.spoken.is_empty() && self.items.id_of(at).is_some_and(|name| self.spoken.contains(&name))
     }
 
-    /// The first row at or after `from` that is of a message said into a call, or none where no such row stands there. It is where the words of a call that is on begin: what was written in the Thread
-    /// and what the agent did before the person spoke stand among the rows and are no words of the call, so a call that has said nothing has none, and a message that an earlier call said stands
-    /// before `from`. The names are the ones that `keep_spoken` made, so a message that the line never took, or that was taken back, is not one.
-    pub(crate) fn first_spoken_row_from(&self, from: usize) -> Option<usize> {
-        if self.spoken.is_empty() {
+    /// The first row at or after `from` that is of a message said into the call that has the number `call`, or none where no such row stands there. It is where the words of a call that is on begin:
+    /// what was written in the Thread and what the agent did before the person spoke stand among the rows and are no words of the call, so a call that has said nothing has none. A message that an
+    /// earlier call said is of that call and no other, wherever it stands: the agent may tell it only after this call began, and it is then after `from`, and not this call's. A message whose call is
+    /// not known (`keep_spoken` named it, or the session told it again) is the words of no call, for it could as well be that late one. A message that the line never took, or that was taken back, is not one.
+    pub(crate) fn first_spoken_row_in(&self, call: u64, from: usize) -> Option<usize> {
+        if self.spoken_in.is_empty() {
             return None;
         }
-        (from..self.items.len()).find(|&at| matches!(self.items.get(at), Some(Item::User { .. })) && self.is_spoken_row(at))
+        (from..self.items.len()).find(|&at| matches!(self.items.get(at), Some(Item::User { .. })) && self.is_spoken_in(at, call))
+    }
+
+    /// Whether the row at `at` is of a message that the call with the number `call` said.
+    fn is_spoken_in(&self, at: usize, call: u64) -> bool {
+        self.items.id_of(at).is_some_and(|name| self.spoken_in.contains(&(name, call)))
+    }
+
+    /// Notes that the message at row `at` was said by the call with the number `call`. A message is said by one call: the first that is noted for it stands. The names of rows that are gone are let go
+    /// of, and then the oldest of the rest where there are more than are of use.
+    fn mark_spoken_call(&mut self, at: usize, call: u64) {
+        let Some(name) = self.items.id_of(at) else { return };
+        if self.spoken_in.iter().any(|(kept, _)| *kept == name) {
+            return;
+        }
+        self.spoken_in.push((name, call));
+        let rows = &self.items;
+        self.spoken_in.retain(|(kept, _): &(RowId, u64)| rows.place_of(*kept).is_some());
+        let over = self.spoken_in.len().saturating_sub(MOST_KEPT);
+        self.spoken_in.drain(..over);
     }
 
     /// Notes that the row at `at` is of a message that was said into a call. The names of rows that are gone are let go of, and then the oldest of the rest where there are more than are of use.

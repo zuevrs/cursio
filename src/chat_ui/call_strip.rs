@@ -471,7 +471,8 @@ impl ChatView {
         let begun = |model: Option<&Model>| matches!(model.map(|model| &model.what), Some(What::Call { .. }));
         let begins = begun(model.as_ref()) && !begun(self.call.as_ref());
         self.call = model;
-        // What is said into a conversation stands after the last row that the Thread has as it begins, and the text of the conversation begins at the first of it (`call_text_row`).
+        // What is said into a conversation stands after the last row that the Thread has as it begins, and the text of the conversation begins at the first of what it said itself (`call_text_row`):
+        // the rows are not enough, for the agent may tell the words of a conversation before it after this one began.
         if begins {
             self.call_from = self.terminal.read(cx).chat().map(|log| {
                 let at = crate::chat::rows_end(&log.items).0;
@@ -516,17 +517,20 @@ impl ChatView {
         }
     }
 
-    /// The row where the text of the conversation that is on begins: the first message that was said into it, among the rows that came after the one that the Thread ended with when the conversation
-    /// began, as the line that the call leaves goes to the first message that the call handed over (`call_start`). A message that the person wrote, and what the agent did for it, are rows of the
-    /// Thread and no words of the conversation, so one in which nothing has been said has none, and the press that asks for it moves nothing. None as well where no conversation is tied to the
-    /// Thread, or where the row that it began after is gone: no place is guessed.
+    /// The row where the text of the conversation that is on begins: the first message that THIS conversation said, among the rows that came after the one that the Thread ended with when it began,
+    /// as the line that the call leaves goes to the first message that the call handed over (`call_start`). A message that the person wrote, and what the agent did for it, are rows of the
+    /// Thread and no words of the conversation, so one in which nothing has been said has none, and the press that asks for it moves nothing. The words of an earlier conversation may come
+    /// late: the agent can tell them after this one began, and they then stand after the row that it began at. They belong to the conversation that said them, and words that no
+    /// conversation is known to have said belong to none (`ChatLog::first_spoken_row_in`): neither kind is this one's, and neither is a place to go to. None as well where no conversation is tied to the Thread,
+    /// or where the row that it began after is gone: no place is guessed.
     pub(crate) fn call_text_row(&self, cx: &App) -> Option<usize> {
+        let Some(What::Call { snapshot }) = self.call.as_ref().map(|model| &model.what) else { return None };
         let log = self.terminal.read(cx).chat()?;
         let first = match self.call_from? {
             None => 0,
             Some(after) => log.items.place_of(after)? + 1,
         };
-        log.first_spoken_row_from(first)
+        log.first_spoken_row_in(snapshot.call.0, first)
     }
 
     /// Whether the Thread is in a conversation: the wave beside the microphone is lit and ends it.

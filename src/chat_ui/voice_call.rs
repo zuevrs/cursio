@@ -9,7 +9,7 @@
 use super::*;
 use crate::session::Attempt;
 use gpui_kit::component::menu::ContextMenuExt as _;
-use crate::voice::turns::{Agent, Delivery, Facts, Refusal, verdict_by};
+use crate::voice::turns::{Agent, Call, Delivery, Facts, Refusal, verdict_by};
 
 #[cfg(test)]
 thread_local! {
@@ -95,12 +95,20 @@ impl ChatView {
     /// The conversation asks for the place of the message too and says it by `say_by_voice_placed`; this is that without the place, for the tests that only ask whether the words went.
     #[cfg(test)]
     pub(crate) fn say_by_voice_as(&mut self, words: &str, account_moved: bool, delivery: Delivery, cx: &mut Context<Self>) -> Result<Attempt, Refusal> {
-        self.say_by_voice_placed(words, account_moved, delivery, cx).map(|(attempt, _)| attempt)
+        self.say_by_voice_placed(words, account_moved, delivery, None, cx).map(|(attempt, _)| attempt)
+    }
+
+    /// `say_by_voice` as the call with the number `call` says it: the message is the call's own, which is what a conversation's hand-over is (`say_by_voice_placed`).
+    #[cfg(test)]
+    pub(crate) fn say_by_voice_in(&mut self, words: &str, account_moved: bool, call: Call, cx: &mut Context<Self>) -> Result<Attempt, Refusal> {
+        self.say_by_voice_placed(words, account_moved, Delivery::Turn, Some(call), cx).map(|(attempt, _)| attempt)
     }
 
     /// `say_by_voice_as`, and where the Thread will show the message among the messages of the person's (`Sends::place_of`, the first is 1), asked of the book right after the hand-over while it holds the
-    /// message as open: a conversation keeps it for the line that it leaves when it ends, to find its first message by (`chat::call_note`). None where the book holds nothing of it.
-    pub(crate) fn say_by_voice_placed(&mut self, words: &str, account_moved: bool, delivery: Delivery, cx: &mut Context<Self>) -> Result<(Attempt, Option<usize>), Refusal> {
+    /// message as open: a conversation keeps it for the line that it leaves when it ends, to find its first message by (`chat::call_note`). None where the book holds nothing of it. `call` is the
+    /// conversation that says it: the book keeps the number with the message and the Thread with the row that shows it, so that the strip of a later call never takes this one's words for its own
+    /// when the agent tells them late (`ChatLog::first_spoken_row_in`). A message that no call said has none, and is the words of no call.
+    pub(crate) fn say_by_voice_placed(&mut self, words: &str, account_moved: bool, delivery: Delivery, call: Option<Call>, cx: &mut Context<Self>) -> Result<(Attempt, Option<usize>), Refusal> {
         // The cost is read again: another Thread of the Task may have spent the budget since this one looked, as it is before a press of Return.
         self.budget_look_again(cx);
         let delivery = verdict_by(&self.voice_facts(cx), words, delivery)?;
@@ -135,6 +143,9 @@ impl ChatView {
         // The same book and the same file as a typed message have (`unsent.rs`), written before the line is asked: a spoken message that the agent may not have is offered over the field with
         // the same ways, and a refused one leaves nothing behind.
         self.keep_request(crate::send_policy::Origin::Spoken, attempt, words.to_string(), Vec::new(), Vec::new(), 0, cx);
+        if let Some(call) = call {
+            self.terminal.update(cx, |terminal, _| terminal.sends_mut().said_in_call(attempt, call.0));
+        }
         if !self.terminal.read(cx).send_chat_marked(&input, attempt) {
             self.let_go_of_request(attempt, cx);
             self.restart_prelude = saved_prelude;

@@ -2194,6 +2194,9 @@ pub struct ChatLog {
     pub early_words: Option<String>,
     /// The names of the rows of the messages of the person's that were said into a call (`spoken_rows.rs`), so that what a Thread was asked for in speech is known after the call is over.
     pub(crate) spoken: Vec<filed_rows::RowId>,
+    /// Of those rows, the ones whose call is known, each with the number of the call that said it (`spoken_rows.rs`). A call that is going looks only at these for its own first words,
+    /// because the telling of a message from an earlier call may come after the new one began. Nothing else keeps a number: a telling again of the session, a file and a new log have none.
+    pub(crate) spoken_in: Vec<(filed_rows::RowId, u64)>,
     /// What a telling again of the session takes through it: where the spoken rows stood and the agent and session they were said to, until the session has told its rows (`Event::Resumed`).
     pub(crate) spoken_again: Option<spoken_rows::Through>,
     pub working: Option<Working>,
