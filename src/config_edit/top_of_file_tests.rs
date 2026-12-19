@@ -221,3 +221,71 @@ fn a_corrected_word_that_is_changed_or_added_leaves_the_words_at_the_top_where_t
     let more = changed_with_either_line_end(text, &[Change::VoiceTerm(TermEdit::Add(word("курсор", "Cursor")))]);
     assert!(more.starts_with(text) && more.contains("\"курсор\""), "{more}");
 }
+
+// A list of tables that the settings take an entry out of (`Change::RemoveEntry`: the computers, the forwards, the agents of the person and the profiles) is as likely to hold the first thing of the file as
+// the corrected words are, and what stands at the top is the file's in the same way.
+
+/// The file `text` with the entry that `pick` takes out gone, said with LF and with CRLF (`changed_with_either_line_end`).
+fn forgotten(text: &str, pick: Pick) -> String {
+    changed_with_either_line_end(text, &pick.changes())
+}
+
+#[test]
+fn the_words_at_the_top_stay_when_the_first_computer_is_forgotten_and_go_before_the_next_one() {
+    let text = "# my computers\n\n[[machine]]\nname = \"box\"\nhost = \"me@box\"\n\n# the lab\n[[machine]]\nname = \"lab\"\nhost = \"me@lab\"\n";
+    assert_eq!(
+        forgotten(text, Pick::ForgetMachine("box".into())),
+        "# my computers\n\n# the lab\n[[machine]]\nname = \"lab\"\nhost = \"me@lab\"\n",
+        "the next computer is first now, with the words at the top and its own"
+    );
+    assert_eq!(forgotten(text, Pick::ForgetMachine("lab".into())), "# my computers\n\n[[machine]]\nname = \"box\"\nhost = \"me@box\"\n", "what stood over the second goes with it");
+    assert_eq!(forgotten(text, Pick::ForgetMachine("nobody".into())), text, "a computer that is not there changes nothing");
+}
+
+#[test]
+fn the_words_at_the_top_stay_when_what_leads_to_a_forgotten_computer_is_the_first_thing_of_the_file() {
+    // A computer goes with its forwards and the corrected words of its projects, which may be the first thing of the file: each is taken out in its turn, and the words stay through all of them.
+    let ports = "# my ports\n\n[[forward]]\nmachine = \"box\"\nlocal = 4000\n\n[[machine]]\nname = \"box\"\nhost = \"me@box\"\n\n[[machine]]\nname = \"lab\"\nhost = \"me@lab\"\n";
+    assert_eq!(forgotten(ports, Pick::ForgetMachine("box".into())), "# my ports\n\n[[machine]]\nname = \"lab\"\nhost = \"me@lab\"\n");
+    let words = "# my settings\n\n[[voice_term]]\nheard = \"бокс\"\ntext = \"Box\"\nproject = \"/w/app\"\nmachine = \"box\"\n\n[[machine]]\nname = \"box\"\nhost = \"me@box\"\n";
+    assert_eq!(forgotten(words, Pick::ForgetMachine("box".into())), "# my settings\n", "nothing is left of the file but the words that stood at its top");
+}
+
+#[test]
+fn the_words_at_the_top_stay_when_the_first_forward_is_taken_out() {
+    let text = "# my ports\n\n[[forward]]\nmachine = \"box\"\nlocal = 4000\n\n# docs\n[[forward]]\nmachine = \"box\"\nlocal = 4100\nlabel = \"docs\"\n\n[[machine]]\nname = \"box\"\nhost = \"me@box\"\n";
+    assert_eq!(
+        forgotten(text, Pick::ForgetForward("box:4000".into())),
+        "# my ports\n\n# docs\n[[forward]]\nmachine = \"box\"\nlocal = 4100\nlabel = \"docs\"\n\n[[machine]]\nname = \"box\"\nhost = \"me@box\"\n",
+        "the next forward is first now, with the words at the top and its own"
+    );
+    assert_eq!(
+        forgotten(text, Pick::ForgetForward("box:4100".into())),
+        "# my ports\n\n[[forward]]\nmachine = \"box\"\nlocal = 4000\n\n[[machine]]\nname = \"box\"\nhost = \"me@box\"\n",
+        "what stood over the second goes with it, and the words at the top stay where they were"
+    );
+}
+
+#[test]
+fn the_words_at_the_top_stay_when_the_first_agent_of_the_person_goes() {
+    let text = "# my agents\n\n[[agents]]\nname = \"mine\"\ncommand = \"mine --go\"\n\n# the other\n[[agents]]\nname = \"other\"\ncommand = \"other --go\"\n";
+    assert_eq!(forgotten(text, Pick::ForgetAgent("mine".into())), "# my agents\n\n# the other\n[[agents]]\nname = \"other\"\ncommand = \"other --go\"\n");
+    assert_eq!(forgotten(text, Pick::ForgetAgent("other".into())), "# my agents\n\n[[agents]]\nname = \"mine\"\ncommand = \"mine --go\"\n");
+    // An agent that speaks the protocol is the first and only thing of a file that begins with the words of the template: the words are all that is left when it goes.
+    let acp = "# the template\n\n[[acp_agent]]\nname = \"Helper\"\ncommand = \"helper\"\nargs = [\"--acp\"]\n";
+    assert_eq!(forgotten(acp, Pick::ForgetAcpAgent("Helper".into())), "# the template\n");
+}
+
+#[test]
+fn the_words_at_the_top_stay_when_the_first_profile_goes_and_nothing_else_is_lost() {
+    let text = "# my profiles\n\n[[profile]]\nname = \"Review\"\nagent = \"claude\"\n\n# fast\n[[profile]]\nname = \"Quick fix\"\nagent = \"codex\"\n";
+    assert_eq!(forgotten(text, Pick::ForgetProfile("Review".into())), "# my profiles\n\n# fast\n[[profile]]\nname = \"Quick fix\"\nagent = \"codex\"\n");
+    assert_eq!(forgotten(text, Pick::ForgetProfile("Quick fix".into())), "# my profiles\n\n[[profile]]\nname = \"Review\"\nagent = \"claude\"\n");
+    // The last entry takes its list with it, and a note that touched it is the file's too.
+    assert_eq!(forgotten("# my note\n[[profile]]\nname = \"Review\"\nagent = \"claude\"\n", Pick::ForgetProfile("Review".into())), "# my note\n");
+    assert_eq!(forgotten("[[profile]]\nname = \"Review\"\nagent = \"claude\"\n", Pick::ForgetProfile("Review".into())), "", "a file that had no words has none");
+    // Where something else is first, the words stay with it and what stood over the entry goes with the entry, as it always did.
+    let under = "# the template\n\ntheme = \"dark\"\n\n# about review\n[[profile]]\nname = \"Review\"\nagent = \"claude\"\n\n[font]\nsize = 14\n";
+    assert_eq!(forgotten(under, Pick::ForgetProfile("Review".into())), "# the template\n\ntheme = \"dark\"\n\n[font]\nsize = 14\n");
+    assert_eq!(forgotten(under, Pick::ForgetProfile("Nobody".into())), under, "a profile that is not there changes nothing");
+}

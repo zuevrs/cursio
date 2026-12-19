@@ -232,3 +232,61 @@ fn a_correction_is_saved_for_one_project_used_once_and_taken_back_after_a_restar
     assert_eq!(say(&config, at("/work/app")).0.text, "открой курсио код");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_press_on_an_offer_writes_what_it_says_only_while_the_entries_are_as_they_were_and_says_why_when_it_writes_nothing() {
+    let one = correction("курсио", "Cursio");
+    let (here, nowhere) = (at("/work/app"), Here::default());
+    let for_project = offer(&one, Scope::Project, &[], here, &[]).unwrap();
+    let for_all = offer(&one, Scope::AllProjects, &[], nowhere, &[]).unwrap();
+    // Nothing changed since the offer was made: the change is the one the offer says.
+    assert_eq!(weigh(&for_project, &[], here, &[]), Ok(TermEdit::Add(in_project("курсио", "Cursio", "/work/app"))));
+    assert_eq!(weigh(&for_all, &[], nowhere, &[]), Ok(TermEdit::Add(everywhere("курсио", "Cursio"))));
+    // The very same entry was kept meanwhile (by another Thread, in Settings or by hand): it is so, and a second one is not written beside it.
+    assert_eq!(weigh(&for_project, &[in_project("курсио", "Cursio", "/work/app")], here, &[]), Err(Unwritten::Kept));
+    assert_eq!(weigh(&for_all, &[everywhere("курсио", "Cursio")], nowhere, &[]), Err(Unwritten::Kept));
+    // Other words were kept for the same words in the same place meanwhile: the offer no longer says what saving it does.
+    assert_eq!(weigh(&for_project, &[in_project("курсио", "Cursor", "/work/app")], here, &[]), Err(Unwritten::Changed));
+    // The project is not the one the offer was made in, or has gone from the list: there is no entry of its own to write.
+    assert_eq!(weigh(&for_project, &[], Here { project_removed: true, ..here }, &[]), Err(Unwritten::Changed));
+    assert_eq!(weigh(&for_project, &[], nowhere, &[]), Err(Unwritten::Changed));
+}
+
+#[test]
+fn a_press_on_an_offer_that_changes_an_entry_changes_it_while_it_is_there_as_it_was() {
+    let one = correction("курсио", "Cursio");
+    let kept = [everywhere("курсио", "Cursor")];
+    let changes = offer(&one, Scope::AllProjects, &kept, Here::default(), &[]).unwrap();
+    assert_eq!(changes.standing, Standing::Changes("Cursor".to_string()));
+    assert_eq!(weigh(&changes, &kept, Here::default(), &[]), Ok(TermEdit::Replace { was: everywhere("курсио", "Cursor"), now: everywhere("курсио", "Cursio") }));
+    // The entry it was to change went meanwhile: pressing the offer would put back what the person took out, and it says so instead.
+    assert_eq!(weigh(&changes, &[], Here::default(), &[]), Err(Unwritten::Changed));
+    // It says other words now: the offer is not for them.
+    assert_eq!(weigh(&changes, &[everywhere("курсио", "Курсор")], Here::default(), &[]), Err(Unwritten::Changed));
+    // It says the words of the offer: that is kept.
+    assert_eq!(weigh(&changes, &[everywhere("курсио", "Cursio")], Here::default(), &[]), Err(Unwritten::Kept));
+}
+
+#[test]
+fn a_press_on_an_offer_that_the_list_refuses_now_is_not_written_and_can_be_pressed_again_when_the_reason_is_gone() {
+    use crate::config::voice_terms::{MOST_TERMS, Refusal};
+    let one = correction("do it send it", "Do it");
+    let for_all = offer(&one, Scope::AllProjects, &[], Here::default(), &[]).unwrap();
+    assert_eq!(weigh(&for_all, &[], Here::default(), &[]), Ok(TermEdit::Add(everywhere("do it send it", "Do it"))));
+    // A send word was set after the offer was made, and the words heard end with it.
+    let send = vec!["send it".to_string()];
+    assert_eq!(weigh(&for_all, &[], Here::default(), &send), Err(Unwritten::Refused(Refusal::SendWord)));
+    // The list filled up since: the reason is gone when room is made, and the same offer is written then.
+    let mut full: Vec<VoiceTerm> = (0..MOST_TERMS).map(|n| everywhere(&format!("word{n}x"), "x")).collect();
+    assert_eq!(weigh(&for_all, &full, Here::default(), &[]), Err(Unwritten::Refused(Refusal::Full)));
+    full.pop();
+    assert_eq!(weigh(&for_all, &full, Here::default(), &[]), Ok(TermEdit::Add(everywhere("do it send it", "Do it"))));
+}
+
+#[test]
+fn every_refusal_has_words_for_the_window_to_say() {
+    use crate::config::voice_terms::Refusal;
+    for why in [Refusal::Empty, Refusal::Hidden, Refusal::TooLong, Refusal::Command, Refusal::Same, Refusal::SendWord, Refusal::Conflict, Refusal::Full] {
+        assert!(!refusal_words(why).is_empty(), "{why:?}");
+    }
+}

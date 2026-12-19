@@ -211,3 +211,42 @@ impl Offer {
         }
     }
 }
+
+/// Why a press on an offer has nothing to write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unwritten {
+    /// The very same entry is kept in the place the offer is for (another Thread, Settings or a hand kept it since the offer was made): what was asked for is so, and writing it
+    /// again would only put a second one beside it.
+    Kept,
+    /// The entries changed since the offer was made, so it no longer says what saving it would do. Pressing it again would say the same.
+    Changed,
+    /// The entry would be refused now. A change of the list or of the send words may take the reason away, so the offer can be pressed again.
+    Refused(Refusal),
+}
+
+/// What a press on `asked` writes, for the entries that are kept now: the change that saves it, or why there is none. The offer was made against the entries that were kept then, and is held to
+/// the rule of the list again before anything is written, as the reader of the file holds an entry to it.
+pub fn weigh(asked: &Offer, terms: &[VoiceTerm], here: Here, send_words: &[String]) -> Result<TermEdit, Unwritten> {
+    match admit(terms, entry(&asked.correction, asked.scope, here), send_words) {
+        Ok(Admitted::Held) => Err(Unwritten::Kept),
+        Ok(Admitted::New(_)) | Err(Refusal::Conflict) => match offer(&asked.correction, asked.scope, terms, here, send_words) {
+            Some(again) if again == *asked => Ok(asked.saving(terms, here)),
+            _ => Err(Unwritten::Changed),
+        },
+        Err(why) => Err(Unwritten::Refused(why)),
+    }
+}
+
+/// What the window says of an entry that the list would not keep.
+pub fn refusal_words(why: Refusal) -> &'static str {
+    match why {
+        Refusal::Empty => tr!("Both lines need words with a letter or a digit"),
+        Refusal::Hidden => tr!("Only letters, digits and marks that can be seen"),
+        Refusal::TooLong => tr!("Too long for a corrected word"),
+        Refusal::Command => tr!("The words to type cannot begin with /, ! or #"),
+        Refusal::Same => tr!("The words to type are the words heard"),
+        Refusal::SendWord => tr!("The words heard end with a word that sends"),
+        Refusal::Conflict => tr!("Other words are kept for these words already"),
+        Refusal::Full => tr!("The list is full"),
+    }
+}

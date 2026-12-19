@@ -116,6 +116,31 @@ fn keep(cx: &mut TestAppContext, s: &Scene, pane: PaneId, everywhere: bool) {
     cx.run_until_parked();
 }
 
+/// What the Thread of `pane` waits for after a press on its offer: the words that the answer is for.
+fn held_in(cx: &mut TestAppContext, s: &Scene, pane: PaneId) -> Option<String> {
+    cx.update(|cx| s.workspace.read(cx).panes[&pane].chat.as_ref().expect("the Thread").read(cx).term_asked_for_test())
+}
+
+/// Why the offer over the field of the Thread of `pane` stands again after an entry was not kept.
+fn trouble_in(cx: &mut TestAppContext, s: &Scene, pane: PaneId) -> Option<String> {
+    cx.update(|cx| s.workspace.read(cx).panes[&pane].chat.as_ref().expect("the Thread").read(cx).term_trouble_for_test())
+}
+
+/// The shell wrote the file for `edit`, or could not and says why in `problem`.
+fn written(cx: &mut TestAppContext, s: &Scene, edit: &TermEdit, problem: Option<&str>) {
+    cx.update(|cx| s.workspace.update(cx, |ws, cx| ws.term_written(edit, problem, cx)));
+    cx.run_until_parked();
+}
+
+/// The Thread of `pane` has a correction of its last talk over the field, and the offer to keep it, for the project it is in.
+fn corrected_in(cx: &mut TestAppContext, s: &Scene, pane: PaneId) {
+    assert_eq!(said_in(cx, s, pane, 1, "открой курсио").1, "открой курсио ");
+    select(cx, s, pane, 13..25);
+    type_over(cx, s, "Cursio");
+    stand_still(cx);
+    assert!(offered_in(cx, s, pane).is_some(), "the correction is offered");
+}
+
 const ENTRIES: &str = r#"
 [[voice_term]]
 heard = "аппа"
@@ -401,4 +426,75 @@ fn an_offer_that_the_settings_have_outgrown_is_never_kept_in_a_wider_place_nor_o
     // None of that refuses everything: the offer that still says what is kept is kept, once.
     press(cx, &for_project, Some(APP));
     assert_eq!(*asked.borrow(), [TermEdit::Add(VoiceTerm { heard: "курсио".into(), text: "Cursio".into(), project: Some(APP.into()), machine: None })]);
+}
+
+#[gpui_kit::test]
+fn a_press_on_an_offer_whose_entry_is_kept_already_writes_nothing_and_the_offer_goes(cx: &mut TestAppContext) {
+    let _store = no_accounts("dictation-terms-kept-already");
+    let s = scene(cx, 73100);
+    in_project(cx, &s, s.thread, APP);
+    let (asked, _sub) = listen(cx, &s);
+    corrected_in(cx, &s, s.thread);
+    // Settings kept the very same entry while the offer stood (in another window, or by hand).
+    settings(cx, &s, "[[voice_term]]\nheard = \"курсио\"\ntext = \"Cursio\"\nproject = \"/w/app\"\n");
+    keep(cx, &s, s.thread, false);
+    assert!(asked.borrow().is_empty(), "the entry is kept already, and a second one is not written beside it");
+    assert_eq!((offered_in(cx, &s, s.thread), held_in(cx, &s, s.thread), trouble_in(cx, &s, s.thread)), (None, None, None), "what was asked for is so, and the Thread has nothing more to hold");
+}
+
+#[gpui_kit::test]
+fn a_press_that_the_list_refuses_gives_the_offer_back_with_the_reason_and_the_same_press_keeps_it_when_there_is_room(cx: &mut TestAppContext) {
+    use crate::config::voice_terms::{MOST_TERMS, Refusal};
+    let _store = no_accounts("dictation-terms-refused");
+    let s = scene(cx, 73200);
+    in_project(cx, &s, s.thread, APP);
+    let (asked, _sub) = listen(cx, &s);
+    corrected_in(cx, &s, s.thread);
+    let offered = offered_in(cx, &s, s.thread);
+    // The list is full when the offer is pressed: nothing is written, and the offer is back with the reason where it was.
+    let full: String = (0..MOST_TERMS).map(|n| format!("[[voice_term]]\nheard = \"слово{n}\"\ntext = \"w{n}\"\n\n")).collect();
+    settings(cx, &s, &full);
+    keep(cx, &s, s.thread, false);
+    assert!(asked.borrow().is_empty());
+    assert_eq!(offered_in(cx, &s, s.thread), offered, "the same offer, for the same words");
+    assert_eq!(trouble_in(cx, &s, s.thread), Some(learn::refusal_words(Refusal::Full).to_string()));
+    assert_eq!(draft_of(cx, &s, s.thread), "открой Cursio ", "the words are as the person left them");
+    // Room is made, and the same press asks for the entry of the project once.
+    settings(cx, &s, "# room\n");
+    keep(cx, &s, s.thread, false);
+    let entry = VoiceTerm { heard: "курсио".into(), text: "Cursio".into(), project: Some(APP.into()), machine: None };
+    assert_eq!(*asked.borrow(), [TermEdit::Add(entry.clone())]);
+    assert_eq!((offered_in(cx, &s, s.thread), held_in(cx, &s, s.thread).as_deref()), (None, Some("Cursio")), "the Thread waits for the file");
+    written(cx, &s, &TermEdit::Add(entry), None);
+    assert_eq!((held_in(cx, &s, s.thread), offered_in(cx, &s, s.thread), trouble_in(cx, &s, s.thread)), (None, None, None));
+}
+
+#[gpui_kit::test]
+fn a_write_that_failed_gives_the_offer_back_for_the_project_it_was_made_in_and_is_applied_once_when_it_goes_through(cx: &mut TestAppContext) {
+    let _store = no_accounts("dictation-terms-write-fails");
+    let s = scene(cx, 73300);
+    in_project(cx, &s, s.thread, APP);
+    let (asked, _sub) = listen(cx, &s);
+    corrected_in(cx, &s, s.thread);
+    let offered = offered_in(cx, &s, s.thread);
+    keep(cx, &s, s.thread, false);
+    let edit = TermEdit::Add(VoiceTerm { heard: "курсио".into(), text: "Cursio".into(), project: Some(APP.into()), machine: None });
+    assert_eq!(*asked.borrow(), [edit.clone()]);
+    assert_eq!((offered_in(cx, &s, s.thread), held_in(cx, &s, s.thread).as_deref()), (None, Some("Cursio")));
+    // The file could not be written: the card is back over the field with what the shell says, and nothing else about the Thread has changed.
+    written(cx, &s, &edit, Some("cannot write the settings file; nothing was changed"));
+    assert_eq!(offered_in(cx, &s, s.thread), offered);
+    assert_eq!(trouble_in(cx, &s, s.thread).as_deref(), Some("cannot write the settings file; nothing was changed"));
+    assert_eq!(draft_of(cx, &s, s.thread), "открой Cursio ");
+    // The Thread is taken to the other project meanwhile: the same press is still for the project that the words were typed in, and asks for that entry again, once.
+    in_project(cx, &s, s.thread, OTHER);
+    keep(cx, &s, s.thread, false);
+    assert_eq!(*asked.borrow(), [edit.clone(), edit.clone()], "the same entry, for the same project");
+    written(cx, &s, &edit, None);
+    assert_eq!((offered_in(cx, &s, s.thread), held_in(cx, &s, s.thread), trouble_in(cx, &s, s.thread)), (None, None, None), "kept: the card is gone");
+    // What the shell says of a write that is over cannot bring the card back, and an answer for another entry is nobody's.
+    written(cx, &s, &edit, Some("late"));
+    written(cx, &s, &TermEdit::Remove(VoiceTerm { heard: "x".into(), text: "y".into(), project: None, machine: None }), Some("other"));
+    assert_eq!((offered_in(cx, &s, s.thread), trouble_in(cx, &s, s.thread)), (None, None));
+    assert_eq!(asked.borrow().len(), 2, "nothing was asked a third time");
 }

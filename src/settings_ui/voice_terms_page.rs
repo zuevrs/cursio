@@ -8,6 +8,7 @@ use super::diagnostics_page::kept;
 use super::*;
 use crate::config::voice_terms::{admit, same_place, same_words, Admitted, Refusal, TermEdit, VoiceTerm};
 use crate::dictation::terms::book;
+use crate::dictation::terms::learn::refusal_words;
 
 /// The name of the block, and what a search finds it by.
 pub(super) const TERMS_TITLE: &str = tr_const!("Corrected words");
@@ -57,20 +58,6 @@ impl Terms {
     /// Whether the keyboard is in one of the two fields of the line that is open, and not in the search.
     pub(super) fn editing(&self, window: &Window, cx: &gpui_kit::App) -> bool {
         [&self.heard, &self.text].into_iter().any(|field| field.read(cx).focus.is_focused(window))
-    }
-}
-
-/// What the window says of an entry that the reader of the file would not keep.
-fn refusal_words(why: Refusal) -> &'static str {
-    match why {
-        Refusal::Empty => tr!("Both lines need words with a letter or a digit"),
-        Refusal::Hidden => tr!("Only letters, digits and marks that can be seen"),
-        Refusal::TooLong => tr!("Too long for a corrected word"),
-        Refusal::Command => tr!("The words to type cannot begin with /, ! or #"),
-        Refusal::Same => tr!("The words to type are the words heard"),
-        Refusal::SendWord => tr!("The words heard end with a word that sends"),
-        Refusal::Conflict => tr!("Other words are kept for these words already"),
-        Refusal::Full => tr!("The list is full"),
     }
 }
 

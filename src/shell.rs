@@ -1471,6 +1471,11 @@ impl Shell {
             WorkspaceEvent::Welcome => self.open_welcome(window, cx),
             // The palette's `Import from another terminal...`: the dialog that brings another terminal's settings and colours along, the same one that the Terminal page opens.
             WorkspaceEvent::ImportFromTerminal => self.open_import(None, window, cx),
+            // A Thread asked to keep a corrected word (`Workspace::keep_term`): the Thread is told how the write went, and a write that could not be made gives its offer back with the reason.
+            WorkspaceEvent::Setting(pick @ Pick::VoiceTerm(edit)) => {
+                let written = self.picks_said(std::slice::from_ref(pick), window, cx);
+                source.update(cx, |workspace, cx| workspace.term_written(edit, written.as_ref().err().map(String::as_str), cx));
+            }
             WorkspaceEvent::RailPick(pick) | WorkspaceEvent::Setting(pick) => self.pick(pick, window, cx),
             WorkspaceEvent::AddComputer => self.show_in_settings(window, cx, |settings, window, cx| settings.show_machines(window, cx)),
             WorkspaceEvent::Tools => self.show_in_settings(window, cx, |settings, window, cx| settings.show_tools(window, cx)),
@@ -2097,8 +2102,13 @@ impl Shell {
     /// Settings that were picked together: they are written in one go, and take effect at once. What could not be written is said where
     /// it was picked, in the settings and in the welcome. Whether it was written.
     fn picks(&mut self, picks: &[Pick], window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.picks_said(picks, window, cx).is_ok()
+    }
+
+    /// `picks`, and why it could not be written, in the words that were said where it was picked: for a pick whose maker waits for the answer (a Thread's offer to keep a corrected word).
+    fn picks_said(&mut self, picks: &[Pick], window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let changes: Vec<config_edit::Change> = picks.iter().flat_map(Pick::changes).collect();
-        let Some(config) = self.write_changes(&changes, cx) else { return false };
+        let config = self.write_changes_said(&changes, cx)?;
         // What was picked is what is: whatever the keyboard, or a click on the
         // rail, had made of it before.
         let mut renamed: Vec<(String, String)> = Vec::new();
@@ -2137,7 +2147,7 @@ impl Shell {
         for (from, to) in renamed {
             self.machine_renamed(&from, &to, window, cx);
         }
-        true
+        Ok(())
     }
 
     /// Changes that are written in the file and no more: a setting that ONE project says (`This project` of a page), or takes back
@@ -2151,6 +2161,11 @@ impl Shell {
     /// Writes the changes, and reads the file again: what it says now. What could not be written is said where it was picked, in the
     /// settings and in the welcome, and nothing is read.
     fn write_changes(&mut self, changes: &[config_edit::Change], cx: &mut Context<Self>) -> Option<Config> {
+        self.write_changes_said(changes, cx).ok()
+    }
+
+    /// `write_changes`, and why it could not be written, as it was said where it was picked.
+    fn write_changes_said(&mut self, changes: &[config_edit::Change], cx: &mut Context<Self>) -> Result<Config, String> {
         // The view of the settings that asked for this save (a choice of its own, or an Undo) lists what a visit changed: it is told what the file said around a save that went through, and
         // never of one that failed (`SettingsView::saved`). A save that a pane, the palette or a script asks for is nobody's choice in the settings, and is not listed.
         let asked = settings_window::asked();
@@ -2173,9 +2188,9 @@ impl Shell {
                 sheet.update(cx, |sheet, cx| sheet.fail(problem.clone(), cx));
             }
             if let Some(welcome) = &self.welcome {
-                welcome.update(cx, |welcome, cx| welcome.fail(problem, cx));
+                welcome.update(cx, |welcome, cx| welcome.fail(problem.clone(), cx));
             }
-            return None;
+            return Err(problem);
         }
         if let (Some(view), Some(before)) = (asked, before) {
             let after = settings_window::file_text();
@@ -2183,7 +2198,7 @@ impl Shell {
         }
         let config = crate::app::reloaded_config();
         self.config_seen = config_stamp();
-        Some(config)
+        Ok(config)
     }
 
     /// The file was changed: what can be taken up while the window is open

@@ -880,6 +880,12 @@ impl Workspace {
         self.tell_agent_windows(cx, |workspace, _, cx| workspace.set_secure_input(on, cx));
     }
 
+    /// A corrected word that a Thread asked to keep was written, or could not be (`Workspace::term_written`): the Threads of the windows that hold an agent are told as the ones here are, since what
+    /// they asked for went by this window's shell and the answer comes back by it.
+    pub(crate) fn term_written_in_agent_windows(&self, edit: &crate::config::voice_terms::TermEdit, problem: Option<&str>, cx: &mut Context<Self>) {
+        self.tell_agent_windows(cx, |workspace, _, cx| workspace.term_written(edit, problem, cx));
+    }
+
     /// The window came to the front: a link that was lost while it was away is picked up for the windows that hold an agent too. How many of them had lost it.
     pub(crate) fn pick_up_lost_link_in_agent_windows(&self, cx: &mut Context<Self>) -> usize {
         let mut lost = 0;

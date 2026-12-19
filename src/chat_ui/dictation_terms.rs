@@ -9,11 +9,13 @@
 //! card. Nothing is saved by itself: `This project` and `All projects` each ask the window for one entry (`ChatEvent::KeepTerm`, which asks the entries again before it writes, so that an offer that no
 //! longer says what is kept is not saved), and `Dismiss` lets the offer go. The offer is for THESE words, as they stand: it goes with any change to them, with a talk that writes new words, with a
 //! draft that is sent or emptied or in which the words cannot be told from what was written round them, and a press on it asks again whether the words are still what it was made for. One offer is
-//! made for a talk's words, and what was answered or let go of is not offered again.
+//! made for a talk's words, and what was answered or let go of is not offered again. A press is held until the window says how it went (`term_answered`): an entry that could not be kept (the file
+//! could not be written, the list would not take it) gives the offer back as it was, over the field, under the reason, and the same press asks again for the place where the words were typed.
 
 use super::dictation_seat::Dictated;
 use super::foot_card::{FootCard, Sign, Way};
 use super::*;
+use crate::config::voice_terms::TermEdit;
 use crate::dictation::Span;
 use crate::dictation::terms::learn::{self, Offer, Scope, Standing};
 use crate::dictation::terms::{self, Corrected, Corrections};
@@ -46,6 +48,16 @@ pub(super) struct Offered {
     /// The offer for the project the Thread is in, and the one for every project; none where there is nothing to offer in that place.
     project: Option<Offer>,
     everywhere: Option<Offer>,
+    /// Why the last press did not keep the entry, while the offer stands again under it.
+    trouble: Option<String>,
+}
+
+/// An offer that was pressed and not yet answered: the offer and the words it was for are held, so that an entry that was not kept gives them back as they were.
+pub(super) struct Asked {
+    offered: Offered,
+    wrote: Insertion,
+    /// The change that the window sent to be written, once it says so: the answer for that change is the one that is meant.
+    edit: Option<TermEdit>,
 }
 
 impl ChatView {
@@ -65,6 +77,7 @@ impl ChatView {
     /// The words were written at `at` of the field: where they stand is followed from here on, and the offer that stood for words before them goes.
     pub(super) fn dictation_inserted(&mut self, at: usize, phrase: &str, typed: Corrected, corrections: &Corrections, cx: &mut Context<Self>) {
         self.drop_term_offer(cx);
+        self.term_asked = None;
         let draft = self.composer.read(cx).value();
         let span = Span::begin(&draft, at..at + typed.text.len());
         let there = !typed.text.is_empty() && span.words() == Some(typed.text.as_str());
@@ -74,6 +87,7 @@ impl ChatView {
     /// The words that were written are not the draft's any more (the message was sent, or another talk will write new ones): they are let go of, and so is their offer.
     pub(super) fn dictation_insertion_goes(&mut self, cx: &mut Context<Self>) {
         self.dictation_insertion = None;
+        self.term_asked = None;
         self.drop_term_offer(cx);
     }
 
@@ -117,7 +131,7 @@ impl ChatView {
         if project.is_none() && everywhere.is_none() {
             return;
         }
-        self.term_offer = Some(Offered { now: now.to_string(), project, everywhere });
+        self.term_offer = Some(Offered { now: now.to_string(), project, everywhere, trouble: None });
         cx.notify();
     }
 
@@ -129,6 +143,7 @@ impl ChatView {
     }
 
     /// `This project` or `All projects`: the entry is asked of the window, for the words as they stand. Words that were changed since the offer was made are no longer what it says, and nothing is asked.
+    /// The offer and the words are held until the window answers (`term_answered`), so that an entry that was not kept can be asked for again, where the words were typed and not where the Thread is now.
     fn keep_term(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(offered), Some(wrote)) = (self.term_offer.take(), self.dictation_insertion.take()) else { return };
         self.focus.focus(window, cx);
@@ -137,11 +152,40 @@ impl ChatView {
             return;
         }
         let offer = match scope {
-            Scope::Project => offered.project,
-            Scope::AllProjects => offered.everywhere,
+            Scope::Project => offered.project.clone(),
+            Scope::AllProjects => offered.everywhere.clone(),
         };
         let Some(offer) = offer else { return };
-        cx.emit(ChatEvent::KeepTerm { offer, machine: wrote.corrections.machine, project: wrote.corrections.project });
+        let (machine, project) = (wrote.corrections.machine.clone(), wrote.corrections.project.clone());
+        self.term_asked = Some(Asked { offered, wrote, edit: None });
+        cx.emit(ChatEvent::KeepTerm { offer, machine, project });
+    }
+
+    /// The window sent `edit` to be written for the offer that was pressed: its answer is told for that change.
+    pub(crate) fn term_handed(&mut self, edit: TermEdit) {
+        if let Some(asked) = self.term_asked.as_mut() {
+            asked.edit = Some(edit);
+        }
+    }
+
+    /// The window answered the press (`Workspace::keep_term`, then the shell once the file was written or could not be). `edit` is the change that it sent, none where it sent nothing; an answer for
+    /// another change is not for this press. With no `trouble` the entry is kept (or was kept already) and the offer is let go of. With one the offer is put back over the field as it was, under the
+    /// reason, with the words it was for, and the same press asks again. Words that are not what was offered any more are not given back: an offer is never for words that are not there.
+    pub(crate) fn term_answered(&mut self, edit: Option<&TermEdit>, trouble: Option<String>, cx: &mut Context<Self>) {
+        if !self.term_asked.as_ref().is_some_and(|asked| asked.edit.as_ref() == edit) {
+            return;
+        }
+        let Some(Asked { mut offered, mut wrote, .. }) = self.term_asked.take() else { return };
+        let Some(trouble) = trouble else { return };
+        let draft = self.composer.read(cx).value();
+        wrote.span.follow(&draft);
+        if wrote.span.words() != Some(offered.now.as_str()) {
+            return;
+        }
+        offered.trouble = Some(trouble);
+        self.term_offer = Some(offered);
+        self.dictation_insertion = Some(wrote);
+        cx.notify();
     }
 
     /// `Dismiss`: the offer is let go of, and the words are not offered again.
@@ -158,7 +202,7 @@ impl ChatView {
     /// The card over the field while a correction is offered, or nothing: what would be typed, and for which words, and the ways to keep it for the project or for all of them.
     pub(super) fn term_offer_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         // The names of one frame: a card that is gone leaves none of them.
-        for name in ["chat-term-offer", "chat-term-offer-words", "chat-term-offer-note", "chat-term-offer-dismiss", "chat-term-offer-project", "chat-term-offer-all"] {
+        for name in ["chat-term-offer", "chat-term-offer-words", "chat-term-offer-note", "chat-term-offer-body", "chat-term-offer-dismiss", "chat-term-offer-project", "chat-term-offer-all"] {
             crate::probe::forget_exact(name);
         }
         let offered = self.term_offer.as_ref()?;
@@ -182,6 +226,10 @@ impl ChatView {
         let mut card = FootCard::new(self.theme, "chat-term-offer", Sign::Mic, title).title_also_named("chat-term-offer-words").ways(ways).width(self.foot_width());
         if let Some(note) = note {
             card = card.note(note).note_named("chat-term-offer-note");
+        }
+        // An entry that was not kept: the card is the one that was pressed, and says why, in the ink of what did not go.
+        if let Some(trouble) = &offered.trouble {
+            card = card.said(tr_f!("Not kept: {}", trouble)).said_warns(true);
         }
         Some(card.element())
     }
@@ -210,5 +258,17 @@ impl ChatView {
     #[cfg(all(test, feature = "offscreen"))]
     pub fn let_term_go_for_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.let_term_go(window, cx);
+    }
+
+    /// For a test: why the offer over the field stands again, after an entry was not kept.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn term_trouble_for_test(&self) -> Option<String> {
+        self.term_offer.as_ref().and_then(|offered| offered.trouble.clone())
+    }
+
+    /// For a test: whether a press on the offer waits for the window's answer, and the words that it is held for.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn term_asked_for_test(&self) -> Option<String> {
+        self.term_asked.as_ref().and_then(|asked| asked.wrote.span.words().map(str::to_string))
     }
 }

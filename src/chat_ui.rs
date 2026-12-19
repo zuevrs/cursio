@@ -1939,6 +1939,8 @@ pub struct ChatView {
     dictation_insertion: Option<dictation_terms::Insertion>,
     /// The offer to keep a correction that the person made to those words, while there is one (`dictation_terms.rs`).
     term_offer: Option<dictation_terms::Offered>,
+    /// The offer that was pressed, with the words it was for, until the window says how the write went: a write that could not be made gives the offer back (`dictation_terms.rs`).
+    term_asked: Option<dictation_terms::Asked>,
     /// What the strip over the card shows of the spoken conversation that is tied to this Thread, while there is one (`call_strip`).
     call: Option<crate::call_panel::Model>,
     /// Whether the button that talks is held, by the pointer or by a key: it outlives the frame that drew it, so that the press that went down in one frame comes up once in another.
@@ -2913,6 +2915,7 @@ impl ChatView {
             dictation_kept: None,
             dictation_insertion: None,
             term_offer: None,
+            term_asked: None,
             call: None,
             call_held: std::rc::Rc::new(std::cell::Cell::new(false)),
             call_field: None,

@@ -2674,7 +2674,8 @@ fn apply_lf(text: &str, changes: &[Change], moved: &mut Option<Moved>) -> Result
                 }
             }
             Change::AddEntry { array, fields } => add_entry(&mut doc, array, fields)?,
-            Change::RemoveEntry { array, key, value } => remove_entries(&mut doc, array, key, value),
+            // The first entry of a file that begins with words of its own (the template does) takes them with it unless they are put back before whatever comes first now.
+            Change::RemoveEntry { array, key, value } => keeping_the_words_at_the_top(&mut doc, |doc| remove_entries(doc, array, key, value)),
             Change::RemoveProgram(program) => remove_word(&mut doc, "agent_programs", Listed::Program, program)?,
             Change::FollowTools(level) => {
                 let on = doc.as_table().get("chat_tools").and_then(Item::as_str).is_some_and(|now| now != "none");

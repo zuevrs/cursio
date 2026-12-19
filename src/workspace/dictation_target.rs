@@ -236,21 +236,49 @@ impl Workspace {
 
     /// `This project` or `All projects` was pressed on the offer of a Thread: the entries are read again, and the entry is written only if the offer still says what is kept (the same place has
     /// the same words, or none). An offer that was made against entries that have changed since is not saved, and the Thread says so. The write is the pick of the settings, as the page of
-    /// Settings makes it (`Pick::VoiceTerm`), so the file, the page and every Thread are told the same way.
+    /// Settings makes it (`Pick::VoiceTerm`), so the file, the page and every Thread are told the same way. The Thread holds the offer until it is answered: here when nothing is to be written (the
+    /// entry is kept already, the offer is outgrown, or the list would refuse it), and by `term_written` once the shell has written the file or could not.
     pub(super) fn keep_term(&mut self, id: PaneId, offer: &crate::dictation::terms::learn::Offer, machine: Option<String>, project: Option<String>, cx: &mut Context<Self>) {
+        use crate::dictation::terms::learn::{self, Unwritten};
         let here = crate::dictation::terms::Here {
             machine: machine.as_deref(),
             project: project.as_deref(),
             project_removed: project.as_deref().is_some_and(|root| self.project_taken_out(machine.as_deref(), std::path::Path::new(root))),
         };
-        let (terms, send_words) = (&self.config.voice_terms, &self.config.voice.send_words);
-        let again = crate::dictation::terms::learn::offer(&offer.correction, offer.scope, terms, here, send_words);
-        if again.as_ref() != Some(offer) {
-            self.say(id, tr!("The corrected words changed meanwhile, so nothing was kept").to_string(), true, cx);
-            return;
+        let weighed = learn::weigh(offer, &self.config.voice_terms, here, &self.config.voice.send_words);
+        let chat = self.panes.get(&id).and_then(|pane| pane.chat.clone());
+        let answer = |cx: &mut Context<Self>, trouble: Option<String>| {
+            if let Some(chat) = &chat {
+                chat.update(cx, |chat, cx| chat.term_answered(None, trouble, cx));
+            }
+        };
+        match weighed {
+            Ok(edit) => {
+                if let Some(chat) = &chat {
+                    chat.update(cx, |chat, _| chat.term_handed(edit.clone()));
+                }
+                cx.emit(WorkspaceEvent::Setting(crate::config_edit::Pick::VoiceTerm(edit)));
+            }
+            // The same entry is kept already: what was asked for is so, and the Thread lets the offer go as it does for a write that went through.
+            Err(Unwritten::Kept) => answer(cx, None),
+            // Pressing an offer that says what is not so says nothing else: it goes, and the Thread says why.
+            Err(Unwritten::Changed) => {
+                answer(cx, None);
+                self.say(id, tr!("The corrected words changed meanwhile, so nothing was kept").to_string(), true, cx);
+            }
+            // The list would refuse the entry now (it is full, a send word was set, ...): the offer stands again with the reason, and the same press asks again once that is put right.
+            Err(Unwritten::Refused(why)) => answer(cx, Some(learn::refusal_words(why).to_string())),
         }
-        let edit = offer.saving(terms, here);
-        cx.emit(WorkspaceEvent::Setting(crate::config_edit::Pick::VoiceTerm(edit)));
+    }
+
+    /// The write that `keep_term` asked of the shell was made, or could not be (`problem` says why, nothing was changed): the Thread that asked is told, in this window and in the windows that hold
+    /// an agent of it. A write that was made lets the offer go. One that was not gives it back with the reason, as it was, for the place where the words were typed.
+    pub(crate) fn term_written(&mut self, edit: &crate::config::voice_terms::TermEdit, problem: Option<&str>, cx: &mut Context<Self>) {
+        let chats: Vec<Entity<ChatView>> = self.panes.values().filter_map(|pane| pane.chat.clone()).collect();
+        for chat in chats {
+            chat.update(cx, |chat, cx| chat.term_answered(Some(edit), problem.map(str::to_string), cx));
+        }
+        self.term_written_in_agent_windows(edit, problem, cx);
     }
 
     /// The strip over the field of the Thread where the talk began follows the talk (b3286), wherever the keyboard goes meanwhile: the words are for that Thread and no other, and every other

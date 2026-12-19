@@ -7,7 +7,7 @@ use super::dictation_seat::{TALK, arrive_with, begun, draft, kept, own_accounts,
 use super::mentions_and_drafts::click_on;
 use super::*;
 use crate::chat_ui::{ChatEvent, Wrote};
-use crate::config::voice_terms::VoiceTerm;
+use crate::config::voice_terms::{TermEdit, VoiceTerm};
 use crate::dictation::terms::Corrections;
 use crate::dictation::terms::learn::Offer;
 use std::cell::RefCell;
@@ -48,6 +48,33 @@ fn stand_still(cx: &mut TestAppContext) {
 /// What the offer over the field says: the words heard, the words to type, and whether it can be kept for the project and for every project.
 fn offer(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<(String, String, bool, bool)> {
     cx.update(|cx| view.read(cx).term_offer_for_test())
+}
+
+/// The window answers the press on the offer: `edit` is the change that it sent to be written (none where it sent nothing), and `trouble` says why it was not kept.
+fn answer(cx: &mut TestAppContext, view: &Entity<ChatView>, edit: Option<&TermEdit>, trouble: Option<&str>) {
+    cx.update(|cx| view.update(cx, |view, cx| view.term_answered(edit, trouble.map(str::to_string), cx)));
+    cx.run_until_parked();
+}
+
+/// A correction that stands over the field: `открой Cursio `, with the offer to keep it, and the press on `All projects` that asks the window.
+fn pressed(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
+    arrive_with(cx, handle, view, true, &said("открой курсио"), &Corrections::default());
+    select(cx, view, 13..25);
+    type_in(cx, handle, "Cursio");
+    stand_still(cx);
+    assert!(offer(cx, view).is_some(), "the correction is offered");
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "chat-term-offer-all")).unwrap();
+    cx.run_until_parked();
+}
+
+/// What the Thread waits for after a press: the words that the answer is for.
+fn waits_for(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<String> {
+    cx.update(|cx| view.read(cx).term_asked_for_test())
+}
+
+/// Why the offer over the field stands again.
+fn trouble(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<String> {
+    cx.update(|cx| view.read(cx).term_trouble_for_test())
 }
 
 #[gpui_kit::test]
@@ -258,4 +285,85 @@ fn a_correction_of_a_word_that_has_an_entry_says_which_words_it_replaces(cx: &mu
     assert_eq!(offer(cx, &view), Some(("курсио".to_string(), "CURSIO".to_string(), false, true)));
     let drawn = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
     assert!(drawn.contains_key("chat-term-offer-note"), "the card says that the entry that is kept is replaced");
+}
+
+#[gpui_kit::test]
+fn an_offer_that_the_window_could_not_keep_stands_again_with_the_reason_and_the_same_press_asks_for_the_same_entry(cx: &mut TestAppContext) {
+    let _store = own_accounts("dictation-terms-offer-fails");
+    let (_guard, handle, view) = begun(cx, "", 0..0);
+    let (asked, _sub) = listen(cx, &view);
+    arrive_with(cx, handle, &view, true, &said("открой курсио"), &Corrections::default());
+    select(cx, &view, 13..25);
+    type_in(cx, handle, "Cursio");
+    stand_still(cx);
+    let offered = offer(cx, &view);
+    assert_eq!(offered, Some(("курсио".to_string(), "Cursio".to_string(), false, true)));
+    // The press asks the window, and the Thread holds what it needs until the window answers.
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "chat-term-offer-all")).unwrap();
+    cx.run_until_parked();
+    assert_eq!((asked.borrow().len(), offer(cx, &view)), (1, None), "the card goes with the press");
+    assert_eq!(waits_for(cx, &view).as_deref(), Some("Cursio"), "and the Thread waits for the answer for those words");
+    // The entry was not kept: the card is back over the field as it was, and says why in the ink of what did not go.
+    answer(cx, &view, None, Some("The list is full"));
+    assert_eq!((offer(cx, &view), trouble(cx, &view).as_deref(), waits_for(cx, &view)), (offered.clone(), Some("The list is full"), None));
+    let drawn = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
+    for name in ["chat-term-offer", "chat-term-offer-body", "chat-term-offer-dismiss", "chat-term-offer-all"] {
+        assert!(drawn.contains_key(name), "{name} is drawn");
+    }
+    assert_eq!(draft(cx, &view), "открой Cursio ", "the words are as the person left them");
+    // The same press asks for the same entry again, for the place where the words were typed, and the card is gone with it.
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "chat-term-offer-all")).unwrap();
+    cx.run_until_parked();
+    assert_eq!((asked.borrow().len(), offer(cx, &view)), (2, None));
+    assert_eq!(asked.borrow()[1], asked.borrow()[0], "the same entry, for the same place");
+    // An answer for another change is not for this press, and the answer that says it was kept lets the offer go for good: a late one that says it was not cannot bring it back.
+    answer(cx, &view, Some(&TermEdit::Remove(entry("x", "y"))), Some("another"));
+    assert_eq!((waits_for(cx, &view).as_deref(), offer(cx, &view)), (Some("Cursio"), None));
+    answer(cx, &view, None, None);
+    answer(cx, &view, None, Some("late"));
+    assert_eq!((waits_for(cx, &view), offer(cx, &view), trouble(cx, &view)), (None, None, None));
+    assert_eq!(asked.borrow().len(), 2, "nothing was asked a third time");
+}
+
+#[gpui_kit::test]
+fn an_offer_that_was_not_kept_goes_with_a_dismiss_and_is_not_given_back_for_words_that_changed_meanwhile(cx: &mut TestAppContext) {
+    let _store = own_accounts("dictation-terms-offer-fails-goes");
+    let (guard, handle, view) = begun(cx, "", 0..0);
+    let (asked, _sub) = listen(cx, &view);
+    pressed(cx, handle, &view);
+    answer(cx, &view, None, Some("The list is full"));
+    assert!(offer(cx, &view).is_some() && trouble(cx, &view).is_some());
+    // Dismiss lets the offer go, and the words are not offered again.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.let_term_go_for_test(window, cx))).unwrap();
+    stand_still(cx);
+    assert_eq!((offer(cx, &view), waits_for(cx, &view)), (None, None));
+    drop(guard);
+    // The words change while the window is answering: the offer was for the words as they were, and is not given back for these.
+    let (_guard, handle, view) = begun(cx, "", 0..0);
+    let (asked_again, _sub_again) = listen(cx, &view);
+    pressed(cx, handle, &view);
+    select(cx, &view, 19..19);
+    type_in(cx, handle, "x");
+    answer(cx, &view, None, Some("The list is full"));
+    assert_eq!((offer(cx, &view), waits_for(cx, &view), draft(cx, &view)), (None, None, "открой Cursiox ".to_string()));
+    stand_still(cx);
+    assert_eq!(offer(cx, &view), None, "the words as they stand are not offered over a press that was for others");
+    assert_eq!((asked.borrow().len(), asked_again.borrow().len()), (1, 1), "each press asked once, and no answer asked again");
+}
+
+#[gpui_kit::test]
+fn a_talk_that_begins_while_the_window_is_answering_ends_the_press_it_was_waiting_for(cx: &mut TestAppContext) {
+    let _store = own_accounts("dictation-terms-offer-fails-talk");
+    let (_guard, handle, view) = begun(cx, "", 0..0);
+    pressed(cx, handle, &view);
+    assert!(waits_for(cx, &view).is_some());
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.dictation_begins(TALK + 1, window, cx))).unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| view.dictation_arrives(TALK + 1, true, &said("и запусти"), &Corrections::default(), window, cx))
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(waits_for(cx, &view), None, "the words of the new talk are the ones that are offered next");
+    answer(cx, &view, None, Some("The list is full"));
+    assert_eq!(offer(cx, &view), None, "an answer that comes after is for words that are not followed any more");
 }
