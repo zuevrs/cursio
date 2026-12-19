@@ -14,6 +14,7 @@ use crate::assistant_memory::record::Source;
 use crate::assistant_tasks::phase::{Outcome as Ended, Phase};
 use crate::assistant_tasks::record::{Operation, Origin};
 use crate::assistants::id::AssistantId;
+use crate::assistants::snapshot::Snapshot;
 
 /// The most rows that are made at once, the newest first.
 pub const MOST_ROWS: usize = 200;
@@ -60,12 +61,15 @@ pub fn outcome_of_task(phase: Phase, outcome: Option<Ended>) -> Outcome {
     }
 }
 
-/// The Thread that did the work of `task`, as the way back to it: only where the task is the assistant's own and its Thread was started. The agent's own name for the conversation is all that is kept.
-fn thread_of(task: &Operation, assistant: &AssistantId, title: &str) -> Option<Source> {
+/// The Thread that did the work of `task`, as the way back to it: only where the task is the assistant's own, its Thread was started, and the assistant still answers for it by the Project that it was made in
+/// (`Snapshot::held_for`, the first questions of the one search of tasks: a Project that was taken back and allowed again gives back nothing of what the first allowance covered). The row itself stays
+/// whatever those say, since it is what happened and not a leave to look at it. The agent's own name for the conversation is all that is kept.
+fn thread_of(task: &Operation, assistant: &AssistantId, title: &str, people: &Snapshot) -> Option<Source> {
     if &task.owner != assistant {
         return None;
     }
     let child = task.child.as_ref()?;
+    people.held_for(&task.owner, &task.project, &task.host, task.made).ok()?;
     Some(Source {
         host: task.host.clone(),
         agent: task.executor.agent.clone(),
@@ -79,7 +83,7 @@ fn thread_of(task: &Operation, assistant: &AssistantId, title: &str) -> Option<S
 
 /// The row of one wake of a trigger. `trigger` is the trigger where it is still kept (its receipts stay when it is deleted, and the row says nothing of what it was called then), and `task` the task
 /// that the wake made, where there is one.
-pub fn row_of_receipt(receipt: &Receipt, trigger: Option<&Trigger>, task: Option<&Operation>) -> Row {
+pub fn row_of_receipt(receipt: &Receipt, trigger: Option<&Trigger>, task: Option<&Operation>, people: &Snapshot) -> Row {
     let name = trigger.map(|one| one.name.as_str()).unwrap_or_default();
     Row {
         id: format!("run:{}:{}", receipt.trigger, receipt.n),
@@ -89,13 +93,13 @@ pub fn row_of_receipt(receipt: &Receipt, trigger: Option<&Trigger>, task: Option
         because: receipt.why.clone(),
         repeats: receipt.repeats,
         spend: Spend::of(receipt.invoked(), receipt.spent.and_then(|spent| spent.tokens), receipt.spent.and_then(|spent| spent.micro_usd)),
-        source: task.and_then(|task| thread_of(task, &receipt.assistant, name)),
+        source: task.and_then(|task| thread_of(task, &receipt.assistant, name, people)),
         trigger: Some(receipt.trigger.to_string()),
     }
 }
 
 /// The row of a task that a person's own Thread handed out.
-pub fn row_of_task(task: &Operation) -> Row {
+pub fn row_of_task(task: &Operation, people: &Snapshot) -> Row {
     let asked = task.child.is_some() || task.phase == Phase::Uncertain;
     Row {
         id: format!("task:{}", task.id),
@@ -105,7 +109,7 @@ pub fn row_of_task(task: &Operation) -> Row {
         because: task.note.clone().unwrap_or_default(),
         repeats: 0,
         spend: Spend::of(asked, None, None),
-        source: thread_of(task, &task.owner, &task.title),
+        source: thread_of(task, &task.owner, &task.title, people),
         trigger: None,
     }
 }
@@ -117,14 +121,15 @@ pub fn newest(mut rows: Vec<Row>, most: usize) -> Vec<Row> {
     rows
 }
 
-/// The history of `assistant`: a row for each wake of its triggers that is kept and for each task that its Threads handed out, the newest first and no more than `MOST_ROWS`.
-pub fn rows(book: &Book, tasks: &[Operation], assistant: &AssistantId) -> Vec<Row> {
+/// The history of `assistant`: a row for each wake of its triggers that is kept and for each task that its Threads handed out, the newest first and no more than `MOST_ROWS`. `people` is the assistants as
+/// the file has them now: it decides which rows still lead to a Thread, and never which rows there are.
+pub fn rows(book: &Book, tasks: &[Operation], people: &Snapshot, assistant: &AssistantId) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     for receipt in book.receipts().iter().filter(|receipt| &receipt.assistant == assistant) {
         let press = press_of(&receipt.trigger, receipt.n);
         let task = tasks.iter().find(|task| receipt.task.as_ref() == Some(&task.id) || task.press == press);
-        rows.push(row_of_receipt(receipt, book.get(&receipt.trigger), task));
+        rows.push(row_of_receipt(receipt, book.get(&receipt.trigger), task, people));
     }
-    rows.extend(tasks.iter().filter(|task| &task.owner == assistant && matches!(task.origin, Origin::OnDemand)).map(row_of_task));
+    rows.extend(tasks.iter().filter(|task| &task.owner == assistant && matches!(task.origin, Origin::OnDemand)).map(|task| row_of_task(task, people)));
     newest(rows, MOST_ROWS)
 }

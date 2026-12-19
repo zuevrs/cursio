@@ -583,6 +583,23 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A press on the place that a row of the History or a decision came from. Where it is the Thread of a task, the task is asked about again now, from the files of the assistants and the disk as they
+    /// are, in the one question that a press on a file of the same task is asked (`delegate_may_read`): the assistant must still answer for it by the Project that it was made in. The list was made when
+    /// the card was opened, so a place that was drawn before the Project was taken back or allowed again, or before the assistant was put away, leads nowhere then: the card says so in the words of
+    /// the search, reads its lists again, and opens no other Thread in its place. A conversation of the person's own is no task's and opens as it did; the row or the decision itself stays.
+    pub(super) fn notes_open_place(&mut self, task: Option<String>, agent: String, session: String, message: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
+        let may = task.as_deref().is_none_or(|task| crate::assistant_tasks::id::OperationId::parse(task).is_some_and(|task| self.delegate_may_read(&task)));
+        if !may {
+            if let Some(card) = self.assistants.notes.card.as_mut() {
+                card.fault = Some(crate::task_find::words::gone(&crate::task_find::hit::Gone::Closed));
+            }
+            self.notes_reload();
+            cx.notify();
+            return;
+        }
+        self.notes_open_source(agent, session, message, window, cx);
+    }
+
     /// The keys of the card: Escape ends a correction, then a question about clearing, then leaves; Return saves what is being typed (not while a key is held down).
     fn assistant_notes_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some((editing, asked, view)) = self.assistants.notes.card.as_ref().map(|card| (card.edit.is_some(), card.asked_to_clear, card.view)) else { return };
@@ -728,8 +745,9 @@ impl Workspace {
                 Some(number) => tr_f!("From {title}, message {n}", title = title, n = number),
                 None => tr_f!("From {title}", title = title),
             };
+            let task = source.task.clone();
             acts.push(self.notes_button(format!("assistant-notes-source-{at}"), words, widgets::Kind::Secondary, cx, move |this, window, cx| {
-                this.notes_open_source(agent.clone(), session.clone(), message, window, cx);
+                this.notes_open_place(task.clone(), agent.clone(), session.clone(), message, window, cx);
             }));
         }
         if editing.is_some() {
@@ -878,12 +896,13 @@ impl Workspace {
                 lines.push(Self::notes_line(spend_words(row.spend), theme.text_faint));
                 // The way back to the Thread of the work, only where it is one of this assistant's, on this Computer.
                 if let Way::Open { agent, session, message } = way_of(&card.base, &card.id, row.source.as_ref(), "") {
+                    let task = row.source.as_ref().and_then(|source| source.task.clone());
                     lines.push(self.notes_button(
                         format!("assistant-notes-history-thread-{at}"),
                         tr!("Open its Thread"),
                         widgets::Kind::Quiet,
                         cx,
-                        move |this, window, cx| this.notes_open_source(agent.clone(), session.clone(), message, window, cx),
+                        move |this, window, cx| this.notes_open_place(task.clone(), agent.clone(), session.clone(), message, window, cx),
                     ));
                 }
                 let boxed = div()

@@ -18,7 +18,7 @@ const FILES: &str = r#"on file_changed "src/**/*.rs" debounce 5s"#;
 fn history(rig: &Rig) -> Vec<Row> {
     let book = rig.book();
     let tasks = rig.world.tasks.read();
-    rows(&book, tasks.all(), &rig.world.owner)
+    rows(&book, tasks.all(), &rig.world.people.read(), &rig.world.owner)
 }
 
 /// What a person is told comes first for the trigger, as the program that is running now reads it.

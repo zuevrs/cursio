@@ -143,7 +143,8 @@ impl Wake for Engine {
     fn rows(&self, who: &AssistantId) -> Vec<Row> {
         let book = self.triggers.read();
         let tasks = self.stores.tasks.read();
-        history::rows(&book, tasks.all(), who)
+        let people = self.stores.people.read();
+        history::rows(&book, tasks.all(), &people, who)
     }
 
     fn act(&self, id: &TriggerId, what: Do, now: i64) -> Result<(), WakeFault> {

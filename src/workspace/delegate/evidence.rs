@@ -273,8 +273,8 @@ impl Workspace {
     }
 
     /// Whether the assistant that answers for the task `task` may be used in the folder of the task now, as the files of the assistants and the disk say it at this moment (the answer of `Reach`, never
-    /// one from before). A task that its record no longer holds is not one that a file is read for.
-    fn delegate_may_read(&self, task: &OperationId) -> bool {
+    /// one from before). A task that its record no longer holds is not one that a file is read for. The way back from the History of an assistant to the Thread of a task asks it too (`notes_open_place`).
+    pub(in crate::workspace) fn delegate_may_read(&self, task: &OperationId) -> bool {
         let held = self.delegate.stores.tasks.read().get(task).cloned();
         held.is_some_and(|task| self.delegate.stores.people.still(&task).is_ok())
     }

@@ -652,6 +652,46 @@ fn an_assistant_that_is_put_away_between_the_details_and_the_press_reads_no_file
     assert_eq!(picked(cx, &world), "preview picked: L9", "at the line where its change begins");
 }
 
+#[gpui_kit::test]
+fn a_press_on_a_row_of_the_history_asks_again_whether_the_assistant_answers_for_the_task_and_opens_the_helper_only_then(cx: &mut TestAppContext) {
+    let (world, file) = lab(cx, "history-return");
+    propose(cx, &world, proposal("Check the parser", &[])).expect("the proposal is taken");
+    settle(cx, world.handle);
+    let op = yes(cx, &world).op;
+    let link = link_of(&world, &op);
+    let press = |cx: &mut TestAppContext| {
+        with(cx, world.handle, &world.ws, |ws, window, cx| ws.notes_open_place(Some(op.clone()), link.agent.clone(), link.thread.clone(), None, window, cx));
+        for _ in 0..3 {
+            settle(cx, world.handle);
+        }
+    };
+    assert_eq!(front(cx, &world), (0, MINE), "Mira's Thread has the keyboard");
+
+    // While Mira answers for the task the press goes to the Thread of the helper, and the way back leads to her.
+    press(cx);
+    assert_eq!(front(cx, &world), (1, CHILD), "the Thread of the helper is in front");
+    back_to_the_pane_before(cx, &world);
+    assert_eq!(front(cx, &world), (0, MINE));
+
+    // Put away, she answers for nothing: the card was drawn before, and the press asks again. Nothing opens, and no other Thread opens in its place.
+    let (mira, seen) = mira_now(&world);
+    world.stores.people.archive(&mira, seen).expect("Mira is put away");
+    press(cx);
+    assert_eq!(front(cx, &world), (0, MINE), "a row of an assistant that is put away opens nothing");
+    let (mira, seen) = mira_now(&world);
+    world.stores.people.restore(&mira, seen, None).expect("Mira is brought back");
+
+    // Her Project is allowed again after the task was made: the new allowance does not give back the Thread of what the first one covered, and does for a task that was made under it.
+    write_task(&file, &op, |task| task["made"] = serde_json::json!(5));
+    let (mira, seen) = mira_now(&world);
+    world.stores.people.allow_folder(&mira, seen, &world.root).expect("the Project is allowed again");
+    press(cx);
+    assert_eq!(front(cx, &world), (0, MINE), "a task made before the Project was allowed again is not opened from the history");
+    write_task(&file, &op, |task| task["made"] = serde_json::json!(1_000));
+    press(cx);
+    assert_eq!(front(cx, &world), (1, CHILD), "a task made under the allowance that stands is opened as before");
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
 fn a_folder_or_a_file_that_leads_somewhere_else_between_the_details_and_the_press_is_not_read_in_the_place_of_the_one_that_was_looked_at(cx: &mut TestAppContext) {

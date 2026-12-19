@@ -33,7 +33,7 @@ fn started(step: &Stepped) -> Vec<u64> {
 fn history(rig: &Rig) -> Vec<Row> {
     let book = rig.book();
     let tasks = rig.world.tasks.read();
-    rows(&book, tasks.all(), &rig.world.owner)
+    rows(&book, tasks.all(), &rig.world.people.read(), &rig.world.owner)
 }
 
 fn row_of<'a>(rows: &'a [Row], id: &TriggerId, n: u64) -> &'a Row {
@@ -210,7 +210,36 @@ fn a_row_goes_to_a_thread_only_where_the_task_is_the_assistants_own_and_was_star
     assert_eq!(after[0].source, None, "a Thread of another assistant is never offered, whatever the receipt says");
     let book = rig.book();
     let tasks = rig.world.tasks.read();
-    assert!(rows(&book, tasks.all(), &someone()).is_empty(), "and one assistant's history has nothing of another's");
+    assert!(rows(&book, tasks.all(), &rig.world.people.read(), &someone()).is_empty(), "and one assistant's history has nothing of another's");
+}
+
+#[test]
+fn a_row_leads_to_its_thread_only_while_the_assistant_answers_for_the_task_by_the_project_it_was_made_in() {
+    let rig = Rig::new("history-allowance");
+    let id = armed(&rig, "every 1h");
+    let task_id = rig.task_of(&id, 1);
+    let project = rig.task(&task_id).project;
+    let (people, owner) = (&rig.world.people, &rig.world.owner);
+    let seen = || people.read().get(owner).unwrap().revision;
+    let before = history(&rig);
+    assert!(before[0].source.is_some(), "while the Project is allowed the row leads to the Thread");
+
+    // The Project is taken back: the row stays, as what happened, and leads nowhere.
+    people.revoke_project(owner, seen(), &project).unwrap();
+    let taken_back = history(&rig);
+    assert_eq!((taken_back.len(), taken_back[0].id.as_str(), taken_back[0].outcome), (1, before[0].id.as_str(), before[0].outcome));
+    assert_eq!(taken_back[0].source, None, "the Thread of a Project that was taken back is not offered");
+
+    // It is allowed again, at 1000: a task made before (at 5) is not given back by the new allowance, and one made then is.
+    people.allow_folder(owner, seen(), &rig.world.root).unwrap();
+    rig.edit_task(&task_id, |task| task.made = 5);
+    assert_eq!(history(&rig)[0].source, None, "what the first allowance covered is not given back by the second");
+    rig.edit_task(&task_id, |task| task.made = 1_000);
+    assert!(history(&rig)[0].source.is_some(), "a task of the allowance that stands leads to its Thread");
+
+    // Put away the assistant answers for nothing, and the list is made again from the files as they are.
+    people.archive(owner, seen()).unwrap();
+    assert_eq!(history(&rig)[0].source, None);
 }
 
 #[test]
