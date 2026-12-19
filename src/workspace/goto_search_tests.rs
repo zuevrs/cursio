@@ -323,6 +323,15 @@ impl TwoAccounts {
         crate::accounts::remove_in_a_click(&self.store, Product::Claude, account).unwrap();
     }
 
+    /// A Thread file kept in the folder of the second account.
+    fn second(&self) -> PathBuf {
+        let home = crate::accounts::profile_dir_in(&self.store, Product::Claude, "second");
+        std::fs::create_dir_all(&home).unwrap();
+        let file = home.join("thread.jsonl");
+        std::fs::write(&file, "x").unwrap();
+        file
+    }
+
     /// A folder for the work of the Threads, and its name as a record has it.
     fn work(&self) -> (PathBuf, String) {
         let work = self.top.join("work");
@@ -362,6 +371,7 @@ fn reads_the_threads_in(cx: &mut TestAppContext, handle: AnyWindowHandle, worksp
     run(cx, handle, workspace, move |ws, _, _| {
         ws.goto.set_here(here_of(homes, vec![(place.clone(), vec![place])]));
         ws.goto.words_at = Some(std::time::Instant::now());
+        ws.goto.accounts_read = Some(accounts_in_use());
     });
 }
 
@@ -382,6 +392,17 @@ fn picks_the_message_of(cx: &mut TestAppContext, handle: AnyWindowHandle, worksp
 
 fn goes_back(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
     run(cx, handle, workspace, |ws, window, cx| ws.nav_go(false, window, cx));
+}
+
+/// How many rows the search in front lists, and None where no search is in front.
+fn results_of_the_search(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<usize> {
+    said_by_the_search(cx, workspace)?.lines().next()?.rsplit(", ").next()?.split(' ').next()?.parse().ok()
+}
+
+/// A little time on, as long as it takes the open search to have asked the store of accounts.
+fn a_moment_on(cx: &mut TestAppContext) {
+    cx.executor().advance_clock(std::time::Duration::from_secs(2));
+    cx.run_until_parked();
 }
 
 /// The folder of an account: a message of the account that was in use when the Threads were read is turned away once another account is in use, and gone to again when the first is.
@@ -500,6 +521,176 @@ fn back_does_not_bring_a_search_in_front_when_the_agent_is_back_on_its_own_login
     assert!(said_by_the_search(cx, &workspace).is_none(), "the search of the account that was left is not brought back");
     assert!(cx.update(|cx| workspace.read(cx).nav.search_return.is_none()), "and what was kept for Back is let go of");
     assert!(is_read_again(cx, &workspace), "the next search reads the Threads again");
+}
+
+/// The search stands open on a message of the first account, and the person turns to the second while it does. The search asks the store by itself: the row of the first account goes, a press on what is left
+/// opens nothing, and once the Threads are read for the second account its message is listed and gone to.
+#[gpui_kit::test]
+fn an_open_search_takes_away_the_messages_of_the_account_that_was_left_and_lists_those_of_the_account_in_use_once_they_are_read(cx: &mut TestAppContext) {
+    let stand = TwoAccounts::new("open");
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&stand.store);
+    let (work, cwd) = stand.work();
+    let (first_words, _) = thread_at(&stand.first, "w1", &cwd);
+    let second = stand.second();
+    let (second_words, _) = thread_at(&second, "w2", &cwd);
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[1], "main", window, cx);
+        ws
+    });
+    let (heard, _listening) = tell_lines(cx, &workspace);
+    // The Threads were read while the first account was in use, and the search stands open on its message.
+    reads_the_threads_in(cx, handle, &workspace, &[stand.first.clone()], &work);
+    run(cx, handle, &workspace, move |ws, _, _| ws.goto.set_test_words(first_words));
+    run(cx, handle, &workspace, |ws, window, cx| ws.open_one("\"cache", window, cx));
+    drawn(cx, handle, "palette-");
+    assert_eq!(results_of_the_search(cx, &workspace), Some(1));
+    // Time goes by and the first account is still in use: nothing moves.
+    a_moment_on(cx);
+    assert_eq!((results_of_the_search(cx, &workspace), is_read_again(cx, &workspace)), (Some(1), false));
+    // The person turns to the second account, which no window is told: the search has asked the store a moment on, and the row of the first account is gone while the Threads are to be read again.
+    stand.turn_to("second");
+    a_moment_on(cx);
+    assert_eq!((results_of_the_search(cx, &workspace), is_read_again(cx, &workspace)), (Some(0), true));
+    // Option and Return on what is left of the list opens nothing, and no line is said for a row that is not there.
+    press(cx, handle, "alt-enter");
+    assert_eq!((tabs_of(cx, &workspace), heard.borrow().len()), (1, 0));
+    // The read has come: the window knows where the Threads of the second account are and has the words of them.
+    reads_the_threads_in(cx, handle, &workspace, &[second.clone()], &work);
+    run(cx, handle, &workspace, move |ws, _, cx| {
+        ws.goto.set_test_words(second_words);
+        ws.refresh_palette(cx);
+    });
+    assert_eq!(results_of_the_search(cx, &workspace), Some(1));
+    press(cx, handle, "alt-enter");
+    assert_eq!((tabs_of(cx, &workspace), heard.borrow().len()), (2, 0), "the message of the second account is gone to, and no line turned it away");
+}
+
+/// Back refused to bring the search of the first account in front, and a search is opened again before the Threads were read for the second account, which is in use now: it holds the words and the scope
+/// of the read before the turn, and lists nothing of them. Once the read has come it lists the message of the second account, and that is the one gone to.
+#[gpui_kit::test]
+fn a_search_opened_again_before_the_threads_are_read_for_the_account_in_use_lists_nothing_of_the_one_that_was_left(cx: &mut TestAppContext) {
+    let stand = TwoAccounts::new("again");
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&stand.store);
+    let (work, cwd) = stand.work();
+    let (first_words, _) = thread_at(&stand.first, "w3", &cwd);
+    let second = stand.second();
+    let (second_words, _) = thread_at(&second, "w4", &cwd);
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[1], "main", window, cx);
+        ws
+    });
+    let (heard, _listening) = tell_lines(cx, &workspace);
+    reads_the_threads_in(cx, handle, &workspace, &[stand.first.clone()], &work);
+    picks_the_message_of(cx, handle, &workspace, first_words);
+    stand.turn_to("second");
+    goes_back(cx, handle, &workspace);
+    assert!(said_by_the_search(cx, &workspace).is_none(), "the search of the account that was left is not brought back");
+    let told = heard.borrow().len();
+    // Opened again before the read: no row of the first account, and the Threads are to be read.
+    run(cx, handle, &workspace, |ws, window, cx| ws.open_one("\"cache", window, cx));
+    drawn(cx, handle, "palette-");
+    assert_eq!((results_of_the_search(cx, &workspace), is_read_again(cx, &workspace)), (Some(0), true));
+    press(cx, handle, "alt-enter");
+    assert_eq!(tabs_of(cx, &workspace), 2, "nothing was opened by a row that is not listed");
+    // The read has come.
+    reads_the_threads_in(cx, handle, &workspace, &[second.clone()], &work);
+    run(cx, handle, &workspace, move |ws, _, cx| {
+        ws.goto.set_test_words(second_words);
+        ws.refresh_palette(cx);
+    });
+    assert_eq!(results_of_the_search(cx, &workspace), Some(1));
+    press(cx, handle, "alt-enter");
+    assert_eq!(tabs_of(cx, &workspace), 3, "the message of the second account is gone to");
+    assert_eq!(heard.borrow().len(), told, "and no line turned it away");
+}
+
+/// The account is turned and turned back while the search stays open: what the search lists was never of another account at the moment anyone looked, and it is not read again for nothing.
+#[gpui_kit::test]
+fn an_open_search_that_the_account_left_and_came_back_to_is_not_read_again(cx: &mut TestAppContext) {
+    let stand = TwoAccounts::new("back-and-forth");
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&stand.store);
+    let (work, cwd) = stand.work();
+    let (first_words, _) = thread_at(&stand.first, "w5", &cwd);
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[1], "main", window, cx);
+        ws
+    });
+    reads_the_threads_in(cx, handle, &workspace, &[stand.first.clone()], &work);
+    run(cx, handle, &workspace, move |ws, _, _| ws.goto.set_test_words(first_words));
+    run(cx, handle, &workspace, |ws, window, cx| ws.open_one("\"cache", window, cx));
+    stand.turn_to("second");
+    stand.turn_to("first");
+    a_moment_on(cx);
+    assert_eq!((results_of_the_search(cx, &workspace), is_read_again(cx, &workspace)), (Some(1), false));
+}
+
+/// The search was put away with the first account in use, the person turned to the second, and the search is opened again before the Threads were read for it: nothing of the first account is listed, however
+/// young what the window read of the Threads is, and the message of the second account is listed once they are read.
+#[gpui_kit::test]
+fn a_search_opened_after_the_account_was_turned_lists_nothing_of_the_one_that_was_left(cx: &mut TestAppContext) {
+    let stand = TwoAccounts::new("reopened");
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&stand.store);
+    let (work, cwd) = stand.work();
+    let (first_words, _) = thread_at(&stand.first, "w6", &cwd);
+    let second = stand.second();
+    let (second_words, _) = thread_at(&second, "w7", &cwd);
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[1], "main", window, cx);
+        ws
+    });
+    reads_the_threads_in(cx, handle, &workspace, &[stand.first.clone()], &work);
+    run(cx, handle, &workspace, move |ws, _, _| ws.goto.set_test_words(first_words));
+    run(cx, handle, &workspace, |ws, window, cx| ws.open_one("\"cache", window, cx));
+    assert_eq!(results_of_the_search(cx, &workspace), Some(1));
+    press(cx, handle, "escape");
+    stand.turn_to("second");
+    run(cx, handle, &workspace, |ws, window, cx| ws.open_one("\"cache", window, cx));
+    drawn(cx, handle, "palette-");
+    assert_eq!((results_of_the_search(cx, &workspace), is_read_again(cx, &workspace)), (Some(0), true));
+    reads_the_threads_in(cx, handle, &workspace, &[second.clone()], &work);
+    run(cx, handle, &workspace, move |ws, _, cx| {
+        ws.goto.set_test_words(second_words);
+        ws.refresh_palette(cx);
+    });
+    assert_eq!(results_of_the_search(cx, &workspace), Some(1));
+}
+
+/// The Threads that the search offers as rows of their own are read for the account in use as well: once the person turned to another account none of the first account's is offered while they are read
+/// again, and they are offered once more if the person turns back.
+#[gpui_kit::test]
+fn the_search_offers_no_thread_of_the_account_that_was_left_while_the_sessions_are_read_again(cx: &mut TestAppContext) {
+    let stand = TwoAccounts::new("threads");
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&stand.store);
+    let (work, _) = stand.work();
+    let past = crate::sessions::Past {
+        product: Product::Claude,
+        id: "s1".into(),
+        title: "Sweep the cache".into(),
+        cwd: work.clone(),
+        at: std::time::SystemTime::now(),
+        file: Some(stand.first.clone()),
+        archived: false,
+        named: false,
+    };
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[1], "main", window, cx);
+        ws
+    });
+    run(cx, handle, &workspace, move |ws, _, _| {
+        ws.goto.set_test_heard(vec![super::Heard { past, root: work }]);
+        ws.goto.sessions_accounts = Some(accounts_in_use());
+    });
+    let offered = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).session_entries(cx).len());
+    assert_eq!(offered(cx), 1, "the first account is in use, as the sessions were read");
+    stand.turn_to("second");
+    assert_eq!(offered(cx), 0, "nothing of the first account is offered once the second is in use");
+    stand.turn_to("first");
+    assert_eq!(offered(cx), 1, "and the first account's Thread is offered again once it is the one in use");
 }
 
 /// The login's own Thread lies with no account: the search that a message of it was picked in is brought back whatever the accounts did since, and once.

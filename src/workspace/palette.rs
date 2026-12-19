@@ -11,6 +11,9 @@ const SEED_MOST: usize = 120;
 /// How often the open search is told how the agents of its tabs stand now: often enough that a Thread that asks shows it within moments, and the age of one that works says the minute it has reached.
 const STANDINGS_EVERY: Duration = Duration::from_secs(5);
 
+/// How often the open search asks the store of accounts whether the account in use was turned, which no window is told: a second leaves the rows of the account that was left up for no longer than a glance.
+const ACCOUNT_EVERY: Duration = Duration::from_secs(1);
+
 /// How many pages the search keeps behind the one in front: more than a person goes into one search, and few enough that a page that was forgotten costs nothing.
 const PAGES_KEPT: usize = 6;
 
@@ -1545,6 +1548,19 @@ impl Workspace {
                     // Files that could not be read are asked for again when it is time, so that a Computer that came back is listed without a key.
                     this.files_retry_if_due(cx);
                     this.palette.as_ref().is_some_and(|palette| palette.read(cx).is_one() || palette.read(cx).is_navigator())
+                }) {
+                    Ok(true) => {}
+                    _ => break,
+                }
+            }
+        }));
+        // The account in use may be turned while the search stays open: the rows of the words that were read for the account that was left go as soon as the store says so (`words_follow_the_account`).
+        self.goto.account_watch = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(ACCOUNT_EVERY).await;
+                match this.update(cx, |this, cx| {
+                    this.words_follow_the_account(cx);
+                    this.palette.as_ref().is_some_and(|palette| palette.read(cx).is_one())
                 }) {
                     Ok(true) => {}
                     _ => break,

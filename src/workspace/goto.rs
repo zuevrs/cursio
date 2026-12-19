@@ -49,6 +49,8 @@ pub(super) struct Goto {
     /// The sessions of the projects as last read, and when.
     sessions: Option<(Instant, Arc<Vec<Heard>>)>,
     reading_sessions: Option<Task<()>>,
+    /// The account in use of each agent as the store said it when the sessions were last read (`sessions_turned`), as `accounts_read` is for the words.
+    sessions_accounts: Option<AccountsInUse>,
     /// The files of a project, when this search had to read them itself.
     files: Option<FilesIndex>,
     /// The read that is on its way, and the project it is for: one at a time, and a read of a project that is not asked about any more is let go of.
@@ -62,6 +64,9 @@ pub(super) struct Goto {
     words: Option<Arc<session_index::Index>>,
     words_at: Option<Instant>,
     reading_words: Option<Task<()>>,
+    /// The account in use of each agent as the store of accounts said it when the Threads were last read: what the words that were read are for. A switch of account is told to no window, so the
+    /// store is asked again while the search is open (`account_turned`), and words that were read for the account that was left are not listed.
+    accounts_read: Option<AccountsInUse>,
     /// The Threads that were opened from a message that was found, and have not begun yet: what to look for in each, by its pane. A Thread
     /// is told when it begins (`chat_changed`), and the list is kept short, the oldest let go of.
     waiting_hits: Vec<(PaneId, session_index::Words, usize)>,
@@ -86,6 +91,8 @@ pub(super) struct Goto {
     waiting_passages: Vec<(PaneId, Box<crate::chat_ui::PassageAnchor>, String)>,
     /// Asks the open search to say how the agents of the tabs stand now, a few times a minute, for as long as it stays open (`keep_standings_fresh`).
     pub(super) standings: Option<Task<()>>,
+    /// Asks the open search to look again whether the account in use was turned, once a second, for as long as it stays open (`words_follow_the_account`).
+    pub(super) account_watch: Option<Task<()>>,
     /// The pages that the page in front was opened from, the one it came from last: they stand as they were left, with what was typed on each, the row it was on and how far it was
     /// scrolled, and Escape or a Backspace on an empty line brings the last back (`palette_back`). A pick that ends the search, or a click outside it, lets them all go.
     pub(super) pages: Vec<Entity<Palette>>,
@@ -114,6 +121,7 @@ impl Goto {
             visited: Vec::new(),
             sessions: None,
             reading_sessions: None,
+            sessions_accounts: None,
             files: None,
             reading_files: None,
             files_failed: None,
@@ -121,6 +129,7 @@ impl Goto {
             words: None,
             words_at: None,
             reading_words: None,
+            accounts_read: None,
             waiting_hits: Vec::new(),
             waiting_exact: Vec::new(),
             here: None,
@@ -132,6 +141,7 @@ impl Goto {
             waiting_messages: Vec::new(),
             waiting_passages: Vec::new(),
             standings: None,
+            account_watch: None,
             pages: Vec::new(),
             board: None,
             // A window looks through the tasks of this Mac's assistants (`assistant_find`); a test looks through the stand-in that it puts in the place of the door (`set_test_tasks`).
@@ -217,11 +227,23 @@ impl Goto {
         self.words_at = None;
     }
 
+    /// Whether the account in use was turned since the Threads were last read, as the store says it now: the words and the scope that the last read left are then the account of before's. False
+    /// until a read has come, and where the store is not asked (a test that named none).
+    pub(super) fn account_turned(&self) -> bool {
+        self.accounts_read.as_ref().is_some_and(|read| *read != accounts_in_use())
+    }
+
+    /// `account_turned` for the sessions: the account in use moved since they were last read, so what was read lists the Threads of the account that was left.
+    pub(super) fn sessions_turned(&self) -> bool {
+        self.sessions_accounts.as_ref().is_some_and(|read| *read != accounts_in_use())
+    }
+
     /// The search of the words of the Threads is off (or Cursio was told to forget them): what was read is let go of, and the index that is
     /// kept on the disk is taken away, so that no word of any Thread stays there. The next time it is turned on it is built again.
     pub(super) fn forget_words(&mut self) {
         self.words = None;
         self.words_at = None;
+        self.accounts_read = None;
         session_index::forget(&session_index::path());
     }
 
@@ -347,11 +369,18 @@ impl Workspace {
             self.forget_thread_words();
             return (None, tr!("Searching the words of Threads is off. Settings, Agents turns it on.").to_string());
         };
+        // The person may have turned to another account since the Threads were read, and no window is told: what was read is the other account's, so none of it is listed until the Threads are read again.
+        let turned = self.goto.account_turned();
+        if turned {
+            self.goto.words_stale();
+        }
         let stale = self.goto.words_at.is_none_or(|at| at.elapsed() >= WORDS_FRESH);
         // The tests of the window never read the sessions of the computer they run on (they are given an index: `set_test_words`).
         if stale && self.goto.reading_words.is_none() && !cfg!(test) {
             let before = self.goto.words.clone();
             let projects = self.scope_projects(cx);
+            // Asked before the read begins: a switch while it goes on is then seen by the next look, which reads again.
+            let in_use = accounts_in_use();
             self.goto.reading_words = Some(cx.spawn(async move |this, cx| {
                 let path = session_index::path();
                 let known = match before {
@@ -388,6 +417,7 @@ impl Workspace {
                         return;
                     }
                     this.goto.words_at = Some(Instant::now());
+                    this.goto.accounts_read = Some(in_use);
                     let outcome = outcome.map(|(refreshed, here)| {
                         this.goto.set_here(here);
                         refreshed
@@ -401,8 +431,16 @@ impl Workspace {
                 });
             }));
         }
-        let why = if self.goto.words.is_none() { tr!("Reading the Threads\u{2026}").to_string() } else { String::new() };
-        (self.goto.words.clone(), why)
+        let why = if self.goto.words.is_none() || turned { tr!("Reading the Threads\u{2026}").to_string() } else { String::new() };
+        (if turned { None } else { self.goto.words.clone() }, why)
+    }
+
+    /// While the search stays open the account in use may be turned (a command, the Settings of another window): the store is asked, and when it says that the account moved since the Threads were read, the
+    /// rows of the words that were read for the account that was left go at once and the Threads are read again (`goto_words`), as they are when the search is opened or Back brings it in front.
+    pub(super) fn words_follow_the_account(&mut self, cx: &mut Context<Self>) {
+        if self.goto.account_turned() || self.goto.sessions_turned() {
+            self.refresh_palette(cx);
+        }
     }
 
     /// The words of the Threads are let go of (`Goto::forget_words`), and so is the search that Back would bring in front again, which holds them in its list.
@@ -593,8 +631,10 @@ impl Workspace {
         if self.machine.is_some() {
             return;
         }
-        let stale = self.goto.sessions.as_ref().is_none_or(|(at, _)| at.elapsed() >= SESSIONS_FRESH);
+        let stale = self.goto.sessions_turned() || self.goto.sessions.as_ref().is_none_or(|(at, _)| at.elapsed() >= SESSIONS_FRESH);
         if stale && self.goto.reading_sessions.is_none() {
+            // Asked before the read begins: a switch while it goes on is then seen by the next look, which reads again.
+            let in_use = accounts_in_use();
             let mut roots: Vec<PathBuf> = Vec::new();
             // The projects that were taken out of the list (`removed`, Settings, Projects) have no sessions offered here.
             let recent = self.projects.recents.list().iter().filter(|root| !self.config.project_removed(root)).cloned();
@@ -627,6 +667,7 @@ impl Workspace {
                 let _ = this.update(cx, |this, cx| {
                     this.goto.reading_sessions = None;
                     this.goto.sessions = Some((Instant::now(), Arc::new(heard)));
+                    this.goto.sessions_accounts = Some(in_use);
                     this.refresh_palette(cx);
                 });
             }));
@@ -640,6 +681,10 @@ impl Workspace {
         let Some((_, heard)) = &self.goto.sessions else {
             return Vec::new();
         };
+        // The account in use was turned since they were read, which no window is told: the Threads of the account that was left are not offered while the sessions are read again (`goto_sessions`).
+        if self.goto.sessions_turned() {
+            return Vec::new();
+        }
         let now = sessions::wall_now();
         // A session whose whole talk a tab of this window has (the Thread was continued there with another agent) is that tab's work, not an earlier one.
         let carried = self.sessions_carried(cx);
@@ -859,6 +904,14 @@ impl Workspace {
         }
         self.session_taken_up(&key, cx);
     }
+}
+
+/// What the store of accounts says is in use, for each agent that has accounts: the folder of that account, None where the agent is on its own login.
+type AccountsInUse = Vec<(sessions::Product, Option<PathBuf>)>;
+
+/// The account in use of each agent, as the store of accounts says it now and as a read of the Threads is told by it: asked while the search is open, since a switch of account is told to no window.
+fn accounts_in_use() -> AccountsInUse {
+    crate::assistant_find::access::accounts_in_use()
 }
 
 /// Where the Threads may be looked through, as a read of them found it (`goto_words`): the folder that each agent keeps its Threads in for the account in use, the places of each project that the window lists

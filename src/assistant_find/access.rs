@@ -141,6 +141,19 @@ pub(super) fn is_of_another_account_in(base: &Path, product: Product, folder: &s
     Kept::of(base.join(crate::accounts::product_slug(product)), &account).lies_with_another(file)
 }
 
+/// The account in use of each agent whose Threads the window reads, as the store says it now: the folder of that account, None where the agent is on its own login. A read of the Threads is told by the same
+/// answer (`sessions::Homes::here`), so when it differs from the one a read was made under, what the window holds of the Threads is the account of before's, and a switch of account is told to no window. Only
+/// the store is asked, which waits for no disk and may be asked again and again. A test that has not named a store has none to ask (`store_of_the_window`), and the answer is empty.
+pub fn accounts_in_use() -> Vec<(Product, Option<PathBuf>)> {
+    if store_of_the_window().is_none() {
+        return Vec::new();
+    }
+    [Product::Claude, Product::Codex, Product::Omp, Product::Pi]
+        .into_iter()
+        .map(|product| (product, crate::accounts::active_env_for(product, None).map(|(_, folder)| folder)))
+        .collect()
+}
+
 /// The store of accounts that the window asks: the person's own. A test that has not named one has none, so the tests of the window never read the store of whoever runs them.
 #[cfg(not(test))]
 fn store_of_the_window() -> Option<PathBuf> {
