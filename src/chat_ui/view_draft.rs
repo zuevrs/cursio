@@ -1969,10 +1969,28 @@ impl StopLook {
 }
 
 impl ChatView {
+    /// How many messages of the person have had their turn: the turn that runs is the one of the last of them.
+    fn turns_begun(&self, cx: &App) -> usize {
+        self.terminal.read(cx).chat().map_or(0, |log| log.items.sent_users())
+    }
+
+    /// Whether the Stop that this window said is of the turn that runs. It is over with the turn it stopped, and the frame that sees the turn over clears it (`render`); a turn that ended and a next one that began
+    /// with no such frame between (the message that waited began it, and a Thread told again after a break of the link shows both at once) is a turn that nobody stopped.
+    pub(super) fn stop_stands(&self, cx: &App) -> bool {
+        self.stop_asked && self.stop_turn == self.turns_begun(cx)
+    }
+
+    /// A Stop of this window went through: the wait for the agent to hear it begins with the first Stop of the turn that runs (a second one is no new wait, `StopWait`), and the Stop is of that turn.
+    pub(super) fn stop_said(&mut self, cx: &App) {
+        self.stop_wait = self.stop_wait.sent(self.stop_stands(cx), widgets::now());
+        self.stop_asked = true;
+        self.stop_turn = self.turns_begun(cx);
+    }
+
     /// Whether a stop is on its way: this window asked for it (`stop`), or the agent says that it is stopping what it does (another window
     /// asked, or the key did).
     pub(super) fn stopping(&self, cx: &App) -> bool {
-        self.stop_asked
+        self.stop_stands(cx)
             || self
                 .terminal
                 .read(cx)
@@ -1984,14 +2002,14 @@ impl ChatView {
     /// What the Stop button is now: the Stop that asks, the Stopping of a stop that is on its way, or, once the stop of this window has gone unheard
     /// for `STOP_WAIT` and the turn goes on, the Force stop. Another window's or the key's stop is told by the agent and has no clock here.
     pub(super) fn stop_look(&self, cx: &App) -> StopLook {
-        StopLook::of(self.stopping(cx), self.stop_wait.unheard(self.stop_asked, widgets::now()))
+        StopLook::of(self.stopping(cx), self.stop_wait.unheard(self.stop_stands(cx), widgets::now()))
     }
 
     /// What the live line is told of a stop (b2055): the press of this window with the seconds since it, or the agent's word that it is stopping what it does (another
     /// window asked, or the key did) with no press to count from, or nothing.
     pub(super) fn stop_standing(&self, cx: &App) -> super::live_line::Stopped {
         use super::live_line::Stopped;
-        match self.stop_wait.secs(self.stop_asked, widgets::now()) {
+        match self.stop_wait.secs(self.stop_stands(cx), widgets::now()) {
             Some(secs) => Stopped::Pressed(secs),
             None if self.stopping(cx) => Stopped::Told,
             None => Stopped::No,

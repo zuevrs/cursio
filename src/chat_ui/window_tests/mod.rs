@@ -623,6 +623,10 @@ mod revived_key;
 mod computer_words;
 // A Stop that did not go while the link of a Computer was being mended is not said when it is back.
 mod computer_link;
+// A question that waits while the link of a Computer breaks and is mended: the way to its card, the card as it was, what was written beside it, and what is not said twice.
+mod reconnect_question;
+// A Stop belongs to the turn it stopped: the next turn, begun in the same burst or told again after the link was mended, is not shown as stopped.
+mod stop_in_the_next_turn;
 mod left_card;
 // The plan is said in one place: where the tab list says it at its foot, the line under the field is not drawn (`limits_strip`).
 mod list_limits_line;

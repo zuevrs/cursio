@@ -2140,6 +2140,9 @@ pub struct ChatView {
     /// Whether this window asked the agent to stop the turn that runs (`stop`): the button at the right end of the bar is `Stopping` (its
     /// square quieter) and does not ask again until the turn is over. Another window's or the key's stop is told by the agent (`stopping`).
     stop_asked: bool,
+    /// How many messages of the person had had their turn when that Stop was said: the Stop is of that turn only (`stop_stands`), so that a turn that began after it, which a Thread told again
+    /// after a break of the link may show with no frame between, is not shown as stopped.
+    stop_turn: usize,
     /// Since when the Stop that this window asked for has stood (`view_draft::StopWait`), read only while `stop_asked` is true: a stop that the agent
     /// has not heard for `STOP_WAIT` is said in the live line, and the button is Force stop.
     stop_wait: view_draft::StopWait,
@@ -2990,6 +2993,7 @@ impl ChatView {
             prompt_cache: Default::default(),
             walk: Default::default(),
             stop_asked: false,
+            stop_turn: 0,
             stop_wait: Default::default(),
             stops_pressed: 0,
             retry_said: None,

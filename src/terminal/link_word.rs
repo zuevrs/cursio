@@ -66,6 +66,11 @@ impl Terminal {
         self.link_says().is_some()
     }
 
+    /// Whether the link was mended within the last `within`: the program was asked then to tell the Thread again from its first row (`Incoming::Reconnected`), and what it tells may still be on its way.
+    pub fn mended_within(&self, within: Duration) -> bool {
+        self.reconnect_mended.is_some_and(|(_, mended)| crate::widgets::now().saturating_duration_since(mended) < within)
+    }
+
     /// The server tells that the link broke (`up` is false) or is back (`up`), as it does while a window is open, for the tests of the window.
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn link_is(&mut self, up: bool, cx: &mut Context<Self>) {

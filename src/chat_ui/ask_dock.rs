@@ -44,6 +44,10 @@ fn room_comes(card: AnyElement, ask: usize, comes: bool, marks: &Rc<super::rest:
 /// sent would otherwise leave a card that nothing can be done with).
 const SENT_WAIT: Duration = Duration::from_millis(2500);
 
+/// How long the card of a question that is not in the Thread for the moment is kept as it is while the program tells the Thread again after the link was mended (`ask_on_its_way`): a Thread that
+/// is told again from its first row is applied a part at a time with frames between the parts, and the question is among the last things told. A question that does not come back goes when this is over.
+pub(super) const RETELL_WAIT: Duration = Duration::from_secs(15);
+
 /// How long the card of a pick that answered it is kept lit, counted from the press, before it folds into its line: long enough to see which
 /// row was taken, short enough not to be waited for. An agent that is slower than that has the card fold when it takes the answer, as any
 /// card does. Where motion is not wanted (`widgets::moves`) it folds at once.
@@ -134,9 +138,19 @@ pub(super) struct AskState {
     /// The questions of the sets that the program keeps, as they were asked (`ask_card::record::note_name`): the program keeps the answers of a set as one label, so the record
     /// names each row from these.
     pub names: std::collections::BTreeMap<u64, Vec<String>>,
+    /// The card is kept while its question is not in the Thread and the program tells the Thread again (`ask_on_its_way`).
+    pub held: Option<Held>,
+    /// How many times a card was kept so, to tell the end of one wait from the end of an earlier one.
+    pub holds: u32,
     /// A test says whether motion is wanted in its window alone: the answer of `widgets::moves` is every test's.
     #[cfg(test)]
     pub motion: Option<bool>,
+}
+
+/// A card whose question is told again and not told yet: which wait it is in, and where the keyboard was in it when the card went (the card, or its line for words).
+pub(super) struct Held {
+    nth: u32,
+    keyboard: Option<FocusHandle>,
 }
 
 /// A card that a pick answered, as it was when the answer went: the question, what was picked (`draft.sent`), and when.
@@ -166,6 +180,8 @@ impl AskState {
                 files: super::ask_files::AskFiles::default(),
                 lost: None,
                 names: std::collections::BTreeMap::new(),
+                held: None,
+                holds: 0,
                 #[cfg(test)]
                 motion: None,
             },
@@ -613,10 +629,21 @@ impl ChatView {
     /// words: the letters of the new card pick its rows, they do not go into the field). A card that is gone gives the keyboard back to the
     /// field, when it had it.
     pub(super) fn ask_sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ask_sync_with(true, window, cx);
+    }
+
+    /// `ask_sync`, where `patient` says whether a card whose question is not in the Thread for the moment is kept as it is while the program tells the Thread again (`ask_on_its_way`). The end of
+    /// that wait is the one look that is not patient: the question did not come back, and the card goes as any card that is gone does.
+    fn ask_sync_with(&mut self, patient: bool, window: &mut Window, cx: &mut Context<Self>) {
         let place = self.terminal.read(cx).chat().and_then(|log| log.asked().map(place_of));
         if place == self.ask.of {
+            self.ask_is_back(window, cx);
             return;
         }
+        if patient && place.is_none() && self.ask_on_its_way(window, cx) {
+            return;
+        }
+        self.ask.held = None;
         let now = self.ask_now(cx);
         if let Some((ask, _)) = &now {
             ask_card::record::note_name(&mut self.ask.names, ask);
@@ -662,6 +689,60 @@ impl ChatView {
             }
             None if had_the_keyboard => window.focus(&self.focus, cx),
             _ => {}
+        }
+        cx.notify();
+    }
+
+    /// The card that stands has no question in the Thread for the moment, and none that was answered: the program tells the Thread again from its first row after the link was mended, and what the
+    /// agent asks is among the last things told. The card is not let go of for that gap (a pump that applies a burst a part at a time draws between the parts): what was picked and written in it
+    /// waits for the question, and the keyboard goes to the field as it goes from a card that is gone, to be given back (`ask_is_back`). A question that is not told when `RETELL_WAIT` is over is
+    /// gone. Whether the card is kept.
+    fn ask_on_its_way(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((id, ..)) = self.ask.of else { return false };
+        // Only a Thread that was asked for again lately comes back with its question: a card that is gone for any other reason is gone.
+        if !self.terminal.read(cx).mended_within(RETELL_WAIT) {
+            return false;
+        }
+        let told = self.terminal.read(cx).chat().is_some_and(|log| log.items.iter().any(|item| matches!(item, Item::Ask(ask) if ask.id == id)));
+        if told {
+            return false;
+        }
+        if self.ask.held.is_some() {
+            return true;
+        }
+        let keyboard = if self.ask.field.read(cx).focus.is_focused(window) {
+            Some(self.ask.field.read(cx).focus.clone())
+        } else if self.ask.focus.contains_focused(window, cx) {
+            Some(self.ask.focus.clone())
+        } else {
+            None
+        };
+        if keyboard.is_some() {
+            window.focus(&self.focus, cx);
+        }
+        self.ask.holds = self.ask.holds.wrapping_add(1);
+        let nth = self.ask.holds;
+        self.ask.held = Some(Held { nth, keyboard });
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(RETELL_WAIT).await;
+            this.update_in(cx, |this, window, cx| {
+                if this.ask.held.as_ref().is_some_and(|held| held.nth == nth) {
+                    this.ask_sync_with(false, window, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+        true
+    }
+
+    /// The question of a card that was kept is in the Thread again, as it was: the card is as the person left it, and the keyboard goes back to where the card had it when it is where the card let go
+    /// of it (the person who went to the field since has the keyboard there).
+    fn ask_is_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(held) = self.ask.held.take() else { return };
+        if let Some(focus) = held.keyboard.filter(|_| self.focus.is_focused(window)) {
+            window.focus(&focus, cx);
         }
         cx.notify();
     }

@@ -142,8 +142,7 @@ impl ChatView {
             return false;
         }
         // The wait for the agent to hear it begins with the first stop of the turn that went through, as `stop` has it.
-        self.stop_wait = self.stop_wait.sent(self.stop_asked, widgets::now());
-        self.stop_asked = true;
+        self.stop_said(cx);
         true
     }
 

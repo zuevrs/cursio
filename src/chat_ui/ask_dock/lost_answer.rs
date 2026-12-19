@@ -51,7 +51,7 @@ impl ChatView {
             return;
         }
         let field = self.ask.field.read(cx);
-        let Some((words, files)) = to_keep(field.text(), &self.ask.files.paths(), field.secret, self.ask.draft.sent, self.stop_asked) else { return };
+        let Some((words, files)) = to_keep(field.text(), &self.ask.files.paths(), field.secret, self.ask.draft.sent, self.stop_stands(cx)) else { return };
         let sent = self.sent_messages(cx);
         self.ask.lost = Some(Lost { words, files, sent });
     }

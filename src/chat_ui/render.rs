@@ -843,7 +843,7 @@ impl ChatView {
         let busy = self.can_stop(cx);
         let as_stop = busy && !sending;
         // A stop that this window asked for is over with the turn it stopped.
-        if !busy {
+        if !busy || !self.stop_stands(cx) {
             self.stop_asked = false;
         }
         // The pictures of the `+` and of the voice are quieter while the agent works (`field::working`: Cursor's follow-up input draws them at 0.70 and 0.74 of the ink).

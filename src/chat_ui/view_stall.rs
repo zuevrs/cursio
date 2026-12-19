@@ -33,7 +33,7 @@ impl ChatView {
         let Some((text, files)) = said else { return };
         self.stop(cx);
         // Kept only where the stop was sent: a Thread that is not reached has stopped nothing, and the press that was not heard is no promise to say the words.
-        if self.stop_asked {
+        if self.stop_stands(cx) {
             self.send_again = Some(SendAgain { text, files });
         }
         cx.notify();
