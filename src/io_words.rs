@@ -133,16 +133,21 @@ fn why_at_on(windows: bool, path: &std::path::Path, error: &Error) -> String {
         // A file that is called by the name of a device (a `> nul` in a Git Bash makes one) is listed, and Windows will not open it: `Incorrect function` (`ERROR_INVALID_FUNCTION`, 1), in the
         // language of the computer, which says nothing of the name.
         if error.raw_os_error() == Some(1)
-            && let Some(name) = path.file_name().and_then(|name| name.to_str()).filter(|name| crate::os_fs::names_a_device(name))
+            && let Some(device) = path.file_name().and_then(|name| name.to_str()).and_then(crate::os_fs::device_named)
         {
-            let device = name.split('.').next().unwrap_or(name).to_ascii_uppercase();
-            return tr_f!("{device} is a name that Windows keeps for a device", device = device);
+            return device_words(&device);
         }
     }
     if let Some(words) = what_is_no_file(path, error) {
         return words.to_string();
     }
     why(error)
+}
+
+/// What is said of a name that Windows keeps for a device, as words that stand alone or follow a colon (`NUL is a name that Windows keeps for a device`); `device` is the one that `os_fs::device_named`
+/// gives, in capitals. The Files panel, a fetch that turns a name away and a file that Windows will not open for its name all say it so, one sentence for one name.
+pub fn device_words(device: &str) -> String {
+    tr_f!("{device} is a name that Windows keeps for a device", device = device)
 }
 
 /// What a socket, a pipe or a device is, in the words that go where a file was asked for: `it is a socket, not a file`. None for a file, a folder or a link, and on a system that keeps none of them

@@ -93,6 +93,11 @@ fn a_file_called_by_the_name_of_a_device_says_so_where_windows_will_not_open_it_
     assert_eq!(said, "NUL is a name that Windows keeps for a device");
     assert_eq!(why_at_on(true, Path::new("C:/work/app/Nul.txt"), &os(1)), said, "the name is the device's in any case and with any ending after a dot");
     assert_eq!(why_at_on(true, Path::new("C:/work/app/com1"), &os(1)), "COM1 is a name that Windows keeps for a device");
+    // The console's two names, a port with a superscript digit and a device with a blank before its ending are the table's too (the Files panel says the same of them), and the device is said in capitals without the blank.
+    for (name, device) in [("CONOUT$", "CONOUT$"), ("conin$.log", "CONIN$"), ("com\u{b9}.txt", "COM\u{b9}"), ("LPT\u{b3}", "LPT\u{b3}"), ("nul .txt", "NUL")] {
+        assert_eq!(why_at_on(true, &Path::new("C:/work/app").join(name), &os(1)), format!("{device} is a name that Windows keeps for a device"), "{name}");
+    }
+    assert_eq!(why_at_on(true, Path::new("C:/work/app/CONOUT"), &os(1)), why(&os(1)), "a name that only looks like the console's is told as the number is");
     // Another file of the same number is told as the number is, and so is a file of that name on a system that keeps no such names.
     assert_eq!(why_at_on(true, Path::new("C:/work/app/notes.txt"), &os(1)), why(&os(1)));
     assert_eq!(why_at_on(true, Path::new("C:/work/app/nulls"), &os(1)), why(&os(1)));

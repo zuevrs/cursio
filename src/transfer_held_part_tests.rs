@@ -670,3 +670,88 @@ fn a_far_name_that_windows_reads_as_another_name_is_refused_before_anything_is_f
     every.sort();
     assert_eq!(names_in(world.dir()), every, "nothing was made in the folder");
 }
+
+/// A far end that counts what it is asked: it says that a file is at the place it is asked about, and nothing can be sent to it or fetched from it.
+struct Counting {
+    path: &'static str,
+    runs: std::sync::atomic::AtomicUsize,
+    moves: std::sync::atomic::AtomicUsize,
+}
+
+impl Counting {
+    fn new(path: &'static str) -> Counting {
+        Counting { path, runs: 0.into(), moves: 0.into() }
+    }
+
+    /// How many times it was asked what is at a place, and how many times to send a file or to take one.
+    fn asked(&self) -> (usize, usize) {
+        (self.runs.load(Ordering::SeqCst), self.moves.load(Ordering::SeqCst))
+    }
+}
+
+impl Ssh for Counting {
+    fn run(&self, _: &str) -> Result<Executed, String> {
+        self.runs.fetch_add(1, Ordering::SeqCst);
+        Ok(Executed { code: 0, stdout: format!("file 12\nparent folder\npath {}\n{FAR_FACTS}", self.path), stderr: String::new() })
+    }
+
+    fn put(&self, _: &str, _: &mut dyn Read) -> Result<Executed, String> {
+        self.moves.fetch_add(1, Ordering::SeqCst);
+        Err("nothing is sent".into())
+    }
+
+    fn get(&self, _: &str, _: &mut dyn Write) -> Result<Executed, String> {
+        self.moves.fetch_add(1, Ordering::SeqCst);
+        Err("nothing is fetched".into())
+    }
+}
+
+#[test]
+fn a_far_name_of_the_console_or_a_superscript_port_is_turned_away_at_the_plan_and_at_the_place_with_its_reason_on_every_try_and_the_far_end_is_never_asked_to_send_it() {
+    let gone = 2_000_000_001_u32;
+    let world = World::empty("fetch-held-console");
+    // The long spelling of the folder, in which no name is read as a device: this test reaches none, whatever a try comes to.
+    let into = std::fs::canonicalize(world.dir()).unwrap();
+    for (path, device) in [("/home/me/CONOUT$", "CONOUT$"), ("/home/me/conin$.txt", "CONIN$"), ("/home/me/COM\u{b9}", "COM\u{b9}"), ("/home/me/lpt\u{b3}.log", "LPT\u{b3}"), ("/home/me/nul .txt", "NUL")] {
+        let name = path.rsplit('/').next().unwrap();
+        // What an earlier try of this file left, from a process that does not run: it is nobody's to take away, and is there after every try.
+        let left = world.dir().join(format!(".{name}.cursio-part-{gone}-3"));
+        std::fs::write(&left, b"half").unwrap();
+        let before = names_in(world.dir());
+        let far = Counting::new(path);
+        let reason = format!("{device} is a name that Windows keeps for a device");
+        for attempt in 1..=3 {
+            // The plan is turned away, in the words that say why.
+            let said = prepare_fetch(&far, "me@devbox", path, &into).expect_err(&format!("{path}, try {attempt}: a plan was made for a name that Windows keeps for a device"));
+            assert!(said.starts_with(&format!("{path} has a name that cannot be a file here.")) && said.contains(&reason), "{path}, try {attempt}: {said}");
+            // And so is a plan that was made some other way, at the place: before a part is made, or one that an earlier try left is taken away.
+            let plan = Plan {
+                direction: Direction::Fetch,
+                from: path.to_string(),
+                to: into.join(name).to_string_lossy().into_owned(),
+                size: 12,
+                confirm: Vec::new(),
+                seen: Some(Seen::Nothing),
+                guard: Guard { who: "devbox|501|/home/me".into(), sum: Sum::Sha256sum, place: Place::Nothing, real: None },
+                target: String::new(),
+            };
+            match fetch(&far, "me@devbox", &plan, &AtomicBool::new(false), &mut |_| {}) {
+                Err(Failure::Said(said)) => assert!(said.contains(&reason), "{path}, try {attempt}: {said}"),
+                other => panic!("{path}, try {attempt}: a place that no file can be put at was not turned away in words: {other:?}"),
+            }
+            assert_eq!(names_in(world.dir()), before, "{path}, try {attempt}: nothing was made or renamed, and the part of the earlier try was not taken away");
+        }
+        assert_eq!(far.asked(), (3, 0), "{path}: the far end was asked what is at the place once for each plan, and never to send the file");
+        std::fs::remove_file(left).unwrap();
+    }
+    // The same far end with a name that only looks like the console's: planned, fetched under that name, and no other name of the file is in the folder.
+    let typed = "/home/me/CONIN";
+    let mut plan = prepare_fetch(&Has(typed), "me@devbox", typed, &into).expect("a plan for a name that is one");
+    plan.size = NEW.len() as u64;
+    fetch(&Far { body: NEW, between: &|| {}, ends: Ends::Whole }, "me@devbox", &plan, &AtomicBool::new(false), &mut |_| {}).expect("a fetch that nothing holds");
+    assert_eq!(std::fs::read(into.join("CONIN")).unwrap(), NEW);
+    let mut every: Vec<String> = World::neighbours().into_iter().map(|(file, _)| file).collect();
+    every.push("CONIN".to_string());
+    every.sort();
+    assert_eq!(names_in(world.dir()), every, "the file is under its own name and nothing of the turned away names is beside it");
+}

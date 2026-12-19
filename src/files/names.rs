@@ -16,8 +16,8 @@ pub(crate) fn why_not_on(windows: bool, part: &str) -> Option<String> {
     if let Some(found) = part.chars().find(|&c| matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*')) {
         return Some(cannot_hold(found));
     }
-    if let Some(device) = device(part) {
-        return Some(tr_f!("{device} is a name that Windows keeps for a device", device = device));
+    if let Some(device) = crate::os_fs::device_named(part) {
+        return Some(crate::io_words::device_words(&device));
     }
     if part.ends_with(['.', ' ']) {
         return Some(tr!("a name cannot end with a dot or a blank here").to_string());
@@ -37,19 +37,4 @@ fn cannot_hold(found: char) -> String {
         _ => tr!("a name cannot hold a star here"),
     }
     .to_string()
-}
-
-/// The device that Windows keeps `part` for, in capitals: `CON`, `PRN`, `AUX`, `NUL`, the console's own two (`CONIN$`, `CONOUT$`), `COM0` to `COM9` and `LPT0` to `LPT9`, and
-/// `COM` and `LPT` with a superscript one, two or three (`COM\u{b9}`, which the system reads as a port as it reads `COM1`), in any case and with any ending after a dot (`nul.txt`
-/// is the device too).
-fn device(part: &str) -> Option<String> {
-    let stem = part.split('.').next().unwrap_or(part).trim_end().to_ascii_uppercase();
-    let numbered = |digits: Option<&str>| {
-        digits.is_some_and(|digits| {
-            let mut letters = digits.chars();
-            matches!((letters.next(), letters.next()), (Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None))
-        })
-    };
-    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || numbered(stem.strip_prefix("COM")) || numbered(stem.strip_prefix("LPT"));
-    device.then_some(stem)
 }

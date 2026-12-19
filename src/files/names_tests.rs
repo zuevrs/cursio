@@ -84,6 +84,20 @@ fn the_two_names_of_the_console_are_devices_in_any_case_and_only_with_their_doll
     }
 }
 
+/// `os_fs::names_a_device` is the table that the places which make a file or a folder from a word ask (a fetch among them, where this panel is not), and this is where a person is told why a name is
+/// refused: for a name that one calls a device the other does, with the device in capitals.
+#[test]
+fn the_panel_calls_a_part_a_device_exactly_when_the_table_of_os_fs_does() {
+    let parts = [
+        "con", "NUL.txt", "COM1", "lpt0", "aux.tar.gz", "CONIN$", "conout$.log", "COM\u{b9}", "lpt\u{b3}.x", "nul .txt", "COM1  .log", "CONOUT$ .txt", "COM10", "CONIN", "CONOUT", "my.nul", "nullable", "COM\u{b9}\u{b9}",
+        "LPT\u{2074}", "notes.md", "",
+    ];
+    for part in parts {
+        let says_device = why_not_on(true, part).is_some_and(|words| words.ends_with("is a name that Windows keeps for a device"));
+        assert_eq!(says_device, crate::os_fs::names_a_device(part), "{part:?}");
+    }
+}
+
 #[test]
 fn a_mac_or_a_linux_says_nothing_of_any_name() {
     for part in ["notes: v2.md", "a<b", "a|b", "what?", "*", "NUL", "nul.txt", "COM1", "lpt9", "COM0", "com\u{b9}", "CONIN$", "report.", "docs ", "..."] {

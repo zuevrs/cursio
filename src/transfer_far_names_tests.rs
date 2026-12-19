@@ -139,3 +139,98 @@ fn a_file_with_a_blank_at_the_end_of_its_name_is_sent_under_that_name_and_not_ov
     assert_eq!(plan.to, "/srv/in/a ");
     assert!(plan.confirm.is_empty());
 }
+
+/// Far paths whose last name Windows keeps for a device, and which the table of `os_fs` did not hold, each with the device as the reason says it: the console's two names in any case and with an ending, the
+/// ports with a superscript one, two or three, and a device with blanks between it and the dot of its ending.
+const MORE_KEPT: [(&str, &str); 12] = [
+    ("/home/me/CONIN$", "CONIN$"),
+    ("/home/me/CONOUT$", "CONOUT$"),
+    ("/home/me/conout$", "CONOUT$"),
+    ("/home/me/Conin$.txt", "CONIN$"),
+    ("/home/me/CONOUT$.tar.gz", "CONOUT$"),
+    ("/home/me/COM\u{b9}", "COM\u{b9}"),
+    ("/home/me/com\u{b2}.log", "COM\u{b2}"),
+    ("/home/me/LPT\u{b3}", "LPT\u{b3}"),
+    ("/home/me/lpt\u{b9}.x", "LPT\u{b9}"),
+    ("/home/me/nul .txt", "NUL"),
+    ("/home/me/COM1  .log", "COM1"),
+    ("/home/me/CONOUT$ .txt", "CONOUT$"),
+];
+
+/// The names that were refused before (`transfer_held_part_tests`), for the table to be read whole.
+const OLD_KEPT: [&str; 6] = ["/home/me/nul", "/home/me/Con.txt", "/home/me/aux.tar.gz", "/home/me/COM3.log", "/home/me/lpt0.x", "/home/me/PRN"];
+
+/// Names that only look like the console's or a port's: they are names, and are fetched everywhere.
+const NEAR: [&str; 12] = [
+    "/home/me/CONIN",
+    "/home/me/CONOUT",
+    "/home/me/conout.txt",
+    "/home/me/xCONOUT$",
+    "/home/me/CONOUT$x",
+    "/home/me/CONIN$$",
+    "/home/me/my.conin$",
+    "/home/me/COM\u{b9}\u{b9}",
+    "/home/me/COM\u{b9}0",
+    "/home/me/LPT\u{2074}",
+    "/home/me/COM",
+    "/home/me/nul x.txt",
+];
+
+/// A device's name is only a folder on the way here, and what is fetched is the file at the end of the path.
+const SEGMENTS: [&str; 5] = ["/home/me/nul/notes.txt", "/home/me/CONOUT$/log.txt", "/home/me/COM\u{b9}/x.bin", "/home/me/aux.d/con.d/readme", "/home/me/LPT1/COM3/report.md"];
+
+#[test]
+fn a_far_name_of_the_console_or_a_superscript_port_is_refused_on_windows_with_its_reason_and_is_a_name_on_a_mac_or_a_linux() {
+    // The folder is named by its long spelling, in which no name is read as a device: this test reaches none, whatever a plan comes to.
+    let scratch = Scratch::new("transfer-far-more-devices");
+    let folder = std::fs::canonicalize(scratch.create()).unwrap();
+    let before = names_in(&folder);
+    for (answer, device) in MORE_KEPT {
+        let planned = prepare_fetch(&Says(answer), "me@devbox", answer, &folder);
+        if cfg!(windows) {
+            let said = planned.expect_err(answer);
+            assert!(said.starts_with(&format!("{answer} has a name that cannot be a file here.")), "{answer}: {said}");
+            assert!(said.contains(&format!("{device} is a name that Windows keeps for a device")), "{answer}: the reason is said as the Files panel says it: {said}");
+        } else {
+            let plan = planned.unwrap_or_else(|why| panic!("{answer}: {why}"));
+            assert_eq!(Path::new(&plan.to), folder.join(base_of(answer)), "{answer}");
+        }
+    }
+    // Nothing is made, and no other name is made for a name that is turned away (`CONOUT$` is not made `CONOUT$_`).
+    assert_eq!(names_in(&folder), before, "a plan makes nothing in the folder");
+}
+
+#[test]
+fn a_name_that_only_looks_like_a_device_and_a_device_that_is_only_a_folder_on_the_way_are_fetched_under_their_own_names_everywhere() {
+    let scratch = Scratch::new("transfer-far-near-devices");
+    let folder = std::fs::canonicalize(scratch.create()).unwrap();
+    let before = names_in(&folder);
+    for answer in NEAR.into_iter().chain(SEGMENTS) {
+        let plan = prepare_fetch(&Says(answer), "me@devbox", answer, &folder).unwrap_or_else(|why| panic!("{answer}: {why}"));
+        assert_eq!(Path::new(&plan.to), folder.join(base_of(answer)), "{answer}: the folders of the far path are the far end's, and the file keeps the last name");
+        assert!(plan.confirm.is_empty(), "{answer}");
+    }
+    assert_eq!(names_in(&folder), before, "a plan makes nothing in the folder");
+}
+
+#[test]
+fn what_is_offered_for_a_far_path_is_what_a_fetch_would_plan_and_a_folder_is_offered_whatever_its_name() {
+    let scratch = Scratch::new("transfer-far-offered");
+    let folder = std::fs::canonicalize(scratch.create()).unwrap();
+    let paths = MORE_KEPT.iter().map(|(path, _)| *path).chain(OLD_KEPT).chain(NEAR).chain(["/home/me/notes.txt", "/home/me/.env", "/home/me/My Photo (1).png"]);
+    let (mut left_out, mut offered_files) = (0, 0);
+    for path in paths {
+        let name = base_of(path);
+        // The word that is typed ends in a dot where the name begins with one: a name that is hidden is offered only to it.
+        let typed = if name.starts_with('.') { "~/." } else { "~/" };
+        let as_file = offered(typed, &[(name.to_string(), false)], 10);
+        let planned = prepare_fetch(&Says(path), "me@devbox", path, &folder).is_ok();
+        assert_eq!(as_file == [format!("~/{name}")], planned, "{path}: what the list offers and what a fetch plans are one table");
+        // A folder of that name is walked into, and the file inside it is the one that is fetched: it is offered under every name that can be a name here.
+        assert_eq!(offered(typed, &[(name.to_string(), true)], 10), [format!("~/{name}/")], "{path}");
+        left_out += usize::from(as_file.is_empty());
+        offered_files += usize::from(!as_file.is_empty());
+    }
+    let kept = MORE_KEPT.len() + OLD_KEPT.len();
+    assert_eq!((left_out, offered_files), if cfg!(windows) { (kept, NEAR.len() + 3) } else { (0, kept + NEAR.len() + 3) }, "what is left out of the list is the names that Windows keeps, there");
+}

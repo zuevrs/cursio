@@ -392,11 +392,25 @@ pub fn is_file_name(name: &str) -> bool {
         && name.len() <= 255
 }
 
-/// Whether this system keeps `name` for one of its devices, so that no file is made under it: on Windows `nul`, `con`, `prn`, `aux`, `com0` to `com9` and `lpt0` to `lpt9`, in any case and with any ending
-/// after a dot (`nul.txt` is `nul`). It is the table that the places which name a file or a folder from a word ask (`os_fs::names_a_device`). A Mac or a Linux keeps no name for a device, and there every
-/// name is a name.
+/// Whether this system keeps `name` for one of its devices, so that no file is made under it: on Windows `nul`, `con`, `prn`, `aux`, `com0` to `com9` and `lpt0` to `lpt9`, the console's `conin$` and `conout$`
+/// and the ports with a superscript digit, in any case and with any ending after a dot (`nul.txt` is `nul`). It is the table that the places which name a file or a folder from a word ask
+/// (`os_fs::names_a_device`), and the plan, the place and the list that is offered all ask it here, so that what is offered is what a plan is made for. A Mac or a Linux keeps no name for a device, and there
+/// every name is a name.
 fn is_kept_for_a_device(name: &str) -> bool {
     cfg!(windows) && crate::os_fs::names_a_device(name)
+}
+
+/// The words that say why `name` is kept for a device, where it is: the ones that the Files panel says of the same name (`io_words::device_words`). None where this system keeps no such name.
+fn why_kept_for_a_device(name: &str) -> Option<String> {
+    if cfg!(windows) { crate::os_fs::device_named(name).map(|device| crate::io_words::device_words(&device)) } else { None }
+}
+
+/// A refusal with its reason after it where there is one: the sentence that says no stays as it was, and the reason is a sentence of its own.
+fn with_reason(refusal: String, why: Option<String>) -> String {
+    match why {
+        Some(why) => format!("{refusal} {why}."),
+        None => refusal,
+    }
 }
 
 fn base_of(path: &str) -> &str {
@@ -512,7 +526,7 @@ pub fn prepare_fetch(ssh: &dyn Ssh, host: &str, typed: &str, into: &Path) -> Res
     let name = base_of(&found.path);
     // A name that this system keeps for a device is no name for a file either: it is refused as the others are, before the person is asked anything and before anything is made here.
     if !is_file_name(name) || is_kept_for_a_device(name) {
-        return Err(tr_f!("{path} has a name that cannot be a file here.", path = found.path));
+        return Err(with_reason(tr_f!("{path} has a name that cannot be a file here.", path = found.path), why_kept_for_a_device(name)));
     }
     // The far end only puts the home folder in front of what was typed, so the last name is the one that was typed. One that answers
     // with another name is not the file that was asked about, and a name it picked is not made a file here (`.bash_profile` for `notes.txt`).
@@ -897,8 +911,9 @@ fn make_part(folder: &Path, start: &str) -> io::Result<(PathBuf, File)> {
 fn fetch_onto(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &mut dyn FnMut(u64), disk: &dyn Fn(File) -> Box<dyn Write>) -> Result<(), Failure> {
     let target = PathBuf::from(&plan.to);
     // A place that no file can be put at (no folder, no name, a name that the system keeps for a device) is turned away before the folder is touched: no part is made, and none that an earlier try left is taken away.
-    let (Some(folder), Some(name)) = (target.parent(), target.file_name().and_then(|name| name.to_str()).filter(|name| !is_kept_for_a_device(name))) else {
-        return Err(Failure::Said(tr_f!("{path} is not a place a file can go to.", path = plan.to)));
+    let place_name = target.file_name().and_then(|name| name.to_str());
+    let (Some(folder), Some(name)) = (target.parent(), place_name.filter(|name| !is_kept_for_a_device(name))) else {
+        return Err(Failure::Said(with_reason(tr_f!("{path} is not a place a file can go to.", path = plan.to), place_name.and_then(why_kept_for_a_device))));
     };
     // The part of an earlier fetch of this file that was cut off with its process (a kill, a crash, a power cut) is nobody's now, and stays in the person's folder for good.
     let start = format!(".{}.cursio-part-", crate::atomic_file::piece_stem(name, PART_ROOM));
@@ -1023,12 +1038,14 @@ pub fn folder_to_list(folder: &str, home: Option<&str>) -> Option<String> {
 }
 
 /// What a folder holds that begins with what is typed after its last `/`, as the whole line it would make: folders end in
-/// `/`. Folders come first, and what begins with a dot is left out unless a dot is typed. At most `most`.
+/// `/`. Folders come first, and what begins with a dot is left out unless a dot is typed. At most `most`. A name that cannot be a file here is left out, and so is a file that this system keeps the name of
+/// for a device: a plan turns it away (`prepare_fetch`), so what is offered is what a plan is made for. A folder of such a name is offered, for the file that is fetched is the one in it. The list does not
+/// know which way a file goes, so a send does not have such a file offered either: its name can still be typed.
 pub fn offered(typed: &str, items: &[(String, bool)], most: usize) -> Vec<String> {
     let (folder, begun) = split_typed(typed);
     let mut found: Vec<(&String, bool)> = items
         .iter()
-        .filter(|(name, _)| name.starts_with(begun) && is_file_name(name) && (begun.starts_with('.') || !name.starts_with('.')))
+        .filter(|(name, dir)| name.starts_with(begun) && is_file_name(name) && (*dir || !is_kept_for_a_device(name)) && (begun.starts_with('.') || !name.starts_with('.')))
         .map(|(name, dir)| (name, *dir))
         .collect();
     found.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())));
