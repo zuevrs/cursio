@@ -23,6 +23,8 @@ use std::path::{Path, PathBuf};
 #[cfg(all(test, unix))]
 mod ahead_tests;
 #[cfg(test)]
+mod retry_tests;
+#[cfg(test)]
 mod stays_tests;
 #[cfg(test)]
 mod steps_tests;
@@ -821,6 +823,15 @@ impl<'a> Runner<'a> {
         };
         Ran { came, trouble: Vec::new(), lines: String::from_utf8_lossy(&out).lines().map(str::to_string).collect() }
     }
+}
+
+/// What a second try is for, from how the steps ended (`ticks`, in order) and what the agents have now (`now`, read again before the try): each step that could not be done, and for the four about
+/// the agents, the agents it is to be done for again. Those are the agents that the step said it could not take something out of and that still have it. An agent that was taken out meanwhile, by
+/// hand or from another window, is not asked for again; one that the step did take out is not asked for the same step again, whatever it has by now; and one that was not in what the person
+/// confirmed is not in the try at all. A step that has no agents (the link, the login item, the session server) comes with none, and looks at what is there when it runs.
+pub fn omitted(ticks: &[Ran], now: &[Has]) -> Vec<(usize, Vec<Has>)> {
+    let failed = ticks.iter().enumerate().filter(|(_, ran)| matches!(ran.came, Came::Failed(_)));
+    failed.map(|(at, ran)| (at, now.iter().filter(|has| has.at(at) && ran.trouble.iter().any(|one| one.agent == has.agent)).copied().collect())).collect()
 }
 
 // ---- what the rest of the steps would do ----------------------------------------------------------------------------------------------

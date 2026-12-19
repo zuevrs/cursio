@@ -663,9 +663,10 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The press of `Try again`: the steps that could not be done are run once more, and only those. What each agent has is read again first, so that an agent that was taken out meanwhile (by
-    /// hand, from another window) is not asked for again; a step that was done is never run twice, and a step that was left to the person stays theirs. A page that is changing the files of an
-    /// agent right now is waited for, as at the first press.
+    /// The press of `Try again`: the steps that could not be done are run once more, and only those, and each of the four about the agents only for the agents it said it could not take something
+    /// out of (`uninstall::omitted`). What each agent has is read again first, so that an agent that was taken out meanwhile (by hand, from another window) is not asked for again, and one that
+    /// has something of Cursio's now that the sheet never showed is left alone; a step that was done is never run twice, and a step that was left to the person stays theirs. A page that is
+    /// changing the files of an agent right now is waited for, as at the first press.
     fn leave_retry(&mut self, cx: &mut Context<Self>) {
         if self.setup_files_going() {
             return;
@@ -673,26 +674,25 @@ impl SettingsView {
         let places = self.setup_places();
         let machine = self.leave.machine();
         let Some(sheet) = self.leave.sheet.as_mut().filter(|sheet| sheet.stage == Stage::Done && !sheet.leaving && sheet.failed() > 0) else { return };
-        let failed: Vec<usize> = sheet.ticks.iter().enumerate().filter(|(_, ran)| matches!(ran.came, Came::Failed(_))).map(|(at, _)| at).collect();
-        let (which, pc) = (sheet.which, sheet.on_a_pc);
+        let (ticks, which, pc) = (sheet.ticks.clone(), sheet.which, sheet.on_a_pc);
         sheet.stage = Stage::Running;
         sheet.last_failed = None;
         sheet.task = Some(cx.spawn(async move |this, cx| {
-            let plan = cx
+            let now = cx
                 .background_executor()
                 .spawn({
                     let (machine, places) = (machine.clone(), places.clone());
                     async move { machine.outside(places).agents_have() }
                 })
                 .await;
-            for at in failed {
+            for (at, plan) in uninstall::omitted(&ticks, &now) {
                 if this.update(cx, |this, cx| this.leave_trying(Some(at), None, cx)).is_err() {
                     return;
                 }
                 let ran = cx
                     .background_executor()
                     .spawn({
-                        let (machine, plan, places) = (machine.clone(), plan.clone(), places.clone());
+                        let (machine, places) = (machine.clone(), places.clone());
                         async move {
                             let (host, outside) = (machine.host(), machine.outside(places));
                             Runner::new(&host, &*outside).step(at, &plan)
