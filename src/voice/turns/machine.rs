@@ -544,7 +544,8 @@ impl Machine {
                 self.armed = false;
                 self.rest(now, Duration::ZERO);
             }
-            Phase::Speaking => self.silence(now, fx),
+            // The key of a hands-free call, pressed over the voice, is the stop: a sentence that it cuts is cut for good, as the stop's is (`interrupt`).
+            Phase::Speaking => self.interrupt(now, fx),
             Phase::Idle => {
                 self.armed = false;
                 self.reopen_at = None;
@@ -644,7 +645,8 @@ impl Machine {
             return;
         }
         // The sentence of the voice that was said over the pause is cut: the conversation goes on, and the microphone is not opened over a voice.
-        if self.sampling() {
+        let cut = self.sampling();
+        if cut {
             self.silence_quietly(now, fx);
         }
         // The message that was put together is the person's still, and it is where they left it.
@@ -664,7 +666,8 @@ impl Machine {
                 self.phase = Phase::Idle;
                 if self.mode == Mode::HandsFree {
                     self.armed = true;
-                    self.reopen_at = Some(now);
+                    // A voice that was cut this instant is still in the room: the microphone waits as long as it does after the stop.
+                    self.reopen_at = Some(if cut { now + self.cfg.timing.after_cut } else { now });
                 }
             }
         }
@@ -1273,6 +1276,11 @@ impl Machine {
     /// Whether a sentence that the person asked to hear the voice by is being said now.
     fn sampling(&self) -> bool {
         self.talk.as_ref().is_some_and(|talk| talk.kind == Saying::Sample)
+    }
+
+    /// Whether `id` is that sentence: the one speech that is said by the chosen voice whatever its language, and no other that is asked for in the same breath (a reply that is read again).
+    pub fn says_a_sample(&self, id: SpeechId) -> bool {
+        self.talk.as_ref().is_some_and(|talk| talk.id == id && talk.kind == Saying::Sample)
     }
 
     /// One sentence is said as a reply is, so that the microphone is shut while it is said and its echo is not taken for the person. It is no reply: nothing is sent, nothing waits for

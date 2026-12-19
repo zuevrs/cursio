@@ -255,12 +255,8 @@ impl Turns {
     /// whether it is being said is the answer.
     pub fn sample(&mut self, words: &str, now: Instant) -> bool {
         let said = self.can_sample() && !words.trim().is_empty();
-        // The voice that was chosen says the sentence whatever its language, as the Settings' own sample does: it is the voice that is heard, not what the Mac would pick for the sentence. What the
-        // process holds is put back as it was, so that the next reply is read by the language it is in.
-        let chosen = super::speak::preferences();
-        super::speak::set_preferences(super::speak::Prefs { anywhere: true, ..chosen.clone() });
+        // The voice that was chosen says the sentence whatever its language (`run`, where it is asked to speak), and nothing else that the sentence sets going.
         self.run([Input::Sample { text: words.to_string() }], now);
-        super::speak::set_preferences(chosen);
         said
     }
 
@@ -445,7 +441,18 @@ impl Turns {
                     }
                     Effect::Speak { id, text } => {
                         voiceless = false;
-                        if let Err(why) = self.speaker.speak(id, &text, &self.language) {
+                        // The sentence that a person asked to hear the voice by is said by the voice that was chosen whatever its language, as the Settings' own sample is: it is that voice that is
+                        // heard, not what the Mac would pick for the sentence. It is so for its own speech alone and the process is put back as it was at once: a sentence that cannot be said
+                        // is followed in this very run by the reply that was put aside for it, and that reply is read by the language that it is in.
+                        let chosen = self.machine.as_ref().is_some_and(|machine| machine.says_a_sample(id)).then(super::speak::preferences);
+                        if let Some(chosen) = &chosen {
+                            super::speak::set_preferences(super::speak::Prefs { anywhere: true, ..chosen.clone() });
+                        }
+                        let said = self.speaker.speak(id, &text, &self.language);
+                        if let Some(chosen) = chosen {
+                            super::speak::set_preferences(chosen);
+                        }
+                        if let Err(why) = said {
                             voiceless = true;
                             queue.push_back(Input::Spoke { speech: id, how: Spoke::Failed(why) });
                         }
