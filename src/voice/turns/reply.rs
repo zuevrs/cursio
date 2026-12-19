@@ -4,7 +4,11 @@
 //! and what each says on the way (thoughts, calls of tools, plans, questions) has an event of its own. The reply is what the agent said since it last
 //! did something and before the turn was over: the same word as the engine's own `answer`. Nothing else is ever read:
 //!
-//! - a thought, a tool, a plan, a note, a log and a question of the agent are other events and never part of the reply;
+//! - a thought, a tool, a plan, a note, a log and a question of the agent are other events and never part of the reply, and what the agent said before
+//!   a tool, a question or a try again was not the end of it;
+//! - a plan, the words of a helper in the card of its call and an update of the agent's own to-do list are told beside its words and are no step of
+//!   it: the engine tells a plan that it held back while the turn was at work at the very end, after the last words, and the words before such a row
+//!   are still the reply when the agent says nothing after it (`Said::aside`), and so is the message before a message with no words in it;
 //! - a message that an adapter tells again (Codex's `/review` does, a streamed message that is told whole at its end does) is read once;
 //! - words that come with no message of ours before them (a turn that the agent begins by itself, a replay of the history) are no reply to us;
 //! - a turn that was stopped or failed has no reply to read.
@@ -66,6 +70,8 @@ enum State {
 #[derive(Default)]
 struct Said {
     text: String,
+    /// What it said before something was told beside its words (`aside`): its reply still, until it says something after that.
+    before: String,
 }
 
 impl Said {
@@ -75,16 +81,38 @@ impl Said {
             if !piece.trim().is_empty() && self.text == piece {
                 return;
             }
+            // A new message sets the one before it aside: where it has no words (a blank one after the answer, which the Thread draws nothing for) the answer is still the reply.
+            self.aside();
             self.text.clear();
+        }
+        // Words that come after something told beside them, or after a message that was set aside, are the reply, and what was set aside is not.
+        if !piece.trim().is_empty() {
+            self.before.clear();
         }
         if self.text.len() < MOST_KEPT {
             self.text.push_str(piece);
         }
     }
 
-    /// The agent did something (a tool, a plan, a question, a try again): what it said before was not the end of it.
+    /// The agent did something (a tool, a question, a try again): what it said before was not the end of it.
     fn step(&mut self) {
         self.text.clear();
+        self.before.clear();
+    }
+
+    /// Something was told that the agent did not do: the plan as it stands (the engine tells the one that it held back while the turn was at work only
+    /// at the end of the turn, after the last words), a row of a helper in the card of its call, the call that updates the agent's own to-do list. The
+    /// words before it are kept as the reply for as long as nothing is said after it, as the Thread shows them: the row is no message that follows them.
+    fn aside(&mut self) {
+        if !self.text.trim().is_empty() {
+            self.before = std::mem::take(&mut self.text);
+        }
+    }
+
+    /// What the turn ended with: the words after the last row beside them, or where there are none, the words before it.
+    fn reply(&self) -> &str {
+        let now = self.text.trim();
+        if now.is_empty() { self.before.trim() } else { now }
     }
 }
 
@@ -148,7 +176,10 @@ impl ReplyTap {
                 let turn = *turn;
                 match event {
                     Event::Said { text, fresh } => said.push(text, *fresh),
-                    Event::ToolBegan { .. } | Event::Plan { .. } | Event::Retrying { .. } => said.step(),
+                    // Told beside the agent's words and no step of its own: the Thread draws the plan and the helper's card apart from its message, and no row for the to-do call.
+                    Event::Plan { .. } | Event::ToolBegan { parent: Some(_), .. } => said.aside(),
+                    Event::ToolBegan { title, kind, .. } if crate::activity::is_todo_update(title, kind) => said.aside(),
+                    Event::ToolBegan { .. } | Event::Retrying { .. } => said.step(),
                     Event::Ask { id, .. } => {
                         said.step();
                         let first = asks.is_empty();
@@ -170,7 +201,7 @@ impl ReplyTap {
                     Event::Done { how, .. } => {
                         let end = match how {
                             Ended::Fine => {
-                                let reply = said.text.trim();
+                                let reply = said.reply();
                                 if reply.is_empty() {
                                     Seen::Ended { turn, how: How::Empty }
                                 } else {

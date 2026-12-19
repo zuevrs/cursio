@@ -3,7 +3,7 @@
 
 use super::fixtures::*;
 use super::super::*;
-use crate::chat::{Event, How as Ended};
+use crate::chat::{Event, How as Ended, Step, StepStatus};
 
 const ASKED: &str = "fix the parser";
 const REPLY: &str = "The fix is in the parser. Nothing else changed.";
@@ -77,8 +77,10 @@ fn a_streamed_message_that_is_told_whole_at_its_end_is_read_once() {
     assert_eq!(seen[1], Seen::Replied { turn: turn(), text: "The fix is in the parser.".into() });
 }
 
+// Mended to the new fact; it was `a_thought_a_tool_and_a_plan_clear_what_came_before_and_are_never_read`. A plan no longer clears the words before it by itself (see
+// `what_is_told_beside_the_last_words_does_not_take_them_away`), so the name says what is still so: none of them is read, and the words after them are the reply. Its events and result stand.
 #[test]
-fn a_thought_a_tool_and_a_plan_clear_what_came_before_and_are_never_read() {
+fn the_words_after_a_thought_a_tool_and_a_plan_are_the_reply_and_none_of_them_is_read() {
     let mut tap = tap();
     let mut events = vec![user(ASKED, false), Event::Started, said("Before the tool.", true)];
     events.extend(tool("cargo"));
@@ -89,6 +91,115 @@ fn a_thought_a_tool_and_a_plan_clear_what_came_before_and_are_never_read() {
     events.push(done(Ended::Fine));
     let seen = run(&mut tap, &events);
     assert_eq!(seen[1], Seen::Replied { turn: turn(), text: "After.".into() });
+}
+
+#[test]
+fn what_is_told_beside_the_last_words_does_not_take_them_away() {
+    // The engine tells the plan that it held back while the turn was at work only when the turn ends, after the agent's last words, and the adapters tell the card of a helper and the
+    // update of the agent's own list in the same place. None of them is something that the agent did after it spoke: the reply was dropped, and the call went quiet.
+    for agent in AGENTS {
+        for (what, rows) in beside_the_words() {
+            let mut tap = tap();
+            let seen = run(&mut tap, &with_rows_before_the_end(turn_of(agent, ASKED, REPLY), &rows));
+            assert_eq!(
+                seen,
+                vec![Seen::Took { turn: turn(), queued: false }, Seen::Replied { turn: turn(), text: REPLY.into() }],
+                "{agent:?}, {what}"
+            );
+            assert!(!tap.armed(), "{agent:?}, {what}");
+        }
+    }
+}
+
+#[test]
+fn words_after_a_row_beside_them_are_the_reply_and_the_words_before_it_are_not() {
+    for (what, rows) in beside_the_words() {
+        for fresh in [true, false] {
+            let mut events = vec![user(ASKED, false), Event::Started, said("Before it.", true)];
+            events.extend(rows.iter().cloned());
+            events.push(said("After it.", fresh));
+            events.push(done(Ended::Fine));
+            let seen = run(&mut tap(), &events);
+            assert_eq!(seen[1], Seen::Replied { turn: turn(), text: "After it.".into() }, "{what}, fresh {fresh}");
+            // And a row after those words sets them aside in their turn: they are what is read, and the first words are not.
+            events.pop();
+            events.extend(rows.iter().cloned());
+            events.push(done(Ended::Fine));
+            let seen = run(&mut tap(), &events);
+            assert_eq!(seen[1], Seen::Replied { turn: turn(), text: "After it.".into() }, "{what}, fresh {fresh}, and a row after them");
+        }
+    }
+}
+
+#[test]
+fn a_message_with_no_words_in_it_after_the_answer_leaves_the_answer_to_be_read() {
+    // A message of white space is nothing to the Thread (the hand-off and the slash commands look past it to the last message that has words): the call does the same.
+    for blank in ["\n", "  ", "\n\n \n"] {
+        let mut events = vec![user(ASKED, false), Event::Started, said(REPLY, true), said(blank, true), done(Ended::Fine)];
+        let seen = run(&mut tap(), &events);
+        assert_eq!(seen[1], Seen::Replied { turn: turn(), text: REPLY.into() }, "{blank:?}");
+        // With a row beside the words between them, the same.
+        events.insert(3, Event::Plan { steps: vec![Step { what: "Fix the parser".into(), status: StepStatus::Done }] });
+        let seen = run(&mut tap(), &events);
+        assert_eq!(seen[1], Seen::Replied { turn: turn(), text: REPLY.into() }, "{blank:?}, and a plan between");
+        // Words that come after the blank message are the reply, whether or not they are marked as a new one.
+        for fresh in [true, false] {
+            let events = [user(ASKED, false), Event::Started, said(REPLY, true), said(blank, true), said("Then more.", fresh), done(Ended::Fine)];
+            let seen = run(&mut tap(), &events);
+            assert_eq!(seen[1], Seen::Replied { turn: turn(), text: "Then more.".into() }, "{blank:?}, then words, fresh {fresh}");
+        }
+        // And a tool after it takes the answer away, as it does where no blank message came.
+        let mut events = vec![user(ASKED, false), Event::Started, said(REPLY, true), said(blank, true)];
+        events.extend(tool("cargo"));
+        events.push(done(Ended::Fine));
+        let seen = run(&mut tap(), &events);
+        assert_eq!(seen.last(), Some(&Seen::Ended { turn: turn(), how: How::Empty }), "{blank:?}, and a tool after it");
+    }
+}
+
+#[test]
+fn what_the_agent_does_itself_after_its_words_still_takes_them_away() {
+    // The agent's own tool, a question and a try again are steps of the turn: what it said before one of them was not the end of it, whether or not a plan was told in between.
+    let own: Vec<(&str, Vec<Event>)> =
+        vec![("a tool", tool("cargo").to_vec()), ("a question", vec![ask(1), answered(1)]), ("a try again", vec![Event::Retrying { attempt: 1, of: 3, left: Some(2) }])];
+    let plan = Event::Plan { steps: vec![Step { what: "Fix the parser".into(), status: StepStatus::Doing }] };
+    for (what, rows) in own {
+        for plan_between in [false, true] {
+            let mut tap = tap();
+            let mut events = vec![user(ASKED, false), Event::Started, said("I will check it.", true)];
+            if plan_between {
+                events.push(plan.clone());
+            }
+            events.extend(rows.iter().cloned());
+            events.push(done(Ended::Fine));
+            let seen = run(&mut tap, &events);
+            assert_eq!(seen.last(), Some(&Seen::Ended { turn: turn(), how: How::Empty }), "{what}, a plan between: {plan_between}");
+            assert!(!seen.iter().any(|seen| matches!(seen, Seen::Replied { .. })), "{what}, a plan between: {plan_between}: {seen:?}");
+        }
+    }
+}
+
+#[test]
+fn a_plan_with_no_words_before_it_or_after_it_leaves_nothing_to_read() {
+    let mut tap = tap();
+    let plan = Event::Plan { steps: vec![Step { what: "Fix the parser".into(), status: StepStatus::Done }] };
+    let seen = run(&mut tap, &[user(ASKED, false), Event::Started, plan, said("   ", true), done(Ended::Fine)]);
+    assert_eq!(seen.last(), Some(&Seen::Ended { turn: turn(), how: How::Empty }), "{seen:?}");
+}
+
+#[test]
+fn a_turn_that_is_stopped_after_its_words_and_a_plan_has_no_reply() {
+    for (ended, how) in [(Ended::Stopped, How::Stopped), (Ended::Failed, How::Failed)] {
+        for (what, rows) in beside_the_words() {
+            let mut tap = tap();
+            let mut events = vec![user(ASKED, false), Event::Started, said("Nearly all of it.", true)];
+            events.extend(rows);
+            events.push(done(ended));
+            let seen = run(&mut tap, &events);
+            assert_eq!(seen.last(), Some(&Seen::Ended { turn: turn(), how }), "{how:?}, {what}");
+            assert!(!seen.iter().any(|seen| matches!(seen, Seen::Replied { .. })), "{how:?}, {what}");
+        }
+    }
 }
 
 #[test]

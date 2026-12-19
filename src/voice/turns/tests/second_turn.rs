@@ -493,6 +493,31 @@ fn the_third_turn_of_one_call_is_as_whole_as_the_second_whatever_the_agent() {
     }
 }
 
+#[test]
+fn a_reply_that_the_thread_tells_a_plan_after_is_read_once_and_the_call_is_ready_for_the_next_turn_with_each_agent() {
+    // The engine tells a plan that it held back while the turn was at work only when the turn ends, after the agent's last words (`plan_hold`), and the adapters tell the card of a helper and an
+    // update of the agent's own to-do list in the same place. The reply was dropped for it, the voice never spoke and the person waited. It is read once, the call goes back to waiting
+    // for the person when it is over, and the turn after it is read as well.
+    for agent in AGENTS {
+        for (what, rows) in beside_the_words() {
+            let mut rig = Rig::new(agent, Config::default());
+            let first = talk(&mut rig, 0, FIRST);
+            rig.deliver(1100, &first, &with_rows_before_the_end(turn_of(agent, FIRST, FIRST_REPLY), &rows));
+            assert_eq!(spoken(&rig), [FIRST_REPLY], "{agent:?}, {what}: the reply is read, once");
+            assert_eq!(rig.snap(1200).phase, Phase::Speaking, "{agent:?}, {what}");
+            rig.voice_done(3000, Spoke::Finished);
+            assert_eq!(rig.snap(3000).phase, Phase::Idle, "{agent:?}, {what}: the call waits for the person again");
+            assert!(rig.turns.tick(rig.at(3500)).is_none(), "{agent:?}, {what}: and nothing goes by itself");
+            let second = talk(&mut rig, 4000, SECOND);
+            rig.deliver(5100, &second, &turn_of(agent, SECOND, SECOND_REPLY));
+            assert_eq!(spoken(&rig), [FIRST_REPLY, SECOND_REPLY], "{agent:?}, {what}: the next turn is read after it, and the first is not read again");
+            rig.voice_done(7000, Spoke::Finished);
+            assert_eq!(rig.snap(7000).phase, Phase::Idle, "{agent:?}, {what}");
+            assert_eq!(rig.turns.ignored(), 0, "{agent:?}, {what}");
+        }
+    }
+}
+
 // A conversation walked at random, by the key. Whatever the order in which the person, the voice, the agent and the Thread do their things, these hold at every step: a message is handed over once,
 // and only when the reply to the one before it is over; a reply is read once, and only the reply of the message that the conversation waits for; nothing is handed to a session that the
 // conversation was not begun with; the microphone is open only for a talk; and the last words of a talk that was waited for are never let go of. A failure names its seed, so that the walk can be

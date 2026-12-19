@@ -2,7 +2,7 @@
 //! them to the Thread. Nothing here opens a device, starts an agent or waits for time.
 
 use super::super::*;
-use crate::chat::{AskKind, Event, How as Ended};
+use crate::chat::{AskKind, Event, HELPER_TEXT, How as Ended, Step as PlanStep, StepStatus};
 use crate::speech::{Access, Heard};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -353,6 +353,26 @@ pub fn ask(id: u64) -> Event {
 
 pub fn answered(id: u64) -> Event {
     Event::Answered { id, label: Some("Allow".into()), ok: true }
+}
+
+/// What an adapter or the engine tells beside the words of the agent and is no step of the agent: the plan as it stands, a row of a helper in the card of its call, and the call that updates the
+/// agent's own to-do list (the Thread draws no row for it). The engine tells a plan that it held back while the turn was at work only at the end of the turn, after the agent's last words.
+pub fn beside_the_words() -> Vec<(&'static str, Vec<Event>)> {
+    let plan = Event::Plan { steps: vec![PlanStep { what: "Run the tests".into(), status: StepStatus::Done }] };
+    let helper = Event::ToolBegan { id: "h1".into(), title: "reviewer".into(), kind: HELPER_TEXT.into(), parent: Some("card".into()), agent: None, args: None };
+    let to_dos = [
+        Event::ToolBegan { id: "t1".into(), title: "Update todos: 2 items".into(), kind: "other".into(), parent: None, agent: None, args: None },
+        Event::ToolEnded { id: "t1".into(), title: "Update todos".into(), ok: true, details: Vec::new(), stopped: false },
+    ];
+    vec![("a plan", vec![plan]), ("a row of a helper", vec![helper]), ("an update of the to-do list", to_dos.to_vec())]
+}
+
+/// `turn`, as an adapter tells it, with `rows` told after the agent's last words and before the end of the turn.
+pub fn with_rows_before_the_end(mut turn: Vec<Event>, rows: &[Event]) -> Vec<Event> {
+    let end = turn.pop().expect("a turn ends");
+    turn.extend(rows.iter().cloned());
+    turn.push(end);
+    turn
 }
 
 /// Claude Code: its messages carry ids, so each new message is `fresh`; it thinks before it calls a tool and says what it is about to do.
