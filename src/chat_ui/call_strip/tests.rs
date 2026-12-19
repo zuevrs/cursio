@@ -393,7 +393,7 @@ fn on_a_pc(place: Where, lack: Option<Lack>) -> Model {
 }
 
 fn lacking(fix: Fix) -> Lack {
-    Lack { words: format!("What is missing, and what to do about it ({fix:?})"), fix }
+    Lack { words: format!("What is missing, and what to do about it ({fix:?})"), fix, own_settings_too: false }
 }
 
 #[test]
@@ -417,13 +417,50 @@ fn what_a_pc_lacks_is_said_in_its_own_words_with_the_one_button_that_mends_it() 
         let lack = lacking(fix);
         let shown = plan(&on_a_pc(Where::Nowhere, Some(lack.clone())), 780.0);
         assert!(shown.warn && shown.said == lack.words, "{fix:?}: {:?}", shown.said);
-        assert_eq!(probes(&shown), [probe, "call-not-now"], "{fix:?}: the one thing that mends it, and the way to put the strip away");
+        // Mended to the new fact: what a person can mend elsewhere is also offered `Try again`, which reads the system once more; the yes that Windows asks for has its own button and is not.
+        let trying = if fix == Fix::Consent { vec![probe, "call-not-now"] } else { vec![probe, "call-retry", "call-not-now"] };
+        assert_eq!(probes(&shown), trying, "{fix:?}: the one thing that mends it, trying again where that is of use, and the way to put the strip away");
         assert_eq!(way(&shown, probe).event, Some(event), "{fix:?}");
         assert!(shown.ways.iter().all(|way| way.event != Some(CallPanelEvent::Begin)), "{fix:?}: nothing begins on what is missing");
     }
-    // Words that only say what to do have no button of their own, and a lack that is not said has none either.
-    assert_eq!(probes(&plan(&on_a_pc(Where::Nowhere, Some(lacking(Fix::Words))), 780.0)), ["call-not-now"]);
+    // Words that only say what to do have no button of their own that mends it, and can be tried again; a lack that is not said has no way but to be put away.
+    assert_eq!(probes(&plan(&on_a_pc(Where::Nowhere, Some(lacking(Fix::Words))), 780.0)), ["call-retry", "call-not-now"]);
     assert_eq!(probes(&plan(&on_a_pc(Where::Nowhere, None), 780.0)), ["call-not-now"]);
+}
+
+#[test]
+fn a_lack_is_offered_trying_again_as_the_main_way_and_the_strip_is_put_away_by_the_other() {
+    let shown = plan(&on_a_pc(Where::Nowhere, Some(lacking(Fix::Languages))), 780.0);
+    assert_eq!(way(&shown, "call-retry").event, Some(CallPanelEvent::Retry));
+    assert!(way(&shown, "call-retry").main && !way(&shown, "call-not-now").main, "the way on is the main one once something can be mended");
+    // Where only a yes mends it, the yes is the way on, and putting the strip away is the main one as it was.
+    let asked = plan(&on_a_pc(Where::Nowhere, Some(lacking(Fix::Consent))), 780.0);
+    assert!(way(&asked, "call-not-now").main && !probes(&asked).contains(&"call-retry"));
+}
+
+#[test]
+fn a_lack_that_cursios_own_settings_mend_too_offers_both_doors_beside_trying_again() {
+    let mut lack = lacking(Fix::Languages);
+    lack.own_settings_too = true;
+    let shown = plan(&on_a_pc(Where::Nowhere, Some(lack)), 780.0);
+    assert_eq!(probes(&shown), ["call-open-access", "call-open-settings", "call-retry", "call-not-now"], "the system's door, Cursio's own, trying again, and putting it away");
+    assert_eq!(way(&shown, "call-open-access").event, Some(CallPanelEvent::OpenAccess));
+    assert_eq!(way(&shown, "call-open-settings").event, Some(CallPanelEvent::OpenOwnSettings));
+    // A lack whose one door is Cursio's own does not offer it twice.
+    let mut own = lacking(Fix::OwnSettings);
+    own.own_settings_too = true;
+    assert_eq!(probes(&plan(&on_a_pc(Where::Nowhere, Some(own)), 780.0)), ["call-open-settings", "call-retry", "call-not-now"]);
+}
+
+#[test]
+fn the_door_to_the_systems_settings_names_the_system_it_is_on_and_no_other() {
+    let door = |fix: Fix| way(&plan(&on_a_pc(Where::Nowhere, Some(lacking(fix))), 780.0), "call-open-access").label;
+    for fix in [Fix::Microphone, Fix::Sound, Fix::OnlineSwitch, Fix::Languages] {
+        let (mac, pc) = (door(fix), crate::testkit::pc_keys::as_a_pc(|| door(fix)));
+        assert!(!mac.contains("Windows"), "{fix:?}: a Mac is sent to its own settings: {mac:?}");
+        assert!(!pc.contains("System Settings") && !pc.contains("Mac"), "{fix:?}: no word of a Mac is said to a PC: {pc:?}");
+        assert_ne!(mac, pc, "{fix:?}");
+    }
 }
 
 #[test]

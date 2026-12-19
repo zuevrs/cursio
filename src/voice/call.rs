@@ -178,6 +178,15 @@ pub fn access_pane(standing: &crate::speech::Standing) -> &'static str {
     }
 }
 
+/// The pane of System Settings that mends what a conversation lacks on a Mac (`Fix`): the Keyboard settings for a language and for Dictation, where both are switched on and added, and for anything
+/// else the pane that holds the leave that is off (`access_pane`).
+pub fn mac_pane(fix: Option<Fix>, standing: &crate::speech::Standing) -> &'static str {
+    match fix {
+        Some(Fix::Languages) => crate::screen::KEYBOARD_PANE,
+        _ => access_pane(standing),
+    }
+}
+
 /// The pages of the Settings of Windows that a conversation that lacks something sends a person to. They are the addresses that Windows gives its own pages (`ms-settings:`), names and no words
 /// of the window: Privacy & security, Microphone.
 pub const WINDOWS_MICROPHONE_PANE: &str = "ms-settings:privacy-microphone";
@@ -315,6 +324,17 @@ mod tests {
         assert_eq!(access_pane(&Standing { speech: Grant::Refused, ..Standing::GIVEN }), crate::screen::SPEECH_PANE);
         assert_eq!(access_pane(&Standing { speech: Grant::Restricted, ..Standing::GIVEN }), crate::screen::SPEECH_PANE);
         assert_eq!(access_pane(&Standing::GIVEN), crate::screen::MICROPHONE_PANE, "where nothing is off the microphone's is the first place to look");
+    }
+
+    #[test]
+    fn the_way_to_where_a_mac_lets_a_missing_language_be_added_goes_to_the_keyboard_settings_and_the_rest_to_the_leave_that_is_off() {
+        use crate::speech::{Grant, Standing};
+        assert_eq!(mac_pane(Some(Fix::Languages), &Standing::GIVEN), crate::screen::KEYBOARD_PANE, "Dictation and its languages are in the Keyboard settings");
+        let refused = Standing { speech: Grant::Refused, ..Standing::GIVEN };
+        assert_eq!(mac_pane(Some(Fix::Languages), &refused), crate::screen::KEYBOARD_PANE, "a language is added there whatever else is off");
+        assert_eq!(mac_pane(Some(Fix::Microphone), &refused), crate::screen::SPEECH_PANE, "a leave that is refused goes to the pane of the one that is off");
+        assert_eq!(mac_pane(Some(Fix::Microphone), &Standing { microphone: Grant::Refused, ..Standing::GIVEN }), crate::screen::MICROPHONE_PANE);
+        assert_eq!(mac_pane(None, &Standing::GIVEN), crate::screen::MICROPHONE_PANE, "where nothing says more the microphone's is the first place to look");
     }
 
     #[test]

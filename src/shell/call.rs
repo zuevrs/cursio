@@ -53,6 +53,10 @@ pub(super) struct Talk {
     /// What a test puts where the reading of the system would be (`voice::turns::reading`): it makes the window read a PC before a conversation, as Windows does.
     #[cfg(test)]
     pub(super) reading: Option<Reading>,
+    /// What a test puts where the answers of a Mac would be (`voice::turns::mac_says`: whether Cursio may listen, and what the recognizer of the language can do): it makes the window read a Mac before a
+    /// conversation, as a shipped one does.
+    #[cfg(all(test, target_os = "macos"))]
+    pub(super) mac: Option<(crate::speech::Access, crate::voice::turns::Limits)>,
     /// Where a test says that the explanation of a first conversation is kept.
     #[cfg(test)]
     pub(super) folder: Option<std::path::PathBuf>,
@@ -137,7 +141,14 @@ struct Intro {
     lack: Option<Lack>,
     /// The explanation of a first conversation is to be read: where it is not, a conversation that the system is ready for begins by itself, and only a lack is shown.
     first: bool,
+    /// The person pressed Try again and the same thing is still missing: the strip says that it was looked at once more, for nothing else on it would show that the press did anything (`call_model`).
+    again: bool,
+    /// What the strip said was missing when the person pressed Try again, until the system answers: an answer that says the same is `again` (`call_system_read`).
+    before: Option<Lack>,
 }
+
+/// What a Mac says before a call begins: whether it can be heard, and the microphone that it would listen to, which the explanation of a first call names (`Shell::call_here`).
+type Here = (Result<Ready, Lack>, Option<String>);
 
 struct Followed {
     turn: TurnId,
@@ -203,16 +214,23 @@ impl Shell {
         // recognizer (Apple's servers, or Microsoft's) is not the one they chose.
         let chosen = crate::voice::turns::chosen_lack(self.config.voice.recognizer);
         // A system that has to be read before anyone can say what it can hear (Windows: the microphone, the languages installed, the setting that keeps the voice on the PC) is read first, in
-        // a moment of its own that the strip shows; a Mac's recognizer is asked at the first word, and its explanation is the first conversation's only.
+        // a moment of its own that the strip shows. A Mac answers at once, and is asked in the same breath: what it lacks is said before anything begins (a leave that was refused, a language that is not
+        // installed for a person who asked for their voice to stay on this Mac), and a call is never shown ready that could not hear. Its explanation is the first conversation's only.
         let reading = if chosen.is_some() { None } else { self.call_reading() };
+        let here = if chosen.is_none() && reading.is_none() { self.call_here(&language) } else { None };
         let intro = if let Some(lack) = chosen {
-            Some(Intro { place: Where::Nowhere, input: None, language: language.clone(), hands_free, lack: Some(lack), first })
+            Some(Intro { place: Where::Nowhere, input: None, language: language.clone(), hands_free, lack: Some(lack), first, again: false, before: None })
         } else if reading.is_some() {
-            Some(Intro { place: Where::Checking, input: None, language: language.clone(), hands_free, lack: None, first })
+            Some(Intro { place: Where::Checking, input: None, language: language.clone(), hands_free, lack: None, first, again: false, before: None })
+        } else if let Some((read, input)) = here {
+            match read {
+                Err(lack) => Some(Intro { place: Where::Nowhere, input: None, language: language.clone(), hands_free, lack: Some(lack), first, again: false, before: None }),
+                Ok(ready) => first.then(|| Intro { place: ready.place, input, language: ready.language, hands_free, lack: None, first, again: false, before: None }),
+            }
         } else {
             first.then(|| {
                 let limits = crate::voice::turns::recognition(&language);
-                Intro { place: limits.place(self.config.voice.on_device), input: limits.input.clone(), language: limits.language.clone(), hands_free, lack: None, first }
+                Intro { place: limits.place(self.config.voice.on_device), input: limits.input.clone(), language: limits.language.clone(), hands_free, lack: None, first, again: false, before: None }
             })
         };
         let now = self.call_clock();
@@ -261,7 +279,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// What the conversation reads of the system before it begins, where the system has to be read (Windows), or nothing where it is not (a Mac asks at the first word).
+    /// What the conversation reads of the system before it begins, where the system has to be read (Windows), or nothing where it is not (a Mac answers at once: `call_here`).
     fn call_reading(&self) -> Option<Reading> {
         // A person who chose the recognizer on this computer is told that it does not hear calls yet, and the system is not read for them: no recognizer of it and no network takes its place.
         if crate::voice::turns::chosen_lack(self.config.voice.recognizer).is_some() {
@@ -280,6 +298,24 @@ impl Shell {
         ReadFor { seat, language: self.call_language(), on_device: self.config.voice.on_device, online: self.talk.online_ok, recognizer: self.config.voice.recognizer }
     }
 
+    /// What a Mac says of the conversation before it begins, and the microphone that it would listen to (`Here`), asked at once and with no moment of reading shown. None where nothing is asked of a Mac:
+    /// a PC (`call_reading`), another system, and a window that is drawn for a test or a scripted run, unless a test says what a Mac says.
+    #[cfg(target_os = "macos")]
+    fn call_here(&self, language: &str) -> Option<Here> {
+        let on_device = self.config.voice.on_device;
+        #[cfg(test)]
+        if let Some((access, limits)) = &self.talk.mac {
+            return Some((crate::voice::turns::ready_on_a_mac(access, limits, language, on_device), limits.input.clone()));
+        }
+        let (access, limits) = crate::voice::turns::mac_says(language)?;
+        Some((crate::voice::turns::ready_on_a_mac(&access, &limits, language, on_device), limits.input))
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn call_here(&self, _language: &str) -> Option<Here> {
+        None
+    }
+
     /// The system is read off the window's thread (the microphones and the installed languages are asked of Windows, and it is not quick), and the strip says so until it has the answer.
     fn call_read_system(&mut self, reading: Reading, window: &mut Window, cx: &mut Context<Self>) {
         let Some(seat) = self.talk.seat.as_ref().map(|seat| seat.number) else { return };
@@ -292,7 +328,7 @@ impl Shell {
     }
 
     /// The system answered what the conversation can hear with. A conversation that it is ready for begins at once unless its first explanation is still to be read; what is missing is said in the
-    /// strip, with the one thing that mends it, and no conversation begins on it.
+    /// strip, with what mends it, and no conversation begins on it.
     ///
     /// An answer is the answer of the conversation that asked for it, to the settings that it asked with. One that names another seat (the conversation that asked was put away, and another began in
     /// its place) is nobody's, and opens nothing. One for settings that are not the person's now (the language, staying on this PC, the yes to hearing online or the recognizer was changed while the
@@ -315,14 +351,18 @@ impl Shell {
             return;
         }
         let Some(intro) = self.talk.seat.as_mut().and_then(|seat| seat.intro.as_mut()) else { return };
+        let before = intro.before.take();
         let begins = match read {
             Ok(ready) => {
                 intro.place = ready.place;
                 intro.language = ready.language;
                 intro.lack = None;
+                intro.again = false;
                 !intro.first
             }
             Err(lack) => {
+                // What stood there and is there still was looked at once more: the strip says so, as nothing else on it would show that the press for it did anything.
+                intro.again = before.as_ref() == Some(&lack);
                 intro.place = Where::Nowhere;
                 intro.lack = Some(lack);
                 false
@@ -342,11 +382,52 @@ impl Shell {
         let language = self.call_language();
         if let Some(seat) = self.talk.seat.as_mut() {
             let (hands_free, first) = (seat.hands_free, seat.intro.as_ref().is_some_and(|intro| intro.first));
-            seat.intro = Some(Intro { place: Where::Nowhere, input: None, language, hands_free, lack: Some(lack), first });
+            // Said over the same words, it was looked at once more (`Intro::again`).
+            let again = seat.intro.as_ref().is_some_and(|intro| intro.lack.as_ref() == Some(&lack));
+            seat.intro = Some(Intro { place: Where::Nowhere, input: None, language, hands_free, lack: Some(lack), first, again, before: None });
         }
         let now = self.call_clock();
         self.call_refresh(now, cx);
         cx.notify();
+    }
+
+    /// The person pressed Try again under what a conversation lacks (`CallPanelEvent::Retry`): what the system says is read once more, for the language and the staying on this computer that are set now,
+    /// and the conversation begins in this Thread if it can. Nothing reads the system by itself meanwhile, so what the person mended is found when they say so and not before. The strip that stands is
+    /// the only one this is for: a press that comes late, while a reading is out, for a conversation that has begun, or under a yes that is asked for (`Fix::Consent`, which is its own button) is
+    /// nobody's, so that one press is one reading and one conversation.
+    fn call_retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.talk.seat.as_ref().and_then(|seat| seat.intro.as_ref()).filter(|intro| intro.place == Where::Nowhere).and_then(|intro| intro.lack.clone());
+        let Some(before) = before.filter(|lack| lack.fix != Fix::Consent) else { return };
+        // The choice of the recognizer is answered first, as at every beginning: the one on this computer may have been chosen, or let go of, since.
+        if let Some(lack) = crate::voice::turns::chosen_lack(self.config.voice.recognizer) {
+            self.call_say_lack(lack, cx);
+            return;
+        }
+        let language = self.call_language();
+        if let Some(reading) = self.call_reading() {
+            // A PC is read off the window's thread, and the strip says so until it has the answer.
+            let Some(intro) = self.talk.seat.as_mut().and_then(|seat| seat.intro.as_mut()) else { return };
+            intro.place = Where::Checking;
+            intro.lack = None;
+            intro.again = false;
+            intro.before = Some(before);
+            self.call_read_system(reading, window, cx);
+            let now = self.call_clock();
+            self.call_refresh(now, cx);
+            cx.notify();
+        } else if let Some((read, input)) = self.call_here(&language) {
+            // A Mac answers at once, and names the microphone that it would listen to, which the explanation of a first call says.
+            let Some(seat) = self.talk.seat.as_mut() else { return };
+            let number = seat.number;
+            if let Some(intro) = seat.intro.as_mut() {
+                intro.before = Some(before);
+                if input.is_some() {
+                    intro.input = input;
+                }
+            }
+            let asked = self.call_read_for(number);
+            self.call_system_read(&asked, read, window, cx);
+        }
     }
 
     /// The person said yes to hearing through the online dictation of Windows, in the words that ask for it (`Fix::Consent`): it is given for this run of the window and written nowhere, the engine is
@@ -371,10 +452,11 @@ impl Shell {
         cx.notify();
     }
 
-    /// Where the system lets what the conversation needs be allowed: macOS' System Settings, or the Settings of Windows at the page of what is missing.
+    /// Where the system lets what the conversation needs be allowed or added: macOS' System Settings, at the Keyboard settings for a language and at the leave that is off otherwise, or the Settings of
+    /// Windows at the page of what is missing. Nothing is changed there: the person does it, and says so with Try again.
     fn call_open_access(&mut self, cx: &mut Context<Self>) {
         let fix = self.talk.seat.as_ref().and_then(|seat| seat.intro.as_ref()).and_then(|intro| intro.lack.as_ref()).map(|lack| lack.fix);
-        let pane = crate::os_words::by_system(|| call::access_pane(&crate::speech::standing()), || call::windows_pane(fix));
+        let pane = crate::os_words::by_system(|| call::mac_pane(fix, &crate::speech::standing()), || call::windows_pane(fix));
         crate::links::open_told(pane, cx);
     }
 
@@ -900,7 +982,7 @@ impl Shell {
                 input: intro.input.clone(),
                 language: intro.language.clone(),
                 hands_free: intro.hands_free,
-                lack: intro.lack.clone(),
+                lack: intro.lack.clone().map(|lack| if intro.again { Lack { words: tr_f!("Checked again. {words}", words = lack.words), ..lack } } else { lack }),
             },
             None => What::Call { snapshot: Box::new(self.talk.turns.as_ref().and_then(|turns| turns.snapshot(now))?) },
         };
@@ -979,6 +1061,7 @@ impl Shell {
             CallPanelEvent::OpenOwnSettings => self.open_settings_link("cursio://settings/dictation", window, cx),
             CallPanelEvent::AllowOnline => self.call_allow_online(window, cx),
             CallPanelEvent::Choose(choice) => self.call_chose(choice, window, cx),
+            CallPanelEvent::Retry => self.call_retry(window, cx),
         }
     }
 

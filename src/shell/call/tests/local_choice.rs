@@ -42,7 +42,7 @@ fn no_call_begins(s: &Scene, cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_call_that_would_begin_by_itself_does_not_begin_for_the_recognizer_on_this_computer(cx: &mut TestAppContext) {
-    // The explanation was read before and no system is read first (a Mac asks its recognizer at the first word): the call would begin at once, over the system's recognizer, unless the choice
+    // The explanation was read before and no system is read first (a window drawn for a test reads none): the call would begin at once, over the system's recognizer, unless the choice
     // is answered before anything is made.
     let s = scene(cx, "Claude Code", true);
     chose(&s, cx, VoiceRecognizer::Local);

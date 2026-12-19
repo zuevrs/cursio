@@ -55,6 +55,8 @@ pub enum CallPanelEvent {
     AllowOnline,
     /// A choice of the gear, made while the conversation goes (`Gear`).
     Choose(CallChoice),
+    /// Under what a conversation lacks before it begins: the system is read once more, in the same Thread, and the conversation begins if it can now. Nothing reads it for the person meanwhile.
+    Retry,
 }
 
 /// What the gear of the strip lets a person do with a conversation that is going, besides the ways that the strip has: the language and the voice are the settings' own and are written where the

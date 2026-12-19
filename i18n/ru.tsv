@@ -12590,3 +12590,8 @@ Text of the call	Текст звонка
 Take its card off, or attach the file again	Уберите его карточку или прикрепите файл снова
 Discard the unsent message of the voice call with {agent}? Do it again to confirm	Отбросить неотправленное сообщение голосового звонка с {agent}? Повторите, чтобы подтвердить
 Allow the microphone when macOS asks	Разрешите микрофон, когда macOS спросит
+Speech recognition on this Mac does not know the language of this Mac. Choose a language in Cursio Settings, Dictation, then try again.	Распознавание речи на этом Mac не знает язык этого Mac. Выберите язык в настройках Cursio, Диктовка, и повторите.
+Speech recognition on this Mac does not know {language}. Choose another language in Cursio Settings, Dictation, then try again.	Распознавание речи на этом Mac не знает язык «{language}». Выберите другой язык в настройках Cursio, Диктовка, и повторите.
+Speech recognition for {language} is not available just now. Turn on Dictation in System Settings, Keyboard, then try again.	Распознавание речи для языка «{language}» сейчас недоступно. Включите диктовку в системных настройках, Клавиатура, и повторите.
+{language} is not installed on this Mac, and your voice is set to stay on it. Add the language in System Settings, Keyboard, Dictation, or choose another one in Cursio Settings, Dictation, then try again. Turning off On this Mac there lets Apple's servers hear you instead.	Язык «{language}» не установлен на этом Mac, а ваш голос должен оставаться на нём. Добавьте язык в системных настройках, Клавиатура, Диктовка, или выберите другой в настройках Cursio, Диктовка, и повторите. Если выключить «На этом Mac» там же, вас будут слышать серверы Apple.
+Checked again. {words}	Проверено ещё раз. {words}

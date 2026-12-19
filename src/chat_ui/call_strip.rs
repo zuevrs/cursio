@@ -387,19 +387,29 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                     field: false,
                 };
             }
-            // A conversation that cannot begin offers no button that does nothing: the line says why, the one thing that mends it where a button can (`Fix`), and the way to put the strip away.
+            // A conversation that cannot begin offers no button that does nothing: the line says why, the thing that mends it where a button can (`Fix`, and Cursio's own settings where they mend it
+            // too), trying again once it is mended, and the way to put the strip away. Asking for a yes is the one thing that trying again would not do: the yes is its own button.
             if *place == Where::Nowhere {
                 let mut ways = Vec::new();
                 let fix = |probe: &'static str, label: &'static str, event: CallPanelEvent| Pressing { probe, label, event: Some(event), main: false, danger: false };
-                match lack.as_ref().map(|lack| lack.fix) {
-                    None | Some(Fix::Words) => {}
-                    Some(Fix::Microphone | Fix::Sound | Fix::OnlineSwitch | Fix::Languages) => {
-                        ways.push(fix("call-open-access", tr!("Open Windows Settings"), CallPanelEvent::OpenAccess));
+                let door = |mends: Fix| match mends {
+                    Fix::Words => None,
+                    Fix::Microphone => Some(fix("call-open-access", by_system(|| tr!("Allow in System Settings"), || tr!("Open Windows Settings")), CallPanelEvent::OpenAccess)),
+                    Fix::Sound | Fix::OnlineSwitch | Fix::Languages => Some(fix("call-open-access", by_system(|| tr!("Open System Settings"), || tr!("Open Windows Settings")), CallPanelEvent::OpenAccess)),
+                    Fix::OwnSettings => Some(fix("call-open-settings", tr!("Open Cursio Settings"), CallPanelEvent::OpenOwnSettings)),
+                    Fix::Consent => Some(fix("call-allow-online", tr!("Allow online"), CallPanelEvent::AllowOnline)),
+                };
+                if let Some(lack) = lack {
+                    ways.extend(door(lack.fix));
+                    if lack.own_settings_too && lack.fix != Fix::OwnSettings {
+                        ways.extend(door(Fix::OwnSettings));
                     }
-                    Some(Fix::OwnSettings) => ways.push(fix("call-open-settings", tr!("Open Cursio Settings"), CallPanelEvent::OpenOwnSettings)),
-                    Some(Fix::Consent) => ways.push(fix("call-allow-online", tr!("Allow online"), CallPanelEvent::AllowOnline)),
                 }
-                ways.push(not_now(true, tr!("Close")));
+                let again = lack.as_ref().is_some_and(|lack| lack.fix != Fix::Consent);
+                if again {
+                    ways.push(Pressing { probe: "call-retry", label: tr!("Try again"), event: Some(CallPanelEvent::Retry), main: true, danger: false });
+                }
+                ways.push(not_now(!again, tr!("Close")));
                 return Plan { sign: Sign::Warn, title: tr_f!("Talk with {agent}", agent = model.agent), note: place_of(model), said, warn: true, ways, levels: Vec::new(), live: false, field: false };
             }
             Plan {
@@ -590,6 +600,9 @@ impl ChatView {
             "call-resend",
             "call-discard",
             "call-open-access",
+            "call-open-settings",
+            "call-allow-online",
+            "call-retry",
             "call-begin",
             "call-details",
             "call-check-mic",

@@ -59,6 +59,8 @@ pub use ids::{Agent, Binding, Call, CaptureId, SpeechId, TurnId};
 pub use limits::{Fix, Lack, Limits, Place, Ready, Reading, chosen_lack, local_lack, local_reading, reading, recognition};
 #[cfg(any(windows, test))]
 pub use limits::{lack_of, ready_from};
+#[cfg(target_os = "macos")]
+pub use limits::{mac_says, ready_on_a_mac};
 pub use machine::{Effect, Input, Machine};
 pub use mic::SenseMic;
 pub use news::announcement;
