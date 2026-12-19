@@ -141,8 +141,9 @@ pub(super) fn thumbnail_of(side: f32, path: &str, called: Option<&str>, size: Op
     let faint = theme.text_faint;
     // A picture that is gone, or is not one that can be read, is the sign of a picture on the well: the thumbnail is still there to be taken off.
     let gone = move || div().size_full().flex().items_center().justify_center().child(glyph(assets::FILE_IMAGE, crate::controls::ICON, faint)).into_any_element();
-    // The picture rounds its own corners: a box clips to a rectangle.
-    let picture = img(crate::picture_cache::source(path)).absolute().inset_0().size_full().shaped(Form::Mark).object_fit(ObjectFit::Cover).with_fallback(gone);
+    // The picture rounds its own corners: a box clips to a rectangle. It is held at the size of the box and not of its file (`source_fitted`): a screenshot of a Retina screen is 20 MB of pixels and
+    // as much of texture, and the thumbnail of it shows a few kilobytes of that.
+    let picture = img(crate::picture_cache::source_fitted(path, (side, side))).absolute().inset_0().size_full().shaped(Form::Mark).object_fit(ObjectFit::Cover).with_fallback(gone);
     // The edge is laid over the picture (what comes later is in front), and takes no room.
     let rim = div().absolute().inset_0().shaped(Form::Mark).edged(design::edge_on(&theme, well));
     let remove = removal.map(|removal| remove_button(removal, format!("{name}-remove"), pencil.map(|pencil| (pencil, format!("{name}-mark"))), theme));

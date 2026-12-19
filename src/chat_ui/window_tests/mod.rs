@@ -1237,6 +1237,8 @@ mod pictures_given_back;
 mod pictures_idle_memory;
 // The screenshots that a Thread gives back once its list has been still, and the ones it keeps; a reader who turns back; the system's word (`pictures_far.rs`).
 mod pictures_far;
+// The thumbnails of a Thread and the card over one are held at the size of their box and not of their files, and two files of one name in two folders are two pictures (`thumbnails_fitted.rs`).
+mod thumbnails_fitted;
 // What the draft of a Thread is on the disk after quick edits, a clear, a draft put aside and a close before the pause in the typing is over (`draft_order.rs`).
 mod draft_order;
 // A pick of photos from a folder: each is judged by what is in it, one that needs no making goes as the path that was picked, one that is taken away or changed before it is made is refused in a line, and the message carries what the chips hold (`photos_picked.rs`).

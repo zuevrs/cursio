@@ -1310,8 +1310,6 @@ struct PicturePreview {
     /// What the file is, under the caption: the size of its picture and what it weighs (`peek::facts_words`).
     facts: Option<String>,
     gone: bool,
-    /// Whether the picture is held at the size of this box (`picture_cache::source_fitted`) and not at the size of its file: a card that is made for a picture that nobody asked to keep.
-    fitted: bool,
     theme: Theme,
 }
 
@@ -1327,7 +1325,8 @@ impl Render for PicturePreview {
         } else {
             // A file that has the name of a picture and is none (a pointer of Git LFS, a page that a download saved under that name) says so, and is not an empty box.
             let theme = self.theme;
-            let source = if self.fitted { crate::picture_cache::source_fitted(self.path.clone(), (280.0, 200.0)) } else { crate::picture_cache::source(self.path.clone()) };
+            // Held at the size of the box that shows it and not of its file (`picture_cache::source_fitted`): the card comes with a pointer that rests, and a Retina screenshot is 20 MB of pixels.
+            let source = crate::picture_cache::source_fitted(self.path.clone(), (280.0, 200.0));
             img(source)
                 .w(px(280.0))
                 .h(px(200.0))
@@ -1363,7 +1362,7 @@ fn picture_tip(path: PathBuf, caption: Option<String>, theme: Theme) -> impl Fn(
         // Looked at when the pointer has come to rest and the larger picture is asked for, not at each frame of the row, and asked on a thread of its own and waited for a blink (`stuck_disk`): a picture on a
         // mount that does not answer is not known to be gone, and the preview is made for it (its own reading is on another thread).
         let gone = crate::stuck_disk::exists_in("picture", &path) == Some(false);
-        cx.new(|_| PicturePreview { path, caption, facts: None, gone, fitted: false, theme }).into()
+        cx.new(|_| PicturePreview { path, caption, facts: None, gone, theme }).into()
     }
 }
 

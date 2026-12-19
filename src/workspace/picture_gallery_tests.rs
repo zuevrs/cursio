@@ -189,3 +189,21 @@ fn the_palette_offers_the_gallery_where_the_pane_in_front_is_a_thread_and_only_t
     assert_eq!(Command::OpenGallery.key_id(), Some("open-gallery"));
     assert_eq!(Command::OpenGallery.shortcut(), Some("\u{21e7}\u{2318}'"));
 }
+
+#[gpui_kit::test]
+fn the_tiles_of_the_gallery_and_the_thumbnails_under_it_hold_their_pictures_at_the_size_of_their_boxes_and_not_of_their_files(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("gallery-fitted");
+    // Pictures of 800 pixels across: far more than a tile of 168 points or a thumbnail of the Thread has room for.
+    let pictures: Vec<PathBuf> = [800, 801, 802].iter().map(|side| png(scratch.create(), *side)).collect();
+    let opened = open(cx, Some(&pictures));
+    press(cx, opened.1, KEY);
+    assert!(described(cx, &opened).contains("picture gallery: 3 pictures"), "the sheet lists the three pictures: {}", described(cx, &opened));
+    // Each picture is read, shrunk by the background and drawn again: a few frames of the window say all of it.
+    for _ in 0..3 {
+        settle(cx, opened.1);
+    }
+    let held = cx.update(|cx| crate::picture_cache::held_figures(cx));
+    let whole = crate::picture_cache::held_weight(800 * 800 * 4);
+    assert!(held.files.len() >= pictures.len(), "the pictures that the sheet and the Thread draw are held: {:?}", held.files);
+    assert!(held.counted * 2 < pictures.len() * whole, "{} bytes are held for {} pictures that would hold {whole} each if they were held whole", held.counted, pictures.len());
+}

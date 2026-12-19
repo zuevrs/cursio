@@ -934,6 +934,10 @@ mod bytes_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod far_window_tests;
 
+// A picture whose shrink ends after its Thread was closed, after the picture was let go of, or after the file was held again at another size (`arrived`).
+#[cfg(all(test, feature = "offscreen"))]
+mod late_tests;
+
 // The textures that a pane's pictures give back as the store lets go of them (they were asked in the tests of `term_images`).
 #[cfg(all(test, feature = "offscreen"))]
 mod retire_tests;

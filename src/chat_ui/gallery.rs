@@ -265,8 +265,9 @@ fn tile(picture: &ThreadPicture, at: usize, lit: bool, theme: Theme, this: &Enti
     let this = this.clone();
     let well = design::fill(&theme, Tone::Sunken);
     let faint = theme.text_faint;
+    // A file is held at the size of its tile and not of its file (`source_fitted`): a screenful of tiles of Retina screenshots was a screenful of pictures of 20 MB each.
     let source = match &picture.of {
-        Of::File(path) => crate::picture_cache::source(path.clone()),
+        Of::File(path) => crate::picture_cache::source_fitted(path.clone(), (TILE_W, TILE_H)),
         Of::Bytes(image) => crate::picture_cache::source_of_bytes(image),
     };
     let gone = move || div().size_full().flex().items_center().justify_center().child(glyph(assets::FILE_IMAGE, crate::controls::ICON, faint)).into_any_element();

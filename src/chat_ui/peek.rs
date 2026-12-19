@@ -426,11 +426,11 @@ impl ChatView {
                     crate::picture_cache::forget(cx, &info.path);
                 }
                 let (place, facts) = (target.place.clone(), facts_words(&info));
-                Look::Card(cx.new(|_| PicturePreview { path: info.path, caption: Some(place), facts: Some(facts), gone: false, fitted: true, theme }))
+                Look::Card(cx.new(|_| PicturePreview { path: info.path, caption: Some(place), facts: Some(facts), gone: false, theme }))
             }
             Some(Err(Why::Gone)) => {
                 let place = target.place.clone();
-                Look::Card(cx.new(|_| PicturePreview { path: target.path, caption: Some(place), facts: None, gone: true, fitted: true, theme }))
+                Look::Card(cx.new(|_| PicturePreview { path: target.path, caption: Some(place), facts: None, gone: true, theme }))
             }
             Some(Err(Why::TooBig | Why::TooLarge)) => Look::Note(tr!("Too large to preview"), Some(target.place)),
             Some(Err(Why::Outside | Why::Far | Why::NotAPicture)) | None => Look::Nothing,
