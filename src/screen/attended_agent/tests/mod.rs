@@ -9,6 +9,7 @@ mod mcp_tests;
 mod receipt_tests;
 mod recipe_tests;
 mod request_tests;
+mod result_tests;
 mod round_trip;
 mod scope_tests;
 mod who_tests;

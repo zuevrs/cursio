@@ -6,7 +6,7 @@
 
 use super::{Adapter, Code, Host};
 use serde_json::{Value, json};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// One element of the window.
 #[derive(Clone, Debug)]
@@ -69,6 +69,8 @@ struct Inner {
     stops: u32,
     pauses: u32,
     resumes: u32,
+    /// What happens, with nothing of the fake held, once it has answered an op of the word: a hand on the mouse, a window that closes, a lease that is taken back.
+    after: Vec<(String, Arc<dyn Fn() + Send + Sync>)>,
 }
 
 /// The fake backend: one window, a few elements, and a record of what reached it.
@@ -115,6 +117,7 @@ impl Fake {
                 stops: 0,
                 pauses: 0,
                 resumes: 0,
+                after: Vec::new(),
             }),
         }
     }
@@ -168,6 +171,11 @@ impl Fake {
     pub fn with_element(self, element: Element) -> Fake {
         locked(&self.inner).elements.push(element);
         self
+    }
+
+    /// Once the fake has answered a request of `op`, and with nothing of it held, `hook` runs: what the world does while the controller is still in the middle of that request.
+    pub fn after(&self, op: &str, hook: impl Fn() + Send + Sync + 'static) {
+        locked(&self.inner).after.push((op.to_string(), Arc::new(hook)));
     }
 
     /// The window's content changed: what was seen is old.
@@ -389,6 +397,18 @@ impl Inner {
 
 impl Adapter for Fake {
     fn handle(&self, request: &Value) -> Value {
+        let reply = self.answer(request);
+        let hooks: Vec<Arc<dyn Fn() + Send + Sync>> =
+            locked(&self.inner).after.iter().filter(|(op, _)| request["op"].as_str() == Some(op.as_str())).map(|(_, hook)| hook.clone()).collect();
+        for hook in hooks {
+            hook();
+        }
+        reply
+    }
+}
+
+impl Fake {
+    fn answer(&self, request: &Value) -> Value {
         let mut me = locked(&self.inner);
         me.seen.push(request.clone());
         // A backend takes no word from anybody but the controller: with no host beside the request it does nothing.

@@ -66,7 +66,7 @@ pub(super) struct Frame {
 }
 
 /// Whether two words are the same word to a person: the case and the space around it do not tell them apart.
-fn same(a: &str, b: &str) -> bool {
+pub(super) fn same(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 

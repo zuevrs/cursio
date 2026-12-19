@@ -7,6 +7,7 @@ use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// The tests that stand a controller in for the whole process (`install`) are one at a time: it is one controller for all of it, whichever file of tests stands it in.
 pub static ALONE: Mutex<()> = Mutex::new(());
@@ -41,6 +42,15 @@ impl Rig {
     }
 
     pub fn over(fake: Fake) -> Rig {
+        Rig::build(fake, None)
+    }
+
+    /// The same, with the controller told to look at the window again once a step was done, as the window's own process has it, and to wait for nothing before it does.
+    pub fn looking_after(fake: Fake) -> Rig {
+        Rig::build(fake, Some(Duration::ZERO))
+    }
+
+    fn build(fake: Fake, look_after: Option<Duration>) -> Rig {
         let fake = Arc::new(fake);
         let now = Arc::new(AtomicU64::new(1_000_000));
         let log = Arc::new(Mutex::new(Vec::new()));
@@ -75,6 +85,9 @@ impl Rig {
                 let log = log.clone();
                 move |what| log.locked().push(what.to_string())
             });
+        if let Some(wait) = look_after {
+            controller.look_after_steps(wait);
+        }
         let events = Arc::new(Mutex::new(Vec::new()));
         controller.subscribe({
             let events = events.clone();

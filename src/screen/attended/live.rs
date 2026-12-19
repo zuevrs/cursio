@@ -40,6 +40,11 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// How long after a step that was done the window is looked at again for what the step came to: a window takes a moment to show what a press did. It is long enough for a press
+/// that opens a menu or closes a sheet and short enough to go unnoticed in a run of steps; it is a guess that was not tuned against a real window. Tests do not wait.
+const LOOK_AFTER_MS: u64 = 350;
 
 /// The person's own switch for window control. It exists only where they switched it on.
 #[derive(Clone, Copy, Debug)]
@@ -219,6 +224,12 @@ impl Live {
     /// The controller, for what the window shows of the share and for the person's own answers to a question.
     pub fn controller(&self) -> &Arc<Controller> {
         &self.controller
+    }
+
+    /// A step that was done is looked at again a moment after it, and the answer to the agent says what the step came to (`Controller::look_after_steps`). The window's own process
+    /// asks for it once it has opened this; what is opened without it answers that a step was sent and nothing of the window after it.
+    pub fn look_after_steps(&self) {
+        self.controller.look_after_steps(Duration::from_millis(if cfg!(test) { 0 } else { LOOK_AFTER_MS }));
     }
 
     // ---- the Threads --------------------------------------------------------------------------------------------------------

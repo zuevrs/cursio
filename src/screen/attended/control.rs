@@ -6,6 +6,7 @@
 //! or a lease that is not as it was when the request began, is refused. `stop` and `pause` are the exception that proves it: they only take power
 //! away, so they never wait for a request that is in the middle of the window.
 
+mod after;
 mod replay;
 mod signal;
 mod spoken;
@@ -23,7 +24,8 @@ use super::{
 };
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 /// The longest a lease holds: a yes is for a task, not for a day.
 pub const MOST_LEASE_MS: u64 = 30 * 60 * 1000;
@@ -48,6 +50,8 @@ pub struct Controller {
     clock: Arc<dyn Fn() -> u64 + Send + Sync>,
     ids: Arc<dyn Fn(&str) -> String + Send + Sync>,
     log: Arc<dyn Fn(&str) + Send + Sync>,
+    /// How long to wait after a step that was done before the window is looked at again to tell the agent what it came to. Not set: it is not looked at again.
+    wait_after: OnceLock<Duration>,
     /// One request that touches the window at a time. `stop` and `pause` never take it: they change `desk` alone.
     turn: Mutex<()>,
     desk: Mutex<Desk>,
@@ -94,6 +98,7 @@ impl Controller {
             clock: Arc::new(wall_ms),
             ids: Arc::new(random_id),
             log: Arc::new(crate::screen::note),
+            wait_after: OnceLock::new(),
             turn: Mutex::new(()),
             desk: Mutex::new(Desk::default()),
             listeners: Mutex::new(Vec::new()),
@@ -129,6 +134,13 @@ impl Controller {
     pub fn with_log(mut self, log: impl Fn(&str) + Send + Sync + 'static) -> Controller {
         self.log = Arc::new(log);
         self
+    }
+
+    /// A step that was done is followed by a look at the window once `wait` has passed (a window takes a moment to show what a press did), and the answer to the agent says
+    /// what the step came to. Without this the answer says that the step was sent and nothing of the window after it. It is said once, when the controller is opened; a second
+    /// word is not heard.
+    pub fn look_after_steps(&self, wait: Duration) {
+        let _ = self.wait_after.set(wait);
     }
 
     fn now(&self) -> u64 {
@@ -693,7 +705,9 @@ impl Controller {
         Ok(())
     }
 
-    fn work(&self, asker: &Asker, request: &Request) -> Response {
+    /// A look, a point or a step of work. `verify` is whether a step that was done is looked at again for what it came to (a replay's steps are not: each one is
+    /// followed by the look that finds the next).
+    fn work(&self, asker: &Asker, request: &Request, verify: bool) -> Response {
         let Some(adapter) = self.adapter.clone() else { return not_connected("the window backend").into() };
         if asker.caller == Caller::Bot {
             return Refusal::new(Code::BotPrepares, "a bot prepares and does not look at a window or work one").into();
@@ -787,6 +801,21 @@ impl Controller {
         let done = self.ask(&adapter, &sent);
         match self.reconcile(&lease, &done, matches!(intent, Intent::Work(_))) {
             Ok(()) => {
+                // A step that was done is looked at once more, so that the agent is told what it came to and not only that it was sent. A lease that lapsed while the
+                // step was under way leaves nothing to look under, and is told as that: nothing is kept of the step, and no word of success is given for it.
+                let after = if verify && done.ok && matches!(intent, Intent::Work(_)) {
+                    match self.look_after(&adapter, asker, &lease, request, epoch) {
+                        Ok(after) => after,
+                        Err(lapsed) => {
+                            // Not a success and not a step that was not made either: it went out, and the answer says so for the agent that must not make it twice.
+                            let mut said = Response::from(lapsed);
+                            said.evidence = Some(json!({ "sent": true }));
+                            return said;
+                        }
+                    }
+                } else {
+                    None
+                };
                 if done.ok {
                     if let (Intent::Work(action), Some(selector)) = (&intent, &request.selector) {
                         self.keep_step(&asker.thread, selector, &target, action);
@@ -800,7 +829,11 @@ impl Controller {
                         }
                     });
                 }
-                self.told(&lease, done, None)
+                let mut said = self.told(&lease, done, None);
+                if let Some(after) = after {
+                    after.tell(&mut said);
+                }
+                said
             }
             Err(refusal) => refusal.into(),
         }

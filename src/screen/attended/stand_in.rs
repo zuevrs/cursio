@@ -97,6 +97,11 @@ impl Machine {
         }
     }
 
+    /// The same over a Mac's adapter of the test's own, which keeps what it was asked in `asked`.
+    pub fn over(asked: Arc<Mutex<Vec<Value>>>, mac: impl Fn(&Value) -> Value + Send + Sync + 'static) -> Machine {
+        Machine { mac: Box::new(mac), asked, ..Machine::new() }
+    }
+
     pub fn said(&self) -> Vec<String> {
         self.log.locked().clone()
     }

@@ -8,8 +8,11 @@
 
 use super::station::Station;
 use crate::screen::attended::Code;
+use missed::Missed;
 use serde_json::{Value, json};
 use std::sync::Arc;
+
+mod missed;
 
 /// How far up the programs are followed: a tool of an agent is a handful of programs under the pane's own, and a chain longer than this is not one.
 const MOST_UP: usize = 64;
@@ -66,24 +69,64 @@ pub struct Relay {
     station: Arc<Station>,
     kin: Arc<dyn Kin>,
     seats: Arc<dyn Seats>,
+    /// What steps came to whose answer could not be written back, for the Thread whose they were (see `missed`).
+    missed: Missed,
+}
+
+/// The answer to a call, with what is needed to tell what became of it: written back, or not.
+pub struct Answered {
+    /// The line to write back.
+    pub text: String,
+    /// The Thread that made the call and what it asked, where the call had a sender and was one.
+    call: Option<(String, Value)>,
+    /// The answer as the tool made it, and what earlier answers it carries.
+    envelope: Value,
+    carried: Vec<Value>,
+}
+
+impl Answered {
+    /// A refusal of the relay's own: no Thread made the call, or its words were not read.
+    fn refusal(text: String) -> Answered {
+        Answered { envelope: serde_json::from_str(&text).unwrap_or(Value::Null), text, call: None, carried: Vec::new() }
+    }
 }
 
 impl Relay {
     pub fn new(station: Arc<Station>, kin: Arc<dyn Kin>, seats: Arc<dyn Seats>) -> Arc<Relay> {
-        Arc::new(Relay { station, kin, seats })
+        Arc::new(Relay { station, kin, seats, missed: Missed::default() })
     }
 
     /// The answer, as one line, to the call that is `line` (one JSON object: the arguments of the tool) on a connection that the system says `peer` is on the other end of. The
     /// sender is told first, from the connection; a call that has none is refused and its words are not read.
+    #[cfg(test)]
     pub fn answer(&self, peer: Option<u32>, line: &str) -> String {
+        self.answer_for(peer, line).text
+    }
+
+    /// The same, with what is needed to say that the answer was never written back (`undelivered`). An answer that goes to a Thread that was missed earlier carries what it missed.
+    pub fn answer_for(&self, peer: Option<u32>, line: &str) -> Answered {
         let thread = match sender_of(peer, self.kin.as_ref(), self.seats.as_ref()) {
             Ok(thread) => thread,
-            Err(why) => return refused(Code::NotConnected, why),
+            Err(why) => return Answered::refusal(refused(Code::NotConnected, why)),
         };
         let Ok(arguments @ Value::Object(_)) = serde_json::from_str::<Value>(line.trim()) else {
-            return refused(Code::BadRequest, "a call is one JSON object: the arguments of the tool");
+            return Answered::refusal(refused(Code::BadRequest, "a call is one JSON object: the arguments of the tool"));
         };
-        self.station.relay(&thread, &arguments).to_string()
+        let mut envelope = self.station.relay(&thread, &arguments);
+        let mut carried = self.missed.take(&thread);
+        if !carried.is_empty() && !missed::carry(&mut envelope, &carried) {
+            // An answer that cannot take them is not the one to be told in: they wait for the next.
+            self.missed.put_back(&thread, std::mem::take(&mut carried));
+        }
+        Answered { text: envelope.to_string(), call: Some((thread, arguments)), envelope, carried }
+    }
+
+    /// The answer `told` could not be written back: the program that asked was gone, or did not wait. What it carried, and what it says of a step that went out, are kept for the
+    /// Thread whose call it was, so that the next answer to that Thread says what the step came to and the agent does not make it twice.
+    pub fn undelivered(&self, told: Answered) {
+        let Some((thread, arguments)) = &told.call else { return };
+        self.missed.put_back(thread, told.carried.clone());
+        self.missed.keep(thread, arguments, &told.envelope);
     }
 }
 
@@ -91,5 +134,7 @@ impl Relay {
 mod tests;
 #[cfg(test)]
 mod builds;
+#[cfg(test)]
+mod lost_tests;
 #[cfg(test)]
 mod new_build_tests;

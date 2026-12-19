@@ -975,7 +975,9 @@ fn attended_help() -> String {
          It says nothing of who you are, which Thread you are in or which window is lent: the window's own process knows that from the pane this command runs in, and a call that names them is not believed.\n\
          Nothing is lent until the person says Go in your Thread, and what is lent is one window. A call before the Go, after a Stop, after the person has taken the window back, while they hold it, \
          and from the pane of another Thread is refused, and nothing is done. A step that works the window waits for the person's yes on their screen.\n\
-         Exit 0 when the tool did what was asked, 1 when it answered that it did not (its answer says why), 2 when window control does not answer here.\n\n\
+         Exit 0 when the tool did what was asked, 1 when it answered that it did not (its answer says why), 2 when window control does not answer here. \
+         A call that was said and not answered (2, and the message says so) may have been carried out all the same: look at the window before you make it again, \
+         and the next answer says what a step came to whose answer you did not get.\n\n\
          The input of the call:\n{input}\n",
         title = said("title"),
         description = said("description"),
@@ -1000,8 +1002,14 @@ fn attended_command(rest: &[String]) -> Done {
         .take(relay_system::MOST_CALL)
         .read_to_string(&mut call)
         .map_err(|error| format!("could not read the call: {}", crate::io_words::why(&error)))?;
-    let answer = relay_system::speak(&relay_system::socket_path(), &call)
-        .map_err(|error| format!("window control does not answer here: {}", crate::io_words::why(&error)))?;
+    let answer = relay_system::speak_for(&relay_system::socket_path(), &call).map_err(|spoke| match spoke {
+        relay_system::Spoke::NotSent(error) => format!("window control does not answer here: {}", crate::io_words::why(&error)),
+        // Said, and not answered: the step may have been carried out all the same, and a second one of it must not be made on a guess.
+        relay_system::Spoke::Unanswered(error) => format!(
+            "window control did not answer the call ({}): it may have been carried out all the same. Look at the window before you make it again",
+            crate::io_words::why(&error)
+        ),
+    })?;
     let failed = match serde_json::from_str::<serde_json::Value>(&answer) {
         Ok(told) => told.get("isError").and_then(serde_json::Value::as_bool).unwrap_or(false),
         Err(_) => true,

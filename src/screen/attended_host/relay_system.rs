@@ -1,7 +1,7 @@
 //! The relay's door on this computer: a private socket in the window's process that the tool's program speaks to, one line in and one line out, and the system's two words that
 //! make the line's sender known (`peer::pid`, `procinfo::parent_of`). What is read of a call is what the tool sends; who sends it is read from the connection (`relay::sender_of`).
 
-use super::relay::{Kin, Relay};
+use super::relay::{Answered, Kin, Relay};
 use std::io::{self, BufRead as _, Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -54,19 +54,44 @@ pub fn start(relay: Arc<Relay>, path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// What a program in a pane says to window control: one call, and the one line that comes back. The door knows who is calling from the connection; nothing in the call says it.
-pub fn speak(path: &Path, call: &str) -> io::Result<String> {
-    let mut stream = UnixStream::connect(path)?;
-    stream.set_write_timeout(Some(SAY_WITHIN))?;
-    stream.set_read_timeout(Some(WAIT_FOR_THE_ANSWER))?;
-    stream.write_all(call.trim().as_bytes())?;
-    stream.write_all(b"\n")?;
+/// Why a call got no answer. What the window's process did with it differs: a call that was never said did nothing, and one that was said and not answered may have been carried out.
+#[derive(Debug)]
+pub enum Spoke {
+    /// The call never reached the door whole: nothing was done.
+    NotSent(io::Error),
+    /// The call was said and no answer came back (the door hung up, or the time was over): the window's process may have carried it out all the same.
+    Unanswered(io::Error),
+}
+
+#[cfg(test)]
+impl Spoke {
+    pub fn error(self) -> io::Error {
+        match self {
+            Spoke::NotSent(error) | Spoke::Unanswered(error) => error,
+        }
+    }
+}
+
+/// What a program in a pane says to window control: one call, and the one line that comes back, or whether the call was said at all. The door knows who is calling from the
+/// connection; nothing in the call says it.
+pub fn speak_for(path: &Path, call: &str) -> Result<String, Spoke> {
+    let mut stream = UnixStream::connect(path).map_err(Spoke::NotSent)?;
+    stream.set_write_timeout(Some(SAY_WITHIN)).map_err(Spoke::NotSent)?;
+    stream.set_read_timeout(Some(WAIT_FOR_THE_ANSWER)).map_err(Spoke::NotSent)?;
+    stream.write_all(call.trim().as_bytes()).map_err(Spoke::NotSent)?;
+    stream.write_all(b"\n").map_err(Spoke::NotSent)?;
     let mut answer = String::new();
-    io::BufReader::new((&stream).take(MOST_ANSWER)).read_line(&mut answer)?;
+    io::BufReader::new((&stream).take(MOST_ANSWER)).read_line(&mut answer).map_err(Spoke::Unanswered)?;
     if !answer.ends_with('\n') {
-        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the door hung up without an answer"));
+        return Err(Spoke::Unanswered(io::Error::new(io::ErrorKind::UnexpectedEof, "the door hung up without an answer")));
     }
     Ok(answer.trim_end().to_string())
+}
+
+/// What a program in a pane says to window control: one call, and the one line that comes back, for what has no use for whether the call was said.
+#[cfg(test)]
+pub fn speak(path: &Path, call: &str) -> io::Result<String> {
+    speak_for(path, call).map_err(Spoke::error)
 }
 
 fn serve(relay: &Arc<Relay>, listener: &UnixListener) {
@@ -94,12 +119,20 @@ fn call(relay: &Relay, mut stream: UnixStream) {
     if said.is_err() || !line.ends_with('\n') {
         return;
     }
-    let answer = relay.answer(peer, &line);
-    let _ = stream.write_all(answer.as_bytes());
-    let _ = stream.write_all(b"\n");
+    deliver(relay, &mut stream, relay.answer_for(peer, &line));
+}
+
+/// Writes the answer to the program that asked. One that cannot be written (the program was stopped, or did not wait) was made all the same, and the step it tells of was carried out:
+/// the relay keeps it for the Thread, whose next answer says so.
+fn deliver(relay: &Relay, out: &mut impl io::Write, told: Answered) {
+    if out.write_all(told.text.as_bytes()).and_then(|()| out.write_all(b"\n")).is_err() {
+        relay.undelivered(told);
+    }
 }
 
 #[cfg(test)]
 mod cli_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod undelivered_tests;

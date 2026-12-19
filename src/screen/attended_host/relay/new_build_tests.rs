@@ -29,6 +29,8 @@ use serde_json::json;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+mod verified_tests;
+
 /// How programs came to run: a table of each program and the one that started it.
 struct Tree(HashMap<u32, u32>);
 

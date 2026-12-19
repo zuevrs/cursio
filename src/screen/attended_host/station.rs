@@ -230,6 +230,7 @@ impl Station {
     fn open_for(&self, owner: &str, facts: &ThreadFacts) -> Result<Task, String> {
         let policy = GuardPolicy::new(Arc::new(Looking { station: self.me.clone(), platform: self.platform.clone() }));
         let live = Live::open(Consent::when(true), Some(policy.clone()), self.platform.clone(), self.agent.clone()).map_err(|refusal| refusal.reason)?;
+        live.look_after_steps();
         policy.attach(live.controller());
         if let Err(refusal) = live.thread_began(owner, &facts.agent, &facts.initialize, facts.a_person_is_at_it) {
             live.close();

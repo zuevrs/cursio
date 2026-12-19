@@ -32,6 +32,19 @@
 //! (what was seen or done), and the next `lease`, `window`, `generation`, `frame` to give back. Only `ok: true` is a yes: a reply that is not an
 //! object, has no `ok`, or has another kind of `ok` is a no.
 //!
+//! ## What an act answers
+//!
+//! An `act` that was done is not answered with a bare yes. A controller that is told to (`look_after_steps`) looks at the window once more, after a moment and with nothing
+//! named, and the answer says what the step came to in `evidence.result`: `status` is `changed` (the window shows other than it did), `unchanged` (it looks as it did, which is
+//! no failure: a step may show nothing, or take a moment), `gone` (the window is not there any more, or is another one now, and the lease went with it) or `unverified` (nobody
+//! could look, and `why` says so). The tree of that look is the window's words and goes to the agent's adapter alone, which reads it as it reads every tree and tells the agent the
+//! element it worked as it is now and what came and went; the agent looks again before its next step. The element is found again by what it is, never by the handle of an older look: in
+//! the next build of a program (another window, another generation) a step is found again by role and name, where two are alike nothing is done until the agent says which, and the
+//! answer is for the window as it is then. A lease that is held back or ends while the step is under way, or before the
+//! look after it, is no success: the answer is not `ok`, has the code of what lapsed and `evidence.sent: true` (the step went out: do not make it twice, look at the window), and
+//! nothing is kept of the step for a recipe. A step that was refused or failed is not looked at after, and a replay's steps are not either: each one is followed by the look that finds
+//! the next.
+//!
 //! ## What the host adds, and the agent cannot
 //!
 //! The controller adds `"host"` to what it forwards (`Host`; `Host::of(&request)` reads it): the Thread it authenticated (never the one the agent
@@ -163,6 +176,8 @@ pub mod fake;
 pub mod rig;
 #[cfg(test)]
 pub mod stand_in;
+#[cfg(test)]
+mod after_tests;
 #[cfg(test)]
 mod approval_tests;
 #[cfg(test)]

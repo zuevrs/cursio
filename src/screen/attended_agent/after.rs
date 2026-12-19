@@ -1,0 +1,185 @@
+//! What the agent is told of the window after a step that worked it: not only that the step was done, but what the window showed once it was.
+//!
+//! The core presses and then looks again, and says what the look came to (`evidence.result`: `changed`, `unchanged`, `gone` or `unverified`, and why where nothing could be
+//! seen) with the tree of that look. This reads that tree the way every tree is read (`scoped::scope`: nothing protected, nothing placed, every word marked as the window's own),
+//! finds the element that was worked and what came and went in the window, and gives the agent that in a few words. The tree itself is not given on and its frame is not
+//! remembered: what the agent acts on next it looks at again.
+//!
+//! A step that was done is always answered with a result, so that no answer to a step is a bare yes: where the core did not look, or the look cannot be read, the result is
+//! `unverified` and says so. `unchanged` is no failure (a step may show nothing, or take a moment): it only says that the window looks as it did.
+
+use super::request::{Request, clean};
+use super::scoped::{Frame, NOTE, Node, same, scope};
+use serde_json::{Map, Value, json};
+use std::collections::HashMap;
+
+/// The most elements that are named, of those that came and of those that went, each.
+const MOST_NAMED: usize = 6;
+
+/// The longest name of such an element.
+const MOST_NAME: usize = 80;
+
+/// The longest words of why nothing is known of what the step did.
+const MOST_WHY: usize = 240;
+
+/// What the core said when it was not asked, or said nothing of: the step was done and nobody looked.
+const NOT_LOOKED: &str = "the window was not looked at after the step: look again before you rely on it";
+
+/// The result of a step that was done, for `evidence.result` of the answer to the agent: what the core said it came to, and, where the window was seen, the element that was worked
+/// as it is now (`before` is the frame the step was made in, `node` the element and `alike` which of its likes it was) and what came and went.
+pub(super) fn of(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, alike: Option<usize>) -> Value {
+    let told = said.get("evidence").and_then(|evidence| evidence.get("result")).and_then(Value::as_object);
+    let word = |key: &str| told.and_then(|told| told.get(key)).and_then(Value::as_str).map(|text| clean(text, MOST_WHY)).filter(|text| !text.is_empty());
+    let mut out = Map::new();
+    match word("status").as_deref() {
+        Some(status @ ("changed" | "unchanged")) => {
+            out.insert("status".into(), status.into());
+            match seen(said, request, before, node, alike) {
+                Ok(facts) => out.extend(facts),
+                Err(why) => {
+                    out.insert("why".into(), clean(&why, MOST_WHY).into());
+                }
+            }
+        }
+        Some("gone") => {
+            out.insert("status".into(), "gone".into());
+            out.insert("why".into(), word("why").unwrap_or_else(|| "the window is not there any more".to_string()).into());
+        }
+        Some("unverified") => {
+            out.insert("status".into(), "unverified".into());
+            out.insert("why".into(), word("why").unwrap_or_else(|| NOT_LOOKED.to_string()).into());
+            if let Some(code) = word("code") {
+                out.insert("code".into(), code.into());
+            }
+        }
+        _ => {
+            out.insert("status".into(), "unverified".into());
+            out.insert("why".into(), NOT_LOOKED.into());
+        }
+    }
+    Value::Object(out)
+}
+
+/// Puts `result` into the evidence of `answer`, in the place of what a core said there.
+pub(super) fn attach(answer: &mut Value, result: Value) {
+    let Some(map) = answer.as_object_mut() else { return };
+    let evidence = map.entry("evidence").or_insert_with(|| Value::Object(Map::new()));
+    if let Some(evidence) = evidence.as_object_mut() {
+        evidence.insert("result".into(), result);
+    }
+}
+
+/// What the look after the step showed: the element as it is, and what came and went. Or why it cannot be said.
+fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, alike: Option<usize>) -> Result<Map<String, Value>, String> {
+    let raw = said.get("tree").ok_or("what the window showed after the step was not given")?;
+    let generation = request.generation.as_deref().unwrap_or_default();
+    let (after, shown) = scope(raw, request.window.as_deref(), generation, request.scope)
+        .map_err(|refused| format!("what the window showed after the step could not be read: {}", refused.reason))?;
+    let mut out = Map::new();
+    out.insert("target".into(), target(&after, &shown, node, alike));
+    if let Some(before) = before {
+        let (came, went) = (newer(&after, before), newer(before, &after));
+        let omitted = came.len().saturating_sub(MOST_NAMED) + went.len().saturating_sub(MOST_NAMED);
+        for (key, nodes) in [("appeared", came), ("gone", went)] {
+            if !nodes.is_empty() {
+                out.insert(key.into(), nodes.into_iter().take(MOST_NAMED).map(named).collect::<Vec<_>>().into());
+            }
+        }
+        if omitted > 0 {
+            out.insert("more".into(), omitted.into());
+        }
+    }
+    if shown.get("truncated").and_then(Value::as_bool) == Some(true) {
+        out.insert("partial".into(), true.into());
+    }
+    out.insert("note".into(), NOTE.into());
+    Ok(out)
+}
+
+/// What an element is, in a list: its role and its name, cut.
+fn named(node: &Node) -> Value {
+    json!({ "role": clean(&node.role, 40), "name": clean(&node.name, MOST_NAME) })
+}
+
+/// The word of an element in a list of those that came or went: what it is and what it is called, as a person would say two of them were alike. One without a name is not named.
+fn key(node: &Node) -> Option<(String, String)> {
+    let name = node.name.trim();
+    (!name.is_empty()).then(|| (node.role.trim().to_lowercase(), name.to_lowercase()))
+}
+
+/// The elements of `of` that `against` has fewer of, each of a kind once, in the order of the tree: what is there now that was not there, or what was there that is not.
+fn newer<'a>(of: &'a Frame, against: &Frame) -> Vec<&'a Node> {
+    let mut had: HashMap<(String, String), usize> = HashMap::new();
+    for node in &against.nodes {
+        if let Some(key) = key(node) {
+            *had.entry(key).or_default() += 1;
+        }
+    }
+    let mut now: HashMap<(String, String), usize> = HashMap::new();
+    let mut listed: Vec<&Node> = Vec::new();
+    for node in &of.nodes {
+        let Some(key) = key(node) else { continue };
+        let count = now.entry(key.clone()).or_default();
+        *count += 1;
+        // The element that is beyond what the other frame had is the one that is new; it is told once, however many came.
+        if *count == had.get(&key).copied().unwrap_or(0) + 1 {
+            listed.push(node);
+        }
+    }
+    listed
+}
+
+/// The element that was worked, as the window shows it now: found again by what it is (the id of one frame is no handle in another), told where it cannot be told from its likes,
+/// and with what the tree gives of it that is not protected.
+fn target(after: &Frame, shown: &Value, node: &Node, alike: Option<usize>) -> Value {
+    let likes: Vec<&Node> = after.nodes.iter().filter(|other| same(&other.role, &node.role) && same(&other.name, &node.name)).collect();
+    let found = if node.name.trim().is_empty() {
+        // One with no name has nothing to be found by but its place in the tree: the same handle of the same kind is taken for it.
+        after.nodes.iter().find(|other| other.id == node.id && same(&other.role, &node.role))
+    } else {
+        match likes.len() {
+            0 => None,
+            1 => Some(likes[0]),
+            _ => alike.and_then(|at| likes.get(at).copied()).or_else(|| likes.iter().copied().find(|other| other.id == node.id)),
+        }
+    };
+    let Some(found) = found else {
+        // Said without a guess: a window that was drawn again may hold the element twice or not at all, and the agent that looks again can tell which of them it is.
+        let why = if likes.len() > 1 {
+            "more than one element is like it now, and none can be told for it: look again and say which"
+        } else {
+            "no element is like it now: look again to see what became of it"
+        };
+        return json!({ "found": false, "role": clean(&node.role, 40), "name": clean(&node.name, MOST_NAME), "why": why });
+    };
+    let mut facts = Map::new();
+    facts.insert("found".into(), true.into());
+    facts.insert("role".into(), clean(&found.role, 40).into());
+    if !found.name.is_empty() {
+        facts.insert("name".into(), clean(&found.name, MOST_NAME).into());
+    }
+    if let Some(drawn) = find(&shown["root"], &found.id) {
+        if drawn.get("enabled").and_then(Value::as_bool) == Some(false) {
+            facts.insert("enabled".into(), false.into());
+        }
+        if drawn.get("focused").and_then(Value::as_bool) == Some(true) {
+            facts.insert("focused".into(), true.into());
+        }
+        // The tree holds a value only where it is not protected: what it holds is what may be told.
+        if let Some(value) = drawn.get("value").filter(|value| !found.protected && !value.is_null()) {
+            facts.insert("value".into(), value.clone());
+        }
+    }
+    if found.protected {
+        facts.insert("protected".into(), true.into());
+    }
+    Value::Object(facts)
+}
+
+/// The element of a tree, as the agent is given it, that has this id.
+fn find<'a>(drawn: &'a Value, id: &str) -> Option<&'a Value> {
+    if drawn.get("id").and_then(Value::as_str) == Some(id) {
+        return Some(drawn);
+    }
+    drawn.get("children").and_then(Value::as_array)?.iter().find_map(|child| find(child, id))
+}

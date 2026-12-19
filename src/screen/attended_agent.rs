@@ -22,7 +22,10 @@
 //! - A picture is given to the Thread that asked for it and to nobody else: one that was bound again (its agent was switched), let go of (it ended), or made to look again
 //!   (the window was paused or given back) while the picture was being made is not given and is not counted. What is given is one image part of the result, and never
 //!   the text of its pixels or a path (`mcp::result`).
+//! - A step that was carried out is answered with what it came to (`evidence.result`, see `after`): the window changed, did not, is gone, or was not seen after it,
+//!   and where it was seen, the element that was worked as it is now and what came and went. It is never answered with a bare yes.
 
+mod after;
 pub(crate) mod capabilities;
 mod counts;
 mod images;
@@ -314,12 +317,24 @@ impl Attended {
                 return reply::refusal(&Refused::new("protected", "a password or a secret is typed by the person, never by an agent"));
             }
         }
-        let said = self.forward(request, Some(&node));
+        let raw = self.ask_core(to_core(request, Some(&node)));
+        let mut said = reply::from_core(&raw);
         if let Some(action) = action
             && said.get("ok").and_then(Value::as_bool) == Some(true)
-            && let Some(held) = self.threads().get_mut(&request.thread)
         {
-            held.journal.note(&node, alike, action);
+            let before = {
+                let mut threads = self.threads();
+                let held = threads.get_mut(&request.thread);
+                match held {
+                    Some(held) => {
+                        held.journal.note(&node, alike, action);
+                        held.frames.of(frame, request.window.as_deref(), request.generation.as_deref()).ok().cloned()
+                    }
+                    None => None,
+                }
+            };
+            // The step was carried out: the agent is told what it came to, which is that the window changed or did not, or that nobody looked.
+            after::attach(&mut said, after::of(&raw, request, before.as_ref(), &node, alike));
         }
         said
     }
