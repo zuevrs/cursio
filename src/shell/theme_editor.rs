@@ -35,6 +35,7 @@ impl Shell {
             open.view.update(cx, |view, cx| view.take_keyboard(window, cx));
             return;
         }
+        self.put_back_the_looks_that_are_tried(window, cx);
         let Some(workspace) = self.workspace() else { return };
         let (theme, base) = {
             let workspace = workspace.read(cx);
@@ -58,6 +59,7 @@ impl Shell {
             self.in_settings_window(cx, |settings, _, cx| settings.fail(tr!("Close the scheme editor to import a theme").to_string(), cx));
             return;
         }
+        self.put_back_the_looks_that_are_tried(window, cx);
         let Some(workspace) = self.workspace() else { return };
         let (theme, base) = {
             let workspace = workspace.read(cx);
@@ -71,6 +73,13 @@ impl Shell {
         self.theme_editor = Some(OpenEditor { view, on: workspace, flipped: None, back_to, _events: events });
         self.wear_colours(&wanted, window, cx);
         cx.notify();
+    }
+
+    /// A look that the settings were still trying on the windows when the sheet is opened is put back on every computer: the keys of the settings leave a look on until Escape or until
+    /// the page is left, and while the sheet is open the settings' trying is not worn (`try_looks`), so what it said afterwards to put the windows back would be heard by none, and the
+    /// computers that the sheet does not preview in would keep a look that nobody chose. The window the sheet is over goes back to the look the sheet is made on.
+    fn put_back_the_looks_that_are_tried(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.try_looks(None, window, cx);
     }
 
     /// The sheet is put away, and the window it made the preview in goes back to the look it wore before the first colour was tried.

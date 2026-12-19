@@ -393,7 +393,7 @@ impl Workspace {
 
     /// What a window for an agent of this window is made of, given the window that this workspace is in: the new one stands where that one is, a little down and to the right.
     pub(in crate::workspace) fn agent_setup(&self, window: &Window, cx: &Context<Self>) -> Setup {
-        let scheme = crate::theme::schemes::find(self.theme.scheme).unwrap_or_else(|| crate::theme::schemes::default_for(self.theme.appearance));
+        let scheme = self.scheme_for_a_new_window();
         let out = cx.try_global::<AgentWindows>().map_or(0, |open| open.0.iter().filter(|id| **id != window.window_handle().window_id()).count());
         // The display it opens on, and what that has for windows in the system's count of places (`agent_bounds`). A window whose display is no longer among the ones there are (a monitor was
         // unplugged and the system has not yet said where the window went) is put on the main one, so that the new window is never fitted to a screen that is gone.

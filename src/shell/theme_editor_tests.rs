@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::config::{Config, State, ThemeChoice};
-use crate::session::Session;
+use crate::session::{Held, Session};
 use crate::settings_ui::SettingsEvent;
 use crate::theme::custom::edit::{TRYING_ID, Well};
 use crate::theme::schemes;
@@ -287,6 +287,129 @@ fn the_system_turning_while_the_sheet_is_open_leaves_its_colours_on_the_window_a
     assert_eq!(worn(cx, &o), (TRYING_ID, rgb(0xd0, 0xe8, 0xff)), "the colours are the sheet's while it is open: the system turning does not take them from under it");
     ask(cx, &o, |shell, window, cx| shell.close_theme_editor(window, cx));
     assert_eq!(worn(cx, &o).0, schemes::default_for(Appearance::Dark).id, "and the window is on the side that the system is on when the sheet is put away");
+}
+
+#[gpui_kit::test]
+fn the_settings_taken_up_again_while_the_sheet_previews_colours_leave_the_colours_on_the_window(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    ask(cx, &o, |shell, window, cx| shell.open_theme_editor(false, window, cx));
+    typed(cx, &o, Well::Background, "#102030");
+    assert_eq!(worn(cx, &o), (TRYING_ID, rgb(0x10, 0x20, 0x30)));
+    // Another window, or a hand, wrote a word of the file that dresses the window again, and the file is taken up while the sheet is open.
+    let config = Config { text_contrast: crate::config::TextContrast::Higher, ..Config::default() };
+    ask(cx, &o, |shell, window, cx| shell.apply_config(config, window, cx));
+    assert_eq!(worn(cx, &o), (TRYING_ID, rgb(0x10, 0x20, 0x30)), "the colours are the sheet's: the file taken up does not put Cursio's own look in their place");
+    // The next colour typed is worn as ever, and closing puts back the look that was worn, which a save of the settings would still write.
+    typed(cx, &o, Well::Accent, "#ff8040");
+    assert_eq!(worn(cx, &o), (TRYING_ID, rgb(0x10, 0x20, 0x30)));
+    ask(cx, &o, |shell, window, cx| shell.close_theme_editor(window, cx));
+    assert_eq!(worn(cx, &o).0, "nord", "the look that was worn is back");
+    let kept = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).kept_look().id);
+    assert_eq!(kept, "nord");
+}
+
+/// The control of the one above: with no sheet open the same file taken up dresses the look that is worn, as it always did.
+#[gpui_kit::test]
+fn the_settings_taken_up_again_with_no_sheet_open_dress_the_look_that_is_worn(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    let config = Config { text_contrast: crate::config::TextContrast::Higher, ..Config::default() };
+    ask(cx, &o, |shell, window, cx| shell.apply_config(config, window, cx));
+    assert_eq!(worn(cx, &o), ("nord", nord().term.bg));
+}
+
+/// A theme of VS Code is brought in and looked at, a second look is pointed at in the settings beside the sheet, the file is taken up by another window, and the save is cancelled:
+/// the window wears the colours of the file all along, and the look it wore is back at the end, as is the look that a save of the settings would write.
+#[gpui_kit::test]
+fn a_theme_of_vs_code_under_review_keeps_the_window_over_a_second_look_and_a_file_taken_up_and_a_cancelled_save_puts_the_look_back(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    let before = worn(cx, &o);
+    ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
+    let settings = o.shell.read_with(cx, |shell, _| shell.settings_view()).expect("the settings are open");
+    ask(cx, &o, |shell, window, cx| shell.open_theme_review(moonlit(), window, cx));
+    let reviewing = (TRYING_ID, rgb(0x1f, 0x1f, 0x1f));
+    assert_eq!(worn(cx, &o), reviewing, "the window wears the colours that the file gave");
+    cx.update(|cx| settings.update(cx, |_, cx| cx.emit(SettingsEvent::TryLook(Some(ThemeChoice::Light)))));
+    assert_eq!(worn(cx, &o), reviewing, "a second look that the pointer is on is not worn while the sheet is");
+    let config = Config { text_contrast: crate::config::TextContrast::Higher, ..Config::default() };
+    ask(cx, &o, |shell, window, cx| shell.apply_config(config, window, cx));
+    assert_eq!(worn(cx, &o), reviewing, "nor does the file taken up put Cursio's own look in their place");
+    cx.update(|cx| settings.update(cx, |_, cx| cx.emit(SettingsEvent::TryLook(None))));
+    assert_eq!(worn(cx, &o), reviewing, "and the pointer leaving the looks does not put the first look back from under the sheet");
+    ask(cx, &o, |shell, window, cx| shell.close_theme_editor(window, cx));
+    assert!(the_sheet(cx, &o).is_none());
+    assert_eq!(worn(cx, &o).0, before.0, "the save is cancelled: the window is in the look it wore");
+    let kept = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).kept_look().id);
+    assert_eq!(kept, "nord", "which a save of the settings would still write");
+}
+
+/// A computer is reached as the shell does it (`far_tabs_tests`): its chip and its slot stand as they do while ssh is asked, and its connection, a session that is closed, comes in as
+/// it does when ssh answers.
+fn reach(cx: &mut TestAppContext, o: &Opened, name: &str) {
+    let session = Session::connect(false).expect("test session");
+    session.close();
+    let held = Held::new(session);
+    o.handle
+        .update(cx, |_, window, cx| {
+            o.shell.update(cx, |shell, cx| {
+                shell.machines.update(cx, |machines, cx| {
+                    machines.push(Chip { name: name.to_string().into(), host: Some(format!("{name}.example.org").into()), status: Status::Connecting, attention: 0 }, cx);
+                });
+                shell.list.push(Machine { name: name.to_string(), spec: None, slot: Slot::Connecting { _task: Task::ready(()) } });
+                shell.connected(name, Ok(held), window, cx);
+            });
+        })
+        .expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// What the window of the computer at `ix` of the list wears.
+fn worn_at(cx: &mut TestAppContext, o: &Opened, ix: usize) -> &'static str {
+    o.shell.read_with(cx, |shell, cx| match &shell.list[ix].slot {
+        Slot::Ready { workspace, .. } => workspace.read(cx).theme.scheme,
+        _ => panic!("computer {ix} is not open"),
+    })
+}
+
+#[gpui_kit::test]
+fn a_computer_that_is_reached_while_the_settings_try_a_look_is_made_in_the_look_that_is_kept(cx: &mut TestAppContext) {
+    let light = schemes::default_for(crate::theme::Appearance::Light).id;
+    let o = opened(cx, nord());
+    ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
+    let settings = o.shell.read_with(cx, |shell, _| shell.settings_view()).expect("the settings are open");
+    cx.update(|cx| settings.update(cx, |_, cx| cx.emit(SettingsEvent::TryLook(Some(ThemeChoice::Light)))));
+    assert_eq!(worn(cx, &o).0, light, "the window of this computer wears the look that is tried");
+    reach(cx, &o, "far-one");
+    assert_eq!(worn_at(cx, &o, 1), "nord", "the computer that comes in while a look is tried is made in the look that is kept, not in one that it has no way back from");
+    cx.update(|cx| settings.update(cx, |_, cx| cx.emit(SettingsEvent::TryLook(None))));
+    assert_eq!(worn(cx, &o).0, "nord", "the pointer leaves the looks: this window is back in the look it wore");
+    assert_eq!(worn_at(cx, &o, 1), "nord", "and the new one is where it was made");
+}
+
+/// The control of the one above: a computer that is reached with nothing tried is made in the look that is worn, as it always was.
+#[gpui_kit::test]
+fn a_computer_that_is_reached_with_nothing_tried_is_made_in_the_look_that_is_worn(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    reach(cx, &o, "far-one");
+    assert_eq!(worn_at(cx, &o, 1), "nord");
+}
+
+#[gpui_kit::test]
+fn a_look_that_the_settings_were_trying_when_the_sheet_opened_is_put_back_on_every_computer(cx: &mut TestAppContext) {
+    let light = schemes::default_for(crate::theme::Appearance::Light).id;
+    let o = opened(cx, nord());
+    reach(cx, &o, "far-one");
+    ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
+    let settings = o.shell.read_with(cx, |shell, _| shell.settings_view()).expect("the settings are open");
+    // The keys of the settings try a look on every computer, and a key does not leave the looks as a pointer does: the look stays on until Escape.
+    cx.update(|cx| settings.update(cx, |_, cx| cx.emit(SettingsEvent::TryLook(Some(ThemeChoice::Light)))));
+    assert_eq!((worn(cx, &o).0, worn_at(cx, &o, 1)), (light, light), "every computer wears the look that is tried");
+    cx.update(|cx| settings.update(cx, |_, cx| cx.emit(SettingsEvent::EditLook { new: true })));
+    assert!(the_sheet(cx, &o).is_some());
+    assert_eq!((worn(cx, &o).0, worn_at(cx, &o, 1)), ("nord", "nord"), "the sheet opens on the look the window keeps, and what was only tried is put back on every computer");
+    // Escape in the settings, said while the sheet is open, is not heard by the windows (the colours of the sheet are not taken from under it), and nothing is left to put back.
+    cx.update(|cx| settings.update(cx, |_, cx| cx.emit(SettingsEvent::TryLook(None))));
+    ask(cx, &o, |shell, window, cx| shell.close_theme_editor(window, cx));
+    assert_eq!((worn(cx, &o).0, worn_at(cx, &o, 1)), ("nord", "nord"), "no computer is left in a look that nobody chose");
 }
 
 /// A frame is drawn, so that the window has the tree of what is on it: the place that the keyboard goes back to is looked for there.

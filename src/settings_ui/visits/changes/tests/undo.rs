@@ -55,6 +55,33 @@ fn undo_of_a_value_that_was_changed_since_is_refused() {
     assert_eq!(visit.moved(&id), Some((int(13), int(14))));
 }
 
+/// The editor of a colour scheme kept its look as the theme, in a window that is not this visit's, and Settings was not told: the file is all that says so. Putting back the theme that this
+/// visit picked would roll that look back, so it is refused and the look stays.
+#[test]
+fn undo_of_a_theme_is_refused_when_another_window_kept_a_look_as_the_theme_since() {
+    let mut visit = Visit::opened_on("theme = \"light\"\n");
+    visit.pick(Pick::Theme(ThemeChoice::Dark)).unwrap();
+    visit.file = apply(&visit.file, &Pick::Theme(ThemeChoice::Scheme("my-look")).changes()).unwrap();
+    let id = general("", "theme");
+    assert_eq!(visit.list.undo(&id, &visit.file), Err(Refused::ChangedSince(id.clone())));
+    assert_eq!(visit.undo(&id), Err(Refused::ChangedSince(id.clone())));
+    assert!(visit.file.contains("\"my-look\""), "the look that the other window kept is still the theme: {}", visit.file);
+    assert_eq!(visit.moved(&id), Some((text("light"), text("dark"))), "and the entry is kept as it was");
+}
+
+/// A window that follows the system keeps a look it saved for one side of Auto, and leaves the theme alone. Putting back the theme that this visit picked changes the theme and nothing
+/// else: the look that the other window kept for a side is not rolled back with it.
+#[test]
+fn undo_of_a_theme_does_not_roll_back_the_look_that_another_window_kept_for_a_side_of_auto() {
+    let mut visit = Visit::opened_on("theme = \"light\"\n");
+    visit.pick(Pick::Theme(ThemeChoice::Dark)).unwrap();
+    visit.file = apply(&visit.file, &Pick::ThemeDark(ThemeChoice::Scheme("my-look")).changes()).unwrap();
+    visit.undo(&general("", "theme")).unwrap();
+    assert!(visit.file.contains("\"light\""), "the theme is the one the visit began with: {}", visit.file);
+    assert!(visit.file.contains("\"my-look\""), "and the look that the other window kept for a side of Auto is still there: {}", visit.file);
+    assert!(visit.list.is_empty());
+}
+
 #[test]
 fn undo_of_a_key_that_was_taken_out_since_is_refused() {
     let mut visit = Visit::opened_on("[font]\nsize = 13\nfamily = \"Menlo\"\n");

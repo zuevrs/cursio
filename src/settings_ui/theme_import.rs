@@ -62,7 +62,13 @@ impl SettingsView {
         }
         let dir = crate::import::schemes_dir();
         match theme_file::choose(path) {
-            Ok(Chosen::Review(reading)) => cx.emit(SettingsEvent::ReviewLook(Box::new(reading))),
+            Ok(Chosen::Review(reading)) => {
+                // A file that was refused before is not what this one is: the line that said so is taken away, as a pick of a look takes it away. A window that cannot take the
+                // review (its sheet is open already) says so after this, in its own words.
+                self.problem = None;
+                cx.notify();
+                cx.emit(SettingsEvent::ReviewLook(Box::new(reading)));
+            }
             Ok(Chosen::Look(look)) => match theme_file::keep(&dir, &look) {
                 Ok(_) => {
                     for problem in crate::theme::custom::reload(&dir) {

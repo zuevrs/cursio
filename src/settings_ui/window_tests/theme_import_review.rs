@@ -95,6 +95,24 @@ fn a_file_of_vs_code_that_has_no_colours_or_is_cut_short_says_why_and_hands_noth
     assert_eq!(std::fs::read_dir(&looks).unwrap().count(), 0, "and nothing is written");
 }
 
+/// The sister of what a Ghostty file does after a refused one (`a_file_that_is_no_theme_says_why_on_the_page_and_a_good_one_after_it_takes_the_line_away`): a theme that is handed over to be
+/// looked at is a good file too, and the line that said why the one before it was refused is not left standing over it.
+#[gpui_kit::test]
+fn a_theme_of_vs_code_that_is_handed_over_takes_away_the_line_of_a_file_that_was_refused_before(cx: &mut TestAppContext) {
+    let (files, _looks, _own) = folders("theme-import-vscode-recovery");
+    let (_guard, _handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (handed, _reviewing) = listen_for_reviews(cx, &view);
+    let plain = files.join("plain.json");
+    std::fs::write(&plain, "{ \"name\": \"Plain\", \"colors\": {} }").unwrap();
+    choose(cx, &view, &plain);
+    assert!(said(cx, &view).contains("problem: "), "the file that is no theme is said on the page: {}", said(cx, &view));
+    let moonlit = files.join("moonlit.jsonc");
+    std::fs::write(&moonlit, MOONLIT).unwrap();
+    choose(cx, &view, &moonlit);
+    assert_eq!(*handed.borrow(), [("Moonlit".to_string(), 4)], "the next file is read and handed over");
+    assert!(!said(cx, &view).contains("problem:"), "and the line of the file before it is gone: {}", said(cx, &view));
+}
+
 #[gpui_kit::test]
 fn a_ghostty_file_is_still_kept_and_picked_at_once_and_not_looked_at_first(cx: &mut TestAppContext) {
     let (files, looks, _own) = folders("theme-import-ghostty-still");

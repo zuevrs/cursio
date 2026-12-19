@@ -12,6 +12,9 @@ pub(super) struct Look {
     remembered: [&'static str; 2],
     /// While the picker is trying a scheme on: the one that was in use, which Escape puts back.
     before: Option<&'static str>,
+    /// While the editor of a scheme is trying colours on: those colours. They are in no list of looks, so a window that is dressed again by the id it wears would find
+    /// nothing under it and fall back to Cursio's own look (`Workspace::worn_scheme`). Set only together with `before`, and gone with it.
+    tried: Option<Scheme>,
     /// Whether the window is asked to be Glass: the setting `interface_style` (and `glass`, which is kept equal to it). Whether a window can
     /// be glass at all is `theme::glass_supported`, and whether it is, with the system's Reduce transparency, `glassy`.
     pub(super) glass: bool,
@@ -42,6 +45,7 @@ impl Look {
         let mut look = Look {
             remembered: [schemes::CURSIO_DARK, schemes::CURSIO_LIGHT],
             before: None,
+            tried: None,
             glass,
             extended_palette: [false, false],
             display_p3: true,
@@ -107,6 +111,7 @@ impl Look {
     /// What the picker was trying on is what is in use now: nothing is to be put back.
     pub(super) fn settle(&mut self) {
         self.before = None;
+        self.tried = None;
     }
 
     /// Whether the picker is trying a scheme on now: the window wears what is only tried, and Escape puts the first back.
@@ -130,10 +135,24 @@ impl Look {
         self.before.get_or_insert(worn);
     }
 
+    /// The editor of a scheme is about to wear `colours` while the window wears `worn`: the way back is kept as `try_on` keeps it, and so are the colours, which no list of
+    /// looks has, for a window that is dressed again while they are on it.
+    pub(super) fn try_colours_on(&mut self, worn: &'static str, colours: &Scheme) {
+        self.try_on(worn);
+        self.tried = Some(*colours);
+    }
+
+    /// The colours that the editor is trying on, when the window wears them (`worn` is the id of what it wears): the id is asked, so that colours that were tried and have
+    /// been put over since by another look are never taken for the look that is on the window.
+    pub(super) fn colours_worn(&self, worn: &str) -> Option<Scheme> {
+        self.tried.filter(|tried| tried.id == worn)
+    }
+
     /// The picker was left without a choice (`worn` is what the window wears now): the scheme it began with, when the window is
     /// in another one. Nothing when none was tried on, or when the window is back in the first one.
     pub(super) fn put_back(&mut self, worn: &str) -> Option<&'static Scheme> {
         let before = self.before.take()?;
+        self.tried = None;
         if worn == before { None } else { schemes::find(before) }
     }
 
@@ -481,11 +500,26 @@ impl Workspace {
         self.dress_again(window, cx);
     }
 
+    /// The scheme the window wears now, as a value: the colours that the editor of a scheme is trying on (they are in no list of looks, so the id they are worn under finds
+    /// nothing), else the look of the list that the id names, else Cursio's own look of the family the window is in.
+    fn worn_scheme(&self) -> Scheme {
+        self.look
+            .colours_worn(self.theme.scheme)
+            .or_else(|| schemes::find(self.theme.scheme).copied())
+            .unwrap_or_else(|| *schemes::default_for(self.theme.appearance))
+    }
+
+    /// The scheme that a window made now (a computer that is reached, a window taken out for an agent) is dressed in: the look this window keeps, never one that is only being tried
+    /// on here by the picker, the settings or the editor. A new window has no way back from colours that were not its own to begin with, since what it was before is not in it.
+    pub(crate) fn scheme_for_a_new_window(&self) -> &'static Scheme {
+        schemes::find(self.kept_scheme()).unwrap_or_else(|| schemes::default_for(self.theme.appearance))
+    }
+
     /// The window is dressed again in the scheme it wears, as the style, the glass and what the system says of transparency now make it (`access`): the colours, the fills and, on
     /// Windows, the material behind the window.
     pub fn dress_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let scheme = schemes::find(self.theme.scheme).unwrap_or_else(|| schemes::default_for(self.theme.appearance));
-        self.set_scheme(scheme, window, cx);
+        let scheme = self.worn_scheme();
+        self.set_scheme(&scheme, window, cx);
     }
 
     /// The terminals' colours 16 to 255 are made from the look, or are xterm's again, for the dark looks and for the light ones (`extended_palette`, `extended_palette_dark`,
@@ -501,8 +535,8 @@ impl Workspace {
         if self.look.extended_in(self.theme.appearance) == worn {
             return;
         }
-        let scheme = schemes::find(self.theme.scheme).unwrap_or_else(|| schemes::default_for(self.theme.appearance));
-        self.set_scheme(scheme, window, cx);
+        let scheme = self.worn_scheme();
+        self.set_scheme(&scheme, window, cx);
     }
 
     /// The window's colours are shown in the screen's own gamut or matched as sRGB (`display_p3`). Nothing is dressed again: the colours are the same numbers, and what the Mac does
@@ -525,8 +559,8 @@ impl Workspace {
             return;
         }
         self.look.text_contrast = contrast;
-        let scheme = schemes::find(self.theme.scheme).unwrap_or_else(|| schemes::default_for(self.theme.appearance));
-        self.set_scheme(scheme, window, cx);
+        let scheme = self.worn_scheme();
+        self.set_scheme(&scheme, window, cx);
     }
 
     /// The colours of the look are on the surfaces of the window or are not (`tint_with_theme`, b3480): the window is dressed again in the scheme it wears, so that the whole window, the
@@ -536,8 +570,8 @@ impl Workspace {
             return;
         }
         self.look.tint_with_theme = on;
-        let scheme = schemes::find(self.theme.scheme).unwrap_or_else(|| schemes::default_for(self.theme.appearance));
-        self.set_scheme(scheme, window, cx);
+        let scheme = self.worn_scheme();
+        self.set_scheme(&scheme, window, cx);
     }
 
     /// A change is drawn in these colours (`diff_colours`): the window is dressed again in the scheme it wears, as `set_text_contrast` does, so that the Thread, the lists of changes and the
@@ -547,8 +581,8 @@ impl Workspace {
             return;
         }
         self.look.diff_colours = choice;
-        let scheme = schemes::find(self.theme.scheme).unwrap_or_else(|| schemes::default_for(self.theme.appearance));
-        self.set_scheme(scheme, window, cx);
+        let scheme = self.worn_scheme();
+        self.set_scheme(&scheme, window, cx);
     }
 
     /// The desktop shows through the Glass by this amount (`glass_amount`): the window is dressed again in the scheme it wears, as `set_glass` does, so that the fills of the whole window are made
@@ -747,6 +781,40 @@ mod tests {
         // Kept, it is: `keep_scheme` remembers it.
         look.remember(schemes::find(tried).unwrap());
         assert_eq!(look.scheme_of(family).id, tried);
+    }
+
+    /// Colours of the kind that the editor of a scheme tries on: those of a scheme of the catalog, under an id that no list of looks has.
+    fn typed_like(id: &'static str) -> Scheme {
+        Scheme { id: "(editing)", name: "Editing", ..*schemes::find(id).expect("a scheme of the catalog") }
+    }
+
+    #[test]
+    fn colours_that_the_editor_tries_are_kept_with_the_way_back_and_found_by_the_id_they_are_worn_under() {
+        let [began, other, _] = three();
+        let mut look = look_in(began);
+        let colours = typed_like(other);
+        look.try_colours_on(began, &colours);
+        assert_eq!(look.colours_worn(colours.id), Some(colours), "a window that is dressed again finds them under the id it wears");
+        assert_eq!(look.colours_worn(other), None, "and a window that is in another look is not taken for one that wears them");
+        assert_eq!(look.kept(colours.id), began, "what would be saved is still the look the window began with");
+        // Typing goes on: the way back is the first one still, and the colours are the last that were tried.
+        let later = typed_like(began);
+        look.try_colours_on(colours.id, &later);
+        assert_eq!(look.kept(later.id), began);
+        assert_eq!(look.colours_worn(later.id), Some(later));
+        assert_eq!(look.put_back(later.id).map(|scheme| scheme.id), Some(began));
+        assert_eq!(look.colours_worn(later.id), None, "put back, nothing of them is kept");
+    }
+
+    #[test]
+    fn settling_forgets_the_colours_that_were_tried_and_a_window_that_tried_none_has_none() {
+        let [began, other, _] = three();
+        let mut look = look_in(began);
+        assert_eq!(look.colours_worn("(editing)"), None);
+        look.try_colours_on(began, &typed_like(other));
+        look.settle();
+        assert_eq!(look.colours_worn("(editing)"), None, "what the window settled on is a look of the list, and these colours are not it");
+        assert_eq!(look.kept("(editing)"), "(editing)");
     }
 }
 

@@ -1054,9 +1054,8 @@ impl Shell {
                 let (scheme, font_size) = {
                     let local = self.local();
                     let local = local.read(cx);
-                    let scheme = theme::schemes::find(local.theme.scheme)
-                        .unwrap_or_else(|| theme::schemes::default_for(local.theme.appearance));
-                    (scheme, local.font_size())
+                    // The look this window keeps, and not one that is only being tried on it: the new window has no way back from that.
+                    (local.scheme_for_a_new_window(), local.font_size())
                 };
                 let mut state = State::load_for(Some(name));
                 state.font_size = Some(font_size);

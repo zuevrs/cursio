@@ -14,9 +14,10 @@ impl Workspace {
         schemes::find(self.kept_scheme()).copied().unwrap_or_else(|| *schemes::default_for(self.theme.appearance))
     }
 
-    /// The editor asks the window to wear these colours. Nothing is written, and the first time the look that was worn is kept for the way back.
+    /// The editor asks the window to wear these colours. Nothing is written, and the first time the look that was worn is kept for the way back. The colours are kept as well, so that
+    /// a window that is dressed again while they are on it (the settings were taken up, the system's transparency changed) is dressed in them and not in Cursio's own look.
     pub(crate) fn try_colours(&mut self, scheme: &Scheme, window: &mut Window, cx: &mut Context<Self>) {
-        self.look.try_on(self.theme.scheme);
+        self.look.try_colours_on(self.theme.scheme, scheme);
         self.set_scheme(scheme, window, cx);
     }
 
