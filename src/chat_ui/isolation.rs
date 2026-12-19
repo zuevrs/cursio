@@ -582,11 +582,12 @@ impl ChatView {
     /// The worktree is there and the Thread goes on in it, in this pane's place (`Workspace::replace_chat_in_pane`): the first message waits here as one that
     /// is held, which is carried with the rest of the view and told to the agent when it is up, and the field and what was attached to it are empty, so that
     /// the new Thread is not given them twice. What the person wrote in the field after the press (`kept`, from `written_since_press` of the Thread that was left) was not part of the message:
-    /// it is theirs still, and the field of this Thread holds it.
+    /// it is theirs still, and the field of this Thread holds it. So is a file that was dropped on the field after the press (the card of the field takes a drop while the worktree is made, though the
+    /// field takes no words): only the files that were pressed go with the message.
     pub(crate) fn first_message_goes_on(&mut self, words: String, files: Vec<String>, kept: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.recall.push(&words, &files);
+        self.files.retain(|file| !files.contains(&file.path));
         self.hold(words, files);
-        self.files.clear();
         self.path_offers.clear();
         self.clear_field(window, cx);
         if let Some(kept) = kept {

@@ -167,6 +167,8 @@ mod draft_carry;
 mod restart_waiting;
 // The field of a Thread whose first message waits for a worktree: what was written in it after the press goes on with the Thread, and the words that were pressed do not.
 mod first_message_field;
+// The files of that first message: the ones that were pressed go with it, and one that was dropped on the field after the press is the person's still.
+mod first_message_files;
 // Escape twice on the empty field of a Thread of an agent that is not omp: the edit of the last message.
 mod escape_edit;
 // The draft that Control-S puts aside in the field of a Thread: the key, the field and the next message.
