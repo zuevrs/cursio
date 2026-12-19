@@ -149,8 +149,8 @@ pub(super) struct Told {
 /// What the system has said of where a page is, the last time that it said it (`Going::is_at`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) enum Whereabouts {
-    /// Nothing yet: no document that is a place for a page has committed in the page since it was made. A page that is made again in place of one that ended is here until what it loads has committed, and the tab is
-    /// where it was meanwhile (`Tab::lose`).
+    /// Nothing yet: no document that is a place for a page has committed in the page since it was made. A page is here from when it is made, the first time or again in place of one that ended, until what it loads has
+    /// committed, and the tab is where it was last opened or sent meanwhile (`Tab::lose`).
     #[default]
     Unsaid,
     /// The tab's own blank page, as the system said it (`about:blank`, or the `data:` document that it names the page by): a page that is here is at no place that it could be taken to again, whatever it was at before.

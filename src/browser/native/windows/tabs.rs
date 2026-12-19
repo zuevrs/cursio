@@ -18,7 +18,7 @@
 //!
 //! WHERE THE BROWSER PROCESS ENDS (row 17 of the plan). Every page of the environment ends with it, and the environment too. The system says so (`System::ended`, from what a page tells), and nothing is done until the window next places the
 //! pages (`Tabs::mend`, at the top of `place`: the window is there then, and it is the one place that every frame passes): each tab's page is let go of, the environment is made again (`System::restart`) and each tab is asked for a
-//! page again, which loads the address that the old one was at (`Made::address`; a page that has said nothing yet leaves the tab where the one before it was) and stands on the surface that the tab had. A tab keeps its own surface through this, because a surface tells the placing when the window's
+//! page again, which loads the address that the old one was at (`Made::address`; a page that has said nothing yet leaves the tab where it was last opened or sent, `Tab::at`) and stands on the surface that the tab had. A tab keeps its own surface through this, because a surface tells the placing when the window's
 //! composition has rebuilt it by the number of its tab. What the environment that ended answers after that is not heard (`epoch`: each answer is the answer of the environment that it was asked of). A browser that ends
 //! again and again is not made again for ever (`Mends`), and one that cannot be made again is the end of the web view; the window is told once (`Event::Down`, by `place`). A clearing that was running is not answered by the system,
 //! so the mend tells it as lost (`Tabs::news`).
@@ -126,7 +126,7 @@ pub(super) trait Made: Pointed {
     /// What the pages kept (the store is the profile that all of them share) is cleared; `done` is called when that has ended, and never when this call is refused.
     fn clear_data(&self, done: Done) -> Result<(), String>;
     /// Where the page is, as far as the system has said (the address of its document): what a page that is made again in its place is taken to. A page that has said nothing yet (it was made a moment ago and what it loads has
-    /// not committed, or it has been nowhere that a page may be taken to) leaves the tab where it was (`Tab::lose`); one that went back to its blank page is at none.
+    /// not committed, or it has been nowhere that a page may be taken to) leaves the tab where it was last opened or sent (`Tab::lose`); one that went back to its blank page is at none.
     fn address(&self) -> Whereabouts;
     /// The page is let go of: its web view ends and the system's objects of it are let go of.
     fn close(&self);
@@ -230,15 +230,20 @@ pub(super) struct Tab {
     state: RefCell<State>,
     /// The zoom that the tab was asked for last. The window says what a tab is zoomed to, so a page that is made again in place of one that ended is zoomed as the tab is (`lose`): a new page is at 1.0.
     zoom: Cell<Option<f64>>,
-    /// The address that the tab was at when the last of its pages that had said where it was, was let go of (`lose`): a page that is made again has said nothing until what it loads has committed, and if its environment
-    /// ends before that, the tab is still where that page was. Nothing where that page was at its blank page, or there was none.
+    /// Where the tab is while its page says nothing: the address that it was opened at or last sent to (`new`, `ask`: an address that a page may go to), and, once a page of it that had said where it was is let go of (`lose`),
+    /// the place that page was at. A page has said nothing until what it loads has committed, and if its environment ends before that (the pages that a layout kept are made a moment before it does, and a page that is made
+    /// again has loaded nothing yet), the tab is still where it was last sent. Nothing where the tab was opened blank, or where the last page that said where it was, was at its blank page.
     at: RefCell<Option<String>>,
 }
 
 impl Tab {
-    /// A tab that is `Creating`, and loads `load` when its page comes.
+    /// A tab that is `Creating`, and loads `load` when its page comes. Where that is an address, it is where the tab is until a page says another (`at`).
     pub(super) fn new(id: TabId, load: Load) -> Rc<Tab> {
-        Rc::new(Tab { id, state: RefCell::new(State::Creating(Queue { load, asks: Vec::new() })), zoom: Cell::new(None), at: RefCell::new(None) })
+        let at = match &load {
+            Load::Url(url) => Some(url.clone()),
+            Load::Blank => None,
+        };
+        Rc::new(Tab { id, state: RefCell::new(State::Creating(Queue { load, asks: Vec::new() })), zoom: Cell::new(None), at: RefCell::new(at) })
     }
 
     /// Whether the page is made, and the tab is not let go of.
@@ -262,10 +267,17 @@ impl Tab {
         }
     }
 
-    /// Something is asked of the tab: done at once where the page is made, kept where it is being made, and nothing where the tab is gone.
+    /// Something is asked of the tab: done at once where the page is made, kept where it is being made, and nothing where the tab is gone. The zoom and the address that are asked are the tab's own as well (`zoom`, `at`),
+    /// for a page that is made again.
     pub(super) fn ask(&self, ask: Ask) {
         if let Ask::Zoom(zoom) = &ask {
             self.zoom.set(Some(*zoom));
+        }
+        // An address that a page may go to is where the tab is bound for, and where it comes back if its page says nothing before the browser process ends. One that a page may not go to is not gone to (`Queue::push`, `nav::go`).
+        if let Ask::Go(Go::Url(url)) = &ask
+            && allowed_page(url)
+        {
+            *self.at.borrow_mut() = Some(url.trim().to_string());
         }
         if let State::Creating(queue) = &mut *self.state.borrow_mut() {
             queue.push(ask);
@@ -341,9 +353,10 @@ impl Tab {
 
     /// The page of this tab is gone with the browser process: it is let go of, and the tab waits for a page that is made again in its place, which loads the address that the page was at (the blank page where it had been
     /// nowhere that a page may be taken to, or had gone back to its blank page), is zoomed as the tab was asked to (the window says what a tab is zoomed to, and the new page is at 1.0), and is asked what the tab is asked
-    /// meanwhile. What else was asked of the old page is not asked of the new. A page that says nothing of where it is (it was made again a moment ago, and what it loads has not committed) leaves the tab where the page
-    /// before it was, so that a browser that ends again and again does not take the tab's address away at the second end. Only what a page said is kept, never what it was asked to load: an address that was never reached is
-    /// not one that the tab was at. A tab that is waiting for its page keeps what it waits with, and one that has no page, or is let go of, is left as it is.
+    /// meanwhile. What else was asked of the old page is not asked of the new. A page that says nothing of where it is (what it loads has not committed: it was made a moment ago, as the pages that a layout kept are, or again
+    /// after an end) leaves the tab where it was last opened or sent (`at`): a tab that came back blank from there would be left out of the layout and shown as a page that is not there, and a browser that ends again and again
+    /// does not take the tab's address away at the second end. What a page said wins over what was asked of it: one that is at an address that it reached is made again there, whatever it was sent to after. A tab that is
+    /// waiting for its page keeps what it waits with, and one that has no page, or is let go of, is left as it is.
     pub(super) fn lose(&self) {
         let before = std::mem::replace(&mut *self.state.borrow_mut(), State::Closed);
         match before {
@@ -686,6 +699,11 @@ impl Tabs {
         }
     }
 }
+
+// Where a tab comes back when the browser process ends before its page has said where it is: the pages that a layout kept, a page that is made again, and the tabs beside them.
+#[cfg(test)]
+#[path = "tabs_recovery_tests.rs"]
+mod recovery_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2131,15 +2149,16 @@ mod tests {
     }
 
     #[test]
-    fn an_address_that_a_tab_was_opened_at_and_that_no_page_of_it_reached_is_not_where_the_tab_is() {
+    fn an_address_that_a_tab_was_opened_at_and_that_no_page_of_it_reached_is_where_the_tab_is() {
         let log = new_log();
         let tab = Tab::new(1, Load::Url("https://asked.example/".to_string()));
         tab.made(came(&page("p1", &log)));
         tab.lose();
         lines(&log);
-        // Only what the system said is kept: a page that was asked for and did not commit is not one that the tab was at, and a request that may have been made once is not made again for it.
+        // The page that was made for the tab said nothing before its browser process ended (what it loads had not committed): the tab is where it was opened, and not a blank page that the layout would leave out. The address
+        // may have been asked for once already, which is the cost of not losing the page; a browser that ends again and again is not made again for ever (`Mends`), and its pages are kept for the layout.
         tab.made(came(&page("p2", &log)));
-        assert_eq!(lines(&log), ["p2 show false", "p2 load Blank"]);
+        assert_eq!(lines(&log), ["p2 show false", "p2 load Url(\"https://asked.example/\")"]);
     }
 
     #[test]
