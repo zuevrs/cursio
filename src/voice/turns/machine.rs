@@ -1156,8 +1156,10 @@ impl Machine {
                 self.took(true, now);
                 self.over_turn();
                 self.tell(Notice::NoReply(how), now);
-                // What a helper had to tell is still being said: the conversation stands where it is until that is over.
-                if !matches!(self.phase, Phase::Paused(why) if why != Pause::Uncertain) && self.talk.is_none() {
+                // What a helper had to tell is still being said: the conversation stands where it is until that is over. So it does while the person is talking: the end of the turn that
+                // they spoke over is no end of their talk, and the words of it go when the talk ends as any others do. Where the stage was reset here, the last words of that talk found
+                // no stage to go from and were let go of, with the microphone still open.
+                if !matches!(self.phase, Phase::Paused(why) if why != Pause::Uncertain) && self.talk.is_none() && self.cap.is_none() {
                     self.rest(now, Duration::ZERO);
                 }
             }
