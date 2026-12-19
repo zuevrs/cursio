@@ -72,9 +72,11 @@ pub(super) fn dispatch(rest: &[String]) -> Done {
     }
 }
 
-/// The pane this command runs in, when an agent runs it: such a caller sees and takes back only the assignments of its own pane. A person's shell has no pane, and sees every one.
-fn only_of() -> Option<u32> {
-    env_pane()
+/// The pane this command runs in, when an agent runs it, and the run of the session server that it is in (none where that cannot be asked): such a caller sees and takes back only the assignments of its own
+/// pane (`Assignment::is_for`), and the pane that has a number after the session server was started again is not the one that had it before. A person's shell has no pane, is not asked, and sees every one.
+fn only_of() -> (Option<u32>, Option<u64>) {
+    let pane = env_pane();
+    (pane, pane.and_then(|_| real::session_run_here()))
 }
 
 fn list(rest: &[String]) -> Done {
@@ -83,8 +85,8 @@ fn list(rest: &[String]) -> Done {
         return Err("usage: cursio agent dispatch list [--json]".into());
     }
     let ledger = Store::here().read().map_err(|fault| fault.to_string())?;
-    let mine = only_of();
-    let shown: Vec<&crate::dispatch::ledger::Assignment> = ledger.items.iter().filter(|item| mine.is_none_or(|pane| item.manager == pane)).collect();
+    let (pane, run) = only_of();
+    let shown: Vec<&crate::dispatch::ledger::Assignment> = ledger.items.iter().filter(|item| item.is_for(pane, run)).collect();
     if args.flag(&["--json"]) {
         println!("{}", serde_json::Value::Array(shown.iter().map(|item| words::json_of(item)).collect()));
     } else if shown.is_empty() {
@@ -102,9 +104,11 @@ fn own(word: Option<&String>, store: &Store) -> Result<String, String> {
     let id = word.map(|id| id.trim()).filter(|id| !id.is_empty()).ok_or("which assignment? (cursio agent dispatch list says them)")?;
     let ledger = store.read().map_err(|fault| fault.to_string())?;
     let item = ledger.get(id).ok_or_else(|| crate::dispatch::ledger::Fault::Unknown(id.to_string()).to_string())?;
-    match only_of() {
-        Some(pane) if item.manager != pane => Err(format!("refused: {id} is another Manager's: an agent sees and takes back only the work that its own pane handed out")),
-        _ => Ok(item.id.clone()),
+    let (pane, run) = only_of();
+    if item.is_for(pane, run) {
+        Ok(item.id.clone())
+    } else {
+        Err(format!("refused: {id} is another Manager's: an agent sees and takes back only the work that its own pane handed out"))
     }
 }
 

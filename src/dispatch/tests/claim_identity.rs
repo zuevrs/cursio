@@ -1,12 +1,13 @@
-//! What a Manager is told is handed over to the Manager that asked for the work, and to no other pane that has its number: the notices of one pass are handed over one after the other, and the session
-//! server may be started again (another run, the numbers of its panes begin again) after the pass began and between two hand-overs. The Computers and the Manager's session server are simulated;
+//! A Manager is a pane of one run of the session server, and what it asked for is its own and no other pane's that has its number in a later run: what is told of its work is handed over to it and to
+//! nobody else (the notices of one pass are handed over one after the other, and the server may be started again after the pass began and between two hand-overs), and its key, its cap, the panes
+//! it started and what an agent may see of the ledger are the Manager's of that run. Work that says no run goes by the number alone. The Computers and the Manager's session server are simulated;
 //! nothing here runs a program or reaches a network.
 
 use super::super::drive::{Ask, Computers, Sent, Told, request, tick};
 use super::super::facts::{Doing, Facts};
 use super::super::judge::Allowance;
-use super::super::ledger::{Assignment, Sending, State, Store};
-use crate::testkit::dispatch_sim::{Sim, ask, store as ledger_for};
+use super::super::ledger::{Assignment, Fault, Order, Request, Sending, State, Store};
+use crate::testkit::dispatch_sim::{Sim, ask, order, store as ledger_for};
 use std::sync::Mutex;
 
 /// When something happens in a pass, counted from the moment that it was planned.
@@ -46,6 +47,11 @@ impl<'a> Server<'a> {
     /// The session server is started again: another run, in which the pane of number 7 is another pane.
     fn start_again(&self, run: u64) {
         *self.run.lock().unwrap() = Some(run);
+    }
+
+    /// The session server cannot say which run it is in.
+    fn forget_run(&self) {
+        *self.run.lock().unwrap() = None;
     }
 
     fn reach(&self, moment: Moment) {
@@ -282,4 +288,135 @@ fn a_hand_over_to_a_manager_is_made_for_the_run_that_it_asked_in_and_for_no_othe
     assert_eq!(Told::of_another_run(Some(100), 100), None, "the same run");
     assert!(matches!(Told::of_another_run(Some(100), 200), Some(Told::Gone(why)) if why.contains("session")), "another run");
     assert_eq!(Told::of_another_run(None, 200), None, "not knowing is not another run");
+}
+
+/// The pane that a start on this Computer began as.
+fn here_pane(placed: &Assignment) -> u32 {
+    let State::Started { computer: None, pane, .. } = placed.state else { panic!("{placed:?}") };
+    pane
+}
+
+#[test]
+fn a_key_is_the_managers_own_and_the_pane_that_has_its_number_after_a_restart_is_not_that_manager() {
+    let sim = Sim::new();
+    devbox_has_room(&sim);
+    let store = ledger_for(&sim, "key-after-restart");
+    let world = Server::in_run(&sim, 100);
+    let (first, new) = request(&store, &world, ask("w")).unwrap();
+    assert!(new);
+    // The same Manager of the same run asks again with its key, and is given the one it made; the same key for other work is refused.
+    let (again, new) = request(&store, &world, ask("w")).unwrap();
+    assert_eq!((new, &again.id), (false, &first.id));
+    let other_work = Request { order: Order { words: vec!["codex".to_string()], ..order("w") }, ..ask("w") };
+    assert!(matches!(request(&store, &world, other_work.clone()), Err(Fault::KeyUsed(id)) if id == first.id));
+    // The session server is started again, and the pane that has the number 7 now asks with the same key: it is not given what the Manager of the run before asked for.
+    world.start_again(200);
+    let (second, new) = request(&store, &world, ask("w")).unwrap();
+    assert!(new, "the work of another Manager was given as the answer: {second:?}");
+    assert_ne!(second.id, first.id);
+    assert_eq!((first.manager_server, second.manager_server), (Some(100), Some(200)));
+    assert_eq!(sim.began(), 2, "the work of the pane that asked now began, and nothing began twice");
+    // Its key is its own: the same key for other work is refused to it as it is to any Manager, and the same work is the one it made.
+    assert!(matches!(request(&store, &world, other_work), Err(Fault::KeyUsed(id)) if id == second.id));
+    assert_eq!(request(&store, &world, ask("w")).unwrap().0.id, second.id);
+    let ledger = store.read().unwrap();
+    assert_eq!(ledger.by_key(7, Some(100), "w").map(|item| &item.id), Some(&first.id));
+    assert_eq!(ledger.by_key(7, Some(200), "w").map(|item| &item.id), Some(&second.id));
+    assert!(ledger.by_key(8, Some(200), "w").is_none(), "another number is another Manager");
+}
+
+#[test]
+fn work_with_no_run_written_down_is_found_by_its_managers_key_and_number_alone() {
+    let sim = Sim::new();
+    devbox_has_room(&sim);
+    let store = ledger_for(&sim, "key-no-run");
+    let world = Server::in_run(&sim, 100);
+    world.forget_run();
+    let (first, _) = request(&store, &world, ask("w")).unwrap();
+    assert_eq!(first.manager_server, None, "the server could not say its run, so none is written down");
+    // The run is known when the Manager asks again: what has none goes by the number, as it always did, and the same is true the other way round.
+    world.start_again(200);
+    let (again, new) = request(&store, &world, ask("w")).unwrap();
+    assert_eq!((new, &again.id), (false, &first.id));
+    world.forget_run();
+    let (second, _) = request(&store, &world, ask("x")).unwrap();
+    world.start_again(300);
+    assert_eq!(request(&store, &world, ask("x")).unwrap().0.id, second.id);
+}
+
+#[test]
+fn the_workers_of_a_manager_of_an_earlier_run_do_not_count_against_the_cap_of_the_pane_that_has_its_number_now() {
+    let sim = Sim::new();
+    devbox_has_room(&sim);
+    *sim.cap.lock().unwrap() = 1;
+    let store = ledger_for(&sim, "cap-after-restart");
+    let world = Server::in_run(&sim, 100);
+    let first = request(&store, &world, ask("a")).unwrap().0;
+    assert!(matches!(first.state, State::Started { .. }), "{first:?}");
+    let held = request(&store, &world, ask("b")).unwrap().0;
+    assert_eq!(held.state, State::Waiting, "the Manager of this run is held to its cap");
+    // The server is started again: the pane that has the number 7 has no worker of its own, and is held to the cap by the ones that it starts.
+    world.start_again(200);
+    let third = request(&store, &world, ask("c")).unwrap().0;
+    assert!(matches!(third.state, State::Started { .. }), "the worker of the Manager of the run before holds the cap of another: {third:?}");
+    let fourth = request(&store, &world, ask("d")).unwrap().0;
+    assert_eq!(fourth.state, State::Waiting, "and it is held to the cap by its own worker");
+}
+
+#[test]
+fn work_with_no_run_written_down_counts_against_the_cap_of_any_manager_of_its_number() {
+    let sim = Sim::new();
+    devbox_has_room(&sim);
+    *sim.cap.lock().unwrap() = 1;
+    let store = ledger_for(&sim, "cap-no-run");
+    let world = Server::in_run(&sim, 100);
+    world.forget_run();
+    assert!(matches!(request(&store, &world, ask("a")).unwrap().0.state, State::Started { .. }));
+    // It may be this Manager's worker, and the cap is held to by what a Manager may have, not by what it can prove.
+    world.start_again(200);
+    assert_eq!(request(&store, &world, ask("b")).unwrap().0.state, State::Waiting);
+}
+
+#[test]
+fn the_panes_that_a_manager_of_an_earlier_run_started_here_are_not_counted_for_the_pane_that_has_its_number_now() {
+    let sim = Sim::new();
+    // This Computer has room, so what is asked begins here (the person must have allowed some Computer, and this one is looked at first).
+    sim.add("devbox", 3);
+    let store = ledger_for(&sim, "local-panes");
+    let world = Server::in_run(&sim, 100);
+    let first = request(&store, &world, ask("a")).unwrap().0;
+    world.start_again(200);
+    let second = request(&store, &world, ask("b")).unwrap().0;
+    let (before, now) = (here_pane(&first), here_pane(&second));
+    let ledger = store.read().unwrap();
+    assert_eq!(ledger.local_panes_of(7, Some(200)), [now], "the panes of the run before are not listed by the server any more");
+    assert_eq!(ledger.local_panes_of(7, Some(100)), [before]);
+    assert_eq!(ledger.local_panes_of(7, None), [before, now], "where the run is not known, by the number alone");
+    assert!(ledger.local_panes_of(8, Some(200)).is_empty(), "another number is another Manager");
+}
+
+#[test]
+fn an_agents_pane_sees_and_takes_back_only_the_work_of_its_own_pane_of_this_run_and_a_person_sees_all() {
+    let sim = Sim::new();
+    devbox_has_room(&sim);
+    let store = ledger_for(&sim, "who-may-see");
+    let world = Server::in_run(&sim, 100);
+    let earlier = request(&store, &world, ask("a")).unwrap().0;
+    world.start_again(200);
+    let mine = request(&store, &world, ask("b")).unwrap().0;
+    let another = request(&store, &world, Request { manager: 8, ..ask("c") }).unwrap().0;
+    world.forget_run();
+    let unwritten = request(&store, &world, ask("d")).unwrap().0;
+    assert_eq!((earlier.manager_server, mine.manager_server, unwritten.manager_server), (Some(100), Some(200), None));
+    // A person's shell has no pane: it sees and takes back every assignment, of every run.
+    for placed in [&earlier, &mine, &another, &unwritten] {
+        assert!(placed.is_for(None, Some(200)) && placed.is_for(None, None), "{placed:?}");
+    }
+    // The pane 7 of run 200: what it handed out, and what has no run written down (by the number); not what the pane 7 of run 100 handed out, and not another Manager's.
+    assert_eq!([&earlier, &mine, &another, &unwritten].map(|placed| placed.is_for(Some(7), Some(200))), [false, true, false, true]);
+    // The pane 7 of run 100 still sees its own.
+    assert_eq!([&earlier, &mine, &another, &unwritten].map(|placed| placed.is_for(Some(7), Some(100))), [true, false, false, true]);
+    // Where the run of the pane cannot be asked, it is the number alone, as it always was.
+    assert_eq!([&earlier, &mine, &another, &unwritten].map(|placed| placed.is_for(Some(7), None)), [true, true, false, true]);
+    assert_eq!([&earlier, &mine, &another, &unwritten].map(|placed| placed.is_for(Some(8), Some(200))), [false, false, true, false]);
 }

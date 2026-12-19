@@ -235,10 +235,21 @@ pub fn workers_among(panes: &[PaneInfo], asked: &[u32]) -> Vec<Worker> {
         .collect()
 }
 
+/// The run of this Computer's session server and its panes, from one conversation, so that the panes are of that run: none where it cannot be asked.
+fn session_here() -> Option<(u64, Vec<PaneInfo>)> {
+    let mut line = crate::control::connect_to(None, false).ok()?;
+    let panes = crate::control::panes_of(&mut line).ok()?;
+    Some((line.server_id(), panes))
+}
+
 /// The panes of this Computer's session server, or none where it cannot be asked.
 fn panes_here() -> Option<Vec<PaneInfo>> {
-    let mut line = crate::control::connect_to(None, false).ok()?;
-    crate::control::panes_of(&mut line).ok()
+    session_here().map(|(_, panes)| panes)
+}
+
+/// The run of this Computer's session server that is there now (`Computers::session_run`): none where it cannot be asked.
+pub fn session_run_here() -> Option<u64> {
+    crate::control::connect_to(None, false).ok().map(|line| line.server_id())
 }
 
 /// The words that a start is made with: `cursio agent start` as the Manager asked for it, with the key that the assignment has and the Computer and the folder it was given. The notice of the end of
@@ -496,9 +507,10 @@ impl Computers for World {
         }
         let config = Config::load().0;
         // A server that cannot be asked cannot say how many are at work, and not knowing is not room.
-        let Some(panes) = panes_here() else { return config.orchestration.max_children };
+        let Some((run, panes)) = session_here() else { return config.orchestration.max_children };
         let relations = crate::control::relations_of(&panes, &config);
-        let held = self.store.read().map(|ledger| ledger.local_panes_of(manager)).unwrap_or_default();
+        // What the ledger holds for this Manager of the run that the server is in: the panes that a Manager of the same number started in an earlier run are not listed any more, and are not this one's.
+        let held = self.store.read().map(|ledger| ledger.local_panes_of(manager, Some(run))).unwrap_or_default();
         crate::server::working_children_of(&relations, manager).into_iter().filter(|pane| !held.contains(pane)).count() as u32
     }
 
@@ -535,7 +547,7 @@ impl Computers for World {
     }
 
     fn session_run(&self) -> Option<u64> {
-        crate::control::connect_to(None, false).ok().map(|line| line.server_id())
+        session_run_here()
     }
 }
 

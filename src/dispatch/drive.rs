@@ -97,21 +97,15 @@ pub struct Seen {
 /// Asks for a place for new work and makes one pass at placing it. The answer is the assignment as it stands, and whether it is new: a Manager that asks again with its key is given the one
 /// it made.
 pub fn request(store: &Store, world: &dyn Computers, request: Request) -> Result<(Placed, bool), Fault> {
-    // A Manager that asks again with its key is told how its assignment stands, whatever has been allowed since.
-    let known = request.key.as_deref().is_some_and(|key| store.read().is_ok_and(|ledger| ledger.by_key(request.manager, key).is_some()));
+    // The run of the session server that the Manager is a pane of, asked before the ledger is taken, and written down in the step that makes the assignment: a program that asks later, after the
+    // server was started again, would find the Manager's number to be another pane's and write that run down. It is also the run that the Manager's key is looked for in.
+    let run = if request.manager == 0 { None } else { world.session_run() };
+    // A Manager that asks again with its key is told how its assignment stands, whatever has been allowed since: the Manager of this run, not the pane of an earlier run that had its number.
+    let known = request.key.as_deref().is_some_and(|key| store.read().is_ok_and(|ledger| ledger.by_key(request.manager, run, key).is_some()));
     if !known && world.allowed().is_empty() {
         return Err(Fault::NoneAllowed);
     }
-    // The run of the session server that the Manager is a pane of, asked before the ledger is taken, and written down in the step that makes the assignment: a program that asks later, after the
-    // server was started again, would find the Manager's number to be another pane's and write that run down.
-    let run = if request.manager == 0 { None } else { world.session_run() };
-    let (id, new) = store.change(|ledger, now| {
-        let made = ledger.request(request, now, random_id)?;
-        if let (true, Some(run)) = (made.1, run) {
-            ledger.bind_manager(&made.0, run);
-        }
-        Ok(made)
-    })?;
+    let (id, new) = store.change(|ledger, now| ledger.request(request, run, now, random_id))?;
     Ok((place(store, world, &id, &mut Seen::default())?, new))
 }
 

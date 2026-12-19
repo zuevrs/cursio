@@ -144,8 +144,8 @@ pub struct Assignment {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay: Option<Relay>,
     /// The run of this Computer's session server that the Manager was a pane of when it asked (`drive::request`). A pane's number is its own only within one run, and a server that was started
-    /// again gives the numbers to other panes, so work of an earlier run is not for the pane that has the number now (`Ledger::let_go_of_stale`). None where the server could not be asked, and for
-    /// what an older ledger holds: that goes by the number alone, as it always did.
+    /// again gives the numbers to other panes, so work of an earlier run is not for the pane that has the number now (`Ledger::let_go_of_stale`, and `is_of` for what a Manager or a caller may
+    /// find). None where the server could not be asked, and for what an older ledger holds: that goes by the number alone, as it always did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manager_server: Option<u64>,
 }
@@ -154,6 +154,24 @@ impl Assignment {
     /// Whether the Manager that asked was a pane of an earlier run of the session server than `run`, which is there now.
     pub fn of_an_earlier_run(&self, run: u64) -> bool {
         self.manager != 0 && self.manager_server.is_some_and(|then| then != run)
+    }
+
+    /// Whether the Manager that asked is the pane `pane` of the run `run` that is there now: the same number, and, where the work says which run it was asked in, the same run. A number is another pane's
+    /// once the session server was started again. Work that says no run (an older ledger, a server that could not be asked) and a run that is not known go by the number alone: not knowing is not another run.
+    pub fn is_of(&self, pane: u32, run: Option<u64>) -> bool {
+        self.manager == pane && !run.is_some_and(|run| self.of_an_earlier_run(run))
+    }
+
+    /// Whether `other` was handed out by the same Manager: the same number and, where both say which run it was asked in, the same run. Where one of them says none, it may be the same Manager and is
+    /// counted as it.
+    fn is_of_the_manager_of(&self, other: &Assignment) -> bool {
+        self.manager == other.manager && self.manager_server.zip(other.manager_server).is_none_or(|(mine, theirs)| mine == theirs)
+    }
+
+    /// Whether a caller may look at it and take it back: a person's shell (`pane` none) may for every assignment, and an agent's pane (its number, and the run of the session server that it is in, as far as
+    /// that is known) only for the work that its own pane handed out (`is_of`).
+    pub fn is_for(&self, pane: Option<u32>, run: Option<u64>) -> bool {
+        pane.is_none_or(|pane| self.is_of(pane, run))
     }
 }
 
@@ -268,9 +286,10 @@ impl Ledger {
         self.items.iter().position(|item| item.id == id)
     }
 
-    /// The assignment that `manager` made with `key`, if it did.
-    pub fn by_key(&self, manager: u32, key: &str) -> Option<&Assignment> {
-        self.items.iter().find(|item| item.manager == manager && item.key.as_deref() == Some(key))
+    /// The assignment that the Manager `manager` of the run `run` of the session server made with `key`, if it did (`Assignment::is_of`): a key is the Manager's own, and the pane that has its number
+    /// in a later run is not that Manager, so what an earlier one asked for is never handed to it as its answer.
+    pub fn by_key(&self, manager: u32, run: Option<u64>, key: &str) -> Option<&Assignment> {
+        self.items.iter().find(|item| item.is_of(manager, run) && item.key.as_deref() == Some(key))
     }
 
     /// How many places on `computer` (none: this Computer) assignments are using, `apart` excepted.
@@ -278,11 +297,12 @@ impl Ledger {
         self.items.iter().filter(|item| Some(item.id.as_str()) != apart).filter(|item| item.state.place() == Some(computer)).count() as u32
     }
 
-    /// The panes of this Computer that the ledger started for `manager` and still holds: the server lists them too, so a count of the live panes leaves them out and counts them here.
-    pub fn local_panes_of(&self, manager: u32) -> Vec<u32> {
+    /// The panes of this Computer that the ledger started for the Manager `manager` of the run `run` of the session server and still holds: the server lists them too, so a count of the live panes leaves
+    /// them out and counts them here. What a Manager of an earlier run started is not its (`Assignment::is_of`): the panes of that run are not listed any more.
+    pub fn local_panes_of(&self, manager: u32, run: Option<u64>) -> Vec<u32> {
         self.items
             .iter()
-            .filter(|item| item.manager == manager)
+            .filter(|item| item.is_of(manager, run))
             .filter_map(|item| match &item.state {
                 State::Started { computer: None, pane, .. } => Some(*pane),
                 _ => None,
@@ -290,9 +310,10 @@ impl Ledger {
             .collect()
     }
 
-    /// How many workers of `manager` the ledger holds that take a place, `apart` excepted.
-    pub fn at_work_of(&self, manager: u32, apart: Option<&str>) -> u32 {
-        self.items.iter().filter(|item| Some(item.id.as_str()) != apart).filter(|item| item.manager == manager && item.state.place().is_some()).count() as u32
+    /// How many workers of the Manager that handed `of` out the ledger holds that take a place, `of` itself excepted. What the pane of the same number handed out in an earlier run of the session server
+    /// is another Manager's and does not count against this one's cap (`Assignment::is_of_the_manager_of`).
+    pub fn at_work_with(&self, of: &Assignment) -> u32 {
+        self.items.iter().filter(|item| item.id != of.id && item.state.place().is_some() && item.is_of_the_manager_of(of)).count() as u32
     }
 
     /// The assignments that wait, the oldest first.
@@ -302,13 +323,15 @@ impl Ledger {
         waiting
     }
 
-    /// Makes a new assignment, waiting, or finds the one that `request` asks for again. The answer is its id and whether it is new.
-    pub fn request(&mut self, request: Request, now: u64, random: impl Fn() -> String) -> Result<(String, bool), Fault> {
+    /// Makes a new assignment, waiting, or finds the one that `request` asks for again (`by_key`). `run` is the run of the session server that the Manager is a pane of, where that is known: it is the run
+    /// that the assignment found by the key must be of, and it is written down with a new one in the step that makes it (`Assignment::manager_server`). The answer is its id and whether it is new.
+    pub fn request(&mut self, request: Request, run: Option<u64>, now: u64, random: impl Fn() -> String) -> Result<(String, bool), Fault> {
         if request.order.prompt.as_ref().is_some_and(|prompt| prompt.len() > MOST_PROMPT) {
             return Err(Fault::TooLong);
         }
+        let run = if request.manager == 0 { None } else { run };
         if let Some(key) = &request.key
-            && let Some(first) = self.by_key(request.manager, key)
+            && let Some(first) = self.by_key(request.manager, run, key)
         {
             return if first.order.words == request.order.words { Ok((first.id.clone(), false)) } else { Err(Fault::KeyUsed(first.id.clone())) };
         }
@@ -335,16 +358,9 @@ impl Ledger {
             reasons: Vec::new(),
             looked: 0,
             relay: None,
-            manager_server: None,
+            manager_server: run,
         });
         Ok((id, true))
-    }
-
-    /// Writes down the run of the session server that the Manager of `id` is a pane of (`Assignment::manager_server`): by the program that made the request, in the step that made it, once.
-    pub fn bind_manager(&mut self, id: &str, run: u64) {
-        if let Some(at) = self.at(id) {
-            self.items[at].manager_server.get_or_insert(run);
-        }
     }
 
     /// Looks at every Computer for a place for the assignment `id`, in the order of this one and then each that the person allowed, and holds the first that fits. Of two programs that do
@@ -381,7 +397,7 @@ impl Ledger {
     fn look(&self, at: usize, inputs: &Inputs<'_>) -> (Refusals, Pick) {
         let item = &self.items[at];
         let candidates = candidates(inputs.allowed);
-        let at_work = self.at_work_of(item.manager, Some(&item.id)) + inputs.elsewhere;
+        let at_work = self.at_work_with(item) + inputs.elsewhere;
         if at_work >= inputs.cap {
             return (candidates.into_iter().map(|(name, _)| (name.map(str::to_string), Why::ManagerFull { at_work, cap: inputs.cap })).collect(), None);
         }
@@ -406,7 +422,7 @@ impl Ledger {
             return Rechecked::NotReserved(self.items[at].state.clone());
         };
         let item = &self.items[at];
-        let at_work = self.at_work_of(item.manager, Some(&item.id)) + inputs.elsewhere;
+        let at_work = self.at_work_with(item) + inputs.elsewhere;
         let verdict = if at_work >= inputs.cap {
             Verdict::Not(Why::ManagerFull { at_work, cap: inputs.cap })
         } else {

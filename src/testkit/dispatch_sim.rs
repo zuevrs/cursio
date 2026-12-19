@@ -305,7 +305,7 @@ pub fn store(sim: &Sim, name: &str) -> Store {
 pub fn hold_a_place(sim: &Sim, store: &Store, key: &str) -> String {
     use crate::dispatch::drive::{Ask, Computers};
     use crate::dispatch::ledger::{Inputs, Looks, Reserved, random_id};
-    let (id, _) = store.change(|ledger, now| ledger.request(ask(key), now, random_id)).unwrap();
+    let (id, _) = store.change(|ledger, now| ledger.request(ask(key), None, now, random_id)).unwrap();
     let now = sim.now.load(Ordering::SeqCst);
     let allowed = sim.allowed();
     let mut looks = Looks { here: Some(sim.look(None, &Ask { folders: &[], agent: "claude", panes: &[] }).said_at(now)), ..Looks::default() };
