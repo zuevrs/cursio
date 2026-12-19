@@ -168,8 +168,11 @@ fn a_folder_of_a_project_that_was_not_allowed_is_not_read_and_shows_nothing_of_i
     let witness = Canned::new(Ok(found(vec![change("src/lib.rs")], "")));
     let rows = [ran("a", "cargo test", ToolState::Done, vec![Detail::Exit(1)])];
 
+    // Both tasks were made in the Project of the world (the door asks by the Project of the task); only the folder of the second is not one that the assistant was allowed in.
+    let project = world.people.clear(&world.owner, "", &world.root).unwrap().project;
     let mut allowed = reporting("x1", "All tests pass.", clock() + 100);
     allowed.owner = world.owner.clone();
+    allowed.project = project.clone();
     allowed.folder = world.root.display().to_string();
     let result = assess(&allowed, clock(), &world.people, &witness, &with_thread("thread-x1", &rows));
     assert!(matches!(result.summary.standing, Standing::Current), "{:?}", result.summary.standing);
@@ -178,6 +181,7 @@ fn a_folder_of_a_project_that_was_not_allowed_is_not_read_and_shows_nothing_of_i
 
     let mut other = reporting("x2", "All tests pass.", clock() + 100);
     other.owner = world.owner.clone();
+    other.project = project;
     other.folder = outside.display().to_string();
     let result = assess(&other, clock(), &world.people, &witness, &with_thread("thread-x2", &rows));
     assert!(matches!(result.summary.standing, Standing::Unavailable { why: Why::Revoked { .. } }));

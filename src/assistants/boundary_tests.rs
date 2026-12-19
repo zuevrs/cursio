@@ -1,6 +1,6 @@
 //! Where an assistant may be used: Projects, folders and Computers, on real folders in a scratch place.
 
-use super::boundary::{self, Cleared, Denied, RootState};
+use super::boundary::{self, Cleared, Denied, Held, RootState};
 use super::fixtures::{allowed, empty, personal, place, store_at};
 use super::id::{AssistantId, ProjectId};
 use super::record::{Allowed, Draft, Scope};
@@ -277,4 +277,45 @@ fn the_words_of_a_denial_say_what_is_the_matter_and_leave_out_the_workshop() {
         assert!(words.len() > 10 && !words.contains('{') && !words.contains("Denied"), "{words}");
         assert_eq!(Fault::Place(denied.clone()).to_string(), words);
     }
+}
+
+#[test]
+fn an_assistant_answers_for_a_task_only_by_the_allowance_that_stood_when_it_was_made() {
+    let root = project_folder("held");
+    // Allowed at 2: a task made then or later is covered by it, one made before the allowance began is not.
+    let (mut all, id, one) = allowed_in(&root);
+    let project = one.project.clone();
+    assert_eq!(all.held_for(&id, &project, "", 2), Ok(()));
+    assert_eq!(all.held_for(&id, &project, "", 1), Err(Held::Superseded));
+
+    // Taken back, the Project is none that it is allowed in; allowed again at 4, what the first allowance covered is not given back and a task of the new one is covered.
+    all.revoke(&id, 2, &project, 3).unwrap();
+    assert_eq!(all.held_for(&id, &project, "", 2), Err(Held::Project));
+    all.grant(&id, 3, boundary::grant("", &root, 4).unwrap(), 4).unwrap();
+    assert_eq!(all.held_for(&id, &project, "", 3), Err(Held::Superseded), "a task of the allowance that was taken back");
+    assert_eq!(all.held_for(&id, &project, "", 4), Ok(()), "a task of the allowance that stands");
+
+    // Another assistant that was never allowed there, one that is not there at all, and a Computer that is not the assistant's own.
+    let planner = all.create(personal("Planner"), 5).unwrap();
+    assert_eq!(all.held_for(&planner, &project, "", 4), Err(Held::Project));
+    let nobody = AssistantId::parse(&format!("asst-{:032x}", 9)).unwrap();
+    assert_eq!(all.held_for(&nobody, &project, "", 4), Err(Held::NoAssistant));
+    assert_eq!(all.held_for(&id, &project, "box", 4), Err(Held::Computer));
+
+    // Put away it answers for nothing, and brought back it answers for what its allowance covers.
+    let seen = all.get(&id).unwrap().revision;
+    all.archive(&id, seen, 6).unwrap();
+    assert_eq!(all.held_for(&id, &project, "", 4), Err(Held::Archived));
+    let seen = all.get(&id).unwrap().revision;
+    all.restore(&id, seen, None, 7).unwrap();
+    assert_eq!(all.held_for(&id, &project, "", 4), Ok(()));
+}
+
+#[test]
+fn the_words_of_a_held_back_task_are_those_of_a_denial_and_one_line_for_an_allowance_that_was_made_again() {
+    assert_eq!(Held::Archived.to_string(), Denied::Archived.to_string());
+    assert_eq!(Held::NoAssistant.to_string(), Denied::NoSuchAssistant.to_string());
+    assert_eq!(Held::Project.to_string(), Denied::NotAllowed.to_string());
+    assert_eq!(Held::Computer.to_string(), Denied::OtherComputer.to_string());
+    assert!(Held::Superseded.to_string().contains("again"), "{}", Held::Superseded);
 }

@@ -67,6 +67,34 @@ pub struct Cleared {
     pub folder: PathBuf,
 }
 
+/// Why an assistant does not answer for a task any more, asked before any folder is looked at: these are the first questions of the one gate that a look at a task goes through
+/// (`assistant_find::access`), put in one place so that every other way back to the Thread or the files of a task asks the same of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// No assistant has the id of the one that was answerable: it was let go of.
+    NoAssistant,
+    Archived,
+    /// The Project of the task is not one that the assistant is allowed in now.
+    Project,
+    /// The assistant was allowed in the Project again after the task was made: what an earlier allowance covered is not given back by the next.
+    Superseded,
+    /// The assistant is on another Computer than the task ran on.
+    Computer,
+}
+
+impl std::fmt::Display for Held {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let denied = match self {
+            Held::NoAssistant => Denied::NoSuchAssistant,
+            Held::Archived => Denied::Archived,
+            Held::Project => Denied::NotAllowed,
+            Held::Computer => Denied::OtherComputer,
+            Held::Superseded => return out.write_str("the assistant was allowed in this Project again after the task was made"),
+        };
+        write!(out, "{denied}")
+    }
+}
+
 /// What the folder of a Project that an assistant was allowed in is on the disk now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RootState {
@@ -190,12 +218,39 @@ impl Assistant {
             None => Denied::NotAllowed,
         })
     }
+
+    /// Whether this assistant answers now for a task that was made at `made` in the Project `project` on the Computer `host`: it is in use; the Project is one that it is allowed in now, by an allowance
+    /// that is not newer than the task (one that was taken back, or replaced because the folder had to be looked at again, is a decision of its own, and a new one does not give back what the old one
+    /// covered); a Project's own assistant is that Project's alone; and it is on that Computer. No folder is looked at here (`check_use`).
+    pub fn answers_for(&self, project: &ProjectId, host: &str, made: u64) -> Result<(), Held> {
+        if !self.is_active() {
+            return Err(Held::Archived);
+        }
+        let allowed = self.allowed.iter().find(|one| &one.project == project).ok_or(Held::Project)?;
+        if made < allowed.since {
+            return Err(Held::Superseded);
+        }
+        if let Scope::Project { project: own } = &self.scope
+            && own != project
+        {
+            return Err(Held::Project);
+        }
+        if self.host != host {
+            return Err(Held::Computer);
+        }
+        Ok(())
+    }
 }
 
 impl Snapshot {
     /// Whether the assistant `id` may be used in `folder` of the Computer `host` now (`Assistant::check_use`).
     pub fn clear(&self, id: &AssistantId, host: &str, folder: &Path) -> Result<Cleared, Denied> {
         self.get(id).ok_or(Denied::NoSuchAssistant)?.check_use(host, folder)
+    }
+
+    /// Whether the assistant `owner` answers now for a task that was made at `made` in the Project `project` on the Computer `host` (`Assistant::answers_for`).
+    pub fn held_for(&self, owner: &AssistantId, project: &ProjectId, host: &str, made: u64) -> Result<(), Held> {
+        self.get(owner).ok_or(Held::NoAssistant)?.answers_for(project, host, made)
     }
 
     /// The assistants in use that may be used in `folder` of the Computer `host` now, in the order they were made, each with what cleared it. The reason that one is left out is `clear`'s.

@@ -24,9 +24,9 @@ use crate::assistant_tasks::id::OperationId;
 use crate::assistant_tasks::record::Operation;
 use crate::assistant_tasks::store::Tasks;
 use crate::assistants::binding::{Identity, Mismatch};
-use crate::assistants::boundary::{Cleared, Denied};
+use crate::assistants::boundary::{Cleared, Denied, Held};
 use crate::assistants::id::AssistantId;
-use crate::assistants::record::{Assistant, Scope};
+use crate::assistants::record::Assistant;
 use crate::assistants::snapshot::Snapshot;
 use crate::assistants::store::Store;
 use crate::sessions::Product;
@@ -208,6 +208,18 @@ pub(super) enum Hidden {
     Binding(Mismatch),
 }
 
+impl From<Held> for Hidden {
+    fn from(held: Held) -> Hidden {
+        match held {
+            Held::NoAssistant => Hidden::NoAssistant,
+            Held::Archived => Hidden::Archived,
+            Held::Project => Hidden::Project,
+            Held::Superseded => Hidden::Superseded,
+            Held::Computer => Hidden::Computer,
+        }
+    }
+}
+
 /// What an answer of the disk is for a folder, kept for the length of one read so that a folder that many tasks are in is looked at once.
 #[derive(Default)]
 struct Memo {
@@ -237,23 +249,8 @@ impl Memo {
 fn judge(people: &Snapshot, op: &Operation, ground: &dyn Ground, memo: &mut Memo) -> Result<(usize, Standing, Option<Kept>), Hidden> {
     let at = people.all().iter().position(|one| one.id == op.owner).ok_or(Hidden::NoAssistant)?;
     let assistant = &people.all()[at];
-    if !assistant.is_active() {
-        return Err(Hidden::Archived);
-    }
-    let allowed = assistant.allowed.iter().find(|one| one.project == op.project).ok_or(Hidden::Project)?;
-    // The allowance that stands now is the decision that a task was made under only if it is not newer than the task: one that was taken back, or replaced because the folder had to be looked at
-    // again, is a decision of its own, and a new one does not give back what the old one covered.
-    if op.made < allowed.since {
-        return Err(Hidden::Superseded);
-    }
-    if let Scope::Project { project } = &assistant.scope
-        && project != &op.project
-    {
-        return Err(Hidden::Project);
-    }
-    if assistant.host != op.host {
-        return Err(Hidden::Computer);
-    }
+    // What needs no disk is asked in one place (`Assistant::answers_for`): the other ways back to a task's Thread and files put the same questions.
+    assistant.answers_for(&op.project, &op.host, op.made)?;
     let standing = if op.host.is_empty() { Standing::Checked } else { Standing::Elsewhere };
     let mut kept = None;
     if standing == Standing::Checked {

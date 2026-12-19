@@ -279,13 +279,15 @@ fn a_binding_says_what_differs_and_only_the_threads_own_name_is_the_threads() {
 fn the_assistants_of_a_person_are_the_door_and_a_project_that_was_taken_back_is_not_read() {
     let world = crate::assistant_tasks::fixtures::world("evidence-reach");
     let Some(tree) = tree("reach") else { return };
+    let project = world.people.clear(&world.owner, "", &world.root).unwrap().project;
     let mut task = started("p13", &tree.root, &tree.base);
     task.owner = world.owner.clone();
+    // The task was made in the Project of the folder (the door asks it by the Project of the task, as the search of tasks does).
+    task.project = project.clone();
     task.folder = world.root.display().to_string();
     let witness = Canned::new(Err(Why::Gone));
 
     assert_eq!(look(&task, 1, &world.people, &witness), Look::Unavailable(Why::Gone), "the folder is one that was allowed, so the witness was asked");
-    let project = world.people.clear(&world.owner, "", &world.root).unwrap().project;
     let seen = world.people.read().get(&world.owner).unwrap().revision;
     world.people.revoke_project(&world.owner, seen, &project).unwrap();
     let Look::Unavailable(Why::Revoked { words }) = look(&task, 2, &world.people, &witness) else { panic!("a project that was taken back was read") };
@@ -294,6 +296,42 @@ fn the_assistants_of_a_person_are_the_door_and_a_project_that_was_taken_back_is_
 
     task.folder = tree.root.display().to_string();
     assert!(matches!(look(&task, 3, &world.people, &witness), Look::Unavailable(Why::Revoked { .. })), "a folder that was never allowed is not read either");
+}
+
+#[test]
+fn a_project_that_was_taken_back_and_allowed_again_does_not_give_back_the_files_of_a_task_made_before() {
+    let world = crate::assistant_tasks::fixtures::world("evidence-reallowed");
+    let Some(tree) = tree("reallowed") else { return };
+    let project = world.people.clear(&world.owner, "", &world.root).unwrap().project;
+    let task_in = |press: &str, made: u64| {
+        let mut task = started(press, &tree.root, &tree.base);
+        task.owner = world.owner.clone();
+        task.project = project.clone();
+        task.folder = world.root.display().to_string();
+        task.made = made;
+        task
+    };
+    let witness = Canned::new(Err(Why::Gone));
+    let old = task_in("p15", 5);
+    assert_eq!(look(&old, 1, &world.people, &witness), Look::Unavailable(Why::Gone), "while the first allowance stands the files are asked for");
+
+    // The Project is taken back and allowed again. The clock of the assistants stands at 1000: the new allowance is newer than a task made at 5 and not newer than one made at 1000.
+    let seen = world.people.read().get(&world.owner).unwrap().revision;
+    world.people.revoke_project(&world.owner, seen, &project).unwrap();
+    let seen = world.people.read().get(&world.owner).unwrap().revision;
+    world.people.allow_folder(&world.owner, seen, &world.root).unwrap();
+    let Look::Unavailable(Why::Revoked { words }) = look(&old, 2, &world.people, &witness) else { panic!("the files of a task that an earlier allowance covered were read") };
+    assert!(words.contains("again"), "{words}");
+    assert_eq!(witness.asked.load(Ordering::SeqCst), 1, "the disk was not asked for them");
+    let new = task_in("p16", 1_000);
+    assert_eq!(look(&new, 3, &world.people, &witness), Look::Unavailable(Why::Gone), "a task of the new allowance is read as before: the witness was asked");
+    assert_eq!(witness.asked.load(Ordering::SeqCst), 2);
+
+    // Another Project that covers the folder is not the Project that the task was made in.
+    let mut elsewhere = task_in("p17", 1_000);
+    elsewhere.project = crate::assistants::id::ProjectId::of("", &tree.root);
+    assert!(matches!(look(&elsewhere, 4, &world.people, &witness), Look::Unavailable(Why::Revoked { .. })), "a task of a Project that the assistant is not allowed in is not read");
+    assert_eq!(witness.asked.load(Ordering::SeqCst), 2);
 }
 
 #[test]

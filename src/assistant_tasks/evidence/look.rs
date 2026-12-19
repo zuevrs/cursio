@@ -78,10 +78,18 @@ impl Reach for NoReach {
     }
 }
 
-/// The assistants of a person say it: the folder must still be one that the assistant was allowed in, as the disk has it now.
+/// The assistants of a person say it, in the questions that the one search of tasks asks before it shows one: the assistant must still answer for the task by the Project that it was made in (it is in use, and
+/// allowed in that Project now by an allowance that is not newer than the task: a Project that was taken back and allowed again does not give back what the first allowance covered), and the folder must still
+/// be one that it was allowed in, as the disk has it now, and in that same Project.
 impl Reach for crate::assistants::store::Store {
     fn still(&self, task: &Operation) -> Result<(), String> {
-        self.clear(&task.owner, &task.host, std::path::Path::new(&task.folder)).map(|_| ()).map_err(|denied| denied.to_string())
+        let people = self.read();
+        people.held_for(&task.owner, &task.project, &task.host, task.made).map_err(|held| held.to_string())?;
+        let cleared = people.clear(&task.owner, &task.host, std::path::Path::new(&task.folder)).map_err(|denied| denied.to_string())?;
+        if cleared.project != task.project {
+            return Err(crate::assistants::boundary::Held::Project.to_string());
+        }
+        Ok(())
     }
 }
 
