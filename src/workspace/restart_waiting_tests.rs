@@ -149,10 +149,12 @@ fn chat_of(cx: &mut TestAppContext, s: &Stand, pane: PaneId) -> Entity<ChatView>
     cx.update(|cx| s.workspace.read(cx).panes[&pane].chat.clone().expect("the pane shows a Thread"))
 }
 
-/// A press of the Thread of `PANE`, made in its own view, and what the window does of it.
+/// A press of the Thread of `PANE`, made in its own view, and what the window does of it. The view goes into the press and is not held by the test once it is over: a Thread that the window
+/// puts a new one in the place of is let go of at once, and the pause in its typing goes with it (`ChatView::draft_touch`), as in the window. A test that held the view through the
+/// moments that `settle` lets pass would keep that pause too, and it would write the draft that the replacement had let go of.
 fn press(cx: &mut TestAppContext, s: &Stand, pressed: impl FnOnce(&mut ChatView, &mut Window, &mut Context<ChatView>)) {
     let chat = chat_of(cx, s, PANE);
-    s.handle.update(cx, |_, window, cx| chat.update(cx, |chat, cx| pressed(chat, window, cx))).expect("the window is open");
+    s.handle.update(cx, move |_, window, cx| chat.update(cx, |chat, cx| pressed(chat, window, cx))).expect("the window is open");
     settle(cx, s.handle);
 }
 
@@ -180,12 +182,18 @@ fn edit_under(cx: &mut TestAppContext, s: &Stand, words: &str, said: &str, files
     press(cx, s, |chat, window, cx| chat.edit_send(at, said.to_string(), files, window, cx));
 }
 
-/// A press of the Thread of `PANE` at a moment when no tab holds its pane (the pane is gone from the tab's tree for the window that goes to replace it); the tree is as it was when the press is over.
+/// A press of the Thread of `PANE` at a moment when no tab holds its pane (the pane is gone from the tab's tree for the window that goes to replace it), the one case where it cannot put a new pane in
+/// its place (`Workspace::replace_pane`). The tree is swapped and the press made in one update, and the tree is put back by the last of the effects that the press asks for: the window deals with
+/// them in the order they were asked for, the press's own first, and draws a frame only when none is left. A window that drew with the tree swapped would meet a pane that it does not have.
 fn press_where_no_tab_holds_the_pane(cx: &mut TestAppContext, s: &Stand, pressed: impl FnOnce(&mut ChatView, &mut Window, &mut Context<ChatView>)) {
-    let tree = with(cx, s.handle, &s.workspace, |ws, _, _| std::mem::replace(&mut ws.tabs[0].root, Node::Leaf(PANE + 500)));
-    let chat = chat_of(cx, s, PANE);
-    s.handle.update(cx, |_, window, cx| chat.update(cx, |chat, cx| pressed(chat, window, cx))).expect("the window is open");
-    with(cx, s.handle, &s.workspace, |ws, _, _| ws.tabs[0].root = tree);
+    let (chat, workspace) = (chat_of(cx, s, PANE), s.workspace.clone());
+    s.handle
+        .update(cx, move |_, window, cx| {
+            let tree = workspace.update(cx, |ws, _| std::mem::replace(&mut ws.tabs[0].root, Node::Leaf(PANE + 500)));
+            chat.update(cx, |chat, cx| pressed(chat, window, cx));
+            cx.defer(move |cx| workspace.update(cx, |ws, _| ws.tabs[0].root = tree));
+        })
+        .expect("the window is open");
     settle(cx, s.handle);
 }
 
