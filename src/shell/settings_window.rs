@@ -10,6 +10,7 @@
 //! brings the window it acts on forward.
 
 use super::*;
+use crate::app::Room;
 use crate::config::{self, WindowState};
 use crate::settings_ui::{self, SettingsMemory};
 use gpui_kit::{AnyWindowHandle, Bounds, Global, Pixels, WindowBounds, WindowId, point, size};
@@ -88,6 +89,24 @@ fn write_frame(frame: WindowState) {
 fn frame_of(window: &Window) -> WindowState {
     let bounds = window.window_bounds().get_bounds();
     WindowState { x: f32::from(bounds.origin.x), y: f32::from(bounds.origin.y), width: f32::from(bounds.size.width), height: f32::from(bounds.size.height), maximized: false }
+}
+
+/// Where the window opens when no place of its own is kept: the size the card had, capped to the room the display has for windows, in the middle of the first window, which stands at `first` (`Window::bounds`, in the desktop's
+/// count), and all of it in that room. It is worked out in the system's count of places (`Room`), as it is given to the system in it: a task bar at the top or at the left of the display moves the zero of that count, and
+/// a window that was worked out in the desktop's would open the bar's thickness down and to the right, with its foot and its buttons past the display. Where no display is known (`room` is none) the first window's own
+/// size is the room and nothing moves the window.
+pub(super) fn opening_over(first: Bounds<Pixels>, room: Option<Room>) -> Bounds<Pixels> {
+    let first = room.map_or(first, |room| room.count(first));
+    let room = room.map(|room| room.counted());
+    let (room_wide, room_high) = room.map_or((f32::from(first.size.width), f32::from(first.size.height)), |room| (f32::from(room.size.width), f32::from(room.size.height)));
+    let (across, down) = settings_ui::opening_size(room_wide, room_high);
+    let (mut x, mut y) = (f32::from(first.center().x) - across / 2.0, f32::from(first.center().y) - down / 2.0);
+    if let Some(room) = room {
+        let (left, top) = (f32::from(room.origin.x), f32::from(room.origin.y));
+        x = x.clamp(left, (left + f32::from(room.size.width) - across).max(left));
+        y = y.clamp(top, (top + f32::from(room.size.height) - down).max(top));
+    }
+    Bounds::new(point(px(x), px(y)), size(px(across), px(down)))
 }
 
 impl Shell {
@@ -405,18 +424,9 @@ impl Shell {
         if let Some(placed) = kept.and_then(|frame| crate::app::place_on_screens(frame, least, cx)) {
             return placed;
         }
-        let first = main.bounds();
         let screen = main.display(cx).or_else(|| cx.primary_display());
-        let room = screen.as_ref().map(|display| display.visible_bounds());
-        let (room_wide, room_high) = room.map_or((f32::from(first.size.width), f32::from(first.size.height)), |room| (f32::from(room.size.width), f32::from(room.size.height)));
-        let (across, down) = settings_ui::opening_size(room_wide, room_high);
-        let (mut x, mut y) = (f32::from(first.center().x) - across / 2.0, f32::from(first.center().y) - down / 2.0);
-        if let Some(room) = room {
-            let (left, top) = (f32::from(room.origin.x), f32::from(room.origin.y));
-            x = x.clamp(left, (left + f32::from(room.size.width) - across).max(left));
-            y = y.clamp(top, (top + f32::from(room.size.height) - down).max(top));
-        }
-        (Bounds::new(point(px(x), px(y)), size(px(across), px(down))), screen.map(|display| display.id()))
+        let room = screen.as_ref().map(|display| Room::of(&**display));
+        (opening_over(main.bounds(), room), screen.map(|display| display.id()))
     }
 
     /// Puts the settings window away with what a person kept in it (`SettingsMemory`) and where it stood, and gives the keyboard back to the pane that had it. False where no window

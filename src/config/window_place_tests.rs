@@ -382,6 +382,31 @@ fn a_window_kept_on_a_monitor_at_the_left_that_is_unplugged_comes_back_whole_on_
     assert_whole(on_the_desktop(back, main.0, main.1), main.1);
 }
 
+#[test]
+fn the_zero_of_a_windows_place_is_moved_by_what_the_task_bar_takes_at_the_top_and_at_the_left_and_a_mac_has_none() {
+    let shifts = [("foot", (0.0, 0.0)), ("top", (0.0, 40.0)), ("left", (48.0, 0.0)), ("right", (0.0, 0.0))];
+    for ((edge, whole, work), (named, shift)) in WITH_TASK_BAR.into_iter().zip(shifts) {
+        assert_eq!(edge, named);
+        assert_eq!(placement_shift(whole, work, true), shift, "{edge}");
+        assert_eq!(placement_shift(whole, work, false), (0.0, 0.0), "{edge}: a Mac counts a place against what is left of its screen, and no zero is moved");
+    }
+    // A monitor at the left of the main one and higher than it, with the task bar along its top: its corner is negative both ways, and the bar is all of the shift. A monitor of another scale counts in its own
+    // points: the bar of 48 pixels at the left of one at 150 percent, which starts at the point 1280 of the desktop, is 32 of them.
+    assert_eq!(placement_shift((-2560.0, -400.0, 2560.0, 1440.0), (-2560.0, -360.0, 2560.0, 1400.0), true), (0.0, 40.0));
+    assert_eq!(placement_shift((1280.0, 0.0, 1920.0, 1080.0), (1312.0, 0.0, 1888.0, 1080.0), true), (32.0, 0.0));
+}
+
+#[test]
+fn the_shift_of_a_display_and_the_screen_of_its_places_say_the_same_of_where_the_zero_is() {
+    let at_the_left = ((-2560.0, -400.0, 2560.0, 1440.0), (-2560.0, -360.0, 2560.0, 1400.0));
+    let mut displays = WITH_TASK_BAR.to_vec();
+    displays.push(("at the left, higher", at_the_left.0, at_the_left.1));
+    for (edge, whole, work) in displays {
+        let (across, down) = placement_shift(whole, work, true);
+        assert_eq!(placement_screens(&[(whole, work)], true), [(work.0 - across, work.1 - down, work.2, work.3)], "{edge}: the screen of the places is what is left of the display, less the shift");
+    }
+}
+
 // Screens as a Mac says them. Each one is counted from its own corner, so they all start at the origin and lie over each other, and the work area of each leaves out its menu bar and its
 // Dock; the place of a window is counted from the corner of the screen that it is on (`app::place_on_screens` asks for the main one and names the one it chose).
 /// The small main screen of a portable Mac: 1512 by 982 points with the menu bar over the top 38 of them.

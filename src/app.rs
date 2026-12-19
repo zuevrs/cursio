@@ -657,6 +657,44 @@ pub(crate) fn place_on_screens(window: config::WindowState, least: (f32, f32), c
     Some((Bounds::new(point(px(placed.x), px(placed.y)), size(px(placed.width), px(placed.height))), displays.get(on).map(|display| display.id())))
 }
 
+/// A display as a window that is made new on it is worked out: what it has for windows, and how the system counts a place on it. Where a window stands (`Window::bounds`) and what a display has for windows
+/// (`PlatformDisplay::visible_bounds`) are in the desktop's count, from the corner of the desktop. The place that a new window is asked for at is not, on Windows: it is the system's own, from the corner of what
+/// the display leaves of itself (`config::placement_screens`), the count that a saved place is in (`place_on_screens`). With the task bar at the top or at the left of the display the two differ by the bar's thickness,
+/// and a place that was worked out in the first and given in the second opens that far down and to the right, with its foot, its right edge and its buttons past the display. `Room` holds the room in the
+/// system's count, and moves a place of the desktop's into it, so that what is worked out and what is asked for are in one. A Mac counts both alike, and so does a display with its task bar at the foot or at the right.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Room {
+    /// What the display has for windows, in the system's count: the screen that `place_on_screens` puts a saved place on.
+    counted: Bounds<gpui_kit::Pixels>,
+    /// How far the zero of that count is from the desktop's here, right and down (`config::placement_shift`).
+    shift: (f32, f32),
+}
+
+impl Room {
+    /// The room of a display that is `whole` and leaves `work` of itself for windows, both in the desktop's count; `windows` says whether the system counts a place as Windows does.
+    pub(crate) fn new(whole: Bounds<gpui_kit::Pixels>, work: Bounds<gpui_kit::Pixels>, windows: bool) -> Room {
+        let screen_of = |area: Bounds<gpui_kit::Pixels>| (f32::from(area.origin.x), f32::from(area.origin.y), f32::from(area.size.width), f32::from(area.size.height));
+        let (whole, work) = (screen_of(whole), screen_of(work));
+        let (x, y, wide, high) = config::placement_screens(&[(whole, work)], windows)[0];
+        Room { counted: Bounds::new(point(px(x), px(y)), size(px(wide), px(high))), shift: config::placement_shift(whole, work, windows) }
+    }
+
+    /// The room of this display on this system.
+    pub(crate) fn of(display: &dyn gpui_kit::PlatformDisplay) -> Room {
+        Room::new(display.bounds(), display.visible_bounds(), cfg!(windows))
+    }
+
+    /// What the display has for windows, in the system's count: a place that is inside this is whole on the display.
+    pub(crate) fn counted(&self) -> Bounds<gpui_kit::Pixels> {
+        self.counted
+    }
+
+    /// A place in the desktop's count (where a window stands) in the system's, to be worked on beside `counted` and given to the system as it is.
+    pub(crate) fn count(&self, desktop: Bounds<gpui_kit::Pixels>) -> Bounds<gpui_kit::Pixels> {
+        Bounds::new(point(desktop.origin.x - px(self.shift.0), desktop.origin.y - px(self.shift.1)), desktop.size)
+    }
+}
+
 /// The window's keys as Cursio gives them, with none of a person's changes: what a test that wants the keys binds.
 #[cfg(test)]
 pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
@@ -1067,6 +1105,8 @@ mod layout_keys;
 
 mod queue_keys;
 
+#[cfg(test)]
+mod display_room_tests;
 #[cfg(test)]
 mod env_tests;
 

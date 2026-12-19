@@ -9189,6 +9189,13 @@ pub fn placement_screens(displays: &[(Screen, Screen)], windows: bool) -> Vec<Sc
     displays.iter().map(|&(whole, work)| if windows { (whole.0, whole.1, work.2, work.3) } else { work }).collect()
 }
 
+/// How far the zero of a place is from the corner of the display, right and down, from the whole of the display and what is left of it for windows (both in points, as `placement_screens` has them). A Windows place is counted
+/// from the corner of what is left, so a task bar at the top or at the left moves the zero of every place down or to the right by the bar's thickness: a window that stands at `bounds` as the desktop counts it (`Window::bounds`,
+/// `PlatformDisplay::visible_bounds`) is asked for at `bounds` less this. A task bar at the foot or at the right moves nothing, and nor does any display of a Mac.
+pub fn placement_shift(whole: Screen, work: Screen, windows: bool) -> (f32, f32) {
+    if windows { (work.0 - whole.0, work.1 - whole.1) } else { (0.0, 0.0) }
+}
+
 impl WindowState {
     /// The window as it comes back, against the work area of each screen there is now (what the menu bar, the Dock or the task bar leaves) and the index of
     /// the main one (`main`): the screen is the one that shows most of the window, if it shows enough of it to take it by the bar (`GRAB`), and where two

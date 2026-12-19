@@ -209,6 +209,9 @@ mod settings_try_tests;
 // The settings as a window of their own (his A1148c): the one window, the keyboard, the frame it keeps, where it opens, and its going with the first window.
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_window_tests;
+// Where that window opens over a first window on a display that has its task bar at the top or at the left: Windows counts a place from the corner of what the bar leaves of it.
+#[cfg(test)]
+mod settings_window_bars_tests;
 // What the actions of the settings window do to the windows: the first window comes forward to show the result and the settings window stays open; from the sheet, the sheet goes.
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_window_actions_tests;

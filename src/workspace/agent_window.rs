@@ -35,6 +35,7 @@
 //! page is that window's own (`Carried::browser`, `Seat::browser`).
 
 use super::*;
+use crate::app::Room;
 use crate::chat_ui::reading_place;
 use gpui_kit::{AnyWindowHandle, App, Bounds, Global, Pixels, WeakEntity, WindowBounds, WindowId};
 
@@ -242,6 +243,35 @@ pub(in crate::workspace) fn fit_on_display(bounds: Bounds<Pixels>, room: Bounds<
     Bounds::new(gpui_kit::point(left, top), gpui_kit::size(width, height))
 }
 
+/// What `agent_setup` asks the system for, worked out in the system's count of places (`Room`), since it is given to the system in that count: `opening_bounds` from the window it comes from, as wide as the panels that are
+/// open there need (`panels_need`, given the width the window would have, says how wide that is), and all of it in what the display has for windows (`room`), which a task bar at the top or at the left of the display does not
+/// leave to the desktop's count. `saved` (`Window::window_bounds`) is in the system's count already, and `now` (`Window::bounds`) is the desktop's, moved into it before a window that fills its display is measured by it. Where no
+/// display is known (`room` is none) the window stays where the step puts it.
+pub(in crate::workspace) fn agent_bounds(saved: WindowBounds, now: Bounds<Pixels>, others: usize, panels_need: impl Fn(f32) -> f32, room: Option<Room>) -> Bounds<Pixels> {
+    let now = room.map_or(now, |room| room.count(now));
+    let here = opening_bounds(saved, now, others);
+    // As wide as this window is, and wider where the panel of files is open here and the new window would have no room for it.
+    let width = here.size.width.max(gpui_kit::px(panels_need(f32::from(here.size.width))));
+    let bounds = Bounds::new(here.origin, gpui_kit::size(width, here.size.height));
+    // And all of it on the display it opens on, which that width or the step may have taken it off.
+    room.map_or(bounds, |room| fit_on_display(bounds, room.counted()))
+}
+
+/// Where the window of a torn-out tab has its top left corner (`tabs::tear::window_corner`), in the system's count of places (`Room`), as it is given to the system in it: the window it comes out of stands at `now`, in the
+/// desktop's count (moved into the system's here), the pointer is at `pointer` in that window's own points, the new window is `size` big, and it is all inside what the display has for windows (`room`; none where no display is
+/// known: it stays where the pointer puts it).
+pub(in crate::workspace) fn tear_corner(now: Bounds<Pixels>, pointer: gpui_kit::Point<Pixels>, size: gpui_kit::Size<Pixels>, room: Option<Room>) -> gpui_kit::Point<Pixels> {
+    let now = room.map_or(now, |room| room.count(now));
+    let room = room.map(|room| room.counted()).map(|room| (f32::from(room.left()), f32::from(room.top()), f32::from(room.right()), f32::from(room.bottom())));
+    let (left, top) = crate::tabs::tear::window_corner(
+        (f32::from(now.origin.x), f32::from(now.origin.y)),
+        (f32::from(pointer.x), f32::from(pointer.y)),
+        (f32::from(size.width), f32::from(size.height)),
+        room,
+    );
+    gpui_kit::point(gpui_kit::px(left), gpui_kit::px(top))
+}
+
 /// The view at the root of the window of an agent: the agent's workspace, and what a window does for itself (the system's buttons, the keys of the window), with what only the
 /// first window can do asked of it.
 pub(in crate::workspace) struct AgentWindow {
@@ -365,14 +395,11 @@ impl Workspace {
     pub(in crate::workspace) fn agent_setup(&self, window: &Window, cx: &Context<Self>) -> Setup {
         let scheme = crate::theme::schemes::find(self.theme.scheme).unwrap_or_else(|| crate::theme::schemes::default_for(self.theme.appearance));
         let out = cx.try_global::<AgentWindows>().map_or(0, |open| open.0.iter().filter(|id| **id != window.window_handle().window_id()).count());
-        let here = opening_bounds(window.window_bounds(), window.bounds(), out);
-        // As wide as this window is, and wider where the panel of files is open here and the new window would have no room for it.
-        let width = here.size.width.max(gpui_kit::px(self.width_to_hold_the_panels(f32::from(here.size.width))));
-        let bounds = Bounds::new(here.origin, gpui_kit::size(width, here.size.height));
-        // And all of it on the display it opens on, which that width or the step may have taken it off. A window whose display is no longer among the ones there are (a monitor was
+        // The display it opens on, and what that has for windows in the system's count of places (`agent_bounds`). A window whose display is no longer among the ones there are (a monitor was
         // unplugged and the system has not yet said where the window went) is put on the main one, so that the new window is never fitted to a screen that is gone.
         let display = window.display(cx).or_else(|| cx.primary_display());
-        let bounds = display.as_ref().map_or(bounds, |display| fit_on_display(bounds, display.visible_bounds()));
+        let room = display.as_ref().map(|display| Room::of(&**display));
+        let bounds = agent_bounds(window.window_bounds(), window.bounds(), out, |here| self.width_to_hold_the_panels(here), room);
         Setup {
             scheme,
             config: self.config.clone(),
@@ -490,16 +517,9 @@ impl Workspace {
         let mut setup = self.agent_setup(window, cx);
         if let Some(pointer) = at {
             // Counted from where this window stands now (one that fills the screen is not at the place that it goes back to), with the size that the new window is made at, inside what the display leaves
-            // of itself for windows (not under its task bar): `tear::window_corner`.
-            let (now, size) = (window.bounds(), setup.bounds.size);
-            let room = window.display(cx).or_else(|| cx.primary_display()).map(|display| display.visible_bounds()).map(|room| (f32::from(room.left()), f32::from(room.top()), f32::from(room.right()), f32::from(room.bottom())));
-            let (left, top) = crate::tabs::tear::window_corner(
-                (f32::from(now.origin.x), f32::from(now.origin.y)),
-                (f32::from(pointer.x), f32::from(pointer.y)),
-                (f32::from(size.width), f32::from(size.height)),
-                room,
-            );
-            setup.bounds.origin = gpui_kit::point(gpui_kit::px(left), gpui_kit::px(top));
+            // of itself for windows (not under its task bar): `tear_corner`, in the system's count of places as the rest of the window's bounds are (`Room`).
+            let room = window.display(cx).or_else(|| cx.primary_display()).map(|display| Room::of(&*display));
+            setup.bounds.origin = tear_corner(window.bounds(), pointer, setup.bounds.size, room);
         }
         // The places of the agents that are out are worked out from the tabs as they stand before this one leaves, which is when the place of the one that goes is told in the same count.
         self.sync_seats();

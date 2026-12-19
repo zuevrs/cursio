@@ -9,6 +9,9 @@ pub mod agent_program;
 pub mod argv_echo;
 pub mod antigravity_screen;
 pub mod alloc;
+/// Displays with the task bar along each edge in turn, the windows that the tests of the places of new windows start from, and where Windows puts a window that is asked for at a place (the window's tests only).
+#[cfg(feature = "gui")]
+pub mod bars;
 pub mod confuse;
 pub mod crowd;
 /// A count of what the program asks the disk about the places that a test watches (`os_fs::canonicalize`, from any thread), and a share of Windows below a watch answered "not found" so that no test goes to a network.

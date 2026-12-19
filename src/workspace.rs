@@ -2149,6 +2149,9 @@ mod agent_window_door_tests;
 // That window is a window like the first: its strip, its list of tabs, its panel, its size, its way back.
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_window_chrome_tests;
+// Where the window of an agent and the window of a torn tab open on a display that has its task bar at the top or at the left: Windows counts a place from the corner of what the bar leaves of it.
+#[cfg(test)]
+mod agent_window_bars_tests;
 // An agent that signs in at the terminal of its pane keeps that screen in the window that takes it in or is given it back: the Thread is not drawn over the choice it is at.
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_window_sign_in_tests;
