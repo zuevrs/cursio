@@ -445,6 +445,42 @@ fn a_press_does_not_go_to_a_pane_that_took_over_the_number_of_the_one_the_words_
 }
 
 #[gpui_kit::test]
+fn a_chip_pressed_while_its_terminal_was_closed_goes_to_the_lines_when_that_terminal_is_back_and_stops_saying_they_are_gone(cx: &mut TestAppContext) {
+    let scene = stage(cx, 230);
+    // The quote names a pane that no tab of the window holds: the tab of that Terminal was closed, and the server keeps its program for a reopen.
+    let closed = 240;
+    scene.select_line(SEQ, 1, 1, cx);
+    let capture = {
+        let terminal = scene.terminal(scene.shell, cx);
+        let mut capture = cx.update(|cx| terminal.read(cx).excerpt_of_selection(None)).expect("a quote");
+        capture.record.pane = closed;
+        capture
+    };
+    cx.update_window(scene.handle, |_, window, cx| scene.workspace.update(cx, |ws, cx| assert!(ws.quote_terminal_with(scene.shell, capture, window, cx)))).unwrap();
+    let chip = scene.chips(cx).remove(0);
+    scene.go_to_the_thread(cx);
+    scene.press(&chip, cx);
+    assert_eq!(scene.focused(cx), scene.thread, "there is no such pane to show");
+    assert!(excerpt::is_lost(&chip), "the press says so, and so does the chip");
+    // Reopen Closed Tab: the same Terminal is attached again under its number, with the runs it had.
+    cx.update_window(scene.handle, |_, window, cx| scene.workspace.update(cx, |ws, cx| super::door_tests::tab_of(ws, &[closed], "back", window, cx))).unwrap();
+    let terminal = scene.terminal(closed, cx);
+    Shell::new().two_runs(&terminal, cx);
+    scene.go_to_the_thread(cx);
+    scene.press(&chip, cx);
+    assert_eq!(scene.focused(cx), closed, "the Terminal is brought in front");
+    assert_eq!(cx.update(|cx| terminal.read(cx).selection_text()).map(|words| words.trim_end().to_string()).as_deref(), Some("2"), "with the quoted lines selected");
+    assert!(!excerpt::is_lost(&chip), "and the chip does not go on saying that they are gone");
+    assert_eq!(std::fs::read_to_string(&chip).unwrap(), "2\n", "its words are the same all along");
+    // The same chip pressed after the Terminal had been cleared of the run says so again: the mark follows what the last press found.
+    Shell::new().say(&terminal, None, "\x1b[H\x1b[2J\x1b[3J", cx);
+    scene.go_to_the_thread(cx);
+    scene.press(&chip, cx);
+    assert!(excerpt::is_lost(&chip));
+    excerpt::clear_lost(&chip);
+}
+
+#[gpui_kit::test]
 fn words_from_one_project_wait_for_the_same_press_again_before_they_go_to_a_thread_of_another(cx: &mut TestAppContext) {
     let scene = stage(cx, 160);
     let in_project = |scene: &Scene, pane: PaneId, root: &str, cx: &mut TestAppContext| {

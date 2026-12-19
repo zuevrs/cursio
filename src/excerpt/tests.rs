@@ -176,3 +176,36 @@ fn a_record_is_written_only_in_a_folder_that_is_the_persons_alone() {
     assert!(keep_record_in(&link, &other, &kept).is_err());
     assert_eq!(std::fs::read_dir(&own).unwrap().count(), 1, "the folder that the link leads to got no second record");
 }
+
+#[test]
+fn a_chip_that_was_found_gone_is_not_marked_once_its_lines_are_found_or_its_pane_is_back_and_a_pane_that_is_not_the_one_keeps_the_mark() {
+    let dir = crate::testkit::scratch::fresh("excerpt-lost-and-back");
+    let (one, two) = (dir.join("excerpt-0000aa01-0123456789ab.txt"), dir.join("excerpt-0000aa02-0123456789ab.txt"));
+    for (file, pane) in [(&one, 31), (&two, 32)] {
+        std::fs::write(file, "one\ntwo\n").unwrap();
+        keep_record(file, &record(pane, Some(run(5, "make", 1, 2)))).unwrap();
+    }
+    let (one, two) = (one.to_str().unwrap(), two.to_str().unwrap());
+    mark_lost(one);
+    mark_lost(two);
+    // A press that finds the lines takes the mark of its own chip away and no other's.
+    clear_lost(one);
+    assert!(!is_lost(one));
+    assert!(is_lost(two));
+    // The pane of a chip that is back takes the mark away without a press, and only from the chips of its own quotes.
+    mark_lost(one);
+    clear_lost_in(99);
+    assert!(is_lost(one) && is_lost(two), "a pane that no quote came from changes nothing");
+    clear_lost_in(31);
+    assert!(!is_lost(one), "the quote of that pane is not marked");
+    assert!(is_lost(two), "the quote of another pane still is");
+    // A mark that was never made is not made by taking it away, and a file with no record belongs to no pane.
+    clear_lost(one);
+    assert!(!is_lost(one));
+    let loose = dir.join("excerpt-0000aa03-0123456789ab.txt");
+    mark_lost(loose.to_str().unwrap());
+    clear_lost_in(31);
+    assert!(is_lost(loose.to_str().unwrap()));
+    clear_lost(two);
+    clear_lost(loose.to_str().unwrap());
+}

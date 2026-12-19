@@ -331,12 +331,12 @@ pub fn record_of(path: &str) -> Option<Record> {
 }
 
 thread_local! {
-    /// The quotes (by their files) that were pressed when the lines they were taken from were not in the pane any more: their chips say so from then on.
+    /// The quotes (by their files) that were pressed when the lines they were taken from were not in the pane any more: their chips say so until a press finds the lines again (`clear_lost`).
     static LOST: std::cell::RefCell<std::collections::HashSet<String>> = Default::default();
 }
 
-/// A press on the chip of `path` found that its lines are not in the pane any more (they were drawn over, the history let go of them, the screen was cleared). The chip says so from now on and
-/// keeps the words as they were selected.
+/// A press on the chip of `path` found that its lines are not in the pane any more (they were drawn over, the history let go of them, the screen was cleared, the tab of the Terminal was closed).
+/// The chip says so from then on, until a press finds the lines again (`clear_lost`), and keeps the words as they were selected.
 pub fn mark_lost(path: &str) {
     LOST.with(|lost| {
         let mut lost = lost.borrow_mut();
@@ -350,6 +350,25 @@ pub fn mark_lost(path: &str) {
 /// Whether a press on the chip of `path` found that its lines are not in the pane (`mark_lost`).
 pub fn is_lost(path: &str) -> bool {
     LOST.with(|lost| lost.borrow().contains(path))
+}
+
+/// A press on the chip of `path` found its lines in the pane after all: the chip does not go on saying that they are gone. A Terminal that was closed and is open again (a tab that comes back
+/// with its programs, `Reopen Closed Tab`) is the case: the press that found its tab closed marked the chip, and only a press that finds the lines can take that mark away.
+pub fn clear_lost(path: &str) {
+    LOST.with(|lost| {
+        lost.borrow_mut().remove(path);
+    });
+}
+
+/// The pane `pane` is in a window again with what it had (a closed tab brought back with its programs): the chips of its quotes that were marked as gone are no longer, so that they say nothing
+/// of it until a press finds out. A press is still what decides: it finds the lines or marks the chip again.
+pub fn clear_lost_in(pane: u32) {
+    let marked: Vec<String> = LOST.with(|lost| lost.borrow().iter().cloned().collect());
+    for path in marked {
+        if record_of(&path).is_some_and(|record| record.pane == pane) {
+            clear_lost(&path);
+        }
+    }
 }
 
 /// The words of a quote as its file keeps them (the line that ends the file is not a part of them): what a press on the chip compares the rows with, and what the tip of the chip says.

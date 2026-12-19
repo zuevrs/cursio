@@ -201,6 +201,8 @@ impl Workspace {
                 crate::chat_ui::ChatView::put_words_back(self.machine.as_deref().unwrap_or(""), pane, draft);
             }
             let made = self.attach_pane(held, window, cx);
+            // The quotes of its words that a press found gone while the tab was closed are not marked any more.
+            crate::excerpt::clear_lost_in(made);
             // The screen of an agent holds what its Thread had picked, and a Thread that was asked for its picks is asked again (`carry_on::restore_held`), as for a window that is opened again.
             if let Some(saved) = tab.agents.get(&pane).filter(|_| self.machine.is_none())
                 && let Some(attached) = self.panes.get(&made)

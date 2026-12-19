@@ -7,7 +7,7 @@
 //!
 //! When it is rested on, the chip says where the words were taken from and their first lines. A press on it (or Return where the keyboard is on it), in the field and in a message that was sent,
 //! asks the window to show the lines in the Terminal they came from (`ChatEvent::ExcerptSource`, `Workspace::open_excerpt_source`); the window shows them only where that pane still has the same
-//! command and the same lines, and otherwise says why not, here, and the chip says so from then on (`excerpt::mark_lost`). The words are the quote's however the pane changes.
+//! command and the same lines, and otherwise says why not, here, and the chip says so until a press finds them again (`excerpt::mark_lost`, `excerpt::clear_lost`). The words are the quote's however the pane changes.
 //!
 //! What is decided here (what the chip is called and says) is a plain function with a test; the drawing is `ChatView::excerpt_chip`.
 

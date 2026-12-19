@@ -9,7 +9,7 @@ use crate::excerpt::{self, Standing};
 
 impl Workspace {
     /// The chip of the quote in the file `path` was pressed in the Thread of the pane `from`. Where its lines are in the Terminal they came from, that pane is brought in front with them selected and
-    /// at the top, and Back is the Thread (`nav.quote_return`). Where they are not, the foot line of `from` says why and the chip says from then on that they are gone, if they are (`excerpt::mark_lost`):
+    /// at the top, and Back is the Thread (`nav.quote_return`). Where they are not, the foot line of `from` says why and the chip says that they are gone, if they are (`excerpt::mark_lost`), until a press finds them again (`excerpt::clear_lost`):
     /// a full-screen program in the Terminal only hides them until it ends, and a Terminal that let go of its older lines while it was out of sight has them back when it is shown. The words of the
     /// quote are the quote's whatever the Terminal does.
     pub(super) fn open_excerpt_source(&mut self, from: PaneId, path: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -33,6 +33,8 @@ impl Workspace {
             }
             return;
         };
+        // The lines are in the pane: a chip that an earlier press found gone (the Terminal was closed then) stops saying so.
+        excerpt::clear_lost(path);
         // A Terminal that let go of its older lines is given them back when it is shown, in a picture of the pane that begins with a reset: that takes a selection and the place that the pane is
         // scrolled to with it, so the lines are shown once the picture has come.
         let coming = held.and_then(|pane| pane.terminal.read(cx).picture_to_come());

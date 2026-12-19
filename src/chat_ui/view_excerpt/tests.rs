@@ -95,3 +95,17 @@ fn a_file_that_is_gone_or_holds_no_words_is_no_chip_of_a_quote() {
     std::fs::write(&empty, "\n").unwrap();
     assert!(sent_words(empty.to_str().unwrap()).is_none(), "a file with no words in it");
 }
+
+#[test]
+fn a_chip_says_that_its_lines_are_gone_only_while_the_last_press_found_them_so() {
+    let path = format!("/tmp/cursio-context/excerpt-{:08x}-0123456789ac.txt", std::process::id());
+    let pill = Pill { kind: Kind::Excerpt, label: "make".into(), tip: None };
+    let before = under(&path, &pill);
+    excerpt::mark_lost(&path);
+    assert_ne!(under(&path, &pill), before, "a press found them gone");
+    assert_eq!(last_line(&path, true), tr!(excerpt::NOT_IN_THE_TERMINAL));
+    // A press that finds them (the Terminal was closed and is open again) puts the chip back as it was, in the small print and in the tip.
+    excerpt::clear_lost(&path);
+    assert_eq!(under(&path, &pill), before);
+    assert_ne!(last_line(&path, true), tr!(excerpt::NOT_IN_THE_TERMINAL));
+}
