@@ -1,5 +1,5 @@
 //! The chip of the update mark (build285, his A836 and A837: «сделано прикольнее иконками, а не просто 3 апдейтс»): the marks of the things that have a newer version,
-//! up to three, one size and one step apart, and after them the words `Update (3)` (the count alone where the window is under `WORD_FROM`, the green dot alone under 480 points). Windows
+//! up to three, one size and one step apart, and after them the words `Update (3)` (the count alone where the window is under `WORD_FROM`, the first mark alone under 480 points). Windows
 //! of GPUI's test platform with the rows given by hand (`update_rows_tests::open`), so no program is started and nothing is asked of a network: no agent with an update, one, three and
 //! five, and the width rules of the bar.
 //!
@@ -138,15 +138,26 @@ fn the_geometry_of_the_chip_does_not_depend_on_the_look_of_the_agents_icons(cx: 
     }
 }
 
+/// Under 480 points the chip is the first thing's mark alone, in a button of the bar's size, with no words. MENDED to the new fact (his A1650, the icons of the agents' updates were gone): the pin held
+/// that the button had no mark in it, a bare green dot; now it has the first thing's own mark, which is Cursio's where the app is newer too and the first agent's where only agents are, and a press on it
+/// opens the list as the chip's does.
 #[gpui_kit::test]
-fn under_480_points_the_chip_is_the_green_dot_alone_and_has_no_marks_in_it(cx: &mut TestAppContext) {
+fn under_480_points_the_chip_is_the_first_mark_alone_and_has_no_words(cx: &mut TestAppContext) {
     {
         let (_guard, handle, _, _) = open(cx, 479.0, "chip-narrow", record(NEWEST, five()), true);
         let all = boxes(cx, handle);
         let chip = all["update-mark"];
         assert!(near(chip[2], CONTROL) && near(chip[3], CONTROL), "a button of the bar and nothing more: {chip:?}");
-        assert!(parts(&all).is_empty(), "no mark, no words in a button that is a dot: {:?}", all.keys().collect::<Vec<_>>());
+        assert_eq!(parts(&all), ["app"], "the first thing's own mark and no words in the button: {:?}", all.keys().collect::<Vec<_>>());
         assert!(near(update_notice::mark_room_of(6, Shown::Dot), CONTROL + crate::controls::SM), "and it takes the room it always took");
+    }
+    {
+        let (_guard, handle, _, _) = open(cx, 479.0, "chip-narrow-agents", record("", five()), true);
+        let all = boxes(cx, handle);
+        assert_eq!(parts(&all), ["claude"], "with only agents newer the first of them is the one mark: {:?}", all.keys().collect::<Vec<_>>());
+        click(cx, handle, "", "update-mark");
+        let all = boxes(cx, handle);
+        assert!(drawn(&all, "update-list") && drawn(&all, "update-list-row-claude"), "a press on it opens the list: {:?}", all.keys().collect::<Vec<_>>());
     }
     // A window of 480 points has the chip with the count, in the room that the bar gives it. (The room is there because the strip's chip, at the left of the tabs, is the folder and its dot alone
     // under 576 points, `strip_scope::COMPACT_UNDER`, which was 540 before the clock stood at the left of the strip again: with its words the chip took 85 points more and `bar-more` stood 25 points
@@ -216,7 +227,7 @@ fn the_chip_of_five_agents_stands_inside_a_window_from_480_points_with_the_clock
 }
 
 /// The foot of the list gives its chip the word only where the filter's open field keeps the room to say its own (`foot_word`): wherever the word is given the field still has that room, a wider column
-/// never loses it again, and the dot, the word and the count are the three forms of the one chip that a column picks from by its width alone (`foot_shown`).
+/// never loses it again, and the first mark alone, the word and the count are the three forms of the one chip that a column picks from by its width alone (`foot_shown`).
 #[test]
 fn the_foot_gives_its_chip_the_word_only_where_the_open_field_keeps_the_room_for_its_own() {
     use super::foot_filter::{field_room, word_fits};
@@ -226,7 +237,7 @@ fn the_foot_gives_its_chip_the_word_only_where_the_open_field_keeps_the_room_for
             let mut word_seen = false;
             for column in (200..=800).step_by(5).map(|column| column as f32) {
                 let shown = update_notice::foot_shown(count, column, board_count);
-                assert_eq!(shown == Shown::Dot, update_notice::foot_dot(count, column, board_count), "{count} in {column}: the dot is the form of a column that has no room for the marks");
+                assert_eq!(shown == Shown::Dot, update_notice::foot_dot(count, column, board_count), "{count} in {column}: the first mark alone is the form of a column that has no room for more");
                 if shown == Shown::Word {
                     let buttons = update_notice::chip_width(count, Shown::Word) + 2.0 * CONTROL + 2.0 * BETWEEN_BUTTONS;
                     assert!(word_fits(field_room(column, buttons, board_count)), "{count} in {column}: the field keeps the room for its word beside the chip's");

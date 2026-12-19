@@ -101,10 +101,10 @@ fn the_words_of_the_card_the_tooltip_and_the_list_are_one_fact_written_from_the_
 }
 
 #[test]
-fn the_mark_is_the_dot_alone_under_480_points_and_takes_its_room_from_the_bar() {
+fn the_mark_is_its_first_mark_alone_under_480_points_and_takes_its_room_from_the_bar() {
     assert!(update_notice::dot_alone(479.9) && !update_notice::dot_alone(480.0) && !update_notice::dot_alone(1440.0));
     assert!(update_notice::dot_alone(360.0) && update_notice::dot_alone(0.0));
-    // Nothing drawn takes no room; the dot alone takes a button of the bar (28 points, `design::rhythm::CONTROL`: it was 24 until `build133` t3) and
+    // Nothing drawn takes no room; the first mark alone takes a button of the bar (28 points, `design::rhythm::CONTROL`: it was 24 until `build133` t3) and
     // its gap, however many things are newer; the word takes more, never less than the dot, and `2 updates` takes more than `Update`.
     assert_eq!(update_notice::mark_room(0, 360.0), 0.0);
     assert_eq!(update_notice::mark_room(0, 1440.0), 0.0);

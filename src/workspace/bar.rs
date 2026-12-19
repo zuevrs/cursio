@@ -1346,7 +1346,7 @@ impl Workspace {
         // The three buttons of a Windows window stand at the right end of this row, over it (`caption.rs`): the bar is the caption, and what it draws keeps clear of them. A list at
         // the right holds that corner (its head keeps clear: `side_column`), and the bar ends short of it.
         let caption = bar_caption_room(edges.right, crate::caption::room(window));
-        // The mark that a newer Cursio or agent is out (`update_notice`): the marks and the word `Update (3)`, the marks and the count where the window is under `WORD_FROM` points, or the dot alone in a window
+        // The mark that a newer Cursio or agent is out (`update_notice`): the marks and the word `Update (3)`, the marks and the count where the window is under `WORD_FROM` points, or the first mark alone in a window
         // under 480 points and over a head that has no room for the chip.
         let mark_shown = self.update_mark_shown(window_width, edges.list(), left, caption, merged);
         let mark_room = if mark_in_the_foot { 0.0 } else { update_notice::mark_room_of(self.update_mark_count(), mark_shown) };

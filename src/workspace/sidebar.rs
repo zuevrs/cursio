@@ -3491,7 +3491,7 @@ impl Workspace {
         // The one menu stands between the funnel and the plus while the list is in the layout (`chrome_buttons::plan`, his A858: Rex's foot has its menu there); the funnel is at
         // the left end of the row and the group at the right.
         let more = (doors.more == chrome_buttons::Home::Foot).then(|| self.more_button("side-more", cx));
-        // The mark of a newer Cursio or agent stands before the menu's button while the list is in the layout (his A858): the chip of the marks, or its dot alone where the column is
+        // The mark of a newer Cursio or agent stands before the menu's button while the list is in the layout (his A858): the chip of the marks, or its first mark alone where the column is
         // too narrow for it (`update_notice::foot_shown`: the word `Update (3)` where the column has the room for it, else the count). The card (once for each version) and the list that the mark opens stay where they were.
         let update_shown = update_notice::foot_shown(self.update_mark_count(), width, board_count);
         let update = if doors.update == Some(chrome_buttons::Home::Foot) { self.render_update_mark(update_shown, false, window, cx) } else { None };

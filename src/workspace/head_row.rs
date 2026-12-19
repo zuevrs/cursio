@@ -34,7 +34,7 @@ pub(super) const DOCK_HEAD_LEAST: f32 = card::HEAD_BARE + 2.0 * one_row::PANE_ED
 
 /// Whether the head of the card of Files and Changes, `card_width` wide with the bar's buttons lying over `under_group` of it, has room for the way to put the card away beside the
 /// switch (`extra` wider than Files and Changes alone: the tabs of plugins that stand in it). Where it has not, the way is not drawn (fix390, A791): a button under another cannot be
-/// pressed, and one that is half covered shows what is not true. The bar gives way first (the mark is the dot alone, then the menu's button is all that is left, `bar_draws`), so this
+/// pressed, and one that is half covered shows what is not true. The bar gives way first (the mark is its first mark alone, then the menu's button is all that is left, `bar_draws`), so this
 /// holds in every card that has its least; it is the net under a card that has less than that.
 pub(super) fn dock_close_fits(card_width: f32, under_group: f32, extra: f32) -> bool {
     card_width - under_group >= card::HEAD_BARE + extra + 2.0 * one_row::PANE_EDGE
