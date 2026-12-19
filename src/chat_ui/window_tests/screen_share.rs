@@ -3,6 +3,7 @@
 //! the share back, and a bar with no room for it lists its rows. The controller is the test's own and writes down what it is asked; the windows are those of a screen that is not there
 //! (`window_capture::StandIn`), so no window is looked at and no agent runs.
 
+use super::composer_and_bar::setting;
 use super::composer_axis::drawn_in;
 use super::menus_and_slash::{drawn_again, names_with};
 use super::mentions_and_drafts::click_on;
@@ -203,28 +204,42 @@ fn a_share_that_another_thread_holds_is_said_in_the_list_and_cannot_be_taken(cx:
 #[gpui_kit::test]
 fn a_bar_with_no_room_for_the_screen_button_lists_its_rows_and_a_row_chooses_the_window(cx: &mut TestAppContext) {
     let _held = Connected::held();
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Codex")]);
+    // A Thread whose sandbox is among its settings: that is a control with no place in the one row, so the bar is the planner's, and the screen button is kept after the model, the attach and the voice
+    // (`Slot::keeping`), so it is among the first rows that the dots take over. The bar of a Thread with no setting has four controls, which have room in every pane that stands: a pane under 200 points gives up,
+    // and no window of the app is narrower than that, so the widths that are tried are the windows that a Thread is drawn in.
+    let settings = vec![setting("model", "Model", "model", "sonnet", "Claude Sonnet 4.5"), setting("sandbox", "Sandbox", "other", "ws", "workspace-write")];
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Codex"), Event::Settings { items: settings }]);
     let mut listed_at = None;
-    cx.update_window(handle, |_, window, cx| {
-        for width in [860.0, 420.0, 360.0, 300.0, 240.0, 200.0, 180.0, 160.0, 140.0, 120.0] {
-            let boxes = drawn_in(window, cx, width);
-            if boxes.contains_key("chat-screen") {
-                continue;
-            }
-            // Not in the bar: the way in is among the rows of the overflow's list, at every width that has no room for the button.
-            assert!(boxes.contains_key("chat-more"), "{width}: the button is left out of the bar, so the overflow is there: {:?}", names_with(&boxes, "chat-"));
-            click_on(window, cx, "chat-more");
-            let open = drawn_again(window, cx);
-            assert!(open.contains_key("chat-screen-window"), "{width}: the list of the overflow has the rows of the screen button: {:?}", names_with(&open, "chat-"));
-            window.press("escape", cx);
-            window.render_frame(cx);
+    // Each width is a turn of its own, as every press of a person is: what a press raises (a list that Escape puts away says so by an event) reaches its listeners when the turn ends, not between two
+    // widths of one turn. With every width in one turn, the list that Escape had put away at 300 points was still open when 276 was drawn, and the click at the dots was the press that shuts it: no rows.
+    // A list that is still open in what was just drawn is put away by a press on its button, the way a person who finds it open would, so the click that opens it at this width is the first of its turn.
+    for width in [860.0, 420.0, 360.0, 300.0, 276.0, 260.0, 240.0, 220.0, 200.0] {
+        let listed = cx
+            .update_window(handle, |_, window, cx| {
+                let boxes = drawn_in(window, cx, width);
+                if boxes.contains_key("chat-screen") {
+                    return false;
+                }
+                // Not in the bar: the way in is among the rows of the overflow's list, at every width that has no room for the button.
+                assert!(boxes.contains_key("chat-more"), "{width}: the button is left out of the bar, so the overflow is there: {:?}", names_with(&boxes, "chat-"));
+                shut_the_list(window, cx, &boxes);
+                click_on(window, cx, "chat-more");
+                let open = drawn_again(window, cx);
+                assert!(open.contains_key("chat-screen-window"), "{width}: the list of the overflow has the rows of the screen button: {:?}", names_with(&open, "chat-"));
+                window.press("escape", cx);
+                window.render_frame(cx);
+                true
+            })
+            .unwrap();
+        cx.run_until_parked();
+        if listed {
             listed_at.get_or_insert(width);
         }
-    })
-    .unwrap();
+    }
     let width = listed_at.expect("a bar that is narrow enough has the screen button behind its overflow");
     cx.update_window(handle, |_, window, cx| {
-        drawn_in(window, cx, width);
+        let boxes = drawn_in(window, cx, width);
+        shut_the_list(window, cx, &boxes);
         click_on(window, cx, "chat-more");
         drawn_again(window, cx);
         click_on(window, cx, "chat-screen-window");
@@ -232,6 +247,15 @@ fn a_bar_with_no_room_for_the_screen_button_lists_its_rows_and_a_row_chooses_the
     .unwrap();
     cx.run_until_parked();
     assert!(matches!(step(), share::Step::Preview(preview) if matches!(preview.scope, share::Scope::Window { id: 102, .. })), "the row of the list chooses what the button does: {:?}", step());
+}
+
+/// Puts away the list of the overflow when it is still open in what was just drawn, by a press on the button that opens it (the press toggles), the way a person who finds it open would. It is asked where the
+/// screen button is no part of the bar, so the row of the screen is drawn only by that list.
+fn shut_the_list(window: &mut Window, cx: &mut App, boxes: &Drawn) {
+    if boxes.contains_key("chat-screen-window") {
+        click_on(window, cx, "chat-more");
+        drawn_again(window, cx);
+    }
 }
 
 #[gpui_kit::test]
