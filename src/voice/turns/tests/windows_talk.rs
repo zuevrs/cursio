@@ -676,3 +676,32 @@ fn stopping_the_voice_muting_and_pausing_leave_the_agent_and_the_next_press_alon
     assert_eq!(talk.turns.key_down(false, false, at), None);
     talk.until_opened(3);
 }
+
+#[test]
+fn a_reply_that_is_being_read_when_the_pc_changes_its_output_is_cut_without_a_notice_and_the_next_one_is_read_through_the_new_output() {
+    const NEXT: &str = "The tests pass now. Nothing else changed.";
+    let mut talk = Talk::new(Agent::Claude, Fake::english(), Config::default());
+    let sent = talk.says("Fix the parser.");
+    talk.answers(&sent, REPLY);
+    assert_eq!(talk.snap().phase, Phase::Speaking);
+    assert_eq!(talk.voice.said(), vec![REPLY.to_string()]);
+
+    // A headset is plugged in and Windows plays to it: the reply was begun for the speakers, and goes no further.
+    talk.voice.plays_to("the headset");
+    talk.until("the conversation knows that the voice was cut", |snapshot| snapshot.phase != Phase::Speaking);
+    let shown = talk.snap();
+    assert_eq!(shown.phase, Phase::Idle);
+    assert_eq!(shown.notice, None, "the system ended it, which is nothing that the person is told as a failure");
+    assert!(!talk.voice.is_saying());
+    assert_eq!(talk.pc.opened().len(), 1, "nothing listens by itself in push to talk");
+
+    // The next reply is read, through a new output, and the conversation goes on as it does.
+    talk.jump(60_000);
+    let sent = talk.says("Run the tests.");
+    talk.answers(&sent, NEXT);
+    assert_eq!(talk.voice.said(), vec![REPLY.to_string(), NEXT.to_string()], "the reply that was cut is not read again");
+    assert_eq!(talk.voice.said_through(), vec![1, 2]);
+    assert_eq!(talk.snap().phase, Phase::Speaking);
+    talk.voice_ends();
+    assert_eq!(talk.snap().phase, Phase::Idle);
+}

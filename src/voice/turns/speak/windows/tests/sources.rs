@@ -78,3 +78,25 @@ fn every_text_that_sapi_is_given_goes_in_the_plain_text_way_or_is_the_silence() 
     }
     assert!(code.contains("SPF_IS_NOT_XML"));
 }
+
+#[test]
+fn the_question_of_where_the_pc_plays_to_reads_the_id_of_its_default_output_and_does_no_more() {
+    let code = code_of(include_str!("../sapi.rs"));
+    let asks: Vec<&str> = code.lines().filter(|line| line.contains("GetDefaultAudioEndpoint(")).collect();
+    assert_eq!(asks.len(), 1, "the default output is asked for in one place: {asks:?}");
+    assert!(asks[0].contains("eRender") && asks[0].contains("eConsole"), "the output that the PC plays to, and no other: {asks:?}");
+    for more in [
+        "EnumAudioEndpoints",
+        "Activate(",
+        "IAudioClient",
+        "IAudioEndpointVolume",
+        "IAudioMeterInformation",
+        "OpenPropertyStore",
+        "RegisterEndpointNotificationCallback",
+        "IMMNotificationClient",
+        "IPolicyConfig",
+        "SetDefaultEndpoint",
+    ] {
+        assert!(!code.contains(more), "sapi.rs names `{more}`: of an output it reads which is the default, and opens, lists, changes and watches none");
+    }
+}

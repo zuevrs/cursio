@@ -4,6 +4,11 @@
 //!
 //! The room says nothing that the window no longer wants: a text that the window let go of (stopped, replaced, or the voice was dropped) before the room began it never reaches the engine, and what the
 //! engine tells later of a text that is not the one being said is nothing.
+//!
+//! The room does not say a text where the PC no longer plays. Windows may change the output it uses while the voice is open (a headset is plugged in, the headphones are pulled out, a screen with speakers goes
+//! away), and an output that was made before keeps playing to the old place, or to none. So each text, and each beat while one is being said, first asks the output whether it has moved (`Output::moved`): a text that
+//! was being said through it is silenced and told as cut, and the output is let go of here, on the thread that made it. The next text is said through a new output, which is given the voice and the pace that were
+//! chosen for that text, so that what the person chose is what they hear again, and an output that cannot be made is told as that text's end and tried again for the next.
 
 use super::super::{Choice, Prefs, Voice, choose_for, locked};
 use super::engine::{Ended, Engine, Output, Stream};
@@ -94,14 +99,39 @@ impl Room {
         }
     }
 
-    /// The voices are listed again and the output is opened, so that the first text does not wait for either. A voice that was dropped in the meantime opens nothing.
+    /// The voices are listed again and the output is opened, so that the first text does not wait for either. A voice that was dropped in the meantime opens nothing. An output that the PC no longer plays to is
+    /// let go of first, so that what is opened is the one that it plays to now.
     fn prepare(&mut self) {
         if self.shared.closed() {
             return;
         }
         self.list();
+        self.renew();
         if self.output.is_none() && !self.shared.closed() {
             self.output = self.engine.open().ok();
+        }
+    }
+
+    /// An output that the PC has stopped playing to is let go of (`let_go_of_output`). One that it still plays to is left as it is.
+    fn renew(&mut self) {
+        if self.output.as_mut().is_some_and(|output| output.moved()) {
+            self.let_go_of_output();
+        }
+    }
+
+    /// The output is not where the PC plays any more: what is being said through it is silenced and told as cut, as the Mac's voice tells a text that the system stopped, and the output is let go of, here, on the
+    /// thread that made it. The window is told only after the silence, so that it does not take the voice for quiet while it can still be heard. Nothing is said again in its place: the next text is
+    /// said through a new output, and what the engine tells late of the old one is nobody's.
+    fn let_go_of_output(&mut self) {
+        let live = self.live.take();
+        if let Some(mut output) = self.output.take() {
+            if live.is_some() {
+                output.silence();
+            }
+            drop(output);
+        }
+        if let Some(live) = live {
+            self.shared.relay.end(live.seq, Spoke::Cut);
         }
     }
 
@@ -129,10 +159,16 @@ impl Room {
                 Err(no) => return self.refuse(seq, no),
             },
         };
+        // The output that was made for an earlier text may not be where the PC plays any more: this text is said where it does now, with the voice and the pace that were chosen for it.
+        self.renew();
         if self.output.is_none() {
             match self.engine.open() {
                 Ok(output) => self.output = Some(output),
                 Err(fault) => return self.refuse(seq, fault.into()),
+            }
+            // Making an output takes a moment, in which the window may have let go of this text: it is not said, and the output that was made stays for the next.
+            if self.shared.closed() || !self.shared.wants(seq) {
+                return;
             }
         }
         let Some(output) = self.output.as_mut() else { return };
@@ -189,6 +225,11 @@ impl Room {
             if self.output.is_none() {
                 break;
             }
+        }
+        // What the output told is read first, so that a text that came to its end is told as that, whatever the PC did at that moment. Then, if the text that is still being said is said to a place that the
+        // PC has left, it is stale and goes no further.
+        if self.live.is_some() {
+            self.renew();
         }
     }
 

@@ -2,10 +2,13 @@
 //!
 //! Nothing here is a service: the voices are the ones installed on this PC and speak with no network, no microphone is opened, and no file is written. A text is given as plain text (`SPF_IS_NOT_XML`), so
 //! that words that look like markup are said as words and no tag of SAPI's own is ever read. It is all called from the room's thread, which enters COM for itself and lets go of what it made before it leaves.
+//!
+//! A voice of SAPI plays to the output that Windows used when it was made. So each one is made together with the answer to one question, which output Windows plays to (`playing_to`), and the room can ask it
+//! again (`Speech::moved`): the question reads the id of the default output and does no more, so no output is opened, nothing is played and nothing is captured for it.
 
 use super::super::{Pace, Voice};
 use super::catalog::{Token, voice_of};
-use super::engine::{Ended, Engine, Fault, Output, Stream, rate_of};
+use super::engine::{Ended, Endpoint, Engine, Fault, Output, Stream, rate_of};
 use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender};
 use windows::Win32::Media::Speech::{
     ISpObjectToken, ISpObjectTokenCategory, ISpVoice, SPCAT_VOICES, SPEI_END_INPUT_STREAM, SPEI_RESERVED1, SPEI_RESERVED2, SPEVENT, SPEVENTENUM, SPF_ASYNC, SPF_IS_NOT_XML, SPF_PURGEBEFORESPEAK,
@@ -87,16 +90,30 @@ fn apartment() {
     APARTMENT.with(|_| {});
 }
 
+/// The way into the list of the PC's outputs, made on the thread that asks.
+fn enumerator() -> Option<IMMDeviceEnumerator> {
+    // SAFETY: a plain call from the thread that entered COM; what it makes is let go of by whoever holds it, on the same thread.
+    unsafe { CoCreateInstance(&MMDeviceEnumerator, None::<&IUnknown>, CLSCTX_ALL).ok() }
+}
+
+/// Where Windows plays to now: its default output, which is where SAPI plays when it is not told another. Only the one question is asked; no output is opened and nothing is played.
+fn playing_to(devices: &IMMDeviceEnumerator) -> Endpoint {
+    // SAFETY: plain calls on an interface that was made on this thread, which entered COM; the id that Windows hands out is copied and freed by `take`.
+    unsafe {
+        match devices.GetDefaultAudioEndpoint(eRender, eConsole) {
+            Ok(device) => device.GetId().ok().and_then(take).map_or(Endpoint::Unknown, Endpoint::At),
+            Err(error) if error.code().0 as u32 == NO_ENDPOINT => Endpoint::Nowhere,
+            Err(_) => Endpoint::Unknown,
+        }
+    }
+}
+
 /// Whether Windows has a default output to play to: `Some(false)` where it says that there is none, `None` where it could not be asked (then SAPI is let to say).
 fn has_output() -> Option<bool> {
-    // SAFETY: plain calls on an interface that was made here, from the thread that entered COM.
-    unsafe {
-        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None::<&IUnknown>, CLSCTX_ALL).ok()?;
-        match devices.GetDefaultAudioEndpoint(eRender, eConsole) {
-            Ok(_) => Some(true),
-            Err(error) if error.code().0 as u32 == NO_ENDPOINT => Some(false),
-            Err(_) => None,
-        }
+    match playing_to(&enumerator()?) {
+        Endpoint::At(_) => Some(true),
+        Endpoint::Nowhere => Some(false),
+        Endpoint::Unknown => None,
     }
 }
 
@@ -172,12 +189,19 @@ struct Speech {
     /// The rate that the PC itself uses (what Windows' own speech settings say), which a pace is a step from, and the rate that is set now.
     own_rate: i32,
     rate: i32,
+    /// Where Windows played to when this voice was made, with the way to ask where it plays to now. A voice that was made where Windows could not be asked (no way to ask, or no answer) is never taken for one that moved.
+    plays_to: Option<(IMMDeviceEnumerator, Endpoint)>,
 }
 
 impl Speech {
     unsafe fn new() -> Result<Speech, Fault> {
         // SAFETY: as in `Sapi::open`.
         unsafe {
+            // Asked before the voice is made: a change of the output while it is being made is then seen at the first look, and not missed.
+            let plays_to = enumerator().map(|devices| {
+                let now = playing_to(&devices);
+                (devices, now)
+            });
             let voice: ISpVoice = CoCreateInstance(&SpVoice, None::<&IUnknown>, CLSCTX_ALL).map_err(|_| Fault::Unavailable)?;
             voice.SetInterest(INTEREST, INTEREST).map_err(|error| failed(&error))?;
             let own = voice.GetVoice().ok();
@@ -186,7 +210,7 @@ impl Speech {
             if voice.GetRate(&mut own_rate).is_err() {
                 own_rate = 0;
             }
-            Ok(Speech { voice, own, set: None, own_rate, rate: own_rate })
+            Ok(Speech { voice, own, set: None, own_rate, rate: own_rate, plays_to })
         }
     }
 
@@ -262,6 +286,11 @@ impl Output for Speech {
             }
         }
         told
+    }
+
+    fn moved(&mut self) -> bool {
+        let Some((devices, was)) = &self.plays_to else { return false };
+        was.moved_to(&playing_to(devices))
     }
 }
 

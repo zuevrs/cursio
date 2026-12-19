@@ -1,9 +1,12 @@
 //! The stand-in for SAPI. It says nothing and opens nothing of the PC: it lists the voices that the test gives it, remembers every call that the room made (and on which thread), and ends a text only when the
 //! test says so. Like the system it tells of the end of a text that was silenced or replaced, as a late word, so that the adapter is made to tell it from the end of the text being said.
+//!
+//! It also has the PC's output, which the test moves: an output is made for the place that the PC plays to when it is made, and says that it has moved once the PC plays to another (`Output::moved`), as
+//! SAPI's does. The place is only a name here, and nothing is played to it.
 
-use super::super::engine::{Ended, Engine, Fault, Output, Stream};
+use super::super::engine::{Ended, Endpoint, Engine, Fault, Output, Stream};
 use crate::testkit::slack_for;
-use crate::voice::turns::speak::{Grade, Voice};
+use crate::voice::turns::speak::{Grade, Pace, Voice};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
@@ -13,7 +16,8 @@ use std::time::{Duration, Instant};
 pub(super) enum Call {
     Voices,
     Open,
-    Say { voice: Option<String>, text: String },
+    /// A text, said through the output that was made as the `output`th.
+    Say { output: usize, voice: Option<String>, text: String },
     Silence,
     /// The output was let go of.
     Closed,
@@ -30,6 +34,16 @@ struct Inner {
     held: bool,
     /// The room is inside `voices` now.
     listing: bool,
+    /// `open` waits, once it is called, for `release`.
+    held_open: bool,
+    /// The room is inside `open` now.
+    opening: bool,
+    /// Where the PC plays to, where the test says so: else the one output that it usually has.
+    place: Option<Endpoint>,
+    /// How many outputs were made.
+    made: usize,
+    /// The pace that each output was given before a text, as the output that was given it (numbered as they were made) and the pace.
+    paces: Vec<(usize, Pace)>,
     last: Stream,
     live: Option<Stream>,
     told: Vec<(Stream, Ended)>,
@@ -40,6 +54,10 @@ struct Inner {
 impl Inner {
     fn record(&mut self, call: Call) {
         self.calls.push((call, std::thread::current().id()));
+    }
+
+    fn place(&self) -> Endpoint {
+        self.place.clone().unwrap_or_else(|| Endpoint::At("the speakers".to_string()))
     }
 }
 
@@ -113,8 +131,18 @@ impl Fake {
         self.inner().held = true;
     }
 
+    /// The next output that is made does not return from `open` until `release`.
+    pub(super) fn hold_the_open(&self) {
+        self.inner().held_open = true;
+    }
+
+    /// The room goes on from the list, or from the output that it was making, in which it was held.
     pub(super) fn release(&self) {
-        self.inner().held = false;
+        {
+            let mut inner = self.inner();
+            inner.held = false;
+            inner.held_open = false;
+        }
         self.wake();
     }
 
@@ -122,9 +150,39 @@ impl Fake {
         self.wait_until("the room is listing the voices", |inner| inner.listing);
     }
 
+    pub(super) fn wait_until_opening(&self) {
+        self.wait_until("the room is making an output", |inner| inner.opening);
+    }
+
     /// Whether the room is inside the engine's list now.
     pub(super) fn is_listing(&self) -> bool {
         self.inner().listing
+    }
+
+    // Where the PC plays to. An output is made for the place that it is when the output is made.
+
+    /// The PC plays to the output named `place` from now on: the one that outputs were made for, if that is its name, and another if it is not.
+    pub(super) fn plays_to(&self, place: &str) {
+        self.inner().place = Some(Endpoint::At(place.to_string()));
+    }
+
+    /// The PC has no output left to play to, and none can be made.
+    pub(super) fn loses_the_output(&self) {
+        let mut inner = self.inner();
+        inner.place = Some(Endpoint::Nowhere);
+        inner.cannot_open = Some(Fault::Unavailable);
+    }
+
+    /// An output is there again, named `place`, and one can be made.
+    pub(super) fn gets_an_output(&self, place: &str) {
+        let mut inner = self.inner();
+        inner.place = Some(Endpoint::At(place.to_string()));
+        inner.cannot_open = None;
+    }
+
+    /// Windows cannot say where the PC plays to.
+    pub(super) fn cannot_tell_where_it_plays(&self) {
+        self.inner().place = Some(Endpoint::Unknown);
     }
 
     /// Waits until the room's thread has gone: it holds a handle on the stand-in for as long as it lives, and so does an output that it keeps open.
@@ -196,6 +254,22 @@ impl Fake {
             .collect()
     }
 
+    /// The output that each text was said through, in order, as the outputs were numbered when they were made (from 1).
+    pub(super) fn said_through(&self) -> Vec<usize> {
+        self.calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::Say { output, .. } => Some(output),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The pace that the output that was made as the `output`th was given before each text, in order.
+    pub(super) fn paces_of(&self, output: usize) -> Vec<Pace> {
+        self.inner().paces.iter().filter(|(of, _)| *of == output).map(|(_, pace)| *pace).collect()
+    }
+
     fn count(&self, wanted: Call) -> usize {
         self.calls().into_iter().filter(|call| *call == wanted).count()
     }
@@ -246,26 +320,44 @@ impl Engine for Fake {
     fn open(&self) -> Result<Box<dyn Output>, Fault> {
         let mut inner = self.inner();
         inner.record(Call::Open);
+        // As SAPI's, the output is made for the place that the PC plays to before it is made, and not after.
+        let was = inner.place();
+        inner.opening = true;
+        self.wake();
+        let (mut inner, _) = self.0.1.wait_timeout_while(inner, slack_for(Duration::from_secs(30)), |inner| inner.held_open).unwrap_or_else(PoisonError::into_inner);
+        inner.opening = false;
         if let Some(fault) = &inner.cannot_open {
             return Err(fault.clone());
         }
         inner.outputs += 1;
-        Ok(Box::new(Out(self.clone())))
+        inner.made += 1;
+        let number = inner.made;
+        Ok(Box::new(Out { fake: self.clone(), number, was }))
     }
 }
 
-struct Out(Fake);
+struct Out {
+    fake: Fake,
+    /// Which output of the engine this is, counted from 1 in the order they were made.
+    number: usize,
+    /// Where the PC played to when it was made.
+    was: Endpoint,
+}
 
 impl Output for Out {
+    fn pace(&mut self, pace: Pace) {
+        self.fake.inner().paces.push((self.number, pace));
+    }
+
     fn say(&mut self, voice: Option<&str>, text: &str) -> Result<Stream, Fault> {
         let falls_over = {
-            let mut inner = self.0.inner();
-            inner.record(Call::Say { voice: voice.map(str::to_string), text: text.to_string() });
+            let mut inner = self.fake.inner();
+            inner.record(Call::Say { output: self.number, voice: voice.map(str::to_string), text: text.to_string() });
             inner.falls_over
         };
         // Outside the lock, so that the panic does not poison what the test reads afterwards.
         assert!(!falls_over, "the stand-in's engine fell over");
-        let mut inner = self.0.inner();
+        let mut inner = self.fake.inner();
         if let Some(fault) = &inner.cannot_say {
             return Err(fault.clone());
         }
@@ -280,7 +372,7 @@ impl Output for Out {
     }
 
     fn silence(&mut self) {
-        let mut inner = self.0.inner();
+        let mut inner = self.fake.inner();
         inner.record(Call::Silence);
         if let Some(old) = inner.live.take() {
             inner.told.push((old, Ended::Finished));
@@ -288,15 +380,20 @@ impl Output for Out {
     }
 
     fn ended(&mut self) -> Vec<(Stream, Ended)> {
-        std::mem::take(&mut self.0.inner().told)
+        std::mem::take(&mut self.fake.inner().told)
+    }
+
+    fn moved(&mut self) -> bool {
+        let now = self.fake.inner().place();
+        self.was.moved_to(&now)
     }
 }
 
 impl Drop for Out {
     fn drop(&mut self) {
-        let mut inner = self.0.inner();
+        let mut inner = self.fake.inner();
         inner.record(Call::Closed);
         inner.outputs -= 1;
-        self.0.wake();
+        self.fake.wake();
     }
 }

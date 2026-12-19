@@ -33,6 +33,30 @@ pub(super) enum Ended {
     Failed(Fault),
 }
 
+/// Where the PC plays to, as far as Windows can say: the output that it treats as its own, which is the one that an `Output` plays to when it is not told another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Endpoint {
+    /// The output that Windows names, by the id of its endpoint: the same output has the same id for as long as it is there, and another has another.
+    At(String),
+    /// Windows has no output to play to.
+    Nowhere,
+    /// Windows could not be asked.
+    Unknown,
+}
+
+impl Endpoint {
+    /// Whether an output that was made when the PC played to `self` plays somewhere else than the PC does now, at `now`: it is another output, or there is none. A question that Windows did not
+    /// answer, then or now, is no move: nothing that is being said is cut for what is not known.
+    pub(super) fn moved_to(&self, now: &Endpoint) -> bool {
+        match (self, now) {
+            (Endpoint::Unknown, _) | (_, Endpoint::Unknown) => false,
+            (Endpoint::At(was), Endpoint::At(is)) => was != is,
+            (Endpoint::Nowhere, Endpoint::Nowhere) => false,
+            (Endpoint::At(_), Endpoint::Nowhere) | (Endpoint::Nowhere, Endpoint::At(_)) => true,
+        }
+    }
+}
+
 /// How many steps of the engine's rate (SAPI's go from -10 to 10) a pace is from the PC's own: a step either way, as the Mac's is, so that a person who chose a pace hears it and a person who
 /// chose nothing hears what Windows gives.
 const STEP: i32 = 2;
@@ -70,4 +94,11 @@ pub(super) trait Output {
 
     /// How the texts ended since this was last asked, oldest first. The engine may tell of a text that was silenced or replaced: the one who asks takes that for nothing.
     fn ended(&mut self) -> Vec<(Stream, Ended)>;
+
+    /// Whether the PC plays somewhere else now than where this output was made to play: another output became the one that Windows uses (a headset was plugged in, the headphones were pulled out) or there is
+    /// none any more. It is asked of the engine each time, never remembered, and an output that has moved is not trusted again: what it is saying is silenced, it is let go of, and the next text is said through
+    /// a new one. An output that cannot tell says no.
+    fn moved(&mut self) -> bool {
+        false
+    }
 }

@@ -30,6 +30,11 @@ impl WindowsStandIn {
         self.fake.cannot_open(Fault::Unavailable);
     }
 
+    /// Windows plays to the output named `place` from now on: the one that the voice was made for is not where the PC plays any more.
+    pub(crate) fn plays_to(&self, place: &str) {
+        self.fake.plays_to(place);
+    }
+
     /// The room's thread is held where it lists the voices, before the conversation begins: nothing that the window asks of it after that is done, a silence least of all, until `lets_go`. Nothing
     /// that waits for the room (`settle` and what asks it) is to be asked while it is held.
     pub(crate) fn holds_the_room(&self) {
@@ -70,6 +75,12 @@ impl WindowsStandIn {
     pub(crate) fn voices_said_with(&self) -> Vec<Option<String>> {
         self.settle();
         self.fake.voices_said_with()
+    }
+
+    /// The output that each of them was said through, as the outputs were made (from 1).
+    pub(crate) fn said_through(&self) -> Vec<usize> {
+        self.settle();
+        self.fake.said_through()
     }
 
     /// How many times the engine was told to be silent.
