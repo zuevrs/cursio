@@ -6,12 +6,14 @@
 //! its answers, so that it is answered where the person is. The marks are a second panel over one display that lets every press through: a ring round the element the agent points at or is
 //! about to work, with its name and what the agent says of it.
 //!
-//! What is shown lives in `screen::attended_ui`; both panels read it when they draw, and `sync` only opens, moves and closes them as the share goes on.
+//! What is shown lives in `screen::attended_ui`; both panels read it when they draw, and `sync` only opens, moves and closes them as the share goes on and as the displays change: a strip that a
+//! display took with it (unplugged, or made smaller) is brought back into sight, and marks are drawn only over a display that holds what they mark.
 
 use super::screen_ask;
 use super::screen_card::scope_words;
 use super::*;
 use crate::panel::{self, Look, Native};
+use crate::quick_terminal::{overlap, usable};
 use crate::screen::attended_ui as share;
 use crate::summon::Frame;
 use futures::StreamExt as _;
@@ -45,11 +47,23 @@ pub(super) fn plan(step: &share::Step) -> Option<Plan> {
     Some(Plan { asking: live.asking.is_some(), pointed })
 }
 
-/// The display that holds the middle of a rectangle of the screen (counted from the top of the main display, going down), the first where none does. `wholes` are the displays as the system counts
-/// them (going up from the bottom of the main display), and `ceiling` is how high the main display is.
-pub(super) fn display_of(rect: &share::Rect, wholes: &[Frame], ceiling: f64) -> usize {
+/// The display that holds the middle of a rectangle of the screen (counted from the top of the main display, going down), else the one that holds most of it, and none where it is on no display
+/// at all: a display that was unplugged or made smaller leaves what was on it nowhere, and a ring and its card drawn on another display would point at something else. `wholes` are the displays as
+/// the system counts them (going up from the bottom of the main display), and `ceiling` is how high the main display is.
+pub(super) fn display_of(rect: &share::Rect, wholes: &[Frame], ceiling: f64) -> Option<usize> {
     let (x, y) = (rect.x + rect.w / 2.0, ceiling - (rect.y + rect.h / 2.0));
-    wholes.iter().position(|whole| x >= whole.x && x < whole.x + whole.w && y >= whole.y && y < whole.y + whole.h).unwrap_or(0)
+    if let Some(index) = wholes.iter().position(|whole| x >= whole.x && x < whole.x + whole.w && y >= whole.y && y < whole.y + whole.h) {
+        return Some(index);
+    }
+    let thing = Frame { x: rect.x, y: ceiling - (rect.y + rect.h), w: rect.w, h: rect.h };
+    let mut most: Option<(usize, f64)> = None;
+    for (index, whole) in wholes.iter().enumerate() {
+        let shared = overlap(&thing, whole);
+        if shared > 0.0 && most.is_none_or(|(_, held)| shared > held) {
+            most = Some((index, shared));
+        }
+    }
+    most.map(|(index, _)| index)
 }
 
 /// Where a rectangle of the screen stands in a window laid over `whole`, counted from that window's top left corner as the window draws.
@@ -69,17 +83,60 @@ pub(super) fn with_height(frame: &Frame, height: f64) -> Frame {
     Frame { x: frame.x, y: frame.y + frame.h - height, w: frame.w, h: height }
 }
 
-/// The frame lifted by as much as it is below the bottom of the free part of the display that holds its bar, and not moved otherwise (`frees` are the free parts of the displays in the system's
-/// coordinates, the main one's first; the first holds it where none does): a strip that the person put low and that a question then opens downwards would have its answers below the screen,
-/// where nothing can press them.
-pub(super) fn in_sight(frame: &Frame, frees: &[Frame]) -> Frame {
-    let (x, y) = (frame.x + frame.w / 2.0, frame.y + frame.h - BAR_HEIGHT / 2.0);
-    let held = |free: &&Frame| x >= free.x && x < free.x + free.w && y >= free.y && y < free.y + free.h;
-    let Some(free) = frees.iter().find(held).or(frees.first()) else { return *frame };
-    Frame { y: frame.y.max(free.y), ..*frame }
+/// How far apart two frames are, in points: none where they touch or overlap.
+fn apart(a: &Frame, b: &Frame) -> f64 {
+    let across = (b.x - (a.x + a.w)).max(a.x - (b.x + b.w)).max(0.0);
+    let down = (b.y - (a.y + a.h)).max(a.y - (b.y + b.h)).max(0.0);
+    across.hypot(down)
 }
 
-fn strip_height(asking: bool) -> f64 {
+/// The frame as it is to stand among the displays (`frees` are the free parts of them in the system's coordinates): left where it is while all of it is on the free part of a display, or of several
+/// side by side, and otherwise moved as little as it takes to be wholly on one display, the one that holds most of it. A strip that the person put low and that a question then opens downwards would
+/// have its answers below the screen; one that stood at the edge of a display that was made smaller would have its Stop beyond it; and where nothing of it is on any display (the one it was on was
+/// unplugged, or was made so small that it left the strip beyond its edge) it goes to the nearest one, at the edge that faces where it was. The bar at its top is what has to stay, so a frame taller
+/// than the display keeps its top; one wider than the display is made as wide as the display. Where no display is known there is nothing to keep it in.
+pub(super) fn in_sight(frame: &Frame, frees: &[Frame]) -> Frame {
+    let frees: Vec<&Frame> = frees.iter().filter(|free| usable(free)).collect();
+    if frees.is_empty() || !usable(frame) {
+        return *frame;
+    }
+    let seen: f64 = frees.iter().map(|free| overlap(frame, free)).sum();
+    if seen >= frame.w * frame.h - 0.5 {
+        return *frame;
+    }
+    // The display that has most of it, the first of those that have as much; where none has any, the nearest, the first of those that are as near.
+    let mut held = (frees[0], overlap(frame, frees[0]), apart(frame, frees[0]));
+    for free in &frees[1..] {
+        let (shared, away) = (overlap(frame, free), apart(frame, free));
+        if shared > held.1 || (shared <= 0.0 && held.1 <= 0.0 && away < held.2) {
+            held = (*free, shared, away);
+        }
+    }
+    let free = held.0;
+    let w = frame.w.min(free.w);
+    let x = frame.x.min(free.x + free.w - w).max(free.x);
+    let y = if frame.h >= free.h { free.y + free.h - frame.h } else { frame.y.min(free.y + free.h - frame.h).max(free.y) };
+    Frame { x, y, w, h: frame.h }
+}
+
+/// Where the strip's window is to be put when it stands at `now`, or none where it stays: as high as what it says needs, its top edge where the person has it, and in sight (`in_sight`). It is looked at
+/// only when its height is not what is needed or when the displays have changed (`displays_moved`): while the person has it where they like it, and the news is of the share, nothing is done to it, so
+/// that a strip that is being dragged is never pulled back. A move of less than half a point is none.
+pub(super) fn strip_frame(now: &Frame, asking: bool, displays_moved: bool, frees: &[Frame]) -> Option<Frame> {
+    if !usable(now) {
+        return None;
+    }
+    let height = strip_height(asking);
+    let grows = (now.h - height).abs() > 0.5;
+    if !grows && !displays_moved {
+        return None;
+    }
+    let wanted = in_sight(&if grows { with_height(now, height) } else { *now }, frees);
+    let same = |a: f64, b: f64| (a - b).abs() <= 0.5;
+    (!(same(wanted.x, now.x) && same(wanted.y, now.y) && same(wanted.w, now.w) && same(wanted.h, now.h))).then_some(wanted)
+}
+
+pub(super) fn strip_height(asking: bool) -> f64 {
     BAR_HEIGHT + if asking { ASK_HEIGHT } else { 0.0 }
 }
 
@@ -312,8 +369,9 @@ impl Render for Marks {
 /// One panel that is open.
 struct Opened {
     handle: AnyWindowHandle,
-    /// The display the marks lie over, as the system counts it.
-    over: Option<Frame>,
+    /// The display the marks lie over, as the system counts it, and how high the main display was when they were laid out: where a thing is on the display is counted from that height, so a
+    /// main display that was made another size moves every ring, whichever display it lies over.
+    over: Option<(Frame, f64)>,
 }
 
 /// The two panels, and what they were opened with.
@@ -359,6 +417,15 @@ fn listen(cx: &mut App) {
         }
     })
     .detach();
+    // A display that is plugged in, unplugged or made another size or scale does not say anything to the share, and the panels stand where the system left them: the strip is brought back into sight
+    // and the marks go to the display of what they mark. The task is after the news, as the share's are, so that no window is changed in the middle of the system's own update.
+    cx.observe_displays(|_, cx| {
+        cx.spawn(async move |cx| {
+            cx.update(displays_changed);
+        })
+        .detach();
+    })
+    .detach();
 }
 
 fn is_dark(theme: &Theme) -> bool {
@@ -398,7 +465,7 @@ fn open_marks(theme: Theme, whole: Frame, ceiling: f64, cx: &mut App) -> Option<
                 native.show(&Look { frame: whole, shapes: Vec::new(), parts: None });
                 native.click_through(true);
             }
-            Some(Opened { handle, over: Some(whole) })
+            Some(Opened { handle, over: Some((whole, ceiling)) })
         }
         Err(error) => {
             eprintln!("cursio: could not draw the marks over the screen: {error:#}");
@@ -416,22 +483,75 @@ fn close(opened: Opened, cx: &mut App) {
     });
 }
 
-/// The strip is as high as what it says needs, its top edge where the person has it, unless that would put its answers below the screen: then it is lifted by what is missing (`in_sight`).
-fn fit_strip(opened: &Opened, asking: bool, cx: &mut App) {
-    let height = strip_height(asking);
-    let _ = opened.handle.update(cx, |_, window, _| {
-        let Some(native) = Native::of(window) else { return };
-        let Some(now) = native.frame() else { return };
-        if (now.h - height).abs() > 0.5 {
-            let frees: Vec<Frame> = crate::quick_terminal::displays(crate::flavour::scripted()).iter().map(|display| display.free).collect();
-            native.show(&Look { frame: in_sight(&with_height(&now, height), &frees), shapes: Vec::new(), parts: None });
-        }
-    });
+/// The displays as the system counts them, the one with the menu bar first (a test says its own: no screen is there to be plugged in or taken out).
+fn displays_now() -> Vec<crate::quick_terminal::Display> {
+    #[cfg(test)]
+    if let Some(told) = PRETENDED.with(|slot| slot.borrow().clone()) {
+        return told;
+    }
+    crate::quick_terminal::displays(crate::flavour::scripted())
+}
+
+#[cfg(test)]
+std::thread_local! {
+    static PRETENDED: std::cell::RefCell<Option<Vec<crate::quick_terminal::Display>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The displays a test says there are, until it lets go of this (the tests may share a thread, one after the other).
+#[cfg(test)]
+pub(super) struct Pretended;
+
+#[cfg(test)]
+impl Pretended {
+    pub(super) fn new(displays: Vec<crate::quick_terminal::Display>) -> Self {
+        PRETENDED.with(|slot| *slot.borrow_mut() = Some(displays));
+        Self
+    }
+
+    /// The displays are these now.
+    pub(super) fn now(&self, displays: Vec<crate::quick_terminal::Display>) {
+        PRETENDED.with(|slot| *slot.borrow_mut() = Some(displays));
+    }
+}
+
+#[cfg(test)]
+impl Drop for Pretended {
+    fn drop(&mut self) {
+        PRETENDED.with(|slot| *slot.borrow_mut() = None);
+    }
+}
+
+/// Which display the marks lie over and how high the main display was when they were laid out, for the tests.
+#[cfg(test)]
+pub(super) fn marks_over(cx: &App) -> Option<(Frame, f64)> {
+    cx.try_global::<Panels>()?.marks.as_ref()?.over
+}
+
+/// The strip is as high as what it says needs, its top edge where the person has it, and in sight (`strip_frame`): when a question made it taller, and when the displays changed, for nothing else here
+/// would bring back a strip that a display took with it. The window is taken out of the update and changed by a task that does nothing else, after it: changed in the middle of an update, GPUI would
+/// not hear of its new size and would draw the strip clipped to the old one (`macos::native`).
+fn fit_strip(opened: &Opened, asking: bool, displays_moved: bool, cx: &mut App) {
+    let Ok(Some(native)) = opened.handle.update(cx, |_, window, _| Native::of(window)) else { return };
+    let Some(now) = native.frame() else { return };
+    let frees: Vec<Frame> = displays_now().iter().map(|display| display.free).collect();
+    if let Some(frame) = strip_frame(&now, asking, displays_moved, &frees) {
+        cx.spawn(async move |_| native.show(&Look { frame, shapes: Vec::new(), parts: None })).detach();
+    }
 }
 
 /// Brings the panels to what the share asks of the screen now: both are opened for a share that goes on and closed for one that does not; the strip grows for a question and the marks go to the
 /// display of what is pointed at. Nothing where no Thread has begun a share in this app.
 pub(super) fn sync(cx: &mut App) {
+    keep(false, cx);
+}
+
+/// The displays are not what they were (one was plugged in or taken out, or made another size or scale): the same, and the strip is brought into sight whatever its height, the marks go where what they
+/// mark is now, and are not drawn where it is on no display.
+fn displays_changed(cx: &mut App) {
+    keep(true, cx);
+}
+
+fn keep(displays_moved: bool, cx: &mut App) {
     if !cx.has_global::<Panels>() {
         return;
     }
@@ -445,16 +565,17 @@ pub(super) fn sync(cx: &mut App) {
             }
             Some(plan) => {
                 match &held.strip {
-                    Some(strip) => fit_strip(strip, plan.asking, cx),
+                    Some(strip) => fit_strip(strip, plan.asking, displays_moved, cx),
                     None => held.strip = open_strip(theme, plan.asking, cx),
                 }
+                // Over the display that holds what is pointed at, and over none where it is on none.
                 let wanted = plan.pointed.and_then(|rect| {
-                    let displays = crate::quick_terminal::displays(crate::flavour::scripted());
+                    let displays = displays_now();
                     let ceiling = crate::quick_terminal::ceiling(&displays);
                     let wholes: Vec<Frame> = displays.iter().map(|display| display.whole).collect();
-                    wholes.get(display_of(&rect, &wholes, ceiling)).map(|whole| (*whole, ceiling))
+                    display_of(&rect, &wholes, ceiling).map(|index| (wholes[index], ceiling))
                 });
-                let kept = matches!((&held.marks, &wanted), (Some(marks), Some((whole, _))) if marks.over == Some(*whole));
+                let kept = matches!((&held.marks, &wanted), (Some(marks), Some(over)) if marks.over == Some(*over));
                 if !kept {
                     if let Some(old) = held.marks.take() {
                         close(old, cx);

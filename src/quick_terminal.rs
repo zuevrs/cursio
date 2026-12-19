@@ -47,7 +47,7 @@ pub fn shares(edge: QuickEdge, across: Option<u32>, down: Option<u32>) -> (u32, 
 }
 
 /// Whether a rectangle is something a window can be given: numbers, and room.
-fn usable(area: &Frame) -> bool {
+pub(crate) fn usable(area: &Frame) -> bool {
     [area.x, area.y, area.w, area.h].iter().all(|number| number.is_finite()) && area.w >= 1.0 && area.h >= 1.0
 }
 
@@ -128,7 +128,7 @@ fn holds(frame: &Frame, at: (f64, f64)) -> bool {
 }
 
 /// How much of `a` lies in `b`, in square points (0 when they do not meet, or when a number is not one).
-fn overlap(a: &Frame, b: &Frame) -> f64 {
+pub(crate) fn overlap(a: &Frame, b: &Frame) -> f64 {
     // `f64::min` and `f64::max` pass over a NaN and answer the other number, so a frame with one in it would be taken for one that spans the whole of the other display.
     if ![a.x, a.y, a.w, a.h, b.x, b.y, b.w, b.h].iter().all(|number| number.is_finite()) {
         return 0.0;

@@ -56,15 +56,16 @@ fn a_thing_is_on_the_display_that_holds_its_middle_and_is_counted_from_that_disp
     let ceiling = 900.0;
     let on_main = share::Rect::new(100.0, 50.0, 200.0, 100.0);
     let on_right = share::Rect::new(1500.0, 100.0, 200.0, 100.0);
-    assert_eq!((display_of(&on_main, &wholes, ceiling), display_of(&on_right, &wholes, ceiling)), (0, 1));
-    assert_eq!(display_of(&share::Rect::new(-9000.0, -9000.0, 10.0, 10.0), &wholes, ceiling), 0, "a thing that is on none is on the first");
+    assert_eq!((display_of(&on_main, &wholes, ceiling), display_of(&on_right, &wholes, ceiling)), (Some(0), Some(1)));
+    // Mended to the new fact: a thing that is on none is on no display (it used to be put on the first, where its ring and card would have stood over something else).
+    assert_eq!(display_of(&share::Rect::new(-9000.0, -9000.0, 10.0, 10.0), &wholes, ceiling), None, "a thing that is on none is marked nowhere");
     // Counted from the corner of its own display: the same size, and as far from the corner as it is from the display's left and top.
     assert_eq!(local(&on_main, &main, ceiling), on_main);
     assert_eq!(local(&on_right, &right, ceiling).x, on_right.x - right.x);
     // A display above the main one: its top is higher than the main display's, so a thing near its top is at a small number from it.
     let above = Frame { x: 0.0, y: 900.0, w: 1920.0, h: 1080.0 };
     let high = share::Rect::new(10.0, -1000.0, 50.0, 20.0);
-    assert_eq!(display_of(&high, &[main, above], ceiling), 1);
+    assert_eq!(display_of(&high, &[main, above], ceiling), Some(1));
     let at = local(&high, &above, ceiling);
     assert!(at.y >= 0.0 && at.y + at.h <= above.h, "it lies inside the display that it was found on: {at:?}");
 }

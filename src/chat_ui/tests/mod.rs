@@ -225,6 +225,8 @@ mod screen_card;
 mod screen_ask;
 // What the screen holds for a share that goes on: its strip and its marks, where they stand and what the strip says (`screen_strip.rs`).
 mod screen_strip;
+// Where the strip stands among the displays when one is unplugged or made smaller, and which display a marked thing is on (`screen_strip.rs`).
+mod screen_strip_displays;
 // The choice `Hide calls`: which calls have no row, and how the rows round them are set (`hide_calls`).
 mod calls_hidden;
 // The fence `visual`: a page of HTML only where the switch is on, and what the card says of it that needs no window.

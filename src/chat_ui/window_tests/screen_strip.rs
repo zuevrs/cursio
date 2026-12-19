@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 type Drawn = BTreeMap<String, (f32, f32, f32, f32)>;
 
 /// A share of the window behind Cursio, begun from the Thread's own button and said yes to by the controller: it goes on.
-fn begin(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn begin(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.update_window(handle, |_, window, cx| {
         drawn_in(window, cx, 860.0);
         click_on(window, cx, "chat-screen");
@@ -38,7 +38,7 @@ fn begin(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 }
 
 /// The controller says something of the share, as it does from wherever it works, and the windows draw it.
-fn say(cx: &mut TestAppContext, event: share::Event) {
+pub(super) fn say(cx: &mut TestAppContext, event: share::Event) {
     share::with(|ui| ui.apply(event));
     redraw(cx);
     cx.run_until_parked();
@@ -48,7 +48,7 @@ pub(super) fn strip_of(cx: &mut TestAppContext) -> Option<AnyWindowHandle> {
     cx.update(|cx| open_panels(cx).0)
 }
 
-fn marks_of(cx: &mut TestAppContext) -> Option<AnyWindowHandle> {
+pub(super) fn marks_of(cx: &mut TestAppContext) -> Option<AnyWindowHandle> {
     cx.update(|cx| open_panels(cx).1)
 }
 
