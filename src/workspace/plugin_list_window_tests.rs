@@ -23,6 +23,10 @@ use std::time::{Duration, Instant};
 #[path = "plugin_list_slots_window_tests.rs"]
 mod slots;
 
+// The plugin that goes while its question is out, and comes back, with a half that nothing serves.
+#[path = "plugin_list_return_window_tests.rs"]
+mod returned;
+
 // Numbers that no other test gives a pane.
 const ALPHA: PaneId = 9821;
 const BETA: PaneId = 9822;

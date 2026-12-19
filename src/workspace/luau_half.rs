@@ -68,6 +68,12 @@ impl LuauHalf {
     pub(super) fn runs(&self) -> bool {
         self.half.is_some()
     }
+
+    /// Keeps `half` as the window's own, so that a test sees what the window asks of the plugins and answers by hand (`Half::unserved`).
+    #[cfg(all(test, feature = "luau"))]
+    pub(super) fn keep(&mut self, half: Half) {
+        self.half = Some(half);
+    }
 }
 
 /// The list as the server said it with what the window's half knows laid over it: a plugin of Luau code that the server counts running and that the half does not run has the half's status, which

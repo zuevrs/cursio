@@ -96,6 +96,13 @@ impl Half {
     pub fn sender(&self) -> Sender<Order> {
         self.orders.clone()
     }
+
+    /// A half that no thread serves, for a test of the window: what the window orders waits in the inbox that comes with it, to be read and answered by hand, and no plugin runs.
+    #[cfg(test)]
+    pub fn unserved() -> (Half, mpsc::Receiver<Order>) {
+        let (orders, inbox) = mpsc::channel();
+        (Half { orders }, inbox)
+    }
 }
 
 /// The thread's loop: wait for an order or for what is due, do it, tell what came of it.
