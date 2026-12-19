@@ -2908,17 +2908,8 @@ impl SettingsView {
 
     /// The computer is taken off the list, and what was known of it goes.
     fn forget_machine(&mut self, name: String, cx: &mut Context<Self>) {
-        self.standing.remove(name.trim());
-        self.builds.remove(name.trim());
-        self.there.remove(name.trim());
-        self.there_said.remove(name.trim());
+        self.let_go_known(name.trim());
         self.computers.forget(name.trim());
-        if self.agents_there.as_deref() == Some(name.trim()) {
-            self.agents_there = None;
-        }
-        if self.connecting.as_deref() == Some(name.trim()) {
-            self.connecting = None;
-        }
         self.pick(Pick::ForgetMachine(name), cx);
     }
 

@@ -243,8 +243,25 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// `name` is not on the list any more, or is reached another way: how the window had it standing, the build that it said, what it said of the agents there and the steps of reaching it
+    /// that were being shown are of the computer that was there. They are let go, so that the one that stands under the name next shows nothing of the other and is asked for itself.
+    pub(super) fn let_go_known(&mut self, name: &str) {
+        self.standing.remove(name);
+        self.builds.remove(name);
+        self.there.remove(name);
+        self.there_said.remove(name);
+        if self.agents_there.as_deref() == Some(name) {
+            self.agents_there = None;
+        }
+        if self.connecting.as_deref() == Some(name) {
+            self.connecting = None;
+        }
+    }
+
     /// The list of computers was read again: a computer that points somewhere else than it did is not the one that was asked, so what the window knew of it and what is on its way
     /// to it are let go, and so is the file that was asked about for it, what it said of its folders and what was read of its load. (A computer is changed in the settings file, or by hand.)
+    /// A name that the list does not have any more is let go in the same way as the page's own `Remove` lets it go, whichever door took it out (the rail, the palette, a hand): the
+    /// computer that is given the name later is asked for itself, and the check that was on its way to the old one has nothing left to land on.
     pub(super) fn computers_retargeted(&mut self, before: &[MachineConfig], cx: &mut Context<Self>) {
         let mut moved = false;
         for machine in &self.config.machines.clone() {
@@ -257,23 +274,20 @@ impl SettingsView {
             if Target::of(older) == Target::of(machine) {
                 continue;
             }
-            self.computers.checks.forget(name);
+            self.computers.let_go_answers(name);
             self.computers.let_go_far(name);
             // What was read of its load, and what is on its way to say more of it, are of the host that was asked.
             self.computers.let_go_meters(name);
-            self.standing.remove(name);
-            self.builds.remove(name);
-            self.computers.heard.remove(name);
+            self.let_go_known(name);
             moved = true;
         }
         // A computer that the file does not list any more takes its file with it: what is on its way to it is told to stop, and the sheet is free for the others. What it listed of its folders goes too, and what was
-        // read of its load, so that a computer that is given its name later is asked for itself.
+        // read of its load, how it stood and the check that was on its way, so that a computer that is given its name later is asked for itself.
         for older in before {
             let name = older.name.trim();
             if !self.config.machines.iter().any(|machine| machine.name.trim() == name) {
-                self.computers.let_go_moving(name);
-                self.computers.let_go_far(name);
-                self.computers.let_go_meters(name);
+                self.let_go_known(name);
+                self.computers.forget(name);
             }
         }
         if moved {

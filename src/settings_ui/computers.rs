@@ -581,14 +581,24 @@ impl Extras {
         };
     }
 
+    /// `name` is not on the list any more, or is reached another way: what its checks brought back (when it last answered, the build that going back would run, why a wake
+    /// left nothing of this Mac), the check that is on its way, and the failure that was being told (a wake that was sent, what Tailscale said of the host) are of the computer that
+    /// was there. They are let go, so that the computer that stands under the name next is asked for itself and shows nothing of the other, and what the old one answers when its
+    /// check ends is put on nothing (`SettingsView::checked`, `SettingsView::check_ran_out`).
+    pub(super) fn let_go_answers(&mut self, name: &str) {
+        self.checks.forget(name);
+        self.heard.remove(name);
+        self.previous.remove(name);
+        self.wake_failed.remove(name);
+        crate::wake::clear_sent(name);
+        crate::tailscale::clear_episode(name);
+    }
+
     /// What it was doing to a computer that is no longer listed is forgotten.
     pub(super) fn forget(&mut self, name: &str) {
         self.updates.remove(name);
-        self.previous.remove(name);
-        self.wake_failed.remove(name);
+        self.let_go_answers(name);
         self.let_go_meters(name);
-        self.checks.forget(name);
-        self.heard.remove(name);
         self.unfolded.remove(name);
         self.details_open.remove(name);
         if self.over.as_deref() == Some(name) {
@@ -3403,6 +3413,8 @@ mod route_tests;
 mod move_tests;
 #[cfg(test)]
 mod meter_tests;
+#[cfg(test)]
+mod check_tests;
 #[cfg(test)]
 mod tests {
     use super::{keeps_redrawing, says_how_it_stands, Standing};
