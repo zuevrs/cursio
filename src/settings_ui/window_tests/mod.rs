@@ -111,6 +111,8 @@ mod theme_try;
 // An Automation drafted from a message of a Thread, what a change shows and the history that a row counts: the form asks what the message leaves unsaid, and nothing is written but by Save.
 mod schedule_draft;
 mod schedule_save;
+// An Automation that is changed while its form is open: the form is brought up to date and says what changed, and the typed words and the chosen agent are kept.
+mod schedule_meanwhile;
 /// Where a control was drawn, in points: its left and top edge, and its width and height.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Spot {

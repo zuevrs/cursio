@@ -552,6 +552,30 @@ impl SettingsView {
         Some(group)
     }
 
+    /// What a Save found changed in the Automation after the form opened on it (`Meanwhile`), over what Save would change now: a line for each thing that the other change did, in the words of the lines of what changes, and that
+    /// the form shows it as it is now with what the person typed on it, to be read before the next Save writes; or that it was taken out. The page is taken here when it is told (`bring_into_sight`). Nothing is drawn
+    /// where no Save found it so.
+    fn schedule_meanwhile_group(&self) -> Option<Div> {
+        let (theme, meanwhile) = (self.theme, self.schedules.form.meanwhile.as_ref()?);
+        let said = |color: Hsla, text: String| div().flex_none().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text));
+        let mut group =
+            div().relative().flex_none().flex().flex_col().gap(px(controls::XS)).child(self.schedule_label("meanwhile", tr!("Changed since you opened it")));
+        match meanwhile {
+            Meanwhile::Changed(lines) => {
+                for (ix, line) in lines.iter().enumerate() {
+                    group = group.child(named(said(theme.text, line.clone()).id(("schedule-form-meanwhile-line", ix)), move || format!("schedule-form-meanwhile-{ix}")));
+                }
+                let check = tr!("The form shows it as it is now, with what you typed on it. Check it, then save again.");
+                group = group.child(named(said(theme.warn, check.to_string()).id("schedule-form-meanwhile-check"), || "schedule-form-meanwhile-check".to_string()));
+            }
+            Meanwhile::Gone => {
+                let gone = tr!("It was taken out after this form was opened");
+                group = group.child(named(said(theme.warn, gone.to_string()).id("schedule-form-meanwhile-gone"), || "schedule-form-meanwhile-gone".to_string()));
+            }
+        }
+        Some(named(group, || MEANWHILE_ID.to_string()).children(self.bring_mark(MEANWHILE_ID)))
+    }
+
     /// What Save would change in the Automation that the form was opened on, a line for each thing, against what the config has: `When: Every day at 09:00 → On weekdays at 07:30`. Nothing is drawn where nothing
     /// changes, and for an Automation that is new.
     fn schedule_changes_group(&self, card: &preview::Card) -> Option<Div> {
@@ -770,6 +794,7 @@ impl SettingsView {
                         .child(self.schedule_when_group(&draft, &card, window, cx))
                         .child(self.schedule_where_group(&card, window, cx))
                         .children(self.schedule_review_group(&draft))
+                        .children(self.schedule_meanwhile_group())
                         .children(self.schedule_changes_group(&card)),
                 )
                 .child(more)

@@ -12455,7 +12455,8 @@ Choose when it should run: the message does not say a time that can be read	Вы
 These words are only asked of the agent. They are never run as a command, and they do not choose the folder, the agent or the Computer.	Эти слова только передаются агенту. Они никогда не выполняются как команда и не выбирают папку, агента или компьютер.
 What shows nothing in the message was left out, and each line break became a space	Символы, которых не видно, из сообщения убраны, а каждый перенос строки стал пробелом
 Choose the clock the times are on: the message says {words}	Выберите часы, по которым считать время: в сообщении сказано {words}
-It changed after this form was opened: close the form and open it again to see it as it is now	Она изменилась после открытия этой формы: закройте форму и откройте её снова, чтобы увидеть её такой, как сейчас
+Changed since you opened it	Изменилось после открытия формы
+The form shows it as it is now, with what you typed on it. Check it, then save again.	Форма показывает её такой, как сейчас, с тем, что вы ввели. Проверьте и сохраните снова.
 It was taken out after this form was opened	Её убрали после открытия этой формы
 Clock	Часы
 Before you save	Перед сохранением

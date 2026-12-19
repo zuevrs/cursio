@@ -34,6 +34,7 @@ use crate::zone::{DAY, Zone, civil_from_days};
 use gpui_kit::App;
 
 mod preview;
+mod rebase;
 mod view;
 
 /// How many of the next times of a `when` the form lists: as many as the scheduler's own preview tells.
@@ -516,12 +517,25 @@ pub(super) struct Unsaved {
     more: bool,
 }
 
+/// What a Save found when the Automation that the form changes was no longer what the form opened on (`SettingsView::schedule_late`). It is told over what Save would change, until the form is put away.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Meanwhile {
+    /// Someone else changed it: what they did, a line for each thing. The form has been brought up to date, and nothing was written.
+    Changed(Vec<String>),
+    /// Someone else took it out: there is nothing to change, so nothing is written and the words stay in the form.
+    Gone,
+}
+
+/// The probe name of the group that tells it, which the page is taken to when it is told (`bring_into_sight`).
+const MEANWHILE_ID: &str = "schedule-form-meanwhile";
+
 /// What the form keeps between frames.
 pub(super) struct ScheduleForm {
     /// Whether the form is on the page, and the schedule it changes (none: a new one).
     pub(super) open: bool,
     editing: Option<String>,
-    /// The entry that is changed, as the config had it when the form opened: Save writes only while the config still has exactly this (`schedule_stale`), and the lines of what changes are told against it.
+    /// The entry that is changed, as the config had it when the form opened, or when a Save last found it changed (`schedule_late`): a Save that finds the config's entry not the same brings the form up to date before it writes,
+    /// and the lines of what changes are told against it.
     base: Option<ScheduleConfig>,
     /// What a form that a message drafted still asks, and where it runs (`Drafted`): none for a form that began any other way.
     drafted: Option<Drafted>,
@@ -556,8 +570,10 @@ pub(super) struct ScheduleForm {
     pub(super) sure: Option<String>,
     /// Whether "More options" is open.
     more: bool,
-    /// What the form read when it was opened: a form that still reads so is put away at once, and one that does not asks first (`words_changed`).
+    /// What the form read when it was opened, or when it was last brought up to date: a form that still reads so is put away at once, and one that does not asks first (`words_changed`).
     opened: Draft,
+    /// What a Save found changed in the Automation after the form opened on it, and told: drawn over what changes.
+    meanwhile: Option<Meanwhile>,
     /// Whether the form asks `Discard what you typed?`: a way out of it was pressed while it held words that were not saved.
     pub(super) leaving: bool,
     /// What the form held when Save put it away, until the write is told to have gone through or to have failed (`Unsaved`).
@@ -654,6 +670,7 @@ impl ScheduleForm {
             sure: None,
             more: false,
             opened: Draft::blank(),
+            meanwhile: None,
             leaving: false,
             unsaved: None,
             card: std::cell::RefCell::new(None),
@@ -877,6 +894,16 @@ impl ScheduleForm {
         if self.leaving {
             out.push_str("    asks: Discard what you typed?\n");
         }
+        match &self.meanwhile {
+            Some(Meanwhile::Changed(lines)) => {
+                out.push_str("    changed meanwhile:\n");
+                for line in lines {
+                    out.push_str(&format!("      {line}\n"));
+                }
+            }
+            Some(Meanwhile::Gone) => out.push_str("    changed meanwhile: taken out\n"),
+            None => {}
+        }
         let parts = self.parts(cx);
         let of_kind = match self.kind {
             WhenKind::Minutes => format!(" | minutes {:?}", parts.minutes),
@@ -1003,12 +1030,13 @@ impl SettingsView {
     }
 
     fn schedule_open_form(&mut self, editing: Option<String>, draft: Draft, zone: Zone, window: &mut Window, cx: &mut Context<Self>) {
-        // The entry as the config has it now: what the lines of what changes are told against, and what Save finds still there (`schedule_stale`).
+        // The entry as the config has it now: what the lines of what changes are told against, and what Save finds still there (`schedule_late`).
         let base = editing.as_deref().and_then(|name| self.config.schedules.list.iter().find(|one| one.name == name)).cloned();
         let form = &mut self.schedules.form;
         form.open = true;
         form.editing = editing;
         form.base = base;
+        form.meanwhile = None;
         form.drafted = None;
         // A form that is opened is the person's now: what an earlier Save put away is not put back over it.
         form.unsaved = None;
@@ -1044,6 +1072,7 @@ impl SettingsView {
         form.open = false;
         form.editing = None;
         form.base = None;
+        form.meanwhile = None;
         form.drafted = None;
         form.note = None;
         form.more = false;
@@ -1104,10 +1133,14 @@ impl SettingsView {
             cx.notify();
             return;
         }
-        // What a draft from a message still asks of the person is answered before anything is written, and an entry that changed after the form opened on it is not written over.
-        if let Some(why) = self.schedules.form.still_asked().or_else(|| self.schedule_stale()) {
+        // What a draft from a message still asks of the person is answered before anything is written.
+        if let Some(why) = self.schedules.form.still_asked() {
             self.schedules.form.note = Some(why);
             cx.notify();
+            return;
+        }
+        // An entry that changed after the form opened on it is not written over: the form is brought up to date and says what changed, and the next Save writes.
+        if self.schedule_late(&draft, window, cx) {
             return;
         }
         let mut fields = draft.fields();
@@ -1152,17 +1185,45 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Why a Save of a change would write over what the form was not opened on: the Automation changed, or was taken out, after the form opened (a hand on the file, another window, an agent's card that was said yes
-    /// to). None for a new one, and for one that the config still has exactly as it was.
-    fn schedule_stale(&self) -> Option<Refusal> {
+    /// Whether a Save of a change finds that the Automation is no longer what the form was opened on, so that it is not to go on: someone else changed it, or took it out, after the form opened (a hand on the file,
+    /// another window, an agent's card that was said yes to). Writing would put the person's whole form over what they never saw, and closing the form would lose what they typed, so neither happens. A change that
+    /// the form says or writes brings the form up to date: what the other change did to a thing that the person left alone is in the form, the person's own words stay (`rebase::rebase`), the lines of what the other
+    /// change did are told over what Save would change now (`Meanwhile`), and the page is taken to them. That Save writes nothing; the next one does, once it has been read. An entry that was taken out is told so, and
+    /// the form stays as it is. What the other change left to the file (a switch, a zone, a Computer, a limit) is not asked about: Save writes none of it. Never for a new Automation, nor for one that the config's
+    /// reader had refused (it has no entry to compare).
+    fn schedule_late(&mut self, draft: &Draft, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let form = &self.schedules.form;
-        let (name, base) = (form.editing.as_deref()?, form.base.as_ref()?);
-        let words = match self.config.schedules.list.iter().find(|one| one.name == name) {
-            Some(now) if now == base => return None,
-            Some(_) => tr!("It changed after this form was opened: close the form and open it again to see it as it is now"),
-            None => tr!("It was taken out after this form was opened"),
+        let (Some(name), Some(was)) = (form.editing.as_deref(), form.base.as_ref()) else { return false };
+        let late = match self.config.schedules.list.iter().find(|one| one.name == name) {
+            Some(now) if now == was => return false,
+            Some(now) => match rebase::rebase(was, &form.opened, draft, now) {
+                Some(rebased) => Some((now.clone(), rebased)),
+                None => return false,
+            },
+            None => None,
         };
-        Some(Refusal { at: Place::Name, text: words.to_string() })
+        let form = &mut self.schedules.form;
+        form.note = None;
+        form.leaving = false;
+        match late {
+            None => form.meanwhile = Some(Meanwhile::Gone),
+            Some((now, rebased)) => {
+                form.zone = now.zone().unwrap_or_else(|_| Zone::local());
+                form.base = Some(now.clone());
+                *form.card.borrow_mut() = None;
+                // What the form opened on is the entry as it stands now, so that a way out of it asks only about what the person typed: the form says what an Edit of the entry would say, which is read back, and then what it is to say.
+                form.fill(&Draft::of(&now), window, cx);
+                form.opened = form.draft(cx);
+                form.fill(&rebased.draft, window, cx);
+                if form.kind == WhenKind::Typed || editing_has_options(&rebased.draft, true) {
+                    form.more = true;
+                }
+                form.meanwhile = Some(Meanwhile::Changed(rebased.lines));
+            }
+        }
+        self.bring_into_sight(Page::Schedules, MEANWHILE_ID);
+        cx.notify();
+        true
     }
 
     /// Delete takes two presses: the first (the list of the row) asks, and the row says what the second (its Delete) will do.
@@ -1377,6 +1438,8 @@ mod leave_tests;
 mod preview_tests;
 #[cfg(test)]
 mod changes_tests;
+#[cfg(test)]
+mod rebase_tests;
 
 #[cfg(test)]
 mod tests {

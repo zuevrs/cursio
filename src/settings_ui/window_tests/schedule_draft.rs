@@ -261,8 +261,13 @@ fn a_change_shows_what_it_changes_and_an_entry_that_changed_meanwhile_is_not_wri
     drawn(cx, handle);
     click(cx, handle, "schedule-form-save");
     assert!(picked.borrow().is_empty(), "the entry is not what the form was opened on, so nothing is saved: {:?}", picked.borrow());
+    // MENDED to the NEW fact, not loosened: the entry is still not written over, but the form is not left under a refusal that only closing it answered. The Save brings the form up to date, says what the other change
+    // did (`changed meanwhile`) and keeps the words that were typed; the next Save writes (`schedule_meanwhile.rs`).
     let told = said(cx, &view);
-    assert!(told.contains("schedule form: changing nightly") && told.contains("note: "), "the form stays open and says why: {told}");
+    assert!(
+        told.contains("schedule form: changing nightly") && told.contains("changed meanwhile:") && told.contains("when \"weekdays 18:30\""),
+        "the form stays open, says what changed and keeps what was typed: {told}"
+    );
 
     // The entry is taken out of the file altogether.
     let gone = Config::parse("").unwrap();
