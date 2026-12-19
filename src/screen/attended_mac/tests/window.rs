@@ -233,6 +233,12 @@ fn nothing_protected_can_be_in_a_window_that_is_given_and_what_cannot_be_told_is
         assert_eq!(code(&reply), wanted, "{what}: {reply}");
         gives_nothing(&reply, what);
         assert_eq!((rig.fixture.pictures_taken, rig.fixture.pictured_ids.len()), (0, 0), "{what}: nothing was captured");
+        // The lease is not spent by it: once what refused the picture is gone, the next look is pictured.
+        a_canvas(&mut rig);
+        (rig.fixture.secure, rig.fixture.record) = (Some(false), true);
+        let again = pictured(&mut rig, the_bound());
+        assert_eq!(again["ok"], true, "{what}: {again}");
+        assert_eq!(rig.fixture.pictures_taken, 1, "{what}");
     }
     // The look goes on all the same, with the field in the tree and its value not in it.
     let mut rig = Rig::armed(true);
@@ -298,6 +304,13 @@ fn what_came_into_the_window_or_took_it_over_while_the_picture_was_made_refuses_
         assert_eq!(rig.fixture.pictures_taken, 1, "{what}: it was asked for, and not given");
         assert!(rig.session.pictures.kept.is_empty() && !rig.fixture.pictures_in.exists(), "{what}: nothing is kept or left on the disk");
         only_the_approved_window_was_touched(&rig, what);
+        // A window that is gone, or whose number another process has, stays refused, and nothing of any other window is looked at: no other is taken for it.
+        if wanted == "window_gone" {
+            let reads = rig.fixture.trees_read.get();
+            let look = rig.ask(rig.request("preview", json!({})));
+            assert_eq!(code(&look), "window_gone", "{what}: {look}");
+            assert_eq!(rig.fixture.trees_read.get(), reads, "{what}: nothing of another window was read");
+        }
     }
     // The person's hands came in while it was made: the lease is held back, and nothing is given.
     let mut rig = Rig::armed(true);
@@ -340,6 +353,77 @@ fn a_picture_is_of_the_look_that_the_agent_holds_and_of_the_window_where_it_was_
     let reply = rig.ask(asked);
     assert_eq!(code(&reply), "stale_frame", "{reply}");
     assert_eq!(rig.fixture.pictures_taken, 0, "nothing was made of a window that was not where it was looked at");
+}
+
+#[test]
+fn a_window_that_changed_size_while_it_was_pictured_is_refused_and_the_next_look_is_pictured_at_its_new_size() {
+    let mut rig = Rig::armed(true);
+    a_canvas(&mut rig);
+    let frame = rig.frame();
+    rig.fixture.while_pictured = Some(Box::new(|f: &mut Fixture| f.windows[0].width += 40.0));
+    let asked = rig.request("preview", json!({ "frame": frame, "image": the_bound() }));
+    let reply = rig.ask(asked);
+    assert_eq!(code(&reply), "stale_frame", "{reply}");
+    gives_nothing(&reply, "a window that was made wider while it was pictured");
+    // It is that wide now: the next look is of it, and so is its picture, in the proportion of the window as it is (640 by 400).
+    let again = pictured(&mut rig, the_bound());
+    assert_eq!(again["ok"], true, "{again}");
+    let image = &again["evidence"]["image"];
+    let (width, height) = (image["width"].as_u64().expect("a width"), image["height"].as_u64().expect("a height"));
+    assert_eq!(width * 400, height * 640, "{width} x {height}");
+    assert_eq!(rig.fixture.pictures_taken, 2);
+}
+
+#[test]
+fn a_window_that_is_covered_is_given_as_its_own_picture_by_its_number_and_is_still_not_pointed_at() {
+    let mut rig = Rig::armed(true);
+    rig.fixture.trees.insert(FIXTURE_WINDOW, vec![node("AXGroup", "", (100.0, 100.0, 500.0, 300.0)), button("Save", (120.0, 240.0, 80.0, 28.0))]);
+    // A window of another app over all of it.
+    rig.fixture.put_in_front(90, (100.0, 80.0, 600.0, 400.0), 1.0);
+    let frame = rig.frame();
+    let asked = rig.request("preview", json!({ "frame": frame, "image": the_bound() }));
+    let reply = rig.ask(asked);
+    assert_eq!(reply["ok"], true, "{reply}");
+    let image = &reply["evidence"]["image"];
+    let (width, height) = (image["width"].as_u64().expect("a width"), image["height"].as_u64().expect("a height"));
+    assert_eq!(width * 400, height * 600, "the window's own proportion, whatever is over it ({width} x {height})");
+    assert_eq!(rig.fixture.pictured_ids, vec![FIXTURE_WINDOW], "it is asked for by its number, and nothing else is pictured");
+    // What a person could not see is not pointed at.
+    let save = json!({ "role": "AXButton", "label": "Save" });
+    let show = rig.request("show", json!({ "frame": frame, "selector": save }));
+    assert_eq!(code(&rig.ask(show)), "occluded");
+}
+
+#[test]
+fn after_a_press_the_look_from_before_is_no_look_to_picture_by_and_the_next_look_is_pictured_as_the_window_is_now() {
+    let mut rig = Rig::armed(true);
+    rig.fixture.trees.insert(FIXTURE_WINDOW, vec![node("AXGroup", "", (100.0, 100.0, 500.0, 300.0)), button("Save", (120.0, 240.0, 80.0, 28.0))]);
+    let save = json!({ "role": "AXButton", "label": "Save" });
+    let frame = rig.frame();
+    let asked = rig.request("preview", json!({ "frame": frame, "image": the_bound() }));
+    let before = rig.ask(asked);
+    assert_eq!(before["ok"], true, "{before}");
+    let press = rig.request("act", json!({ "frame": frame, "selector": save, "action": "press" }));
+    let pressed = rig.ask(press);
+    assert_eq!(pressed["ok"], true, "{pressed}");
+    assert_eq!(rig.fixture.pressed.len(), 1);
+    // The press is made and the window shows something new. The look from before is no look to picture it by, and nothing is made for it.
+    rig.fixture.trees.get_mut(&FIXTURE_WINDOW).expect("a tree").push(node("AXStaticText", "Saved", (120.0, 300.0, 80.0, 20.0)));
+    let asked = rig.request("preview", json!({ "frame": frame, "image": the_bound() }));
+    let stale = rig.ask(asked);
+    assert_eq!(code(&stale), "stale_frame", "{stale}");
+    gives_nothing(&stale, "the look from before the press");
+    assert_eq!(rig.fixture.pictures_taken, 1, "nothing was made for the old look");
+    // A new look is one, and what is given for it is made now, of that look and no other: nothing from before was kept to be given instead.
+    let fresh = rig.frame();
+    assert_ne!(fresh, frame);
+    let asked = rig.request("preview", json!({ "frame": fresh, "image": the_bound() }));
+    let after = rig.ask(asked);
+    assert_eq!(after["ok"], true, "{after}");
+    assert_eq!(after["evidence"]["frame"], json!(fresh), "{after}");
+    assert_eq!(after["evidence"]["masked"], true, "{after}");
+    assert_eq!(rig.fixture.pictures_taken, 2);
+    assert!(rig.session.pictures.kept.is_empty() && !rig.fixture.pictures_in.exists());
 }
 
 #[test]

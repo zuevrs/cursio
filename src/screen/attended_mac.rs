@@ -2108,7 +2108,7 @@ fn nothing_protected(roots: &[AxNode]) -> Result<(), Refusal> {
         return Err(Refusal::SecretInView);
     }
     if !read_to_the_end(roots) {
-        return Err(Refusal::Platform("the window has more elements than can be read, so that nothing protected is in it cannot be told: no picture is made".into()));
+        return Err(Refusal::Platform("the window has more elements than can be read, so it cannot be told whether anything protected is in it: no picture is made".into()));
     }
     Ok(())
 }
