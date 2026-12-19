@@ -123,14 +123,47 @@ pub(super) fn capture_in<T: EventListener>(term: &Term<T>, blocks: &Blocks, pane
     Capture::new(&raw, Record { pane, run: run_of(term, blocks), project, at: now })
 }
 
-/// Whether the lines that a quote was taken from are in `term` now, and where: the command is still on the screen (its time of beginning and its words are the record's) and the rows that were
-/// its lines say what the quote says. Anything else is a reason that the quote cannot be shown again, and it is never pointed at other rows.
+/// How far apart, at the most, two hearers of one shell put the moment that the same command began. The pane and the server that sends its picture each stamp it by their own clock when the shell says
+/// so (`osc::Taps`), so a quote that the pane made before a picture carries the pane's moment and the picture the server's. Well under the time between two runs of a command that a person makes, and
+/// it is only given to a quote that a picture came after (`apart_for`).
+const HEARD_APART_MS: u64 = 250;
+
+/// How far apart the moments of one run may be for the quote taken at `taken`, when the last picture of its pane came at `picture` (`Sink::restored_at`): none for a quote that was taken after
+/// the last picture, or where none has come, for then the moment in it is the one that the rows of the pane have, to the millisecond, and another run of the same command that began soon after
+/// is another run.
+fn apart_for(taken: u64, picture: Option<u64>) -> u64 {
+    if picture.is_some_and(|at| at >= taken) { HEARD_APART_MS } else { 0 }
+}
+
+/// The block that the run of a quote is: the one that began at the moment the quote has. Where the quote may carry the moment of another clock (`apart`), and no block began at it, the only block
+/// that began within that of it and whose command has the words that the quote's has; never one of two, for then nothing says which run it was.
+fn block_of<'b, T: EventListener>(term: &Term<T>, blocks: &'b Blocks, run: &Run, apart: u64) -> Option<&'b Block> {
+    if let Some(block) = blocks.started_at(run.started) {
+        return Some(block);
+    }
+    if apart == 0 {
+        return None;
+    }
+    let mut near = blocks.started_near(run.started, apart).filter(|block| excerpt::digest(&block.command_text(term)) == run.digest);
+    let only = near.next()?;
+    near.next().is_none().then_some(only)
+}
+
+/// `standing_by` for a quote whose moment is the one that the rows of the pane have, to the millisecond.
+#[cfg(test)]
 pub(super) fn standing_in<T: EventListener>(term: &Term<T>, blocks: &Blocks, record: &Record, text: &str) -> Standing {
+    standing_by(term, blocks, record, text, 0)
+}
+
+/// Whether the lines that a quote was taken from are in `term` now, and where: the command is still on the screen (its time of beginning and its words are the record's) and the rows that were
+/// its lines say what the quote says. Anything else is a reason that the quote cannot be shown again, and it is never pointed at other rows. `apart` is how far the quote's moment may be from the one the
+/// rows have (`block_of`).
+pub(super) fn standing_by<T: EventListener>(term: &Term<T>, blocks: &Blocks, record: &Record, text: &str, apart: u64) -> Standing {
     let Some(run) = record.run.as_ref() else { return Standing::Unmarked };
     if term.mode().contains(TermMode::ALT_SCREEN) {
         return Standing::Hidden;
     }
-    let Some(block) = blocks.started_at(run.started) else { return Standing::Gone };
+    let Some(block) = block_of(term, blocks, run, apart) else { return Standing::Gone };
     if excerpt::digest(&block.command_text(term)) != run.digest {
         return Standing::Gone;
     }
@@ -158,16 +191,22 @@ impl Terminal {
         capture_in(&term, &blocks, self.pane_id(), project, now_ms())
     }
 
-    /// Whether the lines that `record` says the words `text` were taken from are in this pane now (see `standing_in`). A pane that let go of most of its history while it was out of sight
+    /// Whether the lines that `record` says the words `text` were taken from are in this pane now (see `standing_by`). A pane that let go of most of its history while it was out of sight
     /// (`lighten`) and holds as many lines as it keeps then cannot say that lines are gone, only that they are not among those it holds: the server has the rest, and the pane asks for it when it
     /// is shown again (`restore`).
     pub fn excerpt_standing(&self, record: &Record, text: &str) -> Standing {
         let term = self.term.lock();
         let blocks = self.blocks(&term);
-        match standing_in(&term, &blocks, record, text) {
+        match standing_by(&term, &blocks, record, text, self.heard_apart(record)) {
             Standing::Gone | Standing::Changed if self.light && history_was_cut(term.history_size()) => Standing::Light,
             standing => standing,
         }
+    }
+
+    /// How far the moment of `record`'s run may be from the one that the rows of the pane have (`apart_for`): the pane stamped the run itself, or took the server's stamp from a picture, and a picture that
+    /// came after the quote was taken may have put the other clock's stamp on it.
+    fn heard_apart(&self, record: &Record) -> u64 {
+        apart_for(record.at, self.sink.restored_at())
     }
 
     /// How many pictures of the pane have come, when showing the pane now brings its older lines back from the server (`restore`): that picture begins with a reset of the screen, which takes a
@@ -217,7 +256,7 @@ impl Terminal {
         }
     }
 
-    /// Shows the lines that the quote `record` says, where the pane holds them now (`standing_in`): the rows are selected as a triple click would select them, the command is unfolded where it was
+    /// Shows the lines that the quote `record` says, where the pane holds them now (`standing_by`): the rows are selected as a triple click would select them, the command is unfolded where it was
     /// folded, and the pane is scrolled so that the first of the lines is at its top. The rows are looked for and selected while the screen is held once, so that rows that the output of the pane
     /// moved in between are not selected in their place. Where the pane does not hold the lines nothing is changed, a selection of the person's included. Says whether the lines were shown. They are
     /// looked after from then on (`keep_excerpt_shown`).
@@ -232,16 +271,18 @@ impl Terminal {
     /// What `show_excerpt_of` does to the pane, and what it is to be looked after by.
     fn select_quote(&mut self, record: &Record, words: &str) -> Option<Shown> {
         let run = record.run.as_ref()?;
-        let (top, rows, seen) = {
+        let (top, rows, seen, key) = {
             let mut term = self.term.lock();
             let blocks = self.blocks(&term);
-            let Standing::Here { top, bottom } = standing_in(&term, &blocks, record, words) else { return None };
+            let Standing::Here { top, bottom } = standing_by(&term, &blocks, record, words, self.heard_apart(record)) else { return None };
+            // The fold of the run is kept under the moment that the rows have, which is the quote's own unless a picture put another clock's on the run.
+            let key = blocks.block_at(Line(top)).and_then(|block| block.started).unwrap_or(run.started);
             select_lines(&mut term, top, bottom);
-            (top, shape_of(&term).map_or(bottom - top, |(_, rows)| rows), self.excerpt_footing(&term))
+            (top, shape_of(&term).map_or(bottom - top, |(_, rows)| rows), self.excerpt_footing(&term), key)
         };
         // Unfolding changes what the pane draws and not its rows, so the selection stands.
-        if self.is_folded(run.started) {
-            self.set_folded(run.started, false);
+        if self.is_folded(key) {
+            self.set_folded(key, false);
         }
         self.keep_top(top);
         Some(Shown { record: record.clone(), words: words.to_string(), rows, seen, since: Instant::now() })
@@ -287,3 +328,6 @@ mod tests;
 
 #[cfg(test)]
 mod light_tests;
+
+#[cfg(test)]
+mod picture_clock_tests;

@@ -332,6 +332,12 @@ impl Blocks {
         self.list.iter().rev().find(|block| block.started == Some(started))
     }
 
+    /// The blocks whose output began within `apart` milliseconds of `started`, the oldest first, the one that `started_at` finds among them. The same command that two terminals heard the shell say it ran
+    /// carries the moment of each one's clock, a little apart.
+    pub fn started_near(&self, started: u64, apart: u64) -> impl Iterator<Item = &Block> + '_ {
+        self.list.iter().filter(move |block| block.started.is_some_and(|at| at.abs_diff(started) <= apart))
+    }
+
     /// The last block that ended and printed anything.
     pub fn last_with_output(&self) -> Option<&Block> {
         self.list.iter().rev().find(|block| !block.running && block.output_range.is_some())

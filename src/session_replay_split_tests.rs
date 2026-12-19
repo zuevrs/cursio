@@ -305,6 +305,130 @@ fn every_parser_that_reads_a_pane_s_output_begins_again_at_its_picture() {
     assert_eq!(lock(&window.sink.apc).buffered_len(), 0);
 }
 
+/// The moment that both ends of a pane stamp the marks of its commands with: the same for each, so that what they stamp can be compared (`Taps::now`).
+const AT: u64 = 5_000;
+
+/// What a shell says as it draws its prompts and runs commands: a prompt of two lines, a command that is typed over two lines (the prompt that asks for the rest of it is not marked), one that ends well and one
+/// that fails, and a prompt at the end that waits. `own` is whether the shell is Cursio's own, which says so in each of its marks.
+fn prompted(own: bool) -> Vec<u8> {
+    let tag = if own { ";cursio" } else { "" };
+    let (a, b, c) = (format!("\x1b]133;A{tag}\x07"), format!("\x1b]133;B{tag}\x07"), format!("\x1b]133;C{tag}\x07"));
+    let more = format!("\x1b]133;A;k=s{tag}\x07> \x1b]133;B{tag}\x07");
+    let (done, failed) = (format!("\x1b]133;D;0{tag}\x07"), format!("\x1b]133;D;1{tag}\x07"));
+    [
+        format!("{a}~/p\r\n$ {b}echo \"one\r\n"),
+        format!("{more}two\"\r\n{c}one\r\ntwo\r\n{done}"),
+        format!("{a}~/p\r\n$ {b}false\r\n{c}{failed}"),
+        format!("{a}~/p\r\n$ {b}"),
+    ]
+    .concat()
+    .into_bytes()
+}
+
+/// A prompt whose lines come while the program holds back its screen in a synchronized update, so that the terminal has not drawn them when the picture is made.
+fn prompted_in_an_update() -> Vec<u8> {
+    "\x1b]133;A\x07~/p\r\n\x1b[?2026hhold\r\nmore\r\n\x1b[?2026l$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07a\r\n\x1b]133;D;0\x07".as_bytes().to_vec()
+}
+
+/// What `Taps::pending_for` says, without the sign that a prompt has begun (`OSC 133 ; A ; up=`) that it begins with where one has.
+fn without_sign(pending: Vec<u8>) -> Vec<u8> {
+    match pending.iter().position(|&byte| byte == 7) {
+        Some(bell) if pending.starts_with(b"\x1b]133;A") && pending[..bell].windows(3).any(|key| key == b"up=") => pending[bell + 1..].to_vec(),
+        _ => pending,
+    }
+}
+
+/// A window that is shown the pane after the program printed `cut` bytes of the stream, and the program prints the rest, as one read or a byte at a time; and the server that it should be the same as, which was
+/// printed all of it, and what the window was sent after the picture. `told` is whether that is all that the server sends (`Taps::pending_for`), or without the sign that a prompt has begun, which is what a
+/// window was sent before it. Both stamp the marks of the commands by the same moment.
+fn marked(stream: &[u8], cut: usize, by_byte: bool, told: bool) -> (Shown, Holder, Vec<u8>) {
+    let window = shown();
+    let mut far = Holder::new();
+    far.taps.now = Some(AT);
+    far.print(&stream[..cut]);
+    let (picture, pending) = far.shown();
+    let pending = if told { pending } else { without_sign(pending) };
+    window.sink.restore_for_test(COLS as u16, ROWS as u16, &picture);
+    lock(&window.sink.taps).now = Some(AT);
+    if !pending.is_empty() {
+        window.sink.feed(&pending);
+    }
+    let rest = &stream[cut..];
+    if by_byte {
+        rest.chunks(1).for_each(|byte| window.sink.feed(byte));
+    } else {
+        window.sink.feed(rest);
+    }
+    far.print(rest);
+    (window, far, pending)
+}
+
+/// Whether the window ends with the marks that the server has, and the screen. The screen is held for one look at a time: the lock is not given twice.
+fn marks_same(window: &Shown, far: &Holder) -> bool {
+    let marks = crate::marks::marks(&*window.term.lock());
+    marks == crate::marks::marks(&far.term) && same(window, far)
+}
+
+/// What the window and the server have, for the words of a failure.
+fn report(window: &Shown, far: &Holder) -> String {
+    let (text, marks) = {
+        let term = window.term.lock();
+        (text_of(&*term), crate::marks::marks(&*term))
+    };
+    format!("window {text:?}\nserver {:?}\nwindow marks {marks:?}\nserver marks {:?}", text_of(&far.term), crate::marks::marks(&far.term))
+}
+
+#[test]
+fn a_pane_that_is_shown_between_the_beginning_and_the_end_of_a_prompt_is_given_the_mark_that_the_server_makes() {
+    for stream in [prompted(false), prompted(true), prompted_in_an_update()] {
+        let (mut runs, mut told, mut missed_without) = (0, 0, 0);
+        for cut in 0..=stream.len() {
+            for by_byte in [false, true] {
+                let (window, far, pending) = marked(&stream, cut, by_byte, true);
+                assert!(
+                    marks_same(&window, &far),
+                    "cut at {cut} of {} bytes, the rest by byte {by_byte}, pending {pending:?}:\n{}",
+                    stream.len(),
+                    report(&window, &far)
+                );
+                runs += 1;
+                if !by_byte {
+                    told += usize::from(without_sign(pending.clone()).len() != pending.len());
+                }
+            }
+            // The test can tell: a window that is sent what it was before the sign (`Taps::pending`) has no mark for a prompt that was open at the picture, and ends with the marks of the server at no cut that leaves one.
+            let (window, far, _) = marked(&stream, cut, false, false);
+            missed_without += usize::from(!marks_same(&window, &far));
+        }
+        assert_eq!(runs, 2 * (stream.len() + 1));
+        assert!(told >= 20, "{told} cuts of {} bytes leave a prompt open and are told of it", stream.len());
+        assert!(missed_without >= told / 2, "{missed_without} of the {told} cuts that leave a prompt open end with the marks of the server when it is not said");
+    }
+}
+
+#[test]
+fn a_window_is_told_of_the_prompt_that_has_begun_and_of_none_that_has_ended_or_asks_for_the_rest_of_a_command() {
+    let says = |bytes: &[u8]| {
+        let mut far = Holder::new();
+        far.print(bytes);
+        far.taps.pending_for(&far.parser)
+    };
+    assert_eq!(says(b"\x1b]133;A\x07"), b"\x1b]133;A;up=0\x07".to_vec(), "begun, and no line yet");
+    assert_eq!(says(b"\x1b]133;A\x07~/p\r\n"), b"\x1b]133;A;up=1\x07".to_vec(), "one line feed since it began");
+    assert_eq!(says(b"\x1b]133;A;cursio\x07~/p\r\n"), b"\x1b]133;A;cursio;up=1\x07".to_vec(), "Cursio's own shell says so, and the window takes the marks of it");
+    assert!(says(b"\x1b]133;A\x07$ \x1b]133;B\x07").is_empty(), "ended");
+    assert!(says(b"\x1b]133;A;k=s\x07> ").is_empty(), "the prompt that asks for the rest of a command is not marked");
+    assert!(says(b"$ ").is_empty(), "none has begun");
+    let ours = b"\x1b]133;A;cursio\x07$ \x1b]133;B;cursio\x07ls\r\n\x1b]133;C;cursio\x07\x1b]133;D;0;cursio\x07\x1b]133;A\x07~/p\r\n";
+    assert!(says(ours).is_empty(), "the prompt of another shell than the one whose marks are taken is not told");
+    // Half of the end is in what comes after: the sign first, and the half after it.
+    let half = says(b"\x1b]133;A\x07$ \x1b]133;");
+    assert!(half.starts_with(b"\x1b]133;A;up=0\x07") && half.ends_with(b"\x1b]133;"), "{half:?}");
+    // Inside an update the lines that the terminal holds are sent again and the window counts them: it is told those that came before.
+    let inside = says(b"\x1b]133;A\x07a\r\n\x1b[?2026hb\r\nc\r\n");
+    assert!(inside.starts_with(b"\x1b]133;A;up=1\x07\x1b[?2026h"), "{inside:?}");
+}
+
 /// The stages of a far end that a test moves on: a stage is waited for before what it is for is said.
 type Stage = Arc<AtomicUsize>;
 

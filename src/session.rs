@@ -400,6 +400,8 @@ pub struct Sink {
     /// How many of the server's pictures of the pane were put in (`restore`): a window that said its size again counts them to know whether
     /// the answer came (`cede`).
     restores: AtomicU64,
+    /// When the last of them was put in, in milliseconds since the epoch by the clock of the marks (`marks::now`); none, as zero, before the first (`restored_at`).
+    restored_at: AtomicU64,
     /// How many rows of history the pane's terminal is meant to keep before the width cuts them (`keeps`; none until the window has said, and then the
     /// terminal is left as it is): what a picture of another width is given room for.
     history: AtomicUsize,
@@ -435,6 +437,7 @@ impl Sink {
             chatter: Mutex::new(Chatter::default()),
             first_screen: AtomicBool::new(false),
             restores: AtomicU64::new(0),
+            restored_at: AtomicU64::new(0),
             history: AtomicUsize::new(0),
         })
     }
@@ -479,6 +482,12 @@ impl Sink {
     /// How many pictures of the pane have been put in so far.
     pub fn restores(&self) -> u64 {
         self.restores.load(Ordering::Acquire)
+    }
+
+    /// When the last picture of the pane was put in, in milliseconds since the epoch by the clock of the marks: a mark in a picture carries the moments by the clock of the server that made it, and the ones
+    /// before it by this pane's own. None where no picture has come.
+    pub fn restored_at(&self) -> Option<u64> {
+        Some(self.restored_at.load(Ordering::Acquire)).filter(|&at| at > 0)
     }
 
     /// A picture of the pane as the server sends one, put in by hand: the tests of a window that is shown another window's size play it.
@@ -645,6 +654,7 @@ impl Sink {
         self.found.changed();
         // Said before the wake, so that the frame that the wake asks for finds the pane loaded.
         self.first_screen.store(true, Ordering::Release);
+        self.restored_at.store(crate::marks::now(), Ordering::Release);
         self.restores.fetch_add(1, Ordering::AcqRel);
         self.proxy.wake();
     }

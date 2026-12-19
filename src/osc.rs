@@ -509,12 +509,34 @@ impl Taps {
     /// them as the pane did: it holds them undrawn and draws them when the update ends or its time is over, so that its screen is the pane's at every moment between. Nothing is drawn to make the picture whole,
     /// for a program that asked for an update asked that a screen that is half made not be shown. Where the copy of the held bytes is not what the emulator holds (the update began in a read that a console of Windows
     /// held part of, `os_pty::advance`), and outside an update, it is `pending`.
+    ///
+    /// Where a prompt has begun and its end has not come, they are preceded by the sign that it began (`open_prompt`): the scanner of a window that is sent the picture starts with nothing, and
+    /// without it the end of the prompt would find no prompt that it could mark, and the command typed at it would have no mark to be written into.
     pub fn pending_for(&self, parser: &Processor<StdSyncHandler>) -> Vec<u8> {
         let held = &self.held;
-        if parser.sync_timeout().sync_timeout().is_none() || !held.repainting.is_empty() || held.sync.len() != parser.sync_bytes_count() {
-            return self.pending();
-        }
-        [BEGIN_SYNC, held.sync.as_slice(), &self.letter.held[..self.letter.len], self.guard.held()].concat()
+        let after = if parser.sync_timeout().sync_timeout().is_none() || !held.repainting.is_empty() || held.sync.len() != parser.sync_bytes_count() {
+            self.pending()
+        } else {
+            [BEGIN_SYNC, held.sync.as_slice(), &self.letter.held[..self.letter.len], self.guard.held()].concat()
+        };
+        let mut bytes = self.open_prompt(&after);
+        bytes.extend_from_slice(&after);
+        bytes
+    }
+
+    /// The sign that a prompt of the shell has begun (`OSC 133 ; A`) with the lines it has had so far, whose own end (`OSC 133 ; B`) has not come: what a scanner that never heard the beginning needs to
+    /// mark the prompt when the end comes. The lines are said as `up=` and are those of before `after`, which is what the scanner is sent next and has line feeds of its own that it counts when it hears
+    /// them. A prompt that asks for the rest of a command (`k=s`, `k=c`) is not marked, and none is said of it. Where the marks heard were Cursio's own, so is this one: the scanner takes the marks of
+    /// whichever shell it heard first, and the ones that come after must be of the same.
+    fn open_prompt(&self, after: &[u8]) -> Vec<u8> {
+        let Some(lines) = self.prompt.filter(|_| !self.continuation) else {
+            return Vec::new();
+        };
+        let mut counting = Taps { prompt: Some(0), ..Taps::default() };
+        counting.hear(after);
+        let before = lines.saturating_sub(counting.prompt.unwrap_or(0));
+        let own = if self.origin == Some(true) { ";cursio" } else { "" };
+        format!("\x1b]133;A{own};up={before}\x07").into_bytes()
     }
 
     /// What was said in `bytes`, with the offset just after each.
@@ -722,7 +744,9 @@ impl Taps {
                 if !continuation && *self.origin.get_or_insert(ours) != ours {
                     return;
                 }
-                self.prompt = Some(0);
+                // A prompt that began before the picture a window was sent says how many lines it had had, as `up=` (`open_prompt`): a shell does not say that.
+                let had = params().find_map(|param| std::str::from_utf8(param.strip_prefix(b"up=")?).ok()?.parse().ok());
+                self.prompt = Some(had.unwrap_or(0));
                 self.continuation = continuation;
             }
             Some(b'B') => {
