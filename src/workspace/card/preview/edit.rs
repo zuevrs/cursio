@@ -89,8 +89,8 @@ pub(super) struct Edit {
     _typing: Subscription,
     /// The read, the save, the look or the comparison that is out of the way of the window; one at a time.
     work: Option<Task<()>>,
-    /// A look at the disk was asked for while the comparison was being worked out, or was let go with the work that it was: it is made as soon as the comparison is over or left, so that
-    /// a write that came after the comparison began is not left unsaid.
+    /// A look at the disk was asked for while the comparison was being worked out or while the file was first read, or was let go with the work that it was: it is made as soon as the
+    /// comparison is over or left, or the text has landed, so that a write that came after that work began is not left unsaid.
     look_owed: bool,
 }
 
@@ -302,12 +302,14 @@ impl Workspace {
             return;
         }
         edit.work = None;
+        let mut owed = false;
         match read {
             Ok(base) => {
                 let text = base.text.clone();
                 edit.base = Some(base);
                 edit.stage = Stage::Editing;
                 edit.dirty = false;
+                owed = edit.look_owed;
                 let field = edit.field.clone();
                 field.update(cx, |field, cx| field.set_value(text, window, cx));
                 if in_front {
@@ -323,6 +325,10 @@ impl Workspace {
             }
         }
         cx.notify();
+        // The file was seen by the read before the write that the viewer heard of while it was out: the look that was owed is made now, so the text is not left on what the disk held then.
+        if owed && in_front {
+            self.preview_edit_look(cx);
+        }
     }
 
     /// The field says that its text changed: whether it is the file's text still is worked out, and what was said of the last act goes.
@@ -466,6 +472,12 @@ impl Workspace {
         let Some(preview) = self.files.card.preview.as_mut() else { return };
         let path = preview.path.clone();
         let Some(edit) = preview.edit.as_mut() else { return };
+        // Not while the file is first read, since the read may have seen it before the write that is heard of: the look is owed, and is made when the text lands (`edit_read`). The
+        // viewer has taken the write for told, so nothing would ask again.
+        if matches!(edit.stage, Stage::Reading) {
+            edit.look_owed = true;
+            return;
+        }
         // Not while a save is out: the save says what the disk is.
         if !matches!(edit.stage, Stage::Editing | Stage::Apart(_)) {
             return;

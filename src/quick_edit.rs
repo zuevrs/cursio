@@ -157,6 +157,12 @@ impl Base {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// What a test does in the instants after `read` has seen the file and before its text is in the window: another program that writes the file.
+    pub(crate) static AFTER_SEEN: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+}
+
 /// Reads a file of the project to edit it, or says why it is not for this. A read of the disk: it is not for the window's own thread.
 pub fn read(root: &Path, rel: &str) -> Result<Base, Refusal> {
     let path = place(root, rel)?;
@@ -166,6 +172,10 @@ pub fn read(root: &Path, rel: &str) -> Result<Base, Refusal> {
         Err(save::Unseen::Gone(Gone::Missing)) => return Err(Refusal::Unreadable(tr!("it is not there").to_string())),
         Err(save::Unseen::Refused(why)) => return Err(why),
     };
+    #[cfg(test)]
+    if let Some(act) = AFTER_SEEN.with(|slot| slot.borrow_mut().take()) {
+        act();
+    }
     save::allowed(&seen.target, &seen.meta)?;
     let Decoded { text, format } = decode(&seen.bytes)?;
     Ok(Base { text, format, revision: seen.revision, mode: seen.mode })

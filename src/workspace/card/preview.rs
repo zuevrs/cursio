@@ -63,6 +63,11 @@ mod edit_leave_tests;
 // Another program writes the file again while the person decides about the first time, and a file that is put away or renamed comes back.
 #[cfg(all(test, feature = "offscreen"))]
 mod edit_outside_writer_tests;
+// A write that came while the file was first read, and the large tree through which other programs write.
+#[cfg(all(test, feature = "offscreen"))]
+mod edit_first_read_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod edit_large_tree_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod moved_tests;
 #[cfg(test)]

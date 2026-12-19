@@ -15,12 +15,12 @@ use std::fs;
 use std::ops::Range;
 
 /// The key that saves: Command-S on a Mac, Control-S where Control is the key of the commands.
-fn save_key() -> &'static str {
+pub(super) fn save_key() -> &'static str {
     if cfg!(target_os = "macos") { "cmd-s" } else { "ctrl-s" }
 }
 
 /// A folder of the test's own with one file of this text, and the file.
-fn folder_with(name: &str, text: &str) -> (Folder, PathBuf) {
+pub(super) fn folder_with(name: &str, text: &str) -> (Folder, PathBuf) {
     let folder = Folder::new(name);
     let path = folder.file("a.txt");
     write(&path, text, 1);
@@ -28,7 +28,7 @@ fn folder_with(name: &str, text: &str) -> (Folder, PathBuf) {
 }
 
 /// A window over the folder with the file open in the panel.
-fn opened_on(cx: &mut TestAppContext, folder: &Folder, path: &Path) -> Opened {
+pub(super) fn opened_on(cx: &mut TestAppContext, folder: &Folder, path: &Path) -> Opened {
     let opened = open(cx, &folder.0, &[]);
     show(cx, &opened, path);
     settle(cx, opened.1);
@@ -36,23 +36,23 @@ fn opened_on(cx: &mut TestAppContext, folder: &Folder, path: &Path) -> Opened {
 }
 
 /// `Edit here`, and the read that it asks for.
-fn begin(cx: &mut TestAppContext, opened: &Opened) {
+pub(super) fn begin(cx: &mut TestAppContext, opened: &Opened) {
     with(cx, opened, |ws, window, cx| ws.preview_edit_here(window, cx));
 }
 
-fn press(cx: &mut TestAppContext, opened: &Opened, keys: &str) {
+pub(super) fn press(cx: &mut TestAppContext, opened: &Opened, keys: &str) {
     cx.simulate_keystrokes(opened.1, keys);
     settle(cx, opened.1);
 }
 
 /// A call on the window's state with no time going by after it, so that what it sets going has not run when it returns.
-fn ask(cx: &mut TestAppContext, opened: &Opened, act: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>)) {
+pub(super) fn ask(cx: &mut TestAppContext, opened: &Opened, act: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>)) {
     let (_, handle, view) = opened;
     cx.update_window(*handle, |_, window, cx| view.update(cx, |ws, cx| act(ws, window, cx))).expect("the window is open");
 }
 
 /// Where the text of the file in front stands, by the words of the harness.
-fn stage_of(cx: &mut TestAppContext, opened: &Opened) -> &'static str {
+pub(super) fn stage_of(cx: &mut TestAppContext, opened: &Opened) -> &'static str {
     opened.2.read_with(cx, |ws, _| match ws.files.card.preview.as_ref().and_then(|preview| preview.edit.as_ref()).map(|edit| &edit.stage) {
         None => "none",
         Some(Stage::Reading) => "reading",
@@ -68,11 +68,11 @@ fn stage_of(cx: &mut TestAppContext, opened: &Opened) -> &'static str {
 }
 
 /// What the field holds, if the file in front is being changed.
-fn field_text(cx: &mut TestAppContext, opened: &Opened) -> Option<String> {
+pub(super) fn field_text(cx: &mut TestAppContext, opened: &Opened) -> Option<String> {
     opened.2.read_with(cx, |ws, cx| ws.files.card.preview.as_ref().and_then(|preview| preview.edit.as_ref()).map(|edit| edit.field.read(cx).value().to_string()))
 }
 
-fn dirty(cx: &mut TestAppContext, opened: &Opened) -> bool {
+pub(super) fn dirty(cx: &mut TestAppContext, opened: &Opened) -> bool {
     opened.2.read_with(cx, |ws, _| ws.files.card.preview.as_ref().and_then(|preview| preview.edit.as_ref()).is_some_and(|edit| edit.dirty))
 }
 
@@ -85,7 +85,7 @@ fn foot_note(cx: &mut TestAppContext, opened: &Opened) -> Option<String> {
 }
 
 /// The text that the disk had when the person was last told that it was not what the text was made from: what a comparison, `Overwrite` and `Reload` work from.
-fn theirs_text(cx: &mut TestAppContext, opened: &Opened) -> Option<String> {
+pub(super) fn theirs_text(cx: &mut TestAppContext, opened: &Opened) -> Option<String> {
     opened.2.read_with(cx, |ws, _| match ws.files.card.preview.as_ref().and_then(|preview| preview.edit.as_ref()).map(|edit| &edit.stage) {
         Some(Stage::Apart(Apart::Changed { theirs: Some(theirs), .. })) => Some(theirs.text.clone()),
         _ => None,
@@ -93,12 +93,12 @@ fn theirs_text(cx: &mut TestAppContext, opened: &Opened) -> Option<String> {
 }
 
 /// A selection that the person made in the field.
-fn select(cx: &mut TestAppContext, opened: &Opened, range: Range<usize>) {
+pub(super) fn select(cx: &mut TestAppContext, opened: &Opened, range: Range<usize>) {
     let field = opened.2.read_with(cx, |ws, _| ws.files.card.preview.as_ref().and_then(|preview| preview.edit.as_ref()).map(|edit| edit.field.clone())).expect("a text is being changed");
     cx.update(|cx| field.update(cx, |field, cx| field.set_selected_range(range, cx)));
 }
 
-fn selection(cx: &mut TestAppContext, opened: &Opened) -> Option<Range<usize>> {
+pub(super) fn selection(cx: &mut TestAppContext, opened: &Opened) -> Option<Range<usize>> {
     opened.2.read_with(cx, |ws, cx| ws.files.card.preview.as_ref().and_then(|preview| preview.edit.as_ref()).map(|edit| edit.field.read(cx).selected_range()))
 }
 
@@ -106,14 +106,14 @@ fn kept(cx: &mut TestAppContext, opened: &Opened) -> usize {
     opened.2.read_with(cx, |ws, _| ws.files.card.drafts.paths().count())
 }
 
-fn on_disk(path: &Path) -> String {
+pub(super) fn on_disk(path: &Path) -> String {
     fs::read_to_string(path).unwrap()
 }
 
 /// What stood in the file when the person began, what the first program wrote, and what the second wrote after it.
-const BEGAN: &str = "a\nb\nc\nd\ne\n";
-const FIRST: &str = "a\nb\nc\nd\ne\nf\n";
-const SECOND: &str = "a\nb\nc\nd\ne\nf\ng\n";
+pub(super) const BEGAN: &str = "a\nb\nc\nd\ne\n";
+pub(super) const FIRST: &str = "a\nb\nc\nd\ne\nf\n";
+pub(super) const SECOND: &str = "a\nb\nc\nd\ne\nf\ng\n";
 
 /// The person has typed before the first line; another program has written the file, and a save was refused: the bar is up, with the text kept.
 fn first_conflict(cx: &mut TestAppContext, name: &str) -> (Folder, PathBuf, Opened) {
@@ -129,7 +129,7 @@ fn first_conflict(cx: &mut TestAppContext, name: &str) -> (Folder, PathBuf, Open
 }
 
 /// `Compare` pressed, and the comparison that it works out come.
-fn compared(cx: &mut TestAppContext, opened: &Opened) {
+pub(super) fn compared(cx: &mut TestAppContext, opened: &Opened) {
     click(cx, opened.1, "preview-edit-", "preview-edit-compare");
     settle(cx, opened.1);
     assert_eq!(stage_of(cx, opened), "compared");
