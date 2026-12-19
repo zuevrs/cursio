@@ -257,6 +257,8 @@ mod view_draft;
 // A draft put aside in one slot with Control-S in any Thread, and brought back once the next message is sent.
 mod draft_front;
 mod draft_stash;
+// A file that a draft names and that is not there when it comes back stays in the field as a card that says so, and the message does not go without it (`draft_missing.rs`).
+mod draft_missing;
 // Control-G in the field: the words go to the person's own editor and come back (`draft_editor.rs`, `workspace/draft_edit.rs`).
 mod view_editor;
 mod view_edit;
@@ -1850,6 +1852,8 @@ pub struct ChatView {
     ask: ask_dock::AskState,
     /// The files that go along with the message that is being written.
     files: Vec<Attached>,
+    /// Which of those were not there when the draft came back: they stay as cards that say so, and the message does not go while one is in the field (`draft_missing`).
+    missing: draft_missing::Missing,
     /// When the chip of each of those was first drawn, so that one that has just come arrives (`view_offers::arriving`). None until the first frame: a draft that is
     /// restored with its files does not bring them in.
     file_seen: RefCell<Option<Vec<(String, Instant)>>>,
@@ -2845,6 +2849,7 @@ impl ChatView {
             says: String::new(),
             ask,
             files: Vec::new(),
+            missing: draft_missing::Missing::default(),
             file_seen: RefCell::new(None),
             attach: attach_row::Kept::default(),
             peek: peek::Peek::default(),

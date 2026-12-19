@@ -93,13 +93,14 @@ fn the_files_of_a_saved_draft_are_asked_together_and_a_folder_that_does_not_answ
     assert_eq!(weights.get(&named[0]).map(|(size, _)| *size), Some(8), "a file that is there has its size");
     assert!(weights.get(&named[0]).is_some_and(|(_, lines)| lines.is_some()), "and its lines, for a text that is not long");
     assert_eq!(weights.get(&named[1]).map(|(size, _)| *size), Some(6));
-    assert!(!weights.contains_key(&named[2]) && !weights.contains_key(&named[3]), "a file that is gone and a folder are put back as no chip");
+    // MENDED to the NEW words, not the facts: what weighs nothing is still left out of `weights`, and the draft keeps it as the card of a file that is not there (`draft_missing`), where it was put back as no chip.
+    assert!(!weights.contains_key(&named[2]) && !weights.contains_key(&named[3]), "a file that is gone and a folder have no weight: they come back as cards that say they are not there");
     let place = place_of("draft", &project);
     let release = hold_out(&place);
     let began = std::time::Instant::now();
-    assert!(super::super::view_draft::draft_weights(&named).is_empty(), "a folder that does not answer is not known to hold the files: none is put back, and nothing waits for it");
+    assert!(super::super::view_draft::draft_weights(&named).is_empty(), "a folder that does not answer is not known to hold the files: none has a weight (the cards that say they are not there are asked again when a message goes), and nothing waits for it");
     assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_millis(500)), "the Thread was held by the folder");
     release.send(()).unwrap();
     until_back(&place);
-    assert_eq!(super::super::view_draft::draft_weights(&named).len(), 2, "the files are put back once it has answered");
+    assert_eq!(super::super::view_draft::draft_weights(&named).len(), 2, "the files have their weights once it has answered");
 }

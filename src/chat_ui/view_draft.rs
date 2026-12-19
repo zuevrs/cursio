@@ -950,7 +950,8 @@ impl ChatView {
 
     /// A saved draft as this field takes it. Where its files do not all find room in the field (a message carries `MOST_FILES`) the draft is cut where it was kept with a mark (`draft_front`): what stood in front
     /// comes back aside, in the slot that Control-S fills, and the field has what was its own; without a mark the files that have no room are aside. No file is let go of for want of room, nothing is sent, and a
-    /// message that is sent from the field carries none of the files that are aside. A file that is gone since takes no room and is not put back, as ever (`weights` has the ones that are there).
+    /// message that is sent from the field carries none of the files that are aside. A file that is gone since takes no room (`weights` has the ones that are there) and is not let go of: it stays in
+    /// the field or in the slot with the others (`draft_missing`).
     fn set_apart_what_crowds(
         &self,
         saved: crate::scrollsave::ChatDraft,
@@ -963,12 +964,14 @@ impl ChatView {
         let (field, aside) = draft_front::place(saved, &rules);
         let aside = aside
             .map(|aside| {
+                // A file that is not there stays in the slot with no size, and the slot is saved with it: it is told by name when the draft comes back into the field (`stash_files_back`), and the next save
+                // before that does not forget it.
                 let files: Vec<Attached> = aside
                     .files
                     .into_iter()
-                    .filter_map(|path| {
-                        let &(size, lines) = weights.get(&path)?;
-                        Some(Attached { path, size, lines, pill: None })
+                    .map(|path| {
+                        let (size, lines) = weights.get(&path).copied().unwrap_or((0, None));
+                        Attached { path, size, lines, pill: None }
                     })
                     .collect();
                 let end = aside.text.len();
@@ -1022,13 +1025,19 @@ impl ChatView {
             self.empty = false;
         }
         for path_str in saved.files {
-            if !self.room_for(&path_str) || self.files.iter().any(|file| file.path == path_str) {
+            if self.files.iter().any(|file| file.path == path_str) {
                 continue;
             }
-            // A file that is gone since the draft was kept (or is a folder now) is not put back as a chip of no size: the agent could not read it, and the chip would say it could.
+            // A file that is gone since the draft was kept (or is a folder now) is not put back as a chip that has a size: the agent could not read it, and the chip would say it could. It does not
+            // go either: it stays in the field as the card of a file that is not there, and the next save keeps its path, so that the person sees what was lost, takes it off or attaches
+            // the file again, and no message goes without it unknown to them (`draft_missing`).
             let Some(&(size, lines)) = weights.get(&path_str) else {
+                self.keep_missing(path_str);
                 continue;
             };
+            if !self.room_for(&path_str) {
+                continue;
+            }
             self.files.push(Attached { path: path_str, size, lines, pill: None });
         }
         for edit in saved.edits {
@@ -1477,6 +1486,11 @@ impl ChatView {
         }
         // The goal is being written again (`edit_session`): what Send does here is make it again with these words.
         if self.finish_goal_edit(window, cx) {
+            return;
+        }
+        // A file of the draft that was not there when it came back is still in the field, as a card that says so: the message does not go without it, whatever the Thread is waiting for, and the
+        // words and the other files stay as they are. The person takes the card off or attaches the file again (`draft_missing`).
+        if self.refuses_missing(cx) {
             return;
         }
         let (ready, over) = self.terminal.read(cx).chat().map_or((false, true), |log| (log.ready, log.over));

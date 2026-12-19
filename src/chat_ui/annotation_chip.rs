@@ -68,9 +68,11 @@ impl ChatView {
         self.files.iter().filter(move |file| annotate::is_file(&file.path, &dir))
     }
 
-    /// How many files of the field are the project's own: the ones that `MOST_FILES` counts.
+    /// How many files of the field are the project's own: the ones that `MOST_FILES` counts. The card of a file that is not there is none of them: nothing goes along for it, and the files that are
+    /// there do not wait for it (`draft_missing`).
     pub(super) fn plain_files(&self) -> usize {
-        self.files.len() - self.annotation_files().count()
+        let dir = context_dir();
+        self.files.iter().filter(|file| !annotate::is_file(&file.path, &dir) && !self.is_missing(&file.path)).count()
     }
 
     /// Whether the field has room for one more file, which is `path`: the files of the project are counted against `MOST_FILES`, and the

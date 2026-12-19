@@ -424,6 +424,8 @@ impl ChatView {
             .iter()
             .map(|&place| {
                 all_pictures[place].clone().or_else(|| all_pastes[place].clone()).or_else(|| match drafted(place) {
+                    // A card of a file that is not there is called by what it was where its name is a number (`draft_missing`).
+                    Some(file) if self.is_missing(&file.path) => context::kind_of_file(&file.path, &context_dir()).map(|kind| kind.title().to_string()),
                     Some(file) => file.pill.as_ref().map(|pill| pill.label.clone()),
                     None => context::kind_of_file(all[place], &context_dir()).map(|kind| kind.title().to_string()),
                 })
@@ -436,6 +438,8 @@ impl ChatView {
             .zip(labels)
             .map(|((at, &file), label)| {
                 let path = all[file];
+                // A file that is not there weighs nothing and shows no picture: what stands at the end of its line says that it is not there (`draft_missing`).
+                let gone = drafted(file).is_some_and(|held| self.is_missing(&held.path));
                 let (size, lines) = match drafted(file) {
                     Some(held) => (Some(held.size), held.lines),
                     None => cards::kept_weight(path),
@@ -446,8 +450,8 @@ impl ChatView {
                     file,
                     path: path.to_string(),
                     label,
-                    weight: cards::weight_words(size, lines),
-                    picture: media_row::look_of(path, mention) == media_row::Shape::Thumb,
+                    weight: if gone { Some(tr!("Not found").to_string()) } else { cards::weight_words(size, lines) },
+                    picture: !gone && media_row::look_of(path, mention) == media_row::Shape::Thumb,
                     pasted: all_pastes[file].is_some(),
                 }
             })

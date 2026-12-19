@@ -256,7 +256,8 @@ impl ChatView {
         if !has_conversation {
             return Some(tr!(NO_CONVERSATION).to_string());
         }
-        None
+        // A file that was not there when the draft came back is in the field still: a message that is set for later does not go without it either (`draft_missing`).
+        self.first_refusal()
     }
 
     /// The line under the palette's question for the moment: the zone the time is read in, a few ways to say it, and the reset that the agent told where it told one.

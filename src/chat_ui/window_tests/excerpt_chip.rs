@@ -5,6 +5,7 @@
 use super::*;
 use crate::cmdblocks::Part;
 use crate::excerpt::{self, Capture, Record, Run};
+use crate::scrollsave::{self, ChatDraft};
 
 /// A quote of `words` taken from the output of `command`, which began at `started`, in the pane of a Project that no Thread of these tests works in.
 fn quote(words: &str, command: &str, started: u64) -> Capture {
@@ -122,6 +123,72 @@ fn a_draft_that_comes_back_from_the_disk_has_the_chips_as_files_and_calls_them_a
         std::fs::write(&bare, "alpha beta\n").unwrap();
         let said = view_excerpt::sent_words(bare.to_str().unwrap()).expect("the words are the quote's whatever the record says");
         assert_eq!(said.label, "alpha beta", "a chip whose record is gone is called by its words");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_draft_that_comes_back_without_the_file_of_a_quote_keeps_its_words_and_the_chip_as_a_card_that_says_so(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("excerpt-gone-quote");
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        assert!(view.update(cx, |view, cx| view.add_excerpt(&quote("alpha", "seq 1 2", 71_000), cx)));
+        assert!(view.update(cx, |view, cx| view.add_excerpt(&quote("beta", "make", 72_000), cx)));
+        let paths = view.read(cx).attached();
+        assert_eq!(paths.len(), 2);
+        // The draft that was kept has the words of the person and both quotes. The system tidies the temporary folder, where the words of a quote are, and the file of the second quote is gone.
+        let keys = view.read(cx).current_draft_keys(cx);
+        scrollsave::write_chat_draft_in(drafts.path(), &keys, &ChatDraft { text: "why does this fail".into(), files: paths.clone(), ..Default::default() }).unwrap();
+        std::fs::remove_file(&paths[1]).unwrap();
+        // The Thread reads its draft again, as a window that comes up does.
+        view.update(cx, |view, _| {
+            view.files.clear();
+            view.draft_edited = false;
+            view.draft_keys.clear();
+        });
+        view.update(cx, |view, cx| view.draft_restore(window, cx));
+        let field = view.read(cx);
+        assert_eq!(field.attached(), paths, "both quotes come back: the one whose file is gone as a card that says so, in its place");
+        assert!(!field.is_missing(&paths[0]) && field.is_missing(&paths[1]));
+        assert_eq!(field.draft(cx), "why does this fail", "the words of the draft come back whole");
+        let stem = std::path::Path::new(&paths[1]).file_stem().and_then(|stem| stem.to_str()).unwrap_or_default().to_string();
+        let words = super::super::draft_missing::missing_words(&paths[1]);
+        assert!(!stem.is_empty() && !words.contains(&stem), "the card says what it was, and not the number that its file is called by: {words}");
+        // The quote that is there is the chip that it was, and the other is a card of its own.
+        let drawn = frames_of(window, cx);
+        assert!(drawn.contains_key("chat-excerpt-0"), "{:?}", drawn.keys().collect::<Vec<_>>());
+        assert!(drawn.contains_key("chat-file-1") && !drawn.contains_key("chat-excerpt-1"), "{:?}", drawn.keys().collect::<Vec<_>>());
+        // What the next save writes still names both, so that the restart after this one finds the card again, and it can be taken off by the person.
+        assert_eq!(view.read(cx).draft_now(cx).files, paths);
+        view.update(cx, |view, cx| view.detach(1, cx));
+        assert_eq!(view.read(cx).draft_now(cx).files, [paths[0].clone()], "and the draft forgets it only when the card is taken off");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_draft_whose_quotes_are_all_there_comes_back_as_the_chips_that_they_were_and_says_nothing(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("excerpt-kept-quote");
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        assert!(view.update(cx, |view, cx| view.add_excerpt(&quote("alpha", "seq 1 2", 81_000), cx)));
+        let paths = view.read(cx).attached();
+        let keys = view.read(cx).current_draft_keys(cx);
+        scrollsave::write_chat_draft_in(drafts.path(), &keys, &ChatDraft { text: "and this".into(), files: paths.clone(), ..Default::default() }).unwrap();
+        view.update(cx, |view, _| {
+            view.files.clear();
+            view.draft_edited = false;
+            view.draft_keys.clear();
+        });
+        view.update(cx, |view, cx| view.draft_restore(window, cx));
+        let field = view.read(cx);
+        assert_eq!(field.attached(), paths, "the chip comes back with its file");
+        assert!(!field.is_missing(&paths[0]), "and it is no card of a file that is not there");
+        assert!(super::send_recovery::all_notes(&terminal, cx).is_empty(), "and nothing is said");
     })
     .unwrap();
 }

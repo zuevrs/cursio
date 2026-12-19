@@ -184,6 +184,8 @@ impl ChatView {
                 continue;
             }
             if self.room_for(&file.path) {
+                // It is there: no card of a file that was not is left standing for it (`draft_missing`).
+                self.missing.forget(&file.path);
                 self.files.push(file);
             } else if crate::browser::annotate::is_file(&file.path, &crate::chat::context_dir()) {
                 no_room_elements += 1;

@@ -1577,7 +1577,8 @@ impl ChatView {
                 }
                 continue;
             }
-            if self.goes_along(text) {
+            // A card that says its file is not there does not hold the place of that file against it: the file is attached over the card below (`draft_missing`).
+            if self.goes_along(text) && !self.is_missing(text) {
                 taken.already += 1;
                 continue;
             }
@@ -1591,6 +1592,12 @@ impl ChatView {
                 } else {
                     more += 1;
                 }
+                continue;
+            }
+            // The file of a card that says it is not there is back (or another file stands at its place): it is attached over the card, where the card stood, with what it weighs now.
+            if self.replace_missing(text, meta.len(), count_lines(path, meta.len())) {
+                self.draft_edited = true;
+                taken.now += 1;
                 continue;
             }
             // A picture that no agent takes as it is goes along as what is made of it, which is told of when it is done: what is here is only kept apart for that. No more are made than a message has room
@@ -1608,6 +1615,8 @@ impl ChatView {
                 continue;
             }
             if self.room_for(text) {
+                // A file that is there is no file that is not (a card of that kind that went aside with a draft and was let go of there leaves its mark behind).
+                self.missing.forget(text);
                 self.files.push(Attached { path: text.to_string(), size: meta.len(), lines: count_lines(path, meta.len()), pill: None });
                 self.draft_edited = true;
                 taken.now += 1;
@@ -1721,6 +1730,8 @@ impl ChatView {
     pub(super) fn detach(&mut self, at: usize, cx: &mut Context<Self>) {
         if at < self.files.len() {
             let file = self.files.remove(at);
+            // The card of a file that was not there is taken off with it: the message may go again (`draft_missing`).
+            self.missing.forget(&file.path);
             let left = self.files.iter().map(|left| left.path.clone()).collect();
             if self.detached.len() >= MOST_FILES {
                 self.detached.remove(0);
@@ -2099,7 +2110,12 @@ impl ChatView {
         let paths: Vec<&str> = self.files.iter().map(|file| file.path.as_str()).collect();
         let called = pasted_names(&paths, &pasted_dir());
         let pastes = paste_chip::names(&paths);
-        let looks: Vec<media_row::Shape> = self.files.iter().map(|file| media_row::look_of(&file.path, file.pill.is_some())).collect();
+        // A file that is not there is a card whatever its ending says: there is no picture of it to show (`draft_missing`).
+        let looks: Vec<media_row::Shape> = self
+            .files
+            .iter()
+            .map(|file| if self.is_missing(&file.path) { media_row::Shape::Card } else { media_row::look_of(&file.path, file.pill.is_some()) })
+            .collect();
         // The files go along in ONE row, in the order that they were put in: what the row has no room for is not drawn, and the chip at its end says how many (`attach_row`).
         let kept_looks: Vec<media_row::Shape> = kept.iter().map(|&at| looks[at]).collect();
         let plan = attach_row::plan(&attach_row::widths(&kept_looks, true), self.attach_room(attach_row::Kind::Draft));
@@ -2145,6 +2161,11 @@ impl ChatView {
             };
             // What a mention read is a pill with its name; a file is a card.
             match &file.pill {
+                // A file that the draft named and that was not there when it came back: a card that says so, whatever the file was. A press on it and its x take it off, as they do every card.
+                _ if self.is_missing(&file.path) => {
+                    let card = draft_missing::missing_card(&file.path, ("chat-file", at), theme).on_click(remove).on_remove(x).when_some(squeeze, |card, width| card.w(px(width)));
+                    super::motion::chip_in(arriving[at], named(file_chip(card, ("chat-file-chip", at)), move || format!("chat-file-{at}")).into_any_element(), ("chat-file-in", at))
+                }
                 // A passage of the Thread that was cited: a press shows where it was said, the pencil writes its comment (`view_cite`). A draft that came back from the disk has these as files
                 // with no pill, and they are known by their names.
                 _ if view_cite::is_citation(&file.path) => {
