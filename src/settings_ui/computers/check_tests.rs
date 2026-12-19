@@ -10,17 +10,17 @@ use crate::settings_ui::window_tests::settings_window;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 /// The hosts that were asked, in the order that the questions came.
-type Asked = Arc<Mutex<Vec<String>>>;
+pub(super) type Asked = Arc<Mutex<Vec<String>>>;
 
-fn hosts(asked: &Asked) -> Vec<String> {
+pub(super) fn hosts(asked: &Asked) -> Vec<String> {
     asked.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
 }
 
 /// The names of the Computers in these tests: a Computer that has answered is asked for its load next, which is a connection of its own, and no test makes one.
-const NAMES: [&str; 5] = ["box", "one", "two", "other", "crate"];
+pub(super) const NAMES: [&str; 5] = ["box", "one", "two", "other", "crate"];
 
 /// The settings on the Computers page with these Computers, and a way of asking in place of ssh that answers no one: a test brings the answer of each check by its number. The hosts that were asked are written down.
-fn window(cx: &mut TestAppContext, machines: &[MachineConfig]) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<SettingsView>, Asked) {
+pub(super) fn window(cx: &mut TestAppContext, machines: &[MachineConfig]) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<SettingsView>, Asked) {
     let (guard, handle, view) = settings_window(cx, Page::Computers, &file_of(machines));
     let asked = Asked::default();
     let written = asked.clone();
@@ -42,7 +42,7 @@ fn check(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Setting
 }
 
 /// The answer of the check of this number comes, as the background brings it.
-fn answers(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, ticket: u64, heard: Heard) {
+pub(super) fn answers(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, ticket: u64, heard: Heard) {
     with_view(cx, handle, view, |view, _, cx| view.checked(ticket, heard, None, cx));
 }
 
@@ -51,14 +51,14 @@ fn refusal() -> Heard {
 }
 
 /// The file says this now, as it does after a hand edited it or another door of the app changed it.
-fn reload(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, machines: &[MachineConfig]) {
+pub(super) fn reload(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, machines: &[MachineConfig]) {
     with_view(cx, handle, view, |view, _, cx| {
         view.show(&file_of(machines), ThemeChoice::Auto, cx);
         view.computers.meters_not_asked(&NAMES);
     });
 }
 
-fn standing_of(cx: &mut TestAppContext, view: &Entity<SettingsView>, name: &str) -> Option<Standing> {
+pub(super) fn standing_of(cx: &mut TestAppContext, view: &Entity<SettingsView>, name: &str) -> Option<Standing> {
     cx.update(|cx| view.read(cx).standing.get(name).cloned())
 }
 
@@ -67,13 +67,16 @@ fn told(cx: &mut TestAppContext, view: &Entity<SettingsView>, computer: &Machine
 }
 
 /// Which of the things that the window keeps of a Computer by its name are there for `name`.
-fn kept_of(cx: &mut TestAppContext, view: &Entity<SettingsView>, name: &str) -> Vec<&'static str> {
+pub(super) fn kept_of(cx: &mut TestAppContext, view: &Entity<SettingsView>, name: &str) -> Vec<&'static str> {
     cx.update(|cx| {
         let view = view.read(cx);
         [
             ("how it stands", view.standing.contains_key(name)),
             ("a build that it said", view.builds.contains_key(name)),
             ("what it said of the agents there", view.there.contains_key(name)),
+            ("what it said of an agent set up there", view.there_said.contains_key(name)),
+            ("an agent that is being set up there", view.there_busy.as_ref().is_some_and(|(busy, _)| busy == name)),
+            ("how its update stands", view.computers.updates.contains_key(name)),
             ("when it last answered", view.computers.heard.contains_key(name)),
             ("the build that going back would run", view.computers.previous.contains_key(name)),
             ("why a wake did not leave", view.computers.wake_failed.contains_key(name)),
@@ -86,7 +89,7 @@ fn kept_of(cx: &mut TestAppContext, view: &Entity<SettingsView>, name: &str) -> 
     })
 }
 
-fn on_its_way(cx: &mut TestAppContext, view: &Entity<SettingsView>, ticket: u64) -> bool {
+pub(super) fn on_its_way(cx: &mut TestAppContext, view: &Entity<SettingsView>, ticket: u64) -> bool {
     cx.update(|cx| view.read(cx).computers.checks.find(ticket).is_some())
 }
 

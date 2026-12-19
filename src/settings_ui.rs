@@ -1160,6 +1160,36 @@ enum There {
     Mute { older: bool },
 }
 
+/// What a computer's answer to `cursio hooks look` says of its agents, as the window keeps it.
+fn there_after(told: std::io::Result<remote::Executed>) -> There {
+    match told {
+        Ok(done) if done.code == 0 => {
+            let entries = welcome::parse_lines(&done.stdout);
+            if entries.is_empty() {
+                There::Mute { older: false }
+            } else {
+                There::Seen(entries)
+            }
+        }
+        Ok(_) => There::Mute { older: true },
+        Err(error) => There::Unsaid(crate::io_words::why(&error)),
+    }
+}
+
+/// What `cursio hooks install|uninstall AGENT` said on a computer, as lines, and whether it went wrong: its own lines, and when it did not end well what it said besides on its error output.
+fn said_of_change(told: std::io::Result<remote::Executed>) -> (Vec<String>, bool) {
+    match told {
+        Ok(done) => {
+            let mut lines: Vec<String> = done.stdout.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string).collect();
+            if done.code != 0 {
+                lines.extend(done.stderr.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string));
+            }
+            (lines, done.code != 0)
+        }
+        Err(error) => (vec![crate::io_words::why(&error)], true),
+    }
+}
+
 /// A row that goes with what is searched for: where it is, what it says, and the letters of its name that were looked for.
 struct Found {
     page: Page,
@@ -2943,26 +2973,39 @@ impl SettingsView {
             self.update_machine(name, false, cx);
             return;
         }
-        let name = name.to_string();
-        self.standing.insert(name.clone(), Standing::Installing);
+        let ticket = self.begin_install(&machine);
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let there = machine.clone();
-            let done = cx.background_executor().spawn(async move { remote::install(&there) }).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.standing.get(&name) != Some(&Standing::Installing) {
-                    return;
-                }
-                match done {
-                    Ok(put) => this.reach(machine, Some(put), cx),
-                    Err(why) => {
-                        this.standing.insert(name, Standing::Failed(why));
-                        cx.notify();
-                    }
-                }
-            });
+            let done = cx.background_executor().spawn(async move { remote::install(&machine) }).await;
+            let _ = this.update(cx, |this, cx| this.installed(ticket, done, cx));
         })
         .detach();
+    }
+
+    /// Cursio is being put on `machine`: its line says so, and the errand has the number that what it comes to is brought back with (`installed`).
+    fn begin_install(&mut self, machine: &MachineConfig) -> u64 {
+        let name = machine.name.trim().to_string();
+        let ticket = self.computers.checks.begin(computers_check::Errand::Install, &name, computers_check::Target::of(machine), None);
+        self.standing.insert(name, Standing::Installing);
+        ticket
+    }
+
+    /// What putting Cursio on a computer came to: the computer is asked again, or its line says why it was not done. It is taken only for the computer that the errand of `ticket` was sent to
+    /// (`errand_landed`), and not for another host that has the name now: a computer that was taken off the list or pointed elsewhere while Cursio was being put on it is not told that it was, and is
+    /// not asked again because of it.
+    fn installed(&mut self, ticket: u64, done: Result<String, String>, cx: &mut Context<Self>) {
+        let Some(machine) = self.errand_landed(ticket) else { return };
+        let name = machine.name.trim().to_string();
+        if self.standing.get(&name) != Some(&Standing::Installing) {
+            return;
+        }
+        match done {
+            Ok(put) => self.reach(machine, Some(put), cx),
+            Err(why) => {
+                self.standing.insert(name, Standing::Failed(why));
+                cx.notify();
+            }
+        }
     }
 
     /// The Agents button: how the agents there stand is listed under the
@@ -2985,36 +3028,33 @@ impl SettingsView {
         if self.there.get(name) == Some(&There::Looking) {
             return;
         }
-        self.there.insert(name.to_string(), There::Looking);
+        let ticket = self.begin_look(&machine);
         cx.notify();
-        let name = name.to_string();
         cx.spawn(async move |this, cx| {
             let told = cx
                 .background_executor()
                 .spawn(async move { remote::exec(&machine, &["hooks".to_string(), "look".to_string()], false) })
                 .await;
-            let _ = this.update(cx, |this, cx| {
-                // It may have been taken off the list while it was asked.
-                if this.machine_named(&name).is_none() {
-                    return;
-                }
-                let now = match told {
-                    Ok(done) if done.code == 0 => {
-                        let entries = welcome::parse_lines(&done.stdout);
-                        if entries.is_empty() {
-                            There::Mute { older: false }
-                        } else {
-                            There::Seen(entries)
-                        }
-                    }
-                    Ok(_) => There::Mute { older: true },
-                    Err(why) => There::Unsaid(why.to_string()),
-                };
-                this.there.insert(name, now);
-                cx.notify();
-            });
+            let now = there_after(told);
+            let _ = this.update(cx, |this, cx| this.looked(ticket, now, cx));
         })
         .detach();
+    }
+
+    /// The agents of `machine` are being asked about: the list under it says so, and the errand has the number that what is said is brought back with (`looked`).
+    fn begin_look(&mut self, machine: &MachineConfig) -> u64 {
+        let name = machine.name.trim().to_string();
+        let ticket = self.computers.checks.begin(computers_check::Errand::Look, &name, computers_check::Target::of(machine), None);
+        self.there.insert(name, There::Looking);
+        ticket
+    }
+
+    /// What a computer said of its agents. It is kept for the computer that the errand of `ticket` was sent to and for no other that has the name now: one that was taken off the list while it was
+    /// asked, or pointed at another host, has nothing of what the old one said, and the one that is asked for itself is not shown what came from the other.
+    fn looked(&mut self, ticket: u64, now: There, cx: &mut Context<Self>) {
+        let Some(machine) = self.errand_landed(ticket) else { return };
+        self.there.insert(machine.name.trim().to_string(), now);
+        cx.notify();
     }
 
     /// Sets an agent up on the computer, or takes what was set up out: Cursio
@@ -3025,10 +3065,8 @@ impl SettingsView {
             return;
         }
         let Some(machine) = self.machine_named(name) else { return };
-        self.there_busy = Some((name.to_string(), agent));
-        self.there_said.remove(name);
+        let ticket = self.begin_change(&machine, agent);
         cx.notify();
-        let name = name.to_string();
         cx.spawn(async move |this, cx| {
             let verb = if take_out { "uninstall" } else { "install" };
             let told = cx
@@ -3037,31 +3075,41 @@ impl SettingsView {
                     remote::exec(&machine, &["hooks".to_string(), verb.to_string(), agent.word().to_string()], false)
                 })
                 .await;
+            let (lines, bad) = said_of_change(told);
             let _ = this.update(cx, |this, cx| {
-                let (lines, bad) = match told {
-                    Ok(done) => {
-                        let mut lines: Vec<String> =
-                            done.stdout.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string).collect();
-                        if done.code != 0 {
-                            lines.extend(done.stderr.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string));
-                        }
-                        (lines, done.code != 0)
-                    }
-                    Err(why) => (vec![why.to_string()], true),
-                };
-                // What could not be done comes first, over the lines that say why, as on this Mac's own page (`agents_page::setup_failed`).
-                let mut lines = lines;
-                if bad {
-                    lines.insert(0, agents_page::setup_failed(agent, take_out, Some(name.as_str())));
+                if let Some(name) = this.changed(ticket, agent, take_out, lines, bad) {
+                    this.look_there(&name, cx);
                 }
-                this.there_busy = None;
-                this.there_said.insert(name.clone(), (agent, lines, bad));
-                // How they stand now is what the computer says, not what was hoped.
-                this.there.remove(&name);
-                this.look_there(&name, cx);
             });
         })
         .detach();
+    }
+
+    /// An agent is being set up on `machine`, or taken out: the agent shows as busy there, and the errand has the number that what Cursio there says is brought back with (`changed`).
+    fn begin_change(&mut self, machine: &MachineConfig, agent: welcome::Agent) -> u64 {
+        let name = machine.name.trim().to_string();
+        let ticket = self.computers.checks.begin(computers_check::Errand::Change, &name, computers_check::Target::of(machine), None);
+        self.there_busy = Some((name.clone(), agent));
+        self.there_said.remove(&name);
+        ticket
+    }
+
+    /// What Cursio on a computer said of setting an agent up there, or taking it out (`lines`, and whether it went `bad`). It is kept for the computer that the errand of `ticket` was sent to, and the
+    /// computer that it names is given back, to be looked at again: how the agents stand now is what that computer says, not what was hoped. For another host that has the name now it is nothing, and
+    /// nothing is asked of that host because of it. The agent is no longer busy once the errand has ended, but a mark that is another errand's is left (a computer that was let go has no mark: `let_go_known`).
+    fn changed(&mut self, ticket: u64, agent: welcome::Agent, take_out: bool, mut lines: Vec<String>, bad: bool) -> Option<String> {
+        let (name, asked) = self.computers.checks.take(ticket)?;
+        if self.there_busy.as_ref().is_some_and(|(busy, _)| *busy == name) {
+            self.there_busy = None;
+        }
+        computers_check::still_there(&name, &asked, &self.config.machines)?;
+        // What could not be done comes first, over the lines that say why, as on this Mac's own page (`agents_page::setup_failed`).
+        if bad {
+            lines.insert(0, agents_page::setup_failed(agent, take_out, Some(name.as_str())));
+        }
+        self.there_said.insert(name.clone(), (agent, lines, bad));
+        self.there.remove(&name);
+        Some(name)
     }
 
     /// Has Claude Code's status line tell Cursio its limits, or stops that (`cursio hooks install|uninstall claude

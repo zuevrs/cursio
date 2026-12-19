@@ -2,7 +2,7 @@
 //! make its ports ports of this Mac, send it a file and fetch one from it. The row of a computer is in the parent module;
 //! what is under it, and what the buttons do, is here.
 
-use super::computers_check::Phase;
+use super::computers_check::{Errand, Phase, Target, still_there};
 use super::*;
 use crate::far::{Far, Question};
 use crate::loadmeter::{self, MeterState, Reading, Ring, Sampler};
@@ -582,11 +582,13 @@ impl Extras {
     }
 
     /// `name` is not on the list any more, or is reached another way: what its checks brought back (when it last answered, the build that going back would run, why a wake
-    /// left nothing of this Mac), the check that is on its way, and the failure that was being told (a wake that was sent, what Tailscale said of the host) are of the computer that
-    /// was there. They are let go, so that the computer that stands under the name next is asked for itself and shows nothing of the other, and what the old one answers when its
-    /// check ends is put on nothing (`SettingsView::checked`, `SettingsView::check_ran_out`).
+    /// left nothing of this Mac), what is on its way to it (a check, Cursio being put on it, a look at its agents, an agent being set up, an update), how its update stood (the words
+    /// under its line, the offer to reconnect) and the failure that was being told (a wake that was sent, what Tailscale said of the host) are of the computer that was there. They are
+    /// let go, so that the computer that stands under the name next is asked for itself and shows nothing of the other, and what the old one answers when its errand ends is put on
+    /// nothing (`SettingsView::checked`, `SettingsView::errand_landed`, `SettingsView::updated`).
     pub(super) fn let_go_answers(&mut self, name: &str) {
         self.checks.forget(name);
+        self.updates.remove(name);
         self.heard.remove(name);
         self.previous.remove(name);
         self.wake_failed.remove(name);
@@ -596,7 +598,6 @@ impl Extras {
 
     /// What it was doing to a computer that is no longer listed is forgotten.
     pub(super) fn forget(&mut self, name: &str) {
-        self.updates.remove(name);
         self.let_go_answers(name);
         self.let_go_meters(name);
         self.unfolded.remove(name);
@@ -769,7 +770,15 @@ impl Extras {
         moved(&mut self.meters, from, to);
         moved(&mut self.home, from, to);
         moved(&mut self.heard, from, to);
+        moved(&mut self.wake_failed, from, to);
         self.checks.renamed(from, to);
+        // A wake that was sent is of the computer: its row goes on waiting under the new name, and the old name is left with no mark for another host to be given later. What Tailscale said of the host
+        // was said for the old name; it is let go and asked again under the new one, if the computer fails again.
+        if crate::wake::wake_sent(from) {
+            crate::wake::clear_sent(from);
+            crate::wake::mark_sent(to);
+        }
+        crate::tailscale::clear_episode(from);
         moved_in(&mut self.unfolded, from, to);
         moved_in(&mut self.details_open, from, to);
         // A question that is on its way, and the connection that was made for it, are of the name that was asked: its answer is let go of (`SettingsView::metered`), and the next question is asked through a
@@ -995,7 +1004,7 @@ impl SettingsView {
             return;
         }
         let first = if back { tr!("Going back\u{2026}").to_string() } else { remote_update::Step::Asking.words() };
-        self.computers.updates.insert(name.clone(), Updating::Busy(first));
+        let ticket = self.begin_update(&machine, first);
         cx.notify();
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<Progress>();
         cx.background_executor()
@@ -1023,7 +1032,7 @@ impl SettingsView {
         cx.spawn(async move |this, cx| {
             while let Some(progress) = rx.next().await {
                 let last = matches!(progress, Progress::Done(_));
-                if this.update(cx, |this, cx| this.updated(&name, progress, cx)).is_err() || last {
+                if this.update(cx, |this, cx| this.updated(ticket, progress, cx)).is_err() || last {
                     break;
                 }
             }
@@ -1031,25 +1040,40 @@ impl SettingsView {
         .detach();
     }
 
-    fn updated(&mut self, name: &str, progress: Progress, cx: &mut Context<Self>) {
+    /// Cursio on `machine` is being brought up to date, or taken back a build: its line says `first`, and the errand has the number that what the update says on the way is brought back with (`updated`).
+    fn begin_update(&mut self, machine: &MachineConfig, first: String) -> u64 {
+        let name = machine.name.trim().to_string();
+        let ticket = self.computers.checks.begin(Errand::Update, &name, Target::of(machine), None);
+        self.computers.updates.insert(name, Updating::Busy(first));
+        ticket
+    }
+
+    /// What the update of the errand `ticket` says: a step on the way, or how it ended. It is of the computer that the update was sent to, as the list holds it now, and of no other that has its name:
+    /// a computer that was taken off the list or pointed at another host while it was updated has nothing of it, is not offered a reconnect, is not asked again for it and does not take the build
+    /// that going back would run from it (`still_there`).
+    fn updated(&mut self, ticket: u64, progress: Progress, cx: &mut Context<Self>) {
+        let last = matches!(progress, Progress::Done(_));
+        let Some((name, asked)) = self.computers.checks.find(ticket) else { return };
+        if last {
+            self.computers.checks.end(ticket);
+        }
+        let Some(machine) = still_there(&name, &asked, &self.config.machines) else { return };
         match progress {
             Progress::Step(step) => {
-                self.computers.updates.insert(name.to_string(), Updating::Busy(step.words()));
+                self.computers.updates.insert(name, Updating::Busy(step.words()));
             }
             Progress::Done(Ok(outcome)) => {
                 match &outcome.previous {
-                    Some(build) => self.computers.previous.insert(name.to_string(), build.clone()),
-                    None => self.computers.previous.remove(name),
+                    Some(build) => self.computers.previous.insert(name.clone(), build.clone()),
+                    None => self.computers.previous.remove(&name),
                 };
-                let words = outcome.words(name);
-                self.computers.updates.insert(name.to_string(), Updating::Done { words, reconnect: !outcome.nothing });
+                let words = outcome.words(&name);
+                self.computers.updates.insert(name, Updating::Done { words, reconnect: !outcome.nothing });
                 // Which build is there now is asked again, and the line that says it is as it should be.
-                if let Some(machine) = self.machine_named(name) {
-                    self.reach(machine, None, cx);
-                }
+                self.reach(machine, None, cx);
             }
             Progress::Done(Err(why)) => {
-                self.computers.updates.insert(name.to_string(), Updating::Failed(why));
+                self.computers.updates.insert(name, Updating::Failed(why));
             }
         }
         cx.notify();
@@ -3415,6 +3439,8 @@ mod move_tests;
 mod meter_tests;
 #[cfg(test)]
 mod check_tests;
+#[cfg(test)]
+mod job_tests;
 #[cfg(test)]
 mod tests {
     use super::{keeps_redrawing, says_how_it_stands, Standing};

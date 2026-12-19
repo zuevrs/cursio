@@ -69,7 +69,8 @@ impl SettingsView {
         }
     }
 
-    /// What the window keeps of a computer by its name (how it answered, what it was told of its builds, its line pressed open) goes under the new name.
+    /// What the window keeps of a computer by its name (how it answered, what it was told of its builds, its line pressed open) goes under the new name, and so does what is on its way to it:
+    /// the answer of a check, of Cursio being put on it or of a look at its agents is taken for the computer under its new name (`computers_check::Ledger::renamed`).
     pub(super) fn machine_renamed(&mut self, from: &str, to: &str) {
         fn moved<V>(map: &mut HashMap<String, V>, from: &str, to: &str) {
             if let Some(kept) = map.remove(from) {
@@ -85,6 +86,11 @@ impl SettingsView {
         }
         if self.connecting.as_deref() == Some(from) {
             self.connecting = Some(to.to_string());
+        }
+        if let Some((busy, _)) = self.there_busy.as_mut()
+            && busy.as_str() == from
+        {
+            *busy = to.to_string();
         }
         self.computers.renamed(from, to);
     }

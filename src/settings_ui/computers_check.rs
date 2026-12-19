@@ -4,6 +4,9 @@
 //! computer until it ends, is given up (`Stop`), is asked again, or the computer is taken off the list or is made to point somewhere else; an answer of any other check is not
 //! taken, however late it comes. A check that does not end by itself is held too: after `WITHIN` the computer is said not to have answered, and what comes later is not taken.
 //!
+//! The other things that go out to a computer and come back later (Cursio put on it, a look at its agents, an agent set up there, an update) are held the same way (`Errand`): each has a
+//! number, and what it brings back is taken only for the computer that it was sent to, as it stands in the list now (`still_there`), never for another that has its name.
+//!
 //! The form that adds a computer asks before it saves (`Candidate`): what was typed stays in the boxes until the computer has answered, and whatever the answer is, the person's
 //! words are not lost. Nothing here trusts a host key or runs a program that was not asked for: the way of asking is `remote::reach`, which never answers a question of ssh.
 
@@ -79,66 +82,100 @@ impl Target {
     }
 }
 
-/// One check that is on its way.
+/// What can be on its way to a computer and come back later, each kind with a number of its own (the one count of `Ledger::number`): the question whether it answers, Cursio being put on it, a look at its
+/// agents, an agent being set up there or taken out, and Cursio there being brought up to date.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Errand {
+    Check,
+    Install,
+    Look,
+    Change,
+    Update,
+}
+
+/// One errand that is on its way.
 struct Run {
     ticket: u64,
     target: Target,
-    /// What the window knew of the computer before the check began, to give back when the check is given up.
+    /// What the window knew of the computer before the check began, to give back when the check is given up (a check only).
     before: Option<Standing>,
 }
 
-/// The checks that are on their way, one at most for each computer.
+/// The errands that are on their way: one of each kind at most for each computer.
 #[derive(Default)]
 pub(super) struct Ledger {
     last: u64,
-    runs: HashMap<String, Run>,
+    runs: HashMap<(Errand, String), Run>,
 }
 
 impl Ledger {
-    /// A new number: every check has its own, and the form that adds a computer takes its own from the same count.
+    /// A new number: every errand has its own, and the form that adds a computer takes its own from the same count.
     pub(super) fn number(&mut self) -> u64 {
         self.last += 1;
         self.last
     }
 
-    /// A check of `name` begins and takes the place of the one that was on its way, whose answer is not taken now. What was known before the older one began is what a
+    /// An errand of `name` begins and takes the place of the one of its kind that was on its way, whose answer is not taken now. What was known before the older check began is what a
     /// give-up goes back to, since the window had only the question to show since then.
-    pub(super) fn begin(&mut self, name: &str, target: Target, before: Option<Standing>) -> u64 {
+    pub(super) fn begin(&mut self, errand: Errand, name: &str, target: Target, before: Option<Standing>) -> u64 {
         let ticket = self.number();
-        let before = match self.runs.remove(name) {
+        let before = match self.runs.remove(&(errand, name.to_string())) {
             Some(older) => older.before,
             None => before,
         };
-        self.runs.insert(name.to_string(), Run { ticket, target, before });
+        self.runs.insert((errand, name.to_string()), Run { ticket, target, before });
         ticket
     }
 
-    /// The computer a check belongs to now, and what it was asked of, when the check is the current one.
+    /// The computer an errand belongs to now, and what it was sent to, when the errand is the current one.
     pub(super) fn find(&self, ticket: u64) -> Option<(String, Target)> {
-        self.runs.iter().find(|(_, run)| run.ticket == ticket).map(|(name, run)| (name.clone(), run.target.clone()))
+        self.runs.iter().find(|(_, run)| run.ticket == ticket).map(|((_, name), run)| (name.clone(), run.target.clone()))
     }
 
-    /// The check ends (an answer was taken, or it ran out of time).
+    /// The errand ends (an answer was taken, or it ran out of time).
     pub(super) fn end(&mut self, ticket: u64) {
         self.runs.retain(|_, run| run.ticket != ticket);
     }
 
-    /// The check of a computer is given up: nothing that comes of it is taken. What was known of the computer before it, when the window knew a check was on its way.
+    /// `find` for an errand that has one answer: it ends with it, whether the answer is taken or not.
+    pub(super) fn take(&mut self, ticket: u64) -> Option<(String, Target)> {
+        let found = self.find(ticket)?;
+        self.end(ticket);
+        Some(found)
+    }
+
+    /// The check of a computer is given up: nothing that comes of it is taken. What was known of the computer before it, when the window knew a check was on its way. What else is on its way to
+    /// the computer goes on.
     pub(super) fn give_up(&mut self, name: &str) -> Option<Option<Standing>> {
-        self.runs.remove(name).map(|run| run.before)
+        self.runs.remove(&(Errand::Check, name.to_string())).map(|run| run.before)
     }
 
-    /// The computer is taken off the list: what is on its way to it is let go.
+    /// The computer is taken off the list: what is on its way to it is let go, whatever kind it is.
     pub(super) fn forget(&mut self, name: &str) {
-        self.runs.remove(name);
+        self.runs.retain(|(_, run_name), _| run_name != name);
     }
 
-    /// The computer has another name: its check goes with it.
+    /// The computer has another name: what is on its way to it goes with it.
     pub(super) fn renamed(&mut self, from: &str, to: &str) {
-        if let Some(run) = self.runs.remove(from) {
-            self.runs.insert(to.to_string(), run);
+        let kinds: Vec<Errand> = self.runs.keys().filter(|(_, name)| name == from).map(|(errand, _)| *errand).collect();
+        for errand in kinds {
+            if let Some(run) = self.runs.remove(&(errand, from.to_string())) {
+                self.runs.insert((errand, to.to_string()), run);
+            }
         }
     }
+
+    /// The number of the last errand that was given, for a test that asks which number a check that the window began on its own has.
+    #[cfg(test)]
+    pub(super) fn newest(&self) -> u64 {
+        self.last
+    }
+}
+
+/// The computer that stands under `name` in the list, when it is still reached the way `asked` says: where ssh went, the command and its options. This is what an answer that comes back later is
+/// matched with, whatever errand it is of. It is not for any other computer, even one that has the name now, and not for the same one when the file points it somewhere else.
+pub(super) fn still_there(name: &str, asked: &Target, listed: &[MachineConfig]) -> Option<MachineConfig> {
+    listed.iter().find(|machine| machine.name.trim() == name).filter(|machine| Target::of(machine) == *asked).cloned()
 }
 
 /// A computer that is asked before it is added.
@@ -166,7 +203,7 @@ impl SettingsView {
     pub(super) fn reach(&mut self, machine: MachineConfig, put: Option<String>, cx: &mut Context<Self>) {
         let name = machine.name.trim().to_string();
         let before = self.standing.get(&name).filter(|standing| !matches!(standing, Standing::Trying | Standing::Installing)).cloned();
-        let ticket = self.computers.checks.begin(&name, Target::of(&machine), before);
+        let ticket = self.computers.checks.begin(Errand::Check, &name, Target::of(&machine), before);
         self.standing.insert(name, Standing::Trying);
         cx.notify();
         let asking = (self.computers.transport)(machine, cx.background_executor().clone());
@@ -188,7 +225,7 @@ impl SettingsView {
         let Some((name, asked_of)) = self.computers.checks.find(ticket) else { return };
         self.computers.checks.end(ticket);
         // It may have been taken off the list while it was asked, or made to point somewhere else: what it said is not what the computer there says.
-        if self.machine_named(&name).map(|machine| Target::of(&machine)).as_ref() != Some(&asked_of) {
+        if still_there(&name, &asked_of, &self.config.machines).is_none() {
             return;
         }
         let Heard { answer, build, kept } = heard;
@@ -243,8 +280,17 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// `name` is not on the list any more, or is reached another way: how the window had it standing, the build that it said, what it said of the agents there and the steps of reaching it
-    /// that were being shown are of the computer that was there. They are let go, so that the one that stands under the name next shows nothing of the other and is asked for itself.
+    /// What an errand that has one answer (Cursio put on a computer, a look at its agents, an agent set up there) is of: the computer that it was sent to, as the list holds it now, when the errand is
+    /// the current one and the computer is still reached the way it was asked. None for an answer that is of nobody: the computer was taken off the list, was pointed elsewhere, or has the name of
+    /// another host now. The errand ends with its answer, taken or not.
+    pub(super) fn errand_landed(&mut self, ticket: u64) -> Option<MachineConfig> {
+        let (name, asked) = self.computers.checks.take(ticket)?;
+        still_there(&name, &asked, &self.config.machines)
+    }
+
+    /// `name` is not on the list any more, or is reached another way: how the window had it standing, the build that it said, what it said of the agents there, the agent that was being set up
+    /// there and the steps of reaching it that were being shown are of the computer that was there. They are let go, so that the one that stands under the name next shows nothing of the other and is
+    /// asked for itself. (The errands that are on their way to it are let go with the rest of what it answered: `Extras::let_go_answers`.)
     pub(super) fn let_go_known(&mut self, name: &str) {
         self.standing.remove(name);
         self.builds.remove(name);
@@ -256,12 +302,16 @@ impl SettingsView {
         if self.connecting.as_deref() == Some(name) {
             self.connecting = None;
         }
+        if self.there_busy.as_ref().is_some_and(|(busy, _)| busy == name) {
+            self.there_busy = None;
+        }
     }
 
     /// The list of computers was read again: a computer that points somewhere else than it did is not the one that was asked, so what the window knew of it and what is on its way
     /// to it are let go, and so is the file that was asked about for it, what it said of its folders and what was read of its load. (A computer is changed in the settings file, or by hand.)
     /// A name that the list does not have any more is let go in the same way as the page's own `Remove` lets it go, whichever door took it out (the rail, the palette, a hand): the
-    /// computer that is given the name later is asked for itself, and the check that was on its way to the old one has nothing left to land on.
+    /// computer that is given the name later is asked for itself, and what was on its way to the old one (a check, Cursio being put on it, a look at its agents, an agent being set up, an update)
+    /// has nothing left to land on.
     pub(super) fn computers_retargeted(&mut self, before: &[MachineConfig], cx: &mut Context<Self>) {
         let mut moved = false;
         for machine in &self.config.machines.clone() {
@@ -282,7 +332,7 @@ impl SettingsView {
             moved = true;
         }
         // A computer that the file does not list any more takes its file with it: what is on its way to it is told to stop, and the sheet is free for the others. What it listed of its folders goes too, and what was
-        // read of its load, how it stood and the check that was on its way, so that a computer that is given its name later is asked for itself.
+        // read of its load, how it stood and what was on its way to it, so that a computer that is given its name later is asked for itself.
         for older in before {
             let name = older.name.trim();
             if !self.config.machines.iter().any(|machine| machine.name.trim() == name) {
