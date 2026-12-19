@@ -527,6 +527,8 @@ mod needs_the_person;
 mod pointer_again;
 // The first message after a quiet return goes with the brief of what the agent has not seen, whichever comes first: the agent up, or the window's decision of the brief.
 mod return_first_words;
+// The first message in an assistant's Thread goes with who the assistant is, once, with the first words that are no command; a Thread that is no assistant's is told nothing.
+mod standing_first_words;
 mod live_line_stop;
 mod ask_command_once;
 mod plan_card;

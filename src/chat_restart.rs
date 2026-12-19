@@ -114,9 +114,13 @@ pub fn side_prelude(brief_markdown: &str) -> String {
 }
 
 /// Consumes `prelude` once, prepending it to `say` when present and non-empty. The pointer of a quiet switch (`handoff::quiet_prelude`) is not
-/// given to a command (`/compact`): a command is a command only at the start of what is said, so it waits for the first words that are none.
+/// given to a command (`/compact`): a command is a command only at the start of what is said, so it waits for the first words that are none. Nor is the note of an assistant's Thread
+/// (`acp::standing_note`), to a command of the agent or of its shell (`/review`, `!ls`).
 pub fn take_prelude(prelude: &mut Option<String>, say: &str) -> String {
     if say.trim_start().starts_with('/') && prelude.as_deref().is_some_and(|p| crate::handoff::pointer_of_prelude(p).is_some()) {
+        return say.to_string();
+    }
+    if (say.trim_start().starts_with('/') || say.trim_start().starts_with('!')) && prelude.as_deref().is_some_and(crate::acp::begins_with_the_standing_note) {
         return say.to_string();
     }
     if let Some(p) = prelude.take().filter(|p| !p.trim().is_empty()) {
@@ -133,9 +137,10 @@ pub fn picked_context(replies: &[String]) -> String {
     format!("{PICKED_HEAD}{}{PICKED_END}", said.join("\n\n"))
 }
 
-/// Strips the restart prelude, the side's brief and the replies that were picked for a question from a user turn's wire text so the transcript bubble shows only the user's words.
-/// The prelude ends at the FIRST rule that stands alone (the brief has none of its own): a rule in the words is the person's, and the words are shown from their first letter. The
-/// picked replies end at their own line (a reply may hold a rule). A side's first question may have the brief and the replies both, in that order.
+/// Strips the restart prelude, the side's brief, the replies that were picked for a question and the note of an assistant's Thread from a user turn's wire text so the transcript bubble shows only
+/// the user's words. The prelude ends at the FIRST rule that stands alone (the brief has none of its own): a rule in the words is the person's, and the words are shown from their first letter. The
+/// picked replies end at their own line (a reply may hold a rule), and so does the note, at the line that every note of Cursio's ends with (`acp::after_the_note`). A side's first question may have
+/// the brief and the replies both, in that order.
 pub fn displayed_user_text(text: &str) -> &str {
     let mut words = text;
     loop {
@@ -145,6 +150,10 @@ pub fn displayed_user_text(text: &str) -> &str {
             words = rest;
         } else if (words.starts_with(PRELUDE_HEAD) || words.starts_with(SIDE_PRELUDE_HEAD))
             && let Some((_, rest)) = words.split_once(PRELUDE_JOIN)
+        {
+            words = rest;
+        } else if crate::acp::begins_with_the_standing_note(words)
+            && let Some(rest) = crate::acp::after_the_note(words)
         {
             words = rest;
         } else {

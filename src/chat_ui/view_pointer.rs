@@ -9,15 +9,17 @@ use super::*;
 
 impl ChatView {
     /// The field has no brief of its own and the pane's record has the pointer of a quiet switch that was not said yet: the field takes it, to go in front
-    /// of the message that is sent next (and of a message that waited for the agent to come up, `flush_held`).
+    /// of the message that is sent next (and of a message that waited for the agent to come up, `flush_held`). Where there is none and the Thread is an assistant's that has not said who it is, the field takes that
+    /// instead (`take_up_the_standing`).
     pub(super) fn take_up_the_pointer(&mut self, cx: &mut Context<Self>) {
-        if self.restart_prelude.is_some() {
-            return;
+        if self.restart_prelude.is_none() {
+            let pointer = self.terminal.update(cx, |terminal, _| terminal.pointer_for_a_new_field());
+            if let Some(pointer) = pointer {
+                self.restart_prelude = Some(pointer);
+            }
         }
-        let pointer = self.terminal.update(cx, |terminal, _| terminal.pointer_for_a_new_field());
-        if let Some(pointer) = pointer {
-            self.restart_prelude = Some(pointer);
-        }
+        // Where nothing of the window's goes in front of the words, an assistant's Thread says who it is (`standing.rs`).
+        self.take_up_the_standing();
     }
 
     /// The pointer of a quiet switch is known after the Thread was made (a switch back to an agent's own session knows which pointer it is only when the agent says which session it is in): it goes

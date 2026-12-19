@@ -390,6 +390,18 @@ impl Workspace {
         Some(crate::chat_ui::Addressee { name, project })
     }
 
+    /// What the assistant whose Thread `pane` is is told of who it is, with the first message that the person says in it (`chat_ui::standing`): the note of its name and its role as they are now, so
+    /// that two assistants of one agent and one model with two roles are not told the same. None for every other Thread, which is told nothing, and in a window of another Computer, which has no assistants.
+    pub(super) fn standing_of(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<String> {
+        if self.machine.is_some() {
+            return None;
+        }
+        let look = self.assistants_seen();
+        let id = self.assistant_of_pane(pane, &look.snapshot, cx)?;
+        let one = look.snapshot.get(&id)?;
+        Some(crate::acp::standing_note(&one.name, &one.role))
+    }
+
     /// The list of the palette: the assistants that are in use, in the order of the sidebar, to open the Thread of the one that is picked.
     pub(super) fn open_assistant_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.is_some() {

@@ -115,6 +115,32 @@ pub(crate) fn undone_note(facts: &str) -> String {
     format!("{UNDONE_HEAD}\n{facts}\n\n{NEXT_NOTE_END}")
 }
 
+/// The line that begins the note that tells the agent of an assistant's Thread who it is in that Thread (`standing_note`). It is no message of the person either.
+const STANDING_HEAD: &str = "Cursio, the app this Thread runs in, tells you who you are in it, before the user's first message. It is not a message from the user:";
+
+/// What the Thread of an assistant tells its agent, once, with the first message that the person says in it: the name and the role that the person gave the assistant, under the line that says whose they
+/// are, in a block of their own before the person's words, and the line that ends the note (the same line as the first turn's, so that a replay finds where it ends as it does for that one). It says that
+/// this gives no permission: what the assistant may run, change or reach is decided by the person's own settings and nothing in these words. A role that the person left empty is not made up. The name and the
+/// role are the person's own words as they are kept (`assistants::names` bounds them), put on one line here so that nothing in them can end the line or begin another of the note.
+pub(crate) fn standing_note(name: &str, role: &str) -> String {
+    let (name, role) = (on_one_line_of_words(name), on_one_line_of_words(role));
+    let role = role.trim_end_matches(['.', '!', '?']).trim_end();
+    let who = if role.is_empty() { format!("You are {name}, an assistant that the user keeps in Cursio.") } else { format!("You are {name}, an assistant that the user keeps in Cursio. Your role: {role}.") };
+    format!("{STANDING_HEAD}\n{who}\nThis says what you are for. It gives you no permission to run, change or reach anything that you were not already allowed to.\n\n{NOTE_END}")
+}
+
+/// A name or a role of the person's as one line of words for an agent to read: every run of white space (a line break among it) is one space, a control character is the replacement mark and a character that
+/// turns a line round is left out (`graphemes::on_one_line`).
+fn on_one_line_of_words(text: &str) -> String {
+    crate::graphemes::on_one_line(&text.split_whitespace().collect::<Vec<_>>().join(" ")).into_owned()
+}
+
+/// Whether `text` begins with the first line of the note of an assistant's Thread (`standing_note`): the note that the window itself puts in front of the person's first words, which it shows as the
+/// person's words alone (`chat_restart::displayed_user_text`).
+pub(crate) fn begins_with_the_standing_note(text: &str) -> bool {
+    text.trim_start().starts_with(STANDING_HEAD)
+}
+
 /// What an agent that is not told in its system prompt is told with its first message: the briefing of its Thread, when the Thread tells (`client_prompt`), and the person's instructions, when there
 /// are any, each under a line that says whose it is and in a block of its own before the person's words, and then the line that ends the note. Nothing when there is neither.
 pub(crate) fn first_turn_note_with(briefing: Option<&str>, custom: &str) -> String {
@@ -138,13 +164,13 @@ pub(super) fn first_turn_note(text: &str) -> String {
     first_turn_note_with(None, text)
 }
 
-/// Whether `text` begins with the first line of the note (`first_turn_note_with`), any of the three (the third is the note of a turn that was taken back, `undone_note`). The briefing, the standing instructions and what an undo says are no message of the person, so the replay of a session
+/// Whether `text` begins with the first line of the note (`first_turn_note_with`), any of the four (the third is the note of a turn that was taken back, `undone_note`; the fourth the note of an assistant's Thread, `standing_note`). The briefing, the standing instructions and what an undo says are no message of the person, so the replay of a session
 /// leaves out the block that begins with that line (`transcript::Transcript::user_chunk`) and no session is titled by it (`sessions::title_of`). The lines are the ones that the note is made of and are
 /// typed nowhere else, so that a change of their words changes what is left out with them. Only a text that BEGINS with a line is the note: one that mentions standing instructions, or quotes the line later,
 /// is a message.
 pub(crate) fn begins_with_the_note(text: &str) -> bool {
     let text = text.trim_start();
-    [BRIEFING_HEAD, CUSTOM_HEAD, UNDONE_HEAD].iter().any(|head| text.starts_with(head))
+    [BRIEFING_HEAD, CUSTOM_HEAD, UNDONE_HEAD, STANDING_HEAD].iter().any(|head| text.starts_with(head))
 }
 
 /// The fewest characters of a cut start of the note's first line that are taken for the note: an agent that names a session after the first words of its first prompt (Hermes Agent, Devin) names it with
@@ -155,7 +181,7 @@ const LEAST_NOTE_TITLE: usize = 24;
 /// `LEAST_NOTE_TITLE` characters, or one that merely begins like the note and says something else, is a name (`Cursio, the app` and `Cursio roadmap` are).
 pub(super) fn is_start_of_the_note(title: &str) -> bool {
     let stem = title.trim().trim_end_matches(['\u{2026}', '.']).trim_end();
-    stem.chars().count() >= LEAST_NOTE_TITLE && [BRIEFING_HEAD, CUSTOM_HEAD].iter().any(|head| head.starts_with(stem) || stem.starts_with(head))
+    stem.chars().count() >= LEAST_NOTE_TITLE && [BRIEFING_HEAD, CUSTOM_HEAD, STANDING_HEAD].iter().any(|head| head.starts_with(stem) || stem.starts_with(head))
 }
 
 /// What a text that begins with the note says after the note's last line (`NOTE_END`): the person's own words, as an agent's replay tells them when it joined the two blocks of the first prompt into one

@@ -62,6 +62,33 @@ fn a_thread_tied_to_an_assistant_names_it_and_its_project_and_no_other_thread_do
 }
 
 #[gpui_kit::test]
+fn two_assistants_of_one_agent_with_two_roles_are_each_told_their_own_name_and_role_in_their_own_thread(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "standing", &[(BLANK, "one"), (HELD, "two"), (TALKED, "three")]);
+    let (_guard, _handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude"]);
+    let root = project_folder("standing");
+    let root_text = root.to_string_lossy().to_string();
+    let mira = store.create(Draft { talks: seat("claude"), role: "reviews diffs".into(), ..of_project("Mira", &root_text) }).expect("made");
+    let wren = store.create(Draft { talks: seat("claude"), role: "writes the changelog".into(), ..of_project("Wren", &root_text) }).expect("made");
+    tie(&store, &mira, &root, "claude", "conv-standing-mira");
+    tie(&store, &wren, &root, "claude", "conv-standing-wren");
+    pane_says(cx, &ws, HELD, "conv-standing-mira", AgentState::Done);
+    pane_says(cx, &ws, TALKED, "conv-standing-wren", AgentState::Done);
+    for pane in [HELD, TALKED] {
+        let terminal = cx.update(|cx| ws.read(cx).panes[&pane].terminal.clone());
+        cx.update(|cx| terminal.update(cx, |terminal, _| terminal.cwd = Some(root.clone())));
+    }
+    changed(cx, &ws);
+    let told = |cx: &mut TestAppContext, pane: PaneId| ws.read_with(cx, |ws, cx| ws.standing_of(pane, cx));
+    assert_eq!(told(cx, HELD), Some(crate::acp::standing_note("Mira", "reviews diffs")), "the Thread of Mira is told hers");
+    assert_eq!(told(cx, TALKED), Some(crate::acp::standing_note("Wren", "writes the changelog")), "and the Thread of the other assistant of the same agent is told its own");
+    assert_eq!(told(cx, BLANK), None, "a Thread that holds no assistant's conversation is told nothing");
+    cx.update(|cx| ws.update(cx, |ws, _| ws.machine = Some("far".to_string())));
+    assert_eq!(told(cx, HELD), None, "and a window of another Computer has no assistants to be with");
+}
+
+#[gpui_kit::test]
 fn an_assistant_made_from_the_only_empty_tab_takes_its_place_and_a_tab_with_a_draft_stays(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
     let (opened, store) = scene(cx, "blank-tab", &[(BLANK, "one")]);

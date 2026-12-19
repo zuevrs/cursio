@@ -1529,6 +1529,8 @@ mod mode_switch;
 mod claude_codex;
 // What the agent is told with its next message after the person took a turn back: which files are back, once, to the session that had the turn and to no other, and no message of the person (`undone_note.rs`, `engine/undone.rs`).
 mod undone_note;
+// What the Thread of an assistant tells its agent of who it is with the person's first words, once, and what it leaves out of what is shown (`system_paragraph::standing_note`).
+mod standing_note;
 // `Restart agent` (`chat::Input::RestartAgent`): the order of the steps, and the agent that cannot go back to its conversation says so before anything is lost (`restart_agent.rs`).
 mod restart_agent;
 // A file that is called a picture and is none goes as a link, and a picture goes as the kind that its bytes say (`file_block`, `dialect::picture_mime`).
