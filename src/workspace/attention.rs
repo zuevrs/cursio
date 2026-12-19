@@ -796,6 +796,8 @@ impl Workspace {
         self.ask_ahead_of_the_press(cx);
         self.idle_tick(window, cx);
         self.keep_awake(cx);
+        // The window looks at itself as well as hearing the system: a word that was not said leaves its panes where they were for a second at most (`window_sight.rs`).
+        self.look_at_window(window);
         self.tune_history(cx);
         self.let_idle_threads_sleep(window, cx);
         self.look_after_warm_adapters(window, cx);

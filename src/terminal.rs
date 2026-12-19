@@ -67,6 +67,11 @@ const INBOX_CHUNK_BYTES: usize = 256 * 1024;
 /// seconds (how long it has been quiet, and the order of a list by that), so a second is as often as anything that it shows can change; a program that fills the line asked a hundred
 /// times a second, and the window drew itself for each.
 const OUT_OF_SIGHT_NOTICE: Duration = Duration::from_secs(1);
+/// How long the pump of a pane waits for more of what its program prints before it takes a look at it: a burst of output arrives as many small reads, and a moment folds them into one redraw.
+const PUMP_FOLD: Duration = Duration::from_millis(3);
+/// The same for a pane in a window that can be seen but has not the keyboard (`Terminal::set_aside`). Nobody types there, and the toolkit itself draws the animations of such a window at no more than
+/// about thirty a second; a program that fills the line is taken in thirty looks a second at most, so the window is asked to draw for it no more often. What the pane hears besides is told this much later at most.
+const PUMP_ASIDE_FOLD: Duration = Duration::from_millis(33);
 
 /// What an event of the inbox weighs against `INBOX_CHUNK_BYTES`: the text of a chat event, which is what a told Thread is made of. Nothing else counts: a title, a bell or a size is small.
 fn inbox_weight(event: &Incoming) -> usize {
@@ -390,9 +395,12 @@ pub struct Terminal {
     /// The quote whose lines were shown last, looked after for a few seconds: a width or a picture that comes after the lines were selected takes the selection away, and they are shown again
     /// (`keep_excerpt_shown`).
     excerpt_shown: Option<excerpt::Shown>,
-    /// Whether the pane stands where a person looks at it: in the tab in front, or in a float of it that is shown. The window tells it at each change of tab and at its own look
-    /// (`set_in_front`); a pane that was told nothing is in front.
+    /// Whether the pane stands where a person looks at it: in the tab in front, or in a float of it that is shown, of a window that can be seen. The window tells it at each change of tab, when it
+    /// is covered or comes back, and at its own look (`set_in_front`); a pane that was told nothing is in front.
     in_front: bool,
+    /// Whether the pane is in front in a window that can be seen but has not the keyboard: the window tells it as it tells `in_front` (`set_aside`), and its pump takes a longer look at what the
+    /// program prints (`PUMP_ASIDE_FOLD`).
+    aside: bool,
     /// When a pane out of sight last asked to be drawn again for what its program printed (`OUT_OF_SIGHT_NOTICE`).
     told_output_at: Option<Instant>,
     /// Whether the program printed since the pane last asked to be drawn again, and was not asked for (`output_is_due`): the pane asks when it comes to the front, and a pane that has
@@ -821,9 +829,8 @@ impl Terminal {
             'pump: while rx.next().await.is_some() {
                 // A burst of output arrives as many small reads. Waiting a
                 // moment folds them into one redraw.
-                cx.background_executor()
-                    .timer(Duration::from_millis(3))
-                    .await;
+                let Ok(fold) = this.update(cx, |this, _| this.pump_fold()) else { break 'pump };
+                cx.background_executor().timer(fold).await;
                 while rx.try_recv().is_ok() {}
                 // What came is taken in slices of a few milliseconds, with the window's own work (a frame, a key, what another pane heard) between them: a
                 // saved Thread told again from its first row comes as one burst, and was applied in one go.
@@ -871,6 +878,7 @@ impl Terminal {
             excerpt_wait: None,
             excerpt_shown: None,
             in_front: true,
+            aside: false,
             told_output_at: None,
             output_withheld: false,
             history_at_once: true,
@@ -1182,7 +1190,20 @@ impl Terminal {
         true
     }
 
-    /// Tells the pane where it stands: in front, where a person looks at it, or out of sight, in a tab behind the one in front. A pane out of sight takes in what its program prints as ever, and
+    /// How long the pump waits for more of what the program prints before it takes a look: longer where the pane is in a window that has not the keyboard (`set_aside`).
+    fn pump_fold(&self) -> Duration {
+        if self.aside { PUMP_ASIDE_FOLD } else { PUMP_FOLD }
+    }
+
+    /// Tells the pane that it is in front in a window that can be seen but has not the keyboard, or that it is not: the window tells it with the standing of `set_in_front`. Such a pane takes in
+    /// what its program prints as ever, but its pump looks at it at most thirty times a second (`PUMP_ASIDE_FOLD`), so it asks its window to draw for it no more often, and what it was last
+    /// told is on its screen a fold later. A pane told that it is not aside goes back to the short fold at its next look.
+    pub(crate) fn set_aside(&mut self, aside: bool) {
+        self.aside = aside;
+    }
+
+    /// Tells the pane where it stands: in front, where a person looks at it, or out of sight, in a tab behind the one in front or in a window that cannot be seen (covered, minimised, on another
+    /// Space, on a display that sleeps). A pane out of sight takes in what its program prints as ever, and
     /// asks to be drawn again for it once a second and not for each look (`handle_events`); the pane that comes to the front asks at once where something was printed after its last asking, for
     /// the views that read it were not told of each piece. One that printed nothing since asks for nothing: a Thread that was a shell behind is told that it stands in front without a draw.
     pub(crate) fn set_in_front(&mut self, in_front: bool, cx: &mut Context<Self>) {

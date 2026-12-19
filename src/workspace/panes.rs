@@ -105,6 +105,8 @@ impl Workspace {
             this.computer_folds_changed(cx);
             cx.notify();
         }));
+        // The system says when the window can or cannot be seen and when it has or has not the keyboard: what its Terminals are told of where they stand follows (`window_sight.rs`).
+        subscriptions.extend(Self::watch_window_sight(window, cx));
         // Escape lets go of a pane that is being carried (the drag ends, nothing moves), and is not typed into the pane under it. With
         // nothing carried it puts away the card that the head of the pane the keyboard is in has open (`escape_card`), also before the
         // program in the pane is given the key. The window's other Escapes that are asked for before a pane has the key are in the same
@@ -413,6 +415,7 @@ impl Workspace {
             typed_by_hand: Default::default(),
             inserted_paths: crate::recent_paths::chosen::Chosen::own(),
             seen_notes: Default::default(),
+            sight: Default::default(),
         }
     }
 
@@ -1549,6 +1552,7 @@ impl Workspace {
     fn tune_history_looking(&mut self, after: Duration, own_look: bool, cx: &mut Context<Self>) {
         let shown = self.tabs.get(self.active).map(|tab| self.float.panes(tab)).unwrap_or_default();
         let now = Instant::now();
+        let sight = self.sight;
         let mut let_go = false;
         let mut wrote_rows = false;
         for (id, pane) in self.panes.iter_mut() {
@@ -1563,11 +1567,11 @@ impl Workspace {
                 let in_front = shown.contains(id);
                 chat.update(cx, |chat, cx| chat.set_in_front(in_front, cx));
             }
-            // A shell in a tab behind the one in front asks the window to draw it again once a second for what it prints, and not for each look at it, since nobody sees its screen; the one that
-            // comes to the front asks at once for what it printed since (`Terminal::set_in_front`). A pane that shows a Thread is left as it was: what its program prints is the conversation, which
-            // is told at once, and its Thread reads the pane for what it draws.
-            let in_sight = shown.contains(id) || pane.chat.is_some();
-            pane.terminal.update(cx, |terminal, cx| terminal.set_in_front(in_sight, cx));
+            // A shell in a tab behind the one in front, or in a window that cannot be seen, asks the window to draw it again once a second for what it prints, and not for each look at it, since
+            // nobody sees its screen; the one that comes to the front asks at once for what it printed since (`Terminal::set_in_front`). A shell in front of a window that can be seen but has not the
+            // keyboard takes in what it prints at thirty looks a second at most (`Terminal::set_aside`). A pane that shows a Thread is left as it was: what its program prints is the conversation,
+            // which is told at once, and its Thread reads the pane for what it draws (`window_sight.rs`).
+            sight.tell(&pane.terminal, shown.contains(id), pane.chat.is_some(), cx);
             match history_step(shown.contains(id), &mut pane.hidden_since, now, after) {
                 HistoryStep::Restore => pane.terminal.update(cx, |terminal, _| terminal.restore()),
                 HistoryStep::Wait => pane.view.update(cx, |view, cx| view.end_composition(cx)),

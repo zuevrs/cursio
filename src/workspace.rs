@@ -3938,6 +3938,8 @@ pub struct Workspace {
     inserted_paths: crate::recent_paths::chosen::Chosen,
     /// What the disk said of the paths that this window's lists of recent paths and projects were made of, for the next look when a share does not answer (`recent_paths::seen`).
     seen_notes: crate::recent_paths::seen::Notes,
+    /// Whether the window can be seen and has the keyboard, as the system said and as the window's own looks found (`window_sight.rs`): what its Terminals are told of where they stand.
+    sight: window_sight::WindowSight,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the

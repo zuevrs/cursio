@@ -22,6 +22,16 @@ impl Terminal {
         self.in_front
     }
 
+    /// Whether the window told the pane that it is in front of a window that has not the keyboard (`set_aside`).
+    pub(crate) fn is_aside_in_test(&self) -> bool {
+        self.aside
+    }
+
+    /// Whether what the program printed was held back from the window, to be asked for when the pane comes to the front (`output_withheld`).
+    pub(crate) fn holds_output_back_in_test(&self) -> bool {
+        self.output_withheld
+    }
+
     /// What the reader and the server say to the pane in one look, as the pump hands it over (`handle_events`): for the tests of the window, which cannot reach the pump.
     pub(crate) fn hears_batch_in_test(&mut self, events: Vec<Incoming>, cx: &mut Context<Self>) {
         self.handle_events(events, cx);
@@ -412,3 +422,7 @@ fn a_pane_that_was_never_told_where_it_stands_is_told_for_each_look(cx: &mut Tes
     }
     assert!(told.get() >= 90, "and it asks to be drawn again for each look at what it printed: {}", told.get());
 }
+
+/// What a pane in front of a window that can be seen but has not the keyboard tells that window while its program prints (`Terminal::set_aside`).
+#[path = "terminal_aside_tests.rs"]
+mod aside_tests;
