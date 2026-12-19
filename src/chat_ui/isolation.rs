@@ -579,6 +579,28 @@ impl ChatView {
         (now != pressed && !now.trim().is_empty()).then_some(now)
     }
 
+    /// What the field held when the first message was pressed with a worktree to be made, if it was: the window keeps it with a making that is held, so that a window opened again knows the Thread
+    /// that holds the same words for the one the making was held for (`Workspace::isolation_found`).
+    pub(crate) fn pressed_words(&self) -> Option<String> {
+        self.first_pressed.clone()
+    }
+
+    /// The words in the field, as they stand, with the blanks around them taken off.
+    pub(crate) fn field_words(&self, cx: &App) -> String {
+        self.composer.read(cx).value().trim().to_string()
+    }
+
+    /// Whether this Thread is in its room (`isolation_room`), asked by the window that is in the middle of an update of its own, where the chip's source (the window) cannot be read.
+    pub(crate) fn in_its_room(&self, cx: &App) -> bool {
+        self.isolation_room(cx)
+    }
+
+    /// A making that was held when a window before this one ended is held for this Thread again: `raw` is what the field held when the message was pressed, so that what is written in it from
+    /// now is told from the message (`written_since_press`) when the Thread goes on.
+    pub(crate) fn pressed_again(&mut self, raw: String) {
+        self.first_pressed = Some(raw);
+    }
+
     /// The worktree is there and the Thread goes on in it, in this pane's place (`Workspace::replace_chat_in_pane`): the first message waits here as one that
     /// is held, which is carried with the rest of the view and told to the agent when it is up, and the field and what was attached to it are empty, so that
     /// the new Thread is not given them twice. What the person wrote in the field after the press (`kept`, from `written_since_press` of the Thread that was left) was not part of the message:

@@ -7,12 +7,12 @@ use super::*;
 use crate::chat_ui::IsolationHalt;
 
 /// The branches of the repository at `app`, one name each.
-fn branches(app: &Path) -> Vec<String> {
+pub(super) fn branches(app: &Path) -> Vec<String> {
     git(app, &["for-each-ref", "--format=%(refname:short)", "refs/heads"]).lines().map(str::to_string).collect()
 }
 
 /// How many worktrees git lists for `app`, the project itself among them.
-fn worktrees(app: &Path) -> usize {
+pub(super) fn worktrees(app: &Path) -> usize {
     git(app, &["worktree", "list", "--porcelain"]).lines().filter(|line| line.starts_with("worktree ")).count()
 }
 
@@ -24,7 +24,7 @@ fn worktree_of(app: &Path) -> PathBuf {
 }
 
 /// What the Thread in `pane` is told of its held making, when git stopped it.
-fn stopped(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<IsolationHalt> {
+pub(super) fn stopped(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<IsolationHalt> {
     chip(cx, scene, pane)?.making?.halt.filter(|halt| halt.git)
 }
 
@@ -55,7 +55,7 @@ fn press_twice(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, choice: Iso
 
 /// How often the hook ran: a line of `record` for each time.
 #[cfg(unix)]
-fn runs(record: &Path) -> usize {
+pub(super) fn runs(record: &Path) -> usize {
     std::fs::read_to_string(record).map_or(0, |text| text.lines().count())
 }
 
@@ -82,7 +82,7 @@ fn mend_the_hook(app: &Path) {
 /// A repository whose hook fails, a branch `feature/room` at its first commit and a newer commit on the branch it is on, so that a Worktree made from `feature/room` is not one made from
 /// where the project is; the place of the world, the repository, the record of the hook and the folder for the Worktrees. None where the hook cannot be written here, said as SKIPPED.
 #[cfg(unix)]
-fn failing_project(name: &str) -> Option<(PathBuf, PathBuf, PathBuf, PathBuf)> {
+pub(super) fn failing_project(name: &str) -> Option<(PathBuf, PathBuf, PathBuf, PathBuf)> {
     let dir = world(name);
     let app = repo(&dir.join("app"));
     git(&app, &["branch", "feature/room"]);
@@ -100,7 +100,7 @@ fn failing_project(name: &str) -> Option<(PathBuf, PathBuf, PathBuf, PathBuf)> {
 /// The first press, from `feature/room`, which git stops on with the Worktree made whole: the card that holds the making. None, said as SKIPPED, where this git does not stop on a hook that fails
 /// (the Thread then went on in the Worktree, and there is nothing to retry).
 #[cfg(unix)]
-fn first_press(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, name: &str) -> Option<IsolationHalt> {
+pub(super) fn first_press(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, name: &str) -> Option<IsolationHalt> {
     make(cx, scene, pane, Some(1));
     let held = stopped(cx, scene, pane);
     if held.is_none() {
@@ -249,14 +249,15 @@ fn a_window_that_knows_nothing_of_the_stopped_making_never_removes_or_writes_ove
     let first = scene(cx, 106, &app, &tasks);
     let Some(_) = first_press(cx, &first, 106, "resume-restart") else { return };
     let (left, head) = (worktree_of(&app), git(&app, &["rev-parse", "cursio/fix-the-build"]));
-    // The app is quit and started again: the making that was held is not kept (nothing but the window knows of it), and the same words are sent in a window of the same project.
+    // The app is quit and started again and the same words are sent in a window of the same project. The record of the making is kept in git's folder, but it is offered only to a Thread that
+    // holds the same words in its field (`recover.rs`); this Thread holds none, so it is a new task and its Worktree is the next one, as it was when nothing was kept.
     drop(first);
     mend_the_hook(&app);
     let second = scene(cx, 107, &app, &tasks);
     make(cx, &second, 107, None);
     let (pane, folder) = front(cx, &second);
     assert_ne!(pane, 107, "the Thread went on in a Worktree");
-    assert_ne!(folder.expect("a folder"), left, "and not in the one that was left, which this window does not know to be a making");
+    assert_ne!(folder.expect("a folder"), left, "and not in the one that was left, which no Thread of this window asked for");
     assert!(left.is_dir(), "the Worktree that was left is where it was");
     assert_eq!(git(&left, &["symbolic-ref", "--short", "HEAD"]), "cursio/fix-the-build");
     assert_eq!((git(&app, &["rev-parse", "cursio/fix-the-build"]), runs(&record)), (head, 1), "its branch is where it was, and the hook was not run in it again");

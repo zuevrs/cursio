@@ -200,6 +200,10 @@ impl Workspace {
         for id in refused {
             self.say_why(id, tr_f!("{why} This Thread works in the folder itself.", why = why), false, cx);
         }
+        // A Thread that holds words in its field may be the one that a making was held for when a window before this one ended (`halt`).
+        if let Ok(project) = &project {
+            self.isolation_recover(folder, project, cx);
+        }
         cx.notify();
     }
 
@@ -321,18 +325,30 @@ impl Workspace {
         let Some(making) = self.isolation.panes.remove(&id).and_then(|held| held.making) else { return };
         making.stop.ask();
         match &making.halt {
-            // Held, with no step running: nobody is left to say that the Worktree is there, so the line at the foot of the window does, with the button that takes it away.
+            // Held, with no step running: nobody is left to say that the Worktree is there, so the line at the foot of the window does, with the button that takes it away. Nobody holds the
+            // making any more, and no window after this one is to offer it again.
             Some(halt) if halt.doing.is_none() => {
+                if let Some(admin) = &halt.admin {
+                    halt::let_go(admin);
+                }
                 self.notices.ask(tr!(CANCELLED), notice::Action::RemoveWorktree(halt.made.path.clone()));
                 cx.emit(WorkspaceEvent::Tell(tr!(CANCELLED).to_string()));
                 cx.notify();
             }
-            // A step runs: it is asked to stop, and what it came to is said when it ends (`halt`).
-            Some(_) => {
+            // A step runs: it is asked to stop, and what it came to is said when it ends (`halt`), which is when the record of the making is taken away.
+            Some(halt) => {
+                if let Some(admin) = &halt.admin {
+                    halt::leave_here(admin);
+                }
                 self.isolation.orphans.insert(making.token);
                 making.work.detach();
             }
-            None => making.work.detach(),
+            None => {
+                if let Some(admin) = making.stopped.as_ref().and_then(halt::Stopped::admin) {
+                    halt::let_go(admin);
+                }
+                making.work.detach();
+            }
         }
     }
 
@@ -382,6 +398,16 @@ impl Workspace {
         let cow_cfg = self.config.worktree_cow;
         // What the person gave to run in a new Worktree (`worktree_made_command`): after the project's setup, if it has one.
         let own = self.config.worktree_made_command.clone();
+        // What the record of this making keeps (`worktree::halt::held`), should a step stop it: the message as it was said, the words that stood in the field when it was pressed (the Thread that
+        // holds the same words after a window ended is the one the making is held for) and the files. The Worktree that a Retry goes on in is the old record's, which is taken away if the making
+        // does not hold again at it.
+        let raw = self.panes.get(&id).and_then(|pane| pane.chat.clone()).and_then(|chat| chat.read(cx).pressed_words()).unwrap_or_else(|| said.clone());
+        let (first_message, setup_message) = {
+            let message = worktree::halt::held::Message { said: said.clone(), raw, files: files.clone() };
+            (message.clone(), message)
+        };
+        let old_admin = leftover.as_ref().map(|left| left.admin().to_path_buf());
+        let began = std::time::Instant::now();
         self.isolation.makings += 1;
         let token = self.isolation.makings;
         let stop = worktree::Stop::default();
@@ -395,6 +421,7 @@ impl Workspace {
                         // A Worktree that git made whole before it stopped is gone on in as it stands: git is asked to make nothing, so no second branch is made and the hook that failed is not run
                         // again. One that is not as it was left (it was gone on in, moved, or removed) is no more the one that was being made, and the Worktree is made afresh, as below.
                         let resumed = leftover.as_ref().and_then(|left| worktree::halt::resume(left, &stop).map(|made| (left.plan.clone(), made)));
+                        let resumed_whole = matches!(&resumed, Some((_, Ok(_))));
                         let (plan, made) = match resumed {
                             Some(done) => done,
                             None => {
@@ -430,10 +457,18 @@ impl Workspace {
                                     Some(left) => format!("{}; {left}", unmade.why),
                                     None => unmade.why,
                                 };
+                                // Where git made the Worktree whole and then stopped, the making is kept on the disk as it stands, for a window that is opened after this one (a Cancel that came is the last word).
+                                if let Some(left) = unmade.left.as_ref().filter(|_| !stop.asked()) {
+                                    let _ = worktree::halt::held::Held::after_git(left, &sentence(&why), &first_message, began.elapsed()).store(left.admin());
+                                }
                                 return Err(worktree::halt::Unmade { why, left: unmade.left });
                             }
                             Err(unmade) => return Err(unmade),
                         };
+                        // A Worktree that was gone on in after git stopped is held for no more: the record that kept the making is taken away, and a step of the setup that fails writes it again.
+                        if resumed_whole {
+                            worktree::halt::held::Held::forget_at(&made.path);
+                        }
                         Ok::<_, worktree::halt::Unmade>((plan, made))
                     }
                 })
@@ -441,7 +476,7 @@ impl Workspace {
             let (plan, made) = match first {
                 Ok(done) => done,
                 Err(unmade) => {
-                    let _ = this.update_in(cx, |this, _, cx| this.isolation_failed(token, sentence(&unmade.why), unmade.left, cx));
+                    let _ = this.update_in(cx, |this, _, cx| this.isolation_failed(token, sentence(&unmade.why), unmade.left, old_admin, cx));
                     return;
                 }
             };
@@ -456,6 +491,11 @@ impl Workspace {
                             let made = worktree::make_setup_with(&again, made, own.as_deref(), &stop);
                             // What each step that did not end well stood on and said, asked of git and of its log here, away from the window (`halt`).
                             let sealed = halt::sealed_of(&again, &made);
+                            // A step that did not end well holds the making, and the record keeps it on the disk as it stands, for a window that is opened after this one (a Cancel that came is the last word).
+                            let sealed_on = sealed.iter().find_map(|item| item.seal.as_ref()).filter(|seal| !seal.admin.as_os_str().is_empty());
+                            if let Some(seal) = sealed_on.filter(|_| !stop.asked()) {
+                                let _ = worktree::halt::held::Held::after_steps(&again, &made, &seal.head, &setup_message, began.elapsed()).store(&seal.admin);
+                            }
                             (made, sealed)
                         })
                         .await
@@ -519,13 +559,24 @@ impl Workspace {
     /// the chip as it was. The making stays held until the person presses Retry, which makes the Worktree afresh from the same message and files (or goes on in the one that git made whole
     /// before it stopped, `left`), or Cancel, which lets go with the words still in the field: nothing is made again by itself. After a Cancel that came while git worked the reason is said
     /// in a note of the window (the person asked to be out of it).
-    fn isolation_failed(&mut self, token: u64, problem: String, left: Option<worktree::halt::Leftover>, cx: &mut Context<Self>) {
+    fn isolation_failed(&mut self, token: u64, problem: String, left: Option<worktree::halt::Leftover>, old: Option<PathBuf>, cx: &mut Context<Self>) {
+        // A Worktree that a Retry went on in is held by its record no more, unless git stopped on that same Worktree again (the job kept the record as it stands then).
+        if let Some(old) = old.as_deref().filter(|old| left.as_ref().map(|left| left.admin()) != Some(*old)) {
+            halt::let_go(old);
+        }
         let Some((id, mut making)) = self.isolation_done(token) else { return };
         if making.stop.asked() {
+            // A record that the job kept just before the Cancel came is taken away: the person let go.
+            if let Some(left) = &left {
+                halt::let_go(left.admin());
+            }
             let said = if problem == sentence(worktree::STOPPED_FIRST) { tr!("Stopped: nothing was made.").to_string() } else { tr_f!("Stopped. {problem}", problem = problem) };
             cx.emit(WorkspaceEvent::Tell(said));
         } else {
             making.stopped = Some(halt::Stopped::new(&problem, left));
+            if let Some(admin) = making.stopped.as_ref().and_then(halt::Stopped::admin) {
+                halt::hold_here(admin);
+            }
             if let Some(held) = self.isolation.panes.get_mut(&id) {
                 held.making = Some(making);
             }

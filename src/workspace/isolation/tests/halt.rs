@@ -25,36 +25,36 @@ fn told(cx: &mut TestAppContext, scene: &Scene) -> Rc<RefCell<Vec<String>>> {
 }
 
 /// The config of the window says this command for a new Worktree.
-fn config_says(cx: &mut TestAppContext, scene: &Scene, command: &str) {
+pub(super) fn config_says(cx: &mut TestAppContext, scene: &Scene, command: &str) {
     cx.update(|cx| scene.2.update(cx, |ws, _| ws.config.worktree_made_command = Some(command.to_string())));
 }
 
 /// The first message of a Thread in `pane` that chose `New worktree`.
-fn make(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) {
+pub(super) fn make(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) {
     ask(cx, scene, pane, IsolationChoice::Look);
     ask(cx, scene, pane, IsolationChoice::Worktree);
     ask(cx, scene, pane, IsolationChoice::Make { words: "fix the build".into(), files: Vec::new() });
 }
 
 /// What the Thread in `pane` is told of its held making.
-fn held(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<IsolationHalt> {
+pub(super) fn held(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<IsolationHalt> {
     chip(cx, scene, pane)?.making?.halt
 }
 
 /// The folder of the Worktree that was made for the project at `app`: the second of the worktrees git lists.
-fn worktree_of(app: &Path) -> PathBuf {
+pub(super) fn worktree_of(app: &Path) -> PathBuf {
     let listed = git(app, &["worktree", "list", "--porcelain"]);
     let path = listed.lines().filter_map(|line| line.strip_prefix("worktree ")).nth(1).expect("a Worktree was made");
     PathBuf::from(path)
 }
 
 /// How often the command ran: a line of `runs.txt` in `folder` for each time. None where there is no such file.
-fn runs(folder: &Path) -> Option<usize> {
+pub(super) fn runs(folder: &Path) -> Option<usize> {
     std::fs::read_to_string(folder.join("runs.txt")).ok().map(|text| text.lines().count())
 }
 
 /// The command that counts its runs and ends as `ending` says.
-fn counting(ending: &str) -> String {
+pub(super) fn counting(ending: &str) -> String {
     format!("echo run >> runs.txt; {ending}")
 }
 

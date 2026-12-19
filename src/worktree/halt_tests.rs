@@ -12,7 +12,7 @@ fn runs(record: &Path) -> usize {
 }
 
 /// Puts `line` in the project's file of settings as its setup and reads the project again, as the window does when a person opens the form.
-fn with_setup(project: &mut Project, line: &str) {
+pub(super) fn with_setup(project: &mut Project, line: &str) {
     fs::create_dir_all(project.top.join(".cursio")).unwrap();
     fs::write(project.top.join(SETTINGS), format!("setup = '{line}'\n")).unwrap();
     *project = look(&project.top).unwrap();
@@ -21,12 +21,12 @@ fn with_setup(project: &mut Project, line: &str) {
 
 /// The line of a setup that writes where it ran to `record` (outside the folder) and ends well only where `ready.txt` is in the folder, so that a test says when it would end well by
 /// putting that file there.
-fn setup_line(record: &Path) -> String {
+pub(super) fn setup_line(record: &Path) -> String {
     format!("pwd >> \"{}\"; test -f ready.txt", record.display())
 }
 
 /// A task whose setup ran once and failed, and what the window keeps of it.
-fn failed_once(project: &mut Project, record: &Path, name: &str) -> (Plan, Made, Seal) {
+pub(super) fn failed_once(project: &mut Project, record: &Path, name: &str) -> (Plan, Made, Seal) {
     with_setup(project, &setup_line(record));
     let (planned, files) = a_task(project, name);
     let made = make_setup_with(&planned, files, None, &Stop::default());
@@ -219,7 +219,7 @@ fn a_retry_that_is_asked_to_stop_ends_the_step_and_says_so() {
 
 #[test]
 fn every_drift_is_a_case_of_its_own_and_the_output_is_bounded() {
-    let all = [Drift::Folder, Drift::Project, Drift::Branch, Drift::Revision, Drift::Setup, Drift::NoStep];
+    let all = [Drift::Folder, Drift::Project, Drift::Branch, Drift::Revision, Drift::Setup, Drift::NoStep, Drift::Identity];
     for (ix, one) in all.iter().enumerate() {
         assert!(all.iter().skip(ix + 1).all(|other| other != one));
     }

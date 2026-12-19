@@ -94,6 +94,8 @@ mod own_command_tests;
 mod halt_tests;
 #[cfg(all(test, unix))]
 mod leftover_tests;
+#[cfg(all(test, unix))]
+mod held_tests;
 #[cfg(all(test, windows))]
 mod leftover_windows_tests;
 #[cfg(test)]

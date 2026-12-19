@@ -32,7 +32,7 @@ fn failing_hook(project: &Project, record: &Path) -> bool {
 
 /// A project with a file of its own to carry (`.env`) whose hook fails, a plan made in it, and the making of that plan, which git stops on with the Worktree whole: the project, the record
 /// of the hook, the plan and why it was not made. None, said as SKIPPED, where the test cannot be run here.
-fn left_whole(name: &str) -> Option<(crate::testkit::scratch::Scratch, Project, PathBuf, Plan, halt::Unmade)> {
+pub(super) fn left_whole(name: &str) -> Option<(crate::testkit::scratch::Scratch, Project, PathBuf, Plan, halt::Unmade)> {
     let (scratch, project) = project(name)?;
     let env = project.top.join(".env");
     fs::write(&env, "A=1\n").unwrap();

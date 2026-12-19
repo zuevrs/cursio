@@ -11,8 +11,12 @@
 //! * `output_of` is the end of what the step said, bounded and with nothing in it that a terminal would take for a command, for the Thread to show where the step failed.
 //! * `Leftover` is a Worktree that git made whole and then stopped on (a hook of the project that failed): `make_files_leaving` tells it with the failure, and `resume` goes on in it, where it
 //!   still stands as it was left, and never asks git for a second one on a second branch.
+//! * `held` keeps a making that is held in git's folder for its Worktree, so that a window that is opened after the one that held it ended finds the same making and the same folder, and
+//!   offers the same ways on, and says what has moved where something has. It runs nothing and makes nothing.
 
 use super::*;
+
+pub mod held;
 
 /// How many lines of what a step said are kept for the Thread to show, and how wide each is: the end of a long install is what says why it stopped.
 pub const OUTPUT_LINES: usize = 5;
@@ -93,6 +97,18 @@ pub struct Leftover {
     pub plan: Plan,
     /// The commit that the folder was on when git stopped.
     head: String,
+    /// Git's folder for this Worktree, which says which registration the folder is: a Worktree that was made again at the same place is another one, and is not gone on in.
+    admin: PathBuf,
+    /// The Worktree was found again after the window that held it ended (`held`), and so is gone on in where it stands and never made afresh in its place: a Retry that finds it moved
+    /// makes nothing, and says so.
+    strict: bool,
+}
+
+impl Leftover {
+    /// Git's folder for the Worktree, where the record of the held making is kept (`held`).
+    pub fn admin(&self) -> &Path {
+        &self.admin
+    }
 }
 
 /// Why a Worktree was not made, and the Worktree that git made whole before it came to that, where there is one.
@@ -113,8 +129,11 @@ impl From<String> for Unmade {
 fn leftover(plan: &Plan) -> Option<Leftover> {
     let Stand::Whole { head } = stand(&plan.project.main, &plan.path, &plan.branch) else { return None };
     let admin = git_dir_of(&plan.path)?;
-    fs::symlink_metadata(admin.join(MARKER)).is_err().then(|| Leftover { plan: plan.clone(), head })
+    fs::symlink_metadata(admin.join(MARKER)).is_err().then(|| Leftover { plan: plan.clone(), head, admin, strict: false })
 }
+
+/// The words of a Retry that finds the Worktree that git left not as it was left, where the Worktree was found again after a window ended (`Leftover::strict`).
+const NOT_AS_LEFT: &str = tr_const!("The Worktree is not as it was left any more, so nothing was made.");
 
 /// `make_files_unless`, and where it fails with a Worktree that git made whole (and nobody had marked) the Worktree is told with the answer. It is the one that git made only where nothing was at
 /// the folder before git was asked: a Worktree that stood there already, or that another making has made and marked, is somebody's, is never told as the leftover, and is not touched.
@@ -128,7 +147,10 @@ pub fn make_files_leaving(plan: &Plan, stop: &Stop) -> Result<Made, Unmade> {
 /// commit, or was marked since, or git lists no such folder for the project): the caller then makes the Worktree afresh, which plans again. Else the answer of going on, which can be that the
 /// mark could not be written (the Worktree is then left as it is, and told again as the leftover, to be tried again).
 pub fn resume(left: &Leftover, stop: &Stop) -> Option<Result<Made, Unmade>> {
-    let now = leftover(&left.plan).filter(|now| now.head == left.head)?;
+    let Some(now) = leftover(&left.plan).filter(|now| now.head == left.head && same_place(&now.admin, &left.admin)) else {
+        // A Worktree that was found again after the window that held it ended is never made afresh: the Retry says that it is not as it was left, and the person decides.
+        return left.strict.then(|| Err(Unmade::from(tr!(NOT_AS_LEFT).to_string())));
+    };
     if stop.asked() {
         return Some(Err(Unmade::from(STOPPED_FIRST.to_string())));
     }
@@ -154,6 +176,8 @@ pub struct Seal {
     pub command: String,
     /// The name of the task.
     pub name: String,
+    /// Git's folder for the Worktree, which says which registration the folder is (`same_registration`). Empty where git has none of its own to name: nothing is then asked of it.
+    pub admin: PathBuf,
 }
 
 /// What a step that failed stood on, read from the Worktree as it is: none where the commit it is on cannot be read.
@@ -167,7 +191,25 @@ pub fn seal(plan: &Plan, made: &Made, command: &str) -> Option<Seal> {
         head,
         command: command.to_string(),
         name: plan.name.clone(),
+        admin: git_dir_of(&made.path).unwrap_or_default(),
     })
+}
+
+/// Whether the folder at `path` is the Worktree that git keeps in `admin`: the file `.git` of the folder names that folder of git's, and the folder of git's names the folder back. A folder that was
+/// replaced by another Worktree or by a clone, or that git's folder was made again for, is not. Only looks. An `admin` that is empty names nothing to ask.
+pub fn same_registration(admin: &Path, path: &Path) -> bool {
+    if admin.as_os_str().is_empty() {
+        return true;
+    }
+    if git_dir_of(path).is_none_or(|found| !same_place(&found, admin)) {
+        return false;
+    }
+    // The way back: the folder of git's says where its Worktree is, by the file that the Worktree has to name it (a path that is not whole is read from git's folder, as git does).
+    crate::os_fs::read_note(&admin.join("gitdir"))
+        .and_then(|text| text.lines().next().map(|line| PathBuf::from(line.trim())))
+        .map(|file| if file.is_absolute() { file } else { admin.join(file) })
+        .and_then(|file| file.parent().map(Path::to_path_buf))
+        .is_some_and(|there| same_place(&there, path))
 }
 
 /// What is not as it was since a step failed. Each says that nothing is run again until it is put back.
@@ -185,6 +227,8 @@ pub enum Drift {
     Setup,
     /// The step that stopped has nothing to run again.
     NoStep,
+    /// The folder is not the Worktree that was made: git keeps another folder for it, or none that names it (`same_registration`), so it was replaced, or made again, since.
+    Identity,
 }
 
 /// The line that `stage` would run now: the project's setup as its file says it today, or the command of the config that the window gives as `own_now`.
@@ -196,12 +240,9 @@ fn line_now(seal: &Seal, stage: Stage, own_now: Option<&str>) -> Option<String> 
     }
 }
 
-/// What is not as it was for a step of `stage` that failed on `seal`: the folder, the project, the branch, the commit and the line to run, in that order, and none where all
-/// stand. It reads and writes nothing. `own_now` is the command that the config gives for a new Worktree now.
-pub fn drift(seal: &Seal, stage: Stage, own_now: Option<&str>) -> Option<Drift> {
-    if stage == Stage::Git {
-        return Some(Drift::NoStep);
-    }
+/// What is not as it was for the Worktree that a step stood on, whatever the step: the folder, the project, the folder's own registration, the branch and the commit, in that order,
+/// and none where all stand. It reads and writes nothing.
+pub fn moved(seal: &Seal) -> Option<Drift> {
     // The folder first: nothing else is asked of one that is gone.
     if !fs::symlink_metadata(&seal.path).is_ok_and(|meta| meta.is_dir()) {
         return Some(Drift::Folder);
@@ -211,6 +252,10 @@ pub fn drift(seal: &Seal, stage: Stage, own_now: Option<&str>) -> Option<Drift> 
     }
     let Ok(all) = list(&seal.main) else { return Some(Drift::Project) };
     let Some(entry) = all.iter().skip(1).find(|entry| same_place(&entry.path, &seal.path)) else { return Some(Drift::Project) };
+    // A folder that git lists on the branch and the commit but that is another Worktree than the one that was made (the folder was replaced, or its registration made again) is not gone on in.
+    if !same_registration(&seal.admin, &seal.path) {
+        return Some(Drift::Identity);
+    }
     if entry.branch.as_deref() != Some(seal.branch.as_str()) {
         return Some(Drift::Branch);
     }
@@ -218,10 +263,31 @@ pub fn drift(seal: &Seal, stage: Stage, own_now: Option<&str>) -> Option<Drift> 
     if ask(&seal.path, &["rev-parse", "HEAD"]).map_or(true, |head| head != seal.head) {
         return Some(Drift::Revision);
     }
+    None
+}
+
+/// What is not as it was for a step of `stage` that failed on `seal`: the folder, the project, its registration, the branch, the commit and the line to run, in that order, and none where all
+/// stand. It reads and writes nothing. `own_now` is the command that the config gives for a new Worktree now.
+pub fn drift(seal: &Seal, stage: Stage, own_now: Option<&str>) -> Option<Drift> {
+    if stage == Stage::Git {
+        return Some(Drift::NoStep);
+    }
+    if let Some(gone) = moved(seal) {
+        return Some(gone);
+    }
     if line_now(seal, stage, own_now).as_deref().map(str::trim) != Some(seal.command.trim()) {
         return Some(Drift::Setup);
     }
     None
+}
+
+/// What stands at `path` for a Thread that goes on in it (`stand`), and where it does, whether it is the Worktree that git keeps in `admin` (`same_registration`): one that was replaced is told as
+/// a part of a Worktree that is no whole one of the task.
+pub fn stand_as(main: &Path, path: &Path, branch: &str, admin: &Path) -> Stand {
+    match stand(main, path, branch) {
+        Stand::Whole { .. } if !same_registration(admin, path) => Stand::Partial { why: tr!("it is not the Worktree that was made").to_string() },
+        other => other,
+    }
 }
 
 /// Runs the step that failed again, in the folder that it failed in and with the line that it failed with: nothing is run where `drift` finds anything not as it was (the answer is

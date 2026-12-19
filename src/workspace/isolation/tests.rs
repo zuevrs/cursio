@@ -49,7 +49,12 @@ fn repo(dir: &Path) -> PathBuf {
 
 /// A window with one tab, `pane`, a Thread of Claude Code that is up in `folder` and has said nothing: the room. Worktrees are made under `worktrees`.
 fn scene(cx: &mut TestAppContext, pane: PaneId, folder: &Path, worktrees: &Path) -> Scene {
-    let (folder, worktrees) = (folder.to_path_buf(), worktrees.to_path_buf());
+    scene_of(cx, &[pane], folder, worktrees)
+}
+
+/// `scene` for one tab of several panes side by side, each a Thread of its own in `folder`: the first is the one in front.
+fn scene_of(cx: &mut TestAppContext, panes: &[PaneId], folder: &Path, worktrees: &Path) -> Scene {
+    let (folder, worktrees, panes) = (folder.to_path_buf(), worktrees.to_path_buf(), panes.to_vec());
     window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         // The scan of the window must not read the folders of the Mac the test runs on: it looks nowhere.
@@ -60,16 +65,18 @@ fn scene(cx: &mut TestAppContext, pane: PaneId, folder: &Path, worktrees: &Path)
         // The agent that a new Thread of a door starts: a program that is on every machine, so that it is found, and one that nothing starts here.
         ws.config.own_acp = vec![crate::config::AcpAgentConfig { name: "Stand In".into(), command: crate::testkit::PROGRAM_HERE.into(), ..Default::default() }];
         ws.config.default_chat_agent = Some("Stand In".into());
-        tab_of(&mut ws, &[pane], "work", window, cx);
+        tab_of(&mut ws, &panes, "work", window, cx);
         ws.active = 0;
-        let hello = Event::Hello { who: "Claude Code".into(), cwd: folder.display().to_string(), ready: true, session: Some("s1".into()) };
-        ws.panes[&pane].terminal.update(cx, |terminal, cx| {
-            terminal.hears(&[Event::Reset, hello], cx);
-            terminal.cwd = Some(folder.clone());
-            terminal.remember_chat_command(Some(STAND_IN.to_string()));
-        });
-        // The Thread has its view, as it has once the window has heard the pane say that it holds one.
-        ws.chat_changed(pane, window, cx);
+        for (at, pane) in panes.into_iter().enumerate() {
+            let hello = Event::Hello { who: "Claude Code".into(), cwd: folder.display().to_string(), ready: true, session: Some(format!("s{}", at + 1)) };
+            ws.panes[&pane].terminal.update(cx, |terminal, cx| {
+                terminal.hears(&[Event::Reset, hello], cx);
+                terminal.cwd = Some(folder.clone());
+                terminal.remember_chat_command(Some(STAND_IN.to_string()));
+            });
+            // The Thread has its view, as it has once the window has heard the pane say that it holds one.
+            ws.chat_changed(pane, window, cx);
+        }
         ws
     })
 }
@@ -439,3 +446,5 @@ mod halt;
 mod existing;
 mod git_stop;
 mod git_resume;
+#[cfg(unix)]
+mod recover;
