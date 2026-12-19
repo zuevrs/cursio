@@ -637,10 +637,14 @@ fn read_of(who: &str, fallback: Option<&Fallback>) -> Read {
         };
     }
     let told = crate::limits::shown_on(who, account);
-    let updated = told.as_ref().and_then(|told| updated_words(told.seen_at, crate::limits::now())).or_else(|| fallback.and_then(|held| held.updated.clone()));
+    let said = crate::limits::said_on(who, account);
+    // The age is of the reading that the card draws, as the ring's is (`Said::old`). A reading that the clock has not reached yet says none (`updated_words`), and the age that the place held is of the
+    // reading it knew when it opened: it stands in only where the figures are the place's own too, and never beside the figures of another reading.
+    let age = told.as_ref().and_then(|told| updated_words(told.seen_at, crate::limits::now()));
+    let updated = if said.is_some() { age } else { age.or_else(|| fallback.and_then(|held| held.updated.clone())) };
     let plan = told.and_then(|told| told.plan).or_else(|| fallback.and_then(|held| held.plan.clone()));
     let ask = crate::limits::can_ask(who).then(|| crate::limits::ask_state_for(who));
-    let said = crate::limits::said_on(who, account).or_else(|| fallback.map(|held| held.said.clone()));
+    let said = said.or_else(|| fallback.map(|held| held.said.clone()));
     Read { said, updated, plan, ask }
 }
 
@@ -1065,6 +1069,8 @@ mod tests {
 
 #[cfg(all(test, feature = "offscreen"))]
 mod account_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod ahead_tests;
 #[cfg(test)]
 mod pace_tests;
 #[cfg(test)]
