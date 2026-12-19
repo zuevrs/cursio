@@ -84,6 +84,7 @@ impl Workspace {
     /// The numbers of the panes of the muted tabs, for the layout.
     pub(super) fn muted_saved(&self) -> Vec<u32> {
         let mut panes: Vec<u32> = self.tabs.iter().filter(|tab| self.muted.is(tab.id)).flat_map(|tab| self.float.panes(tab)).collect();
+        panes.extend(self.tabs_away().into_iter().filter(|(tab, _)| self.muted.is(*tab)).map(|(_, pane)| pane));
         panes.sort_unstable();
         panes.dedup();
         panes
@@ -97,10 +98,10 @@ impl Workspace {
         }
     }
 
-    /// The tabs that are not there any more (closed, moved into another tab) are let go of.
+    /// The tabs that are not there any more (closed, moved into another tab) are let go of; a tab that two compared panes will go back to is not gone.
     pub(super) fn forget_gone_muted(&mut self) {
         if !self.muted.is_empty() {
-            let alive: Vec<u64> = self.tabs.iter().map(|tab| tab.id).collect();
+            let alive: Vec<u64> = self.tabs.iter().map(|tab| tab.id).chain(self.tabs_away().into_iter().map(|(tab, _)| tab)).collect();
             self.muted.forget_gone(|id| alive.contains(&id));
         }
     }

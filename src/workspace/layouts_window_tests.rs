@@ -16,6 +16,8 @@ use alacritty_terminal::grid::Scroll;
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
+mod rejoin;
+
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// A window with the tabs `tabs` (a name, the panes of its row and the project it is kept with), the tab at `front` in front, the app's keys, and the tabs along the top or in the list at the side.

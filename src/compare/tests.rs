@@ -270,6 +270,47 @@ fn the_shares_of_the_tab_that_a_pane_left_are_the_ones_it_has_again() {
     assert!(crate::named_layouts::same_shape(&rows[0].root, &before));
 }
 
+#[test]
+fn the_comparison_stands_where_the_first_panes_tab_stood_when_the_other_tab_was_before_it() {
+    let mut rows = vec![row(9, leaf(8)), row(10, leaf(1)), row(11, leaf(3)), row(12, leaf(4))];
+    let (mut active, mut next) = (0, 100);
+    // The first pane is the one of the later tab, and both tabs leave the row with their panes.
+    let compare = begin(&mut rows, &mut active, &mut next, 3, 1).unwrap();
+    assert_eq!(ids(&rows), vec![9, 100, 12], "the tab that is first stood after the tab that was before the two, and before the tab that was after them");
+    assert_eq!(active, 1);
+    // The other way round it stands in the same place, and when only one of the two leaves the row it stands after the tab that stays.
+    let left = end(&mut rows, &mut active, &mut next, &compare);
+    assert_eq!(left.remade, vec![1, 3], "the tabs are made again in the order they stood in");
+    assert_eq!(ids(&rows), vec![9, 10, 11, 12]);
+    let compare = begin(&mut rows, &mut active, &mut next, 1, 3).unwrap();
+    assert_eq!(ids(&rows), vec![9, 101, 12], "the same place the other way round");
+    end(&mut rows, &mut active, &mut next, &compare);
+    let mut rows = vec![row(9, leaf(8)), row(10, cols(leaf(1), leaf(2), 0.5)), row(11, leaf(3)), row(12, leaf(4))];
+    let compare = begin(&mut rows, &mut active, &mut next, 3, 1).unwrap();
+    assert_eq!(ids(&rows), vec![9, 10, 102, 12], "the tab of the pane that has company stays, and the comparison stands after it where the first pane's tab was");
+    end(&mut rows, &mut active, &mut next, &compare);
+    assert_eq!(ids(&rows), vec![9, 10, 11, 12]);
+}
+
+#[test]
+fn the_same_panes_compared_and_put_back_again_and_again_leave_the_row_as_it_was() {
+    let (mut rows, mut active, mut next) = three();
+    rows[0].focused = 2;
+    let before = rows.clone();
+    for (a, b) in [(1, 3), (3, 1), (2, 4), (4, 1), (1, 3), (2, 3)] {
+        let compare = begin(&mut rows, &mut active, &mut next, a, b).unwrap();
+        let left = end(&mut rows, &mut active, &mut next, &compare);
+        assert!(left.left_alone.is_empty() && !left.stays, "{a} and {b}: nothing was left behind");
+        assert_eq!(ids(&rows), ids(&before), "{a} and {b}: the same tabs in the same order");
+        for (now, was) in rows.iter().zip(&before) {
+            assert!(crate::named_layouts::same_shape(&now.root, &was.root), "{a} and {b}: the shape and the shares of tab {}", was.id);
+            assert_eq!(now.focused, was.focused, "{a} and {b}: the keyboard of tab {}", was.id);
+        }
+        assert_eq!(active, 0, "{a} and {b}: the tab that was in front is in front");
+        assert_eq!(all_panes(&rows), vec![1, 2, 3, 4], "{a} and {b}: no pane is lost or doubled");
+    }
+}
+
 /// A small deterministic stream of numbers.
 struct Dice(u64);
 

@@ -176,7 +176,9 @@ pub fn begin(rows: &mut Vec<Row>, active: &mut usize, next_id: &mut u64, a: Pane
     let id = *next_id;
     *next_id += 1;
     let root = Node::Split { axis: Axis::Columns, ratio: SHARE, placed: true, first: Box::new(Node::Leaf(a)), second: Box::new(Node::Leaf(b)) };
-    let after_a = row_of(rows, origins[0].tab.id).map_or_else(|| origins[0].at.min(rows.len()), |ix| ix + 1);
+    // A tab that `a` was all of is gone, and its place is where it stood once the tabs that left the row before it have closed ranks (the other pane's tab, when that was before it and left too).
+    let stood = origins[0].at.saturating_sub(origins.iter().filter(|other| other.ended && other.at < origins[0].at).count());
+    let after_a = row_of(rows, origins[0].tab.id).map_or_else(|| stood.min(rows.len()), |ix| ix + 1);
     let at = after_a.max(pinned_count(rows)).min(rows.len());
     rows.insert(at, Row { id, root, focused: a, name: None, kept_with: None, pinned: false, zoomed: None });
     *active = at;

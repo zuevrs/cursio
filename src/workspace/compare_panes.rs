@@ -32,18 +32,52 @@ impl Workspace {
         Tab { id: row.id, root: row.root, focused: row.focused, name: row.name, kept_with: row.kept_with, pinned: row.pinned, zoomed: row.zoomed }
     }
 
+    /// The tabs that a comparison took out of the row, because a pane was all of them, and that its end makes again with the number they had: each with that pane. What the window keeps of a tab
+    /// (muted, its section, when it was first seen, its side panel) is kept for such a tab while it is away, as it is for the tabs of the row.
+    pub(super) fn tabs_away(&self) -> Vec<(u64, PaneId)> {
+        self.compare_on().map_or_else(Vec::new, |compare| compare.origins.iter().filter(|origin| origin.ended).map(|origin| (origin.tab.id, origin.pane)).collect())
+    }
+
     /// The tabs as they are saved: the tabs of the window, except while a comparison is on, when they are what its end would leave, so that a window that is closed or cut short in the middle of one comes back
-    /// with every pane in the tab it came from (`state`).
+    /// with every pane in the tab it came from (`state`), and the panes that floated over those tabs floating again. A pane that floats over the comparison's tab is saved where the end would put it (the end docks it first).
     pub(super) fn tabs_saved(&self, cx: &gpui_kit::App) -> (Vec<TabState>, usize) {
         let Some(compare) = self.compare_on() else {
             return (self.tabs.iter().map(|tab| self.tab_saved(tab, cx)).collect(), self.active);
         };
         let mut rows = self.compare_rows();
+        if let Some(row) = rows.iter_mut().find(|row| row.id == compare.tab) {
+            for over in self.float.of(compare.tab) {
+                let beside = *row.root.leaves().last().expect("a tab has a pane");
+                row.root = row.root.clone().insert_leaf(beside, over.pane, Direction::Right, 0.5);
+            }
+        }
         let (mut active, mut next) = (self.active, self.next_tab);
         pair::end(&mut rows, &mut active, &mut next, compare);
-        let tabs: Vec<Tab> = rows.into_iter().map(Self::tab_of_row).collect();
-        let at = active.min(tabs.len().saturating_sub(1));
-        (tabs.iter().map(|tab| self.tab_saved(tab, cx)).collect(), at)
+        let docked: Vec<Tab> = rows.iter().cloned().map(Self::tab_of_row).collect();
+        let floating = pair::float_again(&mut rows, compare);
+        let at = active.min(rows.len().saturating_sub(1));
+        let cwd_of = |id: PaneId| -> Option<String> { self.panes.get(&id)?.terminal.read(cx).cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()) };
+        let tabs = rows
+            .into_iter()
+            .map(Self::tab_of_row)
+            .zip(&docked)
+            .map(|(tab, whole)| {
+                let mut saved = self.tab_saved(&tab, cx);
+                if tab.id == compare.tab {
+                    // The floats over it were docked above, with the rest of its panes.
+                    saved.floats.clear();
+                }
+                let again: Vec<&MadeFloat> = floating.iter().filter(|(over, _)| *over == tab.id).map(|(_, made)| made).collect();
+                if !again.is_empty() {
+                    // What hangs on a pane is saved whether the pane floats or is in the tree: it is read from the tab with the panes that float over it docked.
+                    let every = self.tab_saved(whole, cx);
+                    (saved.marks, saved.managers, saved.agents) = (every.marks, every.managers, every.agents);
+                    saved.floats.extend(again.into_iter().map(|made| float::to_state(&float::from_state(&made.frame, made.pane, &Some), cwd_of(made.pane))));
+                }
+                saved
+            })
+            .collect();
+        (tabs, at)
     }
 
     /// The tabs of `rows` are the tabs of the window, in that order, with `active` in front. `gone` are the tabs that ended for good (the ones that were not made again): what hangs on them goes. The panes in
@@ -106,8 +140,9 @@ impl Workspace {
         compare.named = Some(name);
         compare.floated = floated;
         self.next_tab = next;
-        self.put_rows(rows, active, &[], Vec::new(), window, cx);
+        // It is on before the row is put, so that what the window keeps of a tab that a pane was all of is not let go of while that tab is away (`tabs_away`).
         self.layouts.compare = Some(compare);
+        self.put_rows(rows, active, &[], Vec::new(), window, cx);
     }
 
     /// The two panes go back to the tabs they came from, as they stood and where the tabs are now (`compare::end`). False where no comparison was on. The tab that held them ends, with nothing closed, unless

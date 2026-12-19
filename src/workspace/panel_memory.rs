@@ -168,7 +168,8 @@ impl Workspace {
         if front == self.files.memory.front {
             return;
         }
-        let alive: Vec<u64> = self.tabs.iter().map(|tab| tab.id).collect();
+        // A tab that two compared panes will go back to is away, not gone: it has its panel as it left it when it comes back.
+        let alive: Vec<u64> = self.tabs.iter().map(|tab| tab.id).chain(self.tabs_away().into_iter().map(|(tab, _)| tab)).collect();
         let live = self.panel_now();
         let own = self.files.memory.change_front(front, live, &alive);
         if let Some(own) = own {

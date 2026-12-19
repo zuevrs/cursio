@@ -33,13 +33,17 @@ impl Workspace {
 
     /// The tabs that are not there any more (closed, moved into another tab) are let go of, as the muted ones are.
     pub(super) fn forget_gone_list(&mut self) {
-        let alive: Vec<u64> = self.tabs.iter().map(|tab| tab.id).collect();
+        let alive: Vec<u64> = self.tabs.iter().map(|tab| tab.id).chain(self.tabs_away().into_iter().map(|(tab, _)| tab)).collect();
         self.list.forget_gone(|id| alive.contains(&id));
     }
 
     /// What the layout file keeps of the list: the names of the sections in their order, and each noted tab (its time, its section) by the numbers of its panes.
     pub(super) fn list_saved(&self) -> (Vec<String>, Vec<ListTab>) {
-        self.list.saved(|id| self.tabs.iter().find(|tab| tab.id == id).map(|tab| self.float.panes(tab)).unwrap_or_default())
+        let away = self.tabs_away();
+        self.list.saved(|id| {
+            let panes = self.tabs.iter().find(|tab| tab.id == id).map(|tab| self.float.panes(tab));
+            panes.or_else(|| away.iter().find(|(tab, _)| *tab == id).map(|(_, pane)| vec![*pane])).unwrap_or_default()
+        })
     }
 
     /// A tab that a restored layout names by its panes has its time again. `panes` are the saved numbers of the panes that the tab came back with.
