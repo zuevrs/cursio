@@ -19,6 +19,10 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::{Duration, Instant};
 
+// The icons and menu lines that other plugins add to the rows of the list (`plugin_list_slots.rs`), with the plugins as plain data.
+#[path = "plugin_list_slots_window_tests.rs"]
+mod slots;
+
 // Numbers that no other test gives a pane.
 const ALPHA: PaneId = 9821;
 const BETA: PaneId = 9822;
@@ -72,7 +76,7 @@ fn lister(status: PluginStatus) -> PluginSummary {
         enabled: matches!(status, PluginStatus::Running),
         approved: true,
         status,
-        sidebar_lists: vec![sidebar_list::Spec { id: "mine".into(), title: "Mine".into(), description: String::new(), api: 1 }],
+        sidebar_lists: vec![sidebar_list::Spec { id: "mine".into(), title: "Mine".into(), description: String::new(), api: 1, slots: Vec::new() }],
         board_sections: vec![board_sections::Spec { id: "mine".into(), title: "Mine".into(), description: String::new(), api: 1 }],
         ..PluginSummary::default()
     }

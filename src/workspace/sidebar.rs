@@ -774,9 +774,11 @@ pub(super) fn tab_menu_group(what: TabDo) -> u8 {
     }
 }
 
-/// The group of the menu of a tab that holds the sections of the list (a caption, a line for each section and `New section`), and the group that closes, which stands after it.
+/// The group of the menu of a tab that holds the sections of the list (a caption, a line for each section and `New section`), the group of the lines that add-ons put there while a plugin's list stands
+/// (`plugin_list_slots.rs`), and the group that closes, which stands after them.
 const TAB_MENU_SECTIONS: u8 = 5;
-const TAB_MENU_CLOSE: u8 = 6;
+const TAB_MENU_ADD_ONS: u8 = 6;
+const TAB_MENU_CLOSE: u8 = 7;
 
 /// The menu of a tab as it is shown: the lines of `items`, each with whether it can be pressed, and after the line that mutes the tab (or lets it speak again), where its being kept ends, the two
 /// that move it (`move_lines`).
@@ -3764,6 +3766,8 @@ impl Workspace {
         });
         // What pressing `Close tab` does to what runs in this tab, in a word or two at the end of its line (`close_words.rs`): nothing where nothing runs.
         let close_note = self.close_note_of_tab(ix, cx);
+        // The lines that add-ons put in the menu of a row of a plugin's list, which only that list has: none where the window's own list is drawn.
+        let add_ons = self.plugin_list_slots(cx).menu_lines();
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(236.0));
@@ -3806,6 +3810,21 @@ impl Workspace {
             }
             if let Some(sections) = &sections {
                 lines.extend(super::list_sections::section_lines(sections, tab, this.clone(), theme).into_iter().map(|line| (TAB_MENU_SECTIONS, line)));
+            }
+            for add_on in add_ons {
+                let line_this = this.clone();
+                let key = format!("tab-menu-add-on-{}", add_on.plugin);
+                let look = controls::MenuLook { icon: Some(add_on.icon), ..Default::default() };
+                lines.push((
+                    TAB_MENU_ADD_ONS,
+                    crate::controls::menu_item(move |_, _| {
+                        let key = key.clone();
+                        probe::named(controls::menu_line(SharedString::from(add_on.words.clone()), look.clone(), true, theme), move || key.clone())
+                    })
+                    .on_click(move |_, window, cx| {
+                        line_this.update(cx, |this, cx| this.tab_menu_add_on(&add_on.plugin, &add_on.command, tab, window, cx)).ok();
+                    }),
+                ));
             }
             controls::grouped(menu, lines)
         });

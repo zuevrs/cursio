@@ -1948,6 +1948,10 @@ mod luau_half_window_tests;
 // under the lanes of the Board by the same machinery (`plugin_board.rs`, drawn by `overview/trays_sections.rs`).
 mod plugin_board;
 mod plugin_list;
+// What other plugins add to the rows of that list, in the room that its author leaves and the person agrees to (`plugin_list_slots.rs`).
+mod plugin_list_slots;
+#[cfg(test)]
+mod plugin_list_slots_tests;
 mod plugin_list_view;
 #[cfg(all(test, feature = "offscreen", feature = "luau"))]
 mod plugin_list_window_tests;

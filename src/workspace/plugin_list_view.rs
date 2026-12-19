@@ -9,6 +9,7 @@
 //! The scroll is the plugin list's own handle, so the window's list keeps the place it had.
 
 use super::plugin_list::{Frame, Place, pane_of, tab_of, thread_id};
+use super::plugin_list_slots::Slots;
 use super::plugins::{chip_ink, look_of};
 use super::sidebar::{FOOT_SIDE, HEAD_GAP, HEADING, HEADING_TOP, LIST_END, NO_AGENT_FILLS, NO_ROWS, SIDE, fade, row_height, row_in_view, title_ink};
 use super::*;
@@ -65,6 +66,7 @@ impl Workspace {
         let place = self.plugin_side_place(cx)?;
         let standing = self.plugin_state.lists.providers.get(&place)?.active()?;
         let frame = self.plugin_frame(cx);
+        let slots = self.plugin_list_slots(cx);
         let doc = shown_doc(&standing.doc, &frame);
         let mut items: Vec<Item> = Vec::new();
         for line in doc.lines(&|id, said| self.plugin_fold(&place, id, said)) {
@@ -146,7 +148,7 @@ impl Workspace {
                     headings += 1;
                     heading
                 }
-                Item::Thread { line, at, depth, stack } => self.plugin_thread_row(&frame.rows[*at], line, *depth, *stack, stop == Some(frame.rows[*at].tab), window, cx),
+                Item::Thread { line, at, depth, stack } => self.plugin_thread_row(&frame.rows[*at], line, *depth, *stack, stop == Some(frame.rows[*at].tab), &slots, window, cx),
                 Item::Text { text, tone, depth } => self.plugin_text_line(n, text, *tone, *depth),
                 Item::Empty { filtering } => self.plugin_empty_block(*filtering),
             };
@@ -215,9 +217,10 @@ impl Workspace {
         probe::named(heading, move || format!("plugin-heading-{at}")).into_any_element()
     }
 
-    /// The row of a Thread: the window's own row of the tab at its place, with the plugin's words where it gave some. `stop` says that the Tab key stops at this row.
+    /// The row of a Thread: the window's own row of the tab at its place, with the plugin's words where it gave some, and at the end of the title's line the icons that the add-ons that the person chose put
+    /// in the room that the list leaves (`slots`, `plugin_list_slots.rs`). `stop` says that the Tab key stops at this row.
     #[allow(clippy::too_many_arguments)]
-    fn plugin_thread_row(&self, row: &Row, line: &document::Row, depth: u8, stack: u8, stop: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn plugin_thread_row(&self, row: &Row, line: &document::Row, depth: u8, stack: u8, stop: bool, slots: &Slots, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (id, ix) = (row.tab, row.place);
         let surface = Tone::Ground;
@@ -273,6 +276,8 @@ impl Workspace {
         // The first level of groups is where the window's own rows stand under a project's heading; a stack stands in as the window's helpers do.
         let carried_in = f32::from(depth.saturating_sub(1)) * GROUP_IN + f32::from(stack) * super::nest_rows::NEST_IN;
         let pane = line.pane.as_deref().and_then(pane_of);
+        // The icons of the add-ons run their command for the pane that the row names, else for the one in front of its tab.
+        let icons = if renaming { Vec::new() } else { self.plugin_slot_icons(ix, pane.or_else(|| self.tabs.get(ix).map(|tab| tab.focused)), slots, cx) };
         let body = div()
             .id(("plugin-row", id))
             .relative()
@@ -319,7 +324,7 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .justify_center()
-                    .child(div().flex().items_center().gap(px(controls::XS)).child(div().flex_1().min_w_0().child(title)).children(pin).children(badge))
+                    .child(div().flex().items_center().gap(px(controls::XS)).child(div().flex_1().min_w_0().child(title)).children(pin).children(badge).children(icons))
                     .children(note),
             );
         let body = probe::named(body, move || format!("plugin-row-{ix}"));

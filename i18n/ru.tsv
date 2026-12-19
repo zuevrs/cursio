@@ -12422,6 +12422,8 @@ Thread list	Список Тредов
 In place of the window's own list of Threads	Вместо собственного списка Тредов окна
 Takes hold while the plugin is on	Действует, пока плагин включён
 A section of the Board, beside the Board's own	Раздел на Доске рядом со встроенными
+List add-on	Дополнение списка
+Its icon and menu line in another plugin's list of Threads, where it has room	Его значок и пункт меню в списке Тредов другого плагина, где для них есть место
 Not in use: the list of {plugin} stands at the side	Не используется: сбоку стоит список от {plugin}
 The Thread list from {name} stopped	Список Тредов от {name} остановился
 The Thread list from {name} is not running	Список Тредов от {name} не запущен

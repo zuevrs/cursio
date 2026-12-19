@@ -11,7 +11,7 @@ The plugin chooses what is in the list and in which order. The window draws it.
 - The rows are the window's own: the mark and its dot, the title, the ink of the Thread in front, the menu of a right press, the rename of a double press.
 - The search at the foot, the button for a new Thread, the keys, the scroll and the Tab key's one stop are the window's. A person who types in the foot narrows the plugin's list by what they typed.
 - A press on a row opens that Thread. A row may name one of its panes, and then that pane has the keyboard: a Thread with two agents lands on the one that asks.
-- The plugin cannot add a button, a command, a link, a picture or a path to a row. It gives words and an order.
+- The plugin cannot add a button, a command, a link, a picture or a path to a row. It gives words and an order. The one thing it may ask for is room that other plugins can fill, if a person lets them (below).
 - The window's own list is kept as it was. It keeps its scroll and its place while the plugin's list stands, and it is drawn again the moment the plugin's cannot be.
 
 ## Offer a list
@@ -56,6 +56,33 @@ api = 1
 ```
 
 Its function is `board_<id>`: `board_waiting`. A section is a tray under the three lanes of the Board with the name of its `title` and the number of its Threads. It never takes the place of a lane and never hides one: the lanes are laid in the room that it leaves, and a window too short for both shows the lanes only. At most three sections are drawn, and only while the Board is open. A plugin may offer both a list and sections, and each is picked on its own.
+
+## Leave room for add-ons
+
+A list may leave room in each of its rows for what other plugins add, and a person decides which plugins fill it. Name the room in the list's own entry:
+
+```toml
+[[sidebar_lists]]
+id = "waiting-first"
+title = "Waiting first"
+api = 1
+slots = ["icon", "menu"]
+```
+
+`slots` holds `icon`, `menu` or both, each once, and a manifest that says anything else is refused with the line. An `icon` is a small picture at the end of the title's line of every row. A `menu` is a line in the menu of a right press on a row. A list with no `slots` has no room and is given nothing.
+
+Your code is asked nothing for an add-on, and your document is not read or changed for it. An add-on is a plugin of its own that fills the two places that every plugin may fill (`ui.place.set`): its chip beside the title of a pane's head (`pane.chip`) gives the icon, and its item in the menu of a pane's head (`pane.menu`) gives the line. A chip with no icon gives no icon, and an item with no command gives no line. A press on the icon or the line asks the add-on to run its own command for the pane that the row names, or else the one in front of its Thread.
+
+A person puts a plugin into the lists with the switch `List add-on` on the plugin's own card in Settings. The same choice is a key of the plugin's table in `config.toml`, which the plugin cannot write, and turning a plugin on never makes it:
+
+```toml
+[plugin.run-tests]
+sidebar_add_on = true
+```
+
+A row wears at most 3 icons and a menu has at most 4 added lines, from the first plugins in the order of the plugin list. Nothing is added while the window's own list is drawn, and a plugin is never an add-on of its own list.
+
+Each add-on stands apart. A plugin that is off, has failed, waits for approval or is gone has no icon and no line, and the other add-ons and the list itself stay exactly as they were.
 
 ## What the window tells the plugin
 
@@ -121,7 +148,7 @@ The plugin is asked when the picture changes, never once for each frame, one que
 
 ## Pick it
 
-In Settings, Plugins, the card of the plugin has a row `Thread list` (`Standard`, or a list of the plugin) and a switch for each section. The same choice is a key of the plugin's table in `config.toml`, which the plugin cannot write:
+In Settings, Plugins, the card of the plugin has a row `Thread list` (`Standard`, or a list of the plugin), a switch for each section, and, for a plugin that fills the places of the window, the switch `List add-on`. The same choice is a key of the plugin's table in `config.toml`, which the plugin cannot write:
 
 ```toml
 [plugin.waiting-first]

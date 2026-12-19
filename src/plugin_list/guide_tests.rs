@@ -65,3 +65,12 @@ fn the_choice_is_written_in_the_keys_that_the_page_shows() {
     says(&page, &format!("{} = \"waiting-first\"", sidebar_list::CHOICE_KEY));
     says(&page, &format!("{} = [\"waiting\"]", board_sections::CHOICE_KEY));
 }
+
+#[test]
+fn the_room_for_add_ons_and_the_key_that_fills_it_are_the_ones_the_page_gives() {
+    let page = page();
+    says(&page, &format!("`slots` holds `{}`, `{}` or both", sidebar_list::SLOT_ICON, sidebar_list::SLOT_MENU));
+    says(&page, &format!("slots = [\"{}\", \"{}\"]", sidebar_list::SLOT_ICON, sidebar_list::SLOT_MENU));
+    says(&page, &format!("{} = true", sidebar_list::ADD_ON_KEY));
+    says(&page, &format!("A row wears at most {} icons and a menu has at most {} added lines", sidebar_list::MOST_ICONS, sidebar_list::MOST_MENU_LINES));
+}

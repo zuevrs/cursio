@@ -939,6 +939,9 @@ pub enum Pick {
     /// Which of the Board sections that the plugin `plugin` offers are on (`board_sections` in `[plugin.ID]`): the whole list of their ids, so that a press of one switch writes the list with the id on it or
     /// without it.
     BoardSections { plugin: String, sections: Vec<String> },
+    /// Whether the plugin `plugin` is put into the plugin lists as an add-on (`sidebar_add_on` in `[plugin.ID]`): the icon and the menu line that it put in the places of the window then show in the rows of a
+    /// list that leaves room for them (`plugin_host::sidebar_list`, `slots`). It is the person's choice and nothing of the plugin's.
+    SidebarAddOn { plugin: String, on: bool },
 }
 
 /// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
@@ -1580,6 +1583,9 @@ impl Pick {
             }
             Pick::BoardSections { plugin, sections } => {
                 vec![Change::SetPluginSetting { id: plugin.clone(), key: crate::plugin_host::board_sections::CHOICE_KEY.to_string(), value: Setting::List(sections.clone()) }]
+            }
+            Pick::SidebarAddOn { plugin, on } => {
+                vec![Change::SetPluginSetting { id: plugin.clone(), key: crate::plugin_host::sidebar_list::ADD_ON_KEY.to_string(), value: Setting::Bool(*on) }]
             }
         }
     }

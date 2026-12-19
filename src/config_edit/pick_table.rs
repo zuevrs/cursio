@@ -304,6 +304,7 @@ pub(super) fn rows() -> Vec<(&'static str, Vec<Pick>)> {
                 Pick::BoardSections { plugin: "alpha".to_string(), sections: vec!["one".to_string(), "two".to_string()] },
             ],
         ),
+        ("SidebarAddOn", vec![Pick::SidebarAddOn { plugin: "alpha".to_string(), on: true }, Pick::SidebarAddOn { plugin: "alpha".to_string(), on: false }]),
     ]
 }
 

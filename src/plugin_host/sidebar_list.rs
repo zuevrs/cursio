@@ -28,6 +28,23 @@ pub const MOST: usize = 4;
 /// The key of `[plugin.ID]` that holds the list that the person chose of this plugin: the id of one of its lists, and nothing (or an empty text) for none.
 pub const CHOICE_KEY: &str = "sidebar_list";
 
+/// The key of `[plugin.ID]` that says that the person put this plugin into the plugin lists as an add-on: `true`. Nothing, `false` and anything that is not `true` is no choice. Settings writes it on the
+/// plugin's card (`Pick::SidebarAddOn`) and the plugin cannot.
+pub const ADD_ON_KEY: &str = "sidebar_add_on";
+
+/// The room that a list may leave in each of its rows for other plugins (`slots`): a small icon at the end of the title's line, and a line in the menu of the row.
+pub const SLOT_ICON: &str = "icon";
+pub const SLOT_MENU: &str = "menu";
+
+/// The words that `slots` may hold.
+pub const SLOTS: [&str; 2] = [SLOT_ICON, SLOT_MENU];
+
+/// The most icons that a row wears for add-ons: the row is one line, which the title, the pin and the badge share.
+pub const MOST_ICONS: usize = 3;
+
+/// The most lines that add-ons put in the menu of a row.
+pub const MOST_MENU_LINES: usize = 4;
+
 pub const SURFACE: Surface = Surface { table: "sidebar_lists", permission: PERMISSION, since: SINCE, api: API, most: MOST, noun: "list", prefix: "sidebar" };
 
 /// One list that a plugin registers, declared in `[[sidebar_lists]]` of `plugin.toml`.
@@ -43,12 +60,36 @@ pub struct Spec {
     /// The contract that the list is written for (`API`). It must be said: a list that does not name one cannot say which Cursio it was written for.
     #[serde(default)]
     pub api: u32,
+    /// The room that the list leaves in each row for other plugins (`SLOTS`): `icon`, `menu` or both. A list that names none is given nothing, whoever a person puts into the lists.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slots: Vec<String>,
 }
 
-/// What `[[sidebar_lists]]` of `manifest` is asked (`registration::check`).
+impl Spec {
+    /// Whether the list leaves the room `room` (`SLOT_ICON`, `SLOT_MENU`) in its rows.
+    pub fn has_slot(&self, room: &str) -> bool {
+        self.slots.iter().any(|slot| slot == room)
+    }
+}
+
+/// What `[[sidebar_lists]]` of `manifest` is asked (`registration::check`), and of each list that its `slots` name only the rooms there are, each once.
 pub fn check(manifest: &PluginManifest, raw: &str) -> Result<(), String> {
     let entries: Vec<Entry<'_>> = manifest.sidebar_lists.iter().map(|spec| Entry { id: &spec.id, title: &spec.title, api: spec.api }).collect();
-    registration::check(&SURFACE, manifest, raw, &entries)
+    registration::check(&SURFACE, manifest, raw, &entries)?;
+    for spec in &manifest.sidebar_lists {
+        let line = line_of(raw, &format!("\"{}\"", spec.id));
+        let mut seen: Vec<&str> = Vec::new();
+        for room in &spec.slots {
+            if !SLOTS.contains(&room.as_str()) {
+                return Err(format!("line {line}: list `{}` leaves room for `{}`, which is not one (the rooms are `{SLOT_ICON}` and `{SLOT_MENU}`)", spec.id, shown(room, 20)));
+            }
+            if seen.contains(&room.as_str()) {
+                return Err(format!("line {line}: list `{}` names the room `{room}` twice", spec.id));
+            }
+            seen.push(room);
+        }
+    }
+    Ok(())
 }
 
 /// The name of the function of the plugin's code that answers the list `id`.
@@ -102,3 +143,13 @@ pub fn chosen(config: &crate::config::Config) -> Vec<Chosen> {
         })
         .collect()
 }
+
+/// The plugins that the file put into the plugin lists as add-ons, in the order of the plugins' ids: a plugin's table `[plugin.ID]` says `sidebar_add_on = true`. Anything else (`false`, a word, no key) is no
+/// choice. What an add-on fills is read from the places that it put things in (`workspace/plugin_list_slots.rs`): nothing of it runs for the list.
+pub fn add_ons(config: &crate::config::Config) -> Vec<String> {
+    config.plugin.iter().filter(|(_, entry)| entry.settings.get(ADD_ON_KEY).and_then(serde_json::Value::as_bool) == Some(true)).map(|(plugin, _)| plugin.clone()).collect()
+}
+
+#[cfg(test)]
+#[path = "sidebar_slots_tests.rs"]
+mod slots_tests;
