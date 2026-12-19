@@ -229,7 +229,8 @@ pub enum Wrote {
 /// Changes a file with `edit`, which is given what is in it (nothing, if
 /// there is no file) and says what should be, or that nothing should. The old
 /// file is kept beside it; the new one is written whole or not at all, and
-/// where a link points rather than over the link.
+/// where a link points rather than over the link. A change that is refused
+/// leaves the file and the copy that was beside it as they were.
 pub fn rewrite(
     path: &Path,
     edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
@@ -708,6 +709,8 @@ fn rewrite_pausing(
     });
     // Whether this write made the copy beside the file (there was none): the step that follows it can be refused, by a program that holds the file on Windows.
     let mut made_copy = false;
+    // The copy of an earlier change that this write made its own copy over, and the bytes that it put there: a write that is refused after that puts the earlier copy back (`put_back_copy`).
+    let mut replaced: Option<(Vec<u8>, Vec<u8>)> = None;
     let changed = || {
         format!("{} was changed by something else while Cursio was working on it, so nothing was written; say it again", path.display())
     };
@@ -736,8 +739,11 @@ fn rewrite_pausing(
                     // `text` has no byte-order mark: a Windows editor's, which `os_fs::read_text` takes off, is the person's and stays in the copy.
                     let was = std::fs::read(&target).unwrap_or_else(|_| text.as_bytes().to_vec());
                     let there = is_a_copy(&backup);
+                    // What an earlier change left there is the last whole copy that the person has of the file before that change, and the new copy takes its name: it is kept in memory until the file is replaced.
+                    let earlier = if there { std::fs::read(&backup).ok() } else { None };
                     crate::atomic_file::keep_copy(&target, &backup, &was).map_err(io)?;
                     made_copy = !there;
+                    replaced = earlier.map(|earlier| (earlier, was));
                     copied();
                     // The check above was made before the copy, and the copy of a big file takes a while: the agent that saved its file in that time is looked for once more, as the last
                     // thing before the rename, so that what it wrote is not written over (the copy that this made goes with the change that was not made, below).
@@ -756,9 +762,21 @@ fn rewrite_pausing(
         // A copy that this write made is the copy of a change that was not made: nothing is left beside the file, as the line says.
         if made_copy {
             let _ = std::fs::remove_file(backup_path(&target));
+        } else if let Some((earlier, wrote)) = replaced {
+            // And a copy of an earlier change that the new copy took the place of is put back: the file is as it was, so that copy is still the last whole one of what it held before.
+            put_back_copy(&backup_path(&target), &earlier, &wrote);
         }
     }
     done.map(|backup| Wrote::Changed { backup })
+}
+
+/// The copy of an earlier change, put back over the copy that a write made of the file and then did not change (`rewrite_pausing`): a program held the file so that its rename was denied, or the agent saved it in
+/// the moment between, and the earlier copy is still the last whole one that the person has of what the file held before. Only over the copy that this write made: one that another writer made since (one that went
+/// on with no turn, `hold`) is theirs. It is not told when it cannot be done: the write has failed and says why, and what stays beside the file is then the copy that this write made, which is whole.
+fn put_back_copy(backup: &Path, earlier: &[u8], wrote: &[u8]) {
+    if std::fs::read(backup).is_ok_and(|now| now == wrote) {
+        let _ = crate::atomic_file::keep_copy(backup, backup, earlier);
+    }
 }
 
 /// Whether the name of the copy that is kept beside a file has a file at it. A folder, a pipe or a link to a device that stands there is no copy of anything, though it is "there":
@@ -1527,6 +1545,9 @@ mod last_look_tests;
 /// A write that a full disk cuts short at the new file or at the copy beside it, on every system: the settings that were there stay whole and nothing is left beside them.
 #[cfg(test)]
 mod cut_write_tests;
+/// A write that is refused after the copy beside the file was made again (a program holds the file on Windows, or the agent saved it in the moment between): the copy of an earlier change stays as it was.
+#[cfg(test)]
+mod refused_write_tests;
 /// A writer that is killed, and writers that run at once, in processes of their own: what is left of the first at the next start, and what none of the second may lose.
 #[cfg(test)]
 pub(crate) mod other_process_tests;
