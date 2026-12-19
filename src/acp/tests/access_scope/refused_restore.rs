@@ -6,6 +6,9 @@
 use super::*;
 use crate::acp::parse_args;
 
+// What waited in the session that was refused, and what the Thread had, through what follows: a close, a wake, the person's word (`engine/refused.rs`).
+mod waiting;
+
 fn words(line: &str) -> Vec<String> {
     line.split_whitespace().map(str::to_string).collect()
 }

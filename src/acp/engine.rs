@@ -105,6 +105,8 @@ mod said;
 mod joined;
 // What a Thread may do as its agent last said it, judged again when a session is made again for it (`vendors::power`): a wider access waits for the person's word.
 mod scope;
+// The messages that waited in a session that the agent would not open again, brought back in the new session that takes its place (`restore_queue`).
+mod refused;
 // What the agent says of its models in this Thread, kept for the Computer that is asked whether work that names a model fits here (`models_said`).
 mod models_kept;
 #[cfg(unix)]
@@ -1272,6 +1274,8 @@ pub struct Engine {
     pub(super) later: Vec<Pending>,
     /// Whether `self.queue` was restored from disk on `session/load` and is waiting for the person to press send before starting a turn.
     queue_paused: bool,
+    /// The session that the Thread went back to and the agent would not open, and what became of the messages that waited in it (`refused.rs`).
+    refused: refused::Refused,
     /// The access that the agent last said (`scope.rs`), and the change of it that waits for the person's word.
     scope: scope::Guard,
     /// Where the queue files of this Thread are kept, when a test gives it a folder of its own: the Threads of the tests that run side by side in one
@@ -1571,6 +1575,7 @@ impl Engine {
             helper_stops: Vec::new(),
             later: Vec::new(),
             queue_paused: false,
+            refused: refused::Refused::default(),
             scope: scope::Guard::default(),
             #[cfg(test)]
             queue_folder: None,
@@ -2602,10 +2607,21 @@ impl Engine {
         dropped
     }
 
+    /// Where the list of the messages that wait in a session is kept: by the folder and the session, with no Thread, pane, computer or agent in the name.
+    pub(super) fn queue_key(cwd: &Path, session: &str) -> String {
+        format!("queue-session:{}:{session}", cwd.display())
+    }
+
     pub(super) fn queue_keys(&self) -> Vec<String> {
         let mut keys = Vec::new();
         if let Some(session) = self.session.as_deref().or(self.opts.resume.as_deref()).filter(|s| !s.is_empty()) {
-            keys.push(format!("queue-session:{}:{session}", self.opts.cwd.display()));
+            keys.push(Self::queue_key(&self.opts.cwd, session));
+        }
+        // The messages that came back from a session that the agent would not open are kept under its name as well, while any wait (`refused.rs`).
+        if let Some(key) = self.refused_kept_key()
+            && !keys.contains(&key)
+        {
+            keys.push(key);
         }
         keys
     }
@@ -2629,6 +2645,7 @@ impl Engine {
             })
             .collect();
         let _ = crate::scrollsave::write_queue_in(&self.queue_home(), &keys, &items);
+        self.refused_written(items.is_empty());
     }
 
     /// The folder that the queue files are in: the state folder, and in a test the one that the test gave this Thread (`queue_folder`).
@@ -2640,12 +2657,21 @@ impl Engine {
         crate::config::data_dir()
     }
 
+    /// The messages that waited in the session that the Thread went back to are shown waiting again, and wait for the person's word (`queue_paused`). A Thread that was given a new session in the place
+    /// of one that the agent would not open reads, once, the list of that one: the exact session that it asked for, in its own folder, and no other (`refused.rs`).
     pub(super) fn restore_queue(&mut self, out: &mut Vec<Out>) {
-        if !self.chat.on || self.opts.resume.is_none() || !self.queue.is_empty() {
+        let refused = if self.opts.resume.is_none() { self.refused_unread_key() } else { None };
+        if !self.chat.on || (self.opts.resume.is_none() && refused.is_none()) || !self.queue.is_empty() {
             return;
         }
-        let keys = self.queue_keys();
+        let keys = match &refused {
+            Some(key) => vec![key.clone()],
+            None => self.queue_keys(),
+        };
         let saved = crate::scrollsave::read_queue_in(&self.queue_home(), &keys);
+        if refused.is_some() {
+            self.refused_read(!saved.is_empty());
+        }
         if saved.is_empty() {
             return;
         }
@@ -2667,6 +2693,10 @@ impl Engine {
             };
             let message = self.named(Saying { text: item.text, files: item.files, parts, ..Saying::default() });
             self.queue.push_back(message);
+        }
+        // What came back is the list of the session that the Thread is in now, from this moment: a Thread that is closed before anything changes finds it there.
+        if refused.is_some() {
+            self.save_queue();
         }
     }
 }

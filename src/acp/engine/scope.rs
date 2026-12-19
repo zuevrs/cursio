@@ -163,7 +163,9 @@ impl Engine {
         }
         self.scope.fresh = true;
         self.scope.restoring = if carrying {
-            self.scope.seen.clone()
+            // A Thread that is held has not said what it has: what the person last chose or the agent said while nobody compared is nothing yet, and what was kept for the session is what it had. That
+            // is what the session that comes is judged by, so that the record is not written over with the access that holds the Thread, and the hold stands until the person says so.
+            self.scope.seen.clone().or_else(|| self.scope.held.as_ref().map(|held| held.was.clone()))
         } else if self.opts.fork.is_none() {
             self.opts.resume.clone().or_else(|| given_up.clone()).and_then(|session| self.scope_read(&session))
         } else {
