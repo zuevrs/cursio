@@ -283,6 +283,147 @@ fn a_run_that_a_start_of_the_server_ended_before_it_began_by_the_clock_has_no_ti
     assert_eq!((later.usage.time, later.usage.tokens, later.usage.cost), (none, none, none));
 }
 
+// ---- both ends of a run against now: the start places it, and an end that is after now is no time that went by ----------------------------------
+
+/// A run of "night" that began at `started` and ended at `finished` (none: it has no end, and is going).
+fn between(id: u64, started: i64, finished: Option<i64>) -> Run {
+    let mut one = run(id, "night", if finished.is_some() { Status::Done } else { Status::Running }, 0, None);
+    (one.started, one.finished) = (started, finished);
+    one
+}
+
+/// What the time of the runs of `history` comes to over `period` at `now`, and how many runs that is of.
+fn time_of(history: &[Run], period: Period, now: i64) -> (usize, Measure) {
+    let counted = Summary::of(history, "night", period, now);
+    (counted.runs, counted.usage.time)
+}
+
+#[test]
+fn both_ends_of_a_run_are_told_against_now_the_start_places_it_in_a_period_and_an_end_after_now_gives_no_time() {
+    // One history that has every way that the two ends of a run can lie against now (a clock that was ahead wrote what is after it, and has been put back).
+    let history = [
+        // As any run: it ended long before now.
+        between(1, NOW - 2 * HOUR, Some(NOW - 2 * HOUR + 600)),
+        // It began before now and its end is after: that end is no time that has gone by, and the part before now is not made into a time.
+        between(2, NOW - HOUR, Some(NOW + DAY)),
+        // It ended at now itself, the last second that has gone by, and the second after it has not.
+        between(3, NOW - 60, Some(NOW)),
+        between(4, NOW - 60, Some(NOW + 1)),
+        // It began after now, so it is in no period back from now; it began at now itself, so it is in them all, and its end is after.
+        between(5, NOW + HOUR, Some(NOW + 2 * HOUR)),
+        between(6, NOW, Some(NOW + 10)),
+        // No end (it goes on, or its line was cut), an end before its start (a clock that was put back), and an end at its start: no time went by, which is a time.
+        between(7, NOW - 600, None),
+        between(8, NOW - 600, Some(NOW - 630)),
+        between(9, NOW - 600, Some(NOW - 600)),
+    ];
+    for period in [Period::Day, Period::Week, Period::Month] {
+        let counted = Summary::of(&history, "night", period, NOW);
+        // Each run is counted where it began, whatever its end says: all but the one that began after now.
+        assert_eq!((counted.runs, counted.said, counted.going), (8, 7, 1), "{period:?}");
+        // The time is told of the runs 1, 3 and 9 alone, and the others are counted in `of` and not in `covered`; nothing is made up for them.
+        assert_eq!(counted.usage.time, Measure { total: Some(600 + 60), covered: 3, of: 8 }, "{period:?}");
+        assert!(!counted.usage.time.is_whole(), "{period:?}");
+        for measure in [counted.usage.tokens, counted.usage.cost] {
+            assert_eq!(measure, Measure { total: None, covered: 0, of: 8 }, "{period:?}");
+        }
+    }
+    // All of the history is told as it is: what it holds, and the end of a run as it was written (an end before the start is still none).
+    let all = Summary::of(&history, "night", Period::All, NOW);
+    assert_eq!((all.runs, all.said, all.going), (9, 8, 1));
+    assert_eq!(all.usage.time, Measure { total: Some(600 + (HOUR + DAY) as u64 + 60 + 61 + HOUR as u64 + 10), covered: 7, of: 9 });
+}
+
+#[test]
+fn the_time_of_a_run_that_ended_after_now_is_told_when_now_reaches_its_end_and_not_a_second_before() {
+    // The clock was three hours ahead when this run ended, and it was put back: the run began an hour before now, and its line says that it ended two hours after.
+    let history = [between(1, NOW - HOUR, Some(NOW + 2 * HOUR))];
+    let (none, whole) = (Measure { total: None, covered: 0, of: 1 }, Measure { total: Some(3 * 3600), covered: 1, of: 1 });
+    for now in [NOW, NOW + HOUR, NOW + 2 * HOUR - 1] {
+        assert_eq!(time_of(&history, Period::Day, now), (1, none), "{now}: it is a run of the day by its start, and its time is not told yet");
+    }
+    // Now has reached the end: the run has the time from its start to its end, the whole of it, and keeps it.
+    for now in [NOW + 2 * HOUR, NOW + 2 * HOUR + 1, NOW + 20 * HOUR] {
+        assert_eq!(time_of(&history, Period::Day, now), (1, whole), "{now}");
+    }
+    // It leaves the day as every run does, a day after it began, and not by its end.
+    assert_eq!(time_of(&history, Period::Day, NOW - HOUR + DAY).0, 1);
+    assert_eq!(time_of(&history, Period::Day, NOW - HOUR + DAY + 1).0, 0);
+    // A longer period has it with the time until its own edge, and the first second after the edge is as it was without a run.
+    assert_eq!(time_of(&history, Period::Week, NOW + 3 * DAY), (1, whole));
+    assert_eq!(time_of(&history, Period::Week, NOW - HOUR + 7 * DAY + 1).0, 0);
+}
+
+#[test]
+fn a_line_that_comes_again_late_is_the_run_and_the_time_of_a_run_is_told_once_or_not_at_all() {
+    let known = Measure { total: Some(600), covered: 1, of: 1 };
+    let unknown = Measure { total: None, covered: 0, of: 1 };
+    let ended = between(1, NOW - HOUR, Some(NOW - HOUR + 600));
+    let ahead = between(1, NOW - HOUR, Some(NOW + DAY));
+    let going = between(1, NOW - HOUR, None);
+    let week = |history: &[Run]| time_of(history, Period::Week, NOW);
+    // The same line twice, as a write that was tried again leaves it: one run, one time.
+    assert_eq!(week(&[ended.clone(), ended.clone()]), (1, known));
+    assert_eq!(week(&[ahead.clone(), ahead.clone()]), (1, unknown));
+    // The last line of an id is the run, whichever it is. A line from the clock that was ahead that comes late takes the time away and is not told in its place; the line that comes after it gives the time back; neither adds to the other.
+    assert_eq!(week(&[ended.clone(), ahead.clone()]), (1, unknown));
+    assert_eq!(week(&[ahead.clone(), ended.clone()]), (1, known));
+    // A line of the run as it was going that comes after the line that ended it is the run: it is going, and has no time.
+    assert_eq!(week(&[ended.clone(), going.clone()]), (1, unknown));
+    assert_eq!(week(&[going, ahead]), (1, unknown));
+}
+
+#[test]
+fn the_late_line_of_a_clock_that_was_ahead_is_read_from_the_file_as_the_last_line_of_its_run() {
+    // As the file keeps it, a line for each thing that changed: the line that the clock that was ahead wrote, and the line that put the run right.
+    let lines = [line(&between(1, NOW - HOUR, Some(NOW + DAY))), line(&between(1, NOW - HOUR, Some(NOW - HOUR + 600)))];
+    let history = runs_in(&file(&lines));
+    assert_eq!(history.len(), 1);
+    assert_eq!(time_of(&history, Period::Week, NOW), (1, Measure { total: Some(600), covered: 1, of: 1 }));
+    // The other way about, the run is the one that the clock that was ahead wrote: it has no time to tell until now reaches its end.
+    let reversed = runs_in(&file(&[lines[1].clone(), lines[0].clone()]));
+    assert_eq!(time_of(&reversed, Period::Week, NOW), (1, Measure { total: None, covered: 0, of: 1 }));
+    assert_eq!(time_of(&reversed, Period::Week, NOW + DAY), (1, Measure { total: Some((HOUR + DAY) as u64), covered: 1, of: 1 }));
+}
+
+#[test]
+fn a_run_that_ended_after_now_is_still_counted_for_how_it_ended_and_nothing_is_made_up_of_its_time_or_its_tokens() {
+    let mut failed = told(between(1, NOW - 3 * HOUR, Some(NOW + HOUR)), "schedule", "agent ended with code 1");
+    failed.status = Status::Failed;
+    let mut timed_out = between(2, NOW - 2 * HOUR, Some(NOW + 2 * HOUR));
+    timed_out.status = Status::TimedOut;
+    // A check that printed nothing is no run that used a time, whatever its end says.
+    let mut quiet = between(3, NOW - HOUR, Some(NOW + 3 * HOUR));
+    quiet.status = Status::Quiet;
+    let history = [failed, timed_out, quiet, between(4, NOW - HOUR, Some(NOW - HOUR + 60))];
+    let counted = Summary::of(&history, "night", Period::Week, NOW);
+    assert_eq!((counted.runs, counted.said, counted.quiet, counted.failed.all()), (4, 1, 1, 2));
+    assert_eq!(counted.findings, Findings { none: 1, unknown: 3 });
+    assert_eq!(counted.usage.time, Measure { total: Some(60), covered: 1, of: 3 });
+    for measure in [counted.usage.tokens, counted.usage.cost] {
+        assert_eq!(measure, Measure { total: None, covered: 0, of: 3 });
+    }
+}
+
+#[test]
+fn a_full_history_that_holds_runs_of_a_clock_that_was_ahead_still_says_that_it_may_hold_less() {
+    // The newest 500 runs, a third of which began after now, a third of which ended after it, and a third of which are as any: the file is as full as ever, in every period.
+    let full: Vec<Run> = (1..=MOST_RUNS as u64)
+        .map(|id| match id % 3 {
+            0 => between(id, NOW + id as i64, Some(NOW + id as i64 + 60)),
+            1 => between(id, NOW - id as i64 * 60, Some(NOW + HOUR)),
+            _ => between(id, NOW - id as i64 * 60, Some(NOW - id as i64 * 60 + 30)),
+        })
+        .collect();
+    for period in Period::CHOICES {
+        assert!(Summary::of(&full, "night", period, NOW).may_be_less, "{period:?}");
+        assert!(!Summary::of(&full[1..], "night", period, NOW).may_be_less, "{period:?}");
+    }
+    // All of the history is every run of it, and a period that is back from now has the runs that began by now.
+    assert_eq!(Summary::of(&full, "night", Period::All, NOW).runs, MOST_RUNS);
+    assert_eq!(Summary::of(&full, "night", Period::Week, NOW).runs, MOST_RUNS - MOST_RUNS / 3);
+}
+
 #[test]
 fn the_hour_that_comes_twice_when_the_clocks_go_back_is_two_hours_and_two_runs() {
     // Berlin, the night of 25 October 2026: at 03:00 summer time the clock goes back to 02:00, so 02:30 comes twice, an hour apart.

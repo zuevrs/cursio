@@ -14,7 +14,9 @@
 //!   whose free check printed nothing (`Findings::none`); a run that went on and left what its agent said is `unknown`: it is not none, and it is
 //!   not some. What a note says in words is never read for a finding.
 //! - Usage is told per measure, each in its own unit, with how many of the runs it was told of (`Measure`). A run's time is its end less its start,
-//!   where it has both. Tokens and cost are recorded by no line, so they are told of no run, and a time is never turned into either.
+//!   where it has both, and, in a period back from `now`, where the end is not after `now`: an end that a clock which was ahead wrote is no time that
+//!   has gone by, so that run is counted by its start and its time is told when `now` reaches the end. Tokens and cost are recorded by no line, so
+//!   they are told of no run, and a time is never turned into either.
 
 use super::{Blame, MOST_RUNS, Run, Status};
 use std::collections::HashMap;
@@ -192,7 +194,8 @@ impl Measure {
 /// What the runs of an Automation used, a measure each, in units that are never added together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Usage {
-    /// How long they ran, in seconds: a run's end less its start. Runs that overlap each add their own time, as two agents at work each use theirs.
+    /// How long they ran, in seconds: a run's end less its start, told of the runs whose end is not before their start and, in a period back from now, not
+    /// after now. Runs that overlap each add their own time, as two agents at work each use theirs.
     pub time: Measure,
     /// Tokens that the agents counted. No run records them.
     pub tokens: Measure,
@@ -223,7 +226,8 @@ pub struct Summary {
 
 impl Summary {
     /// The summary of the Automation `name` over `period`, as `history` (all Automations, in any order) stands at `now`. A period is the seconds from its
-    /// beginning to `now` and no further: a run that began after `now` is counted by `Period::All` alone.
+    /// beginning to `now` and no further: a run that began after `now` is counted by `Period::All` alone, and a run that ended after `now` is counted by
+    /// when it began and is told no time in a period (`Period::All` tells the end as it was written).
     pub fn of(history: &[Run], name: &str, period: Period, now: i64) -> Summary {
         let since = period.seconds().map(|back| now.saturating_sub(back));
         // The last line of an id is the run: a file that was not tidied holds a line for each thing that changed in a run.
@@ -245,6 +249,8 @@ impl Summary {
             may_be_less: history.len() >= MOST_RUNS,
         };
         let mut started = 0;
+        // Whether an instant has gone by as the clock reads: any instant, for all of the history, and one that is not after `now`, for a period back from it.
+        let gone_by = |at: i64| since.is_none() || at <= now;
         for run in once.values().filter(|run| since.is_none_or(|since| (since..=now).contains(&run.started))) {
             match run.status {
                 Status::Skipped => {
@@ -271,8 +277,10 @@ impl Summary {
             summary.findings.unknown += 1;
             started += 1;
             // A time is a run's end less its start. A run that has no end (it goes on, or its line was cut), or whose end is before its start (a clock that
-            // was put back), has none: nothing is made up for it.
-            if let Some(end) = run.finished.filter(|end| *end >= run.started) {
+            // was put back), has none: nothing is made up for it. Nor has a run in a period back from now whose end is after now (a clock that was ahead
+            // wrote the end and has been put back): that is no time that has gone by, and the part of it before now is not made into one. The run is
+            // still counted, by its start, as one that the time is not known of yet; it is told when now reaches the end.
+            if let Some(end) = run.finished.filter(|end| *end >= run.started && gone_by(*end)) {
                 summary.usage.time.add((end - run.started) as u64);
             }
         }

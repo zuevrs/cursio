@@ -62,6 +62,24 @@ fn a_history_that_is_full_says_that_it_may_hold_less_than_happened() {
 }
 
 #[test]
+fn a_full_history_whose_runs_ended_after_now_says_that_it_may_hold_less_and_tells_no_time_of_them() {
+    // A clock that was ahead wrote the ends and has been put back: every run began before now and ended after it, so the time of none of them has gone by.
+    let ahead = |id: u64| Run { started: NOW - id as i64, finished: Some(NOW + 3600), ..run(id, Status::Done, None, None) };
+    let full: Vec<Run> = (1..=crate::runs::MOST_RUNS as u64).map(ahead).collect();
+    let shown = lines(&full, Period::Week);
+    assert_eq!(shown.len(), lines(&full[1..], Period::Week).len() + 1);
+    assert!(shown.last().is_some_and(|line| line.contains(&crate::runs::MOST_RUNS.to_string())));
+    // The use before it is the one of a time that is known of no run: the only digits in it are the count of the runs.
+    let used = &shown[shown.len() - 2];
+    assert_eq!(used.chars().filter(char::is_ascii_digit).collect::<String>(), crate::runs::MOST_RUNS.to_string(), "{used}");
+    // All of the history tells the times as they were written, and the same warning.
+    let all = lines(&full, Period::All);
+    let written: i64 = (1..=crate::runs::MOST_RUNS as i64).map(|id| 3600 + id).sum();
+    assert!(all[all.len() - 2].contains(&crate::elapsed::took_secs(written)), "{all:?}");
+    assert!(all.last().is_some_and(|line| line.contains(&crate::runs::MOST_RUNS.to_string())));
+}
+
+#[test]
 fn the_first_line_has_the_count_of_runs_and_the_use_has_the_time_that_is_known_and_how_many_runs_it_is_known_of() {
     let history = [run(1, Status::Done, Some(600), None), run(2, Status::Done, None, None), run(3, Status::Quiet, Some(0), None)];
     let said = lines(&history, Period::Week);
