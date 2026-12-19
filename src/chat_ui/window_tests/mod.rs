@@ -1229,6 +1229,8 @@ mod skill_text;
 mod queue_join;
 // A block of an answer that a plugin draws, in a Thread: its source while it is being said or was never closed, asked once when whole, the drawing in place of the code and the code again when the plugin goes, the keyboard on Source and the exact copy (`plugin_blocks.rs`).
 mod plugin_blocks;
+// A message that a plugin draws with a tree, and the cards of its blocks: the same cards while the answer is said to its end, told again, drawn by another plugin or by none, and opened again (`plugin_messages.rs`).
+mod plugin_messages;
 // `Make an automation…` in the menu of a message: the line is on what the person typed and on nothing that someone else wrote, and a press hands the window the words (`automate_menu.rs`).
 mod automate_menu;
 // What the Thread tells the sheet that edits a look of its parts: the words of an answer are the text of the look, in the answer that is one row and in the one that is a row for each block, and the card of a failed turn keeps its colours (`sheet_marks.rs`).
