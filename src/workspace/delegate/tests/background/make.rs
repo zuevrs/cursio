@@ -8,7 +8,7 @@ use crate::assistant_triggers::event::{WHEN_FILES, WHEN_HOURLY, WHEN_WEEKDAYS};
 use crate::assistant_triggers::record::State;
 
 /// The names that the card drew under `prefix` in its last frame.
-fn drawn_under(cx: &mut TestAppContext, world: &World, prefix: &str) -> Vec<String> {
+pub(super) fn drawn_under(cx: &mut TestAppContext, world: &World, prefix: &str) -> Vec<String> {
     spots(cx, world.handle, prefix).into_keys().collect()
 }
 
@@ -44,7 +44,7 @@ fn open_for(cx: &mut TestAppContext, world: &World, who: &AssistantId) {
 }
 
 /// What a person types in the two lines of the card: when it wakes, and what it should do.
-fn type_lines(cx: &mut TestAppContext, world: &World, when: &str, what: &str) {
+pub(super) fn type_lines(cx: &mut TestAppContext, world: &World, when: &str, what: &str) {
     let (when, what) = (when.to_string(), what.to_string());
     with(cx, world.handle, &world.ws, move |ws, window, cx| {
         let card = ws.assistants.notes.card.as_ref().expect("the card is open");
@@ -56,7 +56,7 @@ fn type_lines(cx: &mut TestAppContext, world: &World, when: &str, what: &str) {
 }
 
 /// What stands in the two lines of the card now.
-fn lines(cx: &mut TestAppContext, world: &World) -> (String, String) {
+pub(super) fn lines(cx: &mut TestAppContext, world: &World) -> (String, String) {
     world.ws.read_with(cx, |ws, cx| {
         let card = ws.assistants.notes.card.as_ref().expect("the card is open");
         (card.when.read(cx).text().to_string(), card.what.read(cx).text().to_string())
@@ -64,7 +64,7 @@ fn lines(cx: &mut TestAppContext, world: &World) -> (String, String) {
 }
 
 /// How many pieces of background work are kept, and in what state.
-fn kept(triggers: &Triggers) -> Vec<(State, String, String)> {
+pub(super) fn kept(triggers: &Triggers) -> Vec<(State, String, String)> {
     triggers.read().all().iter().map(|one| (one.state.clone(), one.when.clone(), one.brief.clone())).collect()
 }
 

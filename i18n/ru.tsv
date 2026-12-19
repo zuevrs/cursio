@@ -12132,6 +12132,7 @@ A run of it is going or waits for your yes	Его запуск идёт или �
 A run you ask for may start now, and may cost a request	Запуск, который вы запросите, может начаться сейчас и может стоить одного запроса
 Added, and switched off. Try it once, look at what it did, then turn it on	Добавлено и выключено. Попробуйте один раз, посмотрите, что она сделала, и затем включите
 Background work cannot be added from this window	Из этого окна фоновую работу добавить нельзя
+Background work cannot be removed from this window	Из этого окна фоновую работу убрать нельзя
 Background work is made from the assistant's own Thread in the Project, and it has none here yet: talk with it once first, and it can be added	Фоновая работа создаётся из собственного Треда ассистента в Проекте, а здесь его ещё нет: сначала поговорите с ним один раз, и её можно будет добавить
 Background work that was removed	Фоновая работа, которую удалили
 It is not known whether it started, so it is not started again by itself	Неизвестно, начался ли запуск, поэтому сам он заново не запускается
@@ -12151,6 +12152,7 @@ It only reads: it changes no file	Он только читает: ни один 
 It was changed somewhere else meanwhile: the list is read again, look at it and try once more	Тем временем это изменили в другом месте: список прочитан заново, посмотрите на него и попробуйте ещё раз
 It was not tried as it is now: try it once, look at what it did, then turn it on	Его не пробовали в нынешнем виде: запустите один раз, посмотрите, что он сделал, и затем включите
 Its Thread is not one of this assistant's, so nothing is opened	Этот Тред не принадлежит этому ассистенту, поэтому ничего не открывается
+Its preview waits on the Thread that made it: say yes or no there	Предпросмотр этой работы ждёт в Треде, который её создал: ответьте там «да» или «нет»
 Left without a run	Оставлено без запуска
 Limits count runs and never money. What a run cost is only what the agent reported, and not reported is not none	Лимиты считают запуски, а не деньги. Стоимость запуска — только то, что сообщил агент, а «не сообщили» не значит «ноль»
 News on GitHub does not wake background work from this window yet: use a time or a change of files	Новости GitHub пока не будят фоновую работу из этого окна: выберите время или изменение файлов
@@ -12199,6 +12201,7 @@ The assistant is put away: bring it back first	Ассистент убран: с
 The decisions hold more than Cursio keeps: remove some first	Решений больше, чем хранит Cursio: сначала уберите часть
 The file of the decisions could not be read and was kept beside itself: the list starts empty	Файл решений не удалось прочитать, и он сохранён рядом как есть: список начинается пустым
 There are as many decisions here as Cursio keeps: remove some first	Решений здесь столько, сколько хранит Cursio: сначала уберите часть
+There is as much background work as Cursio keeps: remove some first	Фоновой работы столько, сколько хранит Cursio: сначала уберите часть
 There is no such assistant: it may have been let go of	Такого ассистента нет: возможно, он удалён
 There was no network	Не было сети
 These decisions were saved by a newer Cursio and are left as they are until it is back	Эти решения сохранил более новый Cursio, и они остаются как есть, пока он не вернётся

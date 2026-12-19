@@ -1,7 +1,7 @@
 //! What wakes an assistant in the background, as the card of its notes shows it (`assistant_notes.rs`): for each trigger what it waits for and when it is next due, who would do the work and where, with
 //! what rights, what is looked at without a model, whether a request that costs may start, how much of each limit is used, what the last wake came to, what was left and why, and what the runs cost
-//! as far as the agent said. Four buttons ask for the only things a person can do with one that is there: try it once by hand, turn it on, pause it, and resume it. Under the list stands the one way
-//! to add another: when it wakes, what it should do, and a press on `Add`.
+//! as far as the agent said. Four buttons ask for the only things a person can do with one that is there: try it once by hand, turn it on, pause it, and resume it; a fifth, `Remove`, takes away one that
+//! is off, paused or over (`removable`). Under the list stands the one way to add another: when it wakes, what it should do, and a press on `Add`.
 //!
 //! WHAT IT TOUCHES is nothing of its own. The card asks `Wake` for what to show, for the four things above and for adding one; the window's own `Wake` reads the files of the triggers and the tasks and
 //! asks the `Driver` (`assistant_triggers::driver`) and writes nothing else. Showing a trigger starts no agent and asks no model, and a trigger that was only made starts nothing until a person has
@@ -10,7 +10,8 @@
 //!
 //! WHAT ADDING IS. A new one is made SWITCHED OFF, from the conversation that the assistant itself has had in the Project, and from no other Thread: where it has not had its first conversation there
 //! is nothing to make it from, and the card says so and offers nothing (`making_of`). It only reads, is held to the limits that every trigger has, and is refused in words, with what was typed kept,
-//! where the data layer refuses it. Making it is no yes to anything: the person tries it once, looks at what it did, and turns it on, each by a press of its own.
+//! where the data layer refuses it. Making it is no yes to anything: the person tries it once, looks at what it did, and turns it on, each by a press of its own. What was made by mistake, or is more
+//! than Cursio keeps, is taken away again with `Remove`: what it ran stays in the history, and a run that goes or waits for a yes holds it until that is over.
 //!
 //! WHAT IT KEEPS APART is what is easily taken for one: a run that was LEFT (nothing changed, a limit was used, the Computer was asleep) is no failure and is never told as one; a LIMIT counts runs
 //! and is never money; and spend that nobody reported is NOT NONE.
@@ -105,6 +106,11 @@ pub(super) trait Wake {
         let _ = (who, ask, now);
         Err(WakeFault::Unsupported(tr!("Background work cannot be added from this window")))
     }
+    /// Takes the trigger away, as it stands now: what it ran stays in the history. What is refused comes back as it was said, and nothing is taken then.
+    fn remove(&self, id: &TriggerId) -> Result<(), WakeFault> {
+        let _ = id;
+        Err(WakeFault::Unsupported(tr!("Background work cannot be removed from this window")))
+    }
     /// What steps the triggers that are on while the window is open, where there is one: the card itself only asks, and a trigger that is on wakes only in a step of this.
     fn clock(&self) -> Option<Clock> {
         None
@@ -121,11 +127,24 @@ pub(super) enum Say {
     Good,
 }
 
+/// Whether background work can be taken away now, from how it stands and how its latest run came to: only where it is off, paused or over, and no run of it goes or waits for a yes. What is on is
+/// paused first, so that nothing is taken from under a run that is about to begin. The files may be newer than the card, so a press that is refused is said in words all the same.
+pub(super) fn removable(said: Said, last_run: Option<Stage>) -> bool {
+    matches!(said, Said::Off | Said::Done | Said::PausedByYou | Said::Paused(_)) && !last_run.is_some_and(Stage::is_open)
+}
+
+/// Where a run that waits for a yes waits, where one does: the preview stands over the Thread that made the work, and the person answers it there. Nothing is said of a run that is not waiting.
+pub(super) fn waiting_hint(status: &Status) -> Option<String> {
+    status.last_run.as_ref().filter(|run| run.stage == Stage::Waiting).map(|_| tr!("Its preview waits on the Thread that made it: say yes or no there").to_string())
+}
+
 /// What a refusal of a trigger says, in the window's words where it is a common one.
 pub(super) fn wake_fault_words(fault: &WakeFault) -> String {
     match fault {
         WakeFault::NotTrialled => tr!("It was not tried as it is now: try it once, look at what it did, then turn it on").to_string(),
         WakeFault::Busy => tr!("A run of it is going or waits for your yes").to_string(),
+        // The data layer says "delete some first", and the card has `Remove`. A book of runs that is full (`what` is not the triggers) is not mended by taking triggers away, so it keeps its own words.
+        WakeFault::Full { what, .. } if what.starts_with("triggers") => tr!("There is as much background work as Cursio keeps: remove some first").to_string(),
         WakeFault::Stale { .. } => tr!("It was changed somewhere else meanwhile: the list is read again, look at it and try once more").to_string(),
         WakeFault::Unknown(_) => tr!("That one is not there any more: it may have been deleted").to_string(),
         other => sentence(&other.to_string()),
@@ -316,6 +335,9 @@ pub(super) fn lines_of(wake: &Wakes, now: i64) -> Vec<(String, Say)> {
             out.push((why, Say::Quiet));
         }
     }
+    if let Some(hint) = waiting_hint(status) {
+        out.push((hint, Say::Quiet));
+    }
     if status.counts.skipped > 0 {
         out.push((tr_n!(status.counts.skipped, "{n} event was left without a run", "{n} events were left without a run"), Say::Quiet));
     }
@@ -428,6 +450,17 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A press on `Remove`: the trigger goes as it stands, and everything is read again after it, whatever came of it. What was refused is in the card, in words, and the trigger stays where it was.
+    pub(super) fn notes_wake_remove(&mut self, id: TriggerId, cx: &mut Context<Self>) {
+        let wake = self.assistants.notes.wake.clone();
+        let made = wake.remove(&id);
+        self.notes_reload();
+        if let Some(card) = self.assistants.notes.card.as_mut() {
+            card.fault = made.err().map(|fault| wake_fault_words(&fault));
+        }
+        cx.notify();
+    }
+
     /// One trigger: its name and how it stands, the buttons that its state allows, and its lines.
     fn notes_wake_block(&self, wake: &Wakes, at: usize, moment: i64, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -446,6 +479,11 @@ impl Workspace {
             .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(wake.status.name.clone())))
             .child(div().flex_none().text_size(px(11.5)).text_color(ink(say)).child(SharedString::from(word)));
         let lines: Vec<gpui_kit::AnyElement> = lines_of(wake, moment).into_iter().map(|(words, say)| Self::notes_line(words, ink(say))).collect();
+        // `Remove` stands last, beside the four, and under a name of its own: the four are what a person does to work that is there, and this takes it away.
+        let removing = removable(wake.status.said, wake.status.last_run.as_ref().map(|line| line.stage)).then(|| {
+            let id = wake.status.id.clone();
+            self.notes_button(format!("assistant-notes-wake-remove-{at}"), tr!("Remove"), widgets::Kind::Quiet, cx, move |this, _, cx| this.notes_wake_remove(id.clone(), cx))
+        });
         let acts: Vec<gpui_kit::AnyElement> = acts_of(wake)
             .into_iter()
             .map(|what| {
@@ -453,6 +491,7 @@ impl Workspace {
                 let kind = if what == Do::Try || what == Do::TurnOn { widgets::Kind::Primary } else { widgets::Kind::Secondary };
                 self.notes_button(format!("assistant-notes-wake-{at}-{}", what.key()), what.words(), kind, cx, move |this, window, cx| this.notes_wake_do(id.clone(), what, window, cx))
             })
+            .chain(removing)
             .collect();
         // The buttons stand under the name, before what is written: a trigger says a dozen lines, and what a person came for is not to be found at the end of them.
         let buttons = (!acts.is_empty()).then(|| div().flex().flex_wrap().items_center().gap(px(design::XS)).children(acts));
@@ -566,3 +605,6 @@ impl Workspace {
 
 #[cfg(test)]
 mod make_tests;
+
+#[cfg(test)]
+mod remove_tests;

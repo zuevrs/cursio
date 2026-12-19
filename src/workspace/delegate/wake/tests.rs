@@ -11,6 +11,7 @@ use crate::testkit::assistants::{of_project, place, seat, store_at};
 use crate::workspace::assistants_tests::tie;
 
 mod made;
+mod removed;
 
 const NOW: i64 = 1_800_000_000;
 

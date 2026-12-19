@@ -13,6 +13,7 @@ use crate::workspace::glass_edges_window_tests::resize;
 use std::cell::Cell;
 
 mod make;
+mod remove;
 
 const BRIEF: &str = "Look at what changed and say whether it needs a person.";
 /// What wakes the trigger of the scenarios: a change of the Rust files of the Project, once it has stayed as it is for a second.

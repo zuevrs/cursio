@@ -3,8 +3,9 @@
 //!
 //! WHAT IT READS is the file of the triggers and the file of the tasks, as they are now, and it asks the `Driver` of the triggers (`assistant_triggers::driver`) what the card shows and what a press
 //! comes to. A try or a check by hand is not begun here: it is OFFERED, as every handoff is, as the preview that a person says yes to on the card over the Thread that made the trigger
-//! (`delegate.rs`), with the yes, the no and the rule that card has. So a run that a person asked for waits for a person, and that card is the one place that says yes. The one thing that it writes of
-//! its own is a new trigger, when the card asks for one (`Wake::make`): SWITCHED OFF, made from the assistant's own conversation in the Project and from no other Thread, and refused where it has had none.
+//! (`delegate.rs`), with the yes, the no and the rule that card has. So a run that a person asked for waits for a person, and that card is the one place that says yes. The two things that it writes of
+//! its own are a new trigger, when the card asks for one (`Wake::make`): SWITCHED OFF, made from the assistant's own conversation in the Project and from no other Thread, and refused where it has had none;
+//! and a trigger taken away again (`Wake::remove`), which a run that goes or waits for a yes refuses.
 //!
 //! THE CLOCK. While a trigger is on, the window steps the `Driver` every few seconds (`Workspace::keep_triggers_stepped`): a time that came due, or files that changed and stayed as they are for
 //! the time the trigger waits, wake it, once for each change, and files that did not change wake nothing. A step is made on a worker (a look at the files of a Project may take seconds) over the
@@ -154,6 +155,15 @@ impl Wake for Engine {
             Do::TurnOn => driver.enable(id, now),
             Do::Pause => driver.pause(id, now),
             Do::Resume => driver.resume(id, now),
+        })
+    }
+
+    /// Takes the trigger away as it stands now: a press has no older copy to hold it to. What it ran stays in the history and in the count of the day, and a run of it that goes or waits for a yes refuses it
+    /// (`Fault::Busy`), so that nothing is taken from under a Thread or a preview. Nothing is started, said yes to or asked of a model.
+    fn remove(&self, id: &TriggerId) -> Result<(), WakeFault> {
+        self.triggers.change(|book| {
+            let seen = book.get(id).map(|one| one.revision).ok_or_else(|| WakeFault::Unknown(id.clone()))?;
+            book.delete(id, seen)
         })
     }
 
