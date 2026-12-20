@@ -67,7 +67,8 @@ fn pressed(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatV
     cx.run_until_parked();
 }
 
-/// What the Thread waits for after a press: the words that the answer is for.
+/// What the Thread waits for after a press: the words that the answer is for. They are the whole of what the talk wrote, as it stands (`открой Cursio`), and not only the word that was put right:
+/// the entry that is asked for is that word, but the card is given back only while every word round it is as it was.
 fn waits_for(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<String> {
     cx.update(|cx| view.read(cx).term_asked_for_test())
 }
@@ -302,7 +303,8 @@ fn an_offer_that_the_window_could_not_keep_stands_again_with_the_reason_and_the_
     cx.update_window(handle, |_, window, cx| click_on(window, cx, "chat-term-offer-all")).unwrap();
     cx.run_until_parked();
     assert_eq!((asked.borrow().len(), offer(cx, &view)), (1, None), "the card goes with the press");
-    assert_eq!(waits_for(cx, &view).as_deref(), Some("Cursio"), "and the Thread waits for the answer for those words");
+    assert_eq!(asked.borrow()[0].0.correction.text, "Cursio", "the entry that was asked for is the word that was put right and nothing round it");
+    assert_eq!(waits_for(cx, &view).as_deref(), Some("открой Cursio"), "and the Thread waits for the answer for the words as they stand: the whole phrase");
     // The entry was not kept: the card is back over the field as it was, and says why in the ink of what did not go.
     answer(cx, &view, None, Some("The list is full"));
     assert_eq!((offer(cx, &view), trouble(cx, &view).as_deref(), waits_for(cx, &view)), (offered.clone(), Some("The list is full"), None));
@@ -318,7 +320,7 @@ fn an_offer_that_the_window_could_not_keep_stands_again_with_the_reason_and_the_
     assert_eq!(asked.borrow()[1], asked.borrow()[0], "the same entry, for the same place");
     // An answer for another change is not for this press, and the answer that says it was kept lets the offer go for good: a late one that says it was not cannot bring it back.
     answer(cx, &view, Some(&TermEdit::Remove(entry("x", "y"))), Some("another"));
-    assert_eq!((waits_for(cx, &view).as_deref(), offer(cx, &view)), (Some("Cursio"), None));
+    assert_eq!((waits_for(cx, &view).as_deref(), offer(cx, &view)), (Some("открой Cursio"), None));
     answer(cx, &view, None, None);
     answer(cx, &view, None, Some("late"));
     assert_eq!((waits_for(cx, &view), offer(cx, &view), trouble(cx, &view)), (None, None, None));
@@ -349,6 +351,25 @@ fn an_offer_that_was_not_kept_goes_with_a_dismiss_and_is_not_given_back_for_word
     stand_still(cx);
     assert_eq!(offer(cx, &view), None, "the words as they stand are not offered over a press that was for others");
     assert_eq!((asked.borrow().len(), asked_again.borrow().len()), (1, 1), "each press asked once, and no answer asked again");
+}
+
+#[gpui_kit::test]
+fn an_offer_is_held_for_the_whole_phrase_so_a_change_to_another_word_of_it_while_the_window_answers_gives_no_card_back(cx: &mut TestAppContext) {
+    let _store = own_accounts("dictation-terms-offer-fails-phrase");
+    let (_guard, handle, view) = begun(cx, "", 0..0);
+    let (asked, _sub) = listen(cx, &view);
+    pressed(cx, handle, &view);
+    // The entry that was asked for is the words as they were heard, and the Thread holds the phrase that they stand in.
+    assert_eq!(asked.borrow()[0].0.correction.heard, "курсио", "the entry is the word that was put right and nothing round it");
+    assert_eq!(waits_for(cx, &view).as_deref(), Some("открой Cursio"), "and the Thread holds the whole phrase");
+    // Another word of the phrase is put right while the window answers: the card was made for the phrase as it was, and is not given back though the word it was about is as it was.
+    select(cx, &view, 0..12);
+    type_in(cx, handle, "закрой");
+    answer(cx, &view, None, Some("The list is full"));
+    assert_eq!((offer(cx, &view), waits_for(cx, &view), draft(cx, &view)), (None, None, "закрой Cursio ".to_string()));
+    stand_still(cx);
+    assert_eq!(offer(cx, &view), None, "the phrase as it stands is not offered over a press that was for the phrase as it was");
+    assert_eq!(asked.borrow().len(), 1, "the press asked once, and no answer asked again");
 }
 
 #[gpui_kit::test]

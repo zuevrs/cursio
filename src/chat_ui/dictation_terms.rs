@@ -52,7 +52,8 @@ pub(super) struct Offered {
     trouble: Option<String>,
 }
 
-/// An offer that was pressed and not yet answered: the offer and the words it was for are held, so that an entry that was not kept gives them back as they were.
+/// An offer that was pressed and not yet answered: the offer and the words it was for are held, so that an entry that was not kept gives them back as they were. The words it was for are all that the
+/// talk wrote, as they stand, and not only the word that was put right: a change to any word of them while the window answers is a change to what the offer was made for.
 pub(super) struct Asked {
     offered: Offered,
     wrote: Insertion,
@@ -266,7 +267,7 @@ impl ChatView {
         self.term_offer.as_ref().and_then(|offered| offered.trouble.clone())
     }
 
-    /// For a test: whether a press on the offer waits for the window's answer, and the words that it is held for.
+    /// For a test: whether a press on the offer waits for the window's answer, and the words that it is held for: all that the talk wrote, as it stands, and not only the word that was put right.
     #[cfg(all(test, feature = "offscreen"))]
     pub fn term_asked_for_test(&self) -> Option<String> {
         self.term_asked.as_ref().and_then(|asked| asked.wrote.span.words().map(str::to_string))

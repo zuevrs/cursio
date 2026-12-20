@@ -116,7 +116,8 @@ fn keep(cx: &mut TestAppContext, s: &Scene, pane: PaneId, everywhere: bool) {
     cx.run_until_parked();
 }
 
-/// What the Thread of `pane` waits for after a press on its offer: the words that the answer is for.
+/// What the Thread of `pane` waits for after a press on its offer: the words that the answer is for. They are the whole of what the talk wrote, as it stands (`открой Cursio`), and not only the word that
+/// was put right.
 fn held_in(cx: &mut TestAppContext, s: &Scene, pane: PaneId) -> Option<String> {
     cx.update(|cx| s.workspace.read(cx).panes[&pane].chat.as_ref().expect("the Thread").read(cx).term_asked_for_test())
 }
@@ -464,7 +465,7 @@ fn a_press_that_the_list_refuses_gives_the_offer_back_with_the_reason_and_the_sa
     keep(cx, &s, s.thread, false);
     let entry = VoiceTerm { heard: "курсио".into(), text: "Cursio".into(), project: Some(APP.into()), machine: None };
     assert_eq!(*asked.borrow(), [TermEdit::Add(entry.clone())]);
-    assert_eq!((offered_in(cx, &s, s.thread), held_in(cx, &s, s.thread).as_deref()), (None, Some("Cursio")), "the Thread waits for the file");
+    assert_eq!((offered_in(cx, &s, s.thread), held_in(cx, &s, s.thread).as_deref()), (None, Some("открой Cursio")), "the Thread waits for the file, for the words as they stand");
     written(cx, &s, &TermEdit::Add(entry), None);
     assert_eq!((held_in(cx, &s, s.thread), offered_in(cx, &s, s.thread), trouble_in(cx, &s, s.thread)), (None, None, None));
 }
@@ -480,7 +481,7 @@ fn a_write_that_failed_gives_the_offer_back_for_the_project_it_was_made_in_and_i
     keep(cx, &s, s.thread, false);
     let edit = TermEdit::Add(VoiceTerm { heard: "курсио".into(), text: "Cursio".into(), project: Some(APP.into()), machine: None });
     assert_eq!(*asked.borrow(), [edit.clone()]);
-    assert_eq!((offered_in(cx, &s, s.thread), held_in(cx, &s, s.thread).as_deref()), (None, Some("Cursio")));
+    assert_eq!((offered_in(cx, &s, s.thread), held_in(cx, &s, s.thread).as_deref()), (None, Some("открой Cursio")));
     // The file could not be written: the card is back over the field with what the shell says, and nothing else about the Thread has changed.
     written(cx, &s, &edit, Some("cannot write the settings file; nothing was changed"));
     assert_eq!(offered_in(cx, &s, s.thread), offered);
