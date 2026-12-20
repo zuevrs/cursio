@@ -29,6 +29,9 @@ mod names_folded_tests;
 // A new schedule says the zone and the Computer that it is given; a change leaves the ones that its entry has.
 #[cfg(test)]
 mod schedule_zone_tests;
+// A Save of an Automation that was opened on an entry is held to that entry at the write: the file is asked in the turn of the write, and a window's copy of it can be a second older.
+#[cfg(test)]
+mod schedule_fence_tests;
 // An entry is found by its name as the reader holds the name up: what changes an entry by its name does not compare in a way of its own.
 #[cfg(test)]
 mod entry_names_tests;
@@ -127,6 +130,47 @@ pub struct ScheduleFields {
     pub machine: Option<String>,
 }
 
+impl ScheduleFields {
+    /// The keys of the form as an entry says them, which is what a form that was opened on this entry shows, and what a Save of it is held to (`Change::UpdateScheduleFrom`). The zone and the Computer are
+    /// not here: a change never writes them, so what they say is no business of a Save.
+    pub fn of_entry(entry: &config::ScheduleConfig) -> ScheduleFields {
+        ScheduleFields {
+            name: config::rig_word(&entry.name),
+            when: entry.when.trim().to_string(),
+            project: entry.project_dir().and_then(held_word),
+            agent: entry.agent_name().and_then(held_word),
+            prompt: entry.prompt_text().and_then(held_word),
+            command: entry.command_text().and_then(held_word),
+            only_if: entry.only_if_text().and_then(held_word),
+            about: entry.about_text().and_then(held_word),
+            queue: entry.on_overlap == config::Overlap::Queue,
+            tz: None,
+            machine: None,
+        }
+    }
+}
+
+/// A word of an entry as a Save is held to it (`Change::UpdateScheduleFrom`): without the spaces at its ends, none where it says nothing, and with one kind of line end, so that the reader of the config and
+/// the editor of the file, which can read a file that was saved with CRLF in two ways, still call the same words the same.
+fn held_word(text: &str) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.replace("\r\n", "\n"))
+}
+
+/// Where an Automation stands when a change asked against another state of it found it moved (`Change::UpdateScheduleFrom`): the entry as the reader of the config takes it, or none where
+/// there is none of that name any more (it was taken out, or called another name, or says what the reader leaves out). It is what a form needs to show what happened without reading the file itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Moved {
+    pub now: Option<config::ScheduleConfig>,
+}
+
+/// Why a write of the config file was not made: the words that say it, and, for a change that found an Automation moved, where it stands now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotWritten {
+    pub words: String,
+    pub moved: Option<Moved>,
+}
+
 /// One change to the file.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
@@ -169,6 +213,11 @@ pub enum Change {
     /// Changes the `[[schedule]]` that is called `name` to say these keys: its comments, and what it says besides (its time zone,
     /// computer, limit, and whether it is on) stay as they are. A refusal as for `AddSchedule`.
     UpdateSchedule { name: String, fields: ScheduleFields },
+    /// `UpdateSchedule` for a change that was made against what the entry said at a time, `was`: it is written only while the entry still says that (the keys of the form: when, agent, command, folder,
+    /// prompt, check, what it is for, what it does on an overlap), and it is told by the file as it is now, in the same turn as the write, not by any copy of it that could be a second old. An entry that
+    /// says something else, or is not there any more, is a refusal that writes nothing and says where it stands (`NotWritten::moved`); a rename of the entry by the case of its letters is no change, and
+    /// neither is a move of the entry in the file, or what it says that the form does not know.
+    UpdateScheduleFrom { name: String, was: ScheduleFields, fields: ScheduleFields },
     /// Takes the `[[schedule]]` that is called `name` out, with the comment that stands over it; the last one takes the list with it.
     RemoveSchedule(String),
     /// Turns a plugin on or off: a plugin of the person's own folder is added to or taken out of `[plugins] enabled` (and, when turned on, out of `disabled`);
@@ -382,6 +431,8 @@ pub enum Pick {
     AddSchedule(ScheduleFields),
     /// The schedule of that name changed in the window.
     UpdateSchedule { name: String, fields: ScheduleFields },
+    /// The schedule of that name changed in the window, from the entry as the form was opened on it (`was`): the file is written only while the entry still says that (`Change::UpdateScheduleFrom`).
+    UpdateScheduleFrom { name: String, was: ScheduleFields, fields: ScheduleFields },
     /// The schedule of that name taken out of the file.
     ForgetSchedule(String),
     /// Whether an agent in a pane may start other agents at all (`[orchestration] enabled`).
@@ -1218,6 +1269,7 @@ impl Pick {
             Pick::BrowserPath(text) => one("", "browser_path", Setting::Text(text.trim().to_string())),
             Pick::AddSchedule(fields) => vec![Change::AddSchedule(fields.clone())],
             Pick::UpdateSchedule { name, fields } => vec![Change::UpdateSchedule { name: name.clone(), fields: fields.clone() }],
+            Pick::UpdateScheduleFrom { name, was, fields } => vec![Change::UpdateScheduleFrom { name: name.clone(), was: was.clone(), fields: fields.clone() }],
             Pick::ForgetSchedule(name) => vec![Change::RemoveSchedule(name.clone())],
             Pick::AgentsMayStartAgents(on) => one("orchestration", "enabled", Setting::Bool(*on)),
             Pick::AgentLevels(levels) => one("orchestration", "max_depth", Setting::Int(i64::from(*levels))),
@@ -2212,6 +2264,50 @@ fn update_schedule(doc: &mut DocumentMut, name: &str, fields: &ScheduleFields) -
     Ok(())
 }
 
+/// The keys of a `[[schedule]]` table that its form knows, as the table says them: the same as `ScheduleFields::of_entry` says of the entry that the reader takes from it (`held_word`).
+fn fields_in(table: &Table) -> ScheduleFields {
+    let text = |key: &str| table.get(key).and_then(Item::as_str).and_then(held_word);
+    ScheduleFields {
+        name: config::rig_word(table.get("name").and_then(Item::as_str).unwrap_or_default()),
+        when: table.get("when").and_then(Item::as_str).unwrap_or_default().trim().to_string(),
+        project: text("project"),
+        agent: text("agent"),
+        prompt: text("prompt"),
+        command: text("command"),
+        only_if: text("only_if"),
+        about: text("about"),
+        queue: table.get("on_overlap").and_then(Item::as_str) == Some("queue"),
+        tz: None,
+        machine: None,
+    }
+}
+
+/// Whether two says of an entry agree on what a Save of its form is held to: not the name (the entry is found by it, as the file holds names up), and not the zone or the Computer (a change never writes them).
+fn same_keys(a: &ScheduleFields, b: &ScheduleFields) -> bool {
+    (&a.when, &a.project, &a.agent, &a.prompt, &a.command, &a.only_if, &a.about, a.queue) == (&b.when, &b.project, &b.agent, &b.prompt, &b.command, &b.only_if, &b.about, b.queue)
+}
+
+/// Whether the `[[schedule]]` called `name` still says what `was` says (`Change::UpdateScheduleFrom`), in the document as the changes before this one left it. If not, why in words, and where the entry stands
+/// now as the reader takes it. The entry is found as `update_schedule` finds the one to change, so what is held to a name here is what is changed under it there.
+fn still_as_asked(doc: &DocumentMut, name: &str, was: &ScheduleFields) -> Result<(), (String, Moved)> {
+    let tables = match doc.as_table().get("schedule") {
+        Some(Item::ArrayOfTables(tables)) => Some(tables),
+        // Not written as tables: `update_schedule` says so, in its own words.
+        Some(_) => return Ok(()),
+        None => None,
+    };
+    let wanted = config::rig_held(name);
+    let table = tables.and_then(|tables| tables.iter().find(|one| one.get("name").and_then(Item::as_str).is_some_and(|there| config::rig_held(there) == wanted)));
+    let words = match table {
+        Some(table) if same_keys(&fields_in(table), was) => return Ok(()),
+        // Said after the path of the file, as the other words of the writer are (`install::rewrite_pausing`).
+        Some(_) => tr_f!("says something else of the [[schedule]] called {name} than when the form was opened, so nothing is written", name = config::rig_word(name)),
+        None => tr_f!("no [[schedule]] in the settings file is called {name}", name = name),
+    };
+    let now = schedules_in(&doc.to_string()).into_iter().find(|one| config::rig_held(&one.name) == wanted);
+    Err((words, Moved { now }))
+}
+
 /// What a table's comment says that is not about the table: the words before the last blank line of what stands over it
 /// (a header of the file, a word over a section). The lines that touch the table are its own.
 fn detached_head(prefix: &str) -> &str {
@@ -2525,10 +2621,17 @@ fn mistake(text: &str, error: &toml_edit::TomlError) -> String {
 /// keeps them where they are, and has what is set after them. A file that was
 /// saved with CRLF at every line end has them still.
 pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
-    crate::atomic_file::edit_keeping_line_ends(text, |lf| apply_lf(lf, changes))
+    apply_telling(text, changes).0
 }
 
-fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
+/// `apply`, and where an Automation stands when a change of it that was asked against another state of it (`Change::UpdateScheduleFrom`) was refused for that.
+fn apply_telling(text: &str, changes: &[Change]) -> (Result<String, String>, Option<Moved>) {
+    let mut moved = None;
+    let made = crate::atomic_file::edit_keeping_line_ends(text, |lf| apply_lf(lf, changes, &mut moved));
+    (made, moved)
+}
+
+fn apply_lf(text: &str, changes: &[Change], moved: &mut Option<Moved>) -> Result<String, String> {
     let mut doc: DocumentMut = text.parse().map_err(|error: toml_edit::TomlError| mistake(text, &error))?;
     let comments_only = doc.iter().next().is_none();
     // Said before anything is set, so that it can be put first.
@@ -2589,6 +2692,15 @@ fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
                 written.push(config::rig_word(&fields.name));
             }
             Change::UpdateSchedule { name, fields } => {
+                update_schedule(&mut doc, name, fields)?;
+                written.push(config::rig_word(&fields.name));
+            }
+            Change::UpdateScheduleFrom { name, was, fields } => {
+                // Asked of the text that is being changed, in the turn of the write: what a window knows of the file may be a second old, and a form that was opened on it more.
+                if let Err((words, found)) = still_as_asked(&doc, name, was) {
+                    *moved = Some(found);
+                    return Err(words);
+                }
                 update_schedule(&mut doc, name, fields)?;
                 written.push(config::rig_word(&fields.name));
             }
@@ -2678,17 +2790,31 @@ pub fn save_in(path: &Path, changes: &[Change]) -> Result<Wrote, String> {
 /// `save_in`, which also leaves the mark of a switch on (`scheduler::save_mark`) for each Automation that the change took from off to on, where the file written is `config_file`, the one that the server reads: a
 /// server that is not running now, and the list of every program, then go on from the switch and not from the last run before the Automation was off.
 fn save_marking(path: &Path, changes: &[Change], config_file: &Path) -> Result<Wrote, String> {
+    save_marking_telling(path, changes, config_file).map_err(|refusal| refusal.words)
+}
+
+/// `save`, for a caller that does more with a refusal than say it: a form that was opened on an Automation is told where the entry stands when the write found it moved (`NotWritten::moved`).
+pub fn save_telling(changes: &[Change]) -> Result<Wrote, NotWritten> {
+    let path = config::config_path();
+    save_marking_telling(&path, changes, &path)
+}
+
+/// `save_marking`, with the refusal as the writer has it.
+fn save_marking_telling(path: &Path, changes: &[Change], config_file: &Path) -> Result<Wrote, NotWritten> {
     // A device or a folder is not a config: it is not written over.
     if let Ok(metadata) = std::fs::metadata(path)
         && !metadata.is_file()
     {
-        return Err(tr_f!("{} is not a file, so nothing is written to it", path.display()));
+        return Err(NotWritten { words: tr_f!("{} is not a file, so nothing is written to it", path.display()), moved: None });
     }
     let mut switched_on = Vec::new();
+    let mut moved = None;
     let wrote = install::rewrite_keeping_first(path, |before| {
         let template = config::template();
         let text = before.unwrap_or(&template);
-        let after = apply(text, changes)?;
+        let (made, found) = apply_telling(text, changes);
+        moved = found;
+        let after = made?;
         // A byte-order mark is not a line of the file: a Unix keeps it in the text (`os_fs::read_text`), the reader of the config drops it, so a save that
         // changed nothing else would be written, with a copy beside it. A change that is made drops the mark, as on Windows.
         let unchanged = after.trim_start_matches('\u{feff}') == text.trim_start_matches('\u{feff}');
@@ -2696,7 +2822,8 @@ fn save_marking(path: &Path, changes: &[Change], config_file: &Path) -> Result<W
             switched_on = crate::scheduler::switched_on(&schedules_in(text), &schedules_in(&after));
         }
         Ok((!unchanged).then_some(after))
-    })?;
+    })
+    .map_err(|words| NotWritten { words, moved: moved.take() })?;
     if matches!(wrote, Wrote::Changed { .. }) && path == config_file {
         let at = crate::scheduler::unix_now();
         for name in &switched_on {

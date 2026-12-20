@@ -324,6 +324,7 @@ pub(super) const LEFT_OUT: &[(&str, &str)] = &[
     ("AddProfile", "its value is a record or a pair that names an entry, a key or a cell and not one value, so a row of this table cannot write it from nothing"),
     ("AddSchedule", "its value is a record or a pair that names an entry, a key or a cell and not one value, so a row of this table cannot write it from nothing"),
     ("UpdateSchedule", "its value is a record or a pair that names an entry, a key or a cell and not one value, so a row of this table cannot write it from nothing"),
+    ("UpdateScheduleFrom", "its value is a record or a pair that names an entry, a key or a cell and not one value, so a row of this table cannot write it from nothing"),
     ("EditorKind", "its value is a record or a pair that names an entry, a key or a cell and not one value, so a row of this table cannot write it from nothing"),
     ("Keys", "its value is a record or a pair that names an entry, a key or a cell and not one value, so a row of this table cannot write it from nothing"),
     ("SelectionBg", "its value is a record or a pair that names an entry, a key or a cell and not one value, so a row of this table cannot write it from nothing"),

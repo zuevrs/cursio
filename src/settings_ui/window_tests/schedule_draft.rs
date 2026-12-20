@@ -291,10 +291,12 @@ fn a_change_shows_what_it_changes_and_an_entry_that_changed_meanwhile_is_not_wri
     drawn(cx, handle);
     assert_eq!(said(cx, &view).matches("    change: ").count(), 1, "{}", said(cx, &view));
     click(cx, handle, "schedule-form-save");
+    // MENDED to the NEW fact, not loosened: a Save of a form that is open on an entry says which entry it stood on (`was`), so that the write can find out whether the file still says it.
     assert_eq!(
         *picked.borrow(),
-        [Pick::UpdateSchedule {
+        [Pick::UpdateScheduleFrom {
             name: "nightly".into(),
+            was: ScheduleFields::of_entry(&meanwhile.schedules.list[0]),
             fields: ScheduleFields { name: "nightly".into(), when: "daily 05:00".into(), command: Some("make".into()), project: Some("~/app".into()), ..Default::default() },
         }]
     );

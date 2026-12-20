@@ -2739,7 +2739,7 @@ impl SettingsView {
     fn pick(&mut self, pick: Pick, cx: &mut Context<Self>) {
         self.problem = None;
         // A choice that is no Save of the form of an Automation leaves no Save to be put back where the write of another fails.
-        if !matches!(pick, Pick::AddSchedule(_) | Pick::UpdateSchedule { .. }) {
+        if !matches!(pick, Pick::AddSchedule(_) | Pick::UpdateSchedule { .. } | Pick::UpdateScheduleFrom { .. }) {
             self.schedules.form.forget_unsaved();
         }
         // A look that is picked is kept by the window, which wears it: what was only tried is no more, so Escape does not come to take it off.

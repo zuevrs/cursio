@@ -59,10 +59,12 @@ fn an_automation_that_has_a_check_opens_with_it_and_with_its_options_open_and_a_
     type_schedule(cx, handle, &view, "when", "weekdays 18:30");
     drawn(cx, handle);
     click(cx, handle, "schedule-form-save");
+    // MENDED to the NEW fact, not loosened: a Save of a form that is open on an entry says which entry it stood on (`was`), so that the write can find out whether the file still says it.
     assert_eq!(
         *picked.borrow(),
-        [Pick::UpdateSchedule {
+        [Pick::UpdateScheduleFrom {
             name: "nightly".into(),
+            was: ScheduleFields::of_entry(&config.schedules.list[0]),
             fields: ScheduleFields {
                 name: "nightly".into(),
                 when: "weekdays 18:30".into(),
@@ -134,10 +136,12 @@ fn the_open_row_says_what_an_automation_is_for_in_its_owners_words_and_a_change_
     type_schedule(cx, handle, &view, "when", "weekdays 18:30");
     drawn(cx, handle);
     click(cx, handle, "schedule-form-save");
+    // MENDED to the NEW fact, not loosened: a Save of a form that is open on an entry says which entry it stood on (`was`), so that the write can find out whether the file still says it.
     assert_eq!(
         *picked.borrow(),
-        [Pick::UpdateSchedule {
+        [Pick::UpdateScheduleFrom {
             name: "nightly".into(),
+            was: ScheduleFields::of_entry(&config.schedules.list[0]),
             fields: ScheduleFields {
                 name: "nightly".into(),
                 when: "weekdays 18:30".into(),

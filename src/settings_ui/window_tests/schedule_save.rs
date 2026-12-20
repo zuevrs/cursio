@@ -104,7 +104,8 @@ fn a_change_that_cannot_be_written_puts_the_form_of_that_entry_back_with_its_wor
     type_schedule(cx, handle, &view, "when", "weekdays 18:30");
     drawn(cx, handle);
     click(cx, handle, "schedule-form-save");
-    assert!(matches!(picked.borrow().as_slice(), [Pick::UpdateSchedule { name, .. }] if name == "nightly"), "{:?}", picked.borrow());
+    // MENDED to the NEW fact, not loosened: the Save of a form that is open on an entry is held to the entry it stood on (`Pick::UpdateScheduleFrom`).
+    assert!(matches!(picked.borrow().as_slice(), [Pick::UpdateScheduleFrom { name, .. }] if name == "nightly"), "{:?}", picked.borrow());
 
     write_failed(cx, handle, &view, "the disk is full");
     let told = said(cx, &view);

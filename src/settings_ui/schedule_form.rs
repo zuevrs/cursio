@@ -515,6 +515,8 @@ pub(super) struct Unsaved {
     zone: Zone,
     drafted: Option<Drafted>,
     more: bool,
+    /// The entry that the Save was asked against (`ScheduleForm::base`): a write that finds the entry moved is told against it, and so is a form that is put back after a write that failed.
+    base: Option<ScheduleConfig>,
 }
 
 /// What a Save found when the Automation that the form changes was no longer what the form opened on (`SettingsView::schedule_late`). It is told over what Save would change, until the form is put away.
@@ -578,6 +580,9 @@ pub(super) struct ScheduleForm {
     pub(super) leaving: bool,
     /// What the form held when Save put it away, until the write is told to have gone through or to have failed (`Unsaved`).
     unsaved: Option<Unsaved>,
+    /// A write found the entry moved and the form was brought up to date on what the FILE said then (`schedule_refused_back`): the copy of the config that the window has may be older than that, so a Save is no
+    /// longer asked against it (`schedule_late`) and the write decides, as it did. Until the form is put away.
+    writer_decides: bool,
     /// What the card of the runs to come was made from and says, to be made again only when what it is made from changes (`preview`).
     card: std::cell::RefCell<Option<(preview::Made, preview::Card)>>,
     /// Each change of a field is a new frame: the lines under the time follow what is typed.
@@ -673,6 +678,7 @@ impl ScheduleForm {
             meanwhile: None,
             leaving: false,
             unsaved: None,
+            writer_decides: false,
             card: std::cell::RefCell::new(None),
             _watch: watch,
         }
@@ -1037,6 +1043,7 @@ impl SettingsView {
         form.editing = editing;
         form.base = base;
         form.meanwhile = None;
+        form.writer_decides = false;
         form.drafted = None;
         // A form that is opened is the person's now: what an earlier Save put away is not put back over it.
         form.unsaved = None;
@@ -1073,6 +1080,7 @@ impl SettingsView {
         form.editing = None;
         form.base = None;
         form.meanwhile = None;
+        form.writer_decides = false;
         form.drafted = None;
         form.note = None;
         form.more = false;
@@ -1145,7 +1153,11 @@ impl SettingsView {
         }
         let mut fields = draft.fields();
         let pick = match self.schedules.form.editing.clone() {
-            Some(name) => Pick::UpdateSchedule { name, fields },
+            // Held to the entry that the form stands on: the copy of the config that the window has (`schedule_late`) can be a second older than the file, and only the write sees the file as it is.
+            Some(name) => match &self.schedules.form.base {
+                Some(base) => Pick::UpdateScheduleFrom { name, was: ScheduleFields::of_entry(base), fields },
+                None => Pick::UpdateSchedule { name, fields },
+            },
             None => {
                 // The zone and the Computer of a new Automation that a message drafted, as they stand in the form; any other new one has this computer's clock and this computer.
                 if let Some(drafted) = &self.schedules.form.drafted {
@@ -1162,7 +1174,7 @@ impl SettingsView {
         };
         // The form is put away for the write, and kept until the write is told: a file that cannot be written puts it back as it was (`schedule_unsaved_back`).
         let form = &self.schedules.form;
-        let unsaved = Unsaved { editing: form.editing.clone(), draft, opened: form.opened.clone(), zone: form.zone.clone(), drafted: form.drafted.clone(), more: form.more };
+        let unsaved = Unsaved { editing: form.editing.clone(), draft, opened: form.opened.clone(), zone: form.zone.clone(), drafted: form.drafted.clone(), more: form.more, base: form.base.clone() };
         self.schedule_close_form(window, cx);
         self.schedules.form.unsaved = Some(unsaved);
         self.pick(pick, cx);
@@ -1172,17 +1184,46 @@ impl SettingsView {
     /// a way out of it still asks before it throws them away. What the config says is as it was, and the page says why (`fail`, told by the shell right after). Nothing happens where no Save is waiting for the
     /// write, or where a form is open already.
     pub(crate) fn schedule_unsaved_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(unsaved) = self.schedules.form.unsaved.take() else { return };
-        if self.schedules.form.open {
+        self.schedule_put_back(window, cx);
+    }
+
+    /// The write of a Save found that the Automation was not what the form stood on, and `moved` says where it stands in the file (`Change::UpdateScheduleFrom`; the shell tells it right after `fail`). The form
+    /// is open again as for any write that failed, and then brought up to date as a Save that finds the entry changed brings it (`schedule_late_against`): what the other change did is in the form where the
+    /// person left a thing alone, what they typed stays, and the lines of what changed are told over what Save would change. The line that the page says besides (`fail`) is not said twice. Whatever the
+    /// other change was, the form now stands on the entry as the file has it, so the next Save is asked against that and is written unless the entry moved again.
+    pub(crate) fn schedule_refused_back(&mut self, moved: &crate::config_edit::Moved, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(draft) = self.schedule_put_back(window, cx) else { return };
+        // The copy that the window has of the config may be older than the file the write read: from here the write decides.
+        self.schedules.form.writer_decides = true;
+        if self.schedule_late_against(moved.now.clone(), &draft, window, cx) {
+            self.problem = None;
             return;
         }
-        let Unsaved { editing, draft, opened, zone, drafted, more } = unsaved;
-        self.schedule_open_form(editing, draft, zone, window, cx);
+        // Nothing that the form says or writes differs between what the person typed and the file (they chose what the other change chose, or it was a thing that the form does not know): there is nothing to tell,
+        // and the next Save is asked against the file as it stands.
+        if let Some(now) = &moved.now {
+            self.schedules.form.base = Some(now.clone());
+        }
+        cx.notify();
+    }
+
+    /// The form that was put away for a Save is open again with what it held (`Unsaved`), and the draft that it had is given back, to be told against what the entry says. None where no Save is waiting for the write,
+    /// or a form is open already.
+    fn schedule_put_back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Draft> {
+        let unsaved = self.schedules.form.unsaved.take()?;
+        if self.schedules.form.open {
+            return None;
+        }
+        let Unsaved { editing, draft, opened, zone, drafted, more, base } = unsaved;
+        self.schedule_open_form(editing, draft.clone(), zone, window, cx);
         let form = &mut self.schedules.form;
         form.drafted = drafted;
         form.opened = opened;
         form.more = more;
+        // The entry that the Save was asked against, and not the window's copy of the moment (it is the same unless the poll has brought a newer one in between).
+        form.base = base;
         cx.notify();
+        Some(draft)
     }
 
     /// Whether a Save of a change finds that the Automation is no longer what the form was opened on, so that it is not to go on: someone else changed it, or took it out, after the form opened (a hand on the file,
@@ -1190,14 +1231,27 @@ impl SettingsView {
     /// the form says or writes brings the form up to date: what the other change did to a thing that the person left alone is in the form, the person's own words stay (`rebase::rebase`), the lines of what the other
     /// change did are told over what Save would change now (`Meanwhile`), and the page is taken to them. That Save writes nothing; the next one does, once it has been read. An entry that was taken out is told so, and
     /// the form stays as it is. What the other change left to the file (a switch, a zone, a Computer, a limit) is not asked about: Save writes none of it. Never for a new Automation, nor for one that the config's
-    /// reader had refused (it has no entry to compare).
+    /// reader had refused (it has no entry to compare). This asks the window's copy of the config, which the shell brings up to date a second after the file changes; a change that came in that second is
+    /// found by the write itself, which asks the file (`Change::UpdateScheduleFrom`) and gives the form back as `schedule_refused_back`.
     fn schedule_late(&mut self, draft: &Draft, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let form = &self.schedules.form;
-        let (Some(name), Some(was)) = (form.editing.as_deref(), form.base.as_ref()) else { return false };
-        let late = match self.config.schedules.list.iter().find(|one| one.name == name) {
-            Some(now) if now == was => return false,
-            Some(now) => match rebase::rebase(was, &form.opened, draft, now) {
-                Some(rebased) => Some((now.clone(), rebased)),
+        // After a write found the entry moved, the form stands on what the file said then, which the window's copy may not have caught up with: the write is what decides, as it did.
+        if form.writer_decides {
+            return false;
+        }
+        let Some(name) = form.editing.as_deref() else { return false };
+        let now = self.config.schedules.list.iter().find(|one| one.name == name).cloned();
+        self.schedule_late_against(now, draft, window, cx)
+    }
+
+    /// `schedule_late` against the entry as it stands now: `now`, which is none where there is none of that name any more.
+    fn schedule_late_against(&mut self, now: Option<ScheduleConfig>, draft: &Draft, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let form = &self.schedules.form;
+        let (Some(_), Some(was)) = (form.editing.as_deref(), form.base.as_ref()) else { return false };
+        let late = match now {
+            Some(now) if now == *was => return false,
+            Some(now) => match rebase::rebase(was, &form.opened, draft, &now) {
+                Some(rebased) => Some((now, rebased)),
                 None => return false,
             },
             None => None,

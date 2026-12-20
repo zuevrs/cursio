@@ -4333,6 +4333,7 @@ a computer needs a name	У компьютера должно быть имя
 `schedule` is not written as [[schedule]] tables, so an automation cannot be changed from here: change it in the file	`schedule` записан не таблицами [[schedule]], поэтому изменить автоматизацию отсюда нельзя: измените её в файле
 a [[schedule]] called {} is in the settings file already	[[schedule]] с именем {} уже есть в файле настроек
 no [[schedule]] in the settings file is called {name}	в файле настроек нет [[schedule]] с именем {name}
+says something else of the [[schedule]] called {name} than when the form was opened, so nothing is written	содержит другое описание [[schedule]] с именем {name}, чем при открытии формы, поэтому ничего не записано
 has a mistake at line {line}, column {column} ({}), which has to be put right first: it is left as it is	содержит ошибку в строке {line}, столбце {column} ({}): сначала её нужно исправить, файл оставлен как есть
 would not be a settings file that Cursio can read after the change ({error})	после этого изменения Cursio не смог бы его прочитать ({error})
 automation "{name}" would not be kept by the reader of the settings file	автоматизация «{name}» не сохранилась бы при чтении файла настроек

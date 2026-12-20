@@ -118,10 +118,12 @@ fn edit_opens_the_form_with_what_the_schedule_says_and_delete_takes_two_presses(
     click(cx, handle, "schedule-form-overlap-queue");
     drawn(cx, handle);
     click(cx, handle, "schedule-form-save");
+    // MENDED to the NEW fact, not loosened: a Save of a form that is open on an entry says which entry it stood on (`was`), so that the write can find out whether the file still says it.
     assert_eq!(
         *picked.borrow(),
-        [Pick::UpdateSchedule {
+        [Pick::UpdateScheduleFrom {
             name: "nightly".into(),
+            was: ScheduleFields::of_entry(&a_schedule().schedules.list[0]),
             fields: ScheduleFields {
                 name: "nightly".into(),
                 when: "weekdays 18:30".into(),

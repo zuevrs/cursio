@@ -2143,13 +2143,19 @@ impl Shell {
         // never of one that failed (`SettingsView::saved`). A save that a pane, the palette or a script asks for is nobody's choice in the settings, and is not listed.
         let asked = settings_window::asked();
         let before = asked.as_ref().map(|_| settings_window::file_text());
-        if let Err(problem) = config_edit::save(changes) {
+        if let Err(refusal) = config_edit::save_telling(changes) {
+            let problem = refusal.words;
             eprintln!("cursio: {problem}");
             let said = problem.clone();
-            // A Save of the form of an Automation that waited for this write is not lost with it: the form is put back as it was, under the line that says why.
+            let moved = refusal.moved;
+            // A Save of the form of an Automation that waited for this write is not lost with it: the form is put back as it was, under the line that says why. One that the write found
+            // moved since the form opened on it (what the window knows of the file can be a second old) is brought up to date on the file as the write read it, with what was typed kept.
             self.in_settings_window(cx, |settings, window, cx| {
                 settings.fail(said, cx);
-                settings.schedule_unsaved_back(window, cx);
+                match &moved {
+                    Some(moved) => settings.schedule_refused_back(moved, window, cx),
+                    None => settings.schedule_unsaved_back(window, cx),
+                }
             });
             if let Some(sheet) = &self.customize {
                 sheet.update(cx, |sheet, cx| sheet.fail(problem.clone(), cx));
