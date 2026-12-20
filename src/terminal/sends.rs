@@ -612,6 +612,27 @@ mod tests {
     }
 
     #[test]
+    fn a_word_from_the_server_that_comes_late_takes_the_card_of_the_message_away_and_changes_nothing_of_one_that_was_taken() {
+        let mut book = Sends::default();
+        let (one, two) = (Attempt::next(), Attempt::next());
+        book.follow(sent(one, "one", &[]));
+        book.follow(sent(two, "two", &[]));
+        assert_eq!(book.settle(one, Outcome::Unsure), Some(Doubt::Unsure));
+        assert_eq!(book.settle(two, Outcome::Unsure), Some(Doubt::Unsure));
+        assert_eq!(book.offered(&Who::default()).len(), 2, "the line ended before either was known to be read, and both are on the card");
+        // The server's word on the first comes after the line told that it may not have arrived: the card for it goes, and it stays as one that was read until the rows show it.
+        assert_eq!(book.settle(one, Outcome::Heard), None);
+        let on_the_card: Vec<Attempt> = book.offered(&Who::default()).iter().map(|sent| sent.attempt).collect();
+        assert_eq!(on_the_card, [two]);
+        assert_eq!(book.accepted_len(), 1);
+        // The person pressed the card of the second before its word came: it is theirs again, and the word that comes after finds nothing of it to settle. Nothing is said again by itself.
+        let id = book.offered(&Who::default())[0].trace.id.clone();
+        assert!(book.take_by_id(&id).is_some());
+        assert_eq!(book.settle(two, Outcome::Heard), None);
+        assert_eq!((book.len(), book.accepted_len()), (0, 1), "the message that was taken is not brought back by a word that comes after it");
+    }
+
+    #[test]
     fn the_message_that_comes_back_first_can_be_looked_at_and_stays_in_the_book_until_it_is_taken() {
         let mut book = Sends::default();
         let (one, two) = (Attempt::next(), Attempt::next());

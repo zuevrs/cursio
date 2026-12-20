@@ -234,6 +234,48 @@ fn a_computer_that_slept_or_a_window_that_was_shut_across_the_moment_holds_the_m
 }
 
 #[test]
+fn a_sleep_too_short_for_the_look_to_show_it_still_holds_a_message_that_came_due_across_it() {
+    let thread = Thread::as_written();
+    // A window that was held up and looked again twenty seconds after the moment is on time: the look alone cannot tell that from a sleep of that length.
+    let mut stalled = Book::default();
+    stalled.set(on_the_clock(NOON)).unwrap();
+    stalled.saw(NOON - 1);
+    assert!(look_at(&mut stalled, &thread, NOON + 20).is_some(), "a stall is no sleep, and the message goes as late as the look was");
+    // The same look after a wake that the clocks told of is not: nothing is said that came due across a sleep, however short it was.
+    let mut slept = Book::default();
+    slept.set(on_the_clock(NOON)).unwrap();
+    slept.saw(NOON - 1);
+    slept.woke();
+    assert_eq!(look_at(&mut slept, &thread, NOON + 20), None);
+    assert_eq!(slept.item().and_then(Later::held), Some(&Held::Overdue));
+    assert_eq!(look_at(&mut slept, &thread, NOON + 21), None, "a hold is not looked at again");
+    assert!(slept.say_now("a-1", NOON + 30).is_some(), "the person's own press says it, as it does for any message that is held");
+    // A sleep that ended before the moment is no matter: the look that follows it is remembered as any other, and the moment is on time.
+    let mut early = Book::default();
+    early.set(on_the_clock(NOON)).unwrap();
+    early.saw(NOON - 100);
+    early.woke();
+    early.saw(NOON - 59);
+    assert!(look_at(&mut early, &thread, NOON).is_some());
+}
+
+#[test]
+fn the_clocks_tell_a_sleep_that_a_look_cannot_and_so_does_a_return_that_was_told() {
+    let (wall, kept) = (SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000), Instant::now());
+    let mut wakes = Wakes::default();
+    let mut look = |wall_secs: u64, kept_secs: u64, returns: u64| wakes.look(wall + Duration::from_secs(wall_secs), kept + Duration::from_secs(kept_secs), returns);
+    assert!(!look(0, 0, 0), "the first look has none before it");
+    assert!(!look(1, 1, 0), "a second that both clocks counted");
+    assert!(!look(121, 121, 0), "two minutes in which the window was held up: both clocks counted them, and a stall is no sleep");
+    assert!(look(141, 122, 0), "the wall clock went on by nineteen seconds that the other did not count: the computer slept");
+    assert!(!look(142, 123, 0), "the look after it is of the second since");
+    assert!(!look(150, 128, 0), "a few seconds between the clocks is a clock that was set a little, and no sleep");
+    assert!(look(151, 129, 1), "a return that was told since the look before is one that the computer made, whatever the clocks say");
+    assert!(!look(152, 130, 1), "and it is told once");
+    assert!(!look(100, 131, 1), "a wall clock that was set back is no sleep");
+}
+
+#[test]
 fn what_changed_since_it_was_written_holds_it_and_says_which() {
     let message = on_the_clock(NOON);
     let held = |thread: &Thread| verdict(&message, &thread.look(NOON), Some(NOON - 1), nothing_changed);
@@ -380,6 +422,21 @@ fn two_looks_in_one_moment_and_two_windows_say_it_once() {
     assert!(book.is_empty());
     assert!(!book.said("a-1"), "it is the Thread's message now, and a second word of it is no word");
     assert_eq!(look_at(&mut book, &thread, NOON + 2), None);
+}
+
+#[test]
+fn a_copy_that_another_window_dealt_with_goes_without_a_word_and_is_never_said() {
+    let thread = Thread::as_written();
+    let mut book = Book::default();
+    assert!(!book.overtaken(), "there is nothing to let go of");
+    book.set(on_the_clock(NOON)).unwrap();
+    assert_eq!(look_at(&mut book, &thread, NOON - 1), None);
+    let revision = book.rev();
+    assert!(book.overtaken());
+    assert!(book.is_empty());
+    assert_ne!(book.rev(), revision, "the book changed, as it does for a cancel");
+    assert_eq!(look_at(&mut book, &thread, NOON), None, "nothing is left to say at the moment");
+    assert!(!book.overtaken(), "a second word finds nothing");
 }
 
 #[test]

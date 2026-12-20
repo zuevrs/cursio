@@ -16,6 +16,8 @@
 //! - It is said at most once. A look that finds a message due marks it as being said BEFORE it is handed over (`Book::look`), so a second look, a second window (`later_kept::claim`) or a press
 //!   of Cancel that comes after finds it taken; a window that ends in between leaves it as one that may have been said (`Held::Unknown`), which is never said again by itself. After the hand-over
 //!   the message is the Thread's ordinary one and its fate is the Thread's own book (`send_policy`, `chat_ui::unsent`).
+//! - A window that still holds a copy of a message that another window cancelled, took back to change or said finds the file without it at the moment and lets the copy go, never saying it
+//!   (`Book::overtaken`).
 //!
 //! Where words are needed (a refusal, a hold) this file has only the kinds; the window says them.
 
@@ -24,9 +26,11 @@ use crate::scrollsave::SavedChip;
 use crate::send_policy::{self, Facts, FileProblem, KeptFile, Moved, Refusal, Who};
 use crate::zone::{DAY, Unix, Wall, Zone};
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant, SystemTime};
 
 /// How long, in seconds, the window may go without a look across the moment of a message before the message is held instead of said: a computer that slept, a window that did not run. The
-/// window looks about every second, and a busy computer or a window that is not in front stalls for less than this; the lateness of a message that is said is never more than this either.
+/// window looks about every second, and a busy computer or a window that is not in front stalls for less than this; the lateness of a message that is said is never more than this either. A sleep
+/// that is shorter than this does not show in the look, which cannot tell it from a stall: the clocks of the window tell it (`Wakes`), and the window says so to the book (`Book::woke`).
 pub const MOST_QUIET: i64 = 90;
 
 /// How far ahead a message may be set, in seconds: two weeks. What is further is a mistake in typing, or a plan that belongs to an Automation.
@@ -565,6 +569,13 @@ impl Book {
         self.before = Some(now);
     }
 
+    /// The computer slept, or came back after its link was lost, since the look before this one (`Wakes`): that look does not tell that the window was awake across a moment that comes now, however
+    /// short the sleep was, so a message whose moment is first looked at after it is held as late and never said. A sleep that ended before the moment is no matter: the look that follows it is
+    /// remembered as any other (`saw`) and the ones after it are on time.
+    pub fn woke(&mut self) {
+        self.before = None;
+    }
+
     /// A look at `now`: a message whose moment has come is taken to be said (and marked as being said, so that no look after this one and no press after it takes it again), held for the person
     /// where something changed or it is late, or left to wait. What is returned is the message to hand to the line, and the caller writes the file BEFORE it does. Each look is remembered, for the
     /// next one to tell whether the window went quiet across a moment.
@@ -621,6 +632,16 @@ impl Book {
         }
     }
 
+    /// The message that waits was cancelled, taken back to be changed or said in another window, which wrote the file: this copy is out of date and goes without a word, as nothing was handed over
+    /// from it. Whether there was one.
+    pub fn overtaken(&mut self) -> bool {
+        if self.item.take().is_none() {
+            return false;
+        }
+        self.rev += 1;
+        true
+    }
+
     /// The line did not take the message that was handed to it: it never left, and it is held for the person.
     pub fn refused(&mut self, id: &str, now: Unix) {
         if let Some(later) = self.item.as_mut().filter(|later| later.id == id && later.is_sending()) {
@@ -637,6 +658,29 @@ pub enum TooLate {
     Sending,
     /// There is no such message (it went, or was let go of by another press).
     Gone,
+}
+
+// ---- the computer that was away ---------------------------------------------------------------------------------------------
+
+/// How far, between two looks, the wall clock may go on beyond the clock that stops in sleep before the computer is taken to have slept: a clock that the network set a little is no sleep.
+const SLEPT: Duration = Duration::from_secs(5);
+
+/// What a window knows of its computer being away between two looks: both clocks and the number of the last return (`returns`: a wake that the system told, or a link that came back after it was lost) at
+/// the look before. A look that finds a message due cannot tell a window that was held up for a while (busy, or not in front) from one whose computer slept for as long, so the clocks tell it: the wall
+/// clock goes on in a sleep and the other does not. It is asked at EVERY look, a due one or not, so that what it says is about the time between two looks and never about the one before.
+#[derive(Debug, Default)]
+pub struct Wakes {
+    last: Option<(SystemTime, Instant, u64)>,
+}
+
+impl Wakes {
+    /// A look: `wall` is the wall clock, `kept` the clock that stops in sleep, and `returns` the number of the last return that was told. Whether the computer slept, or came back, since the look before:
+    /// the wall clock went on by more than `SLEPT` beyond the other, or a return was told in between. The first look has none before it and says no.
+    pub fn look(&mut self, wall: SystemTime, kept: Instant, returns: u64) -> bool {
+        let Some((was_wall, was_kept, was_returns)) = self.last.replace((wall, kept, returns)) else { return false };
+        let went_on = wall.duration_since(was_wall).unwrap_or_default();
+        returns != was_returns || went_on.saturating_sub(kept.saturating_duration_since(was_kept)) > SLEPT
+    }
 }
 
 #[cfg(test)]

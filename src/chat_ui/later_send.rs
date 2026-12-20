@@ -52,6 +52,8 @@ pub(super) struct Kept {
     read: Vec<String>,
     /// The pane and the session that the keys were last made for: they are asked for again only when one changed.
     keyed: Option<(u32, String)>,
+    /// What tells, from one look to the next, that the computer slept or came back (`send_later::Wakes`).
+    wakes: send_later::Wakes,
 }
 
 /// What the Thread is at a look, as the rules ask it (`send_later::Look`).
@@ -383,15 +385,24 @@ impl ChatView {
     // ---- the moment ------------------------------------------------------------------------------------------------------
 
     /// A look at the message that waits, from the window's tick. `now` is the clock of the limits (`limits::now`), which a script holds still. A message whose moment has not come is left alone (the look
-    /// is remembered: the next one tells whether the window went quiet across the moment); one whose moment has come is asked again and goes, or is held.
+    /// is remembered: the next one tells whether the window went quiet across the moment); one whose moment has come is asked again and goes, or is held. A computer that slept, or came back after its link
+    /// was lost, between this look and the one before is told to the book at every look (`send_later::Wakes`): a sleep that was too short for the look to show it holds a message that came due across it too.
     pub(crate) fn later_look(&mut self, now: i64, cx: &mut Context<Self>) {
         self.later_adopt(cx);
         if self.at_time.book.is_empty() {
             return;
         }
+        let returns = crate::returns::back().map_or(0, |back| back.number);
+        if self.at_time.wakes.look(std::time::SystemTime::now(), std::time::Instant::now(), returns) {
+            self.at_time.book.woke();
+        }
         let due = self.at_time.book.item().is_some_and(|later| later.is_waiting() && now >= later.due);
         if !due {
             self.at_time.book.saw(now);
+            return;
+        }
+        if self.later_overtaken(cx) {
+            self.later_let_go_of_copy(cx);
             return;
         }
         let thread = self.later_now(cx);
@@ -409,6 +420,27 @@ impl ChatView {
             }
             None => {}
         }
+    }
+
+    /// Whether another window has dealt with the message that waits here since this one wrote it: the file under every key of this Thread held it, and holds nothing of it now, so it was cancelled, taken back to
+    /// be changed or said there. Where this window's own last write did not reach the disk (`later_save_now`) there is no file to look for, and the message is this window's alone.
+    fn later_overtaken(&self, cx: &App) -> bool {
+        let (Some(state), Some(later)) = (crate::scrollsave::draft_state_dir(), self.at_time.book.item()) else { return false };
+        if self.at_time.saved != self.at_time.book.rev() {
+            return false;
+        }
+        self.draft_keys_all(cx).iter().all(|key| !later_kept::read_in(&state, std::slice::from_ref(key)).iter().any(|found| found.id == later.id))
+    }
+
+    /// The copy of a message that another window dealt with (`later_overtaken`) goes without a word, and nothing is said from it. Nothing is written either: the file is that window's, and what it holds now (a
+    /// message that was set after the cancel) is taken in as a window that has just begun takes it.
+    fn later_let_go_of_copy(&mut self, cx: &mut Context<Self>) {
+        self.at_time.book.overtaken();
+        self.at_time.saved = self.at_time.book.rev();
+        self.at_time.read.clear();
+        self.at_time.keyed = None;
+        self.later_adopt(cx);
+        cx.notify();
     }
 
     /// The message is handed to the line. Two windows may hold the same message: the one that makes its claim first says it, and the other finds it taken and holds it. The file has `Sending` BEFORE the

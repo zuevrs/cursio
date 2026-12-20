@@ -133,6 +133,28 @@ fn a_computer_that_slept_across_the_moment_holds_the_message_for_the_person_who_
 }
 
 #[gpui_kit::test]
+fn a_return_of_the_computer_across_the_moment_holds_the_message_though_the_looks_on_both_sides_were_close(cx: &mut TestAppContext) {
+    let (_drafts, _guard, handle, _terminal, view) = thread(cx, "later-woke");
+    crate::returns::start_over();
+    cx.update_window(handle, |_, window, cx| {
+        set_for(&view, "run the nightly build", "in 30m", NOW, window, cx).expect("it is set");
+        ticks(&view, NOW, NOW + 1800, cx);
+        // The computer slept for a few seconds across the moment, and the system said that it woke: the look after it is a minute after the one before, as late as a busy window's, which says a message.
+        crate::returns::make_one(crate::returns::Signal::Woke);
+        look(&view, NOW + 1800, cx);
+        assert_eq!(held(&view, cx), Some(Held::Overdue), "the window was told of the return, so the moment that came across it is not kept");
+        assert_eq!(said_count(), 0, "and nothing went to the agent by itself");
+        assert!(view.update(cx, |view, cx| view.later_strip(false, cx)).is_some(), "the card over the field says it was held");
+        // The person's own press says it, once.
+        let id = view.read(cx).later_item().map(|later| later.id.clone()).unwrap();
+        view.update(cx, |view, cx| view.later_say_now(&id, cx));
+        assert_eq!(said_words(), ["run the nightly build"]);
+        assert!(view.read(cx).later_item().is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn a_changed_model_or_mode_holds_the_message_and_it_is_said_only_on_the_persons_word(cx: &mut TestAppContext) {
     let (_drafts, _guard, handle, terminal, view) = thread(cx, "later-rights");
     cx.update_window(handle, |_, window, cx| {
@@ -364,6 +386,27 @@ fn two_windows_that_wake_together_say_it_once_because_one_of_them_finds_the_clai
         look(&view, NOW + 1800, cx);
         assert_eq!(said_count(), 0, "this window does not say what the other one said");
         assert_eq!(held(&view, cx), Some(Held::Unknown));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_message_that_another_window_cancelled_is_not_said_by_the_window_that_still_holds_a_copy(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("later-overtaken");
+    forget_told();
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![settings("sonnet", "default")]);
+    cx.update_window(handle, |_, window, cx| {
+        set_for(&view, "close the ticket", "in 30m", NOW, window, cx).expect("it is set");
+        ticks(&view, NOW, NOW + 1800, cx);
+        // The other window of the same Thread cancelled it: what it did stands in the file, which holds nothing of it now.
+        let keys = view.read(cx).draft_keys_all(cx);
+        later_kept::clear_in(drafts.path(), &keys);
+        look(&view, NOW + 1800, cx);
+        assert_eq!(said_count(), 0, "a copy that is out of date says nothing");
+        assert!(view.read(cx).later_item().is_none(), "it is let go of with no card over the field: the person cancelled it");
+        assert!(later_kept::read_in(drafts.path(), &keys).is_empty(), "and nothing is written over what the other window left");
+        look(&view, NOW + 1801, cx);
+        assert_eq!(said_count(), 0);
     })
     .unwrap();
 }
