@@ -341,6 +341,16 @@ fn a_task_in_the_thread(sentence: &str) -> crate::task_find::hit::Hit {
     crate::task_find::hit::Hit { source: Source::Message(Box::new(message_that_says("token"))), ..hit("task-1", sentence, Part::Reply) }
 }
 
+/// Back after a task was picked in the one search: the search is in front again as it was left, as it is after a message that was picked in it. Escape puts it away, and the next Back is the place that the person came
+/// from.
+fn back_through_the_search(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
+    run(cx, handle, workspace, |ws, window, cx| ws.nav_go(false, window, cx));
+    assert!(cx.update(|cx| workspace.read(cx).palette.is_some()), "the first Back brings the search in front");
+    handle.update(cx, |_, window, cx| window.dispatch_keystroke(gpui_kit::Keystroke::parse("escape").expect("a key"), cx)).expect("the window is open");
+    cx.run_until_parked();
+    run(cx, handle, workspace, |ws, window, cx| ws.nav_go(false, window, cx));
+}
+
 #[gpui_kit::test]
 fn a_pick_goes_to_the_message_that_said_the_words_in_the_pane_that_holds_the_thread_and_back_returns_with_the_drafts_as_they_were(cx: &mut TestAppContext) {
     let home = TestHome::new("tasks-jump");
@@ -366,7 +376,8 @@ fn a_pick_goes_to_the_message_that_said_the_words_in_the_pane_that_holds_the_thr
     assert_eq!(lit_in(cx, &workspace, 1).as_deref(), Some("The token is old."), "at the message that said the words");
     assert_eq!(cx.update(|cx| workspace.read(cx).tabs.len()), 1, "a pane that holds the Thread is brought to the front, and no second one is opened");
     assert!(cx.update(|cx| workspace.read(cx).nav_can(false)), "there is a way back");
-    run(cx, handle, &workspace, |ws, window, cx| ws.nav_go(false, window, cx));
+    // Mended to the new fact: a task that is picked keeps its search for Back as a message does, so the first Back brings the search in front and the place before comes with the next one (it was the first).
+    back_through_the_search(cx, handle, &workspace);
     assert_eq!(focused(cx, &workspace), 2, "Back is where the person was");
     assert_eq!((draft_of(cx, &workspace, 2), draft_of(cx, &workspace, 1)), ("half a sentence".to_string(), "another draft".to_string()), "what was written is as it was");
 }
@@ -390,7 +401,8 @@ fn a_jump_to_a_task_and_the_way_back_leave_what_is_selected_in_the_fields_as_it_
     assert_eq!(focused(cx, &workspace), 1);
     assert_eq!(selection_in(cx, &workspace, 1), 8..13, "the field of the Thread that was gone to keeps what was selected in it");
 
-    run(cx, handle, &workspace, |ws, window, cx| ws.nav_go(false, window, cx));
+    // Mended to the new fact: the first Back brings the search that the row was picked in in front, and the place before comes with the next one (it was the first).
+    back_through_the_search(cx, handle, &workspace);
     assert_eq!(focused(cx, &workspace), 2);
     assert_eq!((selection_in(cx, &workspace, 2), selection_in(cx, &workspace, 1)), (5..6, 8..13), "and so does the one that the person was in");
 }
@@ -556,7 +568,8 @@ fn over_the_real_way_in_a_pick_goes_to_the_message_in_the_pane_of_the_thread_and
     assert_eq!(focused(cx, &workspace), 1, "the Thread that did the task is in front");
     assert_eq!(lit_in(cx, &workspace, 1).as_deref(), Some("The token is old."), "at the message that said the words");
     assert_eq!(cx.update(|cx| workspace.read(cx).tabs.len()), 1, "no second Thread was opened");
-    run(cx, handle, &workspace, |ws, window, cx| ws.nav_go(false, window, cx));
+    // Mended to the new fact: the first Back brings the search that the row was picked in in front, and the place before comes with the next one (it was the first).
+    back_through_the_search(cx, handle, &workspace);
     assert_eq!(focused(cx, &workspace), 2, "Back is where the person was");
     assert_eq!((draft_of(cx, &workspace, 2), draft_of(cx, &workspace, 1)), ("half a sentence".to_string(), "another draft".to_string()), "what was written is as it was");
 }

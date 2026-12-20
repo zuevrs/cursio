@@ -84,6 +84,8 @@ pub(super) struct Goto {
     scope: Option<(u64, u64, Arc<session_index::Scope>)>,
     /// The pane that the Thread of the message that was picked last in the search is in: what Back asks before it brings the search back (`nav_history`).
     pub(super) found_in: Option<PaneId>,
+    /// The search that a task is being picked in, for the length of the pick only: the door of the tasks answers after the search is put away, and `open_found_task` takes the page along to keep it for Back (`task_opened`).
+    pub(super) task_search: Option<Entity<Palette>>,
     /// The lines of the files that the search listed when one of them was picked, and which of them that was (`text_hits.rs`).
     pub(super) text_hits: Option<super::text_hits::TextHits>,
     /// What was typed in the one search when it was put away last, for the palette that opens with it (`palette_keeps_text`, b3632). Only in the window's memory: nothing of it is written.
@@ -140,6 +142,7 @@ impl Goto {
             here_made: 0,
             scope: None,
             found_in: None,
+            task_search: None,
             text_hits: None,
             typed: String::new(),
             waiting_messages: Vec::new(),
@@ -944,14 +947,18 @@ impl Workspace {
     /// The door that found the task judges it again first (`Tasks::open`): a task that may not be looked at now is said so in a line, and no other Thread is opened in its place. The Thread is then
     /// opened as a found message is (`open_found_words`), but its account is not asked again of the scope of the search, which has it as of the last read of the Threads: a pane that has it comes to
     /// the front as it is, and what stands in the field of any pane is left alone. The door answers after a while, so the account that the Thread works on is noted as the row is pressed and asked again
-    /// when the answer comes (`task_opened`).
+    /// when the answer comes (`task_opened`), and so is the search that the row was picked in (`Goto::task_search`), for Back to bring in front again once the Thread is open.
     pub(super) fn open_found_task(&mut self, hit: &crate::task_find::hit::Hit, own_screen: bool, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(door) = self.goto.tasks.clone() else {
             cx.emit(WorkspaceEvent::Tell(crate::task_find::words::no_door().to_string()));
             return;
         };
-        // Where the person is as the row is pressed, and the account of its Thread: the door answers after a while, and the answer takes them nowhere if they have gone on or the account was turned (`task_opened`).
-        let pressed = Pressed { at: self.tabs.get(self.active).map(|tab| (tab.id, tab.focused)), on: crate::assistant_find::access::AccountAtPress::of(hit) };
+        // Where the person is as the row is pressed, the account of its Thread and the search it was picked in: the door answers after a while, and the answer takes them nowhere if they have gone on or the account was turned (`task_opened`).
+        let pressed = Pressed {
+            at: self.tabs.get(self.active).map(|tab| (tab.id, tab.focused)),
+            on: crate::assistant_find::access::AccountAtPress::of(hit),
+            search: self.goto.task_search.take(),
+        };
         let hit = hit.clone();
         cx.spawn_in(window, async move |this, cx| {
             let opened = cx.background_executor().spawn(async move { door.open(&hit) }).await;
@@ -964,8 +971,9 @@ impl Workspace {
     /// late answer, which would take the keyboard into another Thread with their words still to be typed: a line says that nothing was opened. Nor is a Thread opened when the account that its agent works
     /// on was turned since the row was pressed (`AccountAtPress`), for the door judged the task before that and what it answers is a Thread of the account that was left: the line is the one for a Thread that
     /// this window does not look through, and the Threads and their words are read again at the next look, which finds the tasks of the account now in use. An account that was turned and turned back is the one
-    /// that the row was pressed on, and the Thread is opened. The way back is kept by what opens the Thread (`open_found_message`, `resume_found`), as it is for any result of the search; a task that was
-    /// refused moved nobody, so it keeps nothing.
+    /// that the row was pressed on, and the Thread is opened. Nor is it opened when the folder of the Thread is no place of a project that this window lists any more, though it was when the Threads were last read
+    /// (`lists_the_place_of`): the same line, and the same reading again. The way back is kept by what opens the Thread (`open_found_message`, `resume_found`), as it is for any result of the search, and the search
+    /// that the row was picked in is kept with it, as it is for a message (`keep_the_search`); a task that was refused moved nobody, so it keeps nothing.
     fn task_opened(
         &mut self,
         opened: Result<crate::task_find::hit::Source, crate::task_find::hit::Gone>,
@@ -976,12 +984,21 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         use crate::task_find::hit::{Gone, Source};
+        let Pressed { at, on, search } = pressed;
         let now = self.tabs.get(self.active).map(|tab| (tab.id, tab.focused));
-        if now != pressed.at {
+        if now != at {
             cx.emit(WorkspaceEvent::Tell(crate::task_find::words::moved_on().to_string()));
             return;
         }
-        if matches!(opened, Ok(Source::Message(_) | Source::Thread { .. })) && pressed.on.is_some_and(|on| on.turned()) {
+        // Where the Thread of the answer lies, for the two questions that the wait may have changed the answer to: its account, and its project.
+        let place = match &opened {
+            Ok(Source::Message(found)) => Some((found.product, found.id.as_str(), found.cwd.as_str())),
+            Ok(Source::Thread { product, id, cwd, .. }) => Some((*product, id.as_str(), cwd.as_str())),
+            Ok(Source::Nowhere) | Err(_) => None,
+        };
+        if let Some((product, id, folder)) = place
+            && (on.as_ref().is_some_and(|on| on.turned()) || !self.lists_the_place_of(product, id, folder, cx))
+        {
             self.goto.words_stale();
             self.goto.forget_sessions();
             cx.emit(WorkspaceEvent::Tell(not_looked_through()));
@@ -989,16 +1006,52 @@ impl Workspace {
         }
         let gone = match opened {
             // The door judged the account of the task a moment ago, against the account in use now (`Tasks::open`).
-            Ok(Source::Message(found)) => return self.open_found_message(&found, true, own_screen, beside, window, cx),
+            Ok(Source::Message(found)) => {
+                self.open_found_message(&found, true, own_screen, beside, window, cx);
+                let pane = self.goto.found_in.take();
+                self.keep_the_search(search, pane, on);
+                return;
+            }
             Ok(Source::Thread { product, id, cwd, title }) => {
                 let past = sessions::Past { product, id, title, cwd: PathBuf::from(cwd), at: UNIX_EPOCH, file: None, archived: false, named: false };
                 let as_chat = !own_screen && product.resume_as_chat(&past.id).is_some();
-                return self.resume_found(&past, as_chat, beside, window, cx);
+                self.resume_found(&past, as_chat, beside, window, cx);
+                // The Thread is in the pane that holds it now: the one that was started, or the one that held it and came to the front.
+                let pane = self.holder_of_session(PaneId::MAX, &past.id, cx).map(|holder| holder.pane);
+                self.keep_the_search(search, pane, on);
+                return;
             }
             Ok(Source::Nowhere) => Gone::NoThread,
             Err(gone) => gone,
         };
         cx.emit(WorkspaceEvent::Tell(crate::task_find::words::gone(&gone)));
+    }
+
+    /// The search that a task was picked in is kept for Back, as the one that a message was picked in is (`PaletteEvent::Run`): `pane` is the pane that the Thread of the task came to, none where nothing was
+    /// opened, and `on` the account that the row was pressed on, which Back asks again before it brings the search in front (`nav_go`). The person may have opened a search of their own, or gone to another place with
+    /// a pick of it, while the door answered: what they have in front or were given since is theirs, and nothing is put in its place.
+    fn keep_the_search(&mut self, search: Option<Entity<Palette>>, pane: Option<PaneId>, on: Option<crate::assistant_find::access::AccountAtPress>) {
+        if self.palette.is_some() || self.nav.search_return.is_some() {
+            return;
+        }
+        self.nav.search_return = search.zip(pane).map(|(page, pane)| (page, pane, nav_history::Picked::Task(on)));
+    }
+
+    /// Whether the folder of a Thread is a place of a project that this window lists now, or the Thread is one that Cursio began. The scope of the search (`words_scope`) is as old as the last read of the Threads,
+    /// and a project may have been taken out of the lists, or the tab and the pane that stood for it closed, since: a pick that waited for the door is held to the projects as they are when it is carried out
+    /// (`task_opened`). The places of a project are those that the last read found for it (its folder and its Worktrees), and a project that is listed now and was not then has its folder alone, for nothing is read
+    /// from the disk here. Where no read has come, nothing is known of where the Threads lie and the Thread is gone to as it stands (`words_scope`).
+    fn lists_the_place_of(&mut self, product: sessions::Product, id: &str, folder: &str, cx: &gpui_kit::App) -> bool {
+        let Some(scope) = self.words_scope() else { return true };
+        if !scope.fenced || scope.begun.contains(&(product.key().to_string(), id.to_string())) {
+            return true;
+        }
+        let folder = Path::new(folder);
+        self.scope_projects(cx).iter().any(|root| {
+            let read = scope.projects.iter().find(|(known, _)| known == root);
+            let places = read.map_or(std::slice::from_ref(root), |(_, places)| places.as_slice());
+            places.iter().any(|place| crate::os_fs::is_within(folder, place))
+        })
     }
 
     /// What follows a session that was opened from the one search, as it follows one that was opened from the panel: a session that has a
@@ -1015,11 +1068,12 @@ impl Workspace {
     }
 }
 
-/// What a press on the row of a task keeps until the door of the tasks has answered (`Workspace::open_found_task`): where the person was, as the tab and the pane that had the keyboard, and the account that the
-/// Thread of the row works on. None where the account cannot be asked of the row (the agent has no Threads that Cursio knows).
+/// What a press on the row of a task keeps until the door of the tasks has answered (`Workspace::open_found_task`): where the person was, as the tab and the pane that had the keyboard, the account that the
+/// Thread of the row works on (none where it cannot be asked of the row: the agent has no Threads that Cursio knows), and the search that the row was picked in, where it was picked in one.
 struct Pressed {
     at: Option<(u64, PaneId)>,
     on: Option<crate::assistant_find::access::AccountAtPress>,
+    search: Option<Entity<Palette>>,
 }
 
 /// What a line says of a Thread that the search listed and that this window does not look through now: the project was taken out of the lists, or the account that is in use is another's.

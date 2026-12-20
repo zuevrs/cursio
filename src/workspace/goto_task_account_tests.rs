@@ -2,16 +2,19 @@
 //! that time, and what the door judged is then a Thread of the account that was left. It is not opened whichever Thread the answer names, nothing is opened in its place, a line says that this window does not
 //! look through it, and the next search reads again; an account that was turned and turned back is the one that the row was pressed on; the account that a project was given is the one its Threads are held to;
 //! and Return does what a click does, after which the search is asked again and goes to the Thread of the account in use. What is opened afterwards is the very Thread that the door answered for the row, in a tab
-//! of its own or in the pane that holds it, at the message that the row says, with the way back to where the person was; a pane that holds the Thread of the account that was left is not brought to the front. The
-//! panes are stand-ins, no agent runs, and the accounts are folders of a scratch place (`goto_search_tests::TwoAccounts`). The door is the stand-in of `task_find`, made slow where a test needs the account to be
-//! turned while it judges.
+//! of its own or in the pane that holds it, at the message that the row says, with the way back to where the person was; a pane that holds the Thread of the account that was left is not brought to the front. A task
+//! that was gone to leaves the search that it was picked in whole behind it, and Back brings that in front again as it was left, its words and its filter, once, as it does for a message, unless the account was
+//! turned since; and an answer for a Thread whose folder is no place of a project that the window lists when the answer comes is turned away as one of another account is, though the Threads were read when it was
+//! listed. The panes are stand-ins, no agent runs, and the accounts are folders of a scratch place (`goto_search_tests::TwoAccounts`). The door is the stand-in of `task_find`, made slow where a test needs the
+//! account to be turned while it judges.
 
 use super::super::agent_door_tests::{begins_a_thread, window_of};
 use super::super::door_tests::{quiet_workspace, tab_of};
 use super::super::float_window_tests::run;
 use super::super::popover_kit::window;
-use super::goto_search_tests::{TwoAccounts, is_read_again, press, reads_the_threads_in, said_by_the_search, tabs_of, tell_lines, thread_at};
+use super::goto_search_tests::{TwoAccounts, goes_back, is_read_again, press, reads_the_threads_in, said_by_the_search, tabs_of, tell_lines, thread_at};
 use super::*;
+use crate::assistant_find::access::AccountAtPress;
 use crate::chat::{Event as Heard, Item};
 use crate::session_index::Index;
 use crate::sessions::Product;
@@ -68,7 +71,7 @@ fn turn(store: &Path, account: &str) {
 }
 
 /// A window of one tab that was given a door of the tasks answering every pick with `answer`, and was told that the Threads were read a moment ago in the folder of the first account (`stand.first`) for the work in
-/// `work`, as the one search holds them. The first account is in use.
+/// `work`, as the one search holds them. The first account is in use, and the one pane of the window is in `work`: that is how the window comes to list the project (`scope_projects`).
 fn window_with(
     cx: &mut TestAppContext,
     stand: &TwoAccounts,
@@ -85,9 +88,11 @@ fn window_with(
     under.opens_as(answer);
     let door = Slow::over(under);
     let given: Arc<dyn Tasks> = door.clone();
-    run(cx, handle, &workspace, move |ws, _, _| {
+    let folder = work.to_path_buf();
+    run(cx, handle, &workspace, move |ws, _, cx| {
         ws.goto.set_test_tasks(Some(given));
         ws.goto.set_test_words(index);
+        ws.panes[&1].terminal.update(cx, |terminal, _| terminal.cwd = Some(folder));
     });
     reads_the_threads_in(cx, handle, &workspace, &[stand.first.clone()], work);
     (guard, handle, workspace, door)
@@ -340,4 +345,133 @@ fn a_pane_that_holds_the_thread_of_the_account_that_was_left_is_not_brought_to_t
     assert!(cx.update(|cx| workspace.read(cx).nav_can(false)), "there is a way back");
     run(cx, handle, &workspace, |ws, window, cx| ws.nav_go(false, window, cx));
     assert_eq!(focused(cx, &workspace), 2, "Back is where the person was");
+}
+
+/// The one search is opened with `typed` over the door that finds `row` and no other, and the row is picked with Option and Return: the Thread is gone to in a tab of its own and the search is put away. What the search said
+/// of itself before the pick is given back.
+fn picks_the_row_of(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, door: &Slow, typed: &str, row: &Hit) -> String {
+    door.under.finds(Found { hits: vec![row.clone()], ..Found::default() });
+    let typed = typed.to_string();
+    run(cx, handle, workspace, move |ws, window, cx| ws.open_one(&typed, window, cx));
+    rested(cx);
+    let listed = said_by_the_search(cx, workspace).unwrap_or_default();
+    press(cx, handle, "alt-enter");
+    listed
+}
+
+/// The answer of the door for `row` comes as `source`, while the one pane of the window is in `folder`: the row was pressed when the pane was in the project (`window_with`), and what the window does with the answer is
+/// what is asked.
+fn answers(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, row: &Hit, source: &Source, folder: &Path) {
+    let (row, source, folder) = (row.clone(), source.clone(), folder.to_path_buf());
+    run(cx, handle, workspace, move |ws, window, cx| {
+        let pressed = Pressed { at: ws.tabs.get(ws.active).map(|tab| (tab.id, tab.focused)), on: AccountAtPress::of(&row), search: None };
+        ws.panes[&1].terminal.update(cx, |terminal, _| terminal.cwd = Some(folder));
+        ws.task_opened(Ok(source), pressed, true, false, window, cx);
+    });
+}
+
+#[gpui_kit::test]
+fn back_after_a_task_was_gone_to_is_the_search_as_it_was_left_once_and_then_the_place_before(cx: &mut TestAppContext) {
+    let stand = TwoAccounts::new("task-back");
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&stand.store);
+    let (work, cwd) = stand.work();
+    let (index, found) = thread_at(&stand.first, "thread-of-first", &cwd);
+    let (_guard, handle, workspace, door) = window_with(cx, &stand, &work, index, Ok(Source::Message(Box::new(found.clone()))));
+    let (heard, _listening) = tell_lines(cx, &workspace);
+    let before = focused(cx, &workspace);
+
+    // The words and a filter are typed after the prefix, and the one row that they find is picked with Option and Return: its Thread is gone to in a tab of its own and the search is put away.
+    let listed = picks_the_row_of(cx, handle, &workspace, &door, "=cache @Mira", &message_row("task-1", &found));
+    assert!(listed.contains("query \"=cache @Mira\", 1 result"), "the task is found for the words and the filter that were typed:\n{listed}");
+    assert_eq!(tabs_of(cx, &workspace), 2, "the Thread is gone to in a tab of its own");
+    assert!(said_by_the_search(cx, &workspace).is_none(), "and the search is put away");
+
+    // Back is the search as it was left, with its words, its filter and its row, and nothing is gone to again. The search reads again as it comes back (`reopen_search`), and its rows are there once it has rested.
+    goes_back(cx, handle, &workspace);
+    rested(cx);
+    let back = said_by_the_search(cx, &workspace).expect("Back brings the search in front");
+    assert!(back.contains("query \"=cache @Mira\", 1 result"), "the words, the filter and the row are as they were:\n{back}");
+    assert_eq!(door.under.opens(), ["task-1"], "the door was asked where the row goes once");
+
+    // Once: Escape puts the search away, and the next Back is the place that the person came from.
+    press(cx, handle, "escape");
+    assert!(said_by_the_search(cx, &workspace).is_none(), "Escape puts the search away");
+    goes_back(cx, handle, &workspace);
+    assert!(said_by_the_search(cx, &workspace).is_none(), "the search is brought back once");
+    assert_eq!(focused(cx, &workspace), before, "Back is where the person was");
+    assert!(heard.borrow().is_empty(), "nothing is said: {:?}", heard.borrow());
+}
+
+#[gpui_kit::test]
+fn back_after_a_thread_that_only_the_record_of_a_task_knows_was_gone_to_is_the_search_as_it_was_left(cx: &mut TestAppContext) {
+    let stand = TwoAccounts::new("task-back-record");
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&stand.store);
+    let (work, cwd) = stand.work();
+    let (index, _) = thread_at(&stand.first, "thread-of-first", &cwd);
+    let thread = Source::Thread { product: Product::Claude, id: "thread-of-first".to_string(), cwd, title: "Sweep the cache".to_string() };
+    let (_guard, handle, workspace, door) = window_with(cx, &stand, &work, index, Ok(thread));
+    let before = focused(cx, &workspace);
+
+    // The row points to no message: its Thread is gone to in a tab of its own, which holds it, and Back is the search as it was left.
+    let listed = picks_the_row_of(cx, handle, &workspace, &door, "=lighthouse #app", &record_row("task-1"));
+    assert!(listed.contains("query \"=lighthouse #app\", 1 result"), "the task is found for the words and the filter that were typed:\n{listed}");
+    assert_eq!(tabs_of(cx, &workspace), 2, "the Thread is gone to in a tab of its own");
+    assert!(typed_in_front(cx, &workspace).contains("thread-of-first"), "and it is the one that the door gave back");
+    goes_back(cx, handle, &workspace);
+    rested(cx);
+    let back = said_by_the_search(cx, &workspace).expect("Back brings the search in front");
+    assert!(back.contains("query \"=lighthouse #app\", 1 result"), "the words, the filter and the row are as they were:\n{back}");
+    press(cx, handle, "escape");
+    goes_back(cx, handle, &workspace);
+    assert!(said_by_the_search(cx, &workspace).is_none(), "the search is brought back once");
+    assert_eq!(focused(cx, &workspace), before, "and then Back is where the person was");
+}
+
+#[gpui_kit::test]
+fn back_after_a_task_was_gone_to_is_the_place_before_when_the_account_was_turned_since(cx: &mut TestAppContext) {
+    let stand = TwoAccounts::new("task-back-turned");
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&stand.store);
+    let (work, cwd) = stand.work();
+    let (index, found) = thread_at(&stand.first, "thread-of-first", &cwd);
+    let (_guard, handle, workspace, door) = window_with(cx, &stand, &work, index, Ok(Source::Message(Box::new(found.clone()))));
+    let before = focused(cx, &workspace);
+    picks_the_row_of(cx, handle, &workspace, &door, "=cache", &message_row("task-1", &found));
+    assert_eq!(tabs_of(cx, &workspace), 2, "the Thread is gone to in a tab of its own");
+
+    // The account is turned to the second after the Thread was gone to: the search holds what the first said, so it is not brought in front, and Back is the place before.
+    stand.turn_to("second");
+    goes_back(cx, handle, &workspace);
+    assert!(said_by_the_search(cx, &workspace).is_none(), "what the account that was left said is not brought in front");
+    assert_eq!(focused(cx, &workspace), before, "Back is the place before");
+    assert!(cx.update(|cx| workspace.read(cx).nav.search_return.is_none()), "and the search is let go of");
+}
+
+#[gpui_kit::test]
+fn an_answer_for_a_project_that_the_window_does_not_list_any_more_is_not_opened_and_is_when_it_is_listed_again(cx: &mut TestAppContext) {
+    let stand = TwoAccounts::new("task-listed");
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&stand.store);
+    let (work, cwd) = stand.work();
+    let (index, found) = thread_at(&stand.first, "thread-of-first", &cwd);
+    let (_guard, handle, workspace, _door) = window_with(cx, &stand, &work, index, Ok(Source::Message(Box::new(found.clone()))));
+    let (heard, _listening) = tell_lines(cx, &workspace);
+    let message = Source::Message(Box::new(found.clone()));
+    let thread = Source::Thread { product: Product::Claude, id: "thread-of-first".to_string(), cwd, title: "Sweep the cache".to_string() };
+    let row = message_row("task-1", &found);
+    let away = work.with_file_name("elsewhere");
+
+    // The row was pressed with the pane in the project, which the Threads were read for. The pane is in another folder when the answer comes: the project is not listed any more, and neither a message nor a Thread of
+    // it is opened. One line says that the window does not look through it, and the next search reads again.
+    answers(cx, handle, &workspace, &row, &message, &away);
+    assert_eq!(tabs_of(cx, &workspace), 1, "a message of a project that is not listed is not gone to");
+    assert_eq!(*heard.borrow(), [not_looked_through()], "one line, the one for a Thread that this window does not look through");
+    assert!(is_read_again(cx, &workspace), "the next search reads the Threads again");
+    answers(cx, handle, &workspace, &row, &thread, &away);
+    assert_eq!(tabs_of(cx, &workspace), 1, "a Thread of a project that is not listed is not gone to");
+    assert_eq!(*heard.borrow(), [not_looked_through(), not_looked_through()]);
+
+    // The pane is in the project again: the same answer is gone to, which is what the person is left to do.
+    answers(cx, handle, &workspace, &row, &thread, &work);
+    assert_eq!(tabs_of(cx, &workspace), 2, "a Thread of the project that is listed again is gone to");
+    assert!(typed_in_front(cx, &workspace).contains("thread-of-first"), "and it is the one that the door gave back");
+    assert_eq!(heard.borrow().len(), 2, "and nothing more is said");
 }

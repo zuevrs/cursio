@@ -209,15 +209,19 @@ impl Workspace {
                     let message = page.read(cx).is_one() && matches!(choice, Choice::Words(_));
                     // The message that is picked is kept with the search, so that Back can ask again whose Thread it is (`nav_go`).
                     let picked = match &choice {
-                        Choice::Words(hit) if message => Some(hit.clone()),
+                        Choice::Words(hit) if message => Some(nav_history::Picked::Message(hit.clone())),
                         _ => None,
                     };
+                    // A task is gone to when the door of the tasks has answered, a moment after the search was put away: the page goes along with the press, and what is made of it is told by `task_opened`.
+                    let task_in = (page.read(cx).is_one() && matches!(choice, Choice::Task(_))).then(|| page.clone());
                     // The card of the Board that the search was opened over goes with the pick, for the rows that press its buttons (`Goto::board`), and with no other.
                     let board = this.goto.board.take();
                     this.leave_palette(window, cx);
                     this.goto.board = board;
                     this.goto.found_in = None;
+                    this.goto.task_search = task_in;
                     this.run_choice(choice, alternate, other, window, cx);
+                    this.goto.task_search = None;
                     this.goto.board = None;
                     this.stack_page(&page, cx);
                     // A message that was gone to leaves the search whole behind it: Back brings it in front again as it was left (`reopen_search`).
