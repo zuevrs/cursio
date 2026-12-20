@@ -74,7 +74,7 @@ impl Machine {
         if self.mode != Mode::PushToTalk || self.edit.is_some() || !matches!(self.phase, Phase::Listening | Phase::Finalizing) {
             return;
         }
-        let Some(said) = self.said_in_full() else { return };
+        let Some(said) = self.said_in_full() else { return self.keep_what_was_heard() };
         self.kept = Some(match self.kept.take() {
             Some(Kept { text: before, why: KeptWhy::NotSent(Refusal::Busy) }) => Kept { text: joined(&before, &said), why: KeptWhy::NotSent(Refusal::Busy) },
             _ => Kept { text: said, why: KeptWhy::NotSent(Refusal::Declined(why.to_string())) },

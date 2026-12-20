@@ -12,7 +12,7 @@ use super::dictation_bar::{self, latest};
 use super::foot_card::{FootCard, Sign, Way, letters_in};
 use super::thread_card;
 use super::*;
-use crate::call_panel::{self, CallPanelEvent, Model, What};
+use crate::call_panel::{self, CallChoice, CallPanelEvent, Model, What};
 use crate::os_words::by_system;
 use crate::voice::call::{self, Main};
 use crate::voice::turns::{Fix, Lack, Mode, Notice, Pause, Phase, Place as Where, Snapshot};
@@ -119,17 +119,6 @@ fn pausable(snapshot: &Snapshot) -> bool {
     }
 }
 
-/// Whether there is something said, waiting or not sent that the person may take into their own hands as a message: the phrase that is being said (its words are shown), the one that waits to
-/// go, and words that did not go. A conversation with nothing of the kind offers nothing.
-fn editable(snapshot: &Snapshot) -> bool {
-    match snapshot.phase {
-        Phase::Pending => true,
-        Phase::Listening | Phase::Finalizing => !snapshot.words.trim().is_empty(),
-        Phase::Idle | Phase::Paused(Pause::Uncertain) => snapshot.kept.is_some(),
-        _ => false,
-    }
-}
-
 /// The notice of a talk that did not work, while the conversation is ready for the next one and holds no words that did not go. It is the head of the strip in place of the stage word, so that
 /// the stage and what happened never disagree (`Hold to talk` over `Speech not recognized`); the way that talks again says that it tries again, and what the microphone gave, where it gave nothing, comes with
 /// the way to look at it.
@@ -176,8 +165,9 @@ fn ways_of(snapshot: &Snapshot) -> Vec<Pressing> {
     if editing {
         ways.push(way("call-discard", tr!("Discard"), CallPanelEvent::Discard));
     }
-    // What is said, what waits to go and what did not go can be taken in hand and written over before anything is sent (`Phase::Editing`).
-    if editable(snapshot) {
+    // What is said, what waits to go and what did not go can be taken in hand and written over before anything is sent (`Phase::Editing`): the engine says where (`Snapshot::can_edit`), and the
+    // strip offers nothing it did not say.
+    if snapshot.can_edit() {
         ways.push(way("call-edit", tr!("Edit"), CallPanelEvent::Edit));
     }
     if call::can_stop_task(snapshot) {
@@ -190,11 +180,17 @@ fn ways_of(snapshot: &Snapshot) -> Vec<Pressing> {
     if snapshot.phase == Phase::Paused(Pause::Permission) {
         ways.push(way("call-open-access", by_system(|| tr!("Allow in System Settings"), || tr!("Allow in Settings")), CallPanelEvent::OpenAccess));
     }
+    // One whose input went offers the way to where an input is chosen, beside the one that goes on: the system's own Sound settings, as the gear and the Settings of Dictation open them. Nothing is chosen
+    // or begun by it, and the call is gone on with by the person's own press afterwards (`Main::Resume`).
+    if snapshot.phase == Phase::Paused(Pause::Device) {
+        ways.push(way("call-choose-input", tr!("Open sound settings"), CallPanelEvent::Choose(CallChoice::SoundSettings)));
+    }
     let main = call::main_of(snapshot);
     // After a talk that did not work the way that talks again says that it tries again, and where the microphone gave nothing there stands beside it the way to look at it.
     let trouble = talk_trouble(snapshot).filter(|_| matches!(main, Main::HoldToTalk | Main::Listen));
     if matches!(trouble, Some(Notice::NoSound | Notice::Faint)) {
-        ways.push(way("call-check-mic", tr!("Check mic"), CallPanelEvent::OpenAccess));
+        // Where the microphone gave nothing the leave is not what is wrong (a talk that got sound is the other notice): the input is, and the system's Sound settings are where it is chosen.
+        ways.push(way("call-check-mic", tr!("Check mic"), CallPanelEvent::Choose(CallChoice::SoundSettings)));
     }
     let words = if trouble.is_some() { tr!("Try again") } else { call_panel::main_words(main, snapshot.mode) };
     // While a message is put together the way that goes on is the one that sends it: the microphone is a quiet way beside it.

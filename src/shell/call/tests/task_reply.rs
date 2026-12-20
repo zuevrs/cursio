@@ -7,8 +7,9 @@
 //! (`delegate_report`, `delegate_tell_here`), not from a Thread that a real agent works in; and `cursio assistant status` is `assistant_hand::status_of` on the records of the window. Not run here: real sound, a model, any
 //! agent, a native window, the socket and the command, the other Computer.
 
-use super::handover::{ASKS, YES, assistant_in, begin_at, card_in, press_card, project, records_in, task_of, tasks_of, the_tool_asks, waits};
+use super::handover::{ASKS, YES, assistant_in, begin_at, card_in, grant_of, press_card, project, records_in, task_of, tasks_of, the_tool_asks, waits};
 use super::*;
+use crate::assistant_grants::record::By;
 use crate::assistant_hand::Status;
 use crate::assistant_tasks::phase::{Outcome as TaskOutcome, Phase as TaskPhase};
 use crate::assistant_tasks::record::Delivery;
@@ -158,7 +159,12 @@ fn a_card_that_is_turned_down_and_a_request_that_is_asked_again_hand_over_once_b
     // The request is asked again: a task and a card of their own. The agent answers, and the answer is said aloud.
     let Said::Offered(second) = the_tool_asks(&s, cx, PANE, &root, "Check the parser once more") else { panic!("a new request waits for a press of its own") };
     assert_ne!(first, second, "a task of its own");
-    assert_eq!(card_in(&s, cx, PANE).map(|now| (now.op, now.spoken)), Some((second.clone(), true)), "its card stands, and says that it was asked in speech");
+    let second_card = card_in(&s, cx, PANE).expect("its card stands");
+    assert_eq!((second_card.op.as_str(), second_card.spoken), (second.as_str(), true), "its card names it, and says that it was asked in speech");
+    // Before anything is said or pressed, the new request has a yes of its own that nobody gave, bound to the preview that its card shows; the one that was turned down has none that could be given.
+    let waiting_yes = grant_of(&s, cx, &second).expect("the new request has a yes that waits for a person");
+    assert!(waiting_yes.by.is_none() && waiting_yes.state.is_live() && waiting_yes.preview == second_card.digest, "{waiting_yes:?}");
+    assert!(grant_of(&s, cx, &first).is_none_or(|grant| grant.by.is_none() && !grant.state.is_live()), "a request that was turned down has no yes that could be given");
     s.a_turn(cx, Agent::Claude, ASKS, "The card is on your screen. Press Hand to Codex when you want it done.");
     s.at(cx, 3000);
     s.voice_ends(cx, 9000);
@@ -166,9 +172,19 @@ fn a_card_that_is_turned_down_and_a_request_that_is_asked_again_hand_over_once_b
     // A yes in speech is words, and it begins nothing and brings nothing back.
     s.talk(cx, 10_000, 11_500, YES);
     assert_eq!(spoken(), vec![ASKS.to_string(), YES.to_string()], "the yes went to the Thread as words");
-    assert!(tasks_of(&s, cx).iter().all(waits), "no yes in speech began anything");
+    let tasks = tasks_of(&s, cx);
+    assert!(tasks.iter().all(|task| task.child.is_none()), "no yes in speech began anything: {:?}", tasks.iter().map(|task| task.phase).collect::<Vec<_>>());
+    let (turned_down, asked) = (task_of(&s, cx, &first), task_of(&s, cx, &second));
+    assert_eq!((turned_down.phase, turned_down.outcome), (TaskPhase::Ended, Some(TaskOutcome::Withdrawn)), "the one that was turned down stays turned down, and no yes brings it back");
+    assert!(waits(&asked), "the new request waits for a press of its own: {:?}", asked.phase);
     assert_eq!((status_of(&s, cx, &second).state, status_of(&s, cx, &first).state), ("asked", "withdrawn"), "the new one waits, and the one that was turned down stays turned down");
     assert_eq!(s.answers_told(), 0, "and nothing was answered");
+    // The card that stands is the one of the new request, with what it was made with: the press says yes to this task and this preview, and to nothing that a word said since.
+    let still = card_in(&s, cx, PANE).expect("the card of the new request still stands after a yes in speech");
+    assert_eq!((still.op.as_str(), still.digest.as_str(), still.spoken), (second.as_str(), second_card.digest.as_str(), true), "the same task, the same preview, and still asked in speech");
+    let after_the_yes = grant_of(&s, cx, &second).expect("its yes is still there");
+    assert!(after_the_yes.by.is_none() && after_the_yes.state.is_live() && after_the_yes.preview == second_card.digest, "no yes in speech gave it, and a rule did not either: {after_the_yes:?}");
+    assert!(grant_of(&s, cx, &first).is_none_or(|grant| grant.by.is_none() && !grant.state.is_live()), "and no yes brought the one that was turned down back");
 
     // The press on the card hands the second request over, once.
     press_card(&s, cx, "chat-delegate-go");
@@ -176,7 +192,12 @@ fn a_card_that_is_turned_down_and_a_request_that_is_asked_again_hand_over_once_b
     assert_eq!(begun.len(), 1, "one Thread in all");
     assert_eq!(begun[0].id.to_string(), second, "for the request that the card named");
     assert_eq!((status_of(&s, cx, &second).state, status_of(&s, cx, &first).state), ("running", "withdrawn"));
+    assert!(task_of(&s, cx, &first).child.is_none(), "the one that was turned down never had a Thread");
     assert!(card_in(&s, cx, PANE).is_none(), "the card is gone");
+    // The yes of the second request is the person's own, to the preview that the card showed, and the first one has none: what the press did is told from a rule that gave the same yes unasked.
+    let given = grant_of(&s, cx, &second).expect("the second request has its yes");
+    assert_eq!((given.by.clone(), given.preview.as_str()), (Some(By::Person), second_card.digest.as_str()), "{given:?}");
+    assert!(grant_of(&s, cx, &first).is_none_or(|grant| grant.by.is_none() && !grant.state.is_live()), "the one that was turned down was given no yes");
 }
 
 #[gpui_kit::test]

@@ -226,7 +226,9 @@ fn an_ordinary_failure_under_the_key_still_sends_what_was_said_in_full_when_the_
 }
 
 #[test]
-fn a_loss_with_nothing_said_in_full_keeps_nothing_whichever_way_it_is_told() {
+fn a_loss_with_nothing_said_in_full_keeps_what_was_heard_as_text_to_write_over_whichever_way_it_is_told() {
+    // MENDED TO THE NEW FACT: this pin said that nothing was kept. Half a sentence is still never sent, not by the loss, not by the key that is let go and not by a press on send again, but what the
+    // recognizer had heard of it is the person's, and it is kept as text for them to write over by hand (`KeptWhy::Partial`).
     for (how, tell) in lost_ways() {
         let mut b = Bench::new(Config::default());
         b.at(0, down());
@@ -235,9 +237,12 @@ fn a_loss_with_nothing_said_in_full_keeps_nothing_whichever_way_it_is_told() {
         let fx = b.at(900, tell(id));
         assert_eq!(fx, vec![Effect::Cancel(id)], "{how}: {fx:?}");
         let shown = b.snap(900);
-        assert_eq!((shown.phase, shown.notice, shown.kept), (Phase::Idle, Some(Notice::Failed(gone())), None), "{how}");
+        let heard = Some(Kept { text: "delete every".into(), why: KeptWhy::Partial });
+        assert_eq!((shown.phase, shown.notice, shown.kept, shown.kept_ways), (Phase::Idle, Some(Notice::Failed(gone())), heard, KeptWays::default()), "{how}");
         assert!(b.at(1500, Input::KeyUp).is_empty(), "{how}");
+        assert!(b.at(1600, Input::Resend).is_empty(), "{how}");
         assert!(b.submitted().is_empty(), "{how}: half a sentence is never sent");
+        assert_eq!(b.snap(1600).kept.map(|kept| kept.text).as_deref(), Some("delete every"), "{how}: and the words are still there to write over");
     }
 }
 

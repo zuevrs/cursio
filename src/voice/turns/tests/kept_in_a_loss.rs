@@ -104,15 +104,23 @@ fn a_loss_while_the_last_words_of_what_came_after_a_phrase_are_asked_for_keeps_t
 }
 
 #[test]
-fn a_loss_while_a_phrase_that_the_recognizer_has_not_finished_waits_keeps_nothing() {
+fn a_loss_while_a_phrase_that_the_recognizer_has_not_finished_waits_keeps_what_was_heard_as_text_to_write_over_and_sends_nothing() {
+    // MENDED TO THE NEW FACT: this pin said that nothing was kept. Half of a phrase is still never kept as if it were whole (it is not sent, however long it waits, and it is not offered to be sent
+    // again), but the words are the person's own, and they are kept as text for them to write over by hand (`KeptWhy::Partial`).
     let (mut b, id) = listening();
     b.at(500, words(id, "open the settings"));
     b.at(1800, Input::Tick);
     assert_eq!(b.phase(), Phase::Pending);
     let fx = b.at(2000, Input::MicTaken(true));
     assert_eq!(fx, vec![Effect::Cancel(id)], "{fx:?}");
-    assert_eq!(b.snap(2000).kept, None, "half of a phrase is never kept as if it were whole");
+    let shown = b.snap(2000);
+    assert_eq!(shown.kept, Some(Kept { text: "open the settings".into(), why: KeptWhy::Partial }), "the words that were heard are kept, and said to be only partly heard");
+    assert_eq!(shown.kept_ways, KeptWays::default(), "half of a phrase is never offered to be sent as it is");
     assert!(b.submitted().is_empty());
+    let ignored = b.m.ignored();
+    assert!(b.at(2100, Input::Resend).is_empty(), "a press on send again does not hand half of a phrase over");
+    assert_eq!((b.m.ignored(), b.submitted().len()), (ignored + 1, 0));
+    assert_eq!(b.m.unsent().as_deref(), Some("open the settings"), "the end of the call would hand them to the composer, and not take them away");
 }
 
 // What comes late, and what the person does next.

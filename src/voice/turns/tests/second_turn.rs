@@ -12,6 +12,8 @@ use crate::speech::Heard;
 use std::collections::VecDeque;
 use std::time::Instant;
 
+mod hands_free;
+
 const FIRST: &str = "Run the tests.";
 const SECOND: &str = "And then the lint.";
 const THIRD: &str = "Now the docs.";
@@ -521,7 +523,7 @@ fn a_reply_that_the_thread_tells_a_plan_after_is_read_once_and_the_call_is_ready
 // A conversation walked at random, by the key. Whatever the order in which the person, the voice, the agent and the Thread do their things, these hold at every step: a message is handed over once,
 // and only when the reply to the one before it is over; a reply is read once, and only the reply of the message that the conversation waits for; nothing is handed to a session that the
 // conversation was not begun with; the microphone is open only for a talk; and the last words of a talk that was waited for are never let go of. A failure names its seed, so that the walk can be
-// made again. A conversation that listens by itself opens the microphone only when nothing is at work, so that a talk and the end of a turn cannot meet there: it is not walked.
+// made again. A conversation that listens by itself opens the microphone only when nothing is at work, so that a talk and the end of a turn cannot meet there: it is walked apart (`hands_free`).
 
 /// A small generator with a seed: the same seed gives the same walk.
 struct Dice(u64);
@@ -543,6 +545,8 @@ impl Dice {
 struct Told {
     call: Call,
     turn: TurnId,
+    /// The words that went.
+    text: String,
     reply: String,
     /// The Thread told the end of the turn, however it ended.
     ended: bool,
@@ -612,11 +616,15 @@ fn short(event: &Event) -> &'static str {
 
 impl Walk {
     fn new(seed: u64) -> Walk {
+        Walk::with(seed, Config::default())
+    }
+
+    fn with(seed: u64, config: Config) -> Walk {
         let agent = AGENTS[(seed % 3) as usize];
         let session = binding(agent).generation;
         Walk {
             seed,
-            rig: Rig::new(agent, Config::default()),
+            rig: Rig::new(agent, config),
             dice: Dice::new(seed),
             ms: 0,
             session,
@@ -687,7 +695,7 @@ impl Walk {
         self.finals.clear();
         let at = self.told.len();
         let reply = format!("Reply number {} is ready.", at + 1);
-        self.told.push(Told { call, turn: sent.turn, reply: reply.clone(), ended: false, finished: false, lost: false, refused: false, spoken: false });
+        self.told.push(Told { call, turn: sent.turn, text: sent.text.clone(), reply: reply.clone(), ended: false, finished: false, lost: false, refused: false, spoken: false });
         let now = self.now();
         if self.dice.below(20) == 0 {
             self.told[at].refused = true;

@@ -157,9 +157,22 @@ impl Machine {
         if self.mode != Mode::HandsFree || self.edit.is_some() || !matches!(self.phase, Phase::Listening | Phase::Pending | Phase::Finalizing) {
             return;
         }
-        if let Some(text) = self.said_in_full() {
-            self.kept = Some(Kept { text, why: KeptWhy::NotSent(Refusal::Declined(why.to_string())) });
+        match self.said_in_full() {
+            Some(text) => self.kept = Some(Kept { text, why: KeptWhy::NotSent(Refusal::Declined(why.to_string())) }),
+            None => self.keep_what_was_heard(),
         }
+    }
+
+    /// What the open recognizer had heard so far, where a talk is lost before anything of it was said in full (`said_in_full` has nothing): the person's first words, which are text for them to write
+    /// over by hand and nothing more. Only where nothing is kept, or the words that are kept are only partly heard themselves and what is heard now takes their place: words that wait for the person,
+    /// whole or not, are never taken away for these. Where something was said in full this keeps nothing, and what the open recognizer made of anything after it is never put beside it: it is partial,
+    /// and a recognizer that goes on may repeat what came before.
+    pub(super) fn keep_what_was_heard(&mut self) {
+        if !matches!(&self.kept, None | Some(Kept { why: KeptWhy::Partial, .. })) || self.said_in_full().is_some() {
+            return;
+        }
+        let Some(heard) = self.cap.as_ref().map(|cap| cap.words.trim()).filter(|heard| !heard.is_empty()) else { return };
+        self.kept = Some(Kept { text: heard.to_string(), why: KeptWhy::Partial });
     }
 }
 

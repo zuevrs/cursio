@@ -304,6 +304,11 @@ impl Workspace {
         self.delegate.stores.tasks.read().all().iter().cloned().collect()
     }
 
+    /// Every yes that the records hold, oldest first: for which task, whose it is (`Grant::by`) and where it stands.
+    pub(crate) fn delegate_grants_for_test(&self) -> Vec<crate::assistant_grants::record::Grant> {
+        self.delegate.stores.grants.read().grants().to_vec()
+    }
+
     /// What `cursio assistant status` says of the task `op`: it reads the records that this window keeps, as the command does from the file.
     pub(crate) fn delegate_status_for_test(&self, op: &str) -> Result<crate::assistant_hand::Status, String> {
         crate::assistant_hand::status_of(&self.delegate.stores.tasks, op)

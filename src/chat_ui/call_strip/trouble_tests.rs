@@ -48,7 +48,9 @@ fn a_talk_that_the_microphone_gave_nothing_to_is_the_head_and_never_a_line_under
         let names = probes(&shown);
         assert!(names.contains(&"call-check-mic") && names.contains(&"call-main") && names.last() == Some(&"call-end"), "{notice:?}: {names:?}");
         let check = shown.ways.iter().find(|way| way.probe == "call-check-mic").expect("the way to the microphone");
-        assert_eq!(check.event, Some(CallPanelEvent::OpenAccess), "it goes to where the microphone is allowed, and nothing else");
+        // MENDED TO THE NEW FACT: this said that it opened the pane of the leave (`OpenAccess`), which is not what is wrong where the microphone is allowed and gives nothing. It goes to where an input is
+        // chosen, the Sound settings that the gear and the Settings of Dictation open, and nothing else.
+        assert_eq!(check.event, Some(CallPanelEvent::Choose(CallChoice::SoundSettings)), "it goes to where the input is chosen, and nothing else");
         let again = shown.ways.iter().find(|way| way.probe == "call-main").expect("the way that talks");
         assert_eq!(again.label, tr!("Try again"), "the way that talks again says so");
         assert_eq!(again.event, None, "and it is still the button that is held");

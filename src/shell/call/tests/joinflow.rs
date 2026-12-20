@@ -75,7 +75,7 @@ impl Scene {
     }
 
     /// The window beats every 100 ms from `from` to `to`, as it does while a conversation lasts.
-    fn beats_until(&self, cx: &mut TestAppContext, from: u64, to: u64) {
+    pub(super) fn beats_until(&self, cx: &mut TestAppContext, from: u64, to: u64) {
         let mut at = from;
         while at <= to {
             self.at(cx, at);
@@ -85,7 +85,7 @@ impl Scene {
 
     /// The person speaks to a conversation that listens by itself, from `from` on: the recognizer tells the words so far as `pieces` say (the time since `from`, and the words) and gives its last words,
     /// `last`, when it is asked for them. The window beats every 100 ms until the words have gone to a Thread or `until` has come. The instant it stopped at.
-    fn speaks_free(&self, cx: &mut TestAppContext, from: u64, pieces: &[(u64, &str)], last: &str, until: u64) -> u64 {
+    pub(super) fn speaks_free(&self, cx: &mut TestAppContext, from: u64, pieces: &[(u64, &str)], last: &str, until: u64) -> u64 {
         let Some(capture) = self.mic.borrow().opened.last().copied() else { return from };
         let before = spoken().len();
         let (mut told, mut given, mut at) = (0, false, from);
@@ -193,7 +193,7 @@ fn way_back_of(s: &Scene, cx: &mut TestAppContext) -> Vec<(Option<usize>, Option
 }
 
 /// Every message of the person that was told to an agent since the scene began, with the conversation of the Thread that told it (the session its agent said it is), in the order they were told.
-fn messages_told() -> Vec<(Option<String>, String)> {
+pub(super) fn messages_told() -> Vec<(Option<String>, String)> {
     ChatView::said_by_threads()
         .into_iter()
         .filter_map(|(session, input)| match input {

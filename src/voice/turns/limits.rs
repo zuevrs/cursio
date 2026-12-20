@@ -67,7 +67,7 @@ pub enum Fix {
     Words,
     /// Where the system lets the microphone, or the speech recognition, be allowed: the Privacy settings of Windows, or the pane of System Settings on a Mac that holds the one that is refused.
     Microphone,
-    /// The sound settings of Windows, where the input device is chosen.
+    /// The sound settings, where the input device is chosen: Windows', and the Mac's.
     Sound,
     /// The switch of Windows for online speech recognition.
     OnlineSwitch,

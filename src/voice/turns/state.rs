@@ -286,6 +286,9 @@ pub enum KeptWhy {
     NotSent(Refusal),
     /// They may have gone.
     Uncertain,
+    /// What a recognizer had heard of a talk so far when its microphone went or was taken, before it said its last words, where nothing of the talk was said in full: the person's own words, kept to
+    /// be written over by hand. They are partly heard, so they are never sent as they are and never offered to be sent again; only the message that the person puts together of them is sent.
+    Partial,
 }
 
 /// The times that govern a conversation, all of them from the clock it is given.
@@ -419,4 +422,18 @@ pub struct Snapshot {
     pub message_caret: usize,
     /// Why the message cannot go now, if it cannot (it stays in the field).
     pub message_blocked: Option<Refusal>,
+}
+
+impl Snapshot {
+    /// Whether there is something said, waiting or not sent that the person may take into their own hands as a message (`Input::Edit`): the phrase that is being said (its words are shown), the one
+    /// that waits to go, and words that did not go, among them those that were kept when the microphone went or the leave to listen was taken back, where the conversation stands still. The engine
+    /// begins a message in exactly these places (`begin_edit`) and the strip offers it in these and no others. Taking the words in hand opens no microphone.
+    pub fn can_edit(&self) -> bool {
+        match self.phase {
+            Phase::Pending => true,
+            Phase::Listening | Phase::Finalizing => !self.words.trim().is_empty(),
+            Phase::Idle | Phase::Paused(Pause::Uncertain | Pause::Device | Pause::Permission) => self.kept.is_some(),
+            _ => false,
+        }
+    }
 }

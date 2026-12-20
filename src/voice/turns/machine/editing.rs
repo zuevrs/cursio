@@ -24,6 +24,8 @@ impl Machine {
             Phase::Idle | Phase::Listening | Phase::Finalizing | Phase::Pending => {}
             // Words that may or may not have gone: they are the person's to write again, and nothing was sent a second time.
             Phase::Paused(Pause::Uncertain) if self.kept.is_some() => {}
+            // Words that were kept when the microphone went or the leave to listen was taken back: the person writes them over, and it opens no microphone (`Snapshot::can_edit` is the same rule).
+            Phase::Paused(Pause::Device | Pause::Permission) if self.kept.is_some() => {}
             _ => return,
         }
         let msg = match self.kept.take() {
@@ -191,6 +193,15 @@ impl Machine {
         matches!(&self.spoken, Some(Spoken { text, until, .. }) if until.is_none_or(|until| now <= until) && echo::is_echo(words, text))
     }
 
+    /// The microphone went from under a talk that is part of the message that the person puts together (`mic_lost`, `mic_taken`): what the recognizer had said in full, which waits for the key to be let
+    /// go, or else what it had heard so far, is theirs, and it goes into the message at the place that was kept for it, to be written over like any other text of it, so that the first words are not
+    /// lost with the microphone. It is put in once, since the talk is dropped right after and `finished` puts nothing in for a talk that is gone. Nothing is sent by it, and what was typed is not touched.
+    pub(super) fn put_what_was_heard_in_the_message(&mut self) {
+        let (Some(edit), Some(cap)) = (self.edit.as_mut(), self.cap.as_ref()) else { return };
+        let heard = if cap.over { cap.last.as_deref().unwrap_or_default() } else { cap.words.as_str() };
+        edit.msg.said(heard);
+    }
+
     /// A talk that was part of the message is gone without its words: the place that was kept for them is let go of, and a send that waited for them does not wait any longer.
     pub(super) fn talk_dropped(&mut self) {
         if let Some(edit) = self.edit.as_mut() {
@@ -259,14 +270,14 @@ impl Machine {
     }
 
     /// The words that the end of the conversation would take away with it, for the window to hand on first (`Shell::end_call`) or to ask about before the end of the window lets go of them
-    /// (`Shell::call_message_waits`): the message that the person put together, as a send would have handed it over, and the words that the Thread refused and that wait for them (`kept`), the
+    /// (`Shell::call_message_waits`): the message that the person put together, as a send would have handed it over, and the words that the Thread refused or that were only partly heard when the microphone went, and that wait for them (`kept`), the
     /// message first. Words that MAY have gone (`KeptWhy::Uncertain`) are not among them: they are never offered a second time by chance, and the Thread's own book keeps them. None where
     /// there is nothing but blanks, and none once the conversation is over: it holds nothing in hand then, and what it kept went with the Thread that was closed.
     pub fn unsent(&self) -> Option<String> {
         if matches!(self.phase, Phase::Ended(_)) {
             return None;
         }
-        let refused = self.kept.as_ref().filter(|kept| matches!(kept.why, KeptWhy::NotSent(_))).map(|kept| kept.text.trim().to_string());
+        let refused = self.kept.as_ref().filter(|kept| matches!(kept.why, KeptWhy::NotSent(_) | KeptWhy::Partial)).map(|kept| kept.text.trim().to_string());
         let parts: Vec<String> = self.edit.as_ref().map(|edit| edit.msg.to_send()).into_iter().chain(refused).filter(|part| !part.is_empty()).collect();
         (!parts.is_empty()).then(|| parts.join("\n\n"))
     }

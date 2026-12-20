@@ -439,8 +439,9 @@ impl Machine {
             Some(facts) if busy && self.side.is_none() && matches!(self.phase, Phase::Idle | Phase::Waiting) => offered(facts, &kept.text),
             _ => AtWork::default(),
         };
-        // Sending again would only be refused again while the turn is at work or while words that went beside it are not answered for.
-        let resend = matches!(self.phase, Phase::Idle | Phase::Paused(Pause::Uncertain)) && !still_busy && self.side.is_none();
+        // Sending again would only be refused again while the turn is at work or while words that went beside it are not answered for. Words that were only partly heard are never sent as they are:
+        // the person writes them over (`Input::Edit`) and sends what they wrote.
+        let resend = matches!(self.phase, Phase::Idle | Phase::Paused(Pause::Uncertain)) && !still_busy && self.side.is_none() && kept.why != KeptWhy::Partial;
         KeptWays { resend, queue: beside.queues, steer: beside.steers }
     }
 
@@ -551,6 +552,8 @@ impl Machine {
             Phase::Idle => {
                 self.armed = true;
                 self.listening_since = None;
+                // Where the microphone cannot be opened yet (it is muted, another part of the app has it), it is opened when it can be: a call is never left saying that it listens soon to nobody.
+                self.reopen_at = Some(now);
                 self.open(false, now, fx);
             }
             // It listens when what is going on is over.
@@ -680,6 +683,11 @@ impl Machine {
             self.phase = Phase::Editing;
             return;
         }
+        // A conversation that listens by itself goes on listening once it is resumed, as it did before it stood still: where a reply is still waited for or is read, that is when it is over (`rest`),
+        // and not a call that has gone deaf behind a window that was left for a moment.
+        if self.mode == Mode::HandsFree {
+            self.armed = true;
+        }
         if let Some(held) = self.held.take() {
             self.phase = Phase::Waiting;
             self.read(held, now, fx);
@@ -691,7 +699,6 @@ impl Machine {
             None => {
                 self.phase = Phase::Idle;
                 if self.mode == Mode::HandsFree {
-                    self.armed = true;
                     // A voice that was cut this instant is still in the room: the microphone waits as long as it does after the stop.
                     self.reopen_at = Some(if cut { now + self.cfg.timing.after_cut } else { now });
                 }
@@ -721,6 +728,11 @@ impl Machine {
     fn resend(&mut self, now: Instant, fx: &mut Vec<Effect>) {
         let Some(kept) = self.kept.clone() else { return };
         if !matches!(self.phase, Phase::Idle | Phase::Paused(Pause::Uncertain)) {
+            return;
+        }
+        // Words that were only partly heard are never handed over as they are, whatever is pressed: they are written over and sent as a message (`begin_edit`).
+        if kept.why == KeptWhy::Partial {
+            self.ignored += 1;
             return;
         }
         // What was waited for before is left: this is another message with a number of its own.
@@ -1035,6 +1047,7 @@ impl Machine {
         // let go of with the talk.
         self.keep_what_was_said_in_full(&why);
         self.keep_what_was_said_under_the_key(&why);
+        self.put_what_was_heard_in_the_message();
         self.drop_capture(fx);
         self.tell(Notice::Failed(why), now);
         if self.mode == Mode::HandsFree {
@@ -1049,6 +1062,7 @@ impl Machine {
         if taken && matches!(self.phase, Phase::Listening | Phase::Finalizing | Phase::Pending | Phase::Editing) {
             // What was said in full is the person's still, though the microphone is not theirs to use now: it is kept.
             self.keep_what_was_said_in_full("");
+            self.put_what_was_heard_in_the_message();
             self.drop_capture(fx);
             self.tell(Notice::MicTaken, now);
             self.rest(now, Duration::ZERO);
@@ -1691,7 +1705,9 @@ impl Machine {
             && self.focus
             && !self.muted
             && !self.mic_taken
-            && self.kept.is_none()
+            // Words that wait for the person are theirs to settle before anything is listened over them; words that were only partly heard when a microphone went are kept to be written over, and
+            // what is said next takes their place, so that a call that is resumed listens again (`commit`).
+            && self.kept.as_ref().is_none_or(|kept| kept.why == KeptWhy::Partial)
             && self.look.as_ref().is_some_and(|look| look.binding.as_ref() == Some(&self.binding) && verdict(&look.facts, "words").is_ok())
     }
 

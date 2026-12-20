@@ -178,11 +178,12 @@ pub fn access_pane(standing: &crate::speech::Standing) -> &'static str {
     }
 }
 
-/// The pane of System Settings that mends what a conversation lacks on a Mac (`Fix`): the Keyboard settings for a language and for Dictation, where both are switched on and added, and for anything
-/// else the pane that holds the leave that is off (`access_pane`).
+/// The pane of System Settings that mends what a conversation lacks on a Mac (`Fix`): the Keyboard settings for a language and for Dictation, where both are switched on and added, the Sound settings
+/// where the input is chosen, and for anything else the pane that holds the leave that is off (`access_pane`).
 pub fn mac_pane(fix: Option<Fix>, standing: &crate::speech::Standing) -> &'static str {
     match fix {
         Some(Fix::Languages) => crate::screen::KEYBOARD_PANE,
+        Some(Fix::Sound) => crate::screen::SOUND_PANE,
         _ => access_pane(standing),
     }
 }
@@ -335,6 +336,9 @@ mod tests {
         assert_eq!(mac_pane(Some(Fix::Microphone), &refused), crate::screen::SPEECH_PANE, "a leave that is refused goes to the pane of the one that is off");
         assert_eq!(mac_pane(Some(Fix::Microphone), &Standing { microphone: Grant::Refused, ..Standing::GIVEN }), crate::screen::MICROPHONE_PANE);
         assert_eq!(mac_pane(None, &Standing::GIVEN), crate::screen::MICROPHONE_PANE, "where nothing says more the microphone's is the first place to look");
+        // Where the input is what is wrong, the Mac goes to its Sound settings as Windows goes to its own, whatever leave is off.
+        assert_eq!(mac_pane(Some(Fix::Sound), &Standing::GIVEN), crate::screen::SOUND_PANE);
+        assert_eq!(mac_pane(Some(Fix::Sound), &refused), crate::screen::SOUND_PANE, "the leave is not what a Sound fix mends");
     }
 
     #[test]

@@ -8,6 +8,7 @@
 //! the window's own input path, not by a native pointer. Not run here: a native window, the socket and the command, a model, any sound, a real agent, and the bridge door that a window has.
 
 use super::*;
+use crate::assistant_grants::record::Grant;
 use crate::assistant_tasks::phase::Phase as TaskPhase;
 use crate::assistant_tasks::record::Operation;
 use crate::chat_ui::DelegateOffer;
@@ -77,6 +78,11 @@ pub(super) fn card_in(s: &Scene, cx: &mut TestAppContext, pane: PaneId) -> Optio
 /// What the records hold of the work that was handed over, oldest first.
 pub(super) fn tasks_of(s: &Scene, cx: &mut TestAppContext) -> Vec<Operation> {
     s.o.shell.read_with(cx, |shell, cx| shell.local().read(cx).delegate_tasks_for_test())
+}
+
+/// The yes that the records hold for the task `op`, if they hold one: a yes is for that task and no other, and says whose it is (`Grant::by`).
+pub(super) fn grant_of(s: &Scene, cx: &mut TestAppContext, op: &str) -> Option<Grant> {
+    s.o.shell.read_with(cx, |shell, cx| shell.local().read(cx).delegate_grants_for_test()).into_iter().find(|grant| grant.operation.to_string() == op)
 }
 
 pub(super) fn task_of(s: &Scene, cx: &mut TestAppContext, op: &str) -> Operation {

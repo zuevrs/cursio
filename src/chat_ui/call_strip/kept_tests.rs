@@ -115,3 +115,80 @@ fn long_words_that_wait_show_from_their_newest_end_in_a_line_of_their_own_at_any
         assert!(lines[1].ends_with("the last one"), "at {width}: the end of what was said is what shows: {:?}", lines[1]);
     }
 }
+
+// The first words of a talk that lost its microphone before anything was said in full (`KeptWhy::Partial`) and the way to where an input is chosen.
+
+/// What the engine gives the strip when a talk lost its microphone with only the first words heard: they are kept as text to write over, and nothing is offered to send them as they are.
+fn heard_in_part(phase: Phase, notice: Option<Notice>, words: &str) -> Snapshot {
+    let mut shown = snapshot(phase, notice);
+    shown.mode = Mode::HandsFree;
+    shown.kept = Some(Kept { text: words.into(), why: KeptWhy::Partial });
+    shown
+}
+
+#[test]
+fn the_first_words_of_a_talk_that_lost_its_input_are_shown_and_offered_to_write_over_and_to_let_go_and_never_to_send_again() {
+    let failed = Notice::Failed("The microphone was unplugged".into());
+    for (phase, notice) in [(Phase::Paused(Pause::Device), Some(failed)), (Phase::Paused(Pause::Device), None), (Phase::Paused(Pause::Permission), None), (Phase::Idle, Some(Notice::MicTaken))] {
+        let shown = plan(&model(heard_in_part(phase, notice.clone(), "open the sett")), 780.0);
+        assert!(shown.said.contains("open the sett"), "{phase:?} {notice:?}: the words are in sight: {:?}", shown.said);
+        let offered = probes(&shown);
+        assert!(offered.contains(&"call-discard") && offered.contains(&"call-edit"), "{phase:?} {notice:?}: they can be written over or let go of: {offered:?}");
+        assert!(!offered.contains(&"call-resend"), "{phase:?} {notice:?}: half of a phrase is not offered to be sent as it is: {offered:?}");
+        let edit = shown.ways.iter().find(|way| way.probe == "call-edit").expect("the way to write them over");
+        assert_eq!(edit.event, Some(CallPanelEvent::Edit), "{phase:?} {notice:?}");
+    }
+}
+
+#[test]
+fn the_strip_offers_edit_exactly_where_the_engine_says_that_asking_takes_the_words_in_hand() {
+    let phases = [
+        Phase::Idle,
+        Phase::Listening,
+        Phase::Finalizing,
+        Phase::Pending,
+        Phase::Sending,
+        Phase::Waiting,
+        Phase::Speaking,
+        Phase::Editing,
+        Phase::Paused(Pause::Device),
+        Phase::Paused(Pause::Permission),
+        Phase::Paused(Pause::Uncertain),
+        Phase::Paused(Pause::Person),
+        Phase::Paused(Pause::Inactive),
+    ];
+    let kept = [None, Some(KeptWhy::Partial), Some(KeptWhy::NotSent(Refusal::Declined(String::new()))), Some(KeptWhy::Uncertain)];
+    for phase in phases {
+        for why in &kept {
+            for heard in ["", "run the"] {
+                let mut shown = snapshot(phase, None);
+                shown.words = heard.into();
+                shown.kept = why.clone().map(|why| Kept { text: "run it".into(), why });
+                let drawn = probes(&plan(&model(shown.clone()), 780.0)).contains(&"call-edit");
+                assert_eq!(drawn, shown.can_edit(), "{phase:?} with {why:?} kept and {heard:?} heard: the strip offers what the engine says and nothing else");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_call_whose_input_went_offers_the_way_to_where_an_input_is_chosen_beside_the_one_that_goes_on_and_a_refused_leave_still_goes_to_its_permissions() {
+    for words in [None, Some("open the sett")] {
+        let mut lost = snapshot(Phase::Paused(Pause::Device), None);
+        lost.kept = words.map(|words| Kept { text: words.into(), why: KeptWhy::Partial });
+        let shown = plan(&model(lost), 780.0);
+        let offered = probes(&shown);
+        let input = shown.ways.iter().find(|way| way.probe == "call-choose-input").expect("the way to where an input is chosen");
+        assert_eq!(input.event, Some(CallPanelEvent::Choose(CallChoice::SoundSettings)), "the system's Sound settings, which the gear and the Settings of Dictation open as well");
+        assert_eq!(input.label, tr!("Open sound settings"));
+        let main = shown.ways.iter().find(|way| way.probe == "call-main").expect("the way that goes on");
+        assert_eq!(main.event, Some(CallPanelEvent::Resume), "going on is the person's own press, and choosing an input does not do it");
+        assert!(offered.iter().position(|name| *name == "call-choose-input") < offered.iter().position(|name| *name == "call-main"), "{offered:?}");
+        assert!(!offered.contains(&"call-open-access"), "the leave is not what went: {offered:?}");
+    }
+    let refused = plan(&model(snapshot(Phase::Paused(Pause::Permission), None)), 780.0);
+    let offered = probes(&refused);
+    assert!(!offered.contains(&"call-choose-input"), "{offered:?}");
+    let access = refused.ways.iter().find(|way| way.probe == "call-open-access").expect("the way to where the leave is given");
+    assert_eq!(access.event, Some(CallPanelEvent::OpenAccess), "a refused leave goes to the permissions, as it did");
+}
