@@ -7,6 +7,10 @@
 //! A wake is this Mac's own, so every Thread hears it. A link is one Computer's: the network that went away for one of them did not take the link of another, so a Thread hears the return of its
 //! own Computer's link and of no other (`Returns::back_for`), and each link is lost and found by itself.
 //!
+//! A return is dated when it is told. The session of a Computer counts its link at the moment that it says what the link does (`session::tell`, `session::say_quiet`), and not the window that
+//! shows it, which hears the news later: a turn that began in between is a new turn and none of that return's business. Whatever needs the returns of a Computer (the Thread at work on it, a
+//! message that waits to be sent later) asks `back_for` with that Computer's name, so that the return of another Computer's link is never its own.
+//!
 //! Nothing here touches a Thread or an agent. It only numbers returns, so that a Thread that was at work when the computer went away can see that one happened (`chat_ui::returned`),
 //! once, and look at its own state. A return that no Thread looks at changes nothing.
 
@@ -156,7 +160,7 @@ pub fn note(signal: Signal) -> bool {
     with(|returns| returns.note(signal, Instant::now()))
 }
 
-/// The state of the link of `whose` (a Computer's name; none for this Mac's own server): up, or not. Whether that began a return.
+/// The state of the link of `whose` (a Computer's name; none for this Mac's own server): up, or not, as its session says it, and a return is dated now. Whether that began a return.
 pub fn link(whose: &str, up: bool) -> bool {
     with(|returns| returns.link(whose, up, Instant::now()))
 }
@@ -171,7 +175,8 @@ pub fn back() -> Option<Back> {
     with(|returns| returns.back())
 }
 
-/// The last return that the Threads of the Computer `whose` hear (none for this Mac): a wake, or the return of that Computer's own link, and never the return of another Computer's.
+/// The last return that the Threads of the Computer `whose` hear (none for this Mac): a wake, or the return of that Computer's own link, and never the return of another Computer's. `number`
+/// says whether another return came since a look, and `at` is the moment that its link said it.
 pub fn back_for(whose: &str) -> Option<Back> {
     with(|returns| returns.back_for(whose))
 }

@@ -20,10 +20,6 @@ use crate::returns;
 /// notice of a return that long ago.
 const STALE: Duration = Duration::from_secs(600);
 
-/// How much later than the return a turn may have begun and still be the turn that it found at work: a turn counts its seconds from what the agent told, and the Thread looks a frame after the
-/// return, so a turn that began within these seconds of it is not told from one that was at work. One that began after that is a new turn, and the return is none of its business.
-const BEGAN_WITH: Duration = Duration::from_secs(2);
-
 /// The turn that was at work when the computer came back, as far as the Thread can tell who it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Record {
@@ -77,14 +73,15 @@ impl Returned {
     }
 
     /// Takes up the return `back` if it is newer than the last one that this Thread has taken up and is not stale: `record` is what it found at work, or none. A return that is no newer is an old
-    /// word, however late it is heard. A turn that began after the return is not the one that it found, which is what a Thread that was not looked at when the return came (it was not in front)
-    /// finds when the person comes to it: the return is taken up all the same, so that it is not looked at again, and it makes no record. Whether a record was made, which is where the line begins
-    /// to count the agent's silence anew.
+    /// word, however late it is heard. A turn that began after the return is not the one that it found, however soon after: the return is dated when its link said it (`session::tell`), before
+    /// the window heard of it, so a turn that began in between is a new turn. That is also what a Thread that was not looked at when the return came (it was not in front) finds when the person
+    /// comes to it: the return is taken up all the same, so that it is not looked at again, and it makes no record. Whether a record was made, which is where the line begins to count the agent's
+    /// silence anew.
     pub(super) fn take_up(&mut self, back: Option<returns::Back>, record: impl FnOnce() -> Option<Record>) -> bool {
         let Some(back) = back.filter(|back| back.number > self.seen) else { return false };
         self.seen = back.number;
         let since = back.at.elapsed();
-        self.record = if since < STALE { record().filter(|record| record.age + BEGAN_WITH >= since) } else { None };
+        self.record = if since < STALE { record().filter(|record| record.age >= since) } else { None };
         self.record.is_some()
     }
 
@@ -201,13 +198,16 @@ mod tests {
         assert_eq!(returned.standing(|_| true).map(|record| record.news), Some(5));
     }
 
+    // Mended to the new fact: this pin used to let a turn that began up to two seconds after the return be the one that it found. The return is dated at the word of the session now, and not when the
+    // window got to it, so a turn that began after that, however soon, is a new turn and the return is none of its business.
     #[test]
-    fn a_turn_that_began_in_the_seconds_that_the_return_takes_is_not_told_from_one_that_was_at_work() {
+    fn a_turn_that_began_after_the_return_is_not_the_one_that_it_found_however_soon_after() {
         let mut returned = Returned { seen: 0, record: None };
-        let just_then = Record { age: Duration::from_secs(10), ..record(5) };
-        assert!(returned.take_up(Some(back(1, Duration::from_secs(11))), || Some(just_then)), "a second after: the clock of a turn is told in whole seconds");
-        let later = Record { age: Duration::from_secs(10), ..record(6) };
-        assert!(!returned.take_up(Some(back(2, Duration::from_secs(14))), || Some(later)), "four seconds after is a turn of its own");
+        let before = Record { age: Duration::from_secs(11), ..record(5) };
+        assert!(returned.take_up(Some(back(1, Duration::from_secs(10))), || Some(before)), "a turn that began a second before the return is the one that it found");
+        let after = Record { age: Duration::from_secs(9), ..record(6) };
+        assert!(!returned.take_up(Some(back(2, Duration::from_secs(10))), || Some(after)), "one that began a second after it is not");
+        assert_eq!(returned.standing(|_| true), None, "and it has no record of the return");
     }
 
     #[test]

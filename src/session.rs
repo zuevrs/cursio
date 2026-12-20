@@ -2574,6 +2574,7 @@ fn tell(shared: &Shared, condition: Condition) {
     if condition != Condition::Up {
         say_quiet(shared, false);
     }
+    count_link(shared, condition == Condition::Up);
     bring_news(shared, News::Link(condition.clone()));
     standing::changed(shared, &condition);
 }
@@ -2581,8 +2582,27 @@ fn tell(shared: &Shared, condition: Condition) {
 /// Says that the computer does not answer, or that it does again, when that is not what was said last (`News::Quiet`).
 fn say_quiet(shared: &Shared, quiet: bool) {
     if shared.feel.quiet.swap(quiet, Ordering::AcqRel) != quiet {
+        count_answer(shared, !quiet);
         bring_news(shared, News::Quiet(quiet));
         standing::quiet(shared, quiet);
+    }
+}
+
+/// Counts what the link of this Computer does for the Threads that are at work on it (`returns`), at the moment that the session says it, and not from the news: the window gets to the news
+/// later, and a turn that began in between would be told that it was at work when the link came back. A session that is of no Computer (this Mac's own server) has no link to lose.
+fn count_link(shared: &Shared, up: bool) {
+    let computer = lock(&shared.machine).clone();
+    if let Some(computer) = computer {
+        crate::returns::link(&computer, up);
+    }
+}
+
+/// The same for a Computer that stops answering or answers again (`answers`): one that answers again is the network coming back only where its link is up.
+fn count_answer(shared: &Shared, answers: bool) {
+    let link_up = *lock(&shared.condition) == Condition::Up;
+    let computer = lock(&shared.machine).clone();
+    if let Some(computer) = computer {
+        crate::returns::answering(&computer, answers, link_up);
     }
 }
 

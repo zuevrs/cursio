@@ -48,31 +48,44 @@ fn nothing_went_out() {
 /// A Thread of its own beside the window's, on `computer` (`None`: this Mac), at a turn that began `secs` seconds ago and has had no word of the agent since. It is made as the window makes one
 /// (`computer_words::thread_on`) and is not drawn: what it knows of a return is what its next frame reads (`frame`).
 fn thread_at_work_on(cx: &mut TestAppContext, handle: AnyWindowHandle, computer: Option<&str>, id: u32, secs: u64) -> Entity<ChatView> {
+    thread_and_session_at_work_on(cx, handle, computer, id, secs).0
+}
+
+/// The same, with the terminal that tells the Thread what the agent does and the session of its Computer, which says what the link does (`session::stand_in_condition`).
+fn thread_and_session_at_work_on(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+    computer: Option<&str>,
+    id: u32,
+    secs: u64,
+) -> (Entity<ChatView>, Entity<Terminal>, Session) {
     let session = Session::connect(false).expect("a server inside the test");
     session.close();
     if let Some(computer) = computer {
         session.set_machine_for_test(computer);
     }
     let theme = Theme::new(Appearance::Dark);
-    cx.update_window(handle, |_, window, cx| {
-        let terminal = cx.new(|cx| {
-            let mut t = Terminal::spawn(&session, id, Some(PathBuf::from("/w-returned")), None, 100, theme.term, cx);
-            t.set_size(80, 24, 8.0, 16.0);
-            t.hears(
-                &[
-                    Event::Reset,
-                    Event::Hello { who: "Claude".into(), cwd: "/w-returned".into(), ready: true, session: Some(format!("s{id}")) },
-                    Event::User { text: "fix the build".into(), queued: false, files: Vec::new() },
-                    Event::Started,
-                    Event::Working { doing: None, secs },
-                ],
-                cx,
-            );
-            t
-        });
-        cx.new(|cx| ChatView::new(terminal, theme, "Menlo".into(), computer.is_none(), window, cx))
-    })
-    .unwrap()
+    let (view, terminal) = cx
+        .update_window(handle, |_, window, cx| {
+            let terminal = cx.new(|cx| {
+                let mut t = Terminal::spawn(&session, id, Some(PathBuf::from("/w-returned")), None, 100, theme.term, cx);
+                t.set_size(80, 24, 8.0, 16.0);
+                t.hears(
+                    &[
+                        Event::Reset,
+                        Event::Hello { who: "Claude".into(), cwd: "/w-returned".into(), ready: true, session: Some(format!("s{id}")) },
+                        Event::User { text: "fix the build".into(), queued: false, files: Vec::new() },
+                        Event::Started,
+                        Event::Working { doing: None, secs },
+                    ],
+                    cx,
+                );
+                t
+            });
+            (cx.new(|cx| ChatView::new(terminal.clone(), theme, "Menlo".into(), computer.is_none(), window, cx)), terminal)
+        })
+        .unwrap();
+    (view, terminal, session)
 }
 
 /// What the Thread reads of a return in its next frame (`ChatView::returned_now`): how many things the agent had told when the computer came back, while the Thread has a record of it.
@@ -277,5 +290,39 @@ fn a_thread_that_looks_late_at_a_return_takes_it_up_only_for_the_turn_that_was_a
     assert_eq!(frame(cx, &new_turn), None, "a turn that began after the return is not the one that it found");
     assert!(frame(cx, &old_turn).is_some(), "a turn that was at work when it came is");
     assert_eq!(frame(cx, &new_turn), None, "and the return is not looked at again");
+    nothing_went_out();
+}
+
+#[gpui_kit::test]
+fn a_turn_that_began_after_the_link_came_back_and_before_the_window_looked_is_not_the_one_it_found(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("returned-between");
+    returns::start_over();
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, Vec::new());
+    forget_told();
+    // Two Threads on devbox at a turn that has been at work for half a minute. Nothing has looked at either since the link went.
+    let (steady, _, session) = thread_and_session_at_work_on(cx, handle, Some("devbox"), 7, 30);
+    let (between, between_terminal, _) = thread_and_session_at_work_on(cx, handle, Some("devbox"), 8, 30);
+    // The link is cut and mended: the session says so as it happens, and not through the window, which gets to it later.
+    crate::session::stand_in_condition(&session, crate::session::Condition::Mending { tries: 1 });
+    crate::session::stand_in_condition(&session, crate::session::Condition::Up);
+    // In the second Thread the turn ends and another begins, after the link came back and before the window has looked at it.
+    std::thread::sleep(Duration::from_millis(20));
+    cx.update(|cx| {
+        between_terminal.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    Event::Done { how: How::Fine, words: String::new(), secs: 30 },
+                    Event::User { text: "and the docs".into(), queued: false, files: Vec::new() },
+                    Event::Started,
+                    Event::Working { doing: None, secs: 0 },
+                ],
+                cx,
+            )
+        })
+    });
+    std::thread::sleep(Duration::from_millis(20));
+    assert!(frame(cx, &steady).is_some(), "the turn that was at work when the link came back is told");
+    assert_eq!(frame(cx, &between), None, "a turn that began after it is not the one that it found, however soon after");
+    assert_eq!(cx.update(|cx| between.read(cx).returned_record()), None, "and has no record of it");
     nothing_went_out();
 }

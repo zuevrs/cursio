@@ -1,15 +1,18 @@
 //! What the window says to the file connection and the forwards of its Computer when something happens that concerns them: the session is up again (a person may have signed in), the Computer is let go of.
 //! The file connection is a far end in this process that counts how often it was dialled, and refuses the login as ssh does, so that what is told is the dials that were made and the questions' answers;
-//! a forward is a stand-in that nothing supervises, which says whether it was asked to try again. The window hears of its session as the session tells it (`Workspace::on_news`).
+//! a forward is a stand-in that nothing supervises, which says whether it was asked to try again. The window hears of its session as the session tells it (`Workspace::on_news`). What the Threads
+//! of the Computer hear of its link coming back is not told by the window at all: the session counts it at the moment that it says it (`returns`), and the window gets to the news later.
 
 use super::*;
 use crate::far::{Dial, Far, Question};
 use crate::forward::{was_asked_to_try_again, StandIn, State as ForwardState};
-use crate::session::Condition;
+use crate::returns;
+use crate::session::{stand_in_condition, stand_in_session, Condition};
 use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::workspace::agent_door_tests::window_of;
 use gpui_kit::TestAppContext;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 /// A file connection whose login is refused each time it is dialled, and the count of the dials.
 fn refused() -> (Arc<Far>, Arc<AtomicUsize>) {
@@ -134,4 +137,84 @@ fn what_is_told_of_a_link_that_is_not_up_asks_nothing_of_the_other_services(cx: 
     assert!(!was_asked_to_try_again(this, 4321));
     assert!(far.ask(Question::Home).is_err());
     assert_eq!(dials.load(Ordering::SeqCst), 1, "no connection was made for any of them");
+}
+
+/// How long the window is busy before it gets to news that its session has told: short, and still a stretch that the clock tells apart.
+const LATE: Duration = Duration::from_millis(25);
+
+/// The session of the window, which is that of the Computer `computer` and says what its link does as its own threads say it.
+fn session_of(cx: &mut TestAppContext, ws: &Entity<Workspace>, computer: &str) -> crate::session::Session {
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            ws.machine = Some(computer.to_string());
+            ws.session.set_machine_for_test(computer);
+            ws.session.clone()
+        })
+    })
+}
+
+#[gpui_kit::test]
+fn a_link_that_comes_back_is_a_return_from_the_moment_its_session_says_so_and_not_from_the_news(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("channels-link-dated");
+    let home = TestHome::new("channels-link-dated");
+    let (_guard, handle, ws) = window_of(cx, &home, &[(61, "zsh")], true);
+    let this = "channels-link-dated-box";
+    returns::start_over();
+    let session = session_of(cx, &ws, this);
+    stand_in_condition(&session, Condition::Mending { tries: 1 });
+    news(cx, handle, &ws, News::Link(Condition::Mending { tries: 1 }));
+    // The link is up: the session says so now, and the window, which was busy, gets to the news a moment later. A turn that begins in between began after the return.
+    let said = Instant::now();
+    stand_in_condition(&session, Condition::Up);
+    let after = Instant::now();
+    std::thread::sleep(LATE);
+    news(cx, handle, &ws, News::Link(Condition::Up));
+    let back = returns::back_for(this).expect("a link that was mended is a return of that Computer");
+    assert!(said <= back.at && back.at <= after, "the return is dated at the word of the session and not {:?} later, when the window got to the news", back.at.saturating_duration_since(after));
+    assert_eq!(returns::back().map(|back| back.number), Some(1), "the news that came later is no second return");
+}
+
+#[gpui_kit::test]
+fn a_computer_that_answers_again_is_a_return_from_the_moment_its_session_says_so_and_not_from_the_news(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("channels-answer-dated");
+    let home = TestHome::new("channels-answer-dated");
+    let (_guard, handle, ws) = window_of(cx, &home, &[(61, "zsh")], true);
+    let this = "channels-answer-dated-box";
+    returns::start_over();
+    let session = session_of(cx, &ws, this);
+    session.set_no_answer_for_test(true);
+    news(cx, handle, &ws, News::Quiet(true));
+    let said = Instant::now();
+    session.set_no_answer_for_test(false);
+    let after = Instant::now();
+    std::thread::sleep(LATE);
+    news(cx, handle, &ws, News::Quiet(false));
+    let back = returns::back_for(this).expect("a Computer that answers again, on a link that is up, is a return of its own");
+    assert!(said <= back.at && back.at <= after, "the return is dated at the word of the session and not {:?} later, when the window got to the news", back.at.saturating_duration_since(after));
+    assert_eq!(returns::back().map(|back| back.number), Some(1), "the news that came later is no second return");
+}
+
+#[test]
+fn a_session_counts_the_return_of_its_link_for_its_own_computer_at_the_moment_it_says_so() {
+    let this = "session-counts-box";
+    returns::start_over();
+    let session = stand_in_session(this);
+    // A Computer that stopped answering and then has its link cut to be mended: the "it does not wait" that comes with the cut is nothing coming back, and the link coming up is.
+    session.set_no_answer_for_test(true);
+    stand_in_condition(&session, Condition::Mending { tries: 1 });
+    assert_eq!(returns::back_for(this), None, "a link that is cut is no return, and the Computer is not heard from by the word that ends its quiet while its link is cut");
+    let before = Instant::now();
+    stand_in_condition(&session, Condition::Up);
+    let after = Instant::now();
+    let back = returns::back_for(this).expect("the link came back");
+    assert!(before <= back.at && back.at <= after, "dated at the word of the session");
+    assert_eq!((back.number, back.first), (1, returns::Signal::Online));
+    assert_eq!(returns::back_for("another-box"), None, "it is the return of that Computer and of no other");
+    stand_in_condition(&session, Condition::Up);
+    assert_eq!(returns::back().map(|back| back.number), Some(1), "the same word again is no change and no return");
+    // A session that is of no Computer is this Mac's own server, which has no link to lose.
+    let own = crate::session::Session::from_panes_for_test(1, Vec::new());
+    stand_in_condition(&own, Condition::Mending { tries: 1 });
+    stand_in_condition(&own, Condition::Up);
+    assert_eq!(returns::back().map(|back| back.number), Some(1), "a session of no Computer counts nothing");
 }
