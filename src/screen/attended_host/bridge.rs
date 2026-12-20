@@ -285,6 +285,20 @@ fn outdates_ring(code: Code) -> bool {
     matches!(code, Code::Stale | Code::WindowGone | Code::NotFound | Code::Ambiguous)
 }
 
+/// The platform's word that the mark it drew for a point at `place` was left behind (the window was seen elsewhere since), as it concerns the strip of `thread`: the ring that stands over that very place
+/// is taken off, for the element is not there any more. A ring over another place is a point that was made after the window moved, which rings the element where it is, and a word that comes late
+/// does not touch it. The strip of another Thread, and a strip with no ring, are left as they are.
+fn tell_left_behind(strip: &mut ui::Ui, asks: &mut Asks, thread: &str, place: attended::Rect) {
+    if !strip.is_of(thread) {
+        return;
+    }
+    let over_it = strip.live().and_then(|live| live.marking.as_ref()).is_some_and(|ring| ring.rect == rect_of(place));
+    if over_it {
+        asks.ring = None;
+        strip.apply(ui::Event::Unmarked);
+    }
+}
+
 /// The strip's controller: what the person presses goes to window control, and what window control tells goes to the strip.
 pub struct Bridge {
     me: Weak<Bridge>,
@@ -324,6 +338,12 @@ impl Bridge {
         bridge.live.controller().subscribe(move |event| {
             if let Some(bridge) = weak.upgrade() {
                 bridge.heard(event);
+            }
+        });
+        let weak = Arc::downgrade(&bridge);
+        bridge.live.on_mark_left_behind(move |thread, place| {
+            if let Some(bridge) = weak.upgrade() {
+                bridge.left_behind(thread, place);
             }
         });
         bridge
@@ -384,6 +404,13 @@ impl Bridge {
             self.mic.end(Some(event.thread()), Ending::Cancel);
             self.is_over();
         }
+    }
+
+    /// The platform's word that the window of the lease of `thread` was seen elsewhere since the point that made the mark at `place` (`Live::poll`): the ring that was drawn from that mark is taken off the
+    /// strip, as it is for a point that names no place, so that it does not point at what is not there. Nothing is asked of the controller or the platform for it.
+    fn left_behind(&self, thread: &str, place: attended::Rect) {
+        let mut asks = self.asks.locked();
+        self.face.with(&mut |strip| tell_left_behind(strip, &mut asks, thread, place));
     }
 
     /// Tells whoever opened the assembly for this share that it is over. It is told off the thread that noticed: that thread may be inside the controller.

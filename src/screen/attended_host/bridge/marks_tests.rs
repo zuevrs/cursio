@@ -1265,6 +1265,8 @@ mod real_mac {
     use crate::screen::attended_host::tests::opened_over;
     use crate::screen::attended_mac::tests::{STAGE_WINDOW, Stage};
 
+    mod moved_window;
+
     struct Over {
         live: Arc<attended::Live>,
         stage: Arc<Stage>,

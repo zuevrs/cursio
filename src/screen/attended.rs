@@ -202,6 +202,8 @@ mod late_words_tests;
 #[cfg(test)]
 mod lifetime_tests;
 #[cfg(test)]
+mod live_move_tests;
+#[cfg(test)]
 mod live_screen_tests;
 #[cfg(test)]
 mod live_tests;

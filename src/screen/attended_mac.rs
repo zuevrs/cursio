@@ -986,6 +986,9 @@ struct Session {
     choice: Choice,
     /// The lease whose window was found off the screen, and when it was first found so, until it is found on it again (`window_lost_in`).
     missing: Option<(String, u64)>,
+    /// The lease whose mark of a point was left behind by its window moving, and where that mark was as the point told it, until the host takes it in (`take_left_in`). It is found at the
+    /// tick that sees the window elsewhere (`leave_a_mark_behind`), and it is gone with the next point, with the lease and with a stop.
+    left: Option<(String, (f64, f64, f64, f64))>,
 }
 
 /// What the person was shown of a screen and said yes to, kept apart from the session like the interlock and the mark: the host takes a yes
@@ -1090,6 +1093,8 @@ struct Shown {
     highlight: Highlight,
     epoch: u64,
     until: u64,
+    /// The window as it stood when the point was made. The place of the element is in the points of the screen, so the mark is over the element only while the window is where it was.
+    window: Window,
 }
 
 /// How long a highlight stays on the screen, in milliseconds.
@@ -1139,6 +1144,7 @@ impl Session {
             consent: Arc::new(Mutex::new(Screen::default())),
             choice: Arc::new(Mutex::new(None)),
             missing: None,
+            left: None,
         }
     }
 
@@ -1164,6 +1170,7 @@ impl Session {
     fn clear(&mut self) {
         self.armed = None;
         self.missing = None;
+        self.left = None;
         *self.mark() = None;
         self.consent().forget();
         self.pictures.forget_all();
@@ -1299,6 +1306,21 @@ pub(crate) fn access_lost() -> Option<String> {
 pub(crate) fn window_lost() -> Option<String> {
     let mut session = SESSION.try_lock().ok()?;
     window_lost_in(&mut session, &RealMac)
+}
+
+/// The host's side of the door: the lease whose mark of a point was left behind because its window was seen at another place or size than it stood at when the point was made, and where the
+/// mark was, in the points of the screens as the point told it; none while no mark was left behind. It is told again until it is taken in (`mark_left_taken`). It never waits for a request that
+/// is being served: a session that is busy is asked again at the next tick.
+pub(crate) fn mark_left_behind() -> Option<(String, (f64, f64, f64, f64))> {
+    let session = SESSION.try_lock().ok()?;
+    left_behind_in(&session)
+}
+
+/// The host's side of the door: the word of `mark_left_behind` is taken in for `lease`, and is not told again; it says whether it was this call that took it. A word that is another lease's is
+/// left as it is, and so is one that a point made since has taken away itself: a host that was not the one that took it tells nothing. It never waits for a request that is being served: a word that
+/// was not taken is told again at the next tick.
+pub(crate) fn mark_left_taken(lease: &str) -> bool {
+    SESSION.try_lock().is_ok_and(|mut session| take_left_in(&mut session, lease))
 }
 
 /// The host's side of the door: the person said yes. Nothing in a request does this. It waits for a request that is being served (and
@@ -1522,7 +1544,8 @@ pub(crate) const OFF_SCREEN_MS: u64 = 2_000;
 /// Why the window of the lease is not the one that was approved any more, so that the lease is over before anything is asked of it: the number is another process's now (the window was
 /// closed and another app opened one that came to have it), which is told at once, or the window is not listed at all and has not been for `OFF_SCREEN_MS` (it was closed), and a window that is
 /// listed again starts that count anew. The title of a window is no part of this: it changes while a person works, and the window that has the approved number, process and start is the one,
-/// whatever it is called. None for a lease that is of a screen (`display_lost_in`) and for none, and while the system cannot be asked, which is not a window that is gone.
+/// whatever it is called. None for a lease that is of a screen (`display_lost_in`) and for none, and while the system cannot be asked, which is not a window that is gone. The window that is
+/// found to be the approved one is also where a mark of a point is found to have been left behind (`leave_a_mark_behind`): it is read here for that and for nothing else.
 fn window_lost_in(session: &mut Session, mac: &impl Mac) -> Option<String> {
     let Some(armed) = session.armed.as_ref().filter(|armed| armed.display.is_none()) else {
         session.missing = None;
@@ -1530,7 +1553,12 @@ fn window_lost_in(session: &mut Session, mac: &impl Mac) -> Option<String> {
     };
     let (identity, lease) = (armed.identity, armed.grant.lease.clone());
     match live_window(armed, mac, &session.registry) {
-        Ok(_) | Err(Refusal::TwinWindow) => {
+        Ok(window) => {
+            session.missing = None;
+            leave_a_mark_behind(session, &lease, &window);
+            None
+        }
+        Err(Refusal::TwinWindow) => {
             session.missing = None;
             None
         }
@@ -1550,6 +1578,46 @@ fn window_lost_in(session: &mut Session, mac: &impl Mac) -> Option<String> {
         }
         Err(_) => None,
     }
+}
+
+/// A mark of a point that is on is left behind where the window is seen at another place or size than it stood at when the point was made: the element is not under it any more. It is taken
+/// off here, and the lease it was made for is told where it was (`left_behind_in`), so that the ring that the host drew from it is taken off with it. What is seen of the window is what
+/// `window_lost_in` has read already, so nothing is read for this; and where that cannot prove that the window moved (no mark, a mark of a lease that was paused, stopped or replaced since,
+/// a place that is not a number) the mark is left as it is. A mark is held to its window for as long as the host keeps its ring, which is longer than the few seconds of the mark.
+fn leave_a_mark_behind(session: &mut Session, lease: &str, now: &Window) {
+    let at = {
+        let mut mark = session.mark();
+        let Some(shown) = mark.as_ref() else { return };
+        if !session.interlock.unchanged_since(shown.epoch) || !has_moved(&shown.window, now) {
+            return;
+        }
+        let at = shown.highlight.at;
+        *mark = None;
+        at
+    };
+    // The place is told as the point told it (`show`), which is how the host finds the ring that was drawn from it.
+    session.left = Some((lease.to_string(), (at.0.round(), at.1.round(), at.2.round(), at.3.round())));
+}
+
+/// Whether a window is seen at another place or size than it stood at: by more than the slack with which a look takes it for the same place (`seeable`). A place that is not a number says
+/// nothing either way, and is not taken for a move.
+fn has_moved(was: &Window, now: &Window) -> bool {
+    let known = |window: &Window| [window.x, window.y, window.width, window.height].iter().all(|edge| edge.is_finite());
+    known(was) && known(now) && !same_place(was, now, 0.5)
+}
+
+/// The lease whose mark was left behind by its window moving and where the mark was, or none: what `window_lost_in` found, until it is taken in.
+fn left_behind_in(session: &Session) -> Option<(String, (f64, f64, f64, f64))> {
+    session.left.clone()
+}
+
+/// The word of `left_behind_in` is taken in for `lease`: it is not told again, and it is said whether this call took it. A word that is another lease's is left as it is.
+fn take_left_in(session: &mut Session, lease: &str) -> bool {
+    let is_this_lease = session.left.as_ref().is_some_and(|(held, _)| held.as_str() == lease);
+    if is_this_lease {
+        session.left = None;
+    }
+    is_this_lease
 }
 
 /// What a lease that ended because another window had the number of the approved one is told.
@@ -1579,6 +1647,7 @@ fn arm_display(session: &mut Session, mac: &mut impl Mac, grant: Grant) -> Resul
     // A lease is armed with no yes to showing the screen, whatever there was before: the yes comes after it, from the person, for this lease. What
     // the person was shown stays, since it is of the screen and not of a lease.
     session.consent().yes = None;
+    session.left = None;
     let seconds = grant.seconds.min(LONGEST_LEASE);
     let (window, generation) = (display.clone(), generation.clone());
     mac.note(&format!("attended: a look at screen {id} approved (looking only)"));
@@ -1627,6 +1696,8 @@ fn arm_in(session: &mut Session, mac: &mut impl Mac, grant: Grant) -> Result<(),
         return Err(if state == State::Revoked { Refusal::Revoked } else { Refusal::Busy });
     }
     session.consent().forget();
+    // What was found of the mark of an earlier lease is of that lease, and is not told for this one.
+    session.left = None;
     let seconds = grant.seconds.min(LONGEST_LEASE);
     // Acting is for a person who is watched for: if their keyboard and mouse cannot be listened to, nothing is ever worked on.
     if grant.acts
@@ -2471,7 +2542,9 @@ fn show(session: &mut Session, mac: &impl Mac, request: &Request) -> Result<Valu
         return Err(Refusal::Interrupted);
     }
     let label = one_line(&entry.label, MOST_ELEMENT_TEXT);
-    *session.mark() = Some(Shown { highlight: Highlight { window: window.id, label, at }, epoch, until: mac.now_ms() + SHOWN_FOR_MS });
+    *session.mark() = Some(Shown { highlight: Highlight { window: window.id, label, at }, epoch, until: mac.now_ms() + SHOWN_FOR_MS, window: window.clone() });
+    // What was found of the mark before this one is of a ring that this point rings over again: it is not told after it.
+    session.left = None;
     let mut shown = element_evidence(entry, node, &window);
     if let Some(object) = shown.as_object_mut() {
         object.insert("screen".into(), json!([at.0.round(), at.1.round(), at.2.round(), at.3.round()]));
@@ -3084,6 +3157,7 @@ pub(crate) mod tests {
 
     mod chosen;
     mod display;
+    mod moved;
     mod window;
 
     /// The names and words of the fixture are made up: no window, name or text of a person is in any of it.
@@ -3866,6 +3940,17 @@ pub(crate) mod tests {
             let mut run = self.run.try_lock().ok()?;
             let (session, fixture) = &mut *run;
             window_lost_in(session, &*fixture)
+        }
+
+        /// The lease whose mark of a point was left behind by its window moving, and where the mark was, as the host's poll asks it: it never waits for a request that is being served.
+        pub(crate) fn mark_left_behind(&self) -> Option<(String, (f64, f64, f64, f64))> {
+            let run = self.run.try_lock().ok()?;
+            left_behind_in(&run.0)
+        }
+
+        /// The word of `mark_left_behind` is taken in for `lease`, as the host's poll does it, and whether this call took it.
+        pub(crate) fn mark_left_taken(&self, lease: &str) -> bool {
+            self.run.try_lock().is_ok_and(|mut run| take_left_in(&mut run.0, lease))
         }
 
         /// The window is closed: its app put it away, and the system lists it no more.

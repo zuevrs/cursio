@@ -19,6 +19,8 @@
 //!   it is seen (`poll`);
 //! - the person's go-on, by the strip's button (`go_on`) or by a word that the voice or the keyboard gave the controller, lets one resume through the platform as the controller
 //!   asks for it (`open`), and a stop lets go of the platform at once, before the controller tells it (`take_back`);
+//! - the platform's word that the window of a lease was seen elsewhere since a point was made goes to whoever asked to be told (`on_mark_left_behind`), for the Thread that holds that lease and for no other
+//!   (`poll`): the controller is told nothing of a place, and the strip takes off the ring that it drew from the mark that was left behind;
 //! - a Thread's tool is offered only where the Thread is bound and the lease's own facts are put into every call (`call`): the agent says what to do and never which
 //!   Thread, lease, window or generation it is.
 //!
@@ -40,7 +42,7 @@
 //! begins a share, `Held` and `Resumed` hold it back and let it go on, `Pointed` and `Worked` mark an element, `Approval` asks and `Approved`, `Declined` or `Withdrawn`
 //! closes the question, and `Ended` ends it (an end by `Replaced` is followed at once by the `Lent` that replaced it). `close` is the person's switch turned off again.
 
-use super::{Adapter, Asker, Authority, Caller, Code, Controller, Door, Grant, Mac, Op, Picked, Refusal, Scope, Signal, install, uninstall};
+use super::{Adapter, Asker, Authority, Caller, Code, Controller, Door, Grant, Mac, Op, Picked, Rect, Refusal, Scope, Signal, install, uninstall};
 use crate::screen::Program;
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
@@ -157,6 +159,19 @@ pub trait Platform: Send + Sync {
         None
     }
 
+    /// The lease whose mark of a point, drawn over its window, was left behind because the window was seen at another place or size than it stood at when the point was made, and where the mark
+    /// was as the point told it: the element is not under it any more. It is told again until it is taken in (`mark_left_taken`), and it is none while no mark was left behind, for a platform that
+    /// draws none, and for a lease that is not of a window. It never waits for a request that is being served: it is asked again at the next tick.
+    fn mark_left_behind(&self) -> Option<(String, Rect)> {
+        None
+    }
+
+    /// The word of `mark_left_behind` is taken in for `lease`, and is not told again; it says whether this call took it. A word that is another lease's is left as it is, and so is one that a
+    /// point made since has taken away already or that could not be reached just now (a request is being served): the one that did not take it tells nothing, and is asked again at the next tick.
+    fn mark_left_taken(&self, _lease: &str) -> bool {
+        false
+    }
+
     /// A picture of the screen numbered `display`, for the person alone, once they have been warned that everything on the screen goes to the agent (`warned`): what they are shown before
     /// they are asked whether to show it. Nothing in a request does this and no agent is given the picture. A platform that lends no screen refuses. It waits for a request that is being
     /// served, so it is called off the interface thread.
@@ -204,6 +219,9 @@ pub(super) fn forget() {
     *OPEN.locked() = None;
 }
 
+/// Whoever is told that the mark of a point was left behind (`Live::on_mark_left_behind`): the Thread that holds the lease it was left behind for, and where the mark was.
+type MarkLeft = Arc<dyn Fn(&str, Rect) + Send + Sync>;
+
 /// The assembly, open.
 pub struct Live {
     controller: Arc<Controller>,
@@ -224,6 +242,8 @@ pub struct Live {
     /// Why the yes that was being made did not come to be, where it took a lease away with it (`refused_yes`): what the person is told when the controller ends that lease, which it tells as a
     /// stop that the person did not press. The next yes clears it.
     refused_why: Mutex<Option<String>>,
+    /// Who is told that the mark of a point was left behind by its window moving, where `poll` found it so (`on_mark_left_behind`).
+    mark_left: Mutex<Vec<MarkLeft>>,
 }
 
 /// What a yes is for, by the system's number for it: one window, which may be worked, or one whole screen, which is only looked at.
@@ -278,6 +298,7 @@ impl Live {
             closed: AtomicBool::new(false),
             lost: Mutex::new(None),
             refused_why: Mutex::new(None),
+            mark_left: Mutex::new(Vec::new()),
         });
         *OPEN.locked() = Some(live.clone());
         Ok(live)
@@ -544,6 +565,31 @@ impl Live {
         if self.platform.window_lost().is_some() {
             self.controller.signal(Signal::WindowGone);
             self.let_go_of_what_was_shown();
+        }
+        // A window that is the one that was lent and was seen elsewhere since a point was made has left the element from under the mark that was drawn for it: whoever drew a ring from that mark is told, once,
+        // so that it does not point at what is not there.
+        self.tell_marks_left_behind();
+    }
+
+    /// `told` is called, from the poll that finds it, with the Thread that holds a lease whose mark of a point was left behind by its window moving, and where the mark was: the strip takes the ring that it drew
+    /// from that mark off. Every one that asked is told, in the order it asked.
+    pub fn on_mark_left_behind(&self, told: impl Fn(&str, Rect) + Send + Sync + 'static) {
+        self.mark_left.locked().push(Arc::new(told));
+    }
+
+    /// The platform's word that a mark was left behind goes to the Thread that holds the lease it was found for, and is taken in for that lease alone: a word of a lease that no Thread of this assembly holds (it
+    /// ended, or is another assembly's) is not told and is left as it is, so that what one lease found is never acted on for another. It is told only by the call that took it in, so that a point
+    /// that was made after it was read, which takes the word away itself, is not followed by a word of the mark before it.
+    fn tell_marks_left_behind(&self) {
+        let Some((lease, place)) = self.platform.mark_left_behind() else { return };
+        let bound: Vec<String> = self.bound.locked().iter().cloned().collect();
+        let Some(thread) = bound.into_iter().find(|thread| self.controller.lease_of(thread).as_deref() == Some(lease.as_str())) else { return };
+        if !self.platform.mark_left_taken(&lease) {
+            return;
+        }
+        let told: Vec<MarkLeft> = self.mark_left.locked().clone();
+        for tell in told {
+            tell(thread.as_str(), place);
         }
     }
 

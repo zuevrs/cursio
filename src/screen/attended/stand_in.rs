@@ -1,7 +1,7 @@
 //! What stands on either side of the controller, as stand-ins that touch no window: the Mac's adapter as one window with a Save button, the platform around it that keeps
 //! what the host did to it, and the agent's adapter that puts what the agent said together with what the host knows, as the real one does.
 
-use super::{AgentPort, Door, Peek, Picked, Platform, Standing};
+use super::{AgentPort, Door, Peek, Picked, Platform, Rect, Standing};
 use crate::screen::attended_agent::mcp::says_a_host_key;
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
@@ -85,6 +85,10 @@ pub struct Machine {
 
     /// What `window_lost` says: why the window that is lent is gone, once a test says it is.
     pub window_lost: Mutex<Option<String>>,
+    /// What `mark_left_behind` says: the lease whose mark of a point its window moved from under, and where the mark was, once a test says so, until `mark_left_taken` takes it in for that lease.
+    pub mark_left: Mutex<Option<(String, Rect)>>,
+    /// Whether the next `mark_left_taken` finds the word taken away already, as when a point that was made after the tick read it took it away first: the word is gone, and the call says that it did not take it.
+    pub mark_left_beaten: Mutex<bool>,
     /// What `peek_display` says to a person who was warned: a refusal, as on a computer that lends no screen, until a test says that it lends some (`lends`).
     pub peeks: Mutex<Result<Peek, String>>,
     /// What `confirm_screen` says before it looks at what the yes is for.
@@ -116,6 +120,8 @@ impl Machine {
             access_lost: Mutex::new(None),
 
             window_lost: Mutex::new(None),
+            mark_left: Mutex::new(None),
+            mark_left_beaten: Mutex::new(false),
             peeks: Mutex::new(Err("this computer does not lend a screen".to_string())),
             confirms: Mutex::new(Ok(())),
             shown: Mutex::new(None),
@@ -210,6 +216,24 @@ impl Platform for Machine {
 
     fn window_lost(&self) -> Option<String> {
         self.window_lost.locked().clone()
+    }
+
+    fn mark_left_behind(&self) -> Option<(String, Rect)> {
+        self.mark_left.locked().clone()
+    }
+
+    fn mark_left_taken(&self, lease: &str) -> bool {
+        let mut left = self.mark_left.locked();
+        if std::mem::take(&mut *self.mark_left_beaten.locked()) {
+            *left = None;
+            return false;
+        }
+        let is_this_lease = left.as_ref().is_some_and(|(held, _)| held.as_str() == lease);
+        if is_this_lease {
+            *left = None;
+            self.log.locked().push(format!("mark_left_taken {lease}"));
+        }
+        is_this_lease
     }
 
     fn peek_display(&self, display: u32, warned: bool) -> Result<Peek, String> {

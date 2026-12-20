@@ -1,7 +1,7 @@
 //! The Mac's adapter as the platform of an assembly: its door, and the host's side of it that no request can reach.
 
 use crate::screen::Program;
-use crate::screen::attended::{PausedBy, Peek, Picked, Platform, Standing};
+use crate::screen::attended::{PausedBy, Peek, Picked, Platform, Rect, Standing};
 use crate::screen::attended_mac::{self, Grant, State, Target, Why};
 use serde_json::Value;
 #[cfg(test)]
@@ -66,6 +66,14 @@ impl Platform for MacPlatform {
         attended_mac::window_lost()
     }
 
+    fn mark_left_behind(&self) -> Option<(String, Rect)> {
+        attended_mac::mark_left_behind().map(|(lease, at)| (lease, place_of(at)))
+    }
+
+    fn mark_left_taken(&self, lease: &str) -> bool {
+        attended_mac::mark_left_taken(lease)
+    }
+
     fn peek_display(&self, display: u32, warned: bool) -> Result<Peek, String> {
         Ok(peek_of(attended_mac::peek_display(display, warned)?))
     }
@@ -77,6 +85,11 @@ impl Platform for MacPlatform {
     fn withdraw_screen(&self) {
         attended_mac::withdraw_screen();
     }
+}
+
+/// Where the adapter drew a mark, as the host is given it: the place that the point told, in the points of the screens taken as one.
+fn place_of(at: (f64, f64, f64, f64)) -> Rect {
+    Rect { x: at.0, y: at.1, w: at.2, h: at.3 }
 }
 
 /// What the person is shown of a screen, as the host is given it: the word for the picture and the picture. Which screen it is of, and how the screens were set up, stay with the adapter, which
@@ -172,6 +185,14 @@ impl Platform for Staged {
 
     fn window_lost(&self) -> Option<String> {
         self.0.window_lost()
+    }
+
+    fn mark_left_behind(&self) -> Option<(String, Rect)> {
+        self.0.mark_left_behind().map(|(lease, at)| (lease, place_of(at)))
+    }
+
+    fn mark_left_taken(&self, lease: &str) -> bool {
+        self.0.mark_left_taken(lease)
     }
 
     fn peek_display(&self, display: u32, warned: bool) -> Result<Peek, String> {

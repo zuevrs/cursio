@@ -2,9 +2,10 @@
 //!
 //! The ring of a point is drawn for the screen the point named. A request that names an older screen than that, and is refused for it, says that screen is old and says nothing of a ring drawn
 //! after it: the request came late. A refusal of the screen the ring was drawn for, or of any screen once the controller holds another than the ring's, is about the ring, and it goes. What the
-//! person's own hands do to a window that moves is told to the controller as the pause it is, and the ring goes with that; a target that moves with no hand and no request has no word to
-//! tell it by. The layers are those of `marks_tests`: events by hand, in the order a late word can come in; the real controller over a fake window, joined to a strip; the whole bridge; and the
-//! Mac's own adapter over a made-up window, in `real_mac`. There is no window, input, capture or permission of this Mac in any of them.
+//! person's own hands do to a window that moves is told to the controller as the pause it is, and the ring goes with that. A window that moves with no hand and no request is found by the Mac's
+//! adapter at the host's tick and told to the strip alone, which takes the ring off (`real_mac`, in `moved_window`); the controller is told nothing of where a window stands. The layers are those of
+//! `marks_tests`: events by hand, in the order a late word can come in; the real controller over a fake window, joined to a strip; the whole bridge; and the Mac's own adapter over a made-up
+//! window, in `real_mac`. There is no window, input, capture or permission of this Mac in any of them.
 
 use super::*;
 
@@ -194,8 +195,9 @@ fn a_window_the_person_moves_with_their_hands_loses_the_ring_with_the_hold_and_t
     // The window is dragged: the element is at another place and the screen is the one that was seen, for a window's own place is not in what it says of itself. No request is made.
     joined.rig.fake.without("Save");
     joined.rig.fake.add(Element::new("button", "Save").within("toolbar", "Main").at(THERE.0, THERE.1));
-    // The edge of what is known: no word of the platform tells the controller that a window moved, so with no hand and no request the ring stands where it was drawn. When one does, this
-    // line is the one to mend to no ring.
+    // The edge of this layer, as it is now: the controller is told nothing of where a window stands, and this fake window has no platform under it, so with no hand and no request the ring stands
+    // where it was drawn. The Mac's adapter finds a window that moved at the host's tick and tells the strip, not the controller (`real_mac`, `moved_window`): a window with a platform that
+    // does not is what this line is about.
     assert_eq!(joined.ring(), Some(ring(HERE, "Save")));
     // What tells the controller is the person's hand, and the hold takes the ring with it.
     assert!(joined.rig.controller.signal(Signal::ManualInput), "the hand holds the lease back");
@@ -256,4 +258,96 @@ fn the_bridge_weighs_a_refusal_of_an_old_screen_against_the_screen_the_controlle
     scene.bridge.heard(&pointed_in(THREAD, &save, &frame));
     scene.bridge.heard(&refused_on(THREAD, Code::Denied, Some(frame.as_str())));
     assert_eq!(scene.marking(), Some(ring(HERE, "Save")));
+}
+
+// ---- the word that the window moved from under the mark of a point (`tell_left_behind`) ------------------------------------------------
+
+#[test]
+fn a_word_that_the_window_moved_takes_off_the_ring_over_the_place_the_mark_was_and_no_other_ring() {
+    let (save, cancel) = (button("Save", Some(at(HERE))), button("Cancel", Some(at(THERE))));
+
+    // The ring is over the place that the word names: it goes, with what the strip kept of the screen it was drawn for, and the share goes on as it was.
+    let mut told = Told::going(THREAD);
+    told.hear_held(&pointed_in(THREAD, &save, "f1"), Some("f1"));
+    tell_left_behind(&mut told.strip, &mut told.asks, THREAD, at(HERE));
+    assert_eq!(told.ring(), None);
+    assert_eq!(told.asks.ring, None);
+    assert!(matches!(told.strip.step(), ui::Step::Live(_)) && told.paused().is_none(), "the share goes on as it was");
+
+    // A point that was made for where the element is now, and a word that comes after it about the mark before: the ring that is on is not the one that was left behind, and it stays.
+    told.hear_held(&pointed_in(THREAD, &cancel, "f2"), Some("f2"));
+    for _ in 0..2 {
+        tell_left_behind(&mut told.strip, &mut told.asks, THREAD, at(HERE));
+        assert_eq!(told.ring(), Some(ring(THERE, "Cancel")));
+        assert_eq!(told.asks.ring.as_deref(), Some("f2"));
+    }
+    // The word of the place that the ring is over takes it off, as the one before did.
+    tell_left_behind(&mut told.strip, &mut told.asks, THREAD, at(THERE));
+    assert_eq!(told.ring(), None);
+    assert_eq!(told.asks.ring, None);
+}
+
+#[test]
+fn a_word_that_the_window_moved_is_none_of_another_threads_strip_a_strip_with_no_ring_a_question_or_a_share_that_is_over() {
+    let save = button("Save", Some(at(HERE)));
+
+    // The strip of another Thread keeps its ring, whatever place the word names.
+    let mut theirs = Told::going(OTHER);
+    theirs.hear_held(&pointed_in(OTHER, &save, "f1"), Some("f1"));
+    tell_left_behind(&mut theirs.strip, &mut theirs.asks, THREAD, at(HERE));
+    assert_eq!(theirs.ring(), Some(ring(HERE, "Save")));
+    assert_eq!(theirs.asks.ring.as_deref(), Some("f1"));
+
+    // A strip that rings nothing has nothing to take off.
+    let mut none = Told::going(THREAD);
+    tell_left_behind(&mut none.strip, &mut none.asks, THREAD, at(HERE));
+    assert_eq!((none.ring(), none.paused()), (None, None));
+
+    // A question that waits for the person is the controller's to take back: the ring goes and the question stays.
+    let mut asking = Told::going(THREAD);
+    asking.hear(&pointed(THREAD, &save));
+    asking.hear(&approval(THREAD, "a1", &save));
+    assert!(asking.asked().is_some() && asking.ring().is_some());
+    tell_left_behind(&mut asking.strip, &mut asking.asks, THREAD, at(HERE));
+    assert_eq!(asking.ring(), None);
+    assert!(asking.asked().is_some(), "the question stays");
+
+    // A share that is over says nothing of a ring: how it ended is how it stays.
+    let mut over = Told::going(THREAD);
+    over.hear(&pointed(THREAD, &save));
+    over.hear(&ended(THREAD, attended::Ended::Stopped));
+    let how = over.strip.step().clone();
+    tell_left_behind(&mut over.strip, &mut over.asks, THREAD, at(HERE));
+    assert_eq!(*over.strip.step(), how);
+}
+
+#[test]
+fn the_bridge_takes_the_ring_off_for_the_poll_that_finds_a_mark_left_behind_and_only_for_the_lease_that_is_held() {
+    let scene = scene();
+    scene.bridge.request(scene.share());
+    let lease = scene.open.live.controller().lease_of(THREAD).expect("the window is lent to this Thread");
+    let (frame, _) = scene.look("Save");
+    let frame = frame.as_str().expect("a frame is a word").to_string();
+    let (save, cancel) = (button("Save", Some(at(HERE))), button("Cancel", Some(at(THERE))));
+    scene.bridge.heard(&pointed_in(THREAD, &save, &frame));
+    assert_eq!(scene.marking(), Some(ring(HERE, "Save")));
+
+    // The poll asks the platform, which finds the mark of the point left behind by its window moving, as the Mac's adapter does: the strip of the Thread that holds the lease is told, and the ring goes.
+    *scene.open.machine.mark_left.locked() = Some((lease.clone(), at(HERE)));
+    scene.open.live.poll();
+    assert_eq!(scene.marking(), None);
+    assert!(scene.open.machine.mark_left.locked().is_none(), "the word was taken in");
+    assert!(matches!(scene.strip.step(), ui::Step::Live(_)) && scene.open.live.controller().lease_of(THREAD).is_some(), "the share goes on: {:?}", scene.strip.step());
+
+    // A word for a lease that is not held (the lease of a share before, say) takes nothing off a ring that stands, whatever place it names, and is left as it was.
+    scene.bridge.heard(&pointed_in(THREAD, &cancel, &frame));
+    *scene.open.machine.mark_left.locked() = Some(("lease-before".to_string(), at(THERE)));
+    scene.open.live.poll();
+    assert_eq!(scene.marking(), Some(ring(THERE, "Cancel")));
+    assert!(scene.open.machine.mark_left.locked().is_some());
+
+    // A word of this lease that comes late, for the place of the mark before, is none of the ring that was made after it.
+    *scene.open.machine.mark_left.locked() = Some((lease, at(HERE)));
+    scene.open.live.poll();
+    assert_eq!(scene.marking(), Some(ring(THERE, "Cancel")));
 }
