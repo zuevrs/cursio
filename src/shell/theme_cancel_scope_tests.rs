@@ -702,6 +702,104 @@ fn the_library_is_painted_by_the_window_that_holds_it_alone_until_the_hold_is_dr
     });
 }
 
+/// Several windows hold the library at once, the newest of them having it: when the newest lets go, the library goes back to the colours that the window under it wears by then (not those it began in), and a window
+/// that lets go while another took the library up after it, or that held nothing, gives nothing back.
+#[gpui_kit::test]
+fn the_library_goes_back_to_the_window_that_still_holds_it_when_the_newest_lets_go(cx: &mut TestAppContext) {
+    use crate::theme::{hold_library, library_is_open_to, library_released, library_wears};
+    let (a, b, c, idle) = cx.update(|cx| (cx.new(|_| ()), cx.new(|_| ()), cx.new(|_| ()), cx.new(|_| ())));
+    let (began, moved) = (Theme::from_scheme(schemes::default_for(Appearance::Dark)), Theme::from_scheme(schemes::default_for(Appearance::Light)));
+    let (other, third) = (Theme::from_scheme(nord()), Theme::from_scheme(schemes::find("dracula").expect("Dracula is built in")));
+    let take = |cx: &mut TestAppContext, window: &Entity<()>, worn: &Theme| {
+        cx.update(|cx| {
+            let hold = hold_library(window.entity_id(), cx);
+            library_wears(window.entity_id(), worn, cx);
+            hold
+        })
+    };
+    let hold_a = take(cx, &a, &began);
+    let hold_b = take(cx, &b, &other);
+    // The window under is dressed again while the one above has the library: it keeps what it wears now, painted or not.
+    cx.update(|cx| library_wears(a.entity_id(), &moved, cx));
+    cx.update(|cx| {
+        assert!(library_is_open_to(b.entity_id(), cx) && !library_is_open_to(a.entity_id(), cx), "the one that took it up last has it");
+        assert_eq!(library_released(idle.entity_id(), cx), None, "a window that held nothing gives nothing back");
+        assert!(library_is_open_to(b.entity_id(), cx), "and takes nothing from the one that has it");
+    });
+    // The newest lets go: the library goes back to the colours the window under it wears now.
+    drop(hold_b);
+    cx.update(|cx| {
+        assert_eq!(library_released(b.entity_id(), cx), Some(moved), "the colours of the window that still holds it, as it wears them now");
+        assert!(library_is_open_to(a.entity_id(), cx) && !library_is_open_to(b.entity_id(), cx), "and that window has the library");
+    });
+    // Three windows: the one in the middle lets go first and the library stays with the one above it; when that one lets go, it goes to the oldest.
+    let hold_b = take(cx, &b, &other);
+    let hold_c = take(cx, &c, &third);
+    drop(hold_b);
+    cx.update(|cx| {
+        assert_eq!(library_released(b.entity_id(), cx), None, "the window that took it up before the newest does not give the library back: the newest has it");
+        assert!(library_is_open_to(c.entity_id(), cx), "which stays with the newest");
+    });
+    drop(hold_c);
+    cx.update(|cx| {
+        assert_eq!(library_released(c.entity_id(), cx), Some(moved), "the newest lets go and the one in the middle is gone: the oldest that still holds it has it back");
+    });
+    // The last lets go: nothing is left to give back, and every window paints the library again.
+    drop(hold_a);
+    cx.update(|cx| {
+        assert_eq!(library_released(a.entity_id(), cx), None, "no window is left that tries colours on");
+        assert!(library_is_open_to(a.entity_id(), cx) && library_is_open_to(c.entity_id(), cx), "every window paints it again");
+    });
+}
+
+/// Two windows have the picker on a look at the same time, and the one whose picker moved last puts its look back (Esc): the library goes back to the colours of the look the other picker is still on, and is not left
+/// in those of the look that was put back, which the window of that picker would be drawn in. Put away too, that picker leaves the library in the look its window is back in.
+#[gpui_kit::test]
+fn the_library_goes_back_to_the_look_the_picker_of_the_other_window_is_still_on_when_one_picker_is_put_away(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    let _settings = ConfigHere::held("picker-both-windows", "");
+    reach(cx, &o, "far-one");
+    let (first, far) = (local(cx, &o), computer(cx, &o, 1));
+    picks_look_in(cx, o.handle, &first, "nord");
+    picks_look_in(cx, o.handle, &far, "nord");
+    let (before, far_before) = (theme_of(cx, &first), theme_of(cx, &far));
+    tries_look_in(cx, &o, &first, Some("dracula"));
+    assert_library_is_worn_by(cx, &first, "the picker of the first window is on a look: the library is in its colours");
+    tries_look_in(cx, &o, &far, Some("solarized-light"));
+    assert_eq!(theme_of(cx, &far).scheme, "solarized-light", "the picker of the other window is on a look of its own");
+    assert_eq!(theme_of(cx, &first).scheme, "dracula", "and the first is still on its look");
+    assert_library_is_worn_by(cx, &far, "the window whose picker moved last has the library");
+    tries_look_in(cx, &o, &far, None);
+    assert_eq!(surfaces(&theme_of(cx, &far)), surfaces(&far_before), "Esc puts the other window back in the look it was in");
+    assert_eq!(theme_of(cx, &first).scheme, "dracula", "and the first window's picker is still on its look");
+    assert_library_is_worn_by(cx, &first, "the library goes back to the look that picker is on, and does not stay in the colours of the look that was put back");
+    tries_look_in(cx, &o, &first, None);
+    assert_eq!(surfaces(&theme_of(cx, &first)), surfaces(&before), "the first window is back in the look it was in");
+    assert_library_is_worn_by(cx, &first, "and the library paints the look that window is back in");
+}
+
+/// The window of an agent that is out is closed (its red button) while its picker is on a look: what was only tried goes with the window, and the library, which every window shares, is left in the colours of the
+/// look that the window which stays wears, and not in those of the look that was tried.
+#[gpui_kit::test]
+fn closing_the_window_of_an_agent_while_its_picker_is_on_a_look_leaves_the_library_in_the_colours_of_the_window_that_stays(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    let _settings = ConfigHere::held("picker-closed-agent-window", "");
+    let (agent_window, agent) = two_threads_one_out(cx, &o);
+    let first = local(cx, &o);
+    let before = theme_of(cx, &first);
+    agent_window
+        .update(cx, |_, window, cx| agent.update(cx, |ws, cx| ws.try_choice(ThemeChoice::from_word("solarized-light"), window, cx)))
+        .expect("the window is open");
+    cx.run_until_parked();
+    assert_eq!(theme_of(cx, &agent).scheme, "solarized-light", "the picker of the window of the agent is on a look");
+    assert_library_is_worn_by(cx, &agent, "and the library is in its colours");
+    assert_eq!(theme_of(cx, &first).scheme, before.scheme, "while the window the agent came from stays in the look it was in");
+    assert!(cx.update(crate::workspace::agent_window::give_back_newest), "the window is closed with its picker on the look");
+    cx.run_until_parked();
+    assert_eq!(theme_of(cx, &first).scheme, before.scheme, "the window that stays is where it was");
+    assert_library_is_worn_by(cx, &first, "and the library is in its colours, not left in those of the look that the closed window tried");
+}
+
 /// What the hold is for: a window that looks at colours and has let go of the library, as every window did before there was a hold, loses the menus, the fields and the warnings of its look to the window beside it
 /// that turns with the system, which paints the library over them.
 #[gpui_kit::test]

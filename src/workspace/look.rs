@@ -147,9 +147,10 @@ impl Look {
     }
 
     /// The window is about to wear what it only tries on, as the picker or the editor asks: the library's one theme is kept for it until it stops (`settle`, `put_back`), whatever
-    /// another window is dressed in meanwhile.
-    pub(super) fn hold_library(&mut self, window: gpui_kit::EntityId, cx: &mut gpui_kit::App) {
+    /// another window is dressed in meanwhile. `worn` is what the window wears as it takes the library up, for the day another window that tries colours on lets go of it.
+    pub(super) fn hold_library(&mut self, window: gpui_kit::EntityId, worn: &Theme, cx: &mut gpui_kit::App) {
         self.library = Some(theme::hold_library(window, cx));
+        theme::library_wears(window, worn, cx);
     }
 
     /// The colours that the editor is trying on, when the window wears them (`worn` is the id of what it wears): the id is asked, so that colours that were tried and have
@@ -277,10 +278,9 @@ impl Workspace {
         self.plugin_dress(cx);
         self.fields_dress(theme, cx);
         // The library has one theme for the whole process: a window that is dressed again while another one tries colours on (the picker, the sheet) leaves it in the colours of that one (`hold_library`).
+        theme::library_wears(cx.entity_id(), &theme, cx);
         if theme::library_is_open_to(cx.entity_id(), cx) {
-            theme::apply_component_theme(&theme, cx);
-            crate::controls::tune(cx);
-            theme::sync_scrollbar_motion(cx);
+            paint_library(&theme, cx);
         }
         #[cfg(target_os = "macos")]
         crate::macos::set_appearance(window, theme.appearance, theme.tint);
@@ -431,7 +431,7 @@ impl Workspace {
             return;
         };
         self.look.try_on(self.theme.scheme);
-        self.look.hold_library(cx.entity_id(), cx);
+        self.look.hold_library(cx.entity_id(), &self.theme, cx);
         if self.theme.scheme != scheme.id {
             self.set_scheme(scheme, window, cx);
         }
@@ -442,10 +442,21 @@ impl Workspace {
     /// and not the one that was only being tried on, which nobody chose.
     pub(super) fn end_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let began = self.look.began_with();
-        if let Some(scheme) = self.look.put_back(self.theme.scheme) {
+        let back = self.look.put_back(self.theme.scheme);
+        self.return_library(cx);
+        if let Some(scheme) = back {
             self.set_scheme(scheme, window, cx);
         } else if began.is_some_and(|began| began != self.theme.scheme && schemes::find(began).is_none()) {
             self.set_scheme(schemes::default_for(system_appearance(cx)), window, cx);
+        }
+    }
+
+    /// This window let go of the library (the picker was put away, the editor closed): a window that is still trying colours on has the library back in its colours, which
+    /// the colours that this one tried were painted over while it held the library above that one. Nothing is painted where no other window tries colours on, for the window
+    /// that let go is dressed in what it goes back to next, which paints the library for it.
+    pub(super) fn return_library(&mut self, cx: &mut Context<Self>) {
+        if let Some(colours) = theme::library_released(cx.entity_id(), cx) {
+            paint_library(&colours, cx);
         }
     }
 
@@ -683,6 +694,13 @@ impl Workspace {
             self.look.style().word(),
         ) + &how_big
     }
+}
+
+/// The library's one theme is painted in the colours of `theme`, and what is tuned to them (the controls, the scrollbars) with it.
+fn paint_library(theme: &Theme, cx: &mut gpui_kit::App) {
+    theme::apply_component_theme(theme, cx);
+    crate::controls::tune(cx);
+    theme::sync_scrollbar_motion(cx);
 }
 
 /// What the system is in, as the window reads it: the family that a look that is `auto` or that is gone falls back to.

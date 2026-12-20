@@ -1043,6 +1043,7 @@ impl AgentWindow {
                 // The agent is gone (its program ended or it was closed): the window it came from forgets its place, and there is nothing to give back.
                 self.settled = true;
                 self.keep_words(cx);
+                self.put_the_look_back(window, cx);
                 let (id, home) = (self.pane, self.workspace.read(cx).agent.as_ref().map(|home| home.workspace.clone()));
                 if let Some(home) = home {
                     let _ = home.update(cx, |home, cx| home.forget_seat(id, cx));
@@ -1078,6 +1079,12 @@ impl AgentWindow {
         self.workspace.update(cx, |workspace, cx| workspace.typed_write(cx));
     }
 
+    /// A look that the picker or the editor only tried in this window is put back before the window goes: the library has one theme for every window, and a window that went while it tried colours
+    /// on would leave it in them for the windows that stay.
+    fn put_the_look_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.workspace.update(cx, |workspace, cx| workspace.end_preview(window, cx));
+    }
+
     /// The window is closing: the agent goes back to the window it came from as a tab, at the place its tab stood, with the words in its field and the place it is read at; the
     /// tabs that the person made in this window go with it, after the others. Asked by the red button, by the key of the window and by `Move back to window`; said once.
     fn give_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1085,6 +1092,7 @@ impl AgentWindow {
             return;
         }
         self.keep_words(cx);
+        self.put_the_look_back(window, cx);
         let id = self.pane;
         let Some((home, home_window)) = self.workspace.read(cx).agent.as_ref().map(|home| (home.workspace.clone(), home.window)) else {
             return;

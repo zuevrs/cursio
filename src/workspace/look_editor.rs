@@ -18,7 +18,7 @@ impl Workspace {
     /// a window that is dressed again while they are on it (the settings were taken up, the system's transparency changed) is dressed in them and not in Cursio's own look.
     pub(crate) fn try_colours(&mut self, scheme: &Scheme, window: &mut Window, cx: &mut Context<Self>) {
         self.look.try_colours_on(self.theme.scheme, scheme);
-        self.look.hold_library(cx.entity_id(), cx);
+        self.look.hold_library(cx.entity_id(), &self.theme, cx);
         self.set_scheme(scheme, window, cx);
     }
 
@@ -28,6 +28,7 @@ impl Workspace {
     pub(crate) fn put_colours_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(began) = self.look.began_with() else { return };
         self.look.settle();
+        self.return_library(cx);
         let back = schemes::find(began).unwrap_or_else(|| schemes::default_for(super::theme_pair::system_appearance(cx)));
         self.set_scheme(back, window, cx);
     }

@@ -1424,17 +1424,31 @@ pub fn apply_component_theme(ours: &Theme, cx: &mut gpui_kit::App) {
     sync_scrollbar_motion(cx);
 }
 
-/// The window that the library's one theme is kept for while it only tries colours on (`hold_library`), and the hold that says whether it still does.
+/// The windows that the library's one theme is kept for while they only try colours on (`hold_library`), in the order they took it up: the one that took it up last is the one whose colours
+/// it is in, and the others wait under it.
+#[derive(Default)]
 struct LibraryHeld {
+    holds: Vec<Held>,
+}
+
+/// The hold of one window: the hold that says whether it still tries colours on, and the colours it wears now (`library_wears`), for the day the windows above it let go of the library.
+struct Held {
     window: gpui_kit::EntityId,
     kept: std::rc::Weak<()>,
+    colours: Option<Theme>,
+}
+
+impl Held {
+    fn stands(&self) -> bool {
+        self.kept.strong_count() > 0
+    }
 }
 
 impl gpui_kit::Global for LibraryHeld {}
 
 /// What a window keeps for as long as it tries colours on: a look that the picker or the settings point at, or the colours of the sheet that edits a scheme. The library's theme, which every
-/// window of the process shares, is in the colours of that window meanwhile, and no other window paints it (`library_is_open_to`). It is let go of by being dropped, which a window does when it
-/// stops trying and when it is gone.
+/// window of the process shares, is in the colours of that window meanwhile (of the one that took it up last, where several try colours on), and no other window paints it (`library_is_open_to`).
+/// It is let go of by being dropped, which a window does when it stops trying and when it is gone; the window that stops then gives the library back to the one under it (`library_released`).
 pub struct LibraryHold {
     _kept: std::rc::Rc<()>,
 }
@@ -1444,13 +1458,41 @@ pub struct LibraryHold {
 /// make than the cards they stand on.
 pub fn hold_library(window: gpui_kit::EntityId, cx: &mut gpui_kit::App) -> LibraryHold {
     let kept = std::rc::Rc::new(());
-    cx.set_global(LibraryHeld { window, kept: std::rc::Rc::downgrade(&kept) });
+    let held = cx.default_global::<LibraryHeld>();
+    // A window that holds it again (the picker moved on to the next look) is the newest again and keeps the colours it wore.
+    let colours = held.holds.iter().find(|hold| hold.window == window).and_then(|hold| hold.colours);
+    held.holds.retain(|hold| hold.window != window && hold.stands());
+    held.holds.push(Held { window, kept: std::rc::Rc::downgrade(&kept), colours });
     LibraryHold { _kept: kept }
 }
 
-/// Whether `window` may paint the library's theme now: it may unless another window holds it, and a hold that was let go of holds nothing.
+/// Whether `window` may paint the library's theme now: it may unless another window holds it, the newest hold that still stands being the one that counts, and a hold that was let go of holds nothing.
 pub fn library_is_open_to(window: gpui_kit::EntityId, cx: &gpui_kit::App) -> bool {
-    cx.try_global::<LibraryHeld>().is_none_or(|held| held.window == window || held.kept.strong_count() == 0)
+    cx.try_global::<LibraryHeld>().and_then(|held| held.holds.iter().rev().find(|hold| hold.stands())).is_none_or(|hold| hold.window == window)
+}
+
+/// `window` is dressed in `colours`. A window that holds the library keeps them, whether it may paint them on the library or not, for the day the windows above it let go (`library_released`):
+/// they are what it wears by then, and not what it wore when it began.
+pub fn library_wears(window: gpui_kit::EntityId, colours: &Theme, cx: &mut gpui_kit::App) {
+    if !cx.has_global::<LibraryHeld>() {
+        return;
+    }
+    if let Some(hold) = cx.global_mut::<LibraryHeld>().holds.iter_mut().find(|hold| hold.window == window && hold.stands()) {
+        hold.colours = Some(*colours);
+    }
+}
+
+/// `window` let go of its hold: the picker was put away, or the editor of a scheme closed. When its hold was the newest, the library is in its colours still, and it is the colours of the window whose
+/// hold is under it, which still tries some on, that the library goes back to: these are returned, to be painted. Nothing when no other window tries colours on, or when a window that took the library up
+/// after this one still does (it has the library, and the colours it has are its own).
+pub fn library_released(window: gpui_kit::EntityId, cx: &mut gpui_kit::App) -> Option<Theme> {
+    if !cx.has_global::<LibraryHeld>() {
+        return None;
+    }
+    let held = cx.global_mut::<LibraryHeld>();
+    let was_newest = held.holds.last().is_some_and(|hold| hold.window == window && !hold.stands());
+    held.holds.retain(Held::stands);
+    if was_newest { held.holds.last().and_then(|hold| hold.colours) } else { None }
 }
 
 /// The family that the words of the window are drawn in, as `ui_font` names it. Nothing is stored until a family has been named: a window that has none is drawn as the library draws it,
