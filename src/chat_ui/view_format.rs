@@ -82,9 +82,11 @@ impl ChatView {
 
     /// Writes an edit of the words of the field as ONE step of undo: the range that it replaces is selected, the new words take its place, and the selection that it asks for is
     /// made. Where a picture stands in the replaced words it is left where it stands and only what lies between the chips is written (`chip_gaps`), which takes a step of undo for
-    /// each piece, since the field cannot write words with a chip between them as one.
+    /// each piece, since the field cannot write words with a chip between them as one. A chip that an end of the range stands inside is taken whole by the field, and the words of
+    /// it that the edit does not reach are written back as they were (`chips_whole`).
     pub(super) fn write_edit(&mut self, edit: &prompt_marks::Edit, window: &mut Window, cx: &mut Context<Self>) {
         let gaps = self.chip_gaps(edit, cx);
+        let (range, words) = self.chips_whole(edit, cx);
         self.composer.update(cx, |field, cx| {
             match gaps {
                 // From the end, so that the places of the pieces before are still the places that they were asked for at.
@@ -95,12 +97,36 @@ impl ChatView {
                     }
                 }
                 None => {
-                    field.set_selected_range(edit.range.clone(), cx);
-                    field.replace(edit.insert.clone(), window, cx);
+                    field.set_selected_range(range, cx);
+                    field.replace(words, window, cx);
                 }
             }
             field.set_selected_range(edit.select.clone(), cx);
         });
+    }
+
+    /// What `edit` writes as the range that it replaces and the words that take its place, with no chip torn: where an end of the range stands inside a chip the field takes the chip whole,
+    /// so the range reaches the end of it and the words of the chip that the edit does not touch are written back as they were. A mention ends with a space that is no word of those that
+    /// are formatted, so a selection that ends at a mention would take that space with it, and the words after the mention would come a space closer. The edit as it is where no chip is cut.
+    fn chips_whole(&self, edit: &prompt_marks::Edit, cx: &App) -> (Range<usize>, String) {
+        let field = self.composer.read(cx);
+        let (mut from, mut to) = (edit.range.start, edit.range.end);
+        // A caret is no range: the field puts it after the chip that it stands in, and writes there.
+        if from < to {
+            for chip in field.tokens().iter().map(|span| span.range()) {
+                if chip.start < from && from < chip.end {
+                    from = chip.start;
+                }
+                if chip.start < to && to < chip.end {
+                    to = chip.end;
+                }
+            }
+        }
+        let words = field.value();
+        match (words.get(from..edit.range.start), words.get(edit.range.end..to)) {
+            (Some(head), Some(tail)) if (from, to) != (edit.range.start, edit.range.end) => (from..to, format!("{head}{}{tail}", edit.insert)),
+            _ => (edit.range.clone(), edit.insert.clone()),
+        }
     }
 
     /// What `edit` writes where it does not reach the chips that stand in the words it replaces, as the places in the field and the words for each (`inline_media::pieces_around`). None where

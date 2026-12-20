@@ -963,6 +963,8 @@ mod format_bar_room;
 mod format_paste_restore;
 // The commands of the field's formatting and an address pasted over selected words, while an input method has letters marked in it: nothing is written into the letters, and the commands are what they were once the letters are picked.
 mod format_while_composing;
+// A selection that ends where a mention ends is formatted without taking the space that ends the mention.
+mod format_chip_edge;
 // The draft drawn as what it says (needs the text field's `kit-styles`): the caret and the keys that go by a letter, what Backspace, Delete, Copy and Cut take, and an input method that is let alone.
 #[cfg(feature = "kit-styles")] mod draft_styles_keys;
 // The picture of a page that the agent took, under its answer when the row that took it is in a shut run, and nowhere else.
