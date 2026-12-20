@@ -448,7 +448,11 @@ fn a_press_that_waits_for_a_yes_is_not_made_when_its_window_was_closed_before_th
     assert_eq!(code(&day.press(&frame, &delete)), "needs_approval");
     let question = day.question().expect("the person is asked");
 
+    // The window is closed. The moment that a missing window is given is counted from the first tick that misses it, and the clock of a test goes on only when it is told to.
     day.stage.close_the_window();
+    day.live.poll();
+    assert!(day.lease().is_some(), "a window that was missed once is not told closed at the first tick");
+
     day.stage.wait(OFF_SCREEN_MS);
     day.live.poll();
     assert_eq!(day.lease(), None, "the lease is over, with a question still open for it");
@@ -480,9 +484,12 @@ fn after_a_loss_nothing_is_lent_again_until_the_person_chooses_and_says_yes_and_
     day.share();
     let (frame, save) = day.look("Save");
 
-    // The window is closed, and another window of the same app is there in its place.
+    // The window is closed, and another window of the same app is there in its place. The moment that a missing window is given is counted from the first tick that misses it.
     day.stage.open_another_window(STAGE_WINDOW + 1, "Second Window");
     day.stage.close_the_window();
+    day.live.poll();
+    assert!(day.lease().is_some(), "a window that was missed once is not told closed at the first tick");
+
     day.stage.wait(OFF_SCREEN_MS);
     day.live.poll();
     day.live.poll();

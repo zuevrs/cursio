@@ -158,6 +158,7 @@ fn a_yes_that_the_platform_does_not_take_leaves_nothing_lent_and_the_lease_let_g
     *open.machine.confirms.locked() = Err("the screens are not as they were when you were shown it".to_string());
     let refusal = open.live.share_display(THREAD, 1, &picture, 60_000).expect_err("the platform said no");
     assert_eq!((refusal.code, refusal.reason.as_str()), (Code::Failed, "the screens are not as they were when you were shown it"), "in the platform's own words");
+    assert_eq!(open.live.refused_yes().as_deref(), Some("the screens are not as they were when you were shown it"), "kept, so that the stop of the lease is told as a yes that was refused and not as the person's own");
     assert!(lease_of(&open).is_none(), "nothing is lent");
     let said = open.machine.said();
     assert!(at(&said, "confirm_screen") < at(&said, "disarm"), "{said:?}");

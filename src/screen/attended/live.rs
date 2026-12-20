@@ -444,6 +444,8 @@ impl Live {
         if let Some(picture) = picture
             && let Err(why) = self.platform.confirm_screen(picture, thread, &grant.lease, &agent)
         {
+            // The words are kept first, as when the platform does not arm, so that whoever hears of the stop says why this yes did not come to be and not that the person stopped it.
+            *self.refused_why.locked() = Some(why.clone());
             self.controller.signal(Signal::Stop);
             self.platform.disarm();
             self.platform.withdraw_screen();
