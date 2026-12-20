@@ -28,6 +28,10 @@ impl Engine {
         }
     }
 
+    fn only_lent_window(&self) -> bool {
+        self.opts.mcp_servers.iter().any(|server| server.name == crate::mcp_setup::NAME && server.args.iter().any(|arg| arg == "--attended"))
+    }
+
     /// The paragraph that says where the agent runs, for the request `params`: none where the Thread does not tell (`client_prompt`), where the agent is not
     /// known, or where the paragraph has no words for it.
     fn where_paragraph(&self, params: &Value) -> Option<String> {
@@ -39,6 +43,9 @@ impl Engine {
         // The tool that asks the user is given by the address of the Thread (a `http` entry) and never by the program, which has no one to ask.
         let question_tool = own.is_some_and(|server| server["type"] == "http") && !self.asks_itself;
         let card = self.vendor()?;
+        if own.is_some() && self.only_lent_window() {
+            return takes_field(card.id).then(|| crate::briefing::attended_briefing((self.tells_visuals)(), crate::briefing::kept_now()).text());
+        }
         paragraph_with(card.id, tools, question_tool, (self.tells_visuals)())
     }
 
@@ -63,6 +70,9 @@ impl Engine {
             return None;
         }
         let own = !self.servers_refused && !self.tools_from_own_list_only() && self.opts.mcp_servers.iter().any(|server| server.name == crate::mcp_setup::NAME);
+        if own && self.only_lent_window() {
+            return Some(crate::briefing::attended_briefing((self.tells_visuals)(), crate::briefing::kept_now()).text());
+        }
         let tools = if own { self.opts.tools } else { crate::config::ChatTools::None };
         let question_tool = own && self.tools_by_door() && self.doorway_is_open() && !self.asks_itself;
         Some(thread_briefing(self.vendor(), tools, question_tool, (self.tells_visuals)(), crate::briefing::kept_now()).text())

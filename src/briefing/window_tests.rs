@@ -7,6 +7,17 @@ use crate::hint::{Kept, Line};
 use crate::screen::attended_agent::capabilities::{OFFERED_TO, offered_here};
 use crate::vendors::VendorId;
 
+#[test]
+fn the_window_only_server_has_a_tool_even_though_it_has_no_general_tool_level() {
+    let given = attended_briefing(false, Kept::NONE);
+    assert_eq!(given.facts(), vec![Fact::Tools]);
+    let tools = given.words_of(Fact::Tools).unwrap();
+    assert!(tools.contains("screen_attended"));
+    assert!(!tools.contains(NO_TOOLS));
+    let ordinary = thread_briefing(None, ChatTools::None, false, false, Kept::NONE);
+    assert_eq!(ordinary.words_of(Fact::Tools), Some(NO_TOOLS));
+}
+
 /// The agents whose Thread tells the fact when it has the tools at `tools`.
 fn told_of(tools: ChatTools) -> Vec<VendorId> {
     VendorId::ALL.into_iter().filter(|agent| thread_briefing(Some(agent.spec()), tools, true, false, Kept::TODAY).facts().contains(&Fact::Window)).collect()
