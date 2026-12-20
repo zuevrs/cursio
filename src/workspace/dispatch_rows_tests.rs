@@ -78,6 +78,7 @@ fn assignment(id: &str, manager: u32, state: Assigned) -> Assignment {
         looked: 1,
         relay: None,
         manager_server: None,
+        counted: None,
     }
 }
 

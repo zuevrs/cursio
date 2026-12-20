@@ -111,6 +111,20 @@ fn a_computer_at_its_limit_with_one_start_is_not_taken_for_room_by_the_next_requ
 }
 
 #[test]
+fn nor_a_moment_later_while_the_program_of_that_start_has_not_taken_its_place() {
+    let sim = alpha_has_room_for_one();
+    let store = store(&sim, "moment-later");
+    let first = request(&store, &sim, ask("first")).unwrap().0;
+    // Two seconds on, the look at alpha is newer than the answer to the first start, and alpha still says that none of its Threads work: the program of the first has not taken its place yet.
+    sim.tick(2);
+    let second = request(&store, &sim, ask("second")).unwrap().0;
+    assert_eq!(began_on(&first.state), Some("alpha"), "{first:?}");
+    assert_eq!(began_on(&second.state), Some("beta"), "{second:?}");
+    assert_eq!(sim.of(Some("alpha"), |host| host.sent.clone()), vec![first.id.clone()]);
+    assert_eq!(sim.of(Some("beta"), |host| host.sent.clone()), vec![second.id.clone()]);
+}
+
+#[test]
 fn two_works_that_wait_for_the_one_place_that_freed_are_not_both_started_by_the_pass_that_finds_it() {
     let sim = Sim::new();
     sim.add("alpha", 4);

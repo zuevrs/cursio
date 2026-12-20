@@ -98,6 +98,8 @@ fn work_that_waits_and_work_that_began_on_this_computer_are_no_helpers_to_write_
     assert_eq!(waiting.state, State::Waiting);
     assert_eq!(helper_of(&waiting), None, "it has no pane anywhere yet");
     let here = Sim::new();
+    // Work is refused where the person allowed no Computer at all, so one is allowed; this Computer is tried before it.
+    here.add("devbox", 1);
     let began_here = request(&ledger_for(&here, "helpers-here"), &here, ask("a")).unwrap().0;
     assert!(matches!(began_here.state, State::Started { computer: None, .. }), "{:?}", began_here.state);
     assert_eq!(helper_of(&began_here), None, "its pane is in the session of this window, where the Manager lists it as a Thread");

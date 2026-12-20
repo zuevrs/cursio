@@ -11,14 +11,15 @@
 //! - A place is counted for as long as an assignment may be using it: reserved, sent, started and not known to be over, or held for the person (`Unknown`). A Computer that does not say how its
 //!   panes stand keeps every started worker counted.
 //! - What a Computer said of its Threads at work is true of the moment it was asked: a place held, a start on its way, or a worker that began after that look is counted with it (`judged`), so
-//!   that two requests that come together do not both take the last place of a Computer that is at its limit.
+//!   that two requests that come together do not both take the last place of a Computer that is at its limit. So is a worker that began before the look and whose program has not taken its
+//!   place yet: it is counted until the Computer says more Threads at work than it did when the worker was placed (`Assignment::counted`), and at most for `SHOWS_WITHIN`.
 //! - A file of a newer build, or one that cannot be read, is left as it is and nothing is written over it.
 
 use super::drive::Sent;
 use super::facts::{Facts, Need, Standing};
 use super::judge::{Allowance, Target, Verdict, Why, judge};
 use super::relay::Relay;
-use super::{ACK_WAIT, KEPT, LEASE, OVER_KEPT, WAIT_MOST};
+use super::{ACK_WAIT, KEPT, LEASE, OVER_KEPT, SHOWS_WITHIN, WAIT_MOST};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -38,8 +39,8 @@ const NAME: &str = "assignments.json";
 /// Why each Computer does not take an assignment (`None` is this Computer), in the order that they were looked at.
 type Refusals = Vec<(Option<String>, Why)>;
 
-/// The Computer that was chosen (`None` is this Computer) and the folder to start in there.
-type Pick = Option<(Option<String>, Option<String>)>;
+/// The Computer that was chosen (`None` is this Computer), the folder to start in there, and how many Threads were counted at work there when it was chosen (`Assignment::counted`).
+type Pick = Option<(Option<String>, Option<String>, Option<u32>)>;
 
 /// Where the file lies under `data`: in a folder of its own, so that the turn to change it is on a folder that holds nothing else.
 pub fn place_in(data: &Path) -> PathBuf {
@@ -69,6 +70,14 @@ pub struct Order {
     pub terminal: bool,
     /// The project folder on this Computer that the Manager works in.
     pub folder: String,
+}
+
+impl Order {
+    /// Whether the program of the worker takes a place among its Computer's Threads at work as it begins, so that the Computer comes to count it before any turn: a Thread that is started with a first
+    /// message does (`acp::places::Places::for_a_launch`). One with none rests until a turn begins, and an agent that runs in the pane's own screen is no Thread: neither is waited for.
+    pub fn takes_a_place_at_launch(&self) -> bool {
+        !self.terminal && self.prompt.as_deref().is_some_and(|prompt| !prompt.trim().is_empty())
+    }
 }
 
 /// A request for a place for new work.
@@ -150,6 +159,12 @@ pub struct Assignment {
     /// find). None where the server could not be asked, and for what an older ledger holds: that goes by the number alone, as it always did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manager_server: Option<u64>,
+    /// How many Threads were counted at work on its Computer, the workers of this ledger that were on their way there included, when the place for it was chosen (`Ledger::reserve`, and again by
+    /// `Ledger::recheck`). The program of its Thread takes a place a while after its pane began, and a Computer that says no more than this has not shown that place yet (`Ledger::unseen_on`). Kept
+    /// only for a worker that takes a place as it begins (`Order::takes_a_place_at_launch`), and let go of once a look shows the place (`Ledger::note_shown`): what the Computer says is counted
+    /// once. It means something only while the worker is started. None for every other worker, and for what an older ledger holds, which is counted as it always was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counted: Option<u32>,
 }
 
 /// Whether a Manager that asked in the run `then` of the session server may be the Manager of the same number in the run `now`: not where both runs are known and differ, for the session server that
@@ -188,6 +203,12 @@ impl Assignment {
     /// that is known) only for the work that its own pane handed out (`is_of`).
     pub fn is_for(&self, pane: Option<u32>, run: Option<u64>) -> bool {
         pane.is_none_or(|pane| self.is_of(pane, run))
+    }
+
+    /// Whether this worker, which began at `at`, before `facts` was asked, may still be on its way to the place that its Computer will count it by: until a look says more Threads at work than
+    /// `counted`, nothing says its program has taken one. A bound and not a measure: only for `SHOWS_WITHIN` from the answer to its start, so that a place that never shows is not kept back for ever.
+    fn may_still_show(&self, at: u64, facts: &Facts, now: u64) -> bool {
+        self.counted.is_some_and(|counted| now.saturating_sub(at) <= SHOWS_WITHIN && facts.working.is_some_and(|working| working <= counted))
     }
 }
 
@@ -378,6 +399,7 @@ impl Ledger {
             looked: 0,
             relay: None,
             manager_server: run,
+            counted: None,
         });
         Ok((id, true))
     }
@@ -389,13 +411,15 @@ impl Ledger {
         if self.items[at].state != State::Waiting {
             return Reserved::NotWaiting(self.items[at].state.clone());
         }
+        self.note_looks(inputs.looks);
         let (reasons, pick) = self.look(at, inputs);
         let item = &mut self.items[at];
         item.looked = inputs.now;
         match pick {
-            Some((computer, folder)) => {
+            Some((computer, folder, counted)) => {
                 item.reasons.clear();
                 item.state = State::Reserved { computer: computer.clone(), folder: folder.clone(), until: inputs.now + LEASE };
+                item.counted = counted.filter(|_| item.order.takes_a_place_at_launch());
                 item.updated = inputs.now;
                 Reserved::Took { computer, folder }
             }
@@ -427,8 +451,8 @@ impl Ledger {
                 continue;
             };
             match self.judged(target, facts, item, name, inputs.now) {
-                Verdict::Fits { folder } => return (Vec::new(), Some((name.map(str::to_string), folder))),
-                Verdict::Not(why) => reasons.push((name.map(str::to_string), why)),
+                (Verdict::Fits { folder }, counted) => return (Vec::new(), Some((name.map(str::to_string), folder, counted))),
+                (Verdict::Not(why), _) => reasons.push((name.map(str::to_string), why)),
             }
         }
         (reasons, None)
@@ -436,31 +460,58 @@ impl Ledger {
 
     /// Whether `item` fits `computer` (none: this one), as it said of itself in `facts`, with the starts that this ledger made there since it was asked counted among its Threads at work: what it
     /// said was true when it said it, and the work that was sent after that is not in it. Without them, work that comes while another start is on its way, or that waits in the same pass, finds the
-    /// last place of a Computer that is at its limit free again and is sent there too.
-    fn judged(&self, target: Target<'_>, facts: &Facts, item: &Assignment, computer: Option<&str>, now: u64) -> Verdict {
+    /// last place of a Computer that is at its limit free again and is sent there too. The answer is also how many Threads it was judged to have at work, those counted included.
+    fn judged(&self, target: Target<'_>, facts: &Facts, item: &Assignment, computer: Option<&str>, now: u64) -> (Verdict, Option<u32>) {
         let ours = self.ours_on(computer, Some(&item.id));
-        let unseen = self.unseen_on(computer, &item.id, facts.at);
+        let unseen = self.unseen_on(computer, &item.id, facts, now);
+        let working = facts.working.map(|working| working.saturating_add(unseen));
         if unseen == 0 {
-            return judge(target, facts, &item.need, ours, now);
+            return (judge(target, facts, &item.need, ours, now), working);
         }
         let mut counted = facts.clone();
-        counted.working = counted.working.map(|working| working.saturating_add(unseen));
-        judge(target, &counted, &item.need, ours, now)
+        counted.working = working;
+        (judge(target, &counted, &item.need, ours, now), working)
     }
 
-    /// How many workers of the assignments other than `apart` are on `computer` that a Computer which was asked at `asked` cannot have counted among its Threads at work: a place that is held, a start
-    /// that is sent and not answered, and a worker that began at or after that look. A Thread takes a place there when its turn begins, which is later than its start, so these are the ones that the
-    /// ledger knows to be missing from what the Computer said; it does not guess at the ones that began before.
-    fn unseen_on(&self, computer: Option<&str>, apart: &str, asked: u64) -> u32 {
+    /// How many workers of the assignments other than `apart` are on `computer` that a Computer which said `facts` cannot have counted among its Threads at work: a place that is held, a start that
+    /// is sent and not answered, a worker that began at or after that look, and a worker that began before it and whose place the Computer has not shown yet (`Assignment::may_still_show`). A
+    /// Thread takes a place there when its program begins, or when its turn does, which is later than its start, so these are the ones that the ledger knows to be missing from what the Computer said.
+    fn unseen_on(&self, computer: Option<&str>, apart: &str, facts: &Facts, now: u64) -> u32 {
         self.items
             .iter()
             .filter(|item| item.id != apart)
             .filter(|item| match &item.state {
                 State::Reserved { computer: there, .. } | State::Sent { computer: there, .. } => same_computer(there.as_deref(), computer),
-                State::Started { computer: there, at, .. } => *at >= asked && same_computer(there.as_deref(), computer),
+                State::Started { computer: there, at, .. } => same_computer(there.as_deref(), computer) && (*at >= facts.at || item.may_still_show(*at, facts, now)),
                 _ => false,
             })
             .count() as u32
+    }
+
+    /// Lets go of what was kept of a worker whose place a look shows (`Assignment::counted`): a worker that began on `computer` before `facts` was asked, and that the Computer says more Threads at
+    /// work than it did when the worker was placed. From then on the Computer counts it, and a look that says fewer (its turn ended, and the place is free) is not read as a worker that is on its
+    /// way again. Which of several workers took the place does not matter: they are counted by how many places have shown, as each was placed one after the other.
+    fn note_shown(&mut self, computer: Option<&str>, facts: &Facts) {
+        if facts.down.is_some() {
+            return;
+        }
+        let Some(working) = facts.working else { return };
+        for item in &mut self.items {
+            let State::Started { computer: there, at, .. } = &item.state else { continue };
+            if *at < facts.at && same_computer(there.as_deref(), computer) && item.counted.is_some_and(|counted| working > counted) {
+                item.counted = None;
+            }
+        }
+    }
+
+    /// `note_shown` for each Computer that was looked at.
+    fn note_looks(&mut self, looks: &Looks) {
+        if let Some(facts) = &looks.here {
+            self.note_shown(None, facts);
+        }
+        for (name, facts) in &looks.there {
+            self.note_shown(Some(name), facts);
+        }
     }
 
     /// Looks again at the place that is held for `id`, with what its Computer says now and what the person allows now: the start is only sent when it still fits. `inputs.looks` is what the caller
@@ -474,13 +525,14 @@ impl Ledger {
         let Some(facts) = inputs.looks.of(computer.as_deref()) else {
             return Rechecked::NotReserved(self.items[at].state.clone());
         };
+        self.note_shown(computer.as_deref(), facts);
         let item = &self.items[at];
         let at_work = self.at_work_with(item) + inputs.elsewhere;
-        let verdict = if at_work >= inputs.cap {
-            Verdict::Not(Why::ManagerFull { at_work, cap: inputs.cap })
+        let (verdict, counted) = if at_work >= inputs.cap {
+            (Verdict::Not(Why::ManagerFull { at_work, cap: inputs.cap }), None)
         } else {
             match self.target_of(computer.as_deref(), inputs.allowed) {
-                None => Verdict::Not(Why::NotAllowed),
+                None => (Verdict::Not(Why::NotAllowed), None),
                 Some(target) => self.judged(target, facts, item, computer.as_deref(), inputs.now),
             }
         };
@@ -489,11 +541,13 @@ impl Ledger {
         match verdict {
             Verdict::Fits { folder } => {
                 item.state = State::Reserved { computer: computer.clone(), folder: folder.clone(), until: inputs.now + LEASE };
+                item.counted = counted.filter(|_| item.order.takes_a_place_at_launch());
                 Rechecked::Fits { computer, folder }
             }
             Verdict::Not(why) => {
                 item.reasons = vec![(computer, why)];
                 item.state = State::Waiting;
+                item.counted = None;
                 item.updated = inputs.now;
                 Rechecked::Released
             }
@@ -527,6 +581,9 @@ impl Ledger {
             Sent::Refused(why) => State::Refused { why },
             Sent::Lost(why) => State::Unknown { computer, why, at: now },
         };
+        if !matches!(item.state, State::Started { .. }) {
+            item.counted = None;
+        }
         item.updated = now;
         // A worker that began on another Computer is followed, so that what it asks and how it ends come back to its Manager.
         if matches!(item.state, State::Started { computer: Some(_), .. }) {
@@ -590,6 +647,7 @@ impl Ledger {
         if facts.down.is_some() {
             return over;
         }
+        self.note_shown(computer, facts);
         for item in &mut self.items {
             let State::Started { computer: there, pane, .. } = &item.state else { continue };
             if there.as_deref() != computer || !asked.contains(pane) {

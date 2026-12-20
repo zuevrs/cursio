@@ -49,3 +49,9 @@ pub const LEASE: u64 = 60;
 /// How long a start may be written down as sent with no answer written after it before it is held for the person, in seconds. It is more than a start is given (`real::SEND_WITHIN`), so
 /// that the program that made it has had its answer, or its end, by then: what is left is a program that died between the two.
 pub const ACK_WAIT: u64 = 120;
+
+/// How long a worker that began on a Computer is counted among that Computer's Threads at work while the Computer has not shown a place for it, in seconds from the answer to its start. The
+/// program of a Thread takes its place a while after its pane began, and nothing tells how long that is: a few seconds where the Computer is quick, more where it is slow. So this is a bound and
+/// not a measure of anything. Inside it, new work is not given the place of a worker that is on its way; past it, a place that never shows (a program that did not start) is no longer kept
+/// back for it.
+pub const SHOWS_WITHIN: u64 = 60;
