@@ -100,12 +100,22 @@ impl Over {
 
     /// The person chooses what to show and presses Show, once they have seen how the last share ended: what the strip asks, handed to the bridge.
     fn show(&self, scope: ui::Scope) {
-        let request = {
+        let display = match &scope { ui::Scope::Display { id, .. } => Some(*id), _ => None };
+        let mut request = {
             let mut strip = self.strip.0.locked();
             strip.dismiss();
             strip.choose(THREAD, recipient(), scope, ui::Asked::Person).expect("something may be chosen");
             strip.intend(ui::Intent::Share).expect("the share asks")
         };
+        // A display now needs a second press after the person sees its picture, even without Accessibility.
+        if let Some(id) = display {
+            assert!(matches!(request, ui::Request::Grant { picture: None, .. }));
+            assert!(self.lent().is_none());
+            let peek = self.stage.peek(id, true).expect("the warning was shown");
+            let mut strip = self.strip.0.locked();
+            strip.apply(ui::Event::Pictured(ui::Picture { id: peek.id, width: peek.width, height: peek.height, png: Arc::new(peek.png) }));
+            request = strip.intend(ui::Intent::Share).expect("confirm the picture");
+        }
         self.bridge.request(request);
     }
 

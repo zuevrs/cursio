@@ -93,7 +93,11 @@ fn a_window_that_has_no_app_now_is_not_the_one_that_was_chosen_by_its_app() {
     *open.machine.picks.locked() = Ok(Picked { window: "w1".to_string(), generation: "g1".to_string(), app: String::new(), title: "Notes".to_string() });
     assert!(open.live.share_chosen(THREAD, 7, "Notes", Authority::View, 60_000).is_err(), "a window that names no app is not the one that was seen to have one");
     assert!(lease_of(&open).is_none());
-    assert!(open.live.share_chosen(THREAD, 7, "", Authority::View, 60_000).is_ok(), "a list that named none had nothing to say against it");
+    // Even when the list had no app to compare, the controller needs an app to rule out our own window.
+    assert!(open.live.share_chosen(THREAD, 7, "", Authority::View, 60_000).is_err());
+    assert!(lease_of(&open).is_none());
+    *open.machine.picks.locked() = Ok(Picked { window: "w1".to_string(), generation: "g1".to_string(), app: "Notes".to_string(), title: "Notes".to_string() });
+    open.live.share_chosen(THREAD, 7, "Notes", Authority::View, 60_000).expect("a fresh named pick is allowed");
 }
 
 #[test]
