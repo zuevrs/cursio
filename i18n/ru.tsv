@@ -12352,6 +12352,7 @@ Add files…	Добавить файлы…
 Each Thread gets only these words and files, as a message of its own. Nothing else of any Thread goes with them.	Каждый Тред получит только эти слова и файлы отдельным сообщением. Больше ничего из Тредов с ними не уходит.
 {n} chosen tab shows a Thread that is listed already	{n} выбранная вкладка показывает Тред, который уже в списке	{n} выбранные вкладки показывают Треды, которые уже в списке	{n} выбранных вкладок показывают Треды, которые уже в списке
 {n} more is no Thread here and is left out	Ещё {n} — не Тред, поэтому он пропущен	Ещё {n} — не Треды, поэтому они пропущены	Ещё {n} — не Треды, поэтому они пропущены
+Your last reply did not reach {n} Thread here. Its words are back; the other Threads are not ticked.	Прошлый ответ не дошёл до {n} Треда здесь. Его слова вернулись, остальные Треды не отмечены.	Прошлый ответ не дошёл до {n} Тредов здесь. Его слова вернулись, остальные Треды не отмечены.	Прошлый ответ не дошёл до {n} Тредов здесь. Его слова вернулись, остальные Треды не отмечены.
 There is no Thread there to write to	Там нет Треда, в который можно написать
 Write the reply first	Сначала напишите ответ
 Choose at least one Thread	Выберите хотя бы один Тред

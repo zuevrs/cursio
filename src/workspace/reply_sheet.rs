@@ -24,6 +24,13 @@
 //! are one fact; and once the Thread shows the message as a row, that row (found once, then kept by its name) says whether the message waits for its turn (`Queued`) or has had it (`Received`), whatever the
 //! person does to the queue around it, and a message that waits in a program that ended, or in a pane that holds another Thread now, is said to be one that may not have arrived. A row that is known not to have
 //! arrived can be picked, by the person, for another try; a row that may have arrived never can: it says to look in its Thread, and a press on it goes there.
+//!
+//! WHAT IS KEPT WHEN IT IS LEFT: nothing that was written, but for a reply that was sent and that some Thread of this window was refused before the line was asked (it asked a question, was not ready, its agent had
+//! ended, a file was wrong for it): the words of that try are nowhere else, so the window keeps them and the files, in memory and no Thread's own, for the Threads that were not reached (`Group::unreached`, `Kept`). The next
+//! sheet that lists one of them, from either door, opens with the words and files back and ticks those Threads alone (the Threads that have the reply are not ticked, so none is told twice), and says so under
+//! the list. Nothing goes by itself: the press is the person's, through the road of any reply, so every check at the last moment is made again, and no draft, queue, model, effort or permission of any Thread is read or
+//! touched. A Thread whose try the line took has the words in its own book, and the card over its field is the way back for it. A newer such reply takes the place of the one kept, a reply that came back and
+//! was reached ends it, and a sheet that is left before the press changes nothing.
 
 use super::*;
 use crate::chat::filed_rows::RowId;
@@ -81,6 +88,15 @@ impl Held {
     fn added(&self) -> Added {
         Added { name: self.name(), picture: self.picture }
     }
+}
+
+/// What a reply that did not reach some Threads leaves for the next sheet that lists them: the words and the files as they went, and the Threads of this window that they did not reach and of which no
+/// book holds a try (`Group::unreached`). Nothing of it is sent by itself: the next sheet shows the words, ticks those Threads alone, and waits for the person's press.
+#[derive(Clone)]
+pub(super) struct Kept {
+    words: String,
+    files: Vec<Held>,
+    unreached: Vec<Candidate>,
 }
 
 /// The sheet while it is open.
@@ -281,8 +297,18 @@ impl Workspace {
             self.say_here(tr!("There is no Thread there to write to").to_string(), true, cx);
             return;
         }
-        let group = Group::gather(candidates);
+        let mut group = Group::gather(candidates);
+        // A reply that did not reach some of these Threads comes back for them alone, with its words and files, and is sent only by the person's press (`reply_keep`).
+        let kept = self.reply_kept.as_ref().filter(|kept| group.back_to(&kept.unreached) > 0).cloned();
         let editor = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(LINES.0, LINES.1).submit_on_enter(true).placeholder(tr!("Write a reply for these Threads\u{2026}")));
+        if let Some(kept) = &kept {
+            // The caret stands after the words, where a person who goes on with them is. Setting them says no change, so no note is cleared.
+            let end = kept.words.len();
+            editor.update(cx, |state, cx| {
+                state.set_value(kept.words.clone(), window, cx);
+                state.set_selected_range(end..end, cx);
+            });
+        }
         let typing = cx.subscribe_in(&editor, window, |this: &mut Workspace, state, event: &InputEvent, window, cx| match event {
             // What was said to a press that did nothing is not said over new words.
             InputEvent::Change => {
@@ -332,7 +358,7 @@ impl Workspace {
             editor,
             focus: cx.focus_handle(),
             stop: Stop::Words,
-            files: Vec::new(),
+            files: kept.as_ref().map(|kept| kept.files.clone()).unwrap_or_default(),
             note: None,
             skipped,
             words_sent: String::new(),
@@ -342,16 +368,34 @@ impl Workspace {
             _tab: tab,
         });
         window.focus(&words_focus, cx);
+        // The files that came back are read again with the Threads: what a Thread takes beside them is not what it takes beside words alone.
+        if kept.is_some() {
+            self.reply_refresh(cx);
+        }
         cx.notify();
     }
 
-    /// The sheet is left: what was written is not kept, and nothing of any Thread was touched. The keyboard goes back to where it was.
+    /// The sheet is left: nothing of any Thread was touched, and the keyboard goes back to where it was. What was written is not kept, but for a reply that was sent and left some Thread without any
+    /// try of it (`reply_keep`).
     pub(super) fn leave_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.reply.take().is_none() {
-            return;
-        }
+        let Some(sheet) = self.reply.take() else { return };
+        self.reply_keep(&sheet);
         self.focus_current(window, cx);
         cx.notify();
+    }
+
+    /// What a sheet that is left leaves for the next one. A reply that was sent and did not reach some Threads, of which no book holds a try (`Group::unreached`: they were refused before the line was
+    /// asked, so nothing of the words is anywhere else), keeps its words and files for them, and the next sheet that lists any of them gives them back (`open_reply`); a newer such reply takes the place of
+    /// an older one. A reply that reached everyone it was tried on keeps nothing, and a sheet whose reply was never sent leaves what was kept as it was. Where the Thread's own book holds a try, its card over
+    /// the field is the way back, and the words are kept there and not here.
+    fn reply_keep(&mut self, sheet: &Sheet) {
+        let unreached = sheet.group.unreached();
+        if !unreached.is_empty() {
+            self.reply_kept = Some(Kept { words: sheet.words_sent.clone(), files: sheet.files.clone(), unreached });
+        } else if !sheet.writing() && sheet.group.restored() > 0 {
+            // Every Thread that came back for the words has had them since, or was let go of: nothing waits for them any more.
+            self.reply_kept = None;
+        }
     }
 
     /// Whether the keyboard is in the sheet's text area.
@@ -979,6 +1023,15 @@ impl Workspace {
         if sheet.skipped > 0 {
             after.push(note(tr_n!(sheet.skipped, "{n} more is no Thread here and is left out", "{n} more are no Threads here and are left out"), theme.text_dim));
         }
+        // A reply that did not reach some of these Threads is back for them alone: the words are in the text area, and the other Threads are not ticked.
+        if writing && sheet.group.restored() > 0 {
+            let words = tr_n!(
+                sheet.group.restored(),
+                "Your last reply did not reach {n} Thread here. Its words are back; the other Threads are not ticked.",
+                "Your last reply did not reach {n} Threads here. Its words are back; the other Threads are not ticked."
+            );
+            after.push(note(words, theme.text_dim));
+        }
         // Where the words go exactly, said before anything is sent, wherever a worker on another Computer is among the rows: its Computer and its pane, and which ticked row cannot take it now, with why.
         if writing && sheet.group.has_far() {
             let preview = sheet.group.preview();
@@ -1078,6 +1131,8 @@ pub(super) struct Seen {
     pub files: Vec<String>,
     pub merged: usize,
     pub skipped: usize,
+    /// How many rows came back for a reply that did not reach them (`Group::restored`).
+    pub restored: usize,
     /// The pane of each row, in the order of the rows: which Thread a row is, whatever the names of the rows say.
     pub panes: Vec<PaneId>,
     /// What the line that sums the sheet up counts.
@@ -1098,6 +1153,7 @@ impl Workspace {
             files: sheet.files.iter().map(Held::name).collect(),
             merged: sheet.group.merged(),
             skipped: sheet.skipped,
+            restored: sheet.group.restored(),
             panes: sheet.group.rows().iter().map(|row| row.cand.pane).collect(),
             counts: sheet.group.counts(),
             preview: sheet.group.preview(),

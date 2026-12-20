@@ -13,6 +13,10 @@
 //! each stands again, without touching a tick, as the ledger of its Manager changes. The words reach it only through `reply_far::pass`, which looks at its Computer once more just before and says the words
 //! into no pane but the one that look confirmed. What a pass came to is read by the list that sent it and by no other (`Group::far_answers`): a sheet that was opened again has the same places.
 //!
+//! A reply that did not reach some Threads is not lost with its sheet. `Group::unreached` names the Threads of this window that it did not reach and of which no book holds a try (a Thread that the line
+//! took a try of has its own card over its field for it), and `Group::back_to` lists them again, ticked alone and only where they can take it, when a sheet opens over them anew: the Threads that
+//! have the reply are not ticked, so none is told twice. The window keeps the words for it (`workspace/reply_sheet.rs`); nothing here is read from, or written into, any Thread.
+//!
 //! What it never does: it sends nothing, it makes no second way to say a message again (a row that did not leave is tried again by a press of the person on that row, through the same
 //! road as the first try, and a row that may have arrived is never offered one), and it never lets text stand for an answer (a Thread that is asked something is not written to).
 
@@ -441,6 +445,8 @@ pub struct Row {
     pub again: bool,
     /// How many times a message was handed over for this row.
     pub tries: u8,
+    /// The row was listed again as a Thread that an earlier reply did not reach (`Group::back_to`). One of them that is not tried this time has still not been reached.
+    pub back: bool,
 }
 
 /// How a word of the sheet is inked: the sheet maps these to its own colours, and nothing here knows one.
@@ -559,7 +565,7 @@ impl Group {
         let rows = kept
             .into_iter()
             .zip(labels)
-            .map(|(cand, label)| Row { ticked: cand.far.is_none() && cand.stand.is_open(), cand, label, delivery: Delivery::Waiting, attempt: None, way: None, place: None, pin: None, ended: false, again: false, tries: 0 })
+            .map(|(cand, label)| Row { ticked: cand.far.is_none() && cand.stand.is_open(), cand, label, delivery: Delivery::Waiting, attempt: None, way: None, place: None, pin: None, ended: false, again: false, tries: 0, back: false })
             .collect();
         Group { rows, merged, phase: Phase::Writing, number: LISTS.fetch_add(1, Ordering::Relaxed) }
     }
@@ -856,6 +862,54 @@ impl Group {
         self.rows.iter().any(Row::may_try_again)
     }
 
+    /// The Threads of this window that the reply has not reached, for the sheet that opens next (`back_to`): a row that is known not to have arrived and of which no book holds a try (it was refused
+    /// before the line was asked, or the line took nothing: the words are nowhere else), and a row that came back for such a reply and was not tried this time. A row whose try the line took stands in
+    /// its Thread's own book, and its card over the field offers it from there, so it is not in this; a row that may have arrived never is, because the person looks in its Thread first; and neither
+    /// is a Thread that is gone or another one now, or a worker on another Computer. None while the words are still being written.
+    pub fn unreached(&self) -> Vec<Candidate> {
+        if self.phase != Phase::Sent {
+            return Vec::new();
+        }
+        self.rows
+            .iter()
+            .filter(|row| row.cand.far.is_none())
+            .filter(|row| match &row.delivery {
+                Delivery::Refused(_) => row.attempt.is_none() && row.may_try_again(),
+                Delivery::Waiting => row.back,
+                _ => false,
+            })
+            .map(|row| row.cand.clone())
+            .collect()
+    }
+
+    /// The list of a sheet that opens after a reply that did not reach `unreached` (`Group::unreached` of that reply): the rows that are those Threads as they were listed (one conversation, nothing of
+    /// it moved: `same_thread` and `Who::moved_to`) come back, and only they are ticked, and only where they can take a reply now; every other row is left unticked, since it had the reply or was not meant
+    /// to. How many rows came back: none, and nothing changed, where no row is one of them, and for a list that is not being written any more. A worker on another Computer never comes back.
+    pub fn back_to(&mut self, unreached: &[Candidate]) -> usize {
+        if self.phase != Phase::Writing {
+            return 0;
+        }
+        let back: Vec<bool> = self
+            .rows
+            .iter()
+            .map(|row| row.cand.far.is_none() && unreached.iter().any(|old| old.far.is_none() && same_thread(old, &row.cand) && old.who.moved_to(&row.cand.who).is_none()))
+            .collect();
+        let found = back.iter().filter(|back| **back).count();
+        if found == 0 {
+            return 0;
+        }
+        for (row, back) in self.rows.iter_mut().zip(back) {
+            row.back = back;
+            row.ticked = back && row.cand.stand.is_open();
+        }
+        found
+    }
+
+    /// How many rows came back for a reply that did not reach them (`back_to`).
+    pub fn restored(&self) -> usize {
+        self.rows.iter().filter(|row| row.back).count()
+    }
+
     /// Whether every row that was tried has been told what became of it: nothing is on its way (for the tests).
     #[cfg(test)]
     pub fn is_settled(&self) -> bool {
@@ -940,3 +994,7 @@ mod tests;
 #[cfg(test)]
 #[path = "reply_far_group_tests.rs"]
 mod far_group_tests;
+
+#[cfg(test)]
+#[path = "reply_group_restore_tests.rs"]
+mod restore_tests;

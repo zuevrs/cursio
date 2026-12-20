@@ -25,6 +25,10 @@ mod receipts;
 #[path = "reply_sheet_far_window_tests.rs"]
 mod far_workers;
 
+// A reply that some Threads did not get: the sheet that is opened over them again has its words and files back and ticks only those Threads, and nobody is told twice.
+#[path = "reply_sheet_restore_window_tests.rs"]
+mod restore;
+
 /// A Thread of a window: the tab that holds it, its pane, its agent, its folder and the name of its conversation.
 #[derive(Clone, Copy)]
 struct Spec {

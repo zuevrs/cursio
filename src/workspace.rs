@@ -3947,6 +3947,8 @@ pub struct Workspace {
     delegate: delegate::Delegate,
     /// The sheet that writes one reply for several Threads, while it is open (`reply_sheet.rs`).
     reply: Option<reply_sheet::Sheet>,
+    /// The words of the last reply that did not reach some Threads, for the next sheet that lists them (`reply_sheet.rs`); in memory only, and no Thread's own.
+    reply_kept: Option<reply_sheet::Kept>,
     /// What each new Thread's chip says of where its work will run, and what git said of the folders it looked at (`isolation.rs`).
     isolation: isolation::State,
     /// The editor that a door to the editor started last (`editor_door.rs`): what Auto takes first. Kept in the layout file (`State::last_editor`),

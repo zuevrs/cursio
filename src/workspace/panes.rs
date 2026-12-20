@@ -403,6 +403,7 @@ impl Workspace {
             assistants: assistants::Here::new(),
             delegate: delegate::Delegate::new(crate::assistants::store::Store::here()),
             reply: None,
+            reply_kept: None,
             isolation: isolation::State::from_state(state.task_worktree_told),
             last_editor: state.last_editor.as_deref().and_then(crate::editor::Editor::from_word),
             strip_scope: strip_scope::restored(state.strip_scope.clone(), persist, this_mac, still_there),
