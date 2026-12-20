@@ -81,12 +81,15 @@ pub struct WindowFacts {
     /// The account in use is no longer the one that this run of the agent began on (`Workspace::account_moved_lately`): its next message begins the agent again in a new session, so a fork of the session it has
     /// now would be asked under the other account.
     pub account_moved: bool,
+    /// A fork of this session was asked of the agent in a tab of this window and the agent has no method for it (`Workspace::fork_refused_for`): its own fork is not the way, whatever it said it can do.
+    pub fork_refused: bool,
 }
 
 impl Session {
-    /// The facts of a log with the window's put to them. An account that moved under the run takes the session's own fork away: what is left of the way is a summary of the Thread, and the strip says so before the press.
+    /// The facts of a log with the window's put to them. An account that moved under the run, and an agent that was asked for a fork of this session and has no such method, take the session's own fork away: what is
+    /// left of the way is a summary of the Thread, and the strip says so before the press.
     pub fn with(self, window: WindowFacts) -> Session {
-        Session { at_a_message: window.at_a_message, starts: window.starts, forks: self.forks && !window.account_moved, ..self }
+        Session { at_a_message: window.at_a_message, starts: window.starts, forks: self.forks && !window.account_moved && !window.fork_refused, ..self }
     }
 
     /// The facts of a log. What the agent said it can do counts while its session is up (`open`): before that the log may hold what an earlier program said.
@@ -321,7 +324,7 @@ mod tests {
 
     #[test]
     fn an_account_that_moved_takes_the_sessions_own_fork_away_and_leaves_the_summary() {
-        let facts = |account_moved| WindowFacts { at_a_message: true, starts: true, default_mode: crate::handoff::HandoffMode::Full, account_moved };
+        let facts = |account_moved| WindowFacts { at_a_message: true, starts: true, default_mode: crate::handoff::HandoffMode::Full, account_moved, fork_refused: false };
         let named = At { named_point: true, ..EARLIER };
         let still = FULL.with(facts(false));
         assert_eq!((still.fork(At::END), still.fork(named)), (Ok(Way::Itself), Ok(Way::AtAMessage)));
@@ -332,5 +335,18 @@ mod tests {
         assert_eq!(moved.back(EARLIER), Ok(Way::Itself), "an agent that takes its session back does it in the session that it has");
         assert_eq!(Session { rewinds: false, ..FULL }.with(facts(true)).back(named), Ok(Way::Summary), "and its fork at a message is a fork of that session too");
         assert_eq!(Session { rewinds: false, ..FULL }.with(facts(false)).back(named), Ok(Way::AtAMessage));
+    }
+
+    #[test]
+    fn a_fork_that_the_agent_has_no_method_for_takes_the_sessions_own_fork_away_and_leaves_the_summary_and_the_way_back() {
+        let facts = |fork_refused| WindowFacts { at_a_message: true, starts: true, default_mode: crate::handoff::HandoffMode::Full, account_moved: false, fork_refused };
+        let named = At { named_point: true, ..EARLIER };
+        let refused = FULL.with(facts(true));
+        assert!(!refused.forks && refused.rewinds, "{refused:?}");
+        assert_eq!((refused.fork(At::END), refused.fork(named)), (Ok(Way::Summary), Ok(Way::Summary)), "a summary is what is left, and the strip says so before the press");
+        assert_eq!(refused.back(EARLIER), Ok(Way::Itself), "taking the session back is no fork: the agent that refused the one still does the other");
+        assert_eq!(Session { rewinds: false, ..FULL }.with(facts(true)).back(named), Ok(Way::Summary), "and a fork at a message was a fork of the session");
+        // Asked again and made, the refusal is gone with the pane that said it: the fork is the agent's own again.
+        assert_eq!(FULL.with(facts(false)).fork(At::END), Ok(Way::Itself));
     }
 }

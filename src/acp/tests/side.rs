@@ -193,12 +193,18 @@ fn a_fork_that_makes_no_session_is_not_a_reason_to_begin_another_for_a_side() {
     talk.hears(json!({"jsonrpc": "2.0", "id": asked, "result": {}}));
     assert_eq!(talk.sent_methods(), ["initialize", "unstable_forkSession"], "no `session/new`");
     assert!(bad(&talk.heard()).iter().any(|words| words.contains("made no session")));
-    // The same agent, asked for a Thread, falls back as it did.
+    // The same agent, asked for a Thread with a brief to begin from, falls back as it did. Mended to the new fact: with no brief it does not (`fork_refusal.rs`), for the message that stood in for one
+    // was Cursio's own and was said to a session that held nothing of the one forked.
+    let mut talk = Talk::new(Options { fork: Some("sess-9".into()), prompt: Some("Brief of sess-9".into()), ..chatty() });
+    up_with(&mut talk, caps.clone());
+    let asked = talk.sent[1]["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": asked, "result": {}}));
+    assert_eq!(talk.sent_methods(), ["initialize", "unstable_forkSession", "session/new"]);
     let mut talk = Talk::new(Options { fork: Some("sess-9".into()), ..chatty() });
     up_with(&mut talk, caps);
     let asked = talk.sent[1]["id"].clone();
     talk.hears(json!({"jsonrpc": "2.0", "id": asked, "result": {}}));
-    assert_eq!(talk.sent_methods(), ["initialize", "unstable_forkSession", "session/new"]);
+    assert_eq!(talk.sent_methods(), ["initialize", "unstable_forkSession"], "no session is begun in its place");
 }
 
 #[test]

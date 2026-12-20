@@ -217,6 +217,14 @@ impl Engine {
         format!("no session: {said}")
     }
 
+    /// Whether a fork that the agent refused, or answered with no session, goes on as a new session that begins with the words the caller gave for it (`--prompt`: the brief of the session that was
+    /// forked). It never does with none: Cursio has no words of its own to begin a session with, and a message that nobody wrote would be said to the agent as if the person had said it, in a session
+    /// that holds nothing of the one forked. The fork then ends with the agent's own words (`no session: ...`), the session it came from is as it was, and trying again is the person's to ask. A side
+    /// never begins another session: it would not read only, and it would be told words of a Thread that it is no part of.
+    fn fork_may_begin_anew(&self) -> bool {
+        self.opts.side.is_none() && self.opts.prompt.is_some()
+    }
+
     /// The words that end a Thread whose omp said it does not have the session it was started in, and none where it did not say so.
     pub(super) fn session_missing_words(&self) -> Option<String> {
         let asked = self.opts.resume.as_deref().filter(|_| self.omp_lacks_session())?;
@@ -912,7 +920,7 @@ impl Engine {
         let Some(earlier) = self.session.clone().filter(|_| self.waking).or_else(|| self.opts.resume.clone()).or_else(|| self.forked.clone()) else {
             if let Some(source) = self.opts.fork.clone() {
                 if !self.can_fork {
-                    if self.opts.prompt.is_some() {
+                    if self.fork_may_begin_anew() {
                         self.opts.fork = None;
                         let words = tr_f!("{} cannot fork a session. Cursio starts a new session with what was said before\u{2026}", self.who);
                         out.push(Out::Screen(format!("{}\r\n", self.look.dim(&words))));
@@ -992,18 +1000,16 @@ impl Engine {
     /// An answer whose id is empty names no session (an agent that finds nothing to fork may answer so): it is met as an answer with no id.
     fn fork_made(&mut self, result: Value, out: &mut Vec<Out>) {
         let Some(made) = text(&result, "sessionId").filter(|made| !made.is_empty()).map(str::to_string) else {
-            // A side never begins another session in the fork's place: that one would not read only, and it would be told the Thread's words.
-            if self.opts.side.is_none() && (self.fork_method == Some("unstable_forkSession") || self.opts.prompt.is_some()) {
-                let source = self.opts.fork.take().unwrap_or_default();
-                if self.opts.prompt.is_none() && !source.is_empty() {
-                    self.opts.prompt = Some(format!("Continue from session {source}."));
-                }
+            // A new session is begun in the fork's place only with the words that the caller gave for it (`fork_may_begin_anew`), and then says so. Without them the fork ends and says so: nothing is
+            // begun and nothing is said to the agent, and the session that was to be forked is left as it was.
+            if self.fork_may_begin_anew() {
+                self.opts.fork = None;
                 let words = tr!("The agent made no fork. Cursio starts a new session with what was said before\u{2026}").to_string();
                 out.push(Out::Screen(format!("{}\r\n", self.look.dim(&words))));
                 self.fork_fallback_note = Some(words);
                 return self.new_session(out);
             }
-            self.fatal("the agent made no session of the one it was asked to fork".to_string(), out);
+            self.fatal(Self::no_session_after("the agent made no session of the one it was asked to fork"), out);
             return;
         };
         self.totals.learn(&result);
@@ -1370,29 +1376,35 @@ impl Engine {
             self.scope_gives_up(asked);
             return self.new_session(out);
         }
+        // The agent has no such method as the fork that it said it has: the window is told once, so that what it offers of a fork is what the agent does (`Said::refuses`), whatever the fork becomes below.
+        if self.opts.fork.is_some() && self.forked.is_none() && failure.code == crate::acp::wire::NO_SUCH_METHOD {
+            self.tell_refused(crate::vendors::session_actions::Action::Fork, out);
+        }
         // A fork at a message that the bridge could not place (no message has that text, or not so many of them) is never made into a fork of the whole session, which would keep what the person
         // cut away, nor into a new session that knows nothing of it: the Thread ends and says so, and the session it came from is as it was.
         if self.opts.fork_at.is_some() && self.opts.fork.is_some() && self.forked.is_none() {
             let words = tr_f!("{} could not branch the session at that message: {}", self.who, failure.said());
             return self.fatal(words, out);
         }
-        // If `unstable_forkSession` (or a fork with a transcript-replay handoff prompt, or a method-not-found fork) fails,
-        // fall back to starting a new session and replaying the handoff prompt.
-        if self.opts.fork.is_some()
-            && self.forked.is_none()
-            && (self.fork_method == Some("unstable_forkSession") || failure.code == -32601 || self.opts.prompt.is_some())
-        {
-            let source = self.opts.fork.take().unwrap_or_default();
-            if self.opts.prompt.is_none() && !source.is_empty() {
-                self.opts.prompt = Some(format!("Continue from session {source}."));
-            }
+        // A fork that the agent refused goes on as a new session that begins with the brief that came along (`--prompt`), and says so. With none it ends below, with the agent's own words: no message of
+        // Cursio's own is said in its place, and no session is begun that the person did not ask for (`fork_may_begin_anew`).
+        if self.opts.fork.is_some() && self.forked.is_none() && self.fork_may_begin_anew() {
+            self.opts.fork = None;
             let words = tr_f!("The fork failed ({}). Cursio starts a new session with what was said before\u{2026}", failure.said());
             let shown = self.look.dim(&words);
             self.note(out, &shown);
             self.fork_fallback_note = Some(words);
             return self.new_session(out);
         }
-        let mut words = Self::no_session_after(&failure.said());
+        // A fork that the agent has no method for says what was asked: `Method not found` alone names no fork to the person who reads it behind `Details`. The agent's words stand first, as the table of
+        // causes reads a code's name and the reason after it (`without_code_name`), and `session` is never followed by `not found` in them: that is read as a session that is gone.
+        let said = match failure.said() {
+            said if self.opts.fork.is_some() && self.forked.is_none() && failure.code == crate::acp::wire::NO_SUCH_METHOD => {
+                format!("{said}: the agent has no way to fork a session")
+            }
+            said => said,
+        };
+        let mut words = Self::no_session_after(&said);
         let wants_signing_in = failure.wants_signing_in();
         if wants_signing_in {
             if self.ways.is_empty() {

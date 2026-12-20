@@ -1392,7 +1392,9 @@ mod translations {
         // and a prompt) that the scanner reads as prose. They are the glyphs that a font is judged by and no words of the window, so no `tr!` can hold them (a translated sentence would show other letters): 490 to 494.
         // Raised by 1 with the second try at a failed dictation (`dictation/again.rs`): the name of the variable that a scripted window sets to say what the recognizer on this computer hears
         // (`CURSIO_VOICE_LOCAL_SAY`) is a name that a machine reads and no text of the window, so no `tr!` can hold it, as with the other variables of `speech.rs`: 494 to 495 (the scanner of this file said so).
-        ("Other window files", 495),
+        // Lowered by 3 where a fork that the agent refused no longer begins a session with a message of Cursio's own (`acp/engine/session.rs`): the two bare sentences that said it and the two spellings of omp's
+        // fork method that decided it are gone, and the one sentence that says what a refused fork asked for is added: 495 to 492 (the scanner of this file said so).
+        ("Other window files", 492),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the

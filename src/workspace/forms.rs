@@ -1977,6 +1977,10 @@ mod restart_picks_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "fork_at_window_tests.rs"]
 mod fork_at_window_tests;
+// A fork that the agent would not make: its tab says so and asks again for the same fork, and the Thread it was made of offers a summary where the agent has no method for the fork.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "fork_refused_window_tests.rs"]
+mod fork_refused_window_tests;
 // The messages that waited in the queue of a Thread that is started again from an earlier message (the arrow, Send of the edit box) come back in the field of the Thread that takes its place.
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "restart_waiting_tests.rs"]

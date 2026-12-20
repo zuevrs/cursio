@@ -422,6 +422,25 @@ fn tools_scope_of(command: &str) -> Option<&str> {
     scope
 }
 
+/// The session that a chat line forks and the message that it forks at (`--fork ID` and `--fork-point POINT` among Cursio's own words, the last of each as `cursio acp` takes it), or none for a
+/// line that is no chat or forks nothing. It reads the line that a pane was STARTED with (`Terminal::initial_command`): the line that a pane keeps to start a conversation again has these taken
+/// out (`fresh_chat_command`), so that the fork that a pane began with is told only by the first.
+pub fn fork_asked_by(command: &str) -> Option<(&str, Option<&str>)> {
+    let command = command.trim();
+    acp_command_of(command)?;
+    let at = command.find(" -- ").unwrap_or(command.len());
+    let mut words = command[..at].split_whitespace();
+    let (mut source, mut point) = (None, None);
+    while let Some(word) = words.next() {
+        match word {
+            "--fork" => source = words.next(),
+            "--fork-point" => point = words.next(),
+            _ => {}
+        }
+    }
+    source.map(|source| (source, point))
+}
+
 /// A command that starts a chat, with any `--resume` or `--fork` among Cursio's own words (before the `--`) taken out so that
 /// running it again starts a fresh session of the same agent. The message that a fork was made at (`--fork-point`) goes with its `--fork`: left alone, a line kept for a later start would be refused
 /// as a point with nothing to fork, or would fork at the old message again. A first message that came in a file (`--prompt-file`, `start_prompt`) is taken out
@@ -2179,6 +2198,25 @@ mod tests {
             Some("/tmp/cursio acp --name \"omp\" -- omp acp --resume keep-agent-flag".to_string())
         );
         assert_eq!(fresh_chat_command("claude --resume sess-1\r"), None);
+    }
+
+    #[test]
+    fn fork_asked_by_reads_the_session_and_the_message_a_chat_line_forks_and_nothing_of_the_agents_own_words() {
+        let point = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef:2";
+        assert_eq!(
+            fork_asked_by("\"$CURSIO_BIN\" acp --name \"Claude Code\" --fork sess-2 -- npx -y @agentclientprotocol/claude-agent-acp\r"),
+            Some(("sess-2", None))
+        );
+        let at_a_message = format!("/tmp/cursio acp --fork sess-2 --fork-point {point} --name \"omp\" -- omp acp");
+        assert_eq!(fork_asked_by(&at_a_message), Some(("sess-2", Some(point))));
+        // What follows the first ` -- ` is the agent's, whatever it says; a chat that forks nothing, and a line that is no chat, have none.
+        assert_eq!(fork_asked_by("/tmp/cursio acp --name \"omp\" -- omp acp --fork keep-agent-flag"), None);
+        assert_eq!(fork_asked_by("/tmp/cursio acp --resume sess-1 -- omp acp"), None);
+        assert_eq!(fork_asked_by("pi --fork sess-2"), None);
+        // The line that a pane keeps to begin a conversation again has the fork taken out, so only the line it was started with says what it forked.
+        let started = "/tmp/cursio acp --fork sess-2 --name \"omp\" -- omp acp";
+        assert_eq!(fresh_chat_command(started).as_deref().and_then(fork_asked_by), None);
+        assert_eq!(fork_asked_by(started), Some(("sess-2", None)));
     }
 
     #[cfg(unix)]

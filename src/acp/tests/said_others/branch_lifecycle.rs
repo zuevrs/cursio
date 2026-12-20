@@ -66,7 +66,7 @@ fn turn(text: &str) -> Vec<Event> {
 /// What a window with a program to start the agent again says of the Thread: the card says whether the agent forks at a message, and the account is the one that the run began on unless `moved`.
 fn door_of(log: &ChatLog, moved: bool) -> Session {
     let view = log.session_actions(Target::default(), log.live(true, false, moved));
-    Session::of(log).with(WindowFacts { at_a_message: view.fork_at_message.confirmed_in_principle(), starts: true, default_mode: HandoffMode::Full, account_moved: moved })
+    Session::of(log).with(WindowFacts { at_a_message: view.fork_at_message.confirmed_in_principle(), starts: true, default_mode: HandoffMode::Full, account_moved: moved, fork_refused: false })
 }
 
 /// The two places that the strip under the last answer of the Thread asks the door about: the fork from it, and the way back to before the message above it.

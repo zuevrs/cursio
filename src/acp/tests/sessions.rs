@@ -836,13 +836,16 @@ fn an_empty_id_in_the_answer_to_a_fork_is_no_session_made_and_is_met_as_an_answe
     assert!(bad_notes(&told).iter().any(|words| words.contains("made no session of the one it was asked to fork")), "{told:?}");
     assert!(!told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })), "no chat is up on an id that is none: {told:?}");
 
-    // An agent that forks in its own word is met as it is when it names no session: a Thread begins a new session in the fork's place.
+    // An agent that forks in its own word is met as it is when it names no session. Mended to the new fact: a Thread with no brief of its own to begin from (`--prompt`) no longer begins a new session
+    // in the fork's place, with a message of Cursio's own as its first words; it ends as it does for the protocol's own word, and a brief is what makes the new session (`fork_refusal.rs`).
     let caps = json!({"loadSession": true, "sessionCapabilities": {"unstable_forkSession": {}}});
     let mut talk = Talk::new(Options { fork: Some("sess-9".into()), ..chatty() });
     up_with(&mut talk, caps);
     let asked = talk.sent[1]["id"].clone();
     talk.hears(json!({"jsonrpc": "2.0", "id": asked, "result": {"sessionId": ""}}));
-    assert_eq!(talk.sent_methods(), ["initialize", "unstable_forkSession", "session/new"], "{:?}", talk.sent);
+    assert_eq!(talk.sent_methods(), ["initialize", "unstable_forkSession"], "no session is begun in its place: {:?}", talk.sent);
+    assert_eq!(talk.exit, None, "the window shows why");
+    assert!(bad_notes(&talk.heard()).iter().any(|words| words.contains("made no session of the one it was asked to fork")));
 }
 
 #[test]

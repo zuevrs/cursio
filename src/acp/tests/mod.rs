@@ -110,6 +110,8 @@ mod start_budget;
 mod stop_waiting;
 mod slow_start;
 mod bidi_words;
+// A fork that the agent refuses or answers with no session: nothing is begun in its place without a brief, and no message of Cursio's own is said.
+mod fork_refusal;
 mod side;
 // A side with no fork: the session of a review by another agent.
 mod side_fresh;

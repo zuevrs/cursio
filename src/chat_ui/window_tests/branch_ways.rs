@@ -11,9 +11,9 @@ use crate::handoff::HandoffMode;
 use std::rc::Rc;
 
 /// The window has a program to start the agent again with, and the agent forks no session at a message of it.
-const STARTS: WindowFacts = WindowFacts { at_a_message: false, starts: true, default_mode: HandoffMode::Full, account_moved: false };
+const STARTS: WindowFacts = WindowFacts { at_a_message: false, starts: true, default_mode: HandoffMode::Full, account_moved: false, fork_refused: false };
 /// The window has no program to start the agent again with.
-const NO_PROGRAM: WindowFacts = WindowFacts { at_a_message: false, starts: false, default_mode: HandoffMode::Full, account_moved: false };
+const NO_PROGRAM: WindowFacts = WindowFacts { at_a_message: false, starts: false, default_mode: HandoffMode::Full, account_moved: false, fork_refused: false };
 
 /// Two turns that ended well, told by an agent that says it forks its session and/or takes it back as the test says.
 fn two_turns(forks: bool, rewinds: bool) -> Vec<Event> {

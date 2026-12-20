@@ -421,6 +421,38 @@ pub(crate) fn resume_in_place_line(chat_command: Option<&str>, who: &str, sessio
     }
 }
 
+/// What a new pane is given to ask again for the fork that a pane was started to make and that made no session of its own (`Try again` on a Thread whose agent would not fork): the command that
+/// the Thread keeps (its `--tools` and its `--name` stay) with the same `--fork` of the same session, and the same `--fork-point` where it forked at a message. `started` is the line the pane was
+/// started with, for the line that the Thread keeps is the one that begins a FRESH conversation (`fresh_chat_command`), and run again as it is it would begin a new session that holds nothing of
+/// the one that was to be forked, in a tab that is still called its fork. None where the pane forked nothing, or the session or the message is not what can be typed.
+pub(crate) fn fork_again_line(chat_command: Option<&str>, started: Option<&str>) -> Option<String> {
+    let (source, point) = crate::agents::fork_asked_by(started?)?;
+    match point {
+        Some(word) => crate::chat_restart::fork_at::line(chat_command?.trim(), source, &crate::acp::ForkPoint::from_flag_word(word)?),
+        None => fork_in_place_line(chat_command, "", Some(source)),
+    }
+}
+
+/// What the window put in the Thread of a pane before its agent was up, when that Thread is a fork at a message (`restart_by_fork`, `fork_at_message`): the name and the folder it was given, every row of it that
+/// the agent said nothing of (each with the agent that said it), and whether the note of how it went back stands in it. An agent is told no history of a fork at a message, so these rows are all that the Thread
+/// shows of the session it is the fork of, and a Thread that asks for the fork again is given them again (`put_back_in`).
+fn begun_with(log: &crate::chat::ChatLog) -> (String, String, Vec<(crate::chat::Item, String)>, bool) {
+    let rows = crate::chat_restart::seed(&log.items, log.items.len()).by_authors(log);
+    let note = log.items.iter().any(|item| matches!(item, crate::chat::Item::Note { text, bad: false } if text == crate::chat_restart::FORK_NOTE));
+    (log.who.clone(), log.cwd.clone(), rows, note)
+}
+
+/// `begun_with`, put in the Thread of a pane that takes the place of the one it was made of, as the window put it there the first time.
+fn put_back_in(terminal: &mut Terminal, (who, cwd, rows, note): (String, String, Vec<(crate::chat::Item, String)>, bool), cx: &mut Context<Terminal>) {
+    terminal.seed_chat_meta(who, cwd, cx);
+    for (item, by) in &rows {
+        terminal.chat_put_by(item.clone(), by, cx);
+    }
+    if note {
+        terminal.chat_put(crate::chat::Item::Note { text: crate::chat_restart::FORK_NOTE.to_string(), bad: false }, cx);
+    }
+}
+
 /// What a new pane is given to fork a held session in the place of the Thread that could not open it (`Continue in a copy`):
 /// the command the Thread was started with (its `--tools` and its `--name` stay), with `--fork <session>` before ` -- `, or
 /// the agent's own chat command with `--fork <session>`. None where the agent is not known or the session is not a valid id.
@@ -459,22 +491,35 @@ impl Workspace {
             return;
         };
         let cwd = self.begun_again_in(id, cx);
-        let (refusal, command, who, known, died) = {
+        let (refusal, command, started, who, known, died, begun) = {
             let terminal = terminal.read(cx);
             (
                 terminal.resume_refusal(),
                 terminal.chat_command().map(str::to_string),
+                terminal.initial_command().map(str::to_string),
                 terminal.chat().map(|log| log.who.clone()).unwrap_or_default(),
                 terminal.session().map(str::to_string),
                 terminal.chat().is_some_and(crate::chat_ui::continue_where::died_in_a_turn),
+                terminal.chat().map(begun_with),
             )
         };
         let session = session.or(known);
-        let said = match (refusal, resume_in_place_line(command.as_deref(), &who, session.as_deref())) {
+        // A fork that made no session of its own is asked for again as the fork that it was, of the same session: the line that the pane keeps would begin a new session in its place.
+        let again = if session.is_none() { fork_again_line(command.as_deref(), started.as_deref()) } else { None };
+        // A fork at a message is told no history by its agent (the window put the rows up to that message in its Thread before it started): the Thread that asks again is put them again, or it would stand
+        // empty over a session that holds them.
+        let at_a_message = again.is_some() && started.as_deref().and_then(crate::agents::fork_asked_by).is_some_and(|(_, point)| point.is_some());
+        let said = match (refusal, again.or_else(|| resume_in_place_line(command.as_deref(), &who, session.as_deref()))) {
             (Some(words), _) => Some(words),
             (None, Some(line)) => {
                 // What waited in the strip for the agent that never came up waits for this one (`begin_again_keeping_held`).
                 let new = self.begin_again_keeping_held(id, window, cx, |this, window, cx| this.replace_pane(id, format!("{line}\r"), cwd, session, window, cx));
+                if at_a_message
+                    && let Some(begun) = begun
+                    && let Some(pane) = new.and_then(|new| self.panes.get(&new))
+                {
+                    pane.terminal.update(cx, |terminal, cx| put_back_in(terminal, begun, cx));
+                }
                 // An omp that died in the middle of a turn is offered `Continue where it stopped` in the Thread that takes its place (`continue_where.rs`, D5).
                 if died && let Some(pane) = new.and_then(|new| self.panes.get(&new)) {
                     pane.terminal.update(cx, |terminal, _| terminal.continue_offer = true);
@@ -2184,5 +2229,35 @@ mod tests {
         );
         assert_eq!(fork_in_place_line(None, "Codex", None), None);
         assert_eq!(fork_in_place_line(None, "Codex", Some("bad id")), None);
+    }
+
+    #[test]
+    fn a_fork_that_made_no_session_is_asked_for_again_as_the_same_fork_and_never_as_a_new_session() {
+        let point = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef:2";
+        // The line that the pane keeps has the fork taken out of it (`fresh_chat_command`): the line that it was started with says which session and which message.
+        let started = "\"$CURSIO_BIN\" acp --tools panes --name \"Codex\" --fork sess-9 -- /opt/codex-acp\r";
+        let kept = crate::agents::fresh_chat_command(started);
+        assert_eq!(kept.as_deref(), Some("\"$CURSIO_BIN\" acp --tools panes --name \"Codex\" -- /opt/codex-acp"));
+        assert_eq!(
+            fork_again_line(kept.as_deref(), Some(started)),
+            Some("\"$CURSIO_BIN\" acp --tools panes --name \"Codex\" --fork sess-9 -- /opt/codex-acp".into()),
+            "the same fork of the same session, with the words that the Thread kept"
+        );
+        let at_a_message = format!("\"$CURSIO_BIN\" acp --name \"Codex\" --fork sess-9 --fork-point {point} -- /opt/codex-acp\r");
+        let kept = crate::agents::fresh_chat_command(&at_a_message);
+        assert_eq!(
+            fork_again_line(kept.as_deref(), Some(&at_a_message)),
+            Some(format!("\"$CURSIO_BIN\" acp --name \"Codex\" --fork sess-9 --fork-point {point} -- /opt/codex-acp")),
+            "a fork at a message is asked again at the same message"
+        );
+        // A pane that forked nothing has no fork to ask for again, and what cannot be typed is not typed.
+        let plain = "\"$CURSIO_BIN\" acp --name \"Codex\" -- /opt/codex-acp\r";
+        assert_eq!(fork_again_line(crate::agents::fresh_chat_command(plain).as_deref(), Some(plain)), None);
+        assert_eq!(fork_again_line(kept.as_deref(), None), None);
+        assert_eq!(fork_again_line(None, Some(started)), None);
+        let odd = "\"$CURSIO_BIN\" acp --fork --help -- /opt/codex-acp\r";
+        assert_eq!(fork_again_line(Some("\"$CURSIO_BIN\" acp -- /opt/codex-acp"), Some(odd)), None);
+        let bad_point = "\"$CURSIO_BIN\" acp --fork sess-9 --fork-point nonsense -- /opt/codex-acp\r";
+        assert_eq!(fork_again_line(Some("\"$CURSIO_BIN\" acp -- /opt/codex-acp"), Some(bad_point)), None);
     }
 }

@@ -117,8 +117,24 @@ impl Workspace {
         // What the agent said it can do counts while its session is up: a Thread whose program begins again has the words of the one before it until the new one says its own. An account that moved under the run
         // takes the fork away (`WindowFacts::account_moved`): the session is of the other account, and the next message begins the agent again in a new session.
         let moved = self.account_moved_lately(id, cx);
-        let chat = self.panes.get(&id)?.terminal.read(cx).chat().map(|log| Capabilities { fork: crate::chat_branch::Session::of(log).forks && !moved });
+        // An agent that was asked for a fork of this session in a tab of this window and has no method for it is not asked again by a press that says nothing of it: a summary is what is left.
+        let refused = self.fork_refused_for(id, cx);
+        let chat = self.panes.get(&id)?.terminal.read(cx).chat().map(|log| Capabilities { fork: crate::chat_branch::Session::of(log).forks && !moved && !refused });
         handoff::fork_route_on(source.product, chat, session, self.program_kind_for(source.product.spec()))
+    }
+
+    /// Whether the agent of the Thread in `pane` was asked for a fork of its session in a tab of this window and has no method for it (`Said::refuses`, told by the program of that tab when it
+    /// answered `no such method`). The tab is the evidence, read as it stands and kept nowhere: it was started to fork that session (`--fork ID` on the line it was started with, which the line it keeps to
+    /// begin again leaves out: `fork_asked_by`), and it says so for as long as it is there. Asked again in its place (`Try again`) and made, or closed, the fork is the agent's own again; a Thread whose
+    /// session is another one, as after a switch of agent, is no one's to be refused for.
+    pub(super) fn fork_refused_for(&self, pane: PaneId, cx: &gpui_kit::App) -> bool {
+        let Some(session) = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).session().map(str::to_string)) else { return false };
+        self.panes.iter().any(|(other, held)| {
+            let terminal = held.terminal.read(cx);
+            *other != pane
+                && terminal.initial_command().and_then(crate::agents::fork_asked_by).is_some_and(|(source, _)| source == session)
+                && terminal.chat().is_some_and(|log| log.said_now().refuses(crate::vendors::session_actions::Action::Fork))
+        })
     }
 
     /// `pane_fork_route` for a fork of the whole session. The session holds the Thread to its end word for word only where the last answer is the agent's own (`fork_at::is_own_history`): after a switch of agent
@@ -148,6 +164,7 @@ impl Workspace {
             starts: self.restart_command(id, &source, cx).is_some(),
             default_mode: self.switch_default(),
             account_moved: self.account_moved_lately(id, cx),
+            fork_refused: self.fork_refused_for(id, cx),
         })
     }
 
