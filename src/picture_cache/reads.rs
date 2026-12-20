@@ -7,9 +7,9 @@
 //!
 //! Here a picture of a kind that GPUI decodes as one frame (PNG and JPEG) that is drawn in a box is not given to GPUI: it is read by `read_small`, which decodes it and, where its header says that it is worth
 //! shrinking for its box (`shrunk_size_of`), shrinks it as soon as it has been decoded; the picture of the whole file is gone when that is over, never drawn, never given to the graphics card and never copied. No more than
-//! `MOST_READS` of them run at once and no more than `READ_BUDGET` bytes of pictures are being decoded at once, and the next to begin is the one that a frame drew last, if the Thread that drew it has not gone on
-//! without it: what a reader has scrolled past while it waited is not decoded at all. A file that the reading does not take (another kind of picture, one that cannot be decoded here) is loaded by GPUI as it
-//! always was, and says its own error.
+//! `MOST_READS` of them run at once and no more than `READ_BUDGET` bytes of pictures are being decoded at once, and the next to begin is the one that a frame drew last, if a frame drew it lately: what a reader has
+//! gone past for long while it waited is not decoded at all, and the rows that a list lays out round its box are read before he comes to them. A file that the reading does not take (another kind of picture, one that
+//! cannot be decoded here) is loaded by GPUI as it always was, and says its own error.
 
 use std::path::Path;
 use std::time::Duration;
@@ -40,7 +40,7 @@ pub(super) fn may_begin(running: &[usize], cost: usize) -> bool {
 }
 
 /// Which of the pictures that wait to be read begins next: the one that was drawn last, of those that are wanted. `waiting` is one entry for each picture, the one drawn longest ago first, and says whether it is
-/// waiting for its read and whether the frame of the Thread that drew it is the last that it made. None where none is.
+/// waiting for its read and whether it is still wanted (`Pictures::is_wanted`). None where none is.
 pub(super) fn next_to_begin(waiting: &[(bool, bool)]) -> Option<usize> {
     waiting.iter().rposition(|&(waits, wanted)| waits && wanted)
 }

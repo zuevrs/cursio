@@ -143,15 +143,18 @@ fn a_read_that_has_run_for_very_long_keeps_no_other_read_from_beginning(cx: &mut
     });
 }
 
+/// A picture that waits for its read is read while a frame has drawn it lately, though the frame that follows does not draw it (a list asks for the rows that it lays out round its box once), and it is not read
+/// once the reader has gone past its row for longer than `RECENT`. This is the first fact mended to the second: it said that a row that the next frame did not draw was not read at all, and that left the pictures
+/// round the box of a list without a picture for as long as they were not in the box.
 #[gpui_kit::test]
-fn a_picture_that_waits_for_its_read_is_not_read_once_its_row_was_scrolled_past(cx: &mut TestAppContext) {
+fn a_picture_that_waits_for_its_read_is_not_read_once_the_reader_has_gone_past_its_row_for_long(cx: &mut TestAppContext) {
     let _guard = crate::probe::lock_window();
     let files: Vec<PathBuf> = (0..MOST_READS + 3).map(|n| picture(&format!("picture-cache-read-past-{n}"))).collect();
     let (past, last) = (files[..MOST_READS + 2].to_vec(), files[MOST_READS + 2].clone());
     let frame = window(cx, true);
-    // The first frame draws rows that more than may be read at once: the first begin and the others wait. The list goes on, and the next frame draws a row of its own.
+    // The first frame draws rows that more than may be read at once: the first begin and the others wait. The list goes on for long, and the next frame draws a row of its own.
     frame(cx, past.clone());
-    crate::widgets::advance_clock(Duration::from_millis(50));
+    crate::widgets::advance_clock(RECENT + Duration::from_secs(1));
     frame(cx, vec![last.clone()]);
     cx.run_until_parked();
     cx.update(|cx| {
@@ -401,4 +404,126 @@ fn a_read_that_ends_after_its_picture_was_let_go_of_holds_nothing(cx: &mut TestA
     cx.update(|cx| read_arrived(cx, &path, ROOM, 5, Some(small())));
     assert!(!cx.update(|cx| holds(cx, &path)), "what the background made after the picture was let go of is held by nobody");
     assert!(cx.update(|cx| cx.global::<Pictures>().running.is_empty()), "and the room that the read took is free");
+}
+
+/// A Thread's list: rows of a fixed height, each with a thumbnail in a box, in the list that the Thread is drawn in. The list lays out the rows round its box for its overdraw, and asks for their pictures once, when
+/// it measures them; the rows in its box it draws at every frame.
+struct Listed {
+    files: Vec<PathBuf>,
+    list: gpui_kit::ListState,
+}
+
+impl Render for Listed {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        thread_framed(cx.entity_id(), cx);
+        let files = self.files.clone();
+        div().size_full().child(
+            gpui_kit::list(self.list.clone(), move |at, _, _| {
+                div()
+                    .w_full()
+                    .h(px(150.0))
+                    .child(div().relative().size(px(40.0)).child(img(source_fitted(files[at].clone(), (40.0, 40.0))).absolute().inset_0().size_full()))
+                    .into_any_element()
+            })
+            .size_full(),
+        )
+    }
+}
+
+/// The window of a list in a test, drawn by hand at the clock that the test steps: the clock goes on, the background runs, and the window draws.
+struct Hand {
+    handle: gpui_kit::AnyWindowHandle,
+    view: Entity<Listed>,
+}
+
+impl Hand {
+    fn draw(&self, cx: &mut TestAppContext) {
+        cx.update_window(self.handle, |_, window, cx| {
+            self.view.update(cx, |_, cx| cx.notify());
+            window.render_frame(cx);
+        })
+        .expect("the window is open");
+    }
+
+    fn pass(&self, cx: &mut TestAppContext, by: Duration) {
+        crate::widgets::advance_clock(by);
+        cx.executor().advance_clock(by);
+        cx.run_until_parked();
+    }
+
+    /// `ms` of the clock in frames of 50 ms, the last one drawn.
+    fn settle(&self, cx: &mut TestAppContext, ms: u64) {
+        self.draw(cx);
+        for _ in 0..ms.div_ceil(50) {
+            self.pass(cx, Duration::from_millis(50));
+            self.draw(cx);
+        }
+    }
+
+    fn to_the_end(&self, cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            self.view.update(cx, |view, _| {
+                view.list.set_follow_mode(gpui_kit::FollowMode::Tail);
+                view.list.scroll_to_end();
+            })
+        });
+        self.settle(cx, 600);
+    }
+}
+
+/// A window of `files`, a row for each, 860 by 760 points, with the list following its end as a Thread's does.
+fn listed(cx: &mut TestAppContext, files: Vec<PathBuf>) -> Hand {
+    let list = gpui_kit::ListState::new(files.len(), gpui_kit::ListAlignment::Top, px(400.0));
+    list.set_follow_mode(gpui_kit::FollowMode::Tail);
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |_, cx| cx.new(|_| Listed { files, list })).expect("a window")
+    });
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+    })
+    .expect("the window is open");
+    Hand { handle: handle.into(), view }
+}
+
+/// A picture that a frame asked for and the frame after it did not (a row that the list laid out round its box, not in it) is read all the same: it was drawn lately, and the reader may come to it at any moment.
+#[gpui_kit::test]
+fn a_picture_that_the_next_frame_does_not_draw_again_is_read_while_it_was_drawn_lately(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let files: Vec<PathBuf> = (0..MOST_READS + 3).map(|n| picture(&format!("picture-cache-read-round-{n}"))).collect();
+    let (round, last) = (files[..MOST_READS + 2].to_vec(), files[MOST_READS + 2].clone());
+    let frame = window(cx, true);
+    frame(cx, round.clone());
+    crate::widgets::advance_clock(Duration::from_millis(50));
+    frame(cx, vec![last.clone()]);
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let pictures = cx.global::<Pictures>();
+        for path in round.iter().chain([&last]) {
+            assert!(matches!(fitting_of(pictures, path), Fitting::Small(_)), "read, though the frame that came after it did not draw it: {}", path.display());
+        }
+        assert!(pictures.running.is_empty());
+    });
+}
+
+/// The window of a Thread of twelve turns that is opened at its end and drawn as a person's is, with the background run between its frames: the list lays out the rows in its box and the ones round it, and asks for
+/// the picture of each (the rows round it once), and every picture that it asked for is read, and none of the others is asked for. Before, the first read that ended asked the window for a frame, which came before the
+/// turn of the reads that waited, and the rows that the list had asked for once were taken for rows that the reader had gone past: a Thread held thumbnails that had no picture.
+#[gpui_kit::test]
+fn every_picture_that_a_list_lays_out_round_its_box_is_read_though_it_asks_for_the_row_once(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let files = small_pictures("picture-cache-listed", 12);
+    let hand = listed(cx, files.clone());
+    hand.settle(cx, 300);
+    hand.to_the_end(cx);
+    cx.update(|cx| {
+        let pictures = cx.global::<Pictures>();
+        assert!(pictures.held.len() > MOST_READS * 2, "the pictures of the rows in the box and round it are asked for: {}", pictures.held.len());
+        assert!(pictures.held.len() < files.len(), "and the rows that the list never laid out are not: {}", pictures.held.len());
+        for held in &pictures.held {
+            assert!(matches!(held.fitting, Fitting::Small(_)), "every picture that was asked for is read: {}", held.path.display());
+        }
+        assert!(pictures.running.is_empty());
+    });
 }

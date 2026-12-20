@@ -430,17 +430,21 @@ impl Pictures {
         picture
     }
 
-    /// Whether a picture that waits for its read is still wanted: the Thread whose frames draw it has not made a frame since that did not draw it (`thread_framed` and `held.drawn`), which is the reader going on
-    /// past a row that a read had not begun for; a picture that no Thread draws, or that more than one does, is wanted while a frame has drawn it lately (`RECENT`).
+    /// Whether a picture that waits for its read is still wanted: a frame has drawn it lately (`RECENT`), or it is among what the last frame of the Thread that draws it asked for (`thread_framed` and `held.drawn`: a
+    /// window that has not drawn for long keeps what its last frame asked for). A list asks for the picture of a row that it lays out round its box (its overdraw) once, when it measures the row, and not again until the
+    /// row comes into the box, so the frame that follows does not draw it; it is wanted all the same while it was drawn lately. What the reader has gone past for longer than that while it waited is not decoded at all.
     fn is_wanted(&self, held: &Held, now: Instant) -> bool {
+        if now.saturating_duration_since(held.drawn) < RECENT {
+            return true;
+        }
         match held.owner {
             Owner::Thread(thread) => self.threads.iter().find(|(id, _)| *id == thread).is_none_or(|(_, began)| held.drawn >= *began),
-            Owner::Nobody | Owner::Shared => now.saturating_duration_since(held.drawn) < RECENT,
+            Owner::Nobody | Owner::Shared => false,
         }
     }
 
     /// Begins the reads that wait while there is room for them (`reads::may_begin`), the picture that was drawn last first, and none for a picture that is no longer wanted (`is_wanted`): what the reader has
-    /// scrolled past while it waited is not decoded at all, and is read if he comes back to it. It is asked whenever a picture is drawn and whenever a read ends.
+    /// gone past for long while it waited is not decoded at all, and is read if he comes back to it. It is asked whenever a picture is drawn and whenever a read ends.
     fn begin_reads(&mut self, cx: &mut App) {
         let now = crate::widgets::now();
         loop {
