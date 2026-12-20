@@ -36,6 +36,8 @@ mod support;
 mod trial_tests;
 #[cfg(test)]
 mod verdict_tests;
+#[cfg(test)]
+mod walk_tests;
 
 /// Where plugins are and what is kept of them, for the checks of an id that nothing may stand under.
 #[derive(Clone, Debug)]

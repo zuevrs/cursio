@@ -88,6 +88,34 @@ fn a_change_makes_the_copy_and_leaves_the_draft_for_it_unsent_on_the_line_of_a_n
 }
 
 #[gpui_kit::test]
+fn a_change_of_the_example_that_comes_with_the_app_copies_it_beside_the_persons_own_and_the_draft_names_the_copy_alone(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (_guard, handle, workspace) = window_with(cx, Some(false));
+    let mut at = folders("window-example");
+    // The app's own folder of plugins holds the example as the bundle holds it; the person's own folder keeps its `demo`.
+    let app = at._root.join("app-plugins");
+    let example = app.join("open-scenes");
+    crate::testkit::plugin_folders::bundled(&crate::testkit::plugin_folders::plugins().join("open-scenes"), &example);
+    at.places.included = Some(app);
+    let summary = PluginSummary { id: "open-scenes".to_string(), name: "Open Scenes".to_string(), dir: example.display().to_string(), included: true, ..PluginSummary::default() };
+    workspace.update(cx, |ws, cx| ws.set_plugins(vec![summary], cx));
+    let (tabs, before) = (tabs_of(cx, &workspace), std::fs::read(example.join("plugin.toml")).expect("the manifest of the example"));
+
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.change_plugin_in(at.places.clone(), "open-scenes", window, cx))).expect("the window is open");
+    cx.run_until_parked();
+
+    assert_eq!(at.folders_in_plugins(), ["demo", "open-scenes-copy"], "the copy stands in the person's folder, beside what is theirs");
+    assert_eq!(std::fs::read(example.join("plugin.toml")).expect("the manifest of the example"), before, "the example is as it was");
+    assert_eq!(tabs_of(cx, &workspace), tabs + 1, "a new Thread opened");
+    let draft = draft_in_front(cx, &workspace).expect("the Thread in front has its field");
+    let copy = at.places.plugins_dir.join("open-scenes-copy").display().to_string();
+    assert!(draft.contains(&copy), "the draft names the copy: {draft}");
+    assert!(!draft.contains(&example.display().to_string()), "and not the example, which is the app's and not the person's to change: {draft}");
+    assert!(draft.ends_with(' '), "it stops where the person's own words begin, and nothing was sent: {draft:?}");
+    assert_eq!(messages_of(cx, &workspace), 1, "the window says it is ready");
+}
+
+#[gpui_kit::test]
 fn a_second_press_while_the_copy_is_being_made_changes_nothing_and_a_later_one_makes_another(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
     let (_guard, handle, workspace) = window_with(cx, Some(false));

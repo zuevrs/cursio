@@ -12,7 +12,7 @@ use crate::plugin_customize::record::{self, Session as Note};
 use crate::plugin_customize::start::{self, Started};
 use crate::plugin_customize::Places;
 use crate::plugin_host::ApprovalStore;
-use crate::plugin_proto::BACKGROUNDS_SINCE;
+use crate::plugin_proto::{BACKGROUNDS_SINCE, LUAU_SINCE};
 use crate::session::Session;
 use crate::testkit::picture_heads;
 use crate::testkit::scratch::Scratch;
@@ -449,4 +449,64 @@ fn a_window_that_goes_with_the_card_open_leaves_nothing_tried_or_listed_for_the_
     assert!(!backdrops::is_trial(&trial), "and the scene of a copy that was never turned on is not in their list");
     assert_eq!(keys(&backdrops::all_for_card()), standard);
     drop(place);
+}
+
+/// A plugin of Luau code `id` that gives the scenes `scenes`: what `Place::plugin` makes, with the kind that says the code is Luau and the file of code that such a plugin is made of.
+fn luau_plugin(place: &Place, id: &str, scenes: &[&str]) -> PathBuf {
+    let dir = place.plugin(id, scenes);
+    let manifest = dir.join("plugin.toml");
+    let text = std::fs::read_to_string(&manifest).expect("the manifest");
+    let text = text.replacen("capabilities", "kind = \"luau\"\ncapabilities", 1).replace(BACKGROUNDS_SINCE, LUAU_SINCE);
+    std::fs::write(&manifest, text).expect("the manifest of a plugin of code");
+    std::fs::write(dir.join("init.luau"), "-- the code of the plugin\n").expect("the code");
+    dir
+}
+
+#[gpui_kit::test]
+fn a_copy_of_luau_code_that_loses_its_code_gives_the_background_back_and_the_original_and_its_settings_stay_as_they_were(cx: &mut TestAppContext) {
+    // A copy takes an id that the settings file says nothing of, so the file names the copy only after the copy is made, as the card writes the choice of a scene of it.
+    let before = "# my settings\ntheme = \"nord\"\nthread_background = \"off\"\n\n[plugins]\nenabled = [\"revert-nine\"]\n\n[plugin.revert-nine]\nparallax = \"deep\"\n";
+    let settings = before.replace("thread_background = \"off\"", "thread_background = \"revert-nine-copy/night\"");
+    let mut o = opened(cx, "revert-nine", before);
+    let original = luau_plugin(&o.place, "revert-nine", &["dawn"]);
+    let started = start::change(&Places::here(), &original, "revert-nine", "Demo", "off").expect("a copy of the code is made");
+    o.place.notes.push(started.id.clone());
+    assert_eq!(started.id, "revert-nine-copy");
+    // The agent gives the copy a scene of its own, which is a change of look and no more; the person chooses it.
+    let manifest = started.dir.join("plugin.toml");
+    let text = std::fs::read_to_string(&manifest).expect("the manifest of the copy");
+    std::fs::write(&manifest, text + NIGHT).expect("the scene is given");
+    std::fs::write(started.dir.join("img").join("night.png"), picture_heads::png(160, 100)).expect("a picture");
+    std::fs::write(o.place.file(), &settings).expect("the choice is written");
+    cx.update(|cx| o.shell.update(cx, |shell, _| shell.config.thread_background = on_scene("revert-nine-copy/night")));
+    let (original_before, approvals) = (files_under(&original), approved());
+    let said = listen(cx, &o);
+
+    plugins_changed(cx, &o);
+    assert_eq!(background(cx, &o), on_scene("revert-nine-copy/night"), "a copy of code that gives its scene keeps the choice");
+    assert!(said.borrow().is_empty(), "and nothing is said: {:?}", said.borrow());
+    assert_eq!(o.place.text(), settings, "and nothing is written");
+
+    // The agent's change takes the code away: that is no plugin of code any more, and the choice goes back to what stood before the copy was made.
+    std::fs::remove_file(started.dir.join("init.luau")).expect("the code goes");
+    plugins_changed(cx, &o);
+    let text = o.place.text();
+    assert!(text.contains("thread_background = \"off\""), "the choice from before the copy comes back: {text}");
+    assert!(!text.contains("revert-nine-copy/night"), "{text}");
+    for kept in ["# my settings", "theme = \"nord\"", "[plugins]", "enabled = [\"revert-nine\"]", "[plugin.revert-nine]", "parallax = \"deep\""] {
+        assert!(text.contains(kept), "`{kept}` is what the person wrote, and the settings of the original are among it: {text}");
+    }
+    assert_eq!(background(cx, &o), ThreadBackground::Off, "the window wears what the file says");
+    assert_eq!(said.borrow().len(), 1, "the person is told once: {:?}", said.borrow());
+    assert!(said.borrow()[0].contains("revert-nine-copy"), "and which copy it was: {:?}", said.borrow());
+    assert!(o.place.note_of(&started.id).is_some(), "the copy is still a copy and keeps its note");
+
+    // The agent writes the code again: the copy gives its scene again, but the choice was given back and stays given back, and nothing more is said or written.
+    std::fs::write(started.dir.join("init.luau"), "-- the code of the plugin\n").expect("the code is written again");
+    plugins_changed(cx, &o);
+    assert_eq!(background(cx, &o), ThreadBackground::Off, "the person's choice is not taken back to the copy by a reload");
+    assert_eq!(said.borrow().len(), 1, "{:?}", said.borrow());
+    assert_eq!(o.place.text(), text);
+    assert_eq!(files_under(&original), original_before, "the original is as it was");
+    assert_eq!(approved(), approvals, "nobody approved anything");
 }
