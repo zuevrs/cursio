@@ -583,9 +583,11 @@ impl ChatView {
         let preparing = terminal.read(cx).chat().and_then(|log| log.preparing.as_ref().map(|(_, secs)| *secs));
         // What the first start of this agent is about to fetch, said before a byte has come (`Event::Fetching`): the card that says it and offers Stop (`start_card`).
         let fetching = terminal.read(cx).chat().and_then(|log| log.fetching);
-        // The field stands in the middle of the pane while the Thread has nothing said in it or its agent is starting (see `newroom`).
+        // The field stands in the middle of the pane while the Thread has nothing said in it or its agent is starting (see `newroom`), unless the middle of the Voice screen is up: it fills the
+        // pane over the field, which then stands at the foot, under the strip of the conversation.
         let plain_fresh = start.plain_fresh;
-        let wants_middle = start.field_in_middle;
+        let voiced = self.voice_middle_state(cx).is_some();
+        let wants_middle = start.field_in_middle && !voiced;
 
         // The answer that is being written comes into view by whole words, at a pace that follows the stream (see `reveal`).
         self.reveal_frame(cx);
@@ -1638,6 +1640,13 @@ impl ChatView {
         let sheet = self.omp_sheet.is_some() || self.picker_sheet.is_some();
         let backdrop = glyph_field::paint::room(self, super::backdrops::Room { empty: alive, open: !covered, sheet }, &who, window, cx);
         let placed = self.field_placed(middle, composer, hang, lift, window, cx);
+        // Where a window is shown to the agent, the Thread's head is the Voice screen's: the window and the agent's reach, to pause, stop or change it from. Where a conversation is held as
+        // well, the middle is its too: what the agent saw, in place of the list (`voice_screen.rs`).
+        let (voice_head, voice_middle) = match self.voice_screen(margin, window, cx) {
+            Some((head, middle)) => (Some(head), middle),
+            None => (None, None),
+        };
+        let head = voice_head.or_else(|| self.addressee_head(margin, cx));
         named(
             div()
                 .size_full()
@@ -1882,12 +1891,12 @@ impl ChatView {
                         .flex()
                         .flex_col()
                         // Whom the Thread is with, where it is an assistant's (`addressee.rs`): a line at its head, over the bar of the find and the list.
-                        .children(self.addressee_head(margin, cx))
+                        .children(head)
                         // The bar of the find is drawn whether the list is or not: while the session is asked for the list is not, and a bar that went with it took the keyboard that was in
                         // its field (the element that has the keyboard is gone from the frame), so what was typed there when the agent woke went nowhere.
                         .children(finding)
                         // The pinned chip has a line above the list (see `pins_chip`), so that it covers none of it.
-                        .when(!hides, |this| {
+                        .when(!hides && voice_middle.is_none(), |this| {
                             this.child(
                                 // The whole of it, the rows with the rail and the sticky stand, is faded as ONE thing while a loaded Thread comes in (`list_in`; never a row at a time).
                                 named(div().flex_1().min_h_0().relative().when(list_in < 1.0, |this| this.opacity(list_in)), || "chat-transcript".to_string())
@@ -1935,7 +1944,8 @@ impl ChatView {
                                     .child(stand::Stand { view: cx.entity(), seen: self.spans.clone(), foot: foot.clone(), theme, margin, sticks: self.sticky_prompt, todos, computer }),
                             )
                         })
-                        .when(nothing && !covered, |this| this.child(greeting(&who, &cwd, hints, theme)))
+                        .children(voice_middle)
+                        .when(nothing && !covered && !voiced, |this| this.child(greeting(&who, &cwd, hints, theme)))
                         .when(states_in_list, |this| this.child(self.states.clone()))
                         .when(middle, |this| this.child(self.top_mark())),
                 )

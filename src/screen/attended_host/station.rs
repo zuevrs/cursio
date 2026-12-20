@@ -207,6 +207,36 @@ impl Station {
         }
     }
 
+    /// The picture that the agent of `thread` was handed in its last look has been written to it: the person's screen shows it (`ui::Event::Seen`) with where the window stood, as the platform says now,
+    /// so that a ring over it is placed by the window and not by the screen. Nothing is shown of a Thread that holds no share, and a display is shown with no place: nothing is drawn over its picture.
+    pub fn looked_at(&self, thread: &str, mut frame: ui::Frame) {
+        let mut window = None;
+        self.face.with(&mut |strip| {
+            if strip.is_of(thread) {
+                window = strip.live().and_then(|live| match live.scope {
+                    ui::Scope::Window { id, .. } => Some(id),
+                    ui::Scope::Display { .. } => None,
+                });
+            }
+        });
+        if let Some(id) = window {
+            frame.at = self.platform.window_place(id).map(|place| ui::Rect::new(place.x, place.y, place.w, place.h));
+        }
+        self.face.with(&mut |strip| {
+            if strip.is_of(thread) {
+                strip.apply(ui::Event::Seen(frame.clone()));
+            }
+        });
+    }
+
+    /// What the Voice screen shows for the Thread that is open in front of the person: none where none is open or it holds no share.
+    pub fn voice(&self) -> Option<ui::Voice> {
+        let selected = self.seen.locked().selected.clone()?;
+        let mut shown = None;
+        self.face.with(&mut |strip| shown = strip.voice(&selected));
+        shown
+    }
+
     // ---- opening and closing ------------------------------------------------------------------------------------------------
 
     /// The person's Go for `owner`: verified against what the window says, then the assembly is opened for that Thread alone and the request goes on to it.
@@ -494,6 +524,8 @@ pub fn start() -> Option<Arc<Station>> {
 
 #[cfg(test)]
 pub(in crate::screen::attended_host) mod tests;
+#[cfg(test)]
+mod access_tests;
 #[cfg(all(test, target_os = "macos"))]
 mod identity_tests;
 #[cfg(test)]

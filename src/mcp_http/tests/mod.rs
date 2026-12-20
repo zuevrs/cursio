@@ -18,3 +18,5 @@ mod spec_shapes;
 mod kit_tests;
 /// What the door asks of the window that was lent to its Thread: while it is open, and not after.
 mod lent;
+/// What the door of a Thread that has the scope of one window lists, refuses and answers.
+mod attended;

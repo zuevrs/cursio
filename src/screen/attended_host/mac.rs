@@ -78,6 +78,12 @@ impl Platform for MacPlatform {
         attended_mac::mark_left_taken(lease)
     }
 
+    /// The window as the system lists the windows on the screen now (the list `cursio screen windows` prints), where it is in it.
+    fn window_place(&self, window: u32) -> Option<Rect> {
+        let listed = crate::screen::windows_on_screen().ok()?;
+        listed.iter().find(|each| each.id == window).map(|each| Rect { x: each.x, y: each.y, w: each.width, h: each.height })
+    }
+
     fn peek_display(&self, display: u32, warned: bool) -> Result<Peek, String> {
         Ok(peek_of(attended_mac::peek_display(display, warned)?))
     }

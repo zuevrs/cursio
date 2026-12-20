@@ -1,0 +1,395 @@
+//! The Voice screen of a Thread: while a Thread's share of a window goes on, a line at its head says who it is with, which window is lent and how far the agent reaches in it, and the person can
+//! pause, stop, change the window or give and take back the right to work from it, with or without a conversation begun: the line is there from the moment the share begins. While a spoken
+//! conversation is tied to the Thread as well, the Thread shows what the agent was handed of that window in place of the list of messages (the words of the conversation are the strip's, at the
+//! foot): the middle is the picture that the agent last saw, the ring over the element that it pointed at or worked, and what the platform confirmed it did.
+//!
+//! What is shown is read from `screen::attended_ui::voice` and nothing else is held here but the image made of the picture. Every press is a command of the share (`Command`) that the person makes
+//! with their own hand: the screen never gives the agent anything, and it says what is so only when the controller has said it (`Event::Reach`). It stands only where a share goes on: before the yes the
+//! card of the share (`screen_card`) asks, and after the end the Thread is what it was.
+//!
+//! Where the person is asked about a step, the question stands under the picture and not at the foot, where the strip of the conversation is the only card. Without a conversation there is no
+//! middle, and the card of the share asks at the foot as it always did.
+
+use super::screen_card::{asking_card, scope_words};
+use super::screen_choose;
+use super::screen_share::{self, cannot_words};
+use super::*;
+use crate::call_panel::What;
+use crate::screen::attended_ui as share;
+use gpui_kit::{Image, ImageFormat};
+
+/// How tall the line at the head is.
+const HEAD: f32 = 36.0;
+/// How far a ring stands from what it rings, in points: as far as the ring over the screen stands (`screen_strip`).
+const RING_GAP: f32 = 3.0;
+/// How wide the lists are at the least: their rows are short, and a list that is no wider than they are looks cut.
+const LIST_LEAST: f32 = 220.0;
+/// How much of the window's height the picture may take, as a share of it, and the least it is given.
+const PICTURE_SHARE: f32 = 0.52;
+const PICTURE_LEAST: f32 = 140.0;
+
+// ---- what the screen says (pure) ---------------------------------------------------------------------------------------------
+
+/// The mark in front of what the access control says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Dot {
+    /// The agent may work the window.
+    Allowed,
+    /// It looks and points, and works nothing.
+    Quiet,
+    /// It stands still, or waits for the person.
+    Waiting,
+}
+
+/// What the access control at the head says: how far the agent reaches, or that it stands still or waits for the person's answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Access {
+    pub words: String,
+    pub dot: Dot,
+}
+
+/// The access control for a share: a share that stands still says so, whatever it may do; a question that waits is said before what the agent may do.
+pub(super) fn access_of(voice: &share::Voice) -> Access {
+    let (words, dot) = match (&voice.paused, &voice.asking, voice.access) {
+        (Some(_), _, _) => (tr!("Paused"), Dot::Waiting),
+        (None, Some(_), _) => (tr!("Waiting for your answer"), Dot::Waiting),
+        (None, None, share::Reach::Work) => (tr!("Control allowed"), Dot::Allowed),
+        (None, None, share::Reach::Look) => (tr!("View only"), Dot::Quiet),
+    };
+    Access { words: words.to_string(), dot }
+}
+
+/// What a step that the platform confirmed says, in the words of what was done to what.
+pub(super) fn done_words(done: &share::Done) -> String {
+    let label = done.label.trim();
+    let what = if label.is_empty() { tr!("an element").to_string() } else { label.to_string() };
+    match done.action.as_str() {
+        "click" | "press" => tr_f!("Clicked {what}", what = what),
+        "type" => tr_f!("Typed in {what}", what = what),
+        "key" => tr_f!("Pressed a key in {what}", what = what),
+        "scroll" => tr_f!("Scrolled {what}", what = what),
+        "focus" => tr_f!("Focused {what}", what = what),
+        other => tr_f!("Did {action} on {what}", action = other, what = what),
+    }
+}
+
+/// What the middle says where the agent has not been handed a picture under this lease yet: it has not looked, or the share stands still.
+pub(super) fn waiting_words(voice: &share::Voice) -> String {
+    let what = voice.scope.as_ref().map_or_else(|| tr!("the window").to_string(), scope_words);
+    match voice.paused {
+        Some(_) => tr!("Paused").to_string(),
+        None => tr_f!("{agent} has not looked at {what} yet", agent = voice.agent, what = what),
+    }
+}
+
+/// How large the picture of a window is drawn, in points: as large as the window was where its size is known (and half the pixels of the picture where it is not: a window is taken at twice
+/// its points on a screen that is twice as sharp), taken down to fit `room` and never up, in the proportions of the picture.
+pub(super) fn picture_size(frame: &share::Frame, room: (f32, f32)) -> (f32, f32) {
+    let (width, height) = (frame.width.max(1) as f64, frame.height.max(1) as f64);
+    let wide = frame.at.filter(|window| window.w > 0.0).map_or(width / 2.0, |window| window.w);
+    let natural = (wide, wide * height / width);
+    let scale = (room.0 as f64 / natural.0).min(room.1 as f64 / natural.1).clamp(0.0, 1.0);
+    (((natural.0 * scale) as f32).max(1.0), ((natural.1 * scale) as f32).max(1.0))
+}
+
+/// What a window is called in the head: its app and its title, as the chip of a window is called. The head cuts it where the room is short.
+fn target_words(voice: &share::Voice) -> String {
+    voice.scope.as_ref().map_or_else(|| tr!("a window").to_string(), scope_words)
+}
+
+// ---- what the screen keeps between frames -------------------------------------------------------------------------------------
+
+/// What the screen holds for the one Thread that has it up: the Thread, and the image made of the picture last drawn, for the word that names it. A picture is decoded once and not in every frame,
+/// and what was made of it is given back when it is replaced and when the screen goes. A screen with no picture (the head alone, or nothing handed to the agent yet) holds the Thread and no image.
+struct Held {
+    owner: String,
+    picture: Option<(String, Arc<Image>)>,
+}
+
+thread_local! {
+    static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };
+}
+
+/// The screen of `owner` is up and holds `frame` (none where it has no picture to draw): the image made of it, once for each picture, and the image that it no longer holds, to be given back.
+fn keep(owner: &str, frame: Option<&share::Frame>) -> (Option<Arc<Image>>, Option<Arc<Image>>) {
+    HELD.with(|held| {
+        let mut held = held.borrow_mut();
+        let mut gone = None;
+        if held.as_ref().is_none_or(|have| have.owner != owner) {
+            gone = held.take().and_then(|old| old.picture).map(|(_, image)| image);
+            *held = Some(Held { owner: owner.to_string(), picture: None });
+        }
+        let held = held.as_mut().expect("the screen holds this Thread");
+        let Some(frame) = frame else {
+            return (None, held.picture.take().map(|(_, image)| image).or(gone));
+        };
+        if let Some((id, image)) = held.picture.as_ref()
+            && *id == frame.id
+        {
+            return (Some(image.clone()), gone);
+        }
+        gone = held.picture.take().map(|(_, image)| image).or(gone);
+        let image = Arc::new(Image::from_bytes(ImageFormat::Png, frame.png.to_vec()));
+        held.picture = Some((frame.id.clone(), image.clone()));
+        (Some(image), gone)
+    })
+}
+
+/// An image that the screen no longer holds is given back once the frame that no longer draws it is done.
+fn give_back(gone: Option<Arc<Image>>, window: &Window, cx: &mut App) {
+    if let Some(old) = gone {
+        window.defer(cx, move |window, cx| crate::picture_cache::let_go_of_this(&old, window, cx));
+    }
+}
+
+/// The image of the picture `frame` for the Thread `owner`.
+fn image_of(owner: &str, frame: &share::Frame, window: &Window, cx: &mut App) -> Arc<Image> {
+    let (image, gone) = keep(owner, Some(frame));
+    give_back(gone, window, cx);
+    image.expect("a frame has an image")
+}
+
+/// The screen of `owner` is not up: what it kept is let go of, and the names that it left for a script are forgotten. Another Thread's screen is left as it is.
+fn let_go(owner: &str, window: &Window, cx: &mut App) {
+    let held = HELD.with(|held| {
+        let mut held = held.borrow_mut();
+        if held.as_ref().is_some_and(|have| have.owner == owner) { held.take() } else { None }
+    });
+    if let Some(held) = held {
+        forget_named("voice-");
+        give_back(held.picture.map(|(_, image)| image), window, cx);
+    }
+}
+
+// ---- the screen ----------------------------------------------------------------------------------------------------------------
+
+impl ChatView {
+    /// What this Thread's Voice screen shows, where it is up: the Thread is on this computer and its share of a window goes on. A share that is chosen, started or over, and a Thread that holds
+    /// none, keep the list of messages and the card of the share; a share that goes on has the head, whether a conversation has begun or not.
+    pub(super) fn voice_state(&self, cx: &Context<Self>) -> Option<share::Voice> {
+        if !self.local || !share::connected() {
+            return None;
+        }
+        share::voice(&self.share_owner(cx)).filter(|voice| voice.phase == share::Phase::Live)
+    }
+
+    /// Whether a spoken conversation is tied to this Thread: the middle of the screen stands only then.
+    fn in_conversation(&self) -> bool {
+        self.call.as_ref().is_some_and(|model| matches!(model.what, What::Call { .. }))
+    }
+
+    /// What the middle of the screen shows, where it is up: the screen stands and a conversation is tied to the Thread. Where it is up the middle takes the place of the list and holds the
+    /// question that the person is asked about a step.
+    pub(super) fn voice_middle_state(&self, cx: &Context<Self>) -> Option<share::Voice> {
+        self.voice_state(cx).filter(|_| self.in_conversation())
+    }
+
+    /// The head of the screen and, where a conversation is tied to the Thread, its middle: none where the screen is not up (and then what it held is let go of).
+    pub(super) fn voice_screen(&mut self, margin: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<(AnyElement, Option<AnyElement>)> {
+        let owner = self.share_owner(cx);
+        let Some(voice) = self.voice_state(cx) else {
+            let_go(&owner, window, cx);
+            return None;
+        };
+        forget_named("voice-");
+        let head = self.voice_head(margin, &voice, cx);
+        if !self.in_conversation() {
+            // No conversation has begun: the person has the head to pause, stop or change the window from, and the Thread keeps its list. No picture is held for it.
+            give_back(keep(&owner, None).1, window, cx);
+            return Some((head, None));
+        }
+        let middle = self.voice_middle(margin, &voice, &owner, window, cx);
+        Some((head, Some(middle)))
+    }
+
+    /// A press of the person on the screen's controls, which is the same as a conversation's word for it: the command goes to the share, and the screen follows how it stands.
+    pub(super) fn voice_command(&mut self, command: share::Command, window: &mut Window, cx: &mut Context<Self>) {
+        super::screen_strip::follow(self.theme, cx);
+        let owner = self.share_owner(cx);
+        if let Err(why) = share::command(&owner, command) {
+            self.terminal.update(cx, |terminal, cx| terminal.note(&cannot_words(&why), cx));
+        }
+        screen_share::changed(cx);
+        if crate::controls::stop_here(window).is_some_and(|here| here.starts_with("voice-")) {
+            window.focus(&self.focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// The line at the head: whom the Thread is with, the window that is shown (a list of the others, to change it) and how far the agent reaches (a list of the ways to give or take it back, to
+    /// pause and to stop).
+    fn voice_head(&self, margin: f32, voice: &share::Voice, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let view = cx.entity().downgrade();
+        let name = self.addressee(cx).map_or_else(|| voice.agent.clone(), |one| one.name);
+        let who = div()
+            .flex_none()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .child(glyph(assets::BOT, crate::controls::ICON_SMALL, theme.text))
+            .child(div().min_w_0().truncate().font_weight(crate::theme::medium()).child(SharedString::from(name)));
+        let divide = div().flex_none().w(px(1.0)).h(px(16.0)).bg(theme.text_faint.opacity(0.35));
+
+        let target = self.voice_chip(
+            "voice-target-button",
+            div()
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .child(glyph(assets::DESKTOP, crate::controls::ICON_SMALL, theme.text_dim))
+                .child(div().min_w_0().truncate().child(SharedString::from(target_words(voice))))
+                .child(glyph(assets::CHEVRON_DOWN, crate::controls::ICON_SMALL, theme.text_faint)),
+            theme.text,
+            cx,
+        );
+        let agent = voice.agent.clone();
+        let list = {
+            let view = view.clone();
+            move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| screen_choose::rows(menu, &view, &agent, theme, window, cx).min_w(px(LIST_LEAST))
+        };
+        let tip = widgets::tip_of(tr_f!("Show another window to {agent}", agent = voice.agent), None, theme);
+        let target = named(widgets::list_button("voice-target-list", target, Anchor::TopLeft, list, tip), || "voice-target".to_string());
+
+        let access = access_of(voice);
+        let dot = match access.dot {
+            Dot::Allowed => theme.done,
+            Dot::Quiet => theme.text_faint,
+            Dot::Waiting => theme.waiting,
+        };
+        let access_button = self.voice_chip(
+            "voice-access-button",
+            div()
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .child(div().size(px(8.0)).flex_none().rounded_full().bg(dot))
+                .child(div().min_w_0().truncate().child(SharedString::from(access.words)))
+                .child(glyph(assets::CHEVRON_DOWN, crate::controls::ICON_SMALL, theme.text_faint)),
+            theme.text,
+            cx,
+        );
+        let tip = widgets::tip_of(tr_f!("What {agent} may do", agent = voice.agent), None, theme);
+        let rows = access_rows(view, voice, theme);
+        let access_button = named(widgets::list_button("voice-access-list", access_button, Anchor::TopRight, rows, tip), || "voice-access".to_string());
+
+        let line = div()
+            .w_full()
+            .h(px(HEAD))
+            .flex_none()
+            .pl(px(margin))
+            .pr(px(margin))
+            .flex()
+            .items_center()
+            .gap(px(S3))
+            .text_size(px(THREAD_META))
+            .text_color(theme.text)
+            .child(who)
+            .child(divide)
+            .child(target)
+            .child(div().flex_1().min_w_0())
+            .child(access_button);
+        named(in_column(line), || "voice-head".to_string()).into_any_element()
+    }
+
+    /// A chip of the head: a quiet button that is a stop of the Tab key and opens a list, like the chips over the field.
+    fn voice_chip(&self, id: &'static str, content: impl IntoElement, ink: gpui_kit::Hsla, cx: &mut Context<Self>) -> Button {
+        let theme = self.theme;
+        let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(ink).hover(design::hover(&theme, Tone::Raised)).active(design::pressed(&theme, Tone::Raised));
+        Button::new(id)
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(CHIP))
+            .px(px(S2))
+            .shaped(Form::Chip)
+            .text_size(px(THREAD_META))
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context(id))
+            .child(content)
+    }
+
+    /// The middle: the picture that the agent last saw with the ring over it, and under it what it did and the question that waits for the person. Where the agent has been handed no picture, the
+    /// words that say so.
+    fn voice_middle(&self, margin: f32, voice: &share::Voice, owner: &str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let dim = dim(theme);
+        let mut middle = div().flex_1().min_h_0().w_full().px(px(margin)).flex().flex_col().items_center().justify_center().gap(px(S3)).overflow_hidden();
+        middle = match voice.frame.as_ref() {
+            Some(frame) => {
+                let height = f32::from(crate::scale::viewport(window).height);
+                let room = (self.foot_width().max(1.0), (height * PICTURE_SHARE).max(PICTURE_LEAST));
+                let size = picture_size(frame, room);
+                let source = crate::picture_cache::source_of_bytes(&image_of(owner, frame, window, cx));
+                let words = move || div().size_full().flex().items_center().justify_center().text_size(px(THREAD_META)).text_color(dim).child(tr!("The picture could not be drawn")).into_any_element();
+                let mut picture = div().relative().flex_none().w(px(size.0)).h(px(size.1)).child(super::pictures::laid_over(source, words));
+                if voice.paused.is_some() {
+                    picture = picture.opacity(0.6);
+                }
+                if let Some(ring) = voice.ring.as_ref() {
+                    picture = picture.child(ring_of(ring, theme));
+                }
+                middle.child(named(picture, || "voice-picture".to_string()))
+            }
+            None => middle.child(named(div().text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(waiting_words(voice))), || "voice-wait".to_string())),
+        };
+        if let Some(done) = voice.done.as_ref().filter(|_| voice.asking.is_none()) {
+            let line = div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .text_size(px(THREAD_META))
+                .text_color(dim)
+                .child(glyph(assets::CHECK, crate::controls::ICON_SMALL, dim))
+                .child(SharedString::from(done_words(done)));
+            middle = middle.child(named(line, || "voice-done".to_string()));
+        }
+        if let Some(ask) = voice.asking.clone() {
+            middle = middle.child(asking_card(theme, ask, &voice.agent, cx).width(self.foot_width()).element());
+        }
+        named(middle, || "voice-middle".to_string()).into_any_element()
+    }
+}
+
+/// The ring over the picture: a rounded edge round the element, a few points out from it, in the colour of what is pointed at (`screen_strip` draws the one over the screen).
+fn ring_of(ring: &share::Ring, theme: Theme) -> AnyElement {
+    let place = ring.place;
+    let ink = if ring.doing { theme.danger } else { theme.waiting };
+    let edge = div().absolute().top(px(-RING_GAP)).left(px(-RING_GAP)).right(px(-RING_GAP)).bottom(px(-RING_GAP)).border_2().border_color(ink).shaped(Form::Chip);
+    let at = div().absolute().left(relative(place.x as f32)).top(relative(place.y as f32)).w(relative(place.w as f32)).h(relative(place.h as f32)).child(edge);
+    named(at, || "voice-ring".to_string()).into_any_element()
+}
+
+/// One row of the list of the access control: its words, a mark where it is how things stand, and what it asks of the share. A row that cannot be asked stands dimmed.
+fn access_row(view: &WeakEntity<ChatView>, name: &'static str, words: String, current: bool, enabled: bool, command: share::Command, theme: Theme) -> PopupMenuItem {
+    let (shown, view) = (SharedString::from(words), view.clone());
+    crate::controls::menu_item(move |_, _| {
+        let mark = if current { glyph(assets::CHECK, crate::controls::ICON_SMALL, theme.text).into_any_element() } else { div().size(px(crate::controls::ICON_SMALL)).into_any_element() };
+        let row = div().id(name).w_full().flex().items_center().gap(px(S2)).text_size(px(MENU_WORDS)).child(mark).child(shown.clone());
+        named(row, move || name.to_string())
+    })
+    .disabled(!enabled)
+    .on_click(move |_, window, cx| {
+        view.update(cx, |this, cx| this.voice_command(command.clone(), window, cx)).ok();
+    })
+}
+
+/// The list that the access control opens: to work or to look alone (the person's own press is the right to work), to pause or go on, and to stop showing. A whole screen is never given the right to work.
+fn access_rows(view: WeakEntity<ChatView>, voice: &share::Voice, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let (reach, paused) = (voice.access, voice.paused.is_some());
+    let can_work = !voice.scope.as_ref().is_some_and(|scope| scope.is_display());
+    move |menu, _, _| {
+        let (pause_words, pause) = if paused { (tr!("Resume"), share::Command::Resume) } else { (tr!("Pause"), share::Command::Pause) };
+        menu.item(access_row(&view, "voice-access-work", tr!("Control allowed").to_string(), reach == share::Reach::Work, can_work, share::Command::Access(share::Reach::Work), theme))
+            .item(access_row(&view, "voice-access-look", tr!("View only").to_string(), reach == share::Reach::Look, true, share::Command::Access(share::Reach::Look), theme))
+            .separator()
+            .item(access_row(&view, "voice-access-pause", pause_words.to_string(), false, true, pause, theme))
+            .item(access_row(&view, "voice-access-stop", tr!("Stop showing").to_string(), false, true, share::Command::Stop, theme))
+            .min_w(px(LIST_LEAST))
+    }
+}
+
+#[cfg(test)]
+mod tests;

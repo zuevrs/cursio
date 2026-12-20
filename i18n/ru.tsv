@@ -7955,6 +7955,20 @@ This is a trial copy of Cursio	Это пробная копия Cursio
 macOS lists the installed Cursio, not this copy: add this copy in Settings, macOS permissions	macOS показывает установленный Cursio, а не эту копию: добавьте её в разделе «Настройки, Разрешения macOS»
 Already on in Settings?	Уже включено в настройках?
 macOS keeps the switch for the build from before an update. Remove Cursio from the list, add it again, then reopen Cursio	macOS хранит переключатель для сборки, что была до обновления. Удалите Cursio из списка, добавьте его снова и перезапустите Cursio
+# src/chat_ui/voice_screen.rs
+Control allowed	Управление разрешено
+View only	Только просмотр
+an element	элемент
+the window	окно
+Clicked {what}	Нажато: {what}
+Typed in {what}	Введено в {what}
+Pressed a key in {what}	Нажата клавиша в {what}
+Scrolled {what}	Прокручено: {what}
+Focused {what}	Выбрано: {what}
+Did {action} on {what}	Выполнено «{action}»: {what}
+{agent} has not looked at {what} yet	{agent} ещё не смотрел на {what}
+Show another window to {agent}	Показать агенту {agent} другое окно
+What {agent} may do	Что может делать {agent}
 # src/chat_ui/screen_strip.rs
 you paused it	вы поставили на паузу
 you are typing	вы печатаете

@@ -174,11 +174,14 @@ impl Engine {
         let Some(own) = self.own_server().cloned() else {
             return json!([]);
         };
+        // What `cursio mcp` is given after its own name says which tools; the pane is the one the Thread is in. The scope of one window (`ToolScope::attended`) is read from it, as the door reads it.
+        let args = own.args.split_first().map(|(_, flags)| flags.to_vec()).unwrap_or_default();
+        let one_window = args.iter().any(|word| word == "--attended");
         if !self.doorway.is_open() {
-            // What `cursio mcp` is given after its own name says which tools; the pane is the one the Thread is in.
-            let args = own.args.split_first().map(|(_, flags)| flags.to_vec()).unwrap_or_default();
             let pane = own.env.iter().find(|(name, _)| name == "CURSIO_PANE").and_then(|(_, value)| value.parse().ok());
-            match crate::mcp_http::open_lent(crate::mcp_http::Wish { args, pane, asker: self.thread_asker() }, self.thread_window()) {
+            // The scope of one window has no one to ask: the tool that asks the person and the one that asks for a secret are not its own.
+            let asker = if one_window { None } else { self.thread_asker() };
+            match crate::mcp_http::open_lent(crate::mcp_http::Wish { args, pane, asker }, self.thread_window()) {
                 Ok(door) => {
                     self.doorway.door = Some(door);
                     self.doorway.could_not = None;
@@ -194,7 +197,7 @@ impl Engine {
             Some(door) => {
                 let mut servers = vec![door.entry(crate::mcp_setup::NAME)];
                 // An agent that starts programs is given the person's own beside Cursio's address, as it is given them where it is told no address.
-                if self.doorway.programs_too {
+                if self.doorway.programs_too && !one_window {
                     servers.extend(self.opts.mcp_servers.iter().filter(|server| server.name != crate::mcp_setup::NAME).map(McpServerSpec::to_json));
                 }
                 Value::Array(servers)
@@ -460,6 +463,35 @@ mod tests {
         assert_eq!(engine.door_servers(), servers);
         engine.doorway.shut();
         assert!(!engine.doorway_is_open());
+    }
+
+    /// The scope of one window is given the address of its server and no program beside it, though the card says that the agent starts programs and the list holds one of the person's.
+    /// Each of the other scopes is given what it always was (the program beside the address), so that this is what the scope does and not what the test's list says.
+    #[test]
+    fn the_scope_of_one_window_is_given_the_address_alone_though_the_agent_starts_programs() {
+        let library = McpServerSpec { name: "db".into(), command: "/opt/db/server".into(), args: Vec::new(), env: Vec::new() };
+        let with = |args: &[&str]| {
+            let mut engine = engine();
+            engine.opts.mcp_servers = vec![
+                McpServerSpec { name: "cursio".into(), command: "/opt/cursio/cursio".into(), args: args.iter().map(|word| word.to_string()).collect(), env: Vec::new() },
+                library.clone(),
+            ];
+            engine.doorway.by_door = true;
+            engine.doorway.programs_too = true;
+            engine
+        };
+        // Another scope: the address, and the person's program beside it.
+        let beside = with(&["mcp", "--scope", "none"]).door_servers();
+        assert_eq!(beside.as_array().map(Vec::len), Some(2), "{beside}");
+        // The scope of one window: the address alone. Where no window can be lent its server is not begun (`mcp::window_served`), and there is nothing to say of it.
+        if !cfg!(target_os = "macos") {
+            return;
+        }
+        let mut alone = with(&["mcp", "--attended"]);
+        let servers = alone.door_servers();
+        assert_eq!(servers.as_array().map(Vec::len), Some(1), "{servers}");
+        assert_eq!(servers[0]["name"], "cursio", "{servers}");
+        assert!(alone.doorway_is_open());
     }
 
     fn cursio_server() -> McpServerSpec {

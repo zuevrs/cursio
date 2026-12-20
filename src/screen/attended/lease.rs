@@ -177,10 +177,25 @@ pub(super) struct Talk {
     pub opened_ms: u64,
 }
 
+/// A yes that is being made for a Thread, from the pick of its window to the lease that it makes. What the person says or presses in that time finds no lease of this yes to act on (after a take-back
+/// none stands at all), so it is kept here and met once, when the lease is made: a stop ends the yes, and the person's words to the Thread or the Pause of the strip begin the lease held back, as the
+/// person's own pause. It can only make the lease wait or not begin, and gives it nothing. What came before the pick was the lease before's and is not carried, and a go on is never kept for the next.
+#[derive(Clone, Debug)]
+pub(super) struct Making {
+    /// The Thread that the yes is for.
+    pub thread: String,
+    /// The person spoke to the Thread, or pressed Pause, since the pick.
+    pub held: bool,
+    /// The person stopped since the pick: the stop word, the stop button, or Esc twice.
+    pub stopped: bool,
+}
+
 /// What the controller holds of leases: the live one, and how the last one ended, so that an agent that comes back with it is told why.
 #[derive(Debug, Default)]
 pub(super) struct Desk {
     pub lease: Option<Lease>,
+    /// The yes that is being made now, if one is.
+    pub making: Option<Making>,
     pub last_end: Option<(String, Ended, String)>,
     /// Counts every change of who holds the screen or whether it is held back, so that a request that began before the change is not carried out after it.
     pub epoch: u64,
@@ -243,6 +258,21 @@ impl Desk {
                 true
             }
             None => false,
+        }
+    }
+
+    /// The person spoke to `thread`, or pressed its Pause, while a yes for it is being made: the lease that the yes makes begins held back. Nothing happens where no such yes is being made.
+    pub fn hold_the_making(&mut self, thread: &str) {
+        if let Some(making) = self.making.as_mut().filter(|making| making.thread == thread) {
+            making.held = true;
+        }
+    }
+
+    /// The person stopped while a yes is being made: no lease is made for it. A stop is the person's whichever Thread it was said to, since it ends whatever lease stands, except where `only`
+    /// names the Thread that a word was said to and the yes is for another.
+    pub fn stop_the_making(&mut self, only: Option<&str>) {
+        if let Some(making) = self.making.as_mut().filter(|making| only.is_none_or(|thread| making.thread == thread)) {
+            making.stopped = true;
         }
     }
 

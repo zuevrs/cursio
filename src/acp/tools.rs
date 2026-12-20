@@ -45,6 +45,9 @@ pub struct ToolScope {
     pub read: bool,
     pub all: bool,
     pub groups: Vec<ScopeGroup>,
+    /// The scope of one window and nothing else (`attended`): the tool of the window that the person lent to the Thread (`mcp::window`), and no group of tools, no tool of the person's library, no plugin
+    /// tool and no tool that asks. It is a scope of its own and no level of the others, and it is given to the agent as a server that has nothing else to give (`cursio mcp --attended`).
+    pub attended: bool,
     legacy: Option<ChatTools>,
 }
 
@@ -54,20 +57,28 @@ impl ToolScope {
         Self::from_chat_tools(ChatTools::None)
     }
 
+    /// The scope of one window and nothing else (`attended`, `cursio mcp --attended`): nothing is listed before the person lends a window to the Thread or after they take it back, and while one is
+    /// lent the tool of that window is the only one. What the agent has besides (its own tools, which this scope does not reach) is the provider's and not this scope's.
+    pub fn attended() -> Self {
+        Self { attended: true, ..Self::default() }
+    }
+
     /// Converts a legacy `ChatTools` level into a `ToolScope`.
     pub fn from_chat_tools(level: ChatTools) -> Self {
         match level {
-            ChatTools::None => Self { read: false, all: false, groups: Vec::new(), legacy: Some(ChatTools::None) },
+            ChatTools::None => Self { read: false, all: false, groups: Vec::new(), attended: false, legacy: Some(ChatTools::None) },
             ChatTools::Read => Self {
                 read: true,
                 all: false,
                 groups: vec![ScopeGroup::Panes, ScopeGroup::Browser, ScopeGroup::Git],
+                attended: false,
                 legacy: Some(ChatTools::Read),
             },
             ChatTools::Panes => Self {
                 read: false,
                 all: false,
                 groups: vec![ScopeGroup::Panes, ScopeGroup::Browser, ScopeGroup::Git],
+                attended: false,
                 legacy: Some(ChatTools::Panes),
             },
             ChatTools::All => Self {
@@ -81,6 +92,7 @@ impl ToolScope {
                     ScopeGroup::Publish,
                     ScopeGroup::Plugins,
                 ],
+                attended: false,
                 legacy: Some(ChatTools::All),
             },
         }
@@ -107,11 +119,13 @@ impl ToolScope {
         let mut read = false;
         let mut all = false;
         let mut saw_none = false;
+        let mut saw_attended = false;
         let mut chosen = BTreeSet::new();
         for part in trimmed.split(',') {
             let word = part.trim().to_ascii_lowercase();
             match word.as_str() {
                 "none" | "off" => saw_none = true,
+                "attended" => saw_attended = true,
                 "read" | "read-only" => read = true,
                 "panes" => {
                     chosen.insert(ScopeGroup::Panes);
@@ -137,6 +151,15 @@ impl ToolScope {
                 }
             }
         }
+        if saw_attended {
+            if saw_none || read || all || !chosen.is_empty() || trimmed.contains(',') {
+                return Err("`attended` cannot be combined with other tool scopes".to_string());
+            }
+            if !crate::mcp::window_served(windows) {
+                return Err(crate::mcp::WINDOW_NOT_SERVED.to_string());
+            }
+            return Ok(Self::attended());
+        }
         if saw_none {
             if read || all || !chosen.is_empty() {
                 return Err("`none` cannot be combined with other tool scopes".to_string());
@@ -158,11 +181,14 @@ impl ToolScope {
         } else {
             chosen.into_iter().collect()
         };
-        Ok(Self { read, all, groups, legacy: None })
+        Ok(Self { read, all, groups, attended: false, legacy: None })
     }
 
     /// Whether this scope disables `cursio mcp` injection (`none`).
     pub fn is_none(&self) -> bool {
+        if self.attended {
+            return false;
+        }
         if let Some(level) = self.legacy {
             return level == ChatTools::None;
         }
@@ -171,6 +197,10 @@ impl ToolScope {
 
     /// Maps this scope to the closest `ChatTools` level for backwards compatibility.
     pub fn to_chat_tools(&self) -> ChatTools {
+        if self.attended {
+            // None of the levels: the agent has none of Cursio's tools but the window's, which is said of it apart (`briefing::Fact::Window`), so what the other levels say of what it can do is not said.
+            return ChatTools::None;
+        }
         if let Some(level) = self.legacy {
             return level;
         }
@@ -187,6 +217,9 @@ impl ToolScope {
 
     /// Returns the arguments passed to `cursio` (`["mcp", ...]`) to serve this scope, or `None` for `none`.
     pub fn serve_args(&self) -> Option<Vec<String>> {
+        if self.attended {
+            return Some(vec!["mcp".to_string(), "--attended".to_string()]);
+        }
         if let Some(level) = self.legacy {
             let serve = level.serve()?;
             let mut args = vec!["mcp".to_string()];
@@ -425,6 +458,10 @@ pub fn servers_for_session(
     let Some(cursio) = server_for_scope(scope, exe, &env) else {
         return (Vec::new(), Vec::new());
     };
+    // The scope of one window gives the agent that server and no other: not one of the person's library, which are programs that the agent starts and that Cursio does not look into.
+    if scope.attended {
+        return (vec![cursio], Vec::new());
+    }
     let path_var = env("PATH");
     let mut seen = BTreeSet::new();
     seen.insert(cursio.name.clone());

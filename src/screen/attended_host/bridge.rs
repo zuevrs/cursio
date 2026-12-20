@@ -219,7 +219,8 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
         Heard::Pointed { target, frame, .. } => match target.rect {
             Some(rect) => {
                 asks.ring = frame.clone();
-                strip.apply(ui::Event::Marked(ui::Highlight { rect: rect_of(rect), label: label_of(target), says: String::new(), doing: false }));
+                // The ring is bound to the frame that the point named: the Voice screen draws it only over the picture of that frame.
+                strip.apply(ui::Event::Pointed { frame: frame.clone(), highlight: ui::Highlight { rect: rect_of(rect), label: label_of(target), says: String::new(), doing: false } });
             }
             // The window named no place for this element, and the ring that stands is over the one that was pointed at before: it is taken off, not left to point at the wrong thing.
             None => {
@@ -227,9 +228,16 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
                 strip.apply(ui::Event::Unmarked);
             }
         },
-        Heard::Worked { .. } => {
+        // The platform answered that the step was carried out (the controller says it only then): the person is told what was done and to what. What the panels over the screen ring goes with it, and the
+        // picture on the Voice screen keeps its ring as the record of the step (`ui::Event::Worked`), but only where it is over the element that was worked: where the window changed under the ring and
+        // another element was worked, the ring is taken off.
+        Heard::Worked { target, kind, .. } => {
             asks.ring = None;
-            strip.apply(ui::Event::Unmarked);
+            let over_it = strip.live().and_then(|live| live.marking.as_ref()).zip(target.rect).is_some_and(|(ring, rect)| ring.rect == rect_of(rect));
+            if !over_it {
+                strip.apply(ui::Event::Unmarked);
+            }
+            strip.apply(ui::Event::Worked(ui::Done { label: label_of(target), action: (*kind).to_string() }));
         }
         Heard::Approval { id, target, kind, .. } => {
             let number = asks.put(thread, id);
@@ -521,6 +529,11 @@ impl ui::Controller for Bridge {
                 let Some(owner) = self.owner() else { return };
                 self.lend(owner, scope, Authority::Do, None);
             }
+            // The right to work taken back to a look: the same window is lent again for a look alone, so the lease that could work it is replaced, and nothing that was said yes to under it goes with it.
+            ui::Request::Look { scope } => {
+                let Some(owner) = self.owner() else { return };
+                self.lend(owner, scope, Authority::View, None);
+            }
             ui::Request::Pause => {
                 let Some(owner) = self.owner() else { return };
                 self.job(move |bridge| bridge.live.hold(&owner));
@@ -567,5 +580,7 @@ mod pause_tests;
 mod screen_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod voice_tests;
 #[cfg(test)]
 mod window_tests;

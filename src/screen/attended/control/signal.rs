@@ -35,12 +35,16 @@ pub enum Signal {
 
 impl Controller {
     /// Tells the controller what happened on the person's side. It returns whether the lease was changed by it: a signal that finds no lease, or one that is
-    /// already held back, changes nothing and costs nothing, so a monitor may send every input it sees.
+    /// already held back, changes nothing and costs nothing, so a monitor may send every input it sees. The words and the stop are met a moment more: while a yes is being made (`yes_begins`)
+    /// they are kept for the lease that it makes, which a question holds back from the start and a stop does not let begin.
     pub fn signal(&self, signal: Signal) -> bool {
         let changed = match signal {
             Signal::ManualInput => self.hold_for("manual input", Pause::Manual, None),
             Signal::FocusLost => self.hold_for("focus lost", Pause::Focus, None),
-            Signal::Question { thread } => self.hold_for("a question", Pause::Question, Some(&thread)),
+            Signal::Question { thread } => {
+                self.desk.locked().hold_the_making(&thread);
+                self.hold_for("a question", Pause::Question, Some(&thread))
+            }
             Signal::Escape => self.escape(),
             Signal::Stop => self.take_away("stop", Ended::Stopped),
             Signal::WindowGone => self.take_away("window gone", Ended::WindowGone),
@@ -77,6 +81,10 @@ impl Controller {
             let mut desk = self.desk.locked();
             desk.expire(now);
             desk.last_escape = None;
+            if matches!(why, Ended::Stopped | Ended::Escape) {
+                // The person's own stop is the end of a yes that is being made too: no lease is made for it, whether one stood or not.
+                desk.stop_the_making(None);
+            }
             desk.end(why)
         };
         let Some(lease) = ended else { return false };

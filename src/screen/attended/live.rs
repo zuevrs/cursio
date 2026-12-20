@@ -180,6 +180,13 @@ pub trait Platform: Send + Sync {
         false
     }
 
+    /// Where the window numbered `window` is on the screen now, in the points of the screens taken as one with y going down: what the person's screen places what the agent points at in the picture it was
+    /// handed by, so that nothing is drawn over a picture that the platform cannot say is of that place. A platform that cannot say, and a window that is not on the screen, say none. It never waits for
+    /// a request that is being served.
+    fn window_place(&self, _window: u32) -> Option<Rect> {
+        None
+    }
+
     /// A picture of the screen numbered `display`, for the person alone, once they have been warned that everything on the screen goes to the agent (`warned`): what they are shown before
     /// they are asked whether to show it. Nothing in a request does this and no agent is given the picture. A platform that lends no screen refuses. It waits for a request that is being
     /// served, so it is called off the interface thread.
@@ -434,6 +441,9 @@ impl Live {
         if matches!(pick, Pick::Display(_)) != picture.is_some() {
             return Err(Refusal::new(Code::Failed, "a whole screen is lent for the picture that the person was shown of it, and a window for none"));
         }
+        // From here to the lease, the person's words to the Thread, their Pause and their stop are for this yes: no lease stands to hear them (after a take-back none does at all), so the controller keeps
+        // them and meets them when it makes the lease. What came before this was the lease before's, and what comes after the lease is made is told to it.
+        let _beginning = self.controller.yes_begins(thread);
         let (picked, scope) = match pick {
             Pick::Window(window) => (self.platform.pick(window), Scope::Window),
             Pick::Display(display) => (self.platform.pick_display(display), Scope::Display),
@@ -490,7 +500,18 @@ impl Live {
             return Err(Refusal::new(Code::NoLease, "the lease ended at once"));
         }
         self.hold_what_the_platform_holds(thread);
+        self.hold_what_the_controller_holds(thread);
         Ok(grant)
+    }
+
+    /// The controller holds the lease back from the start (the person spoke to the Thread or pressed Pause while the yes was being made, which no lease stood to hear), and the platform that was
+    /// armed for it began to work: the platform is told to hold too, as the person's own pause, so that the strip, the controller and the platform say one thing and only the person's go on
+    /// lets it work. A platform that heard of the hold before it was armed began held, and is left as it is.
+    fn hold_what_the_controller_holds(&self, thread: &str) {
+        let held = self.controller.state(thread).lent.is_some_and(|lent| lent.held.is_some());
+        if held && self.platform.standing() == Standing::Running {
+            self.hold(thread);
+        }
     }
 
     /// The platform holds the lease back for a pause that was asked of it, and the controller lets the lease of `thread` run. The pause was asked of the lease that this one took the

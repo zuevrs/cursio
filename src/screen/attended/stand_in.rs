@@ -89,6 +89,8 @@ pub struct Machine {
     pub mark_left: Mutex<Option<(String, Rect)>>,
     /// Whether the next `mark_left_taken` finds the word taken away already, as when a point that was made after the tick read it took it away first: the word is gone, and the call says that it did not take it.
     pub mark_left_beaten: Mutex<bool>,
+    /// What `window_place` says: where the window stands on the screen, once a test says so. None, as on a platform that cannot say.
+    pub place: Mutex<Option<Rect>>,
     /// What `peek_display` says to a person who was warned: a refusal, as on a computer that lends no screen, until a test says that it lends some (`lends`).
     pub peeks: Mutex<Result<Peek, String>>,
     /// What `confirm_screen` says before it looks at what the yes is for.
@@ -122,6 +124,7 @@ impl Machine {
             window_lost: Mutex::new(None),
             mark_left: Mutex::new(None),
             mark_left_beaten: Mutex::new(false),
+            place: Mutex::new(None),
             peeks: Mutex::new(Err("this computer does not lend a screen".to_string())),
             confirms: Mutex::new(Ok(())),
             shown: Mutex::new(None),
@@ -220,6 +223,10 @@ impl Platform for Machine {
 
     fn mark_left_behind(&self) -> Option<(String, Rect)> {
         self.mark_left.locked().clone()
+    }
+
+    fn window_place(&self, _window: u32) -> Option<Rect> {
+        *self.place.locked()
     }
 
     fn mark_left_taken(&self, lease: &str) -> bool {

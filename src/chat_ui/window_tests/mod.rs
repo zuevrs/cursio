@@ -236,6 +236,8 @@ mod screen_strip;
 mod screen_strip_displays;
 mod screen_keys;
 mod screen_typed;
+// The Voice screen: where a conversation is tied to the Thread and its share goes on, the picture the agent saw, the ring and the step it took stand in place of the list, and its controls are the person's presses.
+mod voice_screen;
 // What the Thread says of words that were SPOKEN and heard by its screen control, as it says it of typed ones.
 mod screen_heard;
 // What the list of the screen button says where macOS has not let this copy of Cursio record the screen or the system gives no list of windows, and what it still offers.

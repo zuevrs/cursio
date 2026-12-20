@@ -643,6 +643,8 @@ mod screen_choose;
 mod screen_offer;
 mod screen_share;
 mod screen_strip;
+// The Thread's middle while a conversation is held with a window shown to the agent: what the agent saw, the ring over it and what it did, with the window and the right to work at the head (`voice_screen.rs`).
+mod voice_screen;
 // The same in a scripted run, where no station stands: a controller of the run's own and the steps that say what the lease would (an offscreen build only; `screen_script.rs`).
 #[cfg(feature = "offscreen")]
 pub(crate) mod screen_script;

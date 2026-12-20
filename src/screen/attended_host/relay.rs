@@ -17,6 +17,7 @@ use std::sync::Arc;
 mod identity;
 mod missed;
 mod offered;
+mod seen;
 
 pub(crate) use offered::Noting;
 
@@ -138,6 +139,17 @@ impl Relay {
         Answered { text: envelope.to_string(), call: Some((thread, arguments)), envelope, carried, grant, pictures }
     }
 
+    /// The answer `told` was written back to the program that asked. The picture that it handed over is the one the person is shown of what the agent saw (`Station::looked_at`), and only while the
+    /// Thread still holds the yes that the call was answered under: an answer that lived through a stop, a new yes or a new window is of no yes that goes on, and shows nothing.
+    pub fn delivered(&self, told: &Answered) {
+        let Some((thread, _)) = &told.call else { return };
+        let Some(grant) = told.grant.as_deref() else { return };
+        let Some(frame) = seen::frame_of(&told.envelope) else { return };
+        if grant_of(thread).as_deref() == Some(grant) {
+            self.station.looked_at(thread, frame);
+        }
+    }
+
     /// The answer `told` could not be written back: the program that asked was gone, or did not wait. What it carried, and what it says of a step that went out, are kept for the Thread
     /// whose call it was and for the yes that it was made under, so that the next answer under that yes says what the step came to and the agent does not make it twice. Where that yes is
     /// not the Thread's any more (it was stopped, replaced or run out before this was found out), there is no agent left to tell, and the one that came after must not be told what another missed.
@@ -169,5 +181,7 @@ mod lost_tests;
 mod new_build_tests;
 #[cfg(test)]
 mod offered_tests;
+#[cfg(test)]
+mod seen_tests;
 #[cfg(test)]
 mod session_tests;

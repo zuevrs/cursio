@@ -11,6 +11,8 @@
 //! `shareevent` takes `granted [X Y W H]`, `moved X Y W H`, `paused person|typing|speaking|away|changed|agent`, `resumed`, `reach look|work`, `marked X Y W H LABEL SAYS [doing]`, `unmarked`,
 //! `asks ID KIND LABEL ACTION X Y W H` (KIND is `target`, `send`, `delete`, `permission`, `payment`, `password`, `protected` or `work`), `unasked ID`, `listening yes|no` and
 //! `ended person|escape|window_gone|thread_closed|quit|agent|refused:WORDS|lost:WORDS`. Rectangles are in the points of the one screen that a scripted run is told of (1440 by 900).
+//! What the agent saw and did, for the Voice screen of a Thread: `seen ID [X Y W H]` is a made-up picture of the window handed to the agent (the rectangle is where the window stood),
+//! `pointed ID X Y W H LABEL SAYS [doing]` a place in the picture of that name, and `worked LABEL ACTION` a step that the platform confirmed.
 //! `sharepress` takes `pause`, `resume`, `stop`, `escape`, `allow ID`, `refuse ID` and `listen yes|no`.
 
 use crate::chat_ui::screen_script::{self as windows, Panel};
@@ -42,6 +44,7 @@ impl share::Controller for Desk {
             }
             share::Request::Grant { .. } => Some(share::Event::Granted { frame: None }),
             share::Request::Work { .. } => Some(share::Event::Reach(share::Reach::Work)),
+            share::Request::Look { .. } => Some(share::Event::Reach(share::Reach::Look)),
             share::Request::Resume => Some(share::Event::Resumed),
             share::Request::Listen(_) => Some(share::Event::Listening(false)),
             share::Request::Pause | share::Request::Stop(_) | share::Request::Answer { .. } => None,
@@ -59,6 +62,7 @@ fn describe(request: &share::Request) -> String {
             format!("grant {} to {}{shown}", scope_words(scope), recipient.agent)
         }
         share::Request::Work { scope } => format!("work {}", scope_words(scope)),
+        share::Request::Look { scope } => format!("look {}", scope_words(scope)),
         share::Request::Pause => "pause".to_string(),
         share::Request::Resume => "resume".to_string(),
         share::Request::Stop(why) => format!("stop {why:?}"),
@@ -204,6 +208,23 @@ fn event_of(words: &[String]) -> Result<share::Event, String> {
             doing: words.get(7).is_some_and(|last| last == "doing"),
         }),
         "unmarked" => share::Event::Unmarked,
+        "seen" => share::Event::Seen(share::Frame {
+            id: word(words, 1, "the name of the picture")?.to_string(),
+            width: 16,
+            height: 10,
+            png: Arc::new(MADE_UP.to_vec()),
+            at: if words.len() > 2 { Some(rect(words, 2)?) } else { None },
+        }),
+        "pointed" => share::Event::Pointed {
+            frame: Some(word(words, 1, "the name of the picture")?.to_string()),
+            highlight: share::Highlight {
+                rect: rect(words, 2)?,
+                label: word(words, 6, "the name of the element")?.to_string(),
+                says: word(words, 7, "what is said of it")?.to_string(),
+                doing: words.get(8).is_some_and(|last| last == "doing"),
+            },
+        },
+        "worked" => share::Event::Worked(share::Done { label: word(words, 1, "the name of the element")?.to_string(), action: word(words, 2, "the action")?.to_string() }),
         "asks" => {
             let ask = id(words, 1)?;
             share::Event::Asks(share::Ask {
@@ -270,6 +291,27 @@ mod tests {
         let asked = event_of(&line("asks 4 send Send click 10 20 300 40")).unwrap();
         let share::Event::Asks(ask) = asked else { panic!("not a question") };
         assert_eq!((ask.id, ask.kind, ask.target.label.as_str(), ask.target.action.as_str(), ask.target.rect), (4, share::AskKind::Risky(share::Risk::Send), "Send", "click", rect));
+    }
+
+    #[test]
+    fn what_the_script_says_of_what_the_agent_saw_and_did_is_what_the_controller_would_say() {
+        let at = share::Rect::new(100.0, 100.0, 320.0, 200.0);
+        let share::Event::Seen(frame) = event_of(&line("seen f1 100 100 320 200")).unwrap() else { panic!("not a picture") };
+        assert_eq!((frame.id.as_str(), frame.at), ("f1", Some(at)), "the picture is named, and the window stood where it is said");
+        assert_eq!(frame.png.as_slice(), MADE_UP.as_slice(), "the picture is the made-up one, nobody's screen");
+        let share::Event::Seen(unplaced) = event_of(&line("seen f2")).unwrap() else { panic!("not a picture") };
+        assert_eq!(unplaced.at, None, "a picture may be handed with no place to stand in");
+        let place = share::Rect::new(160.0, 140.0, 80.0, 24.0);
+        let pointed = event_of(&line("pointed f1 160 140 80 24 Add this")).unwrap();
+        assert_eq!(pointed, share::Event::Pointed { frame: Some("f1".to_string()), highlight: share::Highlight { rect: place, label: "Add".to_string(), says: "this".to_string(), doing: false } });
+        let share::Event::Pointed { highlight, .. } = event_of(&line("pointed f1 160 140 80 24 Add click doing")).unwrap() else { panic!("not a point") };
+        assert!(highlight.doing, "a point that says doing is a step that is on its way");
+        let worked = event_of(&line("worked Add click")).unwrap();
+        assert_eq!(worked, share::Event::Worked(share::Done { label: "Add".to_string(), action: "click".to_string() }));
+        for (text, inside) in [("seen", "the name of the picture"), ("pointed f1 1 2 3", "the height"), ("pointed f1 1 2 3 4 Add", "what is said"), ("worked Add", "the action")] {
+            let said = event_of(&line(text)).unwrap_err();
+            assert!(said.contains(inside), "{text:?} said {said:?}");
+        }
     }
 
     #[test]

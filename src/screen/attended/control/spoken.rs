@@ -61,7 +61,13 @@ impl Controller {
             match (said["route"].as_str().unwrap_or_default(), ok) {
                 ("ignore", true) => return Heard::Ignore,
                 ("refuse", false) => return refused(&said),
-                ("pass", true) if NOT_TALK.contains(&said["why"].as_str().unwrap_or_default()) => return Heard::Pass,
+                ("pass", true) if NOT_TALK.contains(&said["why"].as_str().unwrap_or_default()) => {
+                    if said["why"].as_str() == Some("nothing_to_stop") {
+                        // Nothing stands to be stopped, but the stop word may be for a yes to this Thread that is being made: no lease is made for it.
+                        self.desk.locked().stop_the_making(Some(thread));
+                    }
+                    return Heard::Pass;
+                }
                 ("ask", true) => {}
                 _ => return self.talk(thread),
             }

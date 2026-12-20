@@ -15,7 +15,7 @@ use gpui_kit::test::TestEventExt;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-fn snapshot(phase: Phase) -> Snapshot {
+pub(super) fn snapshot(phase: Phase) -> Snapshot {
     Snapshot {
         call: Call(1),
         binding: Binding { thread: 1, host: String::new(), agent: Agent::Codex, account: String::new(), generation: 0 },
@@ -41,11 +41,11 @@ fn snapshot(phase: Phase) -> Snapshot {
     }
 }
 
-fn model(agent: &str, snapshot: Snapshot) -> Model {
+pub(super) fn model(agent: &str, snapshot: Snapshot) -> Model {
     Model { agent: agent.into(), thread: "fix-parser".into(), computer: String::new(), key: "\u{2303}\u{2325}V".into(), toggles: false, what: What::Call { snapshot: Box::new(snapshot) }, elapsed: None }
 }
 
-fn show(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, shown: Option<Model>) {
+pub(super) fn show(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, shown: Option<Model>) {
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_call(shown, cx))).unwrap();
 }
 

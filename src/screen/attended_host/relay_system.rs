@@ -196,10 +196,12 @@ fn call(relay: &Relay, mut stream: UnixStream) {
 }
 
 /// Writes the answer to the program that asked. One that cannot be written (the program was stopped, or did not wait) was made all the same, and the step it tells of was carried out:
-/// the relay keeps it for the Thread, whose next answer says so.
+/// the relay keeps it for the Thread, whose next answer says so. One that was written tells the screen of the Thread what picture the agent was given (`Relay::delivered`).
 fn deliver(relay: &Relay, out: &mut impl io::Write, told: Answered) {
     if out.write_all(told.text.as_bytes()).and_then(|()| out.write_all(b"\n")).is_err() {
         relay.undelivered(told);
+    } else {
+        relay.delivered(&told);
     }
 }
 

@@ -104,6 +104,19 @@ fn picture_view(picture: &share::Picture, theme: Theme) -> AnyElement {
     named(frame, || "chat-screen-picture".to_string()).into_any_element()
 }
 
+/// The card that asks the person about the agent's next step, or for the right to work: what the step is, and the two answers, which are the person's own yes or no. The Voice screen puts the same
+/// card under its picture (`voice_screen`).
+pub(super) fn asking_card(theme: Theme, ask: share::Ask, agent: &str, cx: &mut Context<ChatView>) -> FootCard {
+    let said = screen_ask::question(&ask, agent);
+    let id = ask.id;
+    let (no, yes) = if said.by_hand { (tr!("Skip"), tr!("Done")) } else { (tr!("Don't allow"), tr!("Allow")) };
+    let refuse = Way::new("chat-screen-refuse", no, cx.listener(move |this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Refuse(id), window, cx)));
+    let allow = Way::new("chat-screen-allow", yes, cx.listener(move |this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Allow(id), window, cx)));
+    let allow = if said.warns { allow.danger() } else { allow.main() };
+    let sign = if said.warns { Sign::Warn } else if said.by_hand { Sign::Edit } else { Sign::Info };
+    FootCard::new(theme, "chat-screen-card", sign, said.title).said(said.says).said_warns(said.warns).ways([refuse, allow])
+}
+
 /// What this Thread's card is about: a share that is asked about, one that starts, a question that a share that goes on puts to the person, or a share that is over.
 enum Shown {
     Preview(share::Preview),
@@ -122,6 +135,8 @@ impl ChatView {
             return None;
         }
         let owner = self.share_owner(cx);
+        // Where the middle of the Voice screen is up it asks the question under its picture, and the foot has the strip of the conversation alone.
+        let voiced = self.voice_middle_state(cx).is_some();
         let (shown, let_go) = share::with(|ui| {
             if !ui.is_of(&owner) {
                 // No Thread holds a share: nothing is shown of a screen any more. Where another Thread holds it, its card may be drawn in another pane of this very frame, and is left to it.
@@ -130,7 +145,7 @@ impl ChatView {
             let shown = match ui.step() {
                 share::Step::Preview(preview) => Some(Shown::Preview(preview.clone())),
                 share::Step::Starting(preview) => Some(Shown::Starting(preview.clone())),
-                share::Step::Live(live) => live.asking.clone().map(|ask| Shown::Asking(ask, live.agent.clone())),
+                share::Step::Live(live) => live.asking.clone().filter(|_| !voiced).map(|ask| Shown::Asking(ask, live.agent.clone())),
                 share::Step::Ended(ended) => Some(Shown::Over(ended.clone())),
                 share::Step::Idle => None,
             };
@@ -170,16 +185,7 @@ impl ChatView {
                 let title = tr_f!("Starting to show {what} to {agent}", what = scope_words(&preview.scope), agent = preview.recipient.agent);
                 FootCard::new(theme, "chat-screen-card", Sign::Working, title).ways([cancel])
             }
-            Shown::Asking(ask, agent) => {
-                let said = screen_ask::question(&ask, &agent);
-                let id = ask.id;
-                let (no, yes) = if said.by_hand { (tr!("Skip"), tr!("Done")) } else { (tr!("Don't allow"), tr!("Allow")) };
-                let refuse = Way::new("chat-screen-refuse", no, cx.listener(move |this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Refuse(id), window, cx)));
-                let allow = Way::new("chat-screen-allow", yes, cx.listener(move |this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Allow(id), window, cx)));
-                let allow = if said.warns { allow.danger() } else { allow.main() };
-                let sign = if said.warns { Sign::Warn } else if said.by_hand { Sign::Edit } else { Sign::Info };
-                FootCard::new(theme, "chat-screen-card", sign, said.title).said(said.says).said_warns(said.warns).ways([refuse, allow])
-            }
+            Shown::Asking(ask, agent) => asking_card(theme, ask, &agent, cx),
             Shown::Over(ended) => {
                 let (title, says) = screen_ask::over(&ended);
                 let dismiss = Way::new("chat-screen-dismiss", tr!("Dismiss"), cx.listener(|this, _: &ClickEvent, window, cx| this.dismiss_share(window, cx))).main();

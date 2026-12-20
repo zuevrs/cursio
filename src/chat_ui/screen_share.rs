@@ -31,7 +31,7 @@ pub(super) fn stand(ui: &share::Ui, owner: &str) -> Stand {
 }
 
 /// What the person is told where a share cannot begin, in the words of a line of the Thread.
-fn cannot_words(why: &share::Cannot) -> String {
+pub(super) fn cannot_words(why: &share::Cannot) -> String {
     match why {
         share::Cannot::Busy => tr!("Another Thread is showing its screen").to_string(),
         share::Cannot::Remote | share::Cannot::NoAgent => tr!("A window cannot be shown from this Thread").to_string(),
@@ -239,10 +239,9 @@ impl ChatView {
         let Some(agent) = self.share_agent(cx) else { return };
         super::screen_strip::follow(self.theme, cx);
         let owner = self.share_owner(cx);
-        let chosen = share::with(|ui| ui.choose(&owner, share::Recipient { agent, computer: None }, scope.clone(), share::Asked::Person));
-        match chosen {
-            Ok(()) => share::chosen(&owner, &scope, listed),
-            Err(why) => self.terminal.update(cx, |terminal, cx| terminal.note(&cannot_words(&why), cx)),
+        // A share of this Thread that goes on is ended first and the card of the new choice takes its place (`Command::Select`): nothing of the old lease is lent to the new window.
+        if let Err(why) = share::command(&owner, share::Command::Select { agent, scope, listed }) {
+            self.terminal.update(cx, |terminal, cx| terminal.note(&cannot_words(&why), cx));
         }
         changed(cx);
         cx.notify();

@@ -27,6 +27,11 @@ use super::Program;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+mod voice;
+// What the Thread's window reads of a share: a build without the window has no reader for most of it.
+#[allow(unused_imports)]
+pub use voice::{Command, Done, Frame, Phase, Ring, Voice, command, voice};
+
 /// The version of the boundary that [`handle`] speaks.
 pub const VERSION: u64 = 1;
 
@@ -329,6 +334,8 @@ pub enum Request {
     Listen(bool),
     /// The person gives the agent the right to work the window that is shown, which was given for a look. It is no yes to any step: each is asked for on its own.
     Work { scope: Scope },
+    /// The person takes the right to work the window back to a look alone. Added at the end.
+    Look { scope: Scope },
 }
 
 /// What the controller tells the screen.
@@ -350,6 +357,12 @@ pub enum Event {
     Unasked(u64),
     /// The picture of the whole screen that the person asked to be shown before they say yes to it: the card that asked shows it, and nothing starts. Added at the end.
     Pictured(Picture),
+    /// The picture of the window that the agent was handed in its last look, once it was written to the agent: the Voice screen shows it, and nothing newer. Added at the end.
+    Seen(Frame),
+    /// What the agent points at, in the frame that its point named (none where the controller did not say): as `Marked`, and drawn over a picture only while that picture is of that frame. Added at the end.
+    Pointed { frame: Option<String>, highlight: Highlight },
+    /// A step that the platform confirmed it carried out. Added at the end.
+    Worked(Done),
 }
 
 /// What a press of the person can mean, before it is a request.
@@ -366,6 +379,9 @@ pub enum Intent {
     Listen(bool),
     /// The Thread that holds the share is closed: nothing is shown to an agent that no Thread holds, and nobody is left to be told how it ended.
     Close,
+    /// The person's press on the permission control: the agent may work the window that is shown (`Reach::Work`), or only look at it (`Reach::Look`). It is no yes to any step, and what the screen
+    /// shows changes only when the controller says the right is as asked (`Event::Reach`). Added at the end.
+    Access(Reach),
 }
 
 /// Why the screen button begins nothing.
@@ -456,6 +472,26 @@ struct Approval {
     action: String,
 }
 
+/// How far a ring over the picture of the Voice screen has come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    /// The agent pointed at the element: the ring is over the picture of the frame that the point named, and over no other.
+    Pointed,
+    /// The platform confirmed the step: the ring stays on that picture as the record of what was worked.
+    Taken,
+    /// The first picture after the step, which is the step's own result, has it too, and the next one has not.
+    Carried,
+}
+
+/// A ring over the picture of the Voice screen: the element, and the frame that the agent named when it pointed at it. Kept apart from the mark that the panels over the screen draw, which goes
+/// when a step is taken.
+#[derive(Clone, Debug, PartialEq)]
+struct Pinned {
+    mark: Highlight,
+    frame: String,
+    stage: Stage,
+}
+
 /// The screen's side of one share. One at a time: there is one lease on the desktop.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ui {
@@ -467,6 +503,11 @@ pub struct Ui {
     next_ask: u64,
     /// The person pressed Resume and the controller has not been heard from: an agent's `resume` is only ever the answer to this.
     resume_wanted: bool,
+    /// The picture that the agent was handed in its last look under the lease that goes on, and the ring that is drawn over it (`voice`). Both go with the lease.
+    seen: Option<Frame>,
+    ring: Option<Pinned>,
+    /// The last step that the platform confirmed under the lease that goes on.
+    done: Option<Done>,
 }
 
 /// Whether a ring over `ring` is left behind where the window was, now that the window is told to be at `now` (and was at `was`, where that is known). A ring is over a place on the screen and
@@ -489,7 +530,7 @@ impl Default for Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { step: Step::Idle, owner: None, revision: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume_wanted: false }
+        Ui { step: Step::Idle, owner: None, revision: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume_wanted: false, seen: None, ring: None, done: None }
     }
 
     pub fn step(&self) -> &Step {
@@ -618,6 +659,18 @@ impl Ui {
                 self.dismiss();
                 None
             }
+            // The right to work a window is the person's press, and a display is never worked. Nothing on the screen changes until the controller says that the right is as asked (`Event::Reach`).
+            (Intent::Access(Reach::Work), Step::Live(live)) if live.reach == Reach::Look && !live.scope.is_display() => {
+                let scope = live.scope.clone();
+                // What waited for that right is answered by this press.
+                self.with_live(|live| {
+                    if live.asking.as_ref().is_some_and(|asked| asked.kind == AskKind::Work) {
+                        live.asking = None;
+                    }
+                });
+                Some(Request::Work { scope })
+            }
+            (Intent::Access(Reach::Look), Step::Live(live)) if live.reach == Reach::Work => Some(Request::Look { scope: live.scope.clone() }),
             _ => None,
         }
     }
@@ -632,6 +685,7 @@ impl Ui {
         self.approvals.clear();
         self.observed = None;
         self.resume_wanted = false;
+        self.forget_seen();
         self.set(Step::Ended(Ended { why: why.clone(), scope, agent }));
         Request::Stop(why)
     }
@@ -647,6 +701,7 @@ impl Ui {
     /// agent starts from what it is told again, never from what it was about to do.
     fn flush(&mut self) {
         self.approvals.clear();
+        self.ring = None;
         self.with_live(|live| {
             live.marking = None;
             live.asking = None;
@@ -656,7 +711,9 @@ impl Ui {
     /// What the controller said. A share that is not going on takes nothing but its end: a late word of one that was stopped changes nothing.
     pub fn apply(&mut self, event: Event) {
         if let Event::Ended(why) = event {
-            if matches!(self.step, Step::Live(_) | Step::Starting(_) | Step::Preview(_)) {
+            // A card has no lease to end: the person's stop that is heard while one is shown is the word of the share that the card took the place of (`Command::Select`), and it comes after the card does.
+            let echo = matches!((&why, &self.step), (EndWhy::Person, Step::Preview(_)));
+            if !echo && matches!(self.step, Step::Live(_) | Step::Starting(_) | Step::Preview(_)) {
                 self.end(why);
             }
             return;
@@ -665,6 +722,7 @@ impl Ui {
             (Event::Granted { frame }, Step::Starting(preview)) => {
                 let agent = preview.recipient.agent.clone();
                 let live = Live { agent, scope: preview.scope.clone(), reach: preview.reach, frame, paused: None, listening: false, marking: None, asking: None };
+                self.forget_seen();
                 self.set(Step::Live(live));
             }
             // The picture of a whole screen that the first press asked for comes back to the card that asked: it is shown there, and the share does not start with it.
@@ -690,15 +748,55 @@ impl Ui {
                 self.with_live(|live| live.paused = None);
             }
             // A display is looked at and nothing more, whatever the controller says.
-            (Event::Reach(reach), Step::Live(live)) if !(live.scope.is_display() && reach == Reach::Work) => self.with_live(|live| {
-                live.reach = reach;
-                // What was asked is answered by the controller itself when the window may be worked.
-                if reach == Reach::Work && live.asking.as_ref().is_some_and(|asked| asked.kind == AskKind::Work) {
-                    live.asking = None;
+            (Event::Reach(reach), Step::Live(live)) if !(live.scope.is_display() && reach == Reach::Work) => {
+                // The right to work, or to look alone, is a new lease: what the old one showed, the ring over it and a yes that was given under it are not carried over, and the agent looks again.
+                self.forget_seen();
+                self.approvals.clear();
+                self.with_live(|live| {
+                    live.reach = reach;
+                    live.marking = None;
+                    // What was asked is answered by the controller itself when the window may be worked.
+                    if reach == Reach::Work && live.asking.as_ref().is_some_and(|asked| asked.kind == AskKind::Work) {
+                        live.asking = None;
+                    }
+                });
+            }
+            (Event::Marked(highlight), Step::Live(live)) if live.paused.is_none() => {
+                self.ring = None;
+                self.with_live(|live| live.marking = Some(highlight));
+            }
+            (Event::Pointed { frame, highlight }, Step::Live(live)) if live.paused.is_none() => {
+                self.ring = frame.map(|frame| Pinned { mark: highlight.clone(), frame, stage: Stage::Pointed });
+                self.with_live(|live| live.marking = Some(highlight));
+            }
+            (Event::Unmarked, Step::Live(_)) => {
+                self.ring = None;
+                self.with_live(|live| live.marking = None);
+            }
+            (Event::Seen(frame), Step::Live(_)) => {
+                // The ring of a step that was taken goes on to the first picture after it, which is the step's own result, and to no later one: nothing says that the element is still where it was.
+                match self.ring.as_ref().filter(|pinned| pinned.frame != frame.id).map(|pinned| pinned.stage) {
+                    Some(Stage::Taken) => {
+                        if let Some(pinned) = self.ring.as_mut() {
+                            pinned.frame = frame.id.clone();
+                            pinned.stage = Stage::Carried;
+                        }
+                    }
+                    Some(Stage::Carried) => self.ring = None,
+                    Some(Stage::Pointed) | None => {}
                 }
-            }),
-            (Event::Marked(highlight), Step::Live(live)) if live.paused.is_none() => self.with_live(|live| live.marking = Some(highlight)),
-            (Event::Unmarked, Step::Live(_)) => self.with_live(|live| live.marking = None),
+                self.seen = Some(frame);
+                self.touch();
+            }
+            (Event::Worked(done), Step::Live(_)) => {
+                self.done = Some(done);
+                // The step is taken: what the panels over the screen ring has nothing left to ring, and the picture keeps the ring as a record of what was worked.
+                if let Some(pinned) = self.ring.as_mut() {
+                    pinned.stage = Stage::Taken;
+                    pinned.mark.doing = false;
+                }
+                self.with_live(|live| live.marking = None);
+            }
             (Event::Asks(ask), Step::Live(live)) if live.paused.is_none() => {
                 self.next_ask = self.next_ask.max(ask.id + 1);
                 self.with_live(|live| live.asking = Some(ask));
@@ -1075,3 +1173,5 @@ mod chosen_tests;
 mod picture_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod voice_tests;

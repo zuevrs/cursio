@@ -1,5 +1,6 @@
 #!/bin/bash
-# Frames of the screen share's whole way, from the button of a Thread to Pause, Resume, Stop and a window that is gone, taken by the app's own window and panels on a mini.
+# Frames of the screen share's whole way, from the button of a Thread to Pause, Resume, Stop, a window that is gone and the Voice screen that a share has in a Thread (its head before a
+# conversation, and the picture, the ring and the step that the agent took in one), taken by the app's own window and panels on a mini.
 # Everything outside the app is a stand-in: the agent (a script of python3 that speaks the protocol; no real agent is ever started), the sample windows that a scripted run is told
 # of, and the controller of the run (`share on`), which answers as the station does. The system's input, the screen's contents and a person's files are not touched, and the production
 # station is not started: what this shows is the window's side of the share, drawn natively, on events that the script says. The script is share_frames.txt beside this file.
@@ -56,7 +57,8 @@ else
 fi
 
 for frame in 01_thread_button 02_list 03_card 04_thread_sharing 04_strip_looking 05_strip_hands_on 06_strip_paused 07_strip_marking 07_marks 08_strip_asking 08_thread_asking \
-  09_strip_answered 10_thread_ended 11_thread_dismissed 12_thread_stopped; do
+  09_strip_answered 10_thread_ended 11_thread_dismissed 12_thread_stopped 13_voice_head_before_a_conversation 14_voice_waiting 15_voice_seen 16_voice_pointed 17_voice_clicked \
+  18_voice_next_picture 19_voice_access_list; do
   if [ -s "$OUT/$frame.png" ]; then ok "frame $frame"; else no "frame $frame was not drawn"; fi
 done
 native=0

@@ -145,6 +145,8 @@ mod dsh_read;
 mod interactions;
 mod interactions_sweep;
 mod quiet_start;
+// The scope of one window: the session is begun with Cursio's server of one window and no other server.
+mod attended_scope;
 // The waits that have a clock and a way out: an agent that says nothing, one that dies or says garbage, and a Stop that the agent does not answer (`engine/waits.rs`).
 mod waits_way_out;
 mod extra_dirs;

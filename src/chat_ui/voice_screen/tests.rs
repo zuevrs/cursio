@@ -1,0 +1,84 @@
+//! What the Voice screen decides from the state of a share, with no window in it: how the access control reads, what is said of a step that was taken, and at what size the picture is drawn.
+
+use super::*;
+
+fn voice(access: share::Reach, paused: Option<share::PauseWhy>, asking: Option<share::Ask>) -> share::Voice {
+    share::Voice {
+        phase: share::Phase::Live,
+        agent: "Codex".to_string(),
+        scope: Some(share::Scope::Window { id: 7, app: "Notes".to_string(), title: "Shopping list".to_string() }),
+        access,
+        paused,
+        frame: None,
+        ring: None,
+        done: None,
+        asking,
+    }
+}
+
+fn question() -> share::Ask {
+    share::Ask { id: 3, kind: share::AskKind::Work, target: share::Target { selector: String::new(), label: String::new(), action: String::new(), rect: share::Rect::default() } }
+}
+
+fn frame(width: u32, height: u32, at: Option<share::Rect>) -> share::Frame {
+    share::Frame { id: "f1".to_string(), width, height, png: Arc::new(vec![1]), at }
+}
+
+#[test]
+fn the_access_control_says_how_far_the_agent_reaches_and_a_pause_or_a_question_comes_first() {
+    let says = |voice: share::Voice| access_of(&voice).dot;
+    assert_eq!(says(voice(share::Reach::Work, None, None)), Dot::Allowed);
+    assert_eq!(says(voice(share::Reach::Look, None, None)), Dot::Quiet);
+    // A share that stands still stands still, whatever the agent may do, and so does one that waits for the person's answer.
+    assert_eq!(says(voice(share::Reach::Work, Some(share::PauseWhy::Person), None)), Dot::Waiting);
+    assert_eq!(says(voice(share::Reach::Look, None, Some(question()))), Dot::Waiting);
+    assert_eq!(says(voice(share::Reach::Work, Some(share::PauseWhy::Typing), Some(question()))), Dot::Waiting);
+
+    let words = |voice: share::Voice| access_of(&voice).words;
+    let all = [
+        words(voice(share::Reach::Work, None, None)),
+        words(voice(share::Reach::Look, None, None)),
+        words(voice(share::Reach::Work, Some(share::PauseWhy::Person), None)),
+        words(voice(share::Reach::Look, None, Some(question()))),
+    ];
+    assert!(all.iter().all(|said| !said.trim().is_empty()), "every state says something");
+    assert_eq!(all.iter().collect::<std::collections::HashSet<_>>().len(), all.len(), "and no two states say the same: {all:?}");
+}
+
+#[test]
+fn a_step_that_was_taken_names_what_it_was_done_to_whichever_way_it_was_taken() {
+    for action in ["click", "press", "type", "key", "scroll", "focus", "drag"] {
+        let said = done_words(&share::Done { label: "Add one".to_string(), action: action.to_string() });
+        assert!(said.contains("Add one"), "{action}: {said}");
+    }
+    let nameless = done_words(&share::Done { label: "  ".to_string(), action: "click".to_string() });
+    assert!(!nameless.trim().is_empty() && !nameless.contains("{what}"), "an element with no name is still said: {nameless}");
+}
+
+#[test]
+fn where_the_agent_has_seen_nothing_the_middle_says_whether_it_has_not_looked_or_the_share_stands_still() {
+    let waits = waiting_words(&voice(share::Reach::Look, None, None));
+    let stands = waiting_words(&voice(share::Reach::Look, Some(share::PauseWhy::Person), None));
+    assert!(waits.contains("Codex"), "it says who has not looked: {waits}");
+    assert_ne!(waits, stands, "a pause is not a look that has not come yet");
+}
+
+#[test]
+fn the_picture_is_drawn_as_large_as_the_window_was_and_no_larger_and_fits_its_room_in_its_own_proportions() {
+    let at = Some(share::Rect::new(100.0, 100.0, 400.0, 200.0));
+    // Room enough: the size of the window, in points, whatever the pixels of the picture are.
+    assert_eq!(picture_size(&frame(800, 400, at), (900.0, 600.0)), (400.0, 200.0));
+    assert_eq!(picture_size(&frame(1200, 600, at), (900.0, 600.0)), (400.0, 200.0), "a sharper picture is no larger");
+    // Where the window's size is not known, half the pixels are its points.
+    assert_eq!(picture_size(&frame(800, 400, None), (900.0, 600.0)), (400.0, 200.0));
+
+    // Too little room, in either way: smaller, in the same proportions, and never over the room.
+    for room in [(200.0, 600.0), (900.0, 50.0), (60.0, 60.0)] {
+        let (width, height) = picture_size(&frame(800, 400, at), room);
+        assert!(width <= room.0 + 0.001 && height <= room.1 + 0.001, "{room:?}: {width} x {height}");
+        assert!((width / height - 2.0).abs() < 0.01, "{room:?}: the proportions are the picture's: {width} x {height}");
+    }
+    // No room at all leaves a speck and never a nought or a negative.
+    let (width, height) = picture_size(&frame(800, 400, at), (0.0, 0.0));
+    assert!(width >= 1.0 && height >= 1.0);
+}

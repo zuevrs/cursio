@@ -48,7 +48,8 @@
 //! share on|off        a controller of the run's own is connected to the screen share (an offscreen build; no station stands in a scripted run), so that the screen button of a
 //!                     Thread's bar is drawn and a Go is answered as the station answers it; `share_stand_in.rs` has the rest of what follows
 //! shareevent paused typing   what the lease would say, one event to a line: `granted [X Y W H]`, `moved X Y W H`, `paused person|typing|speaking|away|changed|agent`, `resumed`,
-//!                     `reach look|work`, `marked X Y W H LABEL SAYS [doing]`, `unmarked`, `asks ID KIND LABEL ACTION X Y W H`, `unasked ID`, `listening yes|no`, `ended window_gone`
+//!                     `reach look|work`, `marked X Y W H LABEL SAYS [doing]`, `unmarked`, `asks ID KIND LABEL ACTION X Y W H`, `unasked ID`, `listening yes|no`, `ended window_gone`,
+//!                     and for the Voice screen `seen ID [X Y W H]`, `pointed ID X Y W H LABEL SAYS [doing]`, `worked LABEL ACTION`
 //! sharepress pause    a press of the strip, as its own button makes it: `pause`, `resume`, `stop`, `escape`, `allow ID`, `refuse ID`, `listen yes|no`
 //! sharepanel strip /tmp/s.png [backdrop]   a picture of the panel of the strip, or of the marks (`marks`), while a share goes on, drawn as `qtermshot` draws the quick terminal's
 //! sharelog /tmp/l.txt   what the person's presses asked of the controller of the run, a line to a request, oldest first

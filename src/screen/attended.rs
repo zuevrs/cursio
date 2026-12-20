@@ -56,7 +56,9 @@
 //!
 //! `thread_began(thread)` and `thread_ended(thread)`: which Threads are open; only an open Thread is lent a window or heard, and the lease ends with its Thread.
 //! `grant(thread, window, scope, authority, ttl_ms)`: the person's yes, for one window (or one display, to look at), for at most half an hour; another
-//! Thread that asks while it holds is told it is busy. `resume(thread)`: the person's alone: the window is looked at again first, and the agent has to
+//! Thread that asks while it holds is told it is busy. What the person says to the Thread, or presses, from the moment the host picks the window for a yes
+//! until the lease is made (`yes_begins`) is for the lease that the yes makes: a question or the Pause begins it held back and a stop means no lease is
+//! made, where no lease stood to hear it. `resume(thread)`: the person's alone: the window is looked at again first, and the agent has to
 //! look again before it does anything. `handle(&Asker, &request)`: the door, with the Thread the host authenticated beside the agent's words.
 //! `subscribe(listener)`: typed `Event`s (lent, looked, pointed, worked, held, resumed, ended, refused, and the questions below), told in order with no
 //! lock held. A backend or a policy reads what it is called with by `Request::unforwarded(&call)`, which gives the request and the host beside it, or refuses a

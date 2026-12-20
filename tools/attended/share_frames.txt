@@ -56,6 +56,32 @@ ctl chat-screen-window
 waitctl chat-screen-go 5000
 ctl chat-screen-go
 wait 600
+# The Voice screen of the Thread: its head stands from the Go, before any conversation; the strip of a conversation brings the middle in place of the list, with the picture that the
+# agent was handed (a made-up one: the window is said to have stood at 120,120 and to be 800 by 500 points), the ring over what it pointed at, the step that was confirmed and the
+# ring carried over the picture that follows. None of this asks the controller: only the list of the head is opened.
+render @OUT@/13_voice_head_before_a_conversation.png
+callgear ready nogear
+wait 400
+render @OUT@/14_voice_waiting.png
+shareevent seen f1 120 120 800 500
+wait 300
+render @OUT@/15_voice_seen.png
+shareevent pointed f1 420 330 160 40 "Add one" "this adds one"
+wait 300
+render @OUT@/16_voice_pointed.png
+shareevent worked "Add one" click
+wait 300
+render @OUT@/17_voice_clicked.png
+shareevent seen f2 120 120 800 500
+wait 300
+render @OUT@/18_voice_next_picture.png
+ctl voice-access
+waitctl voice-access-work 5000
+render @OUT@/19_voice_access_list.png
+key escape
+wait 300
+callgear off
+wait 300
 sharepress stop
 wait 400
 render @OUT@/12_thread_stopped.png

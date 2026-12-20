@@ -20,7 +20,7 @@ const MADE_UP: [u8; 84] = [
     0x7f, 0xd0, 0x21, 0x9c, 0xa1, 0x26, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ];
 
-fn made_up_picture(id: &str) -> share::Picture {
+pub(super) fn made_up_picture(id: &str) -> share::Picture {
     share::Picture { id: id.to_string(), width: 16, height: 10, png: Arc::new(MADE_UP.to_vec()) }
 }
 

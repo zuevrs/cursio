@@ -16,7 +16,7 @@ pub use spoken::{Heard, Mic};
 
 use super::approval::{self, APPROVAL_MS, Declined, Fingerprint, Pending, Ticket};
 use super::budget::{self, Receipt, Settled, Stats, Used};
-use super::lease::{Desk, Ended, Lease, Pause, Seen, Talk};
+use super::lease::{Desk, Ended, Lease, Making, Pause, Seen, Talk};
 use super::route::{Event, Intent, Target};
 use super::state::{Asking, Lent, State};
 use super::{
@@ -61,6 +61,18 @@ pub struct Controller {
 }
 
 type Listener = Arc<dyn Fn(&Event) + Send + Sync>;
+
+/// A yes that is being made, for as long as this is held (`Controller::yes_begins`): what the person says or does in that time is kept for the lease that the yes makes (`Making`), and
+/// is let go of when this is dropped, whether the lease was made or the yes came to nothing.
+pub(super) struct Beginning<'a> {
+    controller: &'a Controller,
+}
+
+impl Drop for Beginning<'_> {
+    fn drop(&mut self) {
+        self.controller.desk.locked().making = None;
+    }
+}
 
 /// The wall clock in milliseconds: a lease that was given before a night's sleep is over after it, which a clock that stands still in sleep would not say.
 fn wall_ms() -> u64 {
@@ -261,6 +273,14 @@ impl Controller {
         true
     }
 
+    /// A yes for `thread` is about to pick its window, and the lease for it is not made yet. Until the guard that this gives is dropped, what the person says to the Thread or presses
+    /// (the Pause of the strip) is kept for the lease that this yes makes, which begins held back, and a stop of theirs ends the yes so that no lease is made. A lease that stands is
+    /// held back or taken away by the same words as ever; this is for the moments in which none does (after a take-back), or in which the one that did is not the one that is made.
+    pub(super) fn yes_begins(&self, thread: &str) -> Beginning<'_> {
+        self.desk.locked().making = Some(Making { thread: thread.to_string(), held: false, stopped: false });
+        Beginning { controller: self }
+    }
+
     /// The person's yes: `thread` may look at (and, with `Authority::Do`, work) `window` for `ttl_ms`. The backend is asked about the window first and nothing
     /// is promised for one it does not know, one of Cursio's own, or a desktop that is already some Thread's.
     pub fn grant(&self, thread: &str, window: &str, scope: Scope, authority: Authority, ttl_ms: u64) -> Result<Grant, Refusal> {
@@ -334,12 +354,24 @@ impl Controller {
             expires_ms: lease.expires_ms,
         };
         let mut desk = self.desk.locked();
+        // What the person did since the window was picked is met here, in the one place where it is told from what comes after: a stop is the end of this yes, and no lease is made.
+        let making = desk.making.clone().filter(|making| making.thread == thread);
+        if making.as_ref().is_some_and(|making| making.stopped) {
+            return Err(Refusal::new(Code::Revoked, "you stopped it while the window was being lent: choose it again"));
+        }
         // The same Thread given another window: the first lease is over, so that there is never a second.
         desk.end(Ended::Replaced);
         (self.log)(&format!("attended: {} of a {} of {app} given for {} s", authority.word(), scope.word(), ttl / 1000));
         desk.outbox.push(Event::Lent { thread: thread.to_string(), app: app.to_string(), scope, authority, expires_ms: grant.expires_ms });
         desk.lease = Some(lease);
         desk.epoch += 1;
+        // The person spoke to the Thread, or pressed Pause, while the yes was being made: the lease begins held back, as the person's own pause, and only their go on lets it work. Nothing that
+        // was given to the lease before goes with it, and nothing new is given.
+        if making.is_some_and(|making| making.held) {
+            // The hold is as old as the lease: whatever was said before it is older than it, and no go on.
+            desk.hold(Pause::Person, self.now());
+            (self.log)("attended: held back from the start (the person spoke or paused while the yes was being made)");
+        }
         Ok(grant)
     }
 
@@ -430,12 +462,19 @@ impl Controller {
         let ended = {
             let mut desk = self.desk.locked();
             desk.expire(self.now());
+            if desk.lease.is_none() && asker.caller == Caller::Person {
+                // Nothing stands to be stopped, but a yes that is being made is what the person stopped: no lease is made for it.
+                desk.stop_the_making(None);
+            }
             let Some(lease) = &desk.lease else { return Response::yes("nothing was lent") };
             if !Controller::owns(asker, lease) {
                 return Refusal::new(Code::WrongThread, "the lease is another Thread's").into();
             }
             if request.lease.as_ref().is_some_and(|claimed| *claimed != lease.id) {
                 return Refusal::new(Code::WrongLease, "that is not the lease the host holds").into();
+            }
+            if asker.caller == Caller::Person {
+                desk.stop_the_making(None);
             }
             desk.end(if asker.caller == Caller::Person { Ended::Stopped } else { Ended::Agent })
         };
@@ -450,6 +489,10 @@ impl Controller {
         let held = {
             let mut desk = self.desk.locked();
             desk.expire(now);
+            if asker.caller == Caller::Person {
+                // The person's Pause, said while a yes for the Thread is being made: it is the lease that the yes makes that begins held back, whether or not one stands now.
+                desk.hold_the_making(&asker.thread);
+            }
             let Some(lease) = &desk.lease else { return Response::yes("nothing was lent") };
             if !Controller::owns(asker, lease) {
                 return Refusal::new(Code::WrongThread, "the lease is another Thread's").into();
