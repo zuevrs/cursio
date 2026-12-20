@@ -43,6 +43,12 @@ pub fn read_windows() -> Option<Layout> {
     }
 }
 
+/// The layout that the system has under `handle` (an entry of `GetKeyboardLayoutList`), read as `read_windows` reads the one in use. For the tests that ask what the layouts of a session type without loading or switching one.
+#[cfg(all(test, windows))]
+pub(crate) fn read_handle(handle: isize) -> Option<Layout> {
+    win::read_for(handle)
+}
+
 #[cfg(windows)]
 mod win {
     use super::super::layout::{Layout, SCAN_CODES};

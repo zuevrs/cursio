@@ -1116,6 +1116,10 @@ mod layout_keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod win_layout_keys_tests;
 
+// The presses that Windows calls text (AltGr, the dead keys) through a window that has a place for text in its focus, and the chord of Alt with a dead key that the window runs itself (`keymap/alt_text.rs`); for Windows.
+#[cfg(all(test, feature = "offscreen"))]
+mod win_text_presses_tests;
+
 #[cfg(all(test, feature = "offscreen"))]
 mod menu_doors_tests;
 

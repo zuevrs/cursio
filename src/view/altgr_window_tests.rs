@@ -178,3 +178,42 @@ fn explain_a_shortcut_says_that_the_pane_types_what_altgr_makes_and_that_a_chord
     }
     assert_eq!(pane.asked_to_send(cx), vec![b"\x1b\x11".to_vec()], "and nothing was sent for them");
 }
+
+/// The presses that the layouts of this Windows session make for the text, asked of the system as GPUI asks it (`keymap/windows_session_presses_tests.rs`), go to a pane as the window is given them: AltGr with a character, an accent
+/// that waits for its letter, and a letter that its key does not say (the key of `ф` says `a`). The program of the pane asked for every key as a code (flags 1, 2 and 8), which is the one that would be sent a code for any key:
+/// the pane leaves these to the text, and sends none.
+#[gpui_kit::test]
+fn what_the_layouts_of_the_session_type_for_the_text_is_left_to_it_by_a_pane_whose_program_asked_for_every_key(cx: &mut TestAppContext) {
+    use crate::keymap::windows_session_presses_tests::{say_what_is_missing, session};
+    let pane = Pane::open(cx, 142, false);
+    pane.print(cx, "\x1b[=11;1u");
+    let mut replayed = [0usize; 3];
+    for layout in session() {
+        for press in &layout.presses {
+            let held = &press.keystroke.modifiers;
+            let typed = press.keystroke.key_char.as_deref();
+            let a_letter_of_another_alphabet = typed.is_some_and(|text| text.chars().count() == 1 && text.chars().all(|c| c.is_alphabetic() && !c.is_ascii()));
+            let on_the_key_of_a_latin_letter = press.keystroke.key.len() == 1 && press.keystroke.key.chars().all(|c| c.is_ascii_lowercase());
+            let kind = if held.control && held.alt && typed.is_some() {
+                0
+            } else if press.dead && !held.control && !held.alt {
+                1
+            } else if !press.dead && !held.control && !held.alt && on_the_key_of_a_latin_letter && a_letter_of_another_alphabet {
+                2
+            } else {
+                continue;
+            };
+            let taken = as_a_pc(|| pane.press_is_taken(cx, press.event()));
+            assert!(!taken, "{}: the key of {} with {} types {typed:?}: the press goes on to the text", layout.called(), press.legend, press.held.words);
+            replayed[kind] += 1;
+        }
+    }
+    let sent = pane.asked_to_send(cx);
+    assert!(sent.is_empty(), "no code is sent for what the layouts type for the text, and these were: {sent:?}");
+    if replayed == [0; 3] {
+        eprintln!("BLOCKED: no layout of this session types with AltGr, makes an accent or has letters of another alphabet: the pane is not asked about them, and none of this is a physical keyboard's");
+        return;
+    }
+    say_what_is_missing("the pane's reading of its presses");
+    eprintln!("REPLAYED: {} AltGr presses, {} accents and {} letters of other alphabets went through a pane: all left to the text, no code sent", replayed[0], replayed[1], replayed[2]);
+}

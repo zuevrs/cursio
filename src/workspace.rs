@@ -2358,6 +2358,9 @@ mod question_beside_start_page_tests;
 // The pages of the one search keep their place: Escape and Backspace go back one page, a pick that ends the search or a click outside it lets them all go.
 #[cfg(test)]
 mod palette_pages_tests;
+// Alt with a key that is a dead key is a chord that the window runs where the keyboard is in a place for text (`keymap/alt_text.rs`): Close tab on a Greek keyboard.
+#[cfg(all(test, feature = "offscreen"))]
+mod alt_text_window_tests;
 // The palette lists `Close other tabs` and `Close tabs to the right` only where a press would close a tab, as the menu of a tab does.
 #[cfg(all(test, feature = "offscreen"))]
 mod palette_close_tabs_tests;
@@ -4587,6 +4590,8 @@ impl Render for Workspace {
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.strip_key(event, cx)))
             // The second of two Escapes leaves Zen mode, and goes no further; the first is the pane's own (`zen.rs`).
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, _| this.zen_key(event)))
+            // Alt with a key that is a dead key on a PC's layout is a chord and no accent: the window runs it where the keyboard is in a place for text, which GPUI would give the press to (`keymap/alt_text.rs`).
+            .capture_key_down(crate::keymap::alt_text::heard)
             .on_action(cx.listener(Self::on_new_tab))
             .on_action(cx.listener(Self::on_new_terminal))
             .on_action(cx.listener(|this, action: &RunKeyScript, window, cx| this.run_key_script(action.0, window, cx)))

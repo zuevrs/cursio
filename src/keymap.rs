@@ -17,6 +17,8 @@
 //! `conflict` says which other commands a key that is about to be given to a command meets, with the passes of `edit` that the whole file is told by.
 //! `remap` is a key put on a command where the command is (the palette's `Set shortcut`, the Keyboard page): what the file keeps, what it kept before (the way back, Undo) and the words of the line that says it.
 
+// Alt with a key that is a dead key on the layout in use is a chord, and the window runs it where the focus takes text (rule 8 of `windows.rs`).
+pub mod alt_text;
 pub mod bindings;
 pub mod chains;
 pub mod chord;
@@ -64,6 +66,15 @@ mod win_layout_tests;
 // The nine layouts of the golden audit, asked of Windows itself (b4128).
 #[cfg(all(test, windows))]
 mod windows_layout_audit_tests;
+// The presses that Windows calls text on the layouts of the fixtures: the dead keys, as a table that the session's own answer is held to.
+#[cfg(test)]
+pub(crate) mod win_press_fixtures_tests;
+// The layouts that a Windows session already has, asked what they translate for the presses of AltGr, Alt, Control and Shift, with no layout loaded, unloaded or switched to.
+#[cfg(all(test, windows))]
+pub(crate) mod windows_session_presses_tests;
+// What reads a press that is text as the chord of Alt with a dead key: only a PC does, and only for Alt.
+#[cfg(test)]
+mod alt_text_tests;
 #[cfg(test)]
 mod hints_tests;
 #[cfg(all(test, feature = "offscreen"))]

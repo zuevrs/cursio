@@ -24,6 +24,9 @@
 //!    command has no twin on that key (Text size: bigger keeps its chord, and Next pane its `ctrl-}`).
 //!    `REFUSED` in `app/win_layout_keys_tests.rs` lists every twin that is left out this way, layout by layout, and its test fails for a twin that is left out and not listed, so a chord that is added to this table and meets
 //!    another is told there at once and never left to the order of the table alone.
+//! 8. A key that is a dead key on the layout in use is called text by the system with every press, whatever is held with it, and a window that takes text in its focus does not read the keymap for such a press. Alt with a dead
+//!    key is a chord all the same (on a German keyboard the twin of `alt-shift-=` is Alt and the grave accent, on a French one the twin of `alt-shift-[` is Alt and the diaeresis, and Close tab's `alt-shift-w` is on a key that
+//!    a Greek keyboard makes an accent with), so the window's root runs it itself (`alt_text.rs`). Control with Alt is AltGr, which is text and no chord of the table (rule 4).
 //!
 //! A command that has no sane key here says so, with the reason, and the audit (`windows_audit.txt`, read by `windows_tests`) lists every command of the
 //! table with one or the other. A command that the table gains has to be decided here before that test passes again.
