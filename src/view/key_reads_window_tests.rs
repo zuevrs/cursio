@@ -1,7 +1,8 @@
 //! What a pane says it does with a press by itself (`key_reads.rs`, which `Explain a shortcut` asks) against what the same press then does, in each state that changes it: the keys that scroll the history on
-//! the screen of a shell and not on the screen of a program, copy mode, which takes every key, the list that Tab opened, the line that Tab asks the shell about, and Option held with a letter, which is Alt
-//! for the program or the layout's own character. The answer is asked first and the press is made after it, in the same window of GPUI's test platform, so that the two are one fact. Nothing is started:
-//! what the program was sent is read from the pane's own record of what it was asked to write.
+//! the screen of a shell and not on the screen of a program, copy mode, which takes every key, the list that Tab opened, the line that Tab asks the shell about, Option held with a letter, which is Alt
+//! for the program or the layout's own character, a pane that shows an earlier time, which takes every key, and text that an input method composes, which takes every key but a chord of Control or
+//! Command. The answer is asked first and the press is made after it, in the same window of GPUI's test platform, so that the two are one fact. Nothing is started: what the program was sent is read from
+//! the pane's own record of what it was asked to write. The keys that are the pane's on a PC only (Control-C, Control-V, AltGr) are in `windows_pane_keys_tests`, and the order itself is `key_reads/keeps.rs`.
 
 use super::wheel_window_tests::Pane;
 use super::*;
@@ -57,6 +58,26 @@ fn in_copy_mode(pane: &Pane, cx: &mut TestAppContext) -> bool {
 /// Which word of the list that Tab opened is chosen; none where no list is open.
 fn picked(pane: &Pane, cx: &mut TestAppContext) -> Option<usize> {
     cx.update(|cx| pane.view.read(cx).offer.as_ref().map(Choices::picked))
+}
+
+/// The pane stands back in time, as a bar that has heard how far the tape goes and has been pulled to the middle of its track leaves it (`replay_bar_window_tests`, `replay_tests`).
+fn stand_back(pane: &Pane, cx: &mut TestAppContext) {
+    let now = std::time::Instant::now();
+    let mut replay = crate::replay::Replay::new(1);
+    let _ = replay.told(crate::replay::Told { reach_ms: Some(600_000), ..Default::default() }, &crate::theme::Theme::new(crate::theme::Appearance::Dark).term, now);
+    let _ = replay.drag_to(0.5, now);
+    assert!(replay.back(), "the bar is pulled back");
+    cx.update(|cx| pane.view.update(cx, |view, _| view.replay = Some(replay)));
+}
+
+/// The input method marks `text` as what it is composing in the pane, as it does while a word is made up (`composition_window_tests`).
+fn compose(pane: &Pane, cx: &mut TestAppContext, text: &str) {
+    cx.update_window(pane.handle, |_, window, cx| pane.view.update(cx, |view, cx| view.compose_input(text, None, window, cx))).expect("the window is open");
+    cx.run_until_parked();
+}
+
+fn composing(pane: &Pane, cx: &mut TestAppContext) -> Option<String> {
+    cx.update(|cx| pane.view.read(cx).composing().map(str::to_string))
 }
 
 #[gpui_kit::test]
@@ -184,4 +205,52 @@ fn tab_at_the_prompt_of_a_shell_that_can_be_asked_is_the_panes_and_nothing_else_
     cx.update(|cx| pane.view.update(cx, |view, _| view.tab_menu = true));
     print(&pane, cx, "\x1b[?1049h");
     assert_eq!(reads(&pane, cx, "tab"), None, "a program has the screen");
+}
+
+#[gpui_kit::test]
+fn a_pane_that_shows_an_earlier_time_takes_every_key_and_the_program_is_given_none_of_them(cx: &mut TestAppContext) {
+    let pane = Pane::open(cx, 1406);
+    assert_eq!(reads(&pane, cx, "j->j"), None, "at Now the letter goes to the program");
+    stand_back(&pane, cx);
+    // A letter of a Russian keyboard is the key of its Latin place with the letter beside it: the pane has it as well. So has it every other key, Escape included, which brings it to Now.
+    let keys = ["j->j", "j->\u{43e}", "enter", "right", "tab", "ctrl-d", "alt-b", "shift-pageup", "cmd-end", "escape"];
+    for keys in keys {
+        assert_eq!(reads(&pane, cx, keys), Some(Reads::GivenTo(Where::Replay)), "{keys}: typing is off");
+    }
+    for keys in ["j->j", "j->\u{43e}", "enter", "tab", "ctrl-d", "alt-b", "shift-pageup"] {
+        press(&pane, cx, keys);
+    }
+    assert!(sent(&pane, cx).is_empty(), "the program was given none of the keys, as the answer said: {:?}", sent(&pane, cx));
+    assert_eq!(pane.up(cx), 0, "and the pane scrolled nothing");
+
+    cx.update(|cx| pane.view.update(cx, |view, _| view.replay.as_mut().expect("a bar").go_now()));
+    assert_eq!(reads(&pane, cx, "j->j"), None, "at Now again the letter is the program's");
+    press(&pane, cx, "j->j");
+    assert_eq!(sent(&pane, cx).concat(), b"j".to_vec(), "as the answer said: it reaches the program");
+}
+
+#[gpui_kit::test]
+fn text_that_an_input_method_composes_takes_every_key_but_a_chord_of_control_or_command_and_the_program_is_given_none(cx: &mut TestAppContext) {
+    let pane = Pane::open(cx, 1407);
+    assert_eq!(reads(&pane, cx, "enter"), None, "at rest the key goes to the program");
+    compose(&pane, cx, "\u{43a}\u{43e}");
+    assert_eq!(composing(&pane, cx).as_deref(), Some("\u{43a}\u{43e}"), "the method composes Russian letters");
+    for keys in ["j->\u{43e}", "j->j", "enter", "left", "tab", "alt-b", "shift-pageup", "right"] {
+        assert_eq!(reads(&pane, cx, keys), Some(Reads::GivenTo(Where::Composing)), "{keys}: the method has it");
+    }
+    // A chord with Control or Command is not part of a composition: it is what it is at rest (no selection, no agent, no suggestion: the program's).
+    for keys in ["ctrl-d", "ctrl-a", "ctrl-c", "ctrl-right", "cmd-j"] {
+        assert_ne!(reads(&pane, cx, keys), Some(Reads::GivenTo(Where::Composing)), "{keys}");
+    }
+    for keys in ["j->\u{43e}", "enter", "left", "tab", "alt-b", "shift-pageup"] {
+        press(&pane, cx, keys);
+    }
+    assert!(sent(&pane, cx).is_empty(), "the program was given none of the keys, as the answer said: {:?}", sent(&pane, cx));
+    assert_eq!(composing(&pane, cx).as_deref(), Some("\u{43a}\u{43e}"), "and the letters are composed still");
+
+    // Escape ends the composition, and the keys are the program's again.
+    press(&pane, cx, "escape");
+    assert_eq!(composing(&pane, cx), None, "Escape ended the composition");
+    assert!(sent(&pane, cx).is_empty(), "and was not sent");
+    assert_eq!(reads(&pane, cx, "enter"), None, "at rest again");
 }

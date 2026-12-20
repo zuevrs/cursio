@@ -12415,6 +12415,8 @@ When no next key comes, {command} runs	Если следующей клавиш�
 {keys} is no key of a command here, so the shell or program in this pane gets it as Alt: an Escape before the key	{keys} здесь не клавиша команды, поэтому оболочка или программа в этой панели получает её как Alt: Escape перед клавишей
 {keys} is no key of a command here, so this pane types what the key makes on this keyboard, and the shell or program gets that text	{keys} здесь не клавиша команды, поэтому эта панель печатает то, что клавиша даёт на этой клавиатуре, а оболочка или программа получает этот текст
 {keys} is no key of a command here, so the card of the question that waits gets it	{keys} здесь не клавиша команды, поэтому её получает карточка вопроса, который ждёт ответа
+{keys} is no key of a command here, so this pane, which shows an earlier time, takes it and the program is not given it: typing is off, and Escape goes back to Now	{keys} здесь не клавиша команды, поэтому её берёт эта панель, которая показывает прошлое, а программа её не получает: ввод отключён, а Escape возвращает к «Сейчас»
+{keys} is no key of a command here, so the input method takes it while text is being composed in this pane, and the program is not given it: Escape ends the composition	{keys} здесь не клавиша команды, поэтому её берёт метод ввода, пока в этой панели набирается текст, а программа её не получает: Escape завершает набор
 Scroll the history up a page	Прокрутить историю на страницу вверх
 Scroll the history down a page	Прокрутить историю на страницу вниз
 Scroll to the oldest line	Прокрутить к самой старой строке
@@ -12423,6 +12425,7 @@ Take the rest of the suggestion	Принять остаток подсказки
 Take the next word of the suggestion	Принять следующее слово подсказки
 Move in the list that Tab opened	Двигаться по списку, который открыл Tab
 Take the chosen word of the list that Tab opened	Взять выбранное слово из списка, который открыл Tab
+Stop the agent that works in this pane	Остановить агента, который работает в этой панели
 Bring the keyboard to the card that asks	Перевести клавиатуру на карточку вопроса
 Pick row {number} of the question that waits	Выбрать строку {number} вопроса, который ждёт ответа
 Hide or show the card of the question that waits	Скрыть или показать карточку вопроса, который ждёт ответа

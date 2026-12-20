@@ -4423,7 +4423,7 @@ mod resize_overlay_window_tests;
 // Command with End or Home over a pane: the history to its newest line and to its oldest.
 #[cfg(all(test, feature = "offscreen"))]
 mod command_scroll_window_tests;
-// What `Explain a shortcut` asks of a pane (`key_reads.rs`) against what the same press then does, in copy mode, on the screen of a program, with a list open and with Option held.
+// What `Explain a shortcut` asks of a pane (`key_reads.rs`) against what the same press then does, in copy mode, on the screen of a program, with a list open, with Option held, standing back in time and while text is composed.
 #[cfg(all(test, feature = "offscreen"))]
 mod key_reads_window_tests;
 // The links of a pane's screen for `Open a link on the screen...` (b3628), and what a pick of one does.

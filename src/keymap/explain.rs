@@ -36,6 +36,10 @@ pub enum Where {
     OptionText,
     /// A Thread with a question that waits, whose card has the keyboard.
     Question,
+    /// A Terminal pane that shows an earlier time (`replay`): typing is off, so it takes every key and the program is given none; Escape goes back to Now.
+    Replay,
+    /// A Terminal pane in which an input method is composing text: its keys are the method's, and the program is given none of them until the text is committed; Escape ends the composition.
+    Composing,
 }
 
 /// What a pane says of a press that it reads by itself, in the state it is in: the part of the answer that the keymap cannot give.
@@ -305,6 +309,8 @@ impl Said {
             (None, None, Some(Where::AltKey)) => tr_f!("{keys} is no key of a command here, so the shell or program in this pane gets it as Alt: an Escape before the key", keys = keys),
             (None, None, Some(Where::OptionText)) => tr_f!("{keys} is no key of a command here, so this pane types what the key makes on this keyboard, and the shell or program gets that text", keys = keys),
             (None, None, Some(Where::Question)) => tr_f!("{keys} is no key of a command here, so the card of the question that waits gets it", keys = keys),
+            (None, None, Some(Where::Replay)) => tr_f!("{keys} is no key of a command here, so this pane, which shows an earlier time, takes it and the program is not given it: typing is off, and Escape goes back to Now", keys = keys),
+            (None, None, Some(Where::Composing)) => tr_f!("{keys} is no key of a command here, so the input method takes it while text is being composed in this pane, and the program is not given it: Escape ends the composition", keys = keys),
             (None, None, _) => tr_f!("{keys} is no key of a command here, so this pane gets it", keys = keys),
         };
         // A press that arrived as another key than the command's own (its twin on this keyboard): the key the command is written under.

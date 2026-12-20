@@ -4,7 +4,7 @@
 use super::{Holder, Place, Reads, Said, Starts, Where};
 use std::collections::HashSet;
 
-const RECIPIENTS: [Where; 5] = [Where::CopyMode, Where::Completion, Where::AltKey, Where::OptionText, Where::Question];
+const RECIPIENTS: [Where; 7] = [Where::CopyMode, Where::Completion, Where::AltKey, Where::OptionText, Where::Question, Where::Replay, Where::Composing];
 
 fn said(goes_to: Option<Where>) -> Said {
     Said { received: "Ctrl-Q".to_string(), holders: Vec::new(), starts: None, goes_to, cost: None }
@@ -56,4 +56,16 @@ fn every_recipient_a_pane_can_have_has_a_line_that_names_the_key_and_no_two_line
     }
     let alike: HashSet<&String> = lines.iter().collect();
     assert_eq!(alike.len(), lines.len(), "two recipients have the same line, and the person cannot tell them apart: {lines:?}");
+}
+
+#[test]
+fn a_pane_that_shows_an_earlier_time_and_a_pane_that_composes_say_that_the_program_is_given_nothing_and_how_it_ends() {
+    let back = said(Some(Where::Replay)).words();
+    for part in ["Ctrl-Q is no key of a command here", "earlier time", "the program is not given it", "typing is off", "Escape goes back to Now"] {
+        assert!(back.contains(part), "`{part}` is not in `{back}`");
+    }
+    let composing = said(Some(Where::Composing)).words();
+    for part in ["Ctrl-Q is no key of a command here", "input method", "text is being composed", "the program is not given it", "Escape ends the composition"] {
+        assert!(composing.contains(part), "`{part}` is not in `{composing}`");
+    }
 }

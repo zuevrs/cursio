@@ -8,6 +8,7 @@ use crate::os_shell::{Dialect, start_line_in};
 /// is it is the interrupt that goes to the program in the pane.
 #[cfg(windows)]
 mod in_a_window {
+    use crate::keymap::explain::{Place, Reads};
     use crate::keymap::windows::as_a_pc;
     use crate::workspace::float_window_tests::{open, run};
     use crate::workspace::*;
@@ -53,12 +54,24 @@ mod in_a_window {
         cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
     }
 
+    /// What the pane `id` says it does with the press `keys` by itself, as `Explain a shortcut` asks it (`TerminalView::reads_by_itself`), before the press is made.
+    fn reads(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId, keys: &str) -> Option<Reads> {
+        let keystroke = crate::testkit::keys::parse(keys).expect("a keystroke");
+        cx.update(|cx| workspace.read(cx).panes[&id].view.read(cx).reads_by_itself(&keystroke, cx))
+    }
+
+    /// What the pane says of a press that it keeps for itself as a command of its own, in the words of the window.
+    fn command(words: &str) -> Option<Reads> {
+        Some(Reads::Command(words.to_string(), Place::Terminal))
+    }
+
     #[gpui_kit::test]
     fn control_c_in_a_terminal_pane_with_nothing_selected_is_the_interrupt_that_goes_to_the_program(cx: &mut TestAppContext) {
         as_a_pc(|| {
             let (_guard, handle, workspace) = open(cx, &[&[1, 2]]);
             give_the_keyboard(cx, handle, &workspace, 1);
             assert!(sent_to(cx, &workspace, 1).is_empty(), "nothing is sent before a key is pressed");
+            assert_eq!(reads(cx, &workspace, 1, "ctrl-c"), None, "Explain a shortcut says the same: nothing is selected, so the program gets the key");
             cx.simulate_keystrokes(handle, "ctrl-c");
             assert_eq!(sent_to(cx, &workspace, 1), [vec![3u8]], "Control-C is the byte 3, which the pane writes to the program (a pseudo-console stops it with that byte)");
             assert!(sent_to(cx, &workspace, 2).is_empty(), "the pane beside heard nothing");
@@ -73,6 +86,7 @@ mod in_a_window {
             print(cx, &workspace, 1, "hello world");
             select_all(cx, &workspace, 1);
             give_the_keyboard(cx, handle, &workspace, 1);
+            assert_eq!(reads(cx, &workspace, 1, "ctrl-c"), command("Copy"), "Explain a shortcut says that the pane copies what is selected");
             cx.simulate_keystrokes(handle, "ctrl-c");
             assert!(sent_to(cx, &workspace, 1).is_empty(), "a copy is no key of the program's: it was sent nothing");
             assert!(clipboard(cx).is_some_and(|text| text.contains("hello world")), "what was selected is on the clipboard");
@@ -89,6 +103,7 @@ mod in_a_window {
             let rows = cx.update(|cx| workspace.read(cx).panes[&1].terminal.read(cx).selection_rows());
             assert_eq!(rows, None, "the selection has only blanks in it, and so no rows to copy");
             give_the_keyboard(cx, handle, &workspace, 1);
+            assert_eq!(reads(cx, &workspace, 1, "ctrl-c"), None, "Explain a shortcut says the same: a selection of blanks is none, and the program gets the key");
             cx.simulate_keystrokes(handle, "ctrl-c");
             assert_eq!(sent_to(cx, &workspace, 1), [vec![3u8]], "a selection that has nothing to copy is none: the key is the program's");
             assert_eq!(clipboard(cx), None);
@@ -102,9 +117,12 @@ mod in_a_window {
         as_a_pc(|| {
             let (_guard, handle, workspace) = open(cx, &[&[1, 2]]);
             give_the_keyboard(cx, handle, &workspace, 1);
-            let mut missed = Vec::new();
+            let (mut missed, mut told_wrongly) = (Vec::new(), Vec::new());
             for letter in ('a'..='z').filter(|letter| *letter != 'v') {
                 let (keys, before) = (format!("ctrl-{letter}"), sent_to(cx, &workspace, 1).len());
+                if let Some(said) = reads(cx, &workspace, 1, &keys) {
+                    told_wrongly.push(format!("{keys}: {said:?}"));
+                }
                 cx.simulate_keystrokes(handle, &keys);
                 let byte = letter as u8 - b'a' + 1;
                 let sent = sent_to(cx, &workspace, 1).split_off(before);
@@ -113,7 +131,38 @@ mod in_a_window {
                 }
             }
             assert!(missed.is_empty(), "the pane was not sent the byte of these chords: {missed:?}");
+            assert!(told_wrongly.is_empty(), "Explain a shortcut says that the pane keeps these for itself, and it does not: {told_wrongly:?}");
             assert!(sent_to(cx, &workspace, 2).is_empty(), "the pane beside heard none");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn control_c_stops_an_agent_that_asks_and_a_selection_is_copied_before_anything_is_stopped(cx: &mut TestAppContext) {
+        as_a_pc(|| {
+            let (_guard, handle, workspace) = open(cx, &[&[1, 2]]);
+            give_the_keyboard(cx, handle, &workspace, 1);
+            let ask = |cx: &mut TestAppContext| {
+                cx.update(|cx| {
+                    let terminal = workspace.read(cx).panes[&1].terminal.clone();
+                    terminal.update(cx, |terminal, _| terminal.ask = Some(crate::tsp::Ask { id: Some("question".to_string()), ..Default::default() }));
+                })
+            };
+            let asked = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).panes[&1].terminal.read(cx).ask.is_some());
+            // An agent asks and waits: Control-C stops it, and the answer says so before the press does.
+            ask(cx);
+            assert_eq!(reads(cx, &workspace, 1, "ctrl-c"), command("Stop the agent that works in this pane"), "Explain a shortcut says that the pane stops the agent");
+            cx.simulate_keystrokes(handle, "ctrl-c");
+            assert!(!asked(cx), "the press stopped it: the question is gone");
+            assert_eq!(reads(cx, &workspace, 1, "ctrl-c"), None, "and with nothing at work the key is the program's again");
+            assert_eq!(clipboard(cx), None, "nothing was copied");
+            // What is selected is copied first: the stop waits for a press with nothing selected.
+            print(cx, &workspace, 1, "hello world");
+            select_all(cx, &workspace, 1);
+            ask(cx);
+            assert_eq!(reads(cx, &workspace, 1, "ctrl-c"), command("Copy"), "a selection is copied before anything is stopped, and the answer says the same");
+            cx.simulate_keystrokes(handle, "ctrl-c");
+            assert!(asked(cx), "the agent was not stopped by the copy");
+            assert!(clipboard(cx).is_some_and(|text| text.contains("hello world")), "what was selected is on the clipboard");
         });
     }
 
@@ -123,10 +172,12 @@ mod in_a_window {
             let (_guard, handle, workspace) = open(cx, &[&[1, 2]]);
             give_the_keyboard(cx, handle, &workspace, 1);
             cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("pasted".to_string())));
+            assert_eq!(reads(cx, &workspace, 1, "ctrl-v"), command("Paste"), "Explain a shortcut says that the pane pastes");
             cx.simulate_keystrokes(handle, "ctrl-v");
             assert_eq!(sent_to(cx, &workspace, 1), [b"pasted".to_vec()], "the words on the clipboard are the paste");
             // An editor or a pager has the screen to itself (the alternate screen) and reads the key itself.
             print(cx, &workspace, 1, "\x1b[?1049h");
+            assert_eq!(reads(cx, &workspace, 1, "ctrl-v"), None, "and that the program has the key where it has the screen");
             cx.simulate_keystrokes(handle, "ctrl-v");
             assert_eq!(sent_to(cx, &workspace, 1), [b"pasted".to_vec(), vec![22u8]], "the program that has the screen is typed the byte 22 and nothing is pasted into it");
         });

@@ -6,6 +6,7 @@
 //! (the letters of a layout that the key does not say, and the accents that wait for a letter), for a program that asked to be told of every key.
 use super::ground_window_tests::Pane;
 use super::*;
+use crate::keymap::explain::{Reads, Where};
 use crate::keymap::windows::as_a_pc;
 use gpui_kit::{Keystroke, Modifiers, PlatformInput, TestAppContext};
 
@@ -148,4 +149,32 @@ fn an_accent_that_waits_for_its_letter_goes_to_the_text_also_when_a_program_aske
     // The same program, with a key that is no accent: told as a code.
     assert!(as_a_pc(|| pane.press_is_taken(cx, pressed(typing("e", "e", false), false))), "the pane takes the press of an `e`");
     assert_eq!(pane.asked_to_send(cx), vec![b"\x1b[101u".to_vec()]);
+}
+
+/// What the pane says it does with a press by itself, as `Explain a shortcut` asks it (`TerminalView::reads_by_itself`), before the press is made.
+fn reads(pane: &Pane, cx: &mut TestAppContext, keystroke: &Keystroke) -> Option<Reads> {
+    cx.update(|cx| pane.view.read(cx).reads_by_itself(keystroke, cx))
+}
+
+#[gpui_kit::test]
+fn explain_a_shortcut_says_that_the_pane_types_what_altgr_makes_and_that_a_chord_with_no_text_or_a_russian_letter_is_the_programs(cx: &mut TestAppContext) {
+    let pane = Pane::open(cx, 130, false);
+    // AltGr with a key: the pane types the character, and the press goes on to the text, as the answer says.
+    for (key, typed) in [("q", "@"), ("e", "\u{20ac}"), ("l", "\u{142}"), ("7", "{")] {
+        assert_eq!(reads(&pane, cx, &altgr(key, typed).keystroke), Some(Reads::GivenTo(Where::OptionText)), "AltGr and {key} types {typed:?}: the pane types it");
+        assert!(!pane.press_is_taken(cx, altgr(key, typed)), "AltGr and {key}: the press goes on to the text");
+    }
+    assert!(pane.asked_to_send(cx).is_empty(), "no bytes are sent for what AltGr types");
+    // A keyboard with no AltGr key: the press has no text and is the chord that a program has always been sent.
+    let chord = Keystroke { modifiers: both(), key: "q".to_string(), key_char: None };
+    assert_eq!(reads(&pane, cx, &chord), None, "a chord of Control and Alt that types nothing is the program's");
+    assert!(pane.press_is_taken(cx, KeyDownEvent { keystroke: chord, is_held: false, prefer_character_input: false }), "the pane takes the chord and sends it");
+    assert_eq!(pane.asked_to_send(cx), vec![b"\x1b\x11".to_vec()]);
+    // The letters of a Russian keyboard are text: the key says `a` or `q`, the layout types the letter, and the press goes on to the text with no code sent.
+    for (key, typed, shift) in [("a", "\u{444}", false), ("a", "\u{424}", true), ("q", "\u{439}", false)] {
+        let keystroke = typing(key, typed, shift);
+        assert_eq!(reads(&pane, cx, &keystroke), None, "{typed} on the key of {key}: the program gets the letter as text");
+        assert!(!as_a_pc(|| pane.press_is_taken(cx, pressed(keystroke, false))), "{typed} on the key of {key}: the press goes on to the text");
+    }
+    assert_eq!(pane.asked_to_send(cx), vec![b"\x1b\x11".to_vec()], "and nothing was sent for them");
 }
