@@ -34,8 +34,17 @@ pub(super) struct CiteFrom {
     end: bool,
     /// The file of the chip that had the keyboard, where one did.
     chip: Option<String>,
-    /// The card that asks, or its line for words, where the keyboard was in one of them: Back gives it back there while the question still waits. Anywhere else it was, the field has it.
-    keyboard: Option<FocusHandle>,
+    /// The place of the Thread that had the keyboard, where it was one that Back can give it back to: Back gives it back there while that place is still there. Anywhere else it was, the field has it.
+    keyboard: Option<Kept>,
+}
+
+/// Where the keyboard was, among the places that are drawn whether or not the list is at its end, when the list was taken away from where it was read (`ChatView::remember_place`).
+#[derive(Clone)]
+pub(crate) enum Kept {
+    /// The card that asks, or its line for words (the handle of the one that had it): back there while the question still waits and the card is open.
+    Card(FocusHandle),
+    /// The field of the bar of the find: back there while the bar is open.
+    Find,
 }
 
 /// What a person needs to know of a selection that is quoted as it always was: it holds more than a citation takes.
@@ -326,8 +335,8 @@ impl ChatView {
         self.show_passage(Box::new(record.anchor), String::new(), cx);
     }
 
-    /// Keeps where the list stands, and the card that has the keyboard (`keyboard`), for Back, as a citation does: once, and not again while Back has not been used.
-    pub(crate) fn remember_place(&mut self, keyboard: Option<FocusHandle>, cx: &App) {
+    /// Keeps where the list stands, and the place that has the keyboard (`keyboard`), for Back, as a citation does: once, and not again while Back has not been used.
+    pub(crate) fn remember_place(&mut self, keyboard: Option<Kept>, cx: &App) {
         if self.cite_from.is_none() {
             self.cite_from = Some(CiteFrom { first: self.spans.borrow().first_in_sight(), end: !self.list.read(cx).is_scrolled_up(), chip: None, keyboard });
         }
@@ -339,7 +348,7 @@ impl ChatView {
     }
 
     /// Back, after a citation or a row of the line under the last row took the list away: the list stands where it stood and the keyboard is on the chip that was pressed (the field of the message
-    /// where it is not there any more), or in the card that asks or its line for words where it was there and the question still waits.
+    /// where it is not there any more), or in the card that asks or its line for words where it was there and the question still waits, or in the bar of the find where it was there and the bar is open.
     /// Once: the next Back is the window's own. Whether it was this one's.
     pub(crate) fn cite_back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(from) = self.cite_from.take() else { return false };
@@ -349,13 +358,22 @@ impl ChatView {
             self.reveal(first, cx);
         }
         let chip = from.chip.and_then(|path| self.files.iter().position(|file| file.path == path));
-        match (chip, from.keyboard) {
+        match (chip, from.keyboard.and_then(|kept| self.kept_keyboard(&kept, cx))) {
             (Some(at), _) => window.focus(&self.stop_handle(&format!("chat-cite-{at}"), cx), cx),
-            (None, Some(card)) if self.ask_now(cx).is_some() && !self.ask.draft.shut => window.focus(&card, cx),
-            (None, _) => window.focus(&self.focus, cx),
+            (None, Some(place)) => window.focus(&place, cx),
+            (None, None) => window.focus(&self.focus, cx),
         }
         cx.notify();
         true
+    }
+
+    /// The handle that Back gives the keyboard to, where the place that had it is still there: the card that asks while its question waits and the card is open, the bar of the find while it is open.
+    /// Where it is not, the field has the keyboard (a card that went, a bar that was shut meanwhile, has nothing to give it back to).
+    fn kept_keyboard(&self, kept: &Kept, cx: &App) -> Option<FocusHandle> {
+        match kept {
+            Kept::Card(card) => (self.ask_now(cx).is_some() && !self.ask.draft.shut).then(|| card.clone()),
+            Kept::Find => self.find.is_open().then(|| self.find_field.read(cx).focus.clone()),
+        }
     }
 }
 

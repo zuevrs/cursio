@@ -653,6 +653,7 @@ impl ChatView {
         let hold_stacked = turn_hold::stacked(self.narrow_class());
         // What holds the answer (`work_block`) hangs under the last row as well, under the line or the hold where one stands, and keeps its room under them.
         let work = self.work_shown(cx);
+        self.work_stop_kept(work.as_ref(), window, cx);
         let work_below = if laid.line.is_some() { live_line::ROOM } else { hold.as_ref().map_or(0.0, |hold| turn_hold::room(hold, hold_stacked)) };
         // The room of the tray of to-dos is the top of the list; the room under the end is what the line and the hold keep, and is one number (see `rest`).
         let todos_room = self.todos_room(cx);

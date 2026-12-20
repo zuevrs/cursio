@@ -16,6 +16,7 @@
 
 use super::foot_card::DOT;
 use super::thread_card::{Row, Seat};
+use super::view_cite::Kept;
 use super::work_join::{self, Call, Entry, Given, Go, Join, Key, MOST, Role};
 use super::*;
 use crate::acp::plan::Subagent;
@@ -39,13 +40,15 @@ pub(super) struct Work {
     seen: work_join::Seen,
     /// The answer of the scan of the rows that `seen` last wrote the open commands of: the same answer is the same commands, and is not written down again.
     scan_seen: Option<Arc<Scan>>,
+    /// How many times the Thread had been told again from its start at the last look (`ChatLog::replays`): a count that moved is a telling that made the rows again.
+    told: u32,
     /// How long a command goes before it is listed (`work_join::LONG_CALL`); a test shortens it.
     pub(super) long: Duration,
 }
 
 impl Default for Work {
     fn default() -> Self {
-        Work { open: false, had_lines: false, seen: work_join::Seen::default(), scan_seen: None, long: work_join::LONG_CALL }
+        Work { open: false, had_lines: false, seen: work_join::Seen::default(), scan_seen: None, told: 0, long: work_join::LONG_CALL }
     }
 }
 
@@ -161,6 +164,12 @@ impl ChatView {
         if log.over || log.previewing() {
             return None;
         }
+        // The Thread was told again from its start since the last look: the commands that stood open keep the time they were first seen for when they are told open again, which a long Thread does
+        // in parts, with frames between them in which nothing is open. A command that was never seen has none, and is counted from when it is seen.
+        if log.replays != self.work.told {
+            self.work.told = log.replays;
+            self.work.seen.told_again(now);
+        }
         let asked = log.asked();
         let scan = (asked.is_some() || log.working.is_some() || log.subagents.iter().any(work_join::at_work)).then(|| scan_of(log, asked.and_then(|ask| ask.call())));
         // What is open is written down once for each answer of the scan, and not in a frame in which nothing was told.
@@ -170,7 +179,8 @@ impl ChatView {
             _ => false,
         };
         if !same {
-            self.work.seen.note_open(scan.iter().flat_map(|scan| scan.calls.iter()).filter(|call| call.open).map(|call| call.id.as_str()), now);
+            let of = work_join::TurnId { session: log.session.clone(), who: log.who.clone(), sent: log.items.sent_users() };
+            self.work.seen.note_open(scan.iter().flat_map(|scan| scan.calls.iter()).filter(|call| call.open).map(|call| call.id.as_str()), now, &of);
             self.work.scan_seen = scan.clone();
         }
         let long = self.work.long;
@@ -276,14 +286,15 @@ impl ChatView {
                     return;
                 };
                 // The keyboard stays where the press found it, and Back gives it back there. A press of the pointer does not move it (`controls::key_stop`): it may be in the card that asks or
-                // in its line for words, where the answer is being written. A key that pressed a row has it ON the line under the last row, which hangs under the last row of the Thread and is not drawn
-                // once the list has gone up: a window whose focused handle is in no frame sends every key to its root. So there the keyboard goes to the field, which is drawn, and Back leaves it there.
+                // in its line for words, where the answer is being written, or in the bar of the find. A key that pressed a row has it ON the line under the last row, which hangs under the last row of the
+                // Thread and is not drawn once the list has gone up: a window whose focused handle is in no frame sends every key to its root. So there the keyboard goes to the field, which is drawn,
+                // and Back leaves it there.
                 let on_the_line = crate::controls::stop_here(window).is_some_and(|here| here.starts_with(STOPS));
                 let kept = if on_the_line {
                     window.focus(&self.focus, cx);
                     None
                 } else {
-                    self.keyboard_in_the_card(window, cx)
+                    self.keyboard_to_keep(window, cx)
                 };
                 self.remember_place(kept, cx);
                 self.reveal(row, cx);
@@ -316,15 +327,36 @@ impl ChatView {
         true
     }
 
-    /// The card that asks, or its line for words, where the keyboard is in one of them: what Back gives the keyboard back to (`remember_place`).
-    fn keyboard_in_the_card(&self, window: &Window, cx: &App) -> Option<FocusHandle> {
+    /// Where the keyboard is, where it is a place that Back can give it back to (`remember_place`): the card that asks, or its line for words, or the bar of the find. Anywhere else it is, the field has it
+    /// after Back. The box that edits a message is not one of them: a turn that begins closes it (`ChatView::sync`), so it is never open under a line that waits on a command.
+    fn keyboard_to_keep(&self, window: &Window, cx: &App) -> Option<Kept> {
         let line = self.ask.field.read(cx).focus.clone();
         if line.is_focused(window) {
-            Some(line)
+            Some(Kept::Card(line))
         } else if self.ask.focus.contains_focused(window, cx) {
-            Some(self.ask.focus.clone())
+            Some(Kept::Card(self.ask.focus.clone()))
+        } else if self.find_has_keyboard(window, cx) {
+            Some(Kept::Find)
         } else {
             None
+        }
+    }
+
+    /// The keyboard is on a stop of the line under the last row (its head, a row of its list, the line that counts what only runs) that this frame does not draw: the list shut because what held the
+    /// answer is over, or the line has gone. A window whose focused handle is in no frame sends every key to its root, so the keyboard goes to the head of the line where it stands, and to the field
+    /// where it does not. Where the stop is drawn the keyboard stays.
+    pub(super) fn work_stop_kept(&mut self, shown: Option<&Shown>, window: &mut Window, cx: &mut Context<Self>) {
+        let stands = shown.is_some_and(|shown| shown.head_stop.is_focused(window) || shown.lines.iter().any(|line| line.stop.as_ref().is_some_and(|stop| stop.is_focused(window))));
+        if stands {
+            return;
+        }
+        let on_the_line = self.stops.borrow().iter().any(|(name, stop)| name.starts_with(STOPS) && stop.is_focused(window));
+        if !on_the_line {
+            return;
+        }
+        match shown {
+            Some(shown) => window.focus(&shown.head_stop, cx),
+            None => window.focus(&self.focus, cx),
         }
     }
 

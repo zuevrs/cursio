@@ -1286,3 +1286,5 @@ mod automate_menu;
 mod sheet_marks;
 // The gear of the strip of a spoken conversation: it stands beside End and nowhere else, makes nothing taller, opens its menu with the pointer and the keyboard, and a pick or Escape leaves the draft, its caret and the keyboard where they were (`call_gear.rs`).
 mod call_gear;
+// A command that was listed under the last row when the Thread is told again in parts: it is listed again as the telling ends with the time it was first seen, a command of another turn, session or agent is counted from when it is told, and Back gives the keyboard to the bar of the find (`command_retell.rs`).
+mod command_retell;

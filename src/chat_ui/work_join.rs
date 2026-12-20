@@ -23,6 +23,10 @@ pub(super) const MOST: usize = 6;
 /// How long a command is going before it is listed.
 pub(super) const LONG_CALL: Duration = Duration::from_secs(5);
 
+/// How long what the Thread saw of its open commands waits for them to be told open again after the Thread was told again from its start (`Seen::told_again`). A long Thread is told in parts
+/// over seconds, so the wait is far longer than any telling; a command that is not told open by then is not coming back, and what was kept of it is let go.
+const CARRIED_FOR: Duration = Duration::from_secs(120);
+
 /// How many finished entries are kept to be looked at again.
 const KEPT: usize = 12;
 
@@ -262,12 +266,33 @@ pub(super) struct Ended {
     pub secs: u64,
 }
 
+/// Whose turn a command was seen in: the session and the agent of the Thread, and how many of the person's messages had had their turn. After the Thread is told again from its start a command
+/// with the same call id is the same command only where all three are the same: another message is another turn, and an agent gives the same ids again to the next one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct TurnId {
+    pub session: Option<String>,
+    pub who: String,
+    pub sent: usize,
+}
+
+/// What the Thread saw of its open commands when it was told again from its start: the time each was first seen, and whose turn it was, until they are told open again (`Seen::told_again`).
+struct Carried {
+    of: TurnId,
+    calls: HashMap<String, Instant>,
+    /// When the Thread was last told again: what is kept is let go `CARRIED_FOR` after it.
+    since: Instant,
+}
+
 /// The first time each entry was seen, and what went. It is the Thread's own record of its turn: a turn that has none of it (a window opened after the work
 /// began) lists what is going on and nothing of what went.
 #[derive(Default)]
 pub(super) struct Seen {
     first: HashMap<Key, Instant>,
     calls: HashMap<String, Instant>,
+    /// Whose turn `calls` were seen in, at the last look that had one open: what the Thread tells again is matched with it.
+    stood_for: Option<TurnId>,
+    /// The open commands that were seen before the Thread was told again from its start, while they wait to be told open again.
+    carried: Option<Carried>,
     ended: Vec<Ended>,
     turn: usize,
     /// What stood at the last look, to tell what has gone.
@@ -284,13 +309,50 @@ impl Seen {
         self.turn
     }
 
-    /// The commands that are open now are written down with the time they were first seen, and the ones that are not are let go.
-    pub(super) fn note_open<'a>(&mut self, open: impl Iterator<Item = &'a str>, now: Instant) {
+    /// The commands that are open now are written down with the time they were first seen, and the ones that are not are let go. A command that was seen open before the Thread was told again
+    /// from its start, in the same turn (`of`), is the same command and has that time (`told_again`): its pause is not counted from the start again. No time is made up for a command that was
+    /// not seen: it is counted from now.
+    pub(super) fn note_open<'a>(&mut self, open: impl Iterator<Item = &'a str>, now: Instant, of: &TurnId) {
         let open: Vec<&str> = open.collect();
         self.calls.retain(|id, _| open.contains(&id.as_str()));
-        for id in open {
-            self.calls.entry(id.to_string()).or_insert(now);
+        if self.carried.as_ref().is_some_and(|kept| now.saturating_duration_since(kept.since) >= CARRIED_FOR) {
+            self.carried = None;
         }
+        for id in open {
+            let kept = self.carried.as_mut().filter(|kept| kept.of == *of).and_then(|kept| kept.calls.remove(id));
+            let first = self.calls.entry(id.to_string()).or_insert(now);
+            // The earlier of the two is the true one: a command that was told open before the turn was told in full is not younger for it.
+            if let Some(kept) = kept {
+                *first = (*first).min(kept);
+            }
+        }
+        if self.carried.as_ref().is_some_and(|kept| kept.calls.is_empty()) {
+            self.carried = None;
+        }
+        self.stood_for = (!self.calls.is_empty()).then(|| of.clone());
+    }
+
+    /// The Thread was told again from its start (`ChatLog::replays`): the commands that were open, and when each was first seen, are kept aside for the same commands to come back with. The rows
+    /// are made again in the meantime, a long Thread in parts with frames between them, and in a frame between two parts nothing is open, so the times would be let go with the commands.
+    /// Only what was seen is kept; a command that is told open and was never seen is counted from when it is seen.
+    pub(super) fn told_again(&mut self, now: Instant) {
+        let fresh = |kept: &Carried| now.saturating_duration_since(kept.since) < CARRIED_FOR;
+        let held = std::mem::take(&mut self.calls);
+        let of = self.stood_for.take();
+        let before = self.carried.take().filter(fresh);
+        self.carried = match of {
+            Some(of) if !held.is_empty() => {
+                let mut calls = held;
+                // What an earlier telling kept for this turn and nothing has claimed yet goes along, with the earlier time for a command that is in both.
+                for (id, first) in before.filter(|before| before.of == of).into_iter().flat_map(|before| before.calls) {
+                    let slot = calls.entry(id).or_insert(first);
+                    *slot = (*slot).min(first);
+                }
+                Some(Carried { of, calls, since: now })
+            }
+            // Nothing was open: what an earlier telling kept is kept as it was, for as long again.
+            _ => before.map(|before| Carried { since: now, ..before }),
+        };
     }
 
     pub(super) fn old_enough(&self, id: &str, now: Instant, long: Duration) -> bool {
@@ -582,18 +644,149 @@ mod tests {
         assert_eq!(seen.ended().last().map(|ended| ended.key.clone()), Some(Key::Task("t39".into())));
     }
 
+    /// Whose turn: the first session of the agent, at its `sent`th message.
+    fn turn(sent: usize) -> TurnId {
+        TurnId { session: Some("s1".into()), who: "Claude".into(), sent }
+    }
+
     #[test]
     fn a_command_is_old_enough_after_the_pause_counted_from_when_it_was_first_seen() {
         let mut seen = Seen::default();
         let base = Instant::now();
-        seen.note_open(["c1"].into_iter(), base);
+        seen.note_open(["c1"].into_iter(), base, &turn(1));
         assert!(!seen.old_enough("c1", base + Duration::from_secs(4), LONG_CALL));
         // Seen again later, it is the same command and keeps its first time.
-        seen.note_open(["c1"].into_iter(), base + Duration::from_secs(4));
+        seen.note_open(["c1"].into_iter(), base + Duration::from_secs(4), &turn(1));
         assert!(seen.old_enough("c1", base + Duration::from_secs(5), LONG_CALL));
         // One that is over is forgotten, and the same number that comes again starts from nothing.
-        seen.note_open(std::iter::empty(), base + Duration::from_secs(6));
-        seen.note_open(["c1"].into_iter(), base + Duration::from_secs(7));
+        seen.note_open(std::iter::empty(), base + Duration::from_secs(6), &turn(1));
+        seen.note_open(["c1"].into_iter(), base + Duration::from_secs(7), &turn(1));
         assert!(!seen.old_enough("c1", base + Duration::from_secs(8), LONG_CALL));
+    }
+
+    /// The Thread is told again from its start at `at`, a long one in parts: in a frame between two parts nothing is open, and then the command is told open again with the turn.
+    fn told_again_in_parts(seen: &mut Seen, at: Instant, of: &TurnId, back: &[&str]) {
+        seen.told_again(at);
+        seen.note_open(std::iter::empty(), at, &TurnId::default());
+        seen.note_open(std::iter::empty(), at + Duration::from_millis(40), &TurnId::default());
+        seen.note_open(back.iter().copied(), at + Duration::from_millis(80), of);
+    }
+
+    #[test]
+    fn a_command_that_is_told_open_again_with_its_turn_keeps_the_time_it_was_first_seen() {
+        let mut seen = Seen::default();
+        let base = Instant::now();
+        seen.note_open(["c1"].into_iter(), base, &turn(1));
+        // Seen for eight seconds when the Thread is told again, and told open at once: it is listed in the frame that has it, and not five seconds after.
+        let at = base + Duration::from_secs(8);
+        told_again_in_parts(&mut seen, at, &turn(1), &["c1"]);
+        assert!(seen.old_enough("c1", at + Duration::from_millis(80), LONG_CALL), "the eight seconds that it was seen for count");
+        // And it is the time of the first sight and no other: seen for two seconds, it is not listed yet when it comes back, and is when the pause of its first sight has gone.
+        let mut seen = Seen::default();
+        seen.note_open(["c1"].into_iter(), base, &turn(1));
+        let at = base + Duration::from_secs(2);
+        told_again_in_parts(&mut seen, at, &turn(1), &["c1"]);
+        assert!(!seen.old_enough("c1", base + Duration::from_millis(4900), LONG_CALL), "the pause is the pause");
+        assert!(seen.old_enough("c1", base + Duration::from_secs(5), LONG_CALL), "and counts from the first sight, and not from the telling");
+    }
+
+    #[test]
+    fn a_command_that_was_not_seen_before_the_telling_is_counted_from_when_it_is_seen() {
+        let mut seen = Seen::default();
+        let base = Instant::now();
+        // The first telling of a window: nothing was seen, so nothing is kept and no time is made up.
+        told_again_in_parts(&mut seen, base, &turn(1), &["c1"]);
+        assert!(!seen.old_enough("c1", base + Duration::from_secs(4), LONG_CALL));
+        assert!(seen.old_enough("c1", base + Duration::from_millis(5080), LONG_CALL), "five seconds from the frame that had it");
+        // A command that begins after the telling is counted from its own first sight as well.
+        seen.note_open(["c1", "c2"].into_iter(), base + Duration::from_secs(10), &turn(1));
+        assert!(seen.old_enough("c1", base + Duration::from_secs(11), LONG_CALL));
+        assert!(!seen.old_enough("c2", base + Duration::from_secs(11), LONG_CALL));
+    }
+
+    #[test]
+    fn a_command_of_another_turn_session_or_agent_is_not_given_the_time_of_the_one_that_was_seen() {
+        let base = Instant::now();
+        let at = base + Duration::from_secs(8);
+        let other = [
+            ("another message of the person", turn(2)),
+            ("another session", TurnId { session: Some("s2".into()), ..turn(1) }),
+            ("no session", TurnId { session: None, ..turn(1) }),
+            ("another agent", TurnId { who: "Codex".into(), ..turn(1) }),
+        ];
+        for (why, of) in other {
+            let mut seen = Seen::default();
+            seen.note_open(["c1"].into_iter(), base, &turn(1));
+            // The same call id, told open after the telling, is another command: it is counted from its own sight.
+            told_again_in_parts(&mut seen, at, &of, &["c1"]);
+            assert!(!seen.old_enough("c1", at + Duration::from_millis(80), LONG_CALL), "{why}: the earlier time was given to another command");
+            assert!(seen.old_enough("c1", at + Duration::from_millis(5080), LONG_CALL), "{why}: its own pause goes");
+        }
+    }
+
+    #[test]
+    fn a_command_that_is_not_told_open_again_is_not_listed_and_what_was_kept_of_it_goes_after_a_while() {
+        let mut seen = Seen::default();
+        let base = Instant::now();
+        seen.note_open(["c1"].into_iter(), base, &turn(1));
+        let at = base + Duration::from_secs(8);
+        // It ended while the link was away (or failed): the telling does not have it open.
+        told_again_in_parts(&mut seen, at, &turn(1), &[]);
+        assert!(!seen.old_enough("c1", at + Duration::from_secs(1), LONG_CALL), "a command that is not open is not old enough for anything");
+        // Long after, the same call id is told open in the same turn (a call that is told again under its number): it is counted from now, and not from what was kept.
+        let late = at + CARRIED_FOR + Duration::from_secs(1);
+        seen.note_open(["c1"].into_iter(), late, &turn(1));
+        assert!(!seen.old_enough("c1", late + Duration::from_secs(1), LONG_CALL), "what was kept is let go after a while");
+        assert!(seen.old_enough("c1", late + LONG_CALL, LONG_CALL));
+    }
+
+    #[test]
+    fn a_second_telling_before_the_first_is_over_keeps_what_the_first_kept() {
+        let mut seen = Seen::default();
+        let base = Instant::now();
+        seen.note_open(["c1", "c2"].into_iter(), base, &turn(1));
+        let first = base + Duration::from_secs(8);
+        seen.told_again(first);
+        seen.note_open(std::iter::empty(), first, &TurnId::default());
+        // The link breaks again half-way, and the Thread is told again from its start: nothing was open, and what was kept is kept.
+        let second = first + Duration::from_secs(1);
+        seen.told_again(second);
+        seen.note_open(std::iter::empty(), second, &TurnId::default());
+        seen.note_open(["c1"].into_iter(), second + Duration::from_millis(50), &turn(1));
+        assert!(seen.old_enough("c1", second + Duration::from_millis(50), LONG_CALL), "the first command comes back with its time");
+        // The other one is still waited for, for the turn it was in, and it comes back as late as the telling is.
+        seen.note_open(["c1", "c2"].into_iter(), second + Duration::from_millis(90), &turn(1));
+        assert!(seen.old_enough("c2", second + Duration::from_millis(90), LONG_CALL), "the second command comes back with its time too");
+    }
+
+    #[test]
+    fn a_telling_that_is_told_while_commands_are_open_puts_them_with_what_an_earlier_telling_kept_with_the_earlier_time() {
+        let mut seen = Seen::default();
+        let base = Instant::now();
+        seen.note_open(["c1", "c2"].into_iter(), base, &turn(1));
+        let first = base + Duration::from_secs(8);
+        seen.told_again(first);
+        // Only c1 came back before the link broke again, and c2 is still waited for.
+        seen.note_open(["c1"].into_iter(), first + Duration::from_millis(30), &turn(1));
+        let second = first + Duration::from_secs(1);
+        seen.told_again(second);
+        seen.note_open(["c2"].into_iter(), second + Duration::from_millis(30), &turn(1));
+        let after = second + Duration::from_millis(30);
+        assert!(seen.old_enough("c2", after, LONG_CALL), "c2 has its first time: it was kept through both tellings");
+        assert!(!seen.old_enough("c1", after, LONG_CALL), "c1 is not open in the last telling, so nothing of it is old enough");
+    }
+
+    #[test]
+    fn a_command_that_ends_after_the_telling_is_forgotten_and_the_same_id_that_comes_again_starts_from_nothing() {
+        let mut seen = Seen::default();
+        let base = Instant::now();
+        seen.note_open(["c1"].into_iter(), base, &turn(1));
+        let at = base + Duration::from_secs(8);
+        told_again_in_parts(&mut seen, at, &turn(1), &["c1"]);
+        assert!(seen.old_enough("c1", at + Duration::from_millis(80), LONG_CALL));
+        // It ends (the late end of a command that was listed), and the same id comes again in the same turn: nothing of the earlier one is left.
+        seen.note_open(std::iter::empty(), at + Duration::from_secs(1), &turn(1));
+        seen.note_open(["c1"].into_iter(), at + Duration::from_secs(2), &turn(1));
+        assert!(!seen.old_enough("c1", at + Duration::from_secs(3), LONG_CALL));
     }
 }
