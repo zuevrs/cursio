@@ -16,7 +16,9 @@
 //! and leaves the way back of the transfer before it alone. A name that is pointed away after that last look is not followed, since the write is at the place; what stays open is in `target`.
 //!
 //! The way back of a transfer takes the place of the one of the transfer before it, before the file is replaced. A write that is refused after that (the disk is full, a folder stands where the copy of the file is kept) has made no transfer, so
-//! the way back that it kept is taken away and the earlier one is put back (`give_back`), and only while the one in the folder is still the one that it kept: another is a newer transfer's, and is neither taken away nor put over.
+//! the way back that it kept is taken away and the earlier one is put back (`give_back`), and only while the one in the folder is still the one that it kept: another is a newer transfer's, and is neither taken away nor put over. What can be told before it is
+//! told before it, so that the way back of the transfer before this one is not replaced for a write that is known to be refused: a settings file that is read only is refused first, with the words that the writer has for it, and the way back is not written to at all.
+//! A refusal that cannot be told before (the disk is full, a program holds the file for the replacement) still comes after the way back was replaced, and the earlier one is put back only while no program holds the record.
 //!
 //! The state folder is one for every settings file and every window, and the way back in it is one for all of them, so each writer of it works under the turn of the folder (`install::hold`). An apply holds it from before it reads the way back of the transfer
 //! before it until its own is kept or, for a write that is refused, given back; `give_back` and `use_up` hold it for their look at the record and the step that follows it. A newer transfer waits for the turn, so it is never made between a look and a step,
@@ -211,6 +213,11 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, preview: &Preview) -> Resul
         // The last look, before the way back is touched (the one of the transfer before this stays as it is when this is refused): the name must still lead to the place that is written.
         if !target::still_reaches(config_file, &place) {
             return Err(CHANGED.to_string());
+        }
+        // What the writer refuses after this closure, and what can be told before it, is said here, before the way back of the transfer before this one is touched: a file that is read only is the person's, and is not written over. A write that is known
+        // to be refused must not cost that way back its place, which `give_back` can put back only while no program holds the record. The words are the writer's own, and the writer puts the name of the file before them here too.
+        if std::fs::metadata(&place).is_ok_and(|metadata| metadata.permissions().readonly()) {
+            return Err(tr!("is read only, so nothing was changed; make it writable, then try again").to_string());
         }
         // The way back is kept before the file is replaced: a file that cannot be taken back is never written. The one that it takes the place of is read first, for a write that is refused after this: one that cannot be
         // read could not be put back, so the apply is refused here, before it is replaced.

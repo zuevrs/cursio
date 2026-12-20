@@ -4245,6 +4245,7 @@ There is nothing to take back	Откатывать нечего
 What was kept for taking it back is for another settings file, or does not say which one, so nothing was changed	Данные для отката относятся к другому файлу настроек или не указывают, к какому именно, поэтому ничего не изменено
 Your settings changed while this was open, so nothing was written. Open the file again	Ваши настройки изменились, пока это было открыто, поэтому ничего не записано. Откройте файл снова
 `{key}` would not read back as it was asked to be, so nothing was changed	`{key}` не прочитывается так, как требовалось, поэтому ничего не изменено
+is read only, so nothing was changed; make it writable, then try again	доступен только для чтения, поэтому ничего не изменено; сделайте его доступным для записи и повторите попытку
 cannot keep how to take it back: {why}	не удалось сохранить данные для отката: {why}
 it cannot be told which file the settings are in	нельзя определить, в каком файле лежат настройки
 what was kept for taking it back cannot be read ({place})	данные для отката не читаются ({place})

@@ -195,3 +195,24 @@ impl Place {
         std::fs::write(&self.config, change(now)).unwrap();
     }
 }
+
+/// A file that is made read only, and writable again when this goes, so that a test that fails does not leave a file that cannot be cleaned away.
+pub struct ReadOnly(std::path::PathBuf);
+
+impl ReadOnly {
+    pub fn on(file: &std::path::Path) -> ReadOnly {
+        crate::os_fs::set_mode(file, 0o444).expect("the file is made read only");
+        ReadOnly(file.to_path_buf())
+    }
+
+    /// The person makes it writable: what a refusal for it says to do.
+    pub fn off(&self) {
+        crate::os_fs::set_mode(&self.0, 0o644).expect("the file is made writable");
+    }
+}
+
+impl Drop for ReadOnly {
+    fn drop(&mut self) {
+        let _ = crate::os_fs::set_mode(&self.0, 0o644);
+    }
+}

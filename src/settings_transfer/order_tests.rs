@@ -1,8 +1,8 @@
 //! What a press on the switch of a whole part of the preview ticks when the rows of the part do not stand in one
-//! order. Two rows that want one key are both left to the person, whichever stands first; rows that were ticked
-//! before stay ticked; and what is written is what the preview said. The files are of a Mac and of a PC, the PC is
-//! the one that `as_a_pc` makes, and every key, font and number is made up for the test: nothing is registered,
-//! installed or run, and the files are in a folder of the test's own.
+//! order. Two rows that want one key are both left to the person, whichever stands first, and each says that the
+//! other wants it; rows that were ticked before stay ticked; and what is written is what the preview said. The
+//! files are of a Mac and of a PC, the PC is the one that `as_a_pc` makes, and every key, font and number is made up
+//! for the test: nothing is registered, installed or run, and the files are in a folder of the test's own.
 
 use super::allow::Section;
 use super::apply;
@@ -292,10 +292,14 @@ next-pane = ["alt-m"]
         cleared.set_section(Section::Keys, false);
         assert!(cleared.selected().next().is_none());
 
-        // Next pane is ticked, and the other two are not: neither of them is given the key because it came first.
+        // Next pane is ticked, and the other two are not: neither of them is given the key because it came first,
+        // and each of them says that the other wants it.
         let said = after_in_every_order(&cleared, &orders(3), press_all_the_keys);
-        let mut expected: Picture =
-            vec![("next-pane", true, vec![]), ("split-right", false, vec![]), ("split-down", false, vec![])];
+        let mut expected: Picture = vec![
+            ("next-pane", true, vec![]),
+            ("split-right", false, vec!["Split down".to_string()]),
+            ("split-down", false, vec!["Split right".to_string()]),
+        ];
         expected.sort();
         assert_eq!(said, expected);
 
@@ -352,8 +356,11 @@ fn command_and_control_that_are_one_key_on_a_pc_are_left_to_the_person_by_either
             assert!(cleared.rows.iter().all(Row::can_tick), "{next_word} {previous_word}");
             cleared.set_section(Section::Keys, false);
             let said = after_in_every_order(&cleared, &orders(2), press_all_the_keys);
-            let expected: Picture = vec![("next-tab", false, vec![]), ("previous-tab", false, vec![])];
-            assert_eq!(said, expected, "{next_word} and {previous_word}: neither is given the key");
+            let expected: Picture = vec![
+                ("next-tab", false, vec!["Previous tab".to_string()]),
+                ("previous-tab", false, vec!["Next tab".to_string()]),
+            ];
+            assert_eq!(said, expected, "{next_word} and {previous_word}: neither is given the key, and each says that the other wants it");
         }
 
         // The person gives one of them the key: it is theirs in either order, and the other says whose it is.
@@ -393,7 +400,7 @@ fn a_press_on_all_the_keys_of_a_mixed_file_gives_the_same_ticks_in_any_order_and
         assert_eq!(after_in_every_order(&first, &some, press_all_the_keys), picture(&first));
 
         // With the keys cleared, the press ticks Split right. The key that Go to tab 2 has is not taken, and Next tab
-        // and Previous tab want one key, so neither of them is given it.
+        // and Previous tab want one key, so neither of them is given it and each says that the other wants it.
         let mut cleared = first.clone();
         cleared.set_section(Section::Keys, false);
         assert_eq!(ticked_ids(&cleared), ["font_size", "ui_scale"]);
@@ -403,8 +410,8 @@ fn a_press_on_all_the_keys_of_a_mixed_file_gives_the_same_ticks_in_any_order_and
             said.iter().find(|(each, _, _)| *each == id).unwrap_or_else(|| panic!("no row {id}")).clone()
         };
         assert_eq!(said_of("toggle-activity"), ("toggle-activity", false, vec!["Go to tab 2".to_string()]));
-        assert_eq!(said_of("next-tab"), ("next-tab", false, vec![]));
-        assert_eq!(said_of("previous-tab"), ("previous-tab", false, vec![]));
+        assert_eq!(said_of("next-tab"), ("next-tab", false, vec!["Previous tab".to_string()]));
+        assert_eq!(said_of("previous-tab"), ("previous-tab", false, vec!["Next tab".to_string()]));
 
         // The person takes the font that the PC lacks, and applies: the file has what the rows said and what the
         // person had, and a second look finds what was left.
@@ -479,5 +486,214 @@ fn the_order_of_the_lines_of_a_file_changes_nothing_in_what_is_previewed_or_writ
         assert_eq!(chords(now, "split-right"), keys(&["alt-shift-y"]));
         assert_eq!(at(now, "keys", "toggle-activity"), None);
         assert_eq!(at(now, "keys", "quit"), None);
+    });
+}
+
+/// A file that gives Split right, Split down and Split left one key, and Next pane a key that nothing has.
+const THREE_FOR_ONE_KEY: &str = r#"[keys]
+split-right = ["alt-shift-y"]
+split-down = ["alt-shift-y"]
+split-left = ["alt-shift-y"]
+next-pane = ["alt-m"]
+"#;
+
+#[test]
+fn rows_that_a_press_left_for_one_key_name_each_other_until_the_person_ticks_one_of_them_or_clears_the_part() {
+    as_a_pc(|| {
+        let doc = doc_text(
+            r#"[terminal]
+font_size = 13.5
+
+[keys]
+split-right = ["alt-shift-y"]
+split-down = ["alt-shift-y"]
+next-pane = ["alt-m"]
+"#,
+            "windows",
+        );
+        let mut preview = Preview::build(&doc, Some(THIS_PC), None).expect("builds");
+        let keys_said = |preview: &Preview| -> Picture {
+            picture(preview).into_iter().filter(|(id, _, _)| *id != "font_size").collect()
+        };
+        preview.set_section(Section::Keys, false);
+        assert!(preview.rows.iter().filter(|row| row.section == Section::Keys).all(|row| !row.ticked && row.meets.is_empty()), "a part that is cleared says nothing of its rows");
+
+        press_all_the_keys(&mut preview);
+        assert_eq!(ticked_ids(&preview), ["font_size", "next-pane"]);
+        assert_eq!(row_of(&preview, "split-right").meets, ["Split down"]);
+        assert_eq!(row_of(&preview, "split-down").meets, ["Split right"]);
+        assert!(row_of(&preview, "next-pane").meets.is_empty());
+
+        // A second press says the same and gives neither the key.
+        let once = keys_said(&preview);
+        press_all_the_keys(&mut preview);
+        assert_eq!(keys_said(&preview), once);
+
+        // A press on another part leaves what was said of the keys as it was.
+        preview.set_section(Section::Terminal, false);
+        preview.set_section(Section::Terminal, true);
+        assert_eq!(ticked_ids(&preview), ["font_size", "next-pane"]);
+        assert_eq!(keys_said(&preview), once);
+
+        // The person gives Split right the key: it has nothing in its way, and Split down says whose the key is.
+        let (right, down) = (index_of(&preview, "split-right"), index_of(&preview, "split-down"));
+        preview.toggle(right);
+        assert!(preview.rows[right].ticked && preview.rows[right].meets.is_empty());
+        assert!(!preview.rows[down].ticked);
+        assert_eq!(preview.rows[down].meets, ["Split right"]);
+
+        // They let it go again: the key is no one's, and neither row says that the other wants it, as a row that a
+        // person unticked by hand never does.
+        preview.toggle(right);
+        assert!(!preview.rows[right].ticked && !preview.rows[down].ticked);
+        assert!(preview.rows[right].meets.is_empty() && preview.rows[down].meets.is_empty(), "{:?}", keys_said(&preview));
+        assert_eq!(ticked_ids(&preview), ["font_size", "next-pane"]);
+
+        // A press says it again, and a press on none takes what was said away with the ticks.
+        press_all_the_keys(&mut preview);
+        assert_eq!(keys_said(&preview), once);
+        preview.set_section(Section::Keys, false);
+        assert!(preview.rows.iter().filter(|row| row.section == Section::Keys).all(|row| !row.ticked && row.meets.is_empty()), "{:?}", keys_said(&preview));
+        assert_eq!(ticked_ids(&preview), ["font_size"]);
+        preview.toggle(right);
+        assert!(preview.rows[right].ticked && preview.rows[down].meets == ["Split right"], "the key is the person's again");
+    });
+}
+
+#[test]
+fn three_rows_for_one_key_are_all_left_and_each_names_the_other_two_whichever_stands_first() {
+    as_a_pc(|| {
+        let doc = doc_text(THREE_FOR_ONE_KEY, "windows");
+        let mut cleared = Preview::build(&doc, Some(THIS_PC), None).expect("builds");
+        cleared.set_section(Section::Keys, false);
+        // Each names the others in the order of the keymap's table, whichever order the rows stand in.
+        let said = after_in_every_order(&cleared, &orders(4), press_all_the_keys);
+        let mut expected: Picture = vec![
+            ("next-pane", true, vec![]),
+            ("split-right", false, vec!["Split down".to_string(), "Split left".to_string()]),
+            ("split-down", false, vec!["Split right".to_string(), "Split left".to_string()]),
+            ("split-left", false, vec!["Split right".to_string(), "Split down".to_string()]),
+        ];
+        expected.sort();
+        assert_eq!(said, expected);
+
+        // The person gives Split down the key: the other two say that it is its, and neither says the other wants it.
+        let mut picked = cleared.clone();
+        press_all_the_keys(&mut picked);
+        let down = index_of(&picked, "split-down");
+        picked.toggle(down);
+        assert_eq!(ticked_ids(&picked), ["next-pane", "split-down"]);
+        assert_eq!(row_of(&picked, "split-right").meets, ["Split down"]);
+        assert_eq!(row_of(&picked, "split-left").meets, ["Split down"]);
+        // A press on all of them keeps that, in any order.
+        let order = [vec![0, 1, 2, 3], vec![3, 2, 1, 0], vec![2, 0, 3, 1]];
+        let again = after_in_every_order(&picked, &order, press_all_the_keys);
+        assert_eq!(again, picture(&picked));
+    });
+}
+
+#[test]
+fn a_row_that_a_key_of_this_computer_keeps_out_names_that_command_and_not_a_row_that_wants_the_key() {
+    as_a_pc(|| {
+        // The PC's own file gives Go to tab 2 Alt+J: Show agents only and Split right both want it, and it is not theirs.
+        let doc = doc_text("[keys]\ntoggle-activity = [\"alt-j\"]\nsplit-right = [\"alt-j\"]\nnext-pane = [\"alt-m\"]\n", "windows");
+        let mut cleared = Preview::build(&doc, Some(THIS_PC), None).expect("builds");
+        cleared.set_section(Section::Keys, false);
+        let said = after_in_every_order(&cleared, &orders(3), press_all_the_keys);
+        let mut expected: Picture = vec![
+            ("next-pane", true, vec![]),
+            ("split-right", false, vec!["Go to tab 2".to_string()]),
+            ("toggle-activity", false, vec!["Go to tab 2".to_string()]),
+        ];
+        expected.sort();
+        assert_eq!(said, expected);
+    });
+}
+
+#[test]
+fn rows_that_want_one_key_leave_the_rows_that_want_none_of_theirs_and_a_row_that_only_the_left_ones_were_in_the_way_of() {
+    as_a_pc(|| {
+        // Split right is the person's and has Alt+Shift+Y. Split down wants it too, and Alt+Shift+U that Split left wants: Split down is left
+        // for the person's key, and Split left, which only Split down was in the way of, is ticked with the key that nothing else has. Split
+        // down then says both of them, as each has a key that it wants.
+        let doc = doc_text(
+            r#"[keys]
+split-right = ["alt-shift-y"]
+split-down = ["alt-shift-y", "alt-shift-u"]
+split-left = ["alt-shift-u"]
+next-pane = ["alt-m"]
+"#,
+            "windows",
+        );
+        let place = Place::new(Some(THIS_PC));
+        let mut cleared = Preview::build(&doc, place.text().as_deref(), None).expect("builds");
+        cleared.set_section(Section::Keys, false);
+        let right = index_of(&cleared, "split-right");
+        cleared.toggle(right);
+        let said = after_in_every_order(&cleared, &orders(4), press_all_the_keys);
+        let mut expected: Picture = vec![
+            ("next-pane", true, vec![]),
+            ("split-right", true, vec![]),
+            ("split-down", false, vec!["Split right".to_string(), "Split left".to_string()]),
+            ("split-left", true, vec![]),
+        ];
+        expected.sort();
+        assert_eq!(said, expected);
+
+        // What is written is what was ticked, and what was left is not written.
+        let mut preview = cleared.clone();
+        press_all_the_keys(&mut preview);
+        assert_eq!(ticked_ids(&preview), ["next-pane", "split-left", "split-right"]);
+        assert_eq!(apply::apply_in(&place.config, &place.data, &preview).expect("applies").rows, 3);
+        let now = place.text().expect("the file is there");
+        assert_eq!(chords(&now, "split-right"), keys(&["alt-shift-y"]));
+        assert_eq!(chords(&now, "split-left"), keys(&["alt-shift-u"]));
+        assert_eq!(at(&now, "keys", "split-down"), None);
+        let before = problems(THIS_PC);
+        let after = problems(&now);
+        assert!(after.iter().all(|line| before.contains(line)), "the import left a problem in the file: {after:?}");
+    });
+}
+
+#[test]
+fn the_switch_of_a_part_is_on_when_each_row_that_can_be_ticked_is_ticked_or_says_what_is_in_its_way() {
+    as_a_pc(|| {
+        let doc = doc_text(
+            r#"[keys]
+split-right = ["alt-shift-y"]
+split-down = ["alt-shift-y"]
+toggle-activity = ["alt-j"]
+next-pane = ["alt-m"]
+previous-pane = ["alt-n"]
+"#,
+            "windows",
+        );
+        let mut preview = Preview::build(&doc, Some(THIS_PC), None).expect("builds");
+        // The rows of the first look: one of the two for Alt+Shift+Y is given it, and the other says so; Show agents only says whose key it wants.
+        assert!(preview.part_is_ticked(Section::Keys));
+        preview.set_section(Section::Keys, false);
+        assert!(!preview.part_is_ticked(Section::Keys), "nothing is ticked");
+        // A press on the switch ticks what can be ticked and leaves the rest with what is in its way: the switch is on, and a press on it again clears the part.
+        press_all_the_keys(&mut preview);
+        assert_eq!(ticked_ids(&preview), ["next-pane", "previous-pane"]);
+        assert!(preview.part_is_ticked(Section::Keys));
+        preview.set_section(Section::Keys, false);
+        assert!(!preview.part_is_ticked(Section::Keys) && preview.selected().next().is_none());
+        // A row that the person unticked has nothing in its way, so the switch is off until it is ticked again.
+        press_all_the_keys(&mut preview);
+        let pane = index_of(&preview, "next-pane");
+        preview.toggle(pane);
+        assert!(!preview.part_is_ticked(Section::Keys));
+        preview.toggle(pane);
+        assert!(preview.part_is_ticked(Section::Keys));
+        // Nothing that can be ticked is ticked, though every row says what is in its way: the press has done nothing, and the switch is off.
+        let rivals = doc_text("[keys]\nsplit-right = [\"alt-shift-y\"]\nsplit-down = [\"alt-shift-y\"]\n", "windows");
+        let mut only = Preview::build(&rivals, Some(THIS_PC), None).expect("builds");
+        only.set_section(Section::Keys, false);
+        press_all_the_keys(&mut only);
+        assert!(only.selected().next().is_none() && only.rows.iter().all(|row| !row.meets.is_empty()));
+        assert!(!only.part_is_ticked(Section::Keys));
+        // A part that has no row that can be ticked is as it was: on.
+        assert!(only.part_is_ticked(Section::Terminal));
     });
 }

@@ -39,7 +39,7 @@ fn a_refused_transfer_whose_way_back_stays_says_what_refused_it_and_then_that_th
 #[cfg(windows)]
 mod held {
     use super::super::apply::{self, Fault, Undone};
-    use super::super::fixtures_tests::{Place, doc_text};
+    use super::super::fixtures_tests::{Place, ReadOnly, doc_text};
     use super::super::preview::Preview;
     use super::{LEFT, WHY};
     use crate::testkit::atomic_file::kit::{DISK_FULL, WRITE_CUT, WriteCut};
@@ -206,6 +206,45 @@ mod held {
         assert_eq!(apply::undo_in(&place.config, &place.data), Ok(Undone { restored: 2, kept: 0 }));
         assert_eq!((at(&place, "theme"), at(&place, "ui_scale")), (Some(Value::String("dark".into())), Some(Value::Integer(100))));
         assert_eq!(apply::undo_in(&place.config, &place.data), Err(Fault::NothingToUndo));
+    }
+
+    /// What the writer says of a settings file that is read only, after the name of the file.
+    const READ_ONLY: &str = "is read only, so nothing was changed; make it writable, then try again";
+
+    /// A second transfer that is refused for two causes at once, a settings file that is read only and a way back that a program holds, is told the first of them, before the way back is asked for anything; the person mends it, and is
+    /// told the other; and when that is mended too and the file is brought in again it is made, once, with a way back of its own. Neither refusal changes the file or the way back of the first transfer.
+    #[test]
+    fn a_second_transfer_to_a_read_only_file_while_the_way_back_is_held_is_told_each_cause_as_it_is_mended_and_is_made_once() {
+        let place = Place::new(Some(FIRST));
+        transfer(&place);
+        let (record, kept, made) = (place.data.join(RECORD), kept_way_back(&place.data), text(&place));
+        let preview = later(&place);
+        let held = hold_for_reading(&record);
+        let file = ReadOnly::on(&place.config);
+        let unchanged = |place: &Place| (text(place), kept_way_back(&place.data), names_in(&place.data)) == (made.clone(), kept.clone(), vec![RECORD.to_string()]);
+
+        let refused = apply::apply_in(&place.config, &place.data, &preview);
+        let Err(Fault::Words(said)) = refused else { panic!("a file that is read only is told in words: {refused:?}") };
+        assert!(said.ends_with(READ_ONLY) && !said.contains("take it back"), "the file is told first: {said}");
+        assert!(unchanged(&place), "the file and the way back are as they were");
+
+        file.off();
+        let refused = apply::apply_in(&place.config, &place.data, &preview);
+        let Err(Fault::Words(said)) = refused else { panic!("a way back that cannot be kept is told in words: {refused:?}") };
+        assert!(said.contains("cannot keep how to take it back") && !said.contains("read only"), "the way back is told next: {said}");
+        assert!(unchanged(&place), "nothing was written, and nothing is left beside the way back");
+
+        drop(held);
+        let retry = later(&place);
+        apply::apply_in(&place.config, &place.data, &retry).expect("applies once both are mended");
+        assert_ne!(kept_way_back(&place.data), kept, "the way back is the one of the second transfer");
+        for stale in [&preview, &retry] {
+            assert_eq!(apply::apply_in(&place.config, &place.data, stale), Err(Fault::Changed), "pressing Apply again makes nothing twice");
+        }
+        assert_eq!(names_in(&place.data), [RECORD]);
+        assert_eq!(apply::undo_in(&place.config, &place.data), Ok(Undone { restored: 1, kept: 0 }));
+        assert_eq!((at(&place, "theme"), at(&place, "ui_scale")), (Some(Value::String("nord".into())), Some(Value::Integer(110))), "the first transfer stands as it was made");
+        assert_eq!(apply::undo_in(&place.config, &place.data), Err(Fault::NothingToUndo), "a way back is used once");
     }
 
     #[test]

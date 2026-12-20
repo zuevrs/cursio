@@ -11,7 +11,7 @@
 //! has it, so that a newer transfer is not made between its look at the way back and the step that follows it.
 
 use super::apply::{self, Fault, Undone};
-use super::fixtures_tests::{Place, doc_text};
+use super::fixtures_tests::{Place, ReadOnly, doc_text};
 use super::preview::Preview;
 use super::target::{self, told};
 use crate::testkit::atomic_file::kit::{DISK_FULL, WRITE_CUT, WriteCut};
@@ -428,6 +428,80 @@ fn a_second_transfer_that_changes_nothing_leaves_the_way_back_of_the_first_alone
     assert_eq!(apply::apply_in(&first.config, &first.data, &again), Err(Fault::Nothing));
     assert_eq!((text(&first), kept_way_back(&first.data)), (made, kept));
     assert_eq!(apply::undo_in(&first.config, &first.data), Ok(Undone { restored: keys, kept: 0 }));
+}
+
+/// What the writer says of a settings file that is read only, after the name of the file.
+const READ_ONLY: &str = "is read only, so nothing was changed; make it writable, then try again";
+
+/// A transfer that the writer is going to refuse, because the file is read only, is refused before the way back of the transfer before it is touched: the first write of the old order, which was the way back, is not made (the cut that
+/// is set for it is still there), the way back is the very one that was kept, and the words are the writer's own. The person makes the file writable and brings the file in again (the sheet that refused has only Close): the
+/// transfer is made once, with a way back of its own, and Apply pressed with either preview makes nothing twice.
+#[test]
+fn a_second_transfer_to_a_read_only_file_is_refused_before_the_way_back_of_the_first_is_touched_and_is_made_once_when_the_file_is_writable() {
+    let first = Place::new(Some(FIRST));
+    transfer(&first.config, &first.data);
+    let (kept, made) = (kept_way_back(&first.data), text(&first));
+    let later = later_preview(&first);
+    let guard = ReadOnly::on(&first.config);
+
+    // What the writer says of such a file is the end of what the transfer says.
+    let writer = crate::install::rewrite_keeping_first(&first.config, |_| Ok(Some("theme = \"x\"\n".to_string()))).expect_err("the writer refuses a file that is read only");
+    assert!(writer.ends_with(READ_ONLY), "{writer}");
+
+    // A write to the state folder would meet this cut: none is made.
+    cut_after(0, 0);
+    let result = apply::apply_in(&first.config, &first.data, &later);
+    assert!(!was_met(), "the way back was written to, though the file was known to be refused: {result:?}");
+    let Err(Fault::Words(said)) = result else { panic!("a file that is read only is told in words: {result:?}") };
+    assert!(said.ends_with(READ_ONLY) && said.contains("config.toml"), "{said}");
+    assert!(!said.contains("take it back"), "it is not the way back that refuses: {said}");
+    assert_eq!((text(&first), kept_way_back(&first.data), names_in(&first.data)), (made.clone(), kept.clone(), vec![RECORD.to_string()]), "the file and the way back are as they were, and nothing is left beside it");
+
+    // The same words, said again, for the same file.
+    assert_eq!(apply::apply_in(&first.config, &first.data, &later), Err(Fault::Words(said)));
+
+    // The person makes it writable and brings the file in again: a preview is made from the file as it is, and the transfer is made, once.
+    guard.off();
+    let retry = later_preview(&first);
+    let done = apply::apply_in(&first.config, &first.data, &retry).expect("applies once the file is writable");
+    assert_eq!(done.rows, 1);
+    let now = text(&first);
+    assert_eq!((at(&now, "theme"), at(&now, "ui_scale")), (Some(Value::String("nord".into())), Some(Value::Integer(125))));
+    assert_eq!(now.matches("ui_scale").count(), 1, "the key is there once:\n{now}");
+    assert!(now.contains("# the first file") && now.contains("local_note = \"first\""), "the words of the file are as they were:\n{now}");
+    assert_ne!(kept_way_back(&first.data), kept, "the way back is the one of the second transfer");
+    assert_eq!((written(&first.data), names_in(&first.data)), (1, vec![RECORD.to_string()]));
+    // Apply pressed again, with the preview of the first try or of the second, makes nothing twice: the file is not the one that either was made from.
+    for stale in [&later, &retry] {
+        assert_eq!(apply::apply_in(&first.config, &first.data, stale), Err(Fault::Changed));
+        assert_eq!((text(&first), written(&first.data), names_in(&first.data)), (now.clone(), 1, vec![RECORD.to_string()]));
+    }
+
+    // The way back is the second transfer's and is used once; the first transfer stands as it was made, and its way back is not given back after it.
+    assert_eq!(apply::undo_in(&first.config, &first.data), Ok(Undone { restored: 1, kept: 0 }));
+    let back = text(&first);
+    assert_eq!((at(&back, "theme"), at(&back, "ui_scale")), (Some(Value::String("nord".into())), Some(Value::Integer(110))), "the first transfer stands as it was made");
+    assert!(back.contains("# the first file") && back.contains("local_note = \"first\""), "the words of the file are as they were:\n{back}");
+    assert_eq!(apply::undo_in(&first.config, &first.data), Err(Fault::NothingToUndo), "a way back is used once");
+}
+
+/// An undo of a settings file that is read only is refused by the writer in its own words: nothing is written, and the way back is not used up, so that the same undo made once the file is writable puts the keys back, once.
+#[test]
+fn an_undo_that_is_refused_for_a_read_only_file_leaves_the_way_back_for_the_undo_that_is_asked_when_it_is_writable() {
+    let place = Place::new(Some(FIRST));
+    transfer(&place.config, &place.data);
+    let (kept, keys, made) = (kept_way_back(&place.data), written(&place.data), text(&place));
+    let guard = ReadOnly::on(&place.config);
+    let refused = apply::undo_in(&place.config, &place.data);
+    let Err(Fault::Words(said)) = refused else { panic!("a file that is read only is told in words: {refused:?}") };
+    assert!(said.ends_with(READ_ONLY) && said.contains("config.toml"), "{said}");
+    assert_eq!((text(&place), kept_way_back(&place.data), names_in(&place.data)), (made, kept, vec![RECORD.to_string()]), "the file and the way back are as they were");
+    guard.off();
+    assert_eq!(apply::undo_in(&place.config, &place.data), Ok(Undone { restored: keys, kept: 0 }));
+    let now = text(&place);
+    assert_eq!((at(&now, "theme"), at(&now, "ui_scale")), (Some(Value::String("dark".into())), Some(Value::Integer(100))));
+    assert!(names_in(&place.data).is_empty(), "the way back is gone once it is used");
+    assert_eq!(apply::undo_in(&place.config, &place.data), Err(Fault::NothingToUndo), "and it is used once");
 }
 
 #[test]

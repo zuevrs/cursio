@@ -566,7 +566,7 @@ impl SettingsView {
     /// The head of a part of the preview, with the tick that takes all of its rows or none.
     fn transfer_section_head(&self, section: Section, preview: &Preview, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let all = preview.rows.iter().filter(|row| row.section == section && row.can_tick()).all(|row| row.ticked);
+        let all = preview.part_is_ticked(section);
         let name = format!("transfer-section-{}", section.word());
         let tick = self.switched(
             SharedString::from(name.clone()).into(),

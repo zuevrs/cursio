@@ -5,7 +5,7 @@
 //! A row that changes nothing is not a row; it is counted. A row that cannot be applied here has no tick and says why. A row that can is ticked unless the person has reason to look at it first: a key that
 //! comes over by changing Command for Control or the other way (the file never does that for them, so it is theirs to tick), and a setting that points at a font this computer does not have. A tick that would
 //! give a key to a command while another has it is not given: the commands that have the key now, in this computer's file and in the rows that are ticked, are named instead. A press that ticks a whole part
-//! does not choose between two rows that want one key: neither is ticked, and the person ticks the one they mean.
+//! does not choose between two rows that want one key: neither is ticked, each names the other as a row names a command that has its key, and the person ticks the one they mean.
 //!
 //! Nothing here reads or writes a file. The caller gives the text of this computer's `config.toml` as it is, and `apply.rs` later checks that it still is.
 
@@ -50,8 +50,11 @@ pub struct Row {
     pub notes: Vec<String>,
     /// Why it cannot be applied here; it is shown and has no tick.
     pub blocked: Option<String>,
-    /// The commands that have a key it would take (a key of this computer's file, or of another row that is ticked): while there is one, it is not ticked.
+    /// The commands that have a key it would take (a key of this computer's file, or of another row that is ticked): while there is one, it is not ticked. A row that a press on its whole part left
+    /// with other rows that want one of its keys names their commands until a tick is given or taken away on one of them.
     pub meets: Vec<String>,
+    /// The commands of the rows that a press on the whole part left unticked together with this one, because each wants a key that the others want and the press does not choose between them.
+    left_with: Vec<&'static str>,
     pub ticked: bool,
 }
 
@@ -127,6 +130,7 @@ impl Preview {
             notes,
             blocked: None,
             meets: Vec::new(),
+            left_with: Vec::new(),
             ticked,
         });
     }
@@ -178,6 +182,7 @@ impl Preview {
             notes,
             blocked,
             meets: Vec::new(),
+            left_with: Vec::new(),
             ticked,
         });
     }
@@ -209,7 +214,8 @@ impl Preview {
         found
     }
 
-    /// Takes the tick off every row that would meet a key, and says which commands it would meet: after a tick is given or taken away.
+    /// Takes the tick off every row that would meet a key, and says which commands it would meet: after a tick is given or taken away. A row that has none in its way, and that a press on its whole part left
+    /// with rows that want one of its keys, names the commands of those instead.
     fn refresh(&mut self) {
         loop {
             let mut changed = false;
@@ -228,11 +234,19 @@ impl Preview {
                 break;
             }
         }
+        for at in 0..self.rows.len() {
+            let row = &self.rows[at];
+            if !row.ticked && row.meets.is_empty() && !row.left_with.is_empty() {
+                self.rows[at].meets = self.titles_of(&self.rows[at].left_with);
+            }
+        }
     }
 
-    /// Ticks or unticks the row `at`. A row that cannot be applied, or that would meet a key that something has, stays unticked.
+    /// Ticks or unticks the row `at`. A row that cannot be applied, or that would meet a key that something has, stays unticked. A tick given or taken away is the person's word on the row and on the rows that a
+    /// press on its whole part left with it, so what the press said of them is not said any more.
     pub fn toggle(&mut self, at: usize) {
         let Some(row) = self.rows.get_mut(at) else { return };
+        let was = row.ticked;
         if row.ticked {
             row.ticked = false;
         } else if row.can_tick() {
@@ -241,28 +255,68 @@ impl Preview {
                 self.rows[at].ticked = false;
             }
         }
+        if self.rows[at].ticked != was {
+            self.release(at);
+        }
         self.refresh();
     }
 
-    /// Ticks every row of a section that can be, or unticks them all. Ticking all does not choose between rows: of two rows that want one key neither is ticked, whichever comes first, and a row that was
-    /// ticked before stays ticked, so that a key that a person gave a row is theirs.
+    /// Ticks every row of a section that can be, or unticks them all. Ticking all does not choose between rows: of two rows that want one key neither is ticked, whichever comes first, each names the other,
+    /// and a row that was ticked before stays ticked, so that a key that a person gave a row is theirs.
     pub fn set_section(&mut self, section: Section, on: bool) {
         if on {
             self.tick_the_rows_that_meet_nothing(section);
         } else {
-            for row in self.rows.iter_mut().filter(|row| row.section == section) {
-                row.ticked = false;
+            for at in (0..self.rows.len()).filter(|&at| self.rows[at].section == section).collect::<Vec<_>>() {
+                self.release(at);
+                self.rows[at].ticked = false;
             }
         }
         self.refresh();
     }
 
+    /// Whether the tick at the head of a part is on: something of the part is ticked, and each row of it that can be ticked is ticked or says what is in its way. A row that is kept out by a key that another
+    /// command has, or that a press left for the person, does not turn the tick off, so a press on the tick clears the part. A part with no row that can be ticked is on.
+    pub fn part_is_ticked(&self, section: Section) -> bool {
+        let mut rows = self.rows.iter().filter(|row| row.section == section && row.can_tick()).peekable();
+        rows.peek().is_none() || (self.rows.iter().any(|row| row.section == section && row.ticked) && rows.all(|row| row.ticked || !row.meets.is_empty()))
+    }
+
+    /// Takes back what a press on a whole part said of the row `at`, and of the rows that it was left with, who no longer say that the row wants a key that they want.
+    fn release(&mut self, at: usize) {
+        self.rows[at].left_with.clear();
+        if let What::Keys { command, .. } = &self.rows[at].what {
+            let id = command.id;
+            for row in &mut self.rows {
+                row.left_with.retain(|other| *other != id);
+            }
+        }
+    }
+
+    /// The titles of the rows for the commands `ids`, in that order.
+    fn titles_of(&self, ids: &[&'static str]) -> Vec<String> {
+        ids.iter().filter_map(|id| self.rows.iter().find(|row| matches!(&row.what, What::Keys { command, .. } if command.id == *id))).map(|row| row.title.clone()).collect()
+    }
+
+    /// The commands of the rows of keys that have these titles, in that order.
+    fn commands_titled(&self, titles: &[String]) -> Vec<&'static str> {
+        titles
+            .iter()
+            .filter_map(|title| self.rows.iter().find_map(|row| match &row.what {
+                What::Keys { command, .. } if row.title == *title => Some(command.id),
+                _ => None,
+            }))
+            .collect()
+    }
+
     /// Ticks the rows of `section` that have no tick and can have one, then takes the tick back from the rows that meet a key. A row that meets the same command whether the rows of this press are ticked or
     /// not (a key of this computer's file or of a row that was ticked before, a Send key) can never be ticked, and goes first with every other such row; the rows that were only in its way stay ticked.
-    /// When there is no such row, the rows that meet are in each other's way and go together, so that the place of a row does not decide which of two gets the key.
+    /// When there is no such row, the rows that meet are in each other's way and go together, so that the place of a row does not decide which of two gets the key; each of them is left with the commands of the
+    /// rows that it was in the way of, and says them (`refresh`).
     fn tick_the_rows_that_meet_nothing(&mut self, section: Section) {
         let mut offered: Vec<usize> = (0..self.rows.len()).filter(|&at| self.rows[at].section == section && !self.rows[at].ticked && self.rows[at].can_tick()).collect();
         for &at in &offered {
+            self.release(at);
             self.rows[at].ticked = true;
         }
         loop {
@@ -276,7 +330,13 @@ impl Preview {
                     never.push(*at);
                 }
             }
-            let left: Vec<usize> = if never.is_empty() { met.iter().map(|(at, _)| *at).collect() } else { never };
+            let together = never.is_empty();
+            let left: Vec<usize> = if together { met.iter().map(|(at, _)| *at).collect() } else { never };
+            if together {
+                for (at, meets) in &met {
+                    self.rows[*at].left_with = self.commands_titled(meets);
+                }
+            }
             for &at in &left {
                 self.rows[at].ticked = false;
             }
