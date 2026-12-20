@@ -559,45 +559,75 @@ pub fn pitch() -> f32 {
     f32::from(crate::scale::px(row_height()))
 }
 
-/// The row at the top of a list that is scrolled, and how far into that row the list is, to be put back where it is after the rows are made again. The library keeps a scroll as points
-/// from the first row, so a row that comes in above the one that is looked at (a burst of files made in a folder that is higher up, or a folder read again) moves what is on the screen
-/// by as many rows as came in, and the person has lost the place.
+/// The rows that a list keeps still when its rows are made again, and how far each was from the top of the list's window. The library keeps a scroll as points from the first row, so a row that
+/// comes in above what is looked at (a burst of files made in a folder that is higher up, or a folder read again) moves what is on the screen by as many rows as came in, and the person has lost
+/// the place. What is looked at is the picked row, when the window shows it (it is the file that was just clicked, and may be about to be pressed again), and else the row at the top.
 #[derive(Clone, Debug)]
 pub struct Anchor {
+    /// The rows to keep still, the one that is looked at most first: the list puts back the first that it still has.
+    rows: Vec<Held>,
+    /// How tall the window on the rows was, which a list that is at its top is held to.
+    viewport: f32,
+    /// The list was at its top, where rows that come in above show, and the picked row is only kept from being pushed out of the window.
+    at_top: bool,
+}
+
+/// A row that is kept still, and how far the top of the window was below the top of the row: more than nothing for the row at the top (a part of it was scrolled out of sight), and less than nothing for
+/// a row lower down in the window.
+#[derive(Clone, Debug)]
+struct Held {
     id: SharedString,
     inside: f32,
 }
 
 impl Anchor {
-    /// Where the list is scrolled to now. None for a list at its top, or one that holds no row at that place: a list at its top has no place to keep, and stays there as rows come in.
+    /// What the list keeps still now. None for a list that is at its top and shows no picked row, or one that holds no row at that place: a list at its top has no place to keep, and stays there
+    /// as rows come in. A list that has not been drawn has no window (`reading`), so it has no picked row in it either.
     pub fn of(list: &TreeState) -> Option<Anchor> {
-        let (top, _) = reading(list.scroll_handle());
-        if top <= 0.0 {
-            return None;
-        }
+        let (top, viewport) = reading(list.scroll_handle());
         let pitch = pitch();
-        let at = (top / pitch).floor() as usize;
-        let entry = list.entry(at)?;
-        Some(Anchor { id: entry.item().id.clone(), inside: top - at as f32 * pitch })
+        let mut rows = Vec::new();
+        if viewport > 0.0
+            && let Some(at) = list.selected_index()
+            && (at + 1) as f32 * pitch > top
+            && (at as f32) * pitch < top + viewport
+            && let Some(entry) = list.entry(at)
+        {
+            rows.push(Held { id: entry.item().id.clone(), inside: top - at as f32 * pitch });
+        }
+        if top > 0.0 {
+            let at = (top / pitch).floor();
+            if let Some(entry) = list.entry(at as usize) {
+                rows.push(Held { id: entry.item().id.clone(), inside: top - at * pitch });
+            }
+        }
+        (!rows.is_empty()).then_some(Anchor { rows, viewport, at_top: top <= 0.0 })
     }
 
-    /// Puts the row back at the place it was at, when the list still has it. A row that is gone leaves the scroll where it is, as the library has it.
+    /// Puts the first row that the list still has back at the place it was at. A list that was at its top stays there while the picked row is in its window, and is scrolled only as far as keeps
+    /// it in. Rows that are all gone leave the scroll where it is, as the library has it.
     pub fn keep(&self, list: &TreeState) {
-        let Some(at) = list.index_of(&self.id) else { return };
-        let top = at as f32 * pitch() + self.inside;
+        let pitch = pitch();
+        let Some((at, inside)) = self.rows.iter().find_map(|held| Some((list.index_of(&held.id)?, held.inside))) else { return };
+        let top = if self.at_top {
+            // The row that is below the window now is brought to its foot, which is as little as shows it.
+            ((at + 1) as f32 * pitch - self.viewport).max(0.0)
+        } else {
+            at as f32 * pitch + inside
+        };
         list.scroll_handle().0.borrow().base_handle.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-top)));
     }
 
-    /// The row at the top of the list.
+    /// The row that is kept still first.
     #[cfg(test)]
     pub fn row(&self) -> &SharedString {
-        &self.id
+        &self.rows[0].id
     }
 
-    /// How many points of that row are scrolled out of sight.
+    /// How many points that row is above the top of the window (a row at the top: how much of it is scrolled out of sight; a row lower down: less than nothing).
     #[cfg(test)]
     pub fn inside(&self) -> f32 {
-        self.inside
+        self.rows[0].inside
     }
 }
 

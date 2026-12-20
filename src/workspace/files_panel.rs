@@ -606,17 +606,19 @@ impl Workspace {
             }
             return;
         };
-        let mut another = false;
+        let (mut another, mut taken_back) = (false, false);
         match self.files.tree.as_mut() {
             Some(tree) if tree.root() == root => tree.reveal(&shown_cwd),
             _ => {
                 // What git leaves out is listed or not as the key `show_ignored_files` says (`show_ignored_changed` tells a tree that is already made). The tree of a folder that was left a moment ago is
-                // taken back as it stood, with the folders it had open (`files_memory`), and the next tick reads them again.
+                // taken back as it stood, with the folders it had open (`files_memory`), and read again below: nothing heard the disk while it was away.
                 let show_ignored = self.config.show_ignored_files;
                 if let Some(left) = self.files.tree.take() {
                     self.files.tree_memory.keep_tree(left);
                 }
-                let mut tree = self.files.tree_memory.take_tree(&root, show_ignored).unwrap_or_else(|| files::Tree::new_with(root, show_ignored));
+                let kept = self.files.tree_memory.take_tree(&root, show_ignored);
+                taken_back = kept.is_some();
+                let mut tree = kept.unwrap_or_else(|| files::Tree::new_with(root, show_ignored));
                 tree.reveal(&shown_cwd);
                 self.files.tree = Some(tree);
                 // The root row that was folded was another folder's: the tree of this one is open.
@@ -637,6 +639,11 @@ impl Workspace {
             self.files.changes_at = None;
             self.files.changed_only = false;
             self.ask_changes(cx);
+            // A tree that was put away is as old as the time it was away, and the files that were made or renamed meanwhile are found now, not when the slow timer comes (the list is made again
+            // around the row that is looked at, so what comes in does not move it).
+            if taken_back {
+                self.refresh_local_in_background(cx);
+            }
         }
         // The list is where the person left it for this folder; where he never did, the pane's own folder should be in view, and a folder with no row to show (the root) begins at its top
         // and not where the list of the folder before it was left.
@@ -1964,6 +1971,11 @@ mod files_perf_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "files_burst_tests.rs"]
 mod files_burst_tests;
+
+// The same in a big project, in a window that is drawn: the picked row kept in sight, a project left while it is read, and the files of each Thread through both.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "files_burst_large_tests.rs"]
+mod files_burst_large_tests;
 
 // A folder that a person opens or shuts moves over a moment while the tree itself stays whole, and where motion is not wanted it opens at once.
 #[cfg(all(test, feature = "offscreen"))]
