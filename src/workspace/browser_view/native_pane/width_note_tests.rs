@@ -2,10 +2,13 @@
 //! wide as the width of the tab, which a preset, a typed width, a reload and a try again leave as it was chosen. A window of the test platform with a stand-in for the system's web view that keeps
 //! the rectangle it was put in; the stand-in page says its window as that rectangle over its zoom, as the system's view does, and no page runs. What the note says is read from the clipboard, where a pick
 //! in a tab with no Thread leaves it. On the Mac, where the pick is made.
+//!
+//! At a zoom that is not 1 the frame is whole points and the page can read a pixel more or less than the width that was chosen (`width::frame`), whichever whole number its engine gives its window. The note
+//! keeps what the page read at the click, at every zoom, through a reload, and when the width or the zoom is changed between the click and the answer; the width that was chosen is the tab's and is not put in.
 use super::scene_tests::{Went, press};
 use super::width_tests::{choose, put, roomy};
 use super::*;
-use crate::browser::native::model::Change;
+use crate::browser::native::model::{Change, ZOOM_STEPS};
 use crate::browser::native::width::PageWidth;
 use crate::workspace::float_window_tests::settle;
 use crate::workspace::popover_kit as kit;
@@ -121,4 +124,136 @@ fn the_note_of_a_picked_element_has_the_width_that_was_chosen_through_a_preset_a
     let (window, told) = picks(cx, handle, &ws, &went);
     assert_eq!((window.0, told), (card.2.round() as u32, window), "the panel's width is the width of the place");
     assert_eq!(width_known(cx, &ws), (PageWidth::Panel, Some((window.0, true))));
+}
+
+/// A page that has loaded in the front tab, so that a pick can be asked of it.
+fn a_loaded_page(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>) -> TabId {
+    press(cx, handle, "escape");
+    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.native_navigate(ADDRESS.to_string(), window, cx))).expect("the window is open");
+    let (tab, _) = tab_and_nonce(cx, ws);
+    say(cx, ws, tab, Change::Url(ADDRESS.to_string()));
+    say(cx, ws, tab, Change::Loading(false));
+    settle(cx, handle);
+    tab
+}
+
+/// The window that the stand-in's page has before the system makes it a whole number of CSS pixels: the rectangle that its view was last put in over the zoom it was told.
+fn its_window_exactly(went: &Went) -> (f64, f64) {
+    let (_, _, wide, tall) = put(went);
+    let zoom = went.zoomed.borrow().last().copied().unwrap_or(1.0);
+    (f64::from(wide) / zoom, f64::from(tall) / zoom)
+}
+
+/// The tab's zoom as the window keeps it.
+fn zoom_now(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> f64 {
+    cx.update(|cx| ws.read(cx).native_tab().map(|tab| tab.page.zoom)).expect("a tab is in front")
+}
+
+/// The page is zoomed to `zoom`, a step of the Browser's own at a time.
+fn zoom_to(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, zoom: f64) {
+    for _ in 0..ZOOM_STEPS.len() {
+        let now = zoom_now(cx, ws);
+        if (now - zoom).abs() < 0.001 {
+            break;
+        }
+        let by = if zoom > now { 1 } else { -1 };
+        handle.update(cx, |_, _, cx| ws.update(cx, |ws, cx| ws.native_zoom(by, cx))).expect("the window is open");
+    }
+    settle(cx, handle);
+    assert!((zoom_now(cx, ws) - zoom).abs() < 0.001, "the page is zoomed to {zoom}");
+}
+
+/// The person presses Select element: what is on the clipboard from the pick before is put away, so that a pick that came to nothing is not read as this one.
+fn presses_select(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(String::new())));
+    kit::click(cx, handle, "browser-", "browser-annotate");
+}
+
+/// The page answers the pick with the window it read for itself when the element was clicked; the viewport that the note says comes back.
+fn the_page_answers(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, window: (u32, u32)) -> (u32, u32) {
+    let (tab, nonce) = tab_and_nonce(cx, ws);
+    let said = the_page_says_an_element_was_picked(&nonce, window);
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.native_script_said(tab, &said, cx)));
+    settle(cx, handle);
+    let note = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text())).expect("the note is on the clipboard");
+    viewport_in(&note)
+}
+
+#[gpui_kit::test]
+fn the_note_of_a_picked_element_says_the_window_the_page_read_at_every_zoom_and_not_the_width_that_was_asked(cx: &mut TestAppContext) {
+    let (_guard, handle, ws, went) = roomy(cx);
+    a_loaded_page(cx, handle, &ws);
+    let mut off = 0;
+    for chosen in [PageWidth::Phone, PageWidth::Tablet, PageWidth::chosen(500)] {
+        choose(cx, handle, &ws, chosen);
+        // Zooms out and in, with and without room for the frame; `width.rs` goes through every step of the Browser's.
+        for zoom in [0.67, 0.75, 1.0, 1.25, 1.5, 2.0] {
+            zoom_to(cx, handle, &ws, zoom);
+            let card = cx.update(|cx| ws.read(cx).browser.area.get());
+            let (wide, tall) = its_window_exactly(&went);
+            let (width, known) = width_known(cx, &ws);
+            assert_eq!(width, chosen, "the width is the tab's and a zoom leaves it");
+            let (css, fits) = known.expect("the page has a size");
+            if fits {
+                assert_eq!(Some(css), chosen.css(), "{chosen:?} at {zoom}: a page that has the width is told as the width asked");
+                // Half a point of the frame's whole points, and the point that a card may be short of the frame and still be said to have it.
+                assert!((wide - f64::from(css)).abs() <= 1.5 / zoom + 1e-6, "{chosen:?} at {zoom}: laid out at {wide} for {css}");
+            } else {
+                assert_eq!(put(&went).2, card.2, "{chosen:?} at {zoom}: a page that has not the width has the whole place");
+                assert_eq!(css, (f64::from(card.2) / zoom).round() as u32, "{chosen:?} at {zoom}: and is told as the width that the place makes");
+            }
+            // The page reads a whole number of CSS pixels, the nearest to its window or the one below it, as its engine gives it; the note has the one that was read, whichever it is.
+            for read in [wide.round() as u32, (wide + 1e-6).floor() as u32] {
+                presses_select(cx, handle);
+                let told = the_page_answers(cx, handle, &ws, (read, tall.round() as u32));
+                assert_eq!(told.0, read, "{chosen:?} at {zoom}: the note has the width that the page read, not the {css} that the window tells");
+            }
+            off += usize::from(fits && wide.round() as u32 != css);
+        }
+        zoom_to(cx, handle, &ws, 1.0);
+    }
+    assert!(off > 0, "the zooms of the Browser have pages that read a width other than the one that was chosen");
+}
+
+#[gpui_kit::test]
+fn a_note_keeps_what_the_page_read_when_the_width_or_the_zoom_changed_before_it_answered_and_when_the_page_was_loaded_again(cx: &mut TestAppContext) {
+    let (_guard, handle, ws, went) = roomy(cx);
+    let tab = a_loaded_page(cx, handle, &ws);
+    choose(cx, handle, &ws, PageWidth::Tablet);
+    zoom_to(cx, handle, &ws, 0.67);
+    let window_now = |went: &Went| {
+        let (wide, tall) = its_window_exactly(went);
+        (wide.round() as u32, tall.round() as u32)
+    };
+    let read = window_now(&went);
+
+    // The pick is on and the width is changed before the page answers: the answer is what the page read at the click, and the width chosen after it is not put in.
+    presses_select(cx, handle);
+    choose(cx, handle, &ws, PageWidth::Phone);
+    assert_ne!(window_now(&went), read, "the window is another one now");
+    assert_eq!(the_page_answers(cx, handle, &ws, read), read, "the note has the window of the click, not the one of the width chosen since");
+    assert_eq!(width_known(cx, &ws).0, PageWidth::Phone);
+    presses_select(cx, handle);
+    let phone = window_now(&went);
+    assert_eq!(the_page_answers(cx, handle, &ws, phone), phone, "and the next pick has the window that the page has now");
+
+    // The same where the zoom is what is changed between the click and the answer.
+    choose(cx, handle, &ws, PageWidth::Tablet);
+    let read = window_now(&went);
+    presses_select(cx, handle);
+    zoom_to(cx, handle, &ws, 1.0);
+    assert_ne!(window_now(&went), read, "the window is another one now");
+    assert_eq!(the_page_answers(cx, handle, &ws, read), read, "the zoom that came after the click is not put in");
+
+    // A reload at a zoom is the same page in the same window, and the note has what it reads.
+    zoom_to(cx, handle, &ws, 0.67);
+    let before = window_now(&went);
+    handle.update(cx, |_, _, cx| ws.update(cx, |ws, _| ws.browser_send(Cmd::Reload))).expect("the window is open");
+    say(cx, &ws, tab, Change::Loading(true));
+    say(cx, &ws, tab, Change::Url(ADDRESS.to_string()));
+    say(cx, &ws, tab, Change::Loading(false));
+    settle(cx, handle);
+    assert_eq!(window_now(&went), before, "a reload leaves the window the page has");
+    presses_select(cx, handle);
+    assert_eq!(the_page_answers(cx, handle, &ws, before), before);
 }

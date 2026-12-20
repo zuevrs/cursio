@@ -86,9 +86,11 @@ pub struct Frame {
     pub left: f32,
     /// Its width in points: the card's own for the panel's width and where the width asked for does not fit.
     pub points: f32,
-    /// The width of the page's window in CSS pixels at the zoom it has: what the page reads as its `innerWidth`.
+    /// The width of the page's window in CSS pixels, as the frame tells it and not as a page has read it: the width that was asked where the frame has it (`fits`), and else the width that the frame
+    /// makes at the zoom it has. A frame is whole points and the system lays the page out at its own pixels, so what a page reads as its `innerWidth` can be a pixel or two from this; only a page's
+    /// own reading (`pick.rs`, the agent's browser) is a measure, and a note keeps that and not this.
     pub css: u32,
-    /// Whether the page has the width that was asked: false only where the card is narrower than that width.
+    /// Whether the page has the width that was asked, to within a point: false only where the card is narrower than that width.
     pub fits: bool,
 }
 
@@ -103,8 +105,10 @@ pub fn frame(card: f32, width: PageWidth, zoom: f64) -> Frame {
     };
     let want = (f64::from(css) * zoom).round() as f32;
     if want >= card.floor() {
-        // The card has no room beyond the width (or too little for it): the page has all of it, and the card says that it is narrower than asked.
-        return Frame { left: 0.0, points: card, css: css_of(card), fits: want <= card.ceil() };
+        // The card has no room beyond the width (or too little for it): the page has all of it, and the card says that it is narrower than asked. A frame that has the width to within a point is told as
+        // that width, as it is with ground at its sides, so that a card growing across that point does not make the same frame one width and then another.
+        let fits = want <= card.ceil();
+        return Frame { left: 0.0, points: card, css: if fits { css } else { css_of(card) }, fits };
     }
     Frame { left: ((card - want) / 2.0).floor(), points: want, css, fits: true }
 }
@@ -138,6 +142,7 @@ pub fn view_size(area: (f32, f32), width: PageWidth) -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::browser::native::model::ZOOM_STEPS;
 
     #[test]
     fn a_typed_width_is_digits_with_or_without_px_and_is_refused_outside_what_can_be_asked() {
@@ -195,6 +200,84 @@ mod tests {
         // A card exactly as wide as the width has no ground at the sides and is not a squeeze.
         let exact = frame(390.0, PageWidth::Phone, 1.0);
         assert_eq!((exact.left, exact.points, exact.css, exact.fits), (0.0, 390.0, 390, true));
+    }
+
+    /// The widths that a person can choose: the narrow end, a typed one, the phone's, an odd one, the tablet's, a wide one and the wide end.
+    fn chosen_widths() -> Vec<PageWidth> {
+        [LEAST, 412, PHONE, 501, TABLET, 1280, MOST].into_iter().map(PageWidth::chosen).collect()
+    }
+
+    #[test]
+    fn one_frame_is_told_as_one_width_whatever_the_card_around_it_and_the_zoom_of_the_page() {
+        for chosen in chosen_widths() {
+            let asked = chosen.css().expect("a width that was chosen");
+            for zoom in ZOOM_STEPS {
+                let want = (f64::from(asked) * zoom).round() as f32;
+                let mut told: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+                // Every card from a sliver to a few points past the width, by quarters of a point: with ground at the sides, with none, and across the point where the one becomes the other.
+                let mut card = 0.0_f32;
+                while card <= want + 8.0 {
+                    let frame = frame(card, chosen, zoom);
+                    let first = *told.entry(frame.points.to_bits()).or_insert(frame.css);
+                    assert_eq!(first, frame.css, "{chosen:?} at {zoom}: a frame {} points wide is told as {first} px in one card and {} px in another ({card})", frame.points, frame.css);
+                    if frame.fits {
+                        assert_eq!(frame.css, asked, "{chosen:?} at {zoom} in {card}: a page that has the width is told as the width asked");
+                    } else {
+                        assert_eq!(frame.points, card, "{chosen:?} at {zoom} in {card}: a page that has not the width has the whole card");
+                        assert_eq!(frame.css, (f64::from(card) / zoom).round() as u32, "{chosen:?} at {zoom} in {card}: and is told as the width that the card makes");
+                        assert!(want > card.ceil(), "{chosen:?} at {zoom} in {card}: not a squeeze");
+                    }
+                    if frame.points == want {
+                        // The conversion's own error: a frame is whole points, so the page is laid out within half a point's worth of CSS pixels of the width asked, and exactly at a zoom of 1.
+                        let laid = f64::from(want) / zoom;
+                        assert!((laid - f64::from(asked)).abs() <= 0.5 / zoom + 1e-9, "{chosen:?} at {zoom}: {want} points make {laid} px of {asked}");
+                        assert!(zoom != 1.0 || laid == f64::from(asked), "{chosen:?}: at a zoom of 1 the frame is the width");
+                    }
+                    card += 0.25;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_tablets_width_at_a_zoom_of_67_on_a_screen_of_150_is_read_as_769_and_is_within_the_half_point_and_the_pixel_that_the_conversion_and_the_system_keep() {
+        // A tablet's width at a zoom of 67 per cent on a screen of 150 per cent, in a card 900 points wide that starts 40 points from the window's left (a PC that read 769.15 for 768).
+        let (scale, zoom, x) = (1.5_f32, 0.67_f64, 40.0_f32);
+        let frame = frame(900.0, PageWidth::Tablet, zoom);
+        // 768 times 0.67 is 514.56 points, which the frame holds as 515; the page is told as the width asked, which is what was chosen and no reading.
+        assert_eq!((frame.points, frame.css, frame.fits), (515.0, 768, true));
+        // The system lays the card's edges on whole pixels (each edge is its points times the scale, rounded: `windows/layer.rs`, `device_bounds`) and the page reads those pixels over the scale and the zoom.
+        let (left, right) = (((x + frame.left) * scale).round(), ((x + frame.left + frame.points) * scale).round());
+        let read = f64::from(right - left) / (f64::from(scale) * zoom);
+        assert!((read - 769.15).abs() < 0.005, "the reading: {read}");
+        // Of the 1.154 px, the frame's whole points are 0.657 and the pixels 0.498; neither is more than its share of the documented bound, and the pixels are the system's to keep or mend.
+        let laid = f64::from(frame.points) / zoom;
+        assert!((laid - 768.0).abs() <= 0.5 / zoom, "the frame's points: {laid}");
+        assert!((read - laid).abs() <= 1.0 / (f64::from(scale) * zoom), "the system's pixels: {read} of {laid}");
+        // What a note holds of this page is the reading, and it tells no narrowing that the reading does not show.
+        let line = viewport_line((read.round() as u32, 700), narrowing_told((read.round() as u32, 700), PageWidth::Tablet));
+        assert_eq!(line, "Viewport: 769 x 700 CSS px");
+    }
+
+    #[test]
+    fn a_note_of_a_window_that_the_page_read_off_the_width_asked_says_what_it_read_and_no_narrowing() {
+        let mut off = 0;
+        for chosen in chosen_widths() {
+            let asked = chosen.css().expect("a width that was chosen");
+            for zoom in ZOOM_STEPS {
+                // A card with ground at both sides wherever the width can have it, and the whole width that a page reads as its own, to the whole number that an engine gives it: the nearest, or the one below.
+                let frame = frame(10_000.0, chosen, zoom);
+                assert!(frame.fits, "{chosen:?} at {zoom}: room enough");
+                let laid = f64::from(frame.points) / zoom;
+                for read in [laid.round() as u32, (laid + 1e-6).floor() as u32] {
+                    let line = viewport_line((read, 700), narrowing_told((read, 700), chosen));
+                    assert!(line.starts_with(&format!("Viewport: {read} x 700 CSS px")), "{chosen:?} at {zoom}: the note says what the page read: {line}");
+                    assert_eq!(line.contains("narrowed"), read == asked, "{chosen:?} at {zoom}: the page read {read} of {asked} asked: {line}");
+                    off += usize::from(read != asked);
+                }
+            }
+        }
+        assert!(off > 0, "the zooms of the Browser have pages that read a width other than the one asked");
     }
 
     #[test]

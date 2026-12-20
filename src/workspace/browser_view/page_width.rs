@@ -37,7 +37,8 @@ impl Workspace {
         if self.native_person() { self.native_tab().map_or_else(PageWidth::default, |tab| tab.width) } else { self.browser.width }
     }
 
-    /// The width the page has now in CSS pixels, and whether it is the one that was chosen (it is not where the panel is narrower than that). None before the page has a size.
+    /// The width the page has now in CSS pixels, and whether it is the one that was chosen (it is not where the panel is narrower than that). On the person's pages it is the width as the frame tells it
+    /// (`width::Frame::css`: the one asked where the panel has it), not a reading: a page can read a pixel off it at some zooms, and what a note says is the page's reading. None before the page has a size.
     pub(super) fn browser_width_now(&self) -> Option<(u32, bool)> {
         if self.native_person() {
             let tab = self.native_tab()?;
