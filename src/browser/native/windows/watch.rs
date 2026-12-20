@@ -394,7 +394,7 @@ impl Died for ICoreWebView2ProcessFailedEventArgs {
 }
 
 /// What a handler does with the end of a process of the runtime that the page of `tab` has (`nav::process` says what each kind asks for), `page` being the page itself and `now` the time. The process that draws
-/// the page ended: the page is brought back to the address that it was at, or, where it had said none, the one that it was sent to and had not reached (`Going::address`), and the window is told so (`Event::Crashed`, which the Mac's page says as well; `nav::come_back` says how, and why it is not a reload); a page
+/// the page ended: the page is brought back to the address that it was at, or the one that it was sent to and had not reached, where it had said none or where the navigation to it was on its way (`Going::address`), and the window is told so (`Event::Crashed`, which the Mac's page says as well; `nav::come_back` says how, and why it is not a reload); a page
 /// that has been brought back too often lately is left as it is, on the system's own page that says that it stopped (`Going::may_reload`), and the window is not told that a page was brought back when it was not. Only the
 /// page of this tab is asked anything, and only this page's own count is used: another tab's page is a page of its own. The browser process ended: every page of the environment ended with it, which `lost` is set for (the
 /// tabs make the environment again, and a page for each tab, the next time that they place their pages), and the window is told. Any other process is written down and no more.
@@ -602,6 +602,7 @@ fn note(what: &str, result: windows::core::Result<()>) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::Go;
     use super::super::super::model::{Change, Refusal};
     use super::super::read::Face;
     use super::*;
@@ -1233,6 +1234,86 @@ mod tests {
         going.borrow_mut().no_longer_bound();
         assert_eq!(died(1, &going, &lost, Instant::now(), &pane), Some(Event::Crashed { tab: 4 }));
         assert_eq!((pane.went.borrow().len(), pane.reloads.get()), (0, 1), "the blank page is loaded again, and what the person stopped is not gone to");
+    }
+
+    /// An address that a page said it is at.
+    const SAID: &str = "https://reached.example/1";
+
+    /// A page of tab 4 that said where it is by the events of its first navigation (the start, the change of its address, the commit of its document, the end), and that a person then typed `TYPED` over: the tab sent it
+    /// there (`nav::go`), and the system started that navigation (number 2), which has not committed. What the page was asked until now is forgotten.
+    fn typed_over() -> (RefCell<Going>, Face, Pane) {
+        let (going, face, pane) = (RefCell::new(Going::default()), Face::at(SAID, "Said", false, false), Pane::default());
+        assert_eq!(heard_on(&Attempt::to(SAID), &face, Place::Main, &going), page(4, vec![Change::Loading(true)]));
+        on_source(&face, 4, &going);
+        let _ = on_commit(&Commit { id: 1, error: false }, &face, 4, &going);
+        let _ = on_completed(&Finish::of(true, 0, 200), &face, 4, &going);
+        assert_eq!(nav::go(&pane, &going, &Go::Url(TYPED.to_string())), Ok(()));
+        pane.went.borrow_mut().clear();
+        pane.other.borrow_mut().clear();
+        assert_eq!(heard_on(&Attempt { id: 2, ..Attempt::to(TYPED) }, &face, Place::Main, &going), page(4, vec![Change::Loading(true)]));
+        (going, face, pane)
+    }
+
+    #[test]
+    fn a_page_whose_process_ends_while_an_address_that_was_typed_over_it_is_on_its_way_is_taken_to_that_address_and_not_back_to_the_one_that_it_said() {
+        for kind in [1, 3] {
+            let ((going, face, pane), lost) = (typed_over(), Cell::new(false));
+            assert_eq!(died(kind, &going, &lost, Instant::now(), &pane), Some(Event::Crashed { tab: 4 }), "kind {kind}");
+            assert_eq!(*pane.went.borrow(), [TYPED], "kind {kind}: the page is taken to the address that the person is waiting for, by a request for it");
+            assert_eq!((pane.reloads.get(), pane.other.borrow().len()), (0, 1), "kind {kind}: not reloaded, and nothing else asked of it: the request is the call");
+            assert!(!lost.get(), "kind {kind}: the browser is still there");
+            // The system ends the navigation that the request replaced and starts the request, which commits: the page then says that it is at the address, and the next end takes it there as well.
+            let _ = on_completed(&Finish { id: 2, ..Finish::of(false, 9, 0) }, &face, 4, &going);
+            assert_eq!(heard_on(&Attempt { id: 3, ..Attempt::to(TYPED) }, &face, Place::Main, &going), page(4, vec![Change::Loading(true)]), "kind {kind}");
+            face.show(TYPED, "Typed", true, false);
+            on_source(&face, 4, &going);
+            let _ = on_commit(&Commit { id: 3, error: false }, &face, 4, &going);
+            let _ = on_completed(&Finish { id: 3, ..Finish::of(true, 0, 200) }, &face, 4, &going);
+            assert_eq!(died(kind, &going, &lost, Instant::now(), &pane), Some(Event::Crashed { tab: 4 }), "kind {kind}");
+            assert_eq!(*pane.went.borrow(), [TYPED, TYPED], "kind {kind}: the page that said that it is at the address is taken to it");
+        }
+    }
+
+    #[test]
+    fn an_address_that_was_typed_over_a_page_is_not_where_it_is_taken_once_its_navigation_ended_with_no_document_or_the_person_stopped_it() {
+        for kind in [1, 3] {
+            for how in ["ended with no document", "stopped"] {
+                let ((going, face, pane), lost) = (typed_over(), Cell::new(false));
+                if how == "stopped" {
+                    assert_eq!(nav::go(&pane, &going, &Go::Stop), Ok(()), "kind {kind}");
+                }
+                // A stop is followed by the end of the navigation that was stopped, as `connection aborted`; a download that is refused ends its navigation the same way.
+                let _ = on_completed(&Finish { id: 2, ..Finish::of(false, 9, 0) }, &face, 4, &going);
+                assert_eq!(died(kind, &going, &lost, Instant::now(), &pane), Some(Event::Crashed { tab: 4 }), "kind {kind}, {how}");
+                assert_eq!(*pane.went.borrow(), [SAID], "kind {kind}, {how}: what the page said is where it is taken");
+                assert_eq!(pane.reloads.get(), 0, "kind {kind}, {how}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_end_of_the_browser_process_while_an_address_that_was_typed_over_a_page_is_on_its_way_asks_the_page_nothing_and_leaves_that_address_to_the_tab() {
+        let ((going, _face, pane), lost) = (typed_over(), Cell::new(false));
+        assert_eq!(died(0, &going, &lost, Instant::now(), &pane), Some(Event::Crashed { tab: 4 }));
+        assert!(lost.get(), "the tabs are to make the environment again");
+        assert_eq!((pane.went.borrow().len(), pane.reloads.get(), pane.other.borrow().len()), (0, 0, 0), "a page that is gone with its browser is asked nothing");
+        assert_eq!(going.borrow().whereabouts(), nav::Whereabouts::Address(TYPED.to_string()), "the tab comes back at the address that was on its way, and not at the one that the page left");
+    }
+
+    #[test]
+    fn a_page_whose_process_ends_again_and_again_while_its_address_is_on_its_way_is_taken_to_it_three_times_in_a_minute_and_then_left() {
+        let (start, (going, face, pane), lost) = (Instant::now(), typed_over(), Cell::new(false));
+        for (round, second) in [0u64, 1, 2].into_iter().enumerate() {
+            assert_eq!(died(1, &going, &lost, seconds_after(start, second), &pane), Some(Event::Crashed { tab: 4 }), "second {second}");
+            // The request is a navigation of its own that starts at once, and the one that it replaced ends before it does (what the system does).
+            let (old, new) = (2 + round as u64, 3 + round as u64);
+            let _ = on_completed(&Finish { id: old, ..Finish::of(false, 9, 0) }, &face, 4, &going);
+            assert_eq!(heard_on(&Attempt { id: new, ..Attempt::to(TYPED) }, &face, Place::Main, &going), page(4, vec![Change::Loading(true)]), "second {second}");
+        }
+        assert_eq!(died(1, &going, &lost, seconds_after(start, 3), &pane), None, "a fourth in a minute is left as it is, and the window is not told that the page was brought back when it was not");
+        assert_eq!((pane.went.borrow().len(), pane.reloads.get()), (3, 0), "three requests for the address, no fourth, and no reload in its place");
+        assert_eq!(died(1, &going, &lost, seconds_after(start, 61), &pane), Some(Event::Crashed { tab: 4 }), "the page is brought back again after a while");
+        assert_eq!(*pane.went.borrow(), [TYPED, TYPED, TYPED, TYPED]);
     }
 
     /// What the handlers of two tabs keep, and the one flag that their environment has: tab 1 is in front and tab 2 is behind, and each page is at an address of its own.

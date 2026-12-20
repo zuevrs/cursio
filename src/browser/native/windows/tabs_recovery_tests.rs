@@ -3,6 +3,7 @@
 //! to a page that is at its blank page has not been said by the page either: the tab is bound for it all the same, until the page says that it is at an address, or the person stops it.
 
 use super::super::nav::{self, Browse, Going};
+use super::super::read::Face;
 use super::*;
 
 /// What the pages did, in order, in one log.
@@ -34,6 +35,18 @@ impl Page {
     /// The system says that a document of `uri` committed in this page, which keeps where it was taken.
     fn says(&self, uri: &str) {
         self.going.as_ref().expect("a page that keeps where it was taken").borrow_mut().is_at(uri);
+    }
+
+    /// The system starts navigation `id` of this page, to `uri`: it is on its way until it ends (`ends`), and a document of the web that commits for it is said by `says`.
+    fn starts(&self, id: u64, uri: &str) {
+        let mut going = self.going.as_ref().expect("a page that keeps where it was taken").borrow_mut();
+        let _ = going.reading().starting(&Face::at("about:blank", "", false, false), id, uri, false);
+    }
+
+    /// Navigation `id` of this page ends with no document and no failure: it was stopped, replaced, or turned into a download.
+    fn ends(&self, id: u64) {
+        let mut going = self.going.as_ref().expect("a page that keeps where it was taken").borrow_mut();
+        let _ = going.reading().ended(&Face::at("about:blank", "", false, false), id, None);
     }
 }
 
@@ -435,5 +448,82 @@ fn an_address_that_was_stopped_or_that_no_page_may_be_gone_to_is_not_where_a_tab
     said.lose();
     lines(&log);
     said.made(came(&remembering("d2", &log)));
-    assert_eq!(lines(&log), ["d2 show false", "d2 navigate https://reached.example/"], "what the page said wins over the address that it was sent to after");
+    assert_eq!(lines(&log), ["d2 show false", "d2 navigate https://reached.example/"], "what the page said wins over the address that it was sent to after, while no navigation to it is on its way");
+}
+
+#[test]
+fn an_address_typed_over_a_page_that_said_where_it_is_and_on_its_way_is_where_the_tab_in_front_comes_back_between_two_neighbours_and_with_its_zoom() {
+    let (log, ground) = (new_log(), Rc::new(Ground::default()));
+    let tabs = Tabs::new(ground.clone() as Rc<dyn System>, Rc::new(Seat), pads(3));
+    // Three tabs in a row, each at an address that committed. The one between them is in front and zoomed, and the person typed another address over it and sent it: the system started the navigation to it, which has not committed.
+    for (tab, at) in [(1, "https://one.example/"), (2, "https://two.example/"), (3, "https://three.example/")] {
+        tabs.open(tab, at).expect("opened");
+    }
+    tabs.select(2);
+    tabs.ask(2, Ask::Zoom(1.5));
+    let mut pages = ["p1", "p2", "p3"].map(|name| remembering(name, &log));
+    for (which, page) in pages.iter().enumerate() {
+        assert!(ground.answer(which, came(page)).is_some(), "{}", page.name);
+    }
+    assert_eq!(tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())), Ok(()));
+    for (page, at) in pages.iter().zip(["https://one.example/", "https://two.example/", "https://three.example/"]) {
+        page.says(at);
+    }
+    lines(&log);
+    tabs.ask(2, Ask::Go(Go::Url(TYPED.to_string())));
+    pages[1].starts(2, TYPED);
+    assert_eq!(lines(&log), [format!("p2 navigate {TYPED}")], "the address is sent to the page in front and to no other");
+    // The browser process ends while the address is on its way, and again after the pages that were made in its place loaded what they were taken to and said nothing.
+    for (round, names) in [["a1", "b1", "c1"], ["a2", "b2", "c2"]].into_iter().enumerate() {
+        ground.ended.set(true);
+        assert_eq!(tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())), Ok(()), "round {round}");
+        lines(&log);
+        let base = 3 * (round + 1);
+        assert_eq!(ground.tabs.borrow()[base..].to_vec(), [1, 2, 3], "round {round}: a page is asked for again for each tab, in their order");
+        pages = names.map(|name| remembering(name, &log));
+        for (which, page) in pages.iter().enumerate() {
+            assert!(ground.answer(base + which, came(page)).is_some(), "round {round}: {}", page.name);
+        }
+        assert_eq!(
+            lines(&log),
+            [
+                format!("{} show false", names[0]),
+                format!("{} navigate https://one.example/", names[0]),
+                format!("{} show false", names[1]),
+                format!("{} navigate {TYPED}", names[1]),
+                format!("{} ask Zoom(1.5)", names[1]),
+                format!("{} show false", names[2]),
+                format!("{} navigate https://three.example/", names[2]),
+            ],
+            "round {round}: the tab between the others comes back at the address that was on its way, and not at the one that its page said, with its zoom; its neighbours come back at their own addresses"
+        );
+        assert_eq!(tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())), Ok(()), "round {round}");
+        let placed = lines(&log);
+        let shown: Vec<&String> = placed.iter().filter(|line| line.ends_with("show true")).collect();
+        assert_eq!(shown, [&format!("{} show true", names[1])], "round {round}: the tab that was in front is in front, and no other page is shown: {placed:?}");
+        assert!(tabs.is_front(2), "round {round}");
+    }
+    assert_eq!(ground.restarts.get(), 2, "each end made the environment again once");
+}
+
+#[test]
+fn an_address_whose_navigation_ended_with_no_document_or_was_stopped_is_not_where_a_tab_comes_back_when_its_page_said_where_it_is() {
+    let log = new_log();
+    for (how, before, after) in [("ended with no document", "e1", "e2"), ("stopped", "s1", "s2")] {
+        let tab = Tab::new(1, Load::Blank);
+        let over = remembering(before, &log);
+        tab.made(came(&over));
+        over.says("https://reached.example/");
+        tab.ask(Ask::Go(Go::Url(TYPED.to_string())));
+        over.starts(2, TYPED);
+        if how == "stopped" {
+            tab.ask(Ask::Go(Go::Stop));
+        }
+        // The end of the navigation that was stopped, or that became a download, comes as `connection aborted`, with no document.
+        over.ends(2);
+        tab.lose();
+        lines(&log);
+        tab.made(came(&remembering(after, &log)));
+        assert_eq!(lines(&log), [format!("{after} show false"), format!("{after} navigate https://reached.example/")], "{how}: what the page said is where the tab comes back");
+    }
 }

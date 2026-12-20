@@ -317,6 +317,11 @@ impl Placing {
     }
 }
 
+// The viewport that a page of a chosen width is given at the scales of a PC: through a refresh, a try again, another scale and a page that is made again.
+#[cfg(test)]
+#[path = "place_viewport_tests.rs"]
+mod viewport_tests;
+
 #[cfg(test)]
 mod tests {
     use super::super::mouse::Message;

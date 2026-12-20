@@ -355,8 +355,8 @@ impl Tab {
     /// nowhere that a page may be taken to, or had gone back to its blank page), is zoomed as the tab was asked to (the window says what a tab is zoomed to, and the new page is at 1.0), and is asked what the tab is asked
     /// meanwhile. What else was asked of the old page is not asked of the new. A page that says nothing of where it is (what it loads has not committed: it was made a moment ago, as the pages that a layout kept are, or again
     /// after an end) leaves the tab where it was last opened or sent (`at`): a tab that came back blank from there would be left out of the layout and shown as a page that is not there, and a browser that ends again and again
-    /// does not take the tab's address away at the second end. What a page said wins over what was asked of it: one that is at an address that it reached is made again there, whatever it was sent to after. A tab that is
-    /// waiting for its page keeps what it waits with, and one that has no page, or is let go of, is left as it is.
+    /// does not take the tab's address away at the second end. What a page said wins over what was asked of it: one that is at an address that it reached is made again there, whatever it was sent to after, unless the
+    /// navigation to that is on its way, which the page says (`Going::whereabouts`). A tab that is waiting for its page keeps what it waits with, and one that has no page, or is let go of, is left as it is.
     pub(super) fn lose(&self) {
         let before = std::mem::replace(&mut *self.state.borrow_mut(), State::Closed);
         match before {

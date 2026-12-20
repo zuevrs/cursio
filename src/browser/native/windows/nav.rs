@@ -35,8 +35,10 @@
 //! system said last: it follows a page that did not load, and it does not follow a download or a cancel: measured; a page that has gone back to its blank page is at none, and one that was made again and has said nothing
 //! yet leaves the tab where it was), which the tabs do when the window next places them (`Tabs::mend`). An address that the page was told to go to and has not reached (`Going::sent_to`: typed over its blank page and sent, or
 //! the one that the page was opened at) is where the page is bound for until it says that it is at an address, the person stops it, or goes back or forward: a page that is at no address (nothing said yet, or its blank page)
-//! is taken to it when its process ends, and its tab comes back at it when the browser process does (`Going::address`, `Going::whereabouts`), and not at its blank page or by a reload of it, which would lose what was sent. An
-//! address that the page said it is at still wins over one that it was sent to after, and an address that was stopped or that no page may be gone to is not one that a page is taken to. Neither is done for ever
+//! is taken to it when its process ends, and its tab comes back at it when the browser process does (`Going::address`, `Going::whereabouts`), and not at its blank page or by a reload of it, which would lose what was sent. A
+//! page that said an address it is at, and was sent to another that it has not reached, is bound for that other only while the navigation to it is on its way (`Reading::on_its_way`): the person is waiting for it, and what the page
+//! said is the document that is being left. Once that navigation has ended with no document, what the page said is where it is again. An address that was stopped or that no page may be gone to is not one that a page is taken
+//! to, and a navigation that a link or a script started over the one that was asked for is not told from it. Neither is done for ever
 //! (`Mends`: three times in a minute): a page whose process ends a fourth time within the minute is left as it is, and a browser that ends a fourth time is not made again, which is the end of the web view
 //! (`Event::Down`). A page that does not answer and the other processes (the helpers, the graphics process, a plug-in) are left to the system, which goes on by itself, or whose page is only busy.
 
@@ -193,7 +195,7 @@ pub(super) struct Going {
     /// The address that the page was last told to go to (`sent_to`) and that no document of the web has said it is at since: where the page is bound for, which is where a page that is at no address is taken if its process
     /// ends before that (`address`) and where its tab comes back if its browser process does (`whereabouts`). A page that says it is at an address (`is_at`), a stop of the page and a step back or forward (`no_longer_bound`)
     /// take it away. The blank page does not: the system says it at the start of a tab, and a tab that is sent from it may hear that after it was sent. A navigation that ends with no document (a download that is
-    /// refused) leaves it: the page is taken there again, and it ends the same way.
+    /// refused) leaves it: a page that is at no address is taken there again, and it ends the same way, and a page that said an address it is at is taken there only while the navigation is on its way (`whereabouts`).
     sent: Option<String>,
     /// The times that the page was loaded again after its process ended (`may_reload`).
     reloads: Mends,
@@ -230,16 +232,19 @@ impl Going {
     }
 
     /// What the system has said of where the page is, and, where it has said no place that a page could be taken to again (nothing yet, or the blank page that the page is leaving), the address that the page was sent to and
-    /// has not reached: what a page that is made again in its place is taken to (`Tab::lose`). What the page said of an address that it is at wins over what it was sent to, as it does for the tab.
+    /// has not reached: what a page that is made again in its place is taken to (`Tab::lose`). What the page said of an address that it is at wins over what it was sent to, as it does for the tab, unless a navigation of the
+    /// page is on its way (`Reading::on_its_way`) after it was sent: the page is shown at the address that it is leaving, and the person is waiting for the one that it was sent to. That navigation is the one that was asked for,
+    /// unless a link or a script started another over it, which the system does not tell apart; one that ended with no document, or that was stopped, is no navigation on its way.
     pub(super) fn whereabouts(&self) -> Whereabouts {
         match (&self.at, &self.sent) {
             (Whereabouts::Unsaid | Whereabouts::Blank, Some(sent)) => Whereabouts::Address(sent.clone()),
+            (Whereabouts::Address(_), Some(sent)) if self.reading.on_its_way() => Whereabouts::Address(sent.clone()),
             _ => self.at.clone(),
         }
     }
 
-    /// Where a page whose process ended is taken (`come_back`): the address that it is at, where that is a place that a page may be taken to, and else the one that it was sent to and has not reached. Nothing where it is at its
-    /// blank page, or has said nothing, and was sent nowhere.
+    /// Where a page whose process ended is taken (`come_back`): the address that it is at, where that is a place that a page may be taken to, and else the one that it was sent to and has not reached; and the one that it was
+    /// sent to when the navigation to it is on its way, over the address that it is at. Nothing where it is at its blank page, or has said nothing, and was sent nowhere.
     pub(super) fn address(&self) -> Option<String> {
         match self.whereabouts() {
             Whereabouts::Address(at) => Some(at),
@@ -398,6 +403,7 @@ impl Default for Mends {
 
 #[cfg(test)]
 mod tests {
+    use super::super::read::Face;
     use super::*;
     use std::cell::{Cell, RefCell};
 
@@ -528,6 +534,71 @@ mod tests {
         assert_eq!(bound_for(&going), (Some("https://reached.example/".to_string()), Whereabouts::Address("https://reached.example/".to_string())), "an address that has not committed is not where the page is");
         going.borrow_mut().is_at(TYPED);
         assert_eq!(bound_for(&going), (Some(TYPED.to_string()), Whereabouts::Address(TYPED.to_string())), "and the page is at it once it says so");
+    }
+
+    /// An address that the page said it is at before it was sent to `TYPED`.
+    const SAID: &str = "https://reached.example/";
+
+    /// The system starts navigation `id` of the page itself, to `to`: it is on its way until it ends (`Reading::starting`). What the window is told of it is not what these tests look at.
+    fn starts(going: &RefCell<Going>, id: u64, to: &str) {
+        let _ = going.borrow_mut().reading().starting(&Face::at(SAID, "", false, false), id, to, false);
+    }
+
+    /// Navigation `id` of the page ends with no document and no failure: a navigation that was stopped, replaced or turned into a download (`Reading::ended`).
+    fn ends(going: &RefCell<Going>, id: u64) {
+        let _ = going.borrow_mut().reading().ended(&Face::at(SAID, "", false, false), id, None);
+    }
+
+    #[test]
+    fn a_page_that_said_where_it_is_is_bound_for_the_address_it_was_sent_to_while_the_navigation_to_it_is_on_its_way_and_not_once_it_ended_with_no_document() {
+        let (page, going) = (Calls::default(), RefCell::new(Going::default()));
+        let (said, sent) = ((Some(SAID.to_string()), Whereabouts::Address(SAID.to_string())), (Some(TYPED.to_string()), Whereabouts::Address(TYPED.to_string())));
+        going.borrow_mut().is_at(SAID);
+        assert_eq!(go(&page, &going, &Go::Url(TYPED.to_string())), Ok(()));
+        assert_eq!(bound_for(&going), said, "sent, and the system has not said that it starts the navigation: the page is where it said");
+        starts(&going, 2, TYPED);
+        assert_eq!(bound_for(&going), sent, "the navigation is on its way: the person is waiting for the address that was sent, and what the page said is the document that it is leaving");
+        ends(&going, 2);
+        assert_eq!(bound_for(&going), said, "it ended with no document (a download that was refused): the page is where it said");
+        // Sent again, and this time it commits: the page says that it is at the address, and is bound for it whether or not the navigation has ended.
+        assert_eq!(go(&page, &going, &Go::Url(TYPED.to_string())), Ok(()));
+        starts(&going, 3, TYPED);
+        assert_eq!(bound_for(&going), sent);
+        going.borrow_mut().is_at(TYPED);
+        assert_eq!(bound_for(&going), sent, "the page said that it is at the address");
+        ends(&going, 3);
+        assert_eq!(bound_for(&going), sent, "and it still is when the navigation has ended");
+    }
+
+    #[test]
+    fn a_navigation_that_is_on_its_way_and_that_the_person_stopped_or_left_by_a_step_is_not_what_the_page_is_bound_for() {
+        for (to, what) in [(Go::Stop, "stopped"), (Go::Back, "stepped back"), (Go::Forward, "stepped forward")] {
+            let (page, going) = (Calls::default(), RefCell::new(Going::default()));
+            going.borrow_mut().is_at(SAID);
+            assert_eq!(go(&page, &going, &Go::Url(TYPED.to_string())), Ok(()), "{what}");
+            starts(&going, 2, TYPED);
+            assert_eq!(going.borrow().address().as_deref(), Some(TYPED), "{what}: on its way");
+            assert_eq!(go(&page, &going, &to), Ok(()), "{what}");
+            // The end of the navigation that was stopped comes after the stop, and the page is not bound for what the person gave up while it has not come.
+            assert_eq!(bound_for(&going), (Some(SAID.to_string()), Whereabouts::Address(SAID.to_string())), "a navigation that was {what} is not what the page is bound for");
+        }
+    }
+
+    #[test]
+    fn a_page_that_is_at_no_address_is_bound_for_the_address_it_was_sent_to_whether_or_not_the_navigation_to_it_is_on_its_way() {
+        for says in [None, Some("about:blank")] {
+            let (page, going) = (Calls::default(), RefCell::new(Going::default()));
+            if let Some(at) = says {
+                going.borrow_mut().is_at(at);
+            }
+            let sent = (Some(TYPED.to_string()), Whereabouts::Address(TYPED.to_string()));
+            assert_eq!(go(&page, &going, &Go::Url(TYPED.to_string())), Ok(()), "{says:?}");
+            assert_eq!(bound_for(&going), sent, "{says:?}: sent");
+            starts(&going, 2, TYPED);
+            assert_eq!(bound_for(&going), sent, "{says:?}: on its way");
+            ends(&going, 2);
+            assert_eq!(bound_for(&going), sent, "{says:?}: ended with no document, which a page at no address is taken to again");
+        }
     }
 
     #[test]

@@ -127,6 +127,11 @@ impl Reading {
         told
     }
 
+    /// Whether a navigation of the page itself is on its way: one that was followed (`starting`) and has not ended (`ended`). A page that is brought back while it is (`Going::whereabouts`) is brought to where it was going.
+    pub(super) fn on_its_way(&self) -> bool {
+        self.going.is_some()
+    }
+
     /// The page committed a document, which is the system's page of an error where `error_page` says so, as navigation `id`. A page of an error is told as failed now, before its title comes.
     pub(super) fn committed(&mut self, page: &dyn Says, id: u64, error_page: bool) -> Vec<Change> {
         let (seen, first) = (look(page), self.first_reading());
