@@ -334,3 +334,6 @@ mod picture_clock_tests;
 
 #[cfg(test)]
 mod reconnect_tests;
+
+#[cfg(test)]
+mod console_tests;

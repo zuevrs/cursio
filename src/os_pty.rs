@@ -20,7 +20,7 @@ use alacritty_terminal::grid::Dimensions;
 #[cfg(any(windows, test))]
 use alacritty_terminal::index::{Column, Line};
 #[cfg(any(windows, test))]
-use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::term::cell::{Flags, Hyperlink};
 #[cfg(any(windows, test))]
 use alacritty_terminal::term::{Term, TermMode};
 #[cfg(any(windows, test))]
@@ -73,6 +73,19 @@ static RESIZED: Mutex<Vec<(usize, Instant)>> = Mutex::new(Vec::new());
 #[cfg(any(windows, test))]
 const PAINTS_WITHIN: Duration = Duration::from_secs(3);
 
+/// The marks (`marks`) that the rows of a grid's screen had when its console began to paint the screen again, as `(row of the screen, the letters of the row, the mark)`, and when they were taken.
+#[cfg(any(windows, test))]
+struct Lifted {
+    grid: usize,
+    at: Instant,
+    marks: Vec<(i32, String, Hyperlink)>,
+}
+
+/// What the painting of a console writes over, by the address of the grid that is being painted (`lift_marks`, `restore_marks`): the first cell of a row that is written has no link any more, and the
+/// first cell of a prompt's row is where its mark is. A grid is forgotten when its painting is over or when the seconds of `PAINTS_WITHIN` are.
+#[cfg(any(windows, test))]
+static LIFTED: Mutex<Vec<Lifted>> = Mutex::new(Vec::new());
+
 /// The grid of a pane is given the size that its console is given (the server does it for its grid and each window for its own).
 ///
 /// A console that is resized paints its whole screen again from the first row (`ESC [ H`, then every row of it, each cleared to its end), and a
@@ -94,6 +107,9 @@ pub(crate) fn resize_grid<T: EventListener>(term: &mut Term<T>, columns: usize, 
         let mut resized = RESIZED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         resized.retain(|&(other, at)| other != grid && now.saturating_duration_since(at) < PAINTS_WITHIN);
         resized.push((grid, now));
+        drop(resized);
+        // The marks that were lifted for a painting of the size before are of rows that the console does not paint any more.
+        LIFTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).retain(|lifted| lifted.grid != grid);
     }
     if columns != was_columns && rows != was_rows {
         resize_keeping_history(term, Cells { columns: was_columns, rows });
@@ -171,6 +187,11 @@ const MOST_HELD: usize = 8192;
 /// the console is painting (it has hidden its cursor, and the screen is not a program's), and the read ends so, what there is from the `ESC` of the `ESC [ H` to its end is
 /// not given to the emulator but kept in `held`, and is put before what is read next: the emulator is given the same bytes in the same order, a read later, and the painting is
 /// met whole. What is kept is a piece of a sequence or of the first rows of a painting, which show nothing until more of them come, and no more than `MOST_HELD` bytes.
+///
+/// The painting writes over the first cell of every row, and the mark of a prompt is a link in that cell (`marks`): written over, a row is no prompt, and the command typed at it is none that
+/// a quote can go back to (`excerpt`), the end of a command that was running is said of no command (`osc::Finished`), and the next command that is said to have begun finds no prompt of its own.
+/// So the marks of the screen are lifted where the painting is met (`lift_marks`) and each is put back (`restore_marks`) on the row that the console has painted with the same letters, in the read
+/// that holds the rows or in the ones after it, until the console shows its cursor.
 #[cfg(any(windows, test))]
 pub(crate) fn advance<T: EventListener>(parser: &mut Processor<StdSyncHandler>, term: &mut Term<T>, held: &mut Vec<u8>, bytes: &[u8]) {
     let joined;
@@ -196,17 +217,20 @@ pub(crate) fn advance<T: EventListener>(parser: &mut Processor<StdSyncHandler>, 
                 let painting = home.map_or(&[][..], |home| &rest[home.len()..]);
                 if painting_is_under_way(term) && rest.len() <= MOST_HELD && (begins_home || is_cut(painting)) {
                     held.extend_from_slice(rest);
+                    restore_marks(term);
                     crate::scrollback_kept::keep(term);
                     return;
                 }
                 if home.is_some() {
                     mend(term, painting);
+                    lift_marks(term);
                 }
             }
         }
         scan = at + 1;
     }
     parser.advance(term, &bytes[from..]);
+    restore_marks(term);
     crate::scrollback_kept::keep(term);
 }
 
@@ -214,6 +238,55 @@ pub(crate) fn advance<T: EventListener>(parser: &mut Processor<StdSyncHandler>, 
 #[cfg(any(windows, test))]
 fn painting_is_under_way<T: EventListener>(term: &Term<T>) -> bool {
     !term.mode().intersects(TermMode::ALT_SCREEN | TermMode::SHOW_CURSOR)
+}
+
+/// The marks of the rows of the screen, with the letters of each row, are taken out of the grid as the painting of its console is met and before its rows are given to the emulator, for `restore_marks`.
+/// Where the marks of this grid are lifted already (a second painting in the read of the first), what is on the screen is what the first wrote, and has none.
+#[cfg(any(windows, test))]
+fn lift_marks<T: EventListener>(term: &Term<T>) {
+    if !painting_is_under_way(term) {
+        return;
+    }
+    let (grid, now) = (known_by(term), Instant::now());
+    let mut lifted = LIFTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    lifted.retain(|other| now.saturating_duration_since(other.at) < PAINTS_WITHIN);
+    if lifted.iter().any(|other| other.grid == grid) {
+        return;
+    }
+    let cells = term.grid();
+    let marks: Vec<(i32, String, Hyperlink)> = (0..term.screen_lines() as i32)
+        .filter_map(|line| {
+            let link = cells[Line(line)][Column(0)].hyperlink().filter(|_| crate::marks::any(cells, Line(line), Line(line)))?;
+            Some((line, row_text(term, line as usize), link))
+        })
+        .collect();
+    if !marks.is_empty() {
+        lifted.push(Lifted { grid, at: now, marks });
+    }
+}
+
+/// A mark that was lifted goes back to the first cell of its row of the screen when the console has painted that row with the letters that it had and the cell has no link (a program's, or the
+/// mark of a prompt that the shell said again, is not taken from). A row that is not painted yet has its mark, and one that is painted with other letters is no prompt that was there, so a mark
+/// is never put on a row of other words. The marks of a grid are let go of when the console shows its cursor again, which ends the painting, when a program takes a screen of its own, and when the
+/// seconds of `PAINTS_WITHIN` are over.
+#[cfg(any(windows, test))]
+fn restore_marks<T: EventListener>(term: &mut Term<T>) {
+    let grid = known_by(term);
+    let mut lifted = LIFTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(at) = lifted.iter().position(|other| other.grid == grid) else { return };
+    if Instant::now().saturating_duration_since(lifted[at].at) >= PAINTS_WITHIN || term.mode().contains(TermMode::ALT_SCREEN) {
+        lifted.remove(at);
+        return;
+    }
+    for (line, letters, mark) in &lifted[at].marks {
+        let unlinked = term.grid()[Line(*line)][Column(0)].hyperlink().is_none();
+        if unlinked && row_text(term, *line as usize) == *letters {
+            term.grid_mut()[Line(*line)][Column(0)].set_hyperlink(Some(mark.clone()));
+        }
+    }
+    if !painting_is_under_way(term) {
+        lifted.remove(at);
+    }
 }
 
 /// The grid is given its size at once and the console takes it when it reads the signal, and a program that prints in between is scrolling a console that
@@ -779,5 +852,153 @@ mod tests {
                 assert_eq!(read(resized, &[&stream[..cut], &stream[cut..]]), whole, "resized: {resized}, cut after byte {cut}");
             }
         }
+    }
+
+    /// The folder of a person's project on a Russian Windows, which the shell says it is in at each prompt.
+    const FOLDER: &str = "C:\\Users\\Иван\\проект";
+
+    /// A prompt as a shell with integration says it (the folder, where the prompt begins and where it ends), and the console shows the words of it.
+    fn waiting(pane: &mut Pane) {
+        pane.feed(&format!("\x1b]9;9;\"{FOLDER}\"\x07\x1b]133;A\x07"));
+        pane.say("PS> ");
+        pane.feed("\x1b]133;B\x07");
+    }
+
+    /// A command that is typed at a prompt and run: its output begins (`OSC 133 ; C`), is `lines`, and ends with `exit` (`D`).
+    fn ran(pane: &mut Pane, command: &str, lines: &[&str], exit: i32) {
+        waiting(pane);
+        pane.line(command);
+        pane.feed("\x1b]133;C\x07");
+        for line in lines {
+            pane.line(line);
+        }
+        pane.feed(&format!("\x1b]133;D;{exit}\x07"));
+    }
+
+    /// A pane that has run two commands (the first printed letters of two bytes and lines that say the same) and waits at a prompt: fourteen rows with three marks, which a pane shorter than that
+    /// has some of in its history.
+    fn prompted((columns, rows): (usize, usize)) -> Pane {
+        let mut pane = Pane::new(columns, rows);
+        ran(&mut pane, "git log", &["Привет, мир", "ok", "ok", "ok", "Каталог: C:\\Users\\Иван", "ok", "последняя строка"], 0);
+        ran(&mut pane, "dir", &["ok", "Каталог", "ok", "конец"], 1);
+        waiting(&mut pane);
+        pane
+    }
+
+    /// What each mark of the grid is of, the oldest first: the letters of the row that it is on, and what it says of the command typed there.
+    fn prompts_of(pane: &Pane) -> Vec<String> {
+        crate::marks::marks(&pane.term)
+            .into_iter()
+            .map(|mark| {
+                let row = crate::snapshot::row_text_of(pane.term.grid(), mark.line.0);
+                format!("{row} => began {:?}, ended {:?}, exit {:?}, in {:?}", mark.started, mark.ended, mark.exit, mark.cwd)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_prompts_of_a_screen_that_its_console_paints_again_keep_their_marks_on_the_rows_that_they_were_on() {
+        // A taller pane, a shorter one, one whose first prompt is in the history and a wider one: the painting of each writes over the first cell of every row of the screen, where a mark is.
+        for (before, after) in [((60, 16), (60, 22)), ((60, 16), (60, 12)), ((60, 10), (60, 13)), ((60, 16), (70, 16))] {
+            let mut pane = prompted(before);
+            let was = prompts_of(&pane);
+            assert_eq!(was.len(), 3, "{before:?}: the three prompts are marked: {was:?}");
+            assert!(was[0].starts_with("PS> git log => began Some(") && was[0].ends_with(&format!("in Some({FOLDER:?})")), "{before:?}: {was:?}");
+            pane.resize(after.0, after.1);
+            assert_eq!(prompts_of(&pane), was, "{before:?} to {after:?}");
+        }
+    }
+
+    #[test]
+    fn the_marks_are_where_they_were_wherever_a_read_ends_in_the_painting_of_the_console() {
+        // Every byte of the painting is a place for a read to end at: in a letter of two bytes, in a sequence, between two rows, and in a row whose letters are those of a mark that was lifted.
+        for (before, after) in [((60, 16), (60, 22)), ((60, 10), (60, 13))] {
+            let length = {
+                let mut pane = prompted(before);
+                pane.console.resized(after.0, after.1);
+                pane.console.paint().len()
+            };
+            let mut lost = Vec::new();
+            for cut in 0..=length {
+                let mut pane = prompted(before);
+                let was = prompts_of(&pane);
+                resize_grid(&mut pane.term, after.0, after.1);
+                pane.console.resized(after.0, after.1);
+                let painting = pane.console.paint();
+                for read in [&painting.as_bytes()[..cut], &painting.as_bytes()[cut..]] {
+                    crate::osc::advance(&mut pane.parser, &mut pane.term, &mut pane.taps, None, read);
+                }
+                if prompts_of(&pane) != was {
+                    lost.push(cut);
+                }
+            }
+            assert!(lost.is_empty(), "{before:?} to {after:?}: the marks are not where they were when the painting is cut after byte {lost:?} of {length}");
+        }
+    }
+
+    #[test]
+    fn a_command_that_runs_while_the_console_paints_its_screen_again_ends_with_the_moment_that_it_began() {
+        // What says that a command is over (`osc::Finished`) says when it began only where the mark of its prompt is in the rows: from there the pane is told that it ended, and a Thread that ran in it.
+        for (before, after) in [((60, 12), (60, 16)), ((60, 12), (60, 5)), ((60, 6), (60, 9))] {
+            let mut pane = Pane::new(before.0, before.1);
+            ran(&mut pane, "dir", &["ok"], 0);
+            waiting(&mut pane);
+            pane.line("make");
+            pane.feed("\x1b]133;C\x07");
+            let began = crate::marks::marks(&pane.term).last().and_then(|mark| mark.started).expect("the shell said that the command began");
+            pane.line("compiling");
+            pane.line("Привет, мир");
+            pane.resize(after.0, after.1);
+            pane.line("linking");
+            pane.feed("\x1b]133;D;0\x07");
+            let done = pane.taps.finished.last().copied().expect("the shell said that the command was over");
+            assert_eq!((done.exit, done.started), (Some(0), Some(began)), "{before:?} to {after:?}");
+        }
+    }
+
+    #[test]
+    fn prompts_that_say_the_same_words_keep_each_the_mark_of_its_own_command_when_the_screen_is_painted_again() {
+        for (before, after) in [((60, 12), (60, 16)), ((60, 12), (60, 8)), ((60, 12), (70, 12))] {
+            let mut pane = Pane::new(before.0, before.1);
+            for _ in 0..3 {
+                ran(&mut pane, "dir", &["ok", "ok"], 0);
+            }
+            waiting(&mut pane);
+            let was = prompts_of(&pane);
+            assert_eq!(was.len(), 4, "{before:?}: {was:?}");
+            let moments: std::collections::HashSet<&String> = was.iter().collect();
+            assert_eq!(moments.len(), 4, "{before:?}: the three runs of one command began at three moments, which tell them apart: {was:?}");
+            pane.resize(after.0, after.1);
+            assert_eq!(prompts_of(&pane), was, "{before:?} to {after:?}");
+        }
+    }
+
+    #[test]
+    fn a_row_that_the_console_paints_with_other_words_is_given_no_mark_and_the_others_are() {
+        let mut pane = prompted((60, 16));
+        let was = prompts_of(&pane);
+        resize_grid(&mut pane.term, 60, 20);
+        pane.console.resized(60, 20);
+        let painting = pane.console.paint().replacen("PS> dir", "PS> dir!", 1);
+        assert!(painting.contains("PS> dir!"), "the console paints the prompt of the second command with a word more");
+        pane.feed(&painting);
+        let kept: Vec<String> = was.iter().filter(|prompt| !prompt.starts_with("PS> dir =>")).cloned().collect();
+        assert_eq!(kept.len(), 2, "{was:?}");
+        assert_eq!(prompts_of(&pane), kept, "the row of other words is no prompt that was there, and the rows of the same words are");
+    }
+
+    #[test]
+    fn a_program_that_takes_a_screen_of_its_own_while_the_console_paints_is_given_no_mark_on_it() {
+        let mut pane = prompted((60, 16));
+        let second = crate::marks::marks(&pane.term)[1].line.0;
+        resize_grid(&mut pane.term, 60, 20);
+        pane.console.resized(60, 20);
+        let painting = pane.console.paint();
+        // The painting is cut before the row of the second prompt, and what comes next is a program on a screen of its own that writes the words of that row on the same row of it.
+        let (first, _) = painting.split_at(painting.find("PS> dir").expect("a row of the painting"));
+        pane.feed(first);
+        pane.feed(&format!("\x1b[?1049h\x1b[{};1HPS> dir\x1b[K", second + 1));
+        assert!(pane.term.mode().contains(TermMode::ALT_SCREEN), "the program has a screen of its own");
+        assert_eq!(crate::marks::marks(&pane.term), Vec::new(), "a screen of a program has no prompts, whatever words it writes where one was");
     }
 }
