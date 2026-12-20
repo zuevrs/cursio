@@ -85,6 +85,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
+mod capture;
+
 // ---- the words of the door -------------------------------------------------------------------------------
 
 /// The version of the request and the reply that this module speaks.
@@ -281,6 +283,8 @@ enum Refusal {
     NoWarning,
     /// The number of the window that the person chose is another process's now (or the window could not be told when it was chosen): it is not the window that they said yes to.
     Replaced,
+    /// The person took the control back (the stop button, or Esc twice) after the window of the yes was picked and before the lease for it was armed: the yes is over, and no lease is armed.
+    TakenBack,
 }
 
 impl Refusal {
@@ -322,6 +326,7 @@ impl Refusal {
             Refusal::SecretInView | Refusal::Typing => "secret_in_view",
             Refusal::NoScreenYes | Refusal::NoPeek | Refusal::NoWarning => "needs_approval",
             Refusal::Replaced => "window_gone",
+            Refusal::TakenBack => "revoked",
         }
     }
 
@@ -372,6 +377,7 @@ impl Refusal {
             Refusal::Typing => "secure keyboard input is on, so a password may be being typed: no picture is made".to_string(),
             Refusal::NoWarning => "the person was not told first that a screen shows everything on it: nothing was captured".to_string(),
             Refusal::Replaced => "the window that you chose was replaced by another one: choose it again".to_string(),
+            Refusal::TakenBack => "the person took the control back while the yes was being made; a new yes is needed".to_string(),
         }
     }
 }
@@ -569,11 +575,27 @@ struct Cell {
     /// Whether it was Esc twice that took the lease back (and not the stop button), kept beside `Revoked` so that the person's own word for it can be told. Only a lease that was
     /// taken back has it, and the first way it was taken back is the one that stays.
     escaped: bool,
+    /// The yes that is being made, from the pick of its window to the arm of its lease (`Making`); none while no yes is.
+    making: Option<Making>,
+}
+
+/// What the person did since the window of a yes was picked, before the lease for it is armed. The lease that stood was let go of before the pick and the new one is not armed yet, so a pause, a hand on the
+/// mouse or the keyboard, or a take-back in these moments finds no lease to act on and would be lost; it is kept here and met at the arm, which begins the lease held back for what held it (the first
+/// reason stays), or does not begin it at all if the person took the control back. It can only make the new lease wait or not begin, and gives it nothing: what was done before the pick was the lease
+/// before's and is not carried, and a go on, which is the person's word to a lease that was held, is not kept for the next.
+#[derive(Clone, Copy)]
+struct Making {
+    /// When the window was picked, on the clock of the module: the first moments of a yes are not judged, as those of a lease that runs are not (`GRACE_MS`).
+    at_ms: u64,
+    /// Why the lease is held back from the start: the first reason that came.
+    held: Option<Why>,
+    /// Whether the person took the control back since the pick.
+    taken_back: bool,
 }
 
 impl Interlock {
     fn new() -> Interlock {
-        Interlock { cell: Mutex::new(Cell { state: State::Idle, epoch: 0, may_resume: false, since_ms: 0, escaped: false }) }
+        Interlock { cell: Mutex::new(Cell { state: State::Idle, epoch: 0, may_resume: false, since_ms: 0, escaped: false, making: None }) }
     }
 
     fn cell(&self) -> MutexGuard<'_, Cell> {
@@ -592,12 +614,40 @@ impl Interlock {
         (cell.state, cell.state == State::Revoked && cell.escaped)
     }
 
-    /// A new lease. Only from nothing, or from one that the person took back (and so said yes again).
+    /// The window of a yes was picked: what the person does from now until `arm` is for the lease that the yes makes (`Making`). A yes that was begun and never armed (it was refused on the way) is
+    /// forgotten here, so the one that begins now starts clean.
+    fn picked(&self, now_ms: u64) {
+        self.cell().making = Some(Making { at_ms: now_ms, held: None, taken_back: false });
+    }
+
+    /// The yes that was being made came to nothing (its window could not be picked): what the person did while it was tried is of no lease.
+    fn forget_the_making(&self) {
+        self.cell().making = None;
+    }
+
+    /// When the window of the yes that is being made was picked, or none while no yes is.
+    fn making_since(&self) -> Option<u64> {
+        self.cell().making.map(|making| making.at_ms)
+    }
+
+    /// The person's hands, or a pause, came while a yes was being made and no lease is running: the lease that the yes makes begins held back, and the first reason stays. It does nothing when no yes is being made.
+    fn hold_the_making(&self, why: Why) {
+        if let Some(making) = self.cell().making.as_mut() {
+            making.held.get_or_insert(why);
+        }
+    }
+
+    /// A new lease. Only from nothing, or from one that the person took back (and so said yes again). What the person did while the yes for it was being made is met here, once: a take-back ends
+    /// the yes (`Err(State::Revoked)`, nothing is armed) and a hold begins the lease held back, for the reason that came first. A go on that was said earlier is no part of it: the lease begins with none.
     fn arm(&self, now_ms: u64) -> Result<(), State> {
         let mut cell = self.cell();
+        let making = cell.making.take();
         match cell.state {
             State::Idle | State::Revoked => {
-                cell.state = State::Running;
+                if making.is_some_and(|making| making.taken_back) {
+                    return Err(State::Revoked);
+                }
+                cell.state = making.and_then(|making| making.held).map_or(State::Running, State::Paused);
                 cell.epoch += 1;
                 cell.may_resume = false;
                 cell.since_ms = now_ms;
@@ -608,12 +658,15 @@ impl Interlock {
         }
     }
 
+    /// Holds a lease that runs back; the first reason stays. With no lease running it holds back the lease that a yes is making, if one is being made, and nothing else.
     fn pause(&self, why: Why) -> State {
         let mut cell = self.cell();
         if cell.state == State::Running {
             cell.state = State::Paused(why);
             cell.epoch += 1;
             cell.may_resume = false;
+        } else if let Some(making) = cell.making.as_mut() {
+            making.held.get_or_insert(why);
         }
         cell.state
     }
@@ -629,9 +682,12 @@ impl Interlock {
         cell.state
     }
 
-    /// The person took the control back for good: nothing is served until the host arms a new lease.
+    /// The person took the control back for good: nothing is served until the host arms a new lease. With no lease to take back, a yes that is being made is what is taken back: it is not armed.
     fn revoke(&self) -> State {
         let mut cell = self.cell();
+        if let Some(making) = cell.making.as_mut() {
+            making.taken_back = true;
+        }
         if cell.state != State::Idle {
             cell.state = State::Revoked;
             cell.epoch += 1;
@@ -643,6 +699,9 @@ impl Interlock {
     /// The person pressed Esc twice: taken back for good exactly as `revoke` does it, and the way it was done is kept. A lease that was taken back already keeps the way it was.
     fn revoke_by_escape(&self) -> State {
         let mut cell = self.cell();
+        if let Some(making) = cell.making.as_mut() {
+            making.taken_back = true;
+        }
         if cell.state != State::Idle {
             cell.escaped = cell.escaped || cell.state != State::Revoked;
             cell.state = State::Revoked;
@@ -773,21 +832,28 @@ impl Takeover {
             return Heard::Revoked;
         }
         let Some(since) = interlock.running_since() else {
+            // No lease runs. A yes may be being made (its window was picked and its lease is not armed yet): what the person does once the first moments of the yes are over is for that lease, which then
+            // begins held back, as if their hands had come a moment after it began.
+            if interlock.making_since().is_some_and(|picked| now_ms >= picked + GRACE_MS) && self.takes_over(input, now_ms) {
+                interlock.hold_the_making(Why::Manual);
+                return Heard::Took;
+            }
             return Heard::Nothing;
         };
-        if now_ms < since + GRACE_MS {
-            return Heard::Nothing;
-        }
-        let took = match input.kind {
-            Kind::Press | Kind::Drag | Kind::Scroll | Kind::KeyDown => true,
-            Kind::Move => self.has_drifted(input.moved, now_ms),
-            Kind::Release => false,
-        };
-        if !took {
+        if now_ms < since + GRACE_MS || !self.takes_over(input, now_ms) {
             return Heard::Nothing;
         }
         interlock.pause(Why::Manual);
         Heard::Took
+    }
+
+    /// Whether this is the person's hand on the keyboard or the mouse: a key, a button, the wheel, a drag, or a mouse that has travelled far enough; not the end of something that began before.
+    fn takes_over(&mut self, input: Input, now_ms: u64) -> bool {
+        match input.kind {
+            Kind::Press | Kind::Drag | Kind::Scroll | Kind::KeyDown => true,
+            Kind::Move => self.has_drifted(input.moved, now_ms),
+            Kind::Release => false,
+        }
     }
 
     /// Notes an Esc and says whether it is the second of a pair; a pair is used up, so that three make one pair and a half.
@@ -1226,7 +1292,12 @@ pub(crate) fn choose_window(window: u32, listed: Option<Program>) {
 
 /// The host's side of the door: the screen that the person picked to be looked at, for the grant.
 pub(crate) fn bind_display(display: u32) -> Result<Bound, String> {
-    bind_display_in(&RealMac, display).map_err(|why| why.words())
+    INTERLOCK.picked(RealMac.now_ms());
+    let bound = bind_display_in(&RealMac, display).map_err(|why| why.words());
+    if bound.is_err() {
+        INTERLOCK.forget_the_making();
+    }
+    bound
 }
 
 /// The host's side of the door: the screens that can be lent to be looked at, each by the system's number and a name for the person to tell them by, the main one first. It reads the
@@ -1361,6 +1432,16 @@ pub(crate) fn disarm() {
     stop_in(&mut session, &mut RealMac);
 }
 
+/// The host's side of the door: the lease is let go of because the yes that is to take its place is being made. It is `disarm` in everything but the listening to the person's hands, which goes on
+/// until the lease that the yes makes is armed, so that what their hands do in between is heard (`Takeover::hear`) and not lost with the listening. A yes that does not come to be ends the lease
+/// that stood, and the listening with it (`stop_in`); a yes to look only ends it when its lease is armed (`arm_in`); and the listening keeps the end that the lease that went gave it, which
+/// nothing here pushes out. So it lasts no longer than the lease that the person said yes to, and it never serves a lease that only looks.
+pub(crate) fn disarm_to_replace() {
+    INTERLOCK.stop();
+    let mut session = lock_session();
+    replace_in(&mut session, &mut RealMac);
+}
+
 /// Where the lease stands, for the mark that tells the person.
 pub(crate) fn state() -> State {
     INTERLOCK.read().0
@@ -1426,7 +1507,18 @@ fn handle_in(session: &mut Session, mac: &mut impl Mac, request: &Value) -> Valu
 
 // ---- the lease ------------------------------------------------------------------------------------------
 
+/// The window of a yes is picked. The yes is being made from here to the arm of its lease, and what the person does in between is for that lease (`Interlock::picked`); a pick that is refused makes no yes,
+/// and nothing is kept of what happened while it was tried.
 fn bind_in(session: &mut Session, mac: &impl Mac, window: u32) -> Result<Bound, Refusal> {
+    session.interlock.picked(mac.now_ms());
+    let bound = pick_window(session, mac, window);
+    if bound.is_err() {
+        session.interlock.forget_the_making();
+    }
+    bound
+}
+
+fn pick_window(session: &mut Session, mac: &impl Mac, window: u32) -> Result<Bound, Refusal> {
     // 0 is the system's "no window": nothing to look for.
     if window == 0 {
         return Err(Refusal::NoWindow);
@@ -1642,7 +1734,7 @@ fn arm_display(session: &mut Session, mac: &mut impl Mac, grant: Grant) -> Resul
         return Err(Refusal::Mismatch("generation"));
     }
     if let Err(state) = session.interlock.arm(mac.now_ms()) {
-        return Err(if state == State::Revoked { Refusal::Revoked } else { Refusal::Busy });
+        return Err(not_armed(state));
     }
     // A lease is armed with no yes to showing the screen, whatever there was before: the yes comes after it, from the person, for this lease. What
     // the person was shown stays, since it is of the screen and not of a lease.
@@ -1655,6 +1747,7 @@ fn arm_display(session: &mut Session, mac: &mut impl Mac, grant: Grant) -> Resul
     let identity = Identity { window: id, pid: 0, started: 0 };
     session.armed =
         Some(Armed { grant, identity, window, generation, creation: 0, acts: false, ends_at, earlier: None, display: Some(id) });
+    begin_held_back(session, mac);
     Ok(())
 }
 
@@ -1693,7 +1786,7 @@ fn arm_in(session: &mut Session, mac: &mut impl Mac, grant: Grant) -> Result<(),
         return Err(Refusal::Mismatch("generation"));
     }
     if let Err(state) = session.interlock.arm(mac.now_ms()) {
-        return Err(if state == State::Revoked { Refusal::Revoked } else { Refusal::Busy });
+        return Err(not_armed(state));
     }
     session.consent().forget();
     // What was found of the mark of an earlier lease is of that lease, and is not told for this one.
@@ -1706,6 +1799,10 @@ fn arm_in(session: &mut Session, mac: &mut impl Mac, grant: Grant) -> Result<(),
         session.interlock.stop();
         return Err(Refusal::NoWatch(why));
     }
+    if !grant.acts {
+        // To look only is to act on nothing, so nothing is listened to for it: not even what the lease before it kept going while this yes was made (`disarm_to_replace`).
+        mac.unwatch();
+    }
     let (window, generation, acts) = (window.clone(), generation.clone(), grant.acts);
     let earlier = session.ran.last(&grant.thread);
     mac.note(&format!(
@@ -1717,7 +1814,20 @@ fn arm_in(session: &mut Session, mac: &mut impl Mac, grant: Grant) -> Result<(),
     ));
     let ends_at = mac.now_ms() + seconds * 1000;
     session.armed = Some(Armed { grant, identity, window, generation, creation, acts, ends_at, earlier, display: None });
+    begin_held_back(session, mac);
     Ok(())
+}
+
+/// Why a lease was not armed: the person took the control back while the yes was being made, or another lease is armed.
+fn not_armed(state: State) -> Refusal {
+    if state == State::Revoked { Refusal::TakenBack } else { Refusal::Busy }
+}
+
+/// The person's log says so when a lease begins held back, for what they did while the yes for it was being made.
+fn begin_held_back(session: &Session, mac: &mut impl Mac) {
+    if matches!(session.state(), State::Paused(_)) {
+        mac.note("attended: paused before it began");
+    }
 }
 
 fn stop_in(session: &mut Session, mac: &mut impl Mac) -> Value {
@@ -1728,6 +1838,15 @@ fn stop_in(session: &mut Session, mac: &mut impl Mac) -> Value {
         mac.note("attended: stopped");
     }
     done(None, json!({ "state": State::Idle.word() }))
+}
+
+/// What `stop_in` does for a lease that is let go of for the yes that takes its place, except that the listening goes on (`disarm_to_replace`).
+fn replace_in(session: &mut Session, mac: &mut impl Mac) {
+    let had = session.armed.is_some();
+    session.clear();
+    if had {
+        mac.note("attended: stopped");
+    }
 }
 
 fn pause_in(session: &mut Session, mac: &mut impl Mac) -> Value {
@@ -1999,7 +2118,7 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
             if shows_a_password(&seen.roots) {
                 return Err(Refusal::SecretInView);
             }
-            evidence["image"] = picture_of_window(session, mac, &armed, &window)?;
+            evidence["image"] = picture_of_window(session, mac, &armed, &window, epoch)?;
         }
     }
     if !interlock.unchanged_since(epoch) {
@@ -2034,7 +2153,7 @@ fn preview_display(session: &mut Session, mac: &mut impl Mac, request: &Request,
         if request.frame.as_deref() != Some(frame.as_str()) {
             return Err(Refusal::Stale);
         }
-        evidence["image"] = screen_picture(session, mac, armed, fit)?;
+        evidence["image"] = screen_picture(session, mac, armed, fit, epoch)?;
         // What this says is that nothing was captured while a password could have been typed, and that the person said yes to this picture's
         // going to this agent: a screen cannot be masked in part, so the warning the person was given first is what covers the rest.
         evidence["masked"] = json!(true);
@@ -2103,17 +2222,25 @@ fn checked_picture(png: &[u8], fit: Fit) -> Result<(u32, u32), Refusal> {
     Ok((width, height))
 }
 
+/// What a picture that could not be made is: an interruption when what asked for it does not stand any more (`wanted` says no, and the program that made it was ended for that), and the
+/// system's own words otherwise.
+fn not_pictured(why: String, wanted: &dyn Fn() -> bool) -> Refusal {
+    if wanted() { Refusal::Platform(why) } else { Refusal::Interrupted }
+}
+
 /// A picture of the approved screen, for the agent: its bytes, bounded, and nothing that names a file. It is made after the lease, the person's
 /// yes (which the caller holds), the screens and the keyboard were looked at, and the time, the screens and the keyboard are looked at once more
 /// before it is given: whatever changed while it was being made refuses it, and what was made is dropped. The caller looks at the lease and at the
-/// yes a last time, right before the reply goes.
-fn screen_picture(session: &Session, mac: &mut impl Mac, armed: &Armed, fit: Fit) -> Result<Value, Refusal> {
+/// yes a last time, right before the reply goes. The lease is asked while the picture is being made, too: one that is stopped, held back or taken back
+/// since the look of `epoch` ends the program that makes it, and nothing is waited for.
+fn screen_picture(session: &Session, mac: &mut impl Mac, armed: &Armed, fit: Fit, epoch: u64) -> Result<Value, Refusal> {
     if !mac.can_record() {
         return Err(Refusal::NoRecording);
     }
     not_typing(mac)?;
     let screen = screen_now(session, armed, mac)?;
-    let png = mac.display_png(&screen, fit.side, fit.bytes).map_err(Refusal::Platform)?;
+    let wanted = || session.interlock.unchanged_since(epoch);
+    let png = mac.display_png(&screen, fit.side, fit.bytes, &wanted).map_err(|why| not_pictured(why, &wanted))?;
     let (width, height) = checked_picture(&png, fit)?;
     if mac.now_ms() >= armed.ends_at {
         return Err(Refusal::Expired);
@@ -2137,7 +2264,10 @@ fn peek_in(session: &mut Session, mac: &mut impl Mac, id: u32, warned: bool) -> 
     let generation = config_token(&displays);
     not_typing(mac)?;
     let fit = Fit::DEFAULT;
-    let png = mac.display_png(&screen, fit.side, fit.bytes).map_err(Refusal::Platform)?;
+    // The picture is for the person alone and is made before any lease for the screen is armed, so what ends it is a change of the lease that stands (a pause, a stop, a take-back, another arm).
+    let (interlock, before) = (session.interlock.clone(), session.interlock.read());
+    let wanted = move || interlock.read() == before;
+    let png = mac.display_png(&screen, fit.side, fit.bytes, &wanted).map_err(|why| not_pictured(why, &wanted))?;
     let (width, height) = checked_picture(&png, fit)?;
     if config_token(&mac.displays().map_err(Refusal::Platform)?) != generation {
         return Err(Refusal::DisplayChanged);
@@ -2210,10 +2340,11 @@ const WIDEST_PICTURE: u32 = 1280;
 /// and gives whatever has that number at that moment, so the window is found again just before the picture is made and again just after it:
 /// the same process behind the number, the creation the host was given, and the place and size that the look had. A window that was closed,
 /// that came to be another process's, or that was moved or resized while its elements were read or its picture was made is not the window
-/// that was looked at: what was made of it is taken away at once, and nothing of it is kept or given.
-fn picture_of_window(session: &mut Session, mac: &mut impl Mac, armed: &Armed, window: &Window) -> Result<Value, Refusal> {
+/// that was looked at: what was made of it is taken away at once, and nothing of it is kept or given. The lease is asked while the picture is being made (`epoch` is the one of the look): a lease
+/// that is stopped, held back or taken back ends the program that makes it, and nothing is waited for.
+fn picture_of_window(session: &mut Session, mac: &mut impl Mac, armed: &Armed, window: &Window, epoch: u64) -> Result<Value, Refusal> {
     still_the_window(armed, mac, &session.registry, window)?;
-    let made = match make_picture(session, mac, window) {
+    let made = match make_picture(session, mac, window, epoch) {
         Ok(made) => made,
         // A picture that the system could not make of a window that has gone is a refusal in the word for the window, and not the system's.
         Err(Refusal::Platform(why)) => {
@@ -2244,7 +2375,7 @@ struct Made {
 
 /// A picture of the window, made into the folder of the person alone and not yet kept. It is made only when macOS has let this record the
 /// screen. (A screen is never given as a file: `screen_picture`.)
-fn make_picture(session: &mut Session, mac: &mut impl Mac, window: &Window) -> Result<Made, Refusal> {
+fn make_picture(session: &mut Session, mac: &mut impl Mac, window: &Window, epoch: u64) -> Result<Made, Refusal> {
     if !mac.can_record() {
         return Err(Refusal::NoRecording);
     }
@@ -2254,7 +2385,9 @@ fn make_picture(session: &mut Session, mac: &mut impl Mac, window: &Window) -> R
     session.pictures.made += 1;
     let out = dir.join(format!("window-{}-{}.png", window.id, session.pictures.made));
     let widest = (window.width.round() as u32).clamp(1, WIDEST_PICTURE);
-    mac.window_picture(window, &out, widest).map_err(Refusal::Platform)?;
+    let interlock = session.interlock.clone();
+    let wanted = move || interlock.unchanged_since(epoch);
+    mac.window_picture(window, &out, widest, &wanted).map_err(|why| not_pictured(why, &wanted))?;
     let Some((width, height)) = png_header(&out) else {
         let _ = std::fs::remove_file(&out);
         return Err(Refusal::Platform("the picture is not a PNG".into()));
@@ -2292,10 +2425,15 @@ fn window_bytes(session: &Session, mac: &mut impl Mac, armed: &Armed, window: &W
     nothing_protected(&seen.roots)?;
     not_typing(mac)?;
     still_the_window(armed, mac, &session.registry, window)?;
-    let png = match mac.window_png(window, fit.side, fit.bytes) {
+    // The lease is asked while the picture is being made: one that is stopped, held back or taken back ends the program that makes it (and what it had written is taken away) at once.
+    let wanted = || session.interlock.unchanged_since(epoch);
+    let png = match mac.window_png(window, fit.side, fit.bytes, &wanted) {
         Ok(png) => png,
         // A picture that the system could not make of a window that has gone is a refusal in the word for the window, and not the system's.
         Err(why) => {
+            if !wanted() {
+                return Err(Refusal::Interrupted);
+            }
             still_the_window(armed, mac, &session.registry, window)?;
             return Err(Refusal::Platform(why));
         }
@@ -2698,14 +2836,17 @@ trait Mac {
     fn can_record(&self) -> bool;
     /// A folder for pictures that only the person who runs this can open, made if it is not there.
     fn picture_dir(&mut self) -> Result<PathBuf, String>;
-    /// A picture of the window, a PNG in `out`, at most `widest` pixels wide.
-    fn window_picture(&mut self, window: &Window, out: &Path, widest: u32) -> Result<(), String>;
+    /// A picture of the window, a PNG in `out`, at most `widest` pixels wide. `wanted` is asked while the picture is being made: when it says no (the lease that asked for the picture was
+    /// stopped, held back or taken back, or the person took over) the program that makes the picture is ended and waited for, and what it had written is taken away, before this returns.
+    fn window_picture(&mut self, window: &Window, out: &Path, widest: u32, wanted: &dyn Fn() -> bool) -> Result<(), String>;
     /// A picture of the window, by its number and never by an area of the screen, as the bytes of a PNG that is no longer than `side` pixels on its longest side and no heavier
-    /// than `bytes`, or why it could not be made so. Nothing of it is left on the computer when this returns, and what it says of a failure names no file and no folder.
-    fn window_png(&mut self, window: &Window, side: u32, bytes: u64) -> Result<Vec<u8>, String>;
+    /// than `bytes`, or why it could not be made so. Nothing of it is left on the computer when this returns, and what it says of a failure names no file and no folder. `wanted` is
+    /// asked while the picture is being made, as `window_picture` says.
+    fn window_png(&mut self, window: &Window, side: u32, bytes: u64, wanted: &dyn Fn() -> bool) -> Result<Vec<u8>, String>;
     /// A picture of the whole screen of the display, as the bytes of a PNG that is no longer than `side` pixels on its longest side and no
-    /// heavier than `bytes`, or why it could not be made so. Nothing of it is left on the computer when this returns.
-    fn display_png(&mut self, display: &Display, side: u32, bytes: u64) -> Result<Vec<u8>, String>;
+    /// heavier than `bytes`, or why it could not be made so. Nothing of it is left on the computer when this returns. `wanted` is asked while the picture is being made, as
+    /// `window_picture` says.
+    fn display_png(&mut self, display: &Display, side: u32, bytes: u64, wanted: &dyn Fn() -> bool) -> Result<Vec<u8>, String>;
     /// Whether secure keyboard input is on, which is how a program that takes a password says so to the system, or `None` when that cannot
     /// be told: and `None` is never taken for "off".
     fn secure_input(&self) -> Option<bool>;
@@ -2714,7 +2855,7 @@ trait Mac {
     /// Starts listening to the keyboard and the mouse for the lease that `interlock` stands for, for `seconds` at most, or says why it
     /// cannot. Asking macOS for the permission is the host's, never this module's.
     fn watch(&self, interlock: &Arc<Interlock>, seconds: u64) -> Result<(), String>;
-    /// Stops listening: nothing is heard while no lease is armed.
+    /// Stops listening: nothing is heard while no lease is armed, but for the moments in which a yes that takes the place of a lease is being made (`disarm_to_replace`).
     fn unwatch(&self);
     /// Whether the listening goes on.
     fn watching(&self) -> bool;
@@ -2759,29 +2900,29 @@ impl Mac for RealMac {
         private_dir(&dir)?;
         Ok(dir)
     }
-    fn window_picture(&mut self, window: &Window, out: &Path, widest: u32) -> Result<(), String> {
-        platform::capture(window.id, out)?;
+    fn window_picture(&mut self, window: &Window, out: &Path, widest: u32, wanted: &dyn Fn() -> bool) -> Result<(), String> {
+        capture::window(window.id, out, wanted)?;
         shrink(out, widest);
         Ok(())
     }
-    fn window_png(&mut self, window: &Window, side: u32, bytes: u64) -> Result<Vec<u8>, String> {
+    fn window_png(&mut self, window: &Window, side: u32, bytes: u64, wanted: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
         // As a screen is: the system writes a capture to a file and to nothing else, so the file is made in the person's own folder and is gone, however this ends, before
         // anything is done with what was read of it. What goes to an agent in a failure says what failed and not where: no place on this computer is named.
         static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let dir = self.picture_dir().map_err(|_| "a folder for the picture that only the person can open could not be made".to_string())?;
         let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let file = Scratch(dir.join(format!("window-bytes-{}-{made}.png", window.id)));
-        platform::capture(window.id, &file.0).map_err(|_| "the window could not be pictured (is it minimised, or on another desktop?)".to_string())?;
+        capture::window(window.id, &file.0, wanted).map_err(|_| "the window could not be pictured (is it minimised, or on another desktop?)".to_string())?;
         fit_png(&file.0, side, bytes, fit_side)
     }
-    fn display_png(&mut self, display: &Display, side: u32, bytes: u64) -> Result<Vec<u8>, String> {
+    fn display_png(&mut self, display: &Display, side: u32, bytes: u64, wanted: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
         // The system writes a capture to a file and to nothing else, so the file is made in the person's own folder and is gone, however this
         // ends, before anything is done with what was read of it.
         static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let dir = self.picture_dir()?;
         let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let file = Scratch(dir.join(format!("screen-{}-{made}.png", display.id)));
-        capture_display(display, &file.0)?;
+        capture::display(display, &file.0, wanted)?;
         let mut longest = side;
         loop {
             fit_side(&file.0, longest);
@@ -3065,28 +3206,6 @@ impl Drop for Scratch {
     }
 }
 
-/// The whole of a screen, captured into `out`. The area is named by its place in the points of the screen, which does not depend on how
-/// the system numbers its displays.
-fn capture_display(display: &Display, out: &Path) -> Result<(), String> {
-    let _ = std::fs::remove_file(out);
-    let area = format!(
-        "-R{},{},{},{}",
-        display.x.round() as i64,
-        display.y.round() as i64,
-        display.width.round() as i64,
-        display.height.round() as i64
-    );
-    let done = std::process::Command::new("/usr/sbin/screencapture")
-        .args(["-x", "-t", "png", &area])
-        .arg(out)
-        .output()
-        .map_err(|error| format!("screencapture could not be run: {}", crate::io_words::why(&error)))?;
-    if !done.status.success() || !out.exists() {
-        return Err(format!("the screen {} could not be pictured", display.id));
-    }
-    Ok(())
-}
-
 /// The bytes of a picture file, unless it is far larger than a picture of a screen can be: a fault of the tool that wrote it is not to fill
 /// the memory.
 fn read_png(path: &Path) -> Result<Vec<u8>, String> {
@@ -3157,6 +3276,8 @@ pub(crate) mod tests {
 
     mod chosen;
     mod display;
+    mod given_up;
+    mod making;
     mod moved;
     mod window;
 
@@ -3243,6 +3364,10 @@ pub(crate) mod tests {
         /// A change that comes while a picture of a screen is being made, after the screen and the keyboard were looked at and before the
         /// picture is given: the person takes their yes back, say.
         during_capture: Option<Change>,
+        /// The folder in which a real program of the test's own (`capture::STAND_IN`: it writes part of a picture and then takes its time) is the picture tool, in place of the made-up
+        /// pictures, and what it left when the picture was over: whether it was run, whether its process was gone and whether its file was, seen before the adapter was given back.
+        stand_in_in: Option<PathBuf>,
+        stand_in_left: Option<capture::Left>,
     }
 
     /// Gives each fixture a folder of its own for pictures.
@@ -3352,6 +3477,19 @@ pub(crate) mod tests {
                 png_ignores_bounds: false,
                 capture_fails: None,
                 during_capture: None,
+                stand_in_in: None,
+                stand_in_left: None,
+            }
+        }
+
+        /// The picture into `out` that the stand-in tool is run for, a real child process that is given up when `wanted` says no: it never ends by itself, so what comes of it is a failure, whose
+        /// words are given back, and what it left is kept for the test (`stand_in_left`).
+        fn run_the_stand_in(&mut self, out: &Path, wanted: &dyn Fn() -> bool) -> String {
+            let (made, left) = capture::make_with_the_stand_in(out, wanted);
+            self.stand_in_left = Some(left);
+            match made {
+                Ok(()) => "the stand-in tool made a picture, which it never does".to_string(),
+                Err(failed) => failed.words("the picture"),
             }
         }
 
@@ -3546,7 +3684,7 @@ pub(crate) mod tests {
             std::fs::create_dir_all(&self.pictures_in).map_err(|error| error.to_string())?;
             Ok(self.pictures_in.clone())
         }
-        fn window_picture(&mut self, window: &Window, out: &Path, widest: u32) -> Result<(), String> {
+        fn window_picture(&mut self, window: &Window, out: &Path, widest: u32, wanted: &dyn Fn() -> bool) -> Result<(), String> {
             self.pictured_ids.push(window.id);
             if let Some(change) = self.while_pictured.take() {
                 change(self);
@@ -3556,10 +3694,13 @@ pub(crate) mod tests {
                 self.pictures_taken += 1;
                 return Err(format!("the window {} could not be pictured", window.id));
             }
+            if self.stand_in_in.is_some() {
+                return Err(self.run_the_stand_in(out, wanted));
+            }
             let wide = (window.width.round() as u32).min(widest);
             self.write_picture(out, wide, (window.height * f64::from(wide) / window.width).round() as u32)
         }
-        fn window_png(&mut self, window: &Window, side: u32, bytes: u64) -> Result<Vec<u8>, String> {
+        fn window_png(&mut self, window: &Window, side: u32, bytes: u64, wanted: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
             self.pictures_taken += 1;
             self.pictured_ids.push(window.id);
             if let Some(interlock) = &self.takes_over {
@@ -3573,6 +3714,9 @@ pub(crate) mod tests {
             if !self.windows.iter().any(|one| one.id == window.id) {
                 return Err("the window could not be pictured".to_string());
             }
+            if let Some(folder) = self.stand_in_in.clone() {
+                return Err(self.run_the_stand_in(&folder.join("window.png"), wanted));
+            }
             if let Some(why) = &self.capture_fails {
                 return Err(why.clone());
             }
@@ -3582,7 +3726,7 @@ pub(crate) mod tests {
             self.last_png = Some(png.clone());
             Ok(png)
         }
-        fn display_png(&mut self, display: &Display, side: u32, bytes: u64) -> Result<Vec<u8>, String> {
+        fn display_png(&mut self, display: &Display, side: u32, bytes: u64, wanted: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
             self.pictures_taken += 1;
             self.pictured_screens.push(display.id);
             if let Some(interlock) = &self.takes_over {
@@ -3590,6 +3734,9 @@ pub(crate) mod tests {
             }
             if let Some(change) = self.during_capture.take() {
                 change(self);
+            }
+            if let Some(folder) = self.stand_in_in.clone() {
+                return Err(self.run_the_stand_in(&folder.join("screen.png"), wanted));
             }
             if let Some(why) = &self.capture_fails {
                 return Err(why.clone());
@@ -3925,7 +4072,13 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn pick_display(&self, display: u32) -> Result<Bound, String> {
-            bind_display_in(&self.run().1, display).map_err(|why| why.words())
+            let run = self.run();
+            self.interlock.picked(run.1.now_ms());
+            let bound = bind_display_in(&run.1, display).map_err(|why| why.words());
+            if bound.is_err() {
+                self.interlock.forget_the_making();
+            }
+            bound
         }
 
         /// Why the screen that is lent is lost, as the host's poll asks it: it never waits for a request that is being served (a press that is held has the session), and is asked again at the
@@ -4049,6 +4202,20 @@ pub(crate) mod tests {
             let mut run = self.run();
             let (session, fixture) = &mut *run;
             stop_in(session, fixture);
+        }
+
+        /// The lease is let go of for the yes that takes its place: as `disarm`, and the made-up tap goes on listening (`disarm_to_replace`).
+        pub(crate) fn disarm_to_replace(&self) {
+            self.interlock.stop();
+            let mut run = self.run();
+            let (session, fixture) = &mut *run;
+            replace_in(session, fixture);
+        }
+
+        /// Whether the made-up tap listens to the person's hands, and how often it was started and stopped: the real one is never started here.
+        pub(crate) fn listening(&self) -> (bool, usize, usize) {
+            let run = self.run();
+            (run.1.watching.get(), run.1.watches.get(), run.1.unwatches.get())
         }
 
         pub(crate) fn revoke(&self) -> State {
@@ -4476,14 +4643,14 @@ pub(crate) mod tests {
             fn picture_dir(&mut self) -> Result<PathBuf, String> {
                 self.0.picture_dir()
             }
-            fn window_picture(&mut self, window: &Window, out: &Path, widest: u32) -> Result<(), String> {
-                self.0.window_picture(window, out, widest)
+            fn window_picture(&mut self, window: &Window, out: &Path, widest: u32, wanted: &dyn Fn() -> bool) -> Result<(), String> {
+                self.0.window_picture(window, out, widest, wanted)
             }
-            fn window_png(&mut self, window: &Window, side: u32, bytes: u64) -> Result<Vec<u8>, String> {
-                self.0.window_png(window, side, bytes)
+            fn window_png(&mut self, window: &Window, side: u32, bytes: u64, wanted: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
+                self.0.window_png(window, side, bytes, wanted)
             }
-            fn display_png(&mut self, display: &Display, side: u32, bytes: u64) -> Result<Vec<u8>, String> {
-                self.0.display_png(display, side, bytes)
+            fn display_png(&mut self, display: &Display, side: u32, bytes: u64, wanted: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
+                self.0.display_png(display, side, bytes, wanted)
             }
             fn secure_input(&self) -> Option<bool> {
                 self.0.secure_input()

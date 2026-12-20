@@ -6,11 +6,11 @@
 //! No window, agent, key or screen is real.
 
 use super::tests::{THREAD, initialize, opened, said};
-use crate::mcp::window::{Lent, Lost};
+use crate::mcp::window::{Lent, Lost, Under};
 use crate::mcp::window_tests::Quiet;
 use crate::mcp::{Cancel, Options, Server};
 use crate::screen::attended::{Authority, Live};
-use crate::screen::attended_agent::mcp::{PROBE, TOOL, says_lent};
+use crate::screen::attended_agent::mcp::{PROBE, TOOL, lent_under, says_lent};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
 use std::sync::atomic::AtomicBool;
@@ -46,6 +46,10 @@ impl std::fmt::Debug for Held {
 impl Lent for Held {
     fn is_lent(&self) -> bool {
         lent(&self.live, self.thread)
+    }
+
+    fn lent_under(&self) -> Under {
+        Under::of_the_answer(&probed(&self.live, self.thread).to_string())
     }
 
     fn call(&self, arguments: &Value, _give_up: &AtomicBool) -> Result<Value, Lost> {
@@ -176,6 +180,10 @@ impl Lent for Late {
         self.held.is_lent()
     }
 
+    fn lent_under(&self) -> Under {
+        self.held.lent_under()
+    }
+
     fn call(&self, arguments: &Value, give_up: &AtomicBool) -> Result<Value, Lost> {
         let then = self.on_arrival.locked().take();
         if let Some(then) = then {
@@ -286,4 +294,130 @@ fn a_call_that_arrives_after_the_agent_of_its_thread_was_replaced_and_the_window
         let presses = open.machine.asked.locked().iter().filter(|request| request["op"] == "act").count();
         assert_eq!(presses, 1, "{new}: the new session's press was made, once");
     }
+}
+
+/// A window of one Thread whose answer is held on its way: what the person does while it is (`arm`) is done once the assembly has answered the call and before the server asks again whether the window is lent
+/// and hands the answer over. The stop and the new yes of a person who took their time over a step are such moves.
+struct Slow {
+    held: Held,
+    after_the_answer: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl std::fmt::Debug for Slow {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Slow")
+    }
+}
+
+impl Slow {
+    fn of(live: &Arc<Live>, thread: &'static str) -> Arc<Slow> {
+        Arc::new(Slow { held: Held { live: Arc::clone(live), thread }, after_the_answer: Mutex::new(None) })
+    }
+
+    /// What is done once the assembly has answered the next call, and once.
+    fn arm(&self, then: impl FnOnce() + Send + 'static) {
+        *self.after_the_answer.locked() = Some(Box::new(then));
+    }
+}
+
+impl Lent for Slow {
+    fn is_lent(&self) -> bool {
+        self.held.is_lent()
+    }
+
+    fn lent_under(&self) -> Under {
+        self.held.lent_under()
+    }
+
+    fn call(&self, arguments: &Value, give_up: &AtomicBool) -> Result<Value, Lost> {
+        let answer = self.held.call(arguments, give_up);
+        let then = self.after_the_answer.locked().take();
+        if let Some(then) = then {
+            then();
+        }
+        answer
+    }
+}
+
+fn server_over_slow(slow: &Arc<Slow>) -> Server {
+    let window: Arc<dyn Lent> = Arc::<Slow>::clone(slow);
+    Server::new(&Options::default(), Box::new(Quiet)).with_window(Some(window))
+}
+
+#[test]
+fn an_answer_made_under_one_yes_is_not_handed_over_when_the_thread_holds_another_even_for_the_same_window_or_after_a_switch_of_the_agent() {
+    // What the person does while the answer is on its way: stops and says yes again to the same window; says yes again without stopping, which takes the window from the yes that stood; or the agent of
+    // the Thread is switched and the window lent to the one that took the Thread over.
+    for case in ["a stop and a new yes", "a new yes", "a switched agent"] {
+        let open = opened();
+        let live = &open.live;
+        live.thread_began(THREAD, "claude", &initialize(), true).expect("the Thread is bound");
+        live.share(THREAD, 7, Authority::Do, 60_000).expect("the person's yes is taken");
+        let slow = Slow::of(live, THREAD);
+        let mine = server_over_slow(&slow);
+        assert!(is_listed(&mine), "{case}");
+
+        // The agent looks, and is given the tree of the window.
+        let (first, was_error) = said(&rpc(&mine, "tools/call", call_of(json!({ "op": "preview" })))["result"]);
+        assert!(!was_error && first["tree"]["frame"].is_string(), "{case}: {first}");
+        let yes = open.live.controller().lease_of(THREAD);
+        assert!(yes.is_some(), "{case}");
+
+        // Its next look is answered under that yes, and is held on its way while the person moves on.
+        let again = Arc::clone(live);
+        slow.arm(move || {
+            match case {
+                "a stop and a new yes" => {
+                    again.take_back();
+                }
+                "a switched agent" => {
+                    again.thread_began(THREAD, "codex", &initialize(), true).expect("the Thread's agent is switched");
+                }
+                _ => {}
+            }
+            again.share(THREAD, 7, Authority::Do, 60_000).expect("the window is lent again");
+        });
+        let stale = rpc(&mine, "tools/call", call_of(json!({ "op": "preview" })));
+        let (words, was_error) = said(&stale["result"]);
+        assert!(was_error && words["evidence"]["code"] == "stale_recipient", "{case}: {stale}");
+        assert_eq!(stale["result"]["content"].as_array().map(Vec::len), Some(1), "{case}: words only, with none of the tree that the first yes was shown: {stale}");
+        assert!(words.get("tree").is_none() && words["ok"] == false, "{case}: {stale}");
+        assert_ne!(open.live.controller().lease_of(THREAD), yes, "{case}: the Thread holds another yes now");
+        let previews = || open.machine.asked.locked().iter().filter(|request| request["op"] == "preview").count();
+        assert_eq!(previews(), 2, "{case}: the held look was made once, under the yes that it was asked under, and is not made again to get what was lost");
+
+        // The agent looks again, on the same session where the agent is the same, and is given the tree of the window that is lent now, once.
+        let fresh_server = server_of(live, THREAD);
+        let next = if case == "a switched agent" { &fresh_server } else { &mine };
+        let fresh = rpc(next, "tools/call", call_of(json!({ "op": "preview" })));
+        let (tree, was_error) = said(&fresh["result"]);
+        assert!(!was_error && tree["tree"]["frame"].is_string(), "{case}: {fresh}");
+        assert_eq!(previews(), 3, "{case}: the new look is one more");
+    }
+}
+
+#[test]
+fn the_question_names_the_yes_that_a_window_is_lent_under_by_a_name_that_is_not_its_id_and_no_other_answer_is_named() {
+    let open = opened();
+    let live = &open.live;
+    live.thread_began(THREAD, "claude", &initialize(), true).expect("the Thread is bound");
+    let named = || lent_under(&probed(live, THREAD).to_string());
+    assert_eq!(named(), None, "nothing is lent: there is no yes to name, and what is said is not known");
+    assert_eq!(Under::of_the_answer(&probed(live, THREAD).to_string()), Under::Unknown, "nothing is lent: no yes is known");
+
+    live.share(THREAD, 7, Authority::Do, 60_000).expect("the person's yes is taken");
+    let first = named().expect("the window is lent: the answer is read").expect("its yes is named, and is not one that is left unnamed");
+    assert_eq!(named(), Some(Some(first.clone())), "one yes is named the same way at every asking");
+    let id = open.live.controller().lease_of(THREAD).expect("the Thread holds a lease");
+    assert!(!probed(live, THREAD).to_string().contains(&id), "the id of the lease is not given out");
+    assert!(live.call(THREAD, &json!({ "op": "preview" })).get("lent_under").is_none(), "an ordinary call is not named, and nothing of the yes goes into a look");
+
+    // The person says yes to the same window again, or stops and says yes again: each is a yes of its own, and has a name of its own.
+    live.share(THREAD, 7, Authority::Do, 60_000).expect("the person says yes again");
+    let second = named().expect("the window is lent").expect("named");
+    live.take_back();
+    assert_eq!(named(), None, "taken back: there is no yes to name");
+    live.share(THREAD, 7, Authority::Do, 60_000).expect("lent again");
+    let third = named().expect("the window is lent").expect("named");
+    assert!(first != second && second != third && first != third, "{first} {second} {third}");
 }

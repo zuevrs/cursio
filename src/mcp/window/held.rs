@@ -11,7 +11,7 @@
 //! sees the same pane and the same chain of parents for it as for the session that came after, and there is nothing of ours in the connection that says which one it is. Where the Thread's engine
 //! has started a later agent beside it, the window's process refuses the earlier one for that reason (`relay::identity`); an agent with none beside it is the only one there is.
 
-use super::{Lent, Lost};
+use super::{Lent, Lost, Under};
 use serde_json::Value;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -66,6 +66,15 @@ impl Lent for Held {
     fn is_lent(&self) -> bool {
         // Before the window is asked, so that an endpoint that is over asks nothing; and after, for the asking may have taken long enough for the endpoint to end.
         !self.is_over() && self.window.is_lent() && !self.is_over()
+    }
+
+    fn lent_under(&self) -> Under {
+        // As above, an endpoint that is over asks nothing and is told nothing: it is no one that a yes is named to.
+        if self.is_over() {
+            return Under::Unknown;
+        }
+        let under = self.window.lent_under();
+        if self.is_over() { Under::Unknown } else { under }
     }
 
     fn call(&self, arguments: &Value, give_up: &AtomicBool) -> Result<Value, Lost> {

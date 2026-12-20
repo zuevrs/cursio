@@ -32,6 +32,10 @@ impl Platform for MacPlatform {
         attended_mac::disarm();
     }
 
+    fn disarm_to_replace(&self) {
+        attended_mac::disarm_to_replace();
+    }
+
     fn revoke(&self) {
         attended_mac::revoke();
     }
@@ -151,6 +155,10 @@ impl Platform for Staged {
 
     fn disarm(&self) {
         self.0.disarm();
+    }
+
+    fn disarm_to_replace(&self) {
+        self.0.disarm_to_replace();
     }
 
     fn revoke(&self) {

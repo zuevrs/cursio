@@ -39,13 +39,58 @@ pub(crate) const PROBE: &str = "{\"v\":1}";
 /// not lent, whatever it is: the program is no pane's, there was no Go, no window is lent, the process did not answer, or what it said is not a tool's answer.
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) fn says_lent(answer: &str) -> bool {
-    let Ok(told) = serde_json::from_str::<Value>(answer.trim()) else { return false };
+    serde_json::from_str::<Value>(answer.trim()).is_ok_and(|told| is_the_refusal_of_a_host_key(&told))
+}
+
+/// Whether `told`, the result of a call of the tool, is the refusal that `compose` makes of a key of the host's. Only an error is looked into, and its words are short: the answer of a look or a
+/// picture is never read for this.
+fn is_the_refusal_of_a_host_key(told: &Value) -> bool {
     if told.get("isError").and_then(Value::as_bool) != Some(true) {
         return false;
     }
     let Some(text) = told.pointer("/content/0/text").and_then(Value::as_str) else { return false };
     let Ok(refusal) = serde_json::from_str::<Value>(text) else { return false };
     refusal.pointer("/evidence/code").and_then(Value::as_str) == Some(HOST_KEY)
+}
+
+/// The key of the answer to `PROBE` that names the yes of the person which the window is lent under.
+const LENT_UNDER: &str = "lent_under";
+
+/// How many hex digits a mark has.
+const MARK_LEN: usize = 16;
+
+/// The name of a yes, made of the id of its lease and not the id itself: what the window's process says to a program of a pane tells nothing of the id that the host's own requests carry. One lease
+/// has one name at every asking, and the id of a lease is never made again, so two yeses have two names, even where they are for the same window.
+pub(crate) fn mark_of(lease: &str) -> String {
+    use sha2::{Digest as _, Sha256};
+    Sha256::digest(format!("cursio window lent under {lease}")).iter().take(MARK_LEN / 2).map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Names, in the answer to `PROBE`, the yes that the window is lent under (`lease`). A server that holds an answer for a while asks again when it comes to hand it over, and what was said then is
+/// compared with what was said before the call (`mcp::window`): a stop, a new Go or a switched agent makes another yes, even for the same window. An answer that does not say that a window is lent is
+/// left as it is, so that no ordinary answer is marked and nothing is read of a look.
+pub(crate) fn name_the_yes(answer: &mut Value, lease: &str) {
+    if !is_the_refusal_of_a_host_key(answer) {
+        return;
+    }
+    if let Some(map) = answer.as_object_mut() {
+        map.insert(LENT_UNDER.to_string(), Value::String(mark_of(lease)));
+    }
+}
+
+/// What `answer`, the line that the window's process gave to `PROBE`, says of the yes that the window is lent under. Three things are told apart, because a server that cannot tell them apart
+/// would serve what it should not: `None` where the answer does not say that a window is lent, or names the yes by something that is not a name that `mark_of` makes (the yes is not known:
+/// the process could not be asked, or what it said cannot be trusted); `Some(None)` where it says that a window is lent and names none (a process that was built before names were given, which
+/// is served as it always was); and `Some(Some(name))` where it names the yes.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) fn lent_under(answer: &str) -> Option<Option<String>> {
+    let told: Value = serde_json::from_str(answer.trim()).ok()?;
+    if !is_the_refusal_of_a_host_key(&told) {
+        return None;
+    }
+    let Some(named) = told.get(LENT_UNDER) else { return Some(None) };
+    let mark = named.as_str()?;
+    (mark.len() == MARK_LEN && mark.bytes().all(|byte| byte.is_ascii_hexdigit())).then(|| Some(mark.to_string()))
 }
 
 /// Whether a call says a key of the host's, which `compose` refuses whole. Such a call is no step of the agent's (the question of `PROBE` is one), so what the window's process kept for the agent's

@@ -75,10 +75,14 @@ impl AgentPort for AgentAdapter {
 
     fn call(&self, thread: &str, lease: &str, window: Option<&str>, generation: &str, arguments: &Value) -> Value {
         let host = mcp::Host { thread: thread.to_string(), lease: lease.to_string(), window: window.map(str::to_string), generation: generation.to_string() };
-        match &self.own {
+        let mut answer = match &self.own {
             Some(own) => mcp::call_with(own, &host, arguments),
             None => mcp::call(&host, arguments),
-        }
+        };
+        // The question that a server asks to learn whether a window is lent is answered with the name of the yes that it is lent under, so that a server that holds an answer for a while can tell, as it
+        // hands it over, whether the Thread still holds that yes: a stop, a new Go or a switched agent makes another, even for the same window. No other answer is named, and no id of a lease is given out.
+        mcp::name_the_yes(&mut answer, lease);
+        answer
     }
 }
 

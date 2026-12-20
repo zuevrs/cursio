@@ -2,7 +2,7 @@
 //! and an answer that is handed over only while a window is still lent and only as the tool's own form (one picture, no path, nothing that Codex would read in its place). The window here is a
 //! stand-in that the test lends and takes back. What the real adapter answers, and what each of the three agents is given, is `attended_agent/tests/lent_tests.rs`.
 
-use super::window::{self, Lent, Lost};
+use super::window::{self, Lent, Lost, Under};
 use super::*;
 use std::sync::atomic::AtomicUsize;
 
@@ -40,6 +40,15 @@ struct Stand {
     gave_up: AtomicBool,
     /// The client takes the call back (this is its flag) while the window is being asked whether it is lent.
     cancels_when_asked: Mutex<Option<Cancel>>,
+    /// The yes that the window's process names as the one that the window is lent under: `Unnamed` for a window that a test lends and says nothing of, as a process that names none.
+    named: Mutex<Under>,
+    /// What `named` becomes once the next call has its answer, as the person stops and says yes again while the answer is held.
+    named_after_the_answer: Mutex<Option<Under>>,
+}
+
+/// The yes that the window's process names `name`.
+fn yes(name: &str) -> Under {
+    Under::Named(name.to_string())
 }
 
 impl Stand {
@@ -53,11 +62,23 @@ impl Stand {
             gate: Mutex::new(None),
             gave_up: AtomicBool::new(false),
             cancels_when_asked: Mutex::new(None),
+            named: Mutex::new(Under::Unnamed),
+            named_after_the_answer: Mutex::new(None),
         })
     }
 
     fn lend(&self, lent: bool) {
         self.lent.store(lent, Ordering::SeqCst);
+    }
+
+    /// The window is lent under `under`.
+    fn is_lent_under(&self, under: Under) {
+        *self.named.lock().unwrap() = under;
+    }
+
+    /// Once the next call has its answer, and before the server hands it over, the window is lent under `under`: the person stopped and said yes again, or the process cannot be asked any more.
+    fn is_lent_under_after_the_answer(&self, under: Under) {
+        *self.named_after_the_answer.lock().unwrap() = Some(under);
     }
 
     fn asked(&self) -> Vec<Value> {
@@ -87,6 +108,10 @@ impl Lent for Stand {
         self.lent.load(Ordering::SeqCst)
     }
 
+    fn lent_under(&self) -> Under {
+        self.named.lock().unwrap().clone()
+    }
+
     fn call(&self, arguments: &Value, give_up: &AtomicBool) -> Result<Value, Lost> {
         self.asked.lock().unwrap().push(arguments.clone());
         if self.takes_back.load(Ordering::SeqCst) {
@@ -106,7 +131,12 @@ impl Lent for Stand {
                 }
             }
         }
-        self.answer.lock().unwrap().clone()
+        let answer = self.answer.lock().unwrap().clone();
+        let regranted = self.named_after_the_answer.lock().unwrap().take();
+        if let Some(under) = regranted {
+            *self.named.lock().unwrap() = under;
+        }
+        answer
     }
 }
 
@@ -252,6 +282,110 @@ fn a_window_taken_back_while_the_call_is_answered_is_not_handed_over() {
     assert_eq!(result["content"].as_array().map(Vec::len), Some(1), "words only: {answer}");
     assert!(!answer.to_string().contains(PICTURE), "none of the picture went on: {answer}");
     assert_eq!(stand.asked().len(), 1, "a call is made once, and is not made again to get what was lost");
+}
+
+/// What the window's own process answers to a picture of the window `window`: the words, with the frame and the window that the picture was of, and the picture as a part of its own. The bytes of the
+/// picture are of that window alone: the second value is what an agent would be given of it if it were handed over, and nothing of another window's picture is like it.
+fn pictured_in(window: &str) -> (Value, String) {
+    let data = crate::mcp::base64(format!("the picture of {window}").as_bytes());
+    let told = json!({ "ok": true, "reason": "a picture of the frame", "evidence": { "frame": format!("frame-of-{window}"), "window": window } });
+    (json!({ "content": [{ "type": "text", "text": told.to_string() }, { "type": "image", "data": data, "mimeType": "image/png" }], "isError": false }), data)
+}
+
+/// The bytes of each picture that an answer of the server hands over, in order: all that an agent is given to see by it.
+fn pictures_in(answer: &Value) -> Vec<String> {
+    let parts = answer["result"]["content"].as_array().cloned().unwrap_or_default();
+    parts.iter().filter(|part| part["type"] == "image").filter_map(|part| part["data"].as_str().map(str::to_string)).collect()
+}
+
+#[test]
+fn a_picture_made_under_one_yes_is_not_handed_over_when_the_window_is_lent_under_another_even_to_the_same_window_and_the_agent_is_given_one_picture_of_what_holds() {
+    let ((of_a, bytes_of_a), (of_b, bytes_of_b)) = (pictured_in("w-a"), pictured_in("w-b"));
+    assert_ne!(bytes_of_a, bytes_of_b, "the two pictures are two");
+    let stand = Stand::new(true, Ok(of_a));
+    stand.is_lent_under(yes("yes-a"));
+    let server = server_of(&stand);
+    // The picture is made under the first yes. Before it is handed over the person stops, and says yes again to the same window (or to another that has a button of the same name): the window is
+    // lent as it was, and the tool is listed as it was, under another yes. What the call found is nothing that the new yes allowed.
+    stand.is_lent_under_after_the_answer(yes("yes-b"));
+    let stale = call(&server, json!({"op": "preview", "frame": "frame-of-w-a", "image": {}}));
+    let result = result_of(&stale);
+    assert_eq!(result["isError"], true, "{stale}");
+    assert_eq!(code_of(result), "stale_recipient");
+    assert_eq!(result["content"].as_array().map(Vec::len), Some(1), "words only: {stale}");
+    assert!(pictures_in(&stale).is_empty() && !stale.to_string().contains(&bytes_of_a) && !stale.to_string().contains("w-a"), "none of what the old yes was shown went on: {stale}");
+    assert_eq!(stand.asked().len(), 1, "a call is made once, and is not made again to get what was lost");
+    assert_eq!(stand.probes(), 2, "the window was asked whether it is lent before the call and before the answer, as ever");
+
+    // The agent looks again, in the same session, and is given the picture that was made under the yes that holds now, once.
+    *stand.answer.lock().unwrap() = Ok(of_b);
+    let fresh = call(&server, json!({"op": "preview", "frame": "frame-of-w-b", "image": {}}));
+    assert_eq!(pictures_in(&fresh), [bytes_of_b.clone()], "{fresh}");
+    assert_eq!(stand.asked().len(), 2, "one call for the new picture, and the old one was not made again");
+
+    // Everything that the agent was handed, in the order that it was: not one byte of the first window's picture, and exactly one picture, the second's.
+    let output = [stale, fresh];
+    assert!(output.iter().all(|reply| !reply.to_string().contains(&bytes_of_a)), "no byte of the first picture reached the agent");
+    assert_eq!(output.iter().flat_map(pictures_in).collect::<Vec<_>>(), [bytes_of_b], "the agent was handed one picture");
+}
+
+#[test]
+fn a_picture_is_not_handed_over_when_the_window_is_lent_under_a_yes_that_is_not_named_any_more_or_cannot_be_told() {
+    // The agent of the Thread was switched, and the window lent to the one that took the Thread over, while the answer of the one that went was on its way; or the window's process could not be asked
+    // after the answer: what it is lent under is not known, which is no yes that the answer was asked under.
+    let cases = [("another yes", yes("yes-b")), ("a yes that is not named", Under::Unnamed), ("a yes that cannot be told", Under::Unknown)];
+    for (what, after) in cases {
+        let (of_a, bytes_of_a) = pictured_in("w-a");
+        let stand = Stand::new(true, Ok(of_a));
+        stand.is_lent_under(yes("yes-a"));
+        stand.is_lent_under_after_the_answer(after);
+        let server = server_of(&stand);
+        let answer = call(&server, json!({"op": "preview", "frame": "frame-of-w-a", "image": {}}));
+        let result = result_of(&answer);
+        assert_eq!((result["isError"].clone(), code_of(result)), (json!(true), "stale_recipient".to_string()), "{what}: {answer}");
+        assert!(pictures_in(&answer).is_empty() && !answer.to_string().contains(&bytes_of_a), "{what}: {answer}");
+        assert_eq!(stand.asked().len(), 1, "{what}: made once");
+    }
+}
+
+#[test]
+fn a_window_whose_yes_cannot_be_told_is_asked_nothing_and_two_askings_that_both_failed_are_not_one_yes() {
+    // Before the call: the window's process cannot say which yes the window is lent under, and nothing is asked of it.
+    let (of_a, bytes_of_a) = pictured_in("w-a");
+    let stand = Stand::new(true, Ok(of_a.clone()));
+    stand.is_lent_under(Under::Unknown);
+    let answer = call(&server_of(&stand), json!({"op": "preview", "frame": "frame-of-w-a", "image": {}}));
+    let result = result_of(&answer);
+    assert_eq!((result["isError"].clone(), code_of(result)), (json!(true), "not_connected".to_string()), "{answer}");
+    assert!(stand.asked().is_empty(), "no call was made for a yes that is not known: {:?}", stand.asked());
+    assert!(pictures_in(&answer).is_empty() && !answer.to_string().contains(&bytes_of_a), "{answer}");
+
+    // Before and after: a process that cannot be asked either time is no process that names one yes twice. The answer was made, and is not handed over; and it is not made again.
+    let stand = Stand::new(true, Ok(of_a));
+    stand.is_lent_under(Under::Unnamed);
+    stand.is_lent_under_after_the_answer(Under::Unknown);
+    let answer = call(&server_of(&stand), json!({"op": "preview", "frame": "frame-of-w-a", "image": {}}));
+    assert_eq!((result_of(&answer)["isError"].clone(), code_of(result_of(&answer))), (json!(true), "stale_recipient".to_string()), "{answer}");
+    assert!(pictures_in(&answer).is_empty() && !answer.to_string().contains(&bytes_of_a), "{answer}");
+    assert_eq!(stand.asked().len(), 1);
+}
+
+#[test]
+fn an_answer_is_handed_over_while_the_window_is_lent_under_the_yes_that_it_was_made_under_and_a_process_that_names_none_is_served_as_before() {
+    let (of_a, bytes_of_a) = pictured_in("w-a");
+    let stand = Stand::new(true, Ok(of_a.clone()));
+    stand.is_lent_under(yes("yes-a"));
+    let server = server_of(&stand);
+    for _ in 0..2 {
+        let answer = call(&server, json!({"op": "preview", "frame": "frame-of-w-a", "image": {}}));
+        assert_eq!(pictures_in(&answer), [bytes_of_a.clone()], "a yes that stands is nothing to hold an answer back for: {answer}");
+    }
+
+    // A window's process that answers and names no yes (a host that was built before this) is asked what it was asked: whether a window is lent, before and after.
+    let plain = Stand::new(true, Ok(of_a));
+    let answer = call(&server_of(&plain), json!({"op": "preview", "frame": "frame-of-w-a", "image": {}}));
+    assert_eq!(pictures_in(&answer), [bytes_of_a], "{answer}");
+    assert_eq!(plain.probes(), 2);
 }
 
 #[test]
@@ -488,8 +622,8 @@ mod relayed {
     //! takes nothing for a lent window but the one refusal that says so.
 
     use super::*;
-    use crate::mcp::window::{self, Lent, Lost};
-    use crate::screen::attended_agent::mcp::{PROBE, says_lent};
+    use crate::mcp::window::{self, Lent, Lost, Under};
+    use crate::screen::attended_agent::mcp::{PROBE, lent_under, says_lent};
     use crate::testkit::scratch::Scratch;
     use std::io::{BufRead, Write};
     use std::os::unix::net::UnixListener;
@@ -513,6 +647,13 @@ mod relayed {
     fn refusal(code: &str) -> String {
         let told = json!({ "ok": false, "reason": "a refusal", "evidence": { "code": code } });
         json!({ "content": [{ "type": "text", "text": told.to_string() }], "isError": true }).to_string()
+    }
+
+    /// The refusal that says that a window is lent, with the name of the yes that it is lent under, as the window's process puts it in its answer to the question.
+    fn host_key_named(name: &str) -> String {
+        let mut told: Value = serde_json::from_str(&host_key()).expect("a tool's answer");
+        told["lent_under"] = json!(name);
+        told.to_string()
     }
 
     /// A process that listens at `path` and answers each call with the line that `answer` makes of it. What it was told is kept. None where the place does not let a program listen on a socket.
@@ -683,5 +824,123 @@ mod relayed {
         lent.store(false, Ordering::SeqCst);
         assert!(!listed_names(&server).iter().any(|name| name == window::NAME));
         assert_eq!(code_of(result_of(&call(&server, json!({"op": "preview"})))), "no_lease");
+    }
+
+    #[test]
+    fn the_yes_that_a_window_is_lent_under_is_the_name_that_its_process_gives_and_no_other_word_of_an_answer() {
+        let name = "0123456789abcdef";
+        assert_eq!(lent_under(&host_key_named(name)), Some(Some(name.to_string())));
+        assert_eq!(lent_under(&format!("{}\n", host_key_named(name))), Some(Some(name.to_string())));
+        assert_eq!(lent_under(&host_key()), Some(None), "a process that says that a window is lent and names no yes is a build that gives no name");
+        for not_a_name in ["", "0123456789abcde", "0123456789abcdef0", "0123456789abcdeg", "../../../../x.sock"] {
+            assert_eq!(lent_under(&host_key_named(not_a_name)), None, "{not_a_name}: it is no name that can be trusted, which is not the same as none");
+        }
+        let mut odd: Value = serde_json::from_str(&host_key()).expect("a tool's answer");
+        odd["lent_under"] = json!(7);
+        assert_eq!(lent_under(&odd.to_string()), None, "a name that is no text");
+        // Only the answer that says that a window is lent can name the yes that it is lent under.
+        let mut not_lent: Value = serde_json::from_str(&refusal("no_lease")).expect("a tool's answer");
+        not_lent["lent_under"] = json!(name);
+        assert_eq!(lent_under(&not_lent.to_string()), None);
+        assert_eq!(lent_under("not JSON"), None);
+    }
+
+    #[test]
+    fn what_a_process_said_of_the_yes_is_a_name_or_none_or_not_known_and_only_a_build_that_gives_no_name_is_served_as_before() {
+        let name = "0123456789abcdef";
+        assert_eq!(Under::of_the_answer(&host_key_named(name)), Under::Named(name.to_string()));
+        assert_eq!(Under::of_the_answer(&host_key()), Under::Unnamed);
+        for not_known in [host_key_named("not a name"), refusal("no_lease"), refusal("not_connected"), looked().to_string(), "not JSON".to_string(), String::new()] {
+            assert_eq!(Under::of_the_answer(&not_known), Under::Unknown, "{not_known}");
+        }
+    }
+
+    #[test]
+    fn a_process_that_cannot_be_asked_is_told_apart_from_one_that_gives_no_name() {
+        let scratch = room("wunder");
+        let folder = scratch.create();
+        let (named, unnamed, mute, refuses, absent) = (folder.join("n.sock"), folder.join("u.sock"), folder.join("m.sock"), folder.join("r.sock"), folder.join("a.sock"));
+        let Some(_) = listening(&named, |_| Some(host_key_named("0123456789abcdef"))) else { return };
+        listening(&unnamed, |_| Some(host_key())).expect("a second process listens");
+        listening(&mute, |_| None).expect("a third process listens");
+        listening(&refuses, |_| Some(refusal("no_lease"))).expect("a fourth process listens");
+        assert_eq!(window::Relayed::at(&named).lent_under(), Under::Named("0123456789abcdef".to_string()));
+        assert_eq!(window::Relayed::at(&unnamed).lent_under(), Under::Unnamed, "a build that gives no name answers, and is served as before");
+        for (what, path) in [("hangs up", &mute), ("says that no window is lent", &refuses), ("is not there", &absent)] {
+            assert_eq!(window::Relayed::at(path).lent_under(), Under::Unknown, "a process that {what} names no yes, and two such askings are not one yes");
+        }
+    }
+
+    #[test]
+    fn a_process_that_cannot_name_the_yes_is_asked_for_no_call_and_what_it_answered_to_one_is_not_handed_over() {
+        let scratch = room("wblind");
+        let folder = scratch.create();
+        // How many of the questions are answered: the one whether a window is lent, and the one under which yes, before the call; then, after it, the same two.
+        for (what, answered, code, made) in [
+            ("cannot name the yes before the call", 1, "not_connected", 0),
+            ("cannot name the yes after the call", 3, "stale_recipient", 1),
+        ] {
+            let path = folder.join(format!("b{answered}.sock"));
+            let (of_a, bytes_of_a) = pictured_in("w-a");
+            let asked = AtomicUsize::new(0);
+            let Some(heard) = listening(&path, move |line| {
+                if line != PROBE {
+                    return Some(of_a.to_string());
+                }
+                (asked.fetch_add(1, Ordering::SeqCst) < answered).then(|| host_key_named("aaaaaaaaaaaaaaaa"))
+            }) else {
+                return;
+            };
+            let window: Arc<dyn Lent> = Arc::new(window::Relayed::at(&path));
+            let server = Server::new(&Options::default(), Box::new(Quiet)).with_window(Some(window));
+            let answer = call(&server, json!({"op": "preview", "frame": "frame-of-w-a", "image": {}}));
+            let result = result_of(&answer);
+            assert_eq!((result["isError"].clone(), code_of(result)), (json!(true), code.to_string()), "{what}: {answer}");
+            assert!(pictures_in(&answer).is_empty() && !answer.to_string().contains(&bytes_of_a), "{what}: no byte of the picture went on: {answer}");
+            assert_eq!(heard.lock().unwrap().iter().filter(|line| line.as_str() != PROBE).count(), made, "{what}: the call was made as often as it should be, and never again");
+        }
+    }
+
+    #[test]
+    fn a_picture_that_the_process_made_under_one_yes_is_not_handed_over_once_it_names_another_and_the_next_call_is_given_one_picture_of_the_other() {
+        let scratch = room("wyes");
+        let folder = scratch.create();
+        let path = folder.join("n.sock");
+        let ((of_a, bytes_of_a), (of_b, bytes_of_b)) = (pictured_in("w-a"), pictured_in("w-b"));
+        let (name, made) = (Arc::new(Mutex::new("aaaaaaaaaaaaaaaa")), AtomicUsize::new(0));
+        let says = Arc::clone(&name);
+        // The process names the yes at every question. It answers the first call with a picture of the first window, and moves to another yes as soon as it has: the person stopped and said yes again
+        // while that answer was on its way to the server. What it answers after that is a picture of the other window.
+        let Some(heard) = listening(&path, move |line| {
+            Some(if line == PROBE {
+                host_key_named(*says.lock().unwrap())
+            } else if made.fetch_add(1, Ordering::SeqCst) == 0 {
+                *says.lock().unwrap() = "bbbbbbbbbbbbbbbb";
+                of_a.to_string()
+            } else {
+                of_b.to_string()
+            })
+        }) else {
+            return;
+        };
+        let window: Arc<dyn Lent> = Arc::new(window::Relayed::at(&path));
+        let server = Server::new(&Options::default(), Box::new(Quiet)).with_window(Some(window));
+        let calls = || heard.lock().unwrap().iter().filter(|line| line.as_str() != PROBE).count();
+
+        let stale = call(&server, json!({"op": "preview", "frame": "frame-of-w-a", "image": {}}));
+        let result = result_of(&stale);
+        assert_eq!((result["isError"].clone(), code_of(result)), (json!(true), "stale_recipient".to_string()), "{stale}");
+        assert!(pictures_in(&stale).is_empty() && !stale.to_string().contains(&bytes_of_a), "none of what the process answered went on: {stale}");
+        assert_eq!(calls(), 1, "the call was made once");
+
+        // The same session asks again, and is given what the process answers under the yes that it names now: one picture, of the other window.
+        let fresh = call(&server, json!({"op": "preview", "frame": "frame-of-w-b", "image": {}}));
+        assert_eq!(pictures_in(&fresh), [bytes_of_b.clone()], "{fresh}");
+        assert_eq!(calls(), 2, "the second call is one more, and the first was not made again");
+
+        // What the agent was handed in all: not one byte of the first window's picture, and exactly one picture, the other's.
+        let output = [stale, fresh];
+        assert!(output.iter().all(|reply| !reply.to_string().contains(&bytes_of_a)), "no byte of the first picture reached the agent");
+        assert_eq!(output.iter().flat_map(pictures_in).collect::<Vec<_>>(), [bytes_of_b]);
     }
 }

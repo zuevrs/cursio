@@ -5,8 +5,15 @@
 //! window's process, which a program of a pane speaks to on a private socket (`attended_host::relay_system`) and which tells who calls from the connection and never from a word of the call.
 //! So this is no new way in: it is `cursio screen attended` as a tool of the server, a call that goes the same way and meets the same questions (the Thread that the program is in, the Go
 //! that the person pressed in it, the bound session of its agent, the lease of the window that was lent). What the server adds is to ask them again where it matters: when it lists the tool, before it
-//! runs a call, and before it hands the answer to the agent. It keeps no word of an answer, and a window's process that is not there, a program that no pane started, a Thread that is not the one that
-//! was given the window and anything that is not understood all come to one thing: no tool, and a call that is refused with the words of why.
+//! runs a call, and before it hands the answer to the agent, and then it asks which yes of the person the window is lent under, by the name that the window's process gives it, and hands nothing over
+//! that was made under another (a stop, a new Go or a switched agent, even for the same window). It keeps no word of an answer, and a window's process that is not there, a program that no pane started,
+//! a Thread that is not the one that was given the window and anything that is not understood all come to one thing: no tool, and a call that is refused with the words of why.
+//!
+//! A window that is lent again is lent, and is lent to the same Thread: what the agent was told of the first is not the second's, even where the window is the same. So the window's process names the
+//! yes that it is lent under in its answer to the question (`Lent::lent_under`, a name that is made of the lease's id and is not the id), the name is asked for as the call is made, and the answer is
+//! handed over only if it is the name of the yes that holds when the answer comes: the server believes nothing the agent says of it. A process that answers and names none (a build that gives no name)
+//! is served as it always was, and one that cannot be asked, or whose answer cannot be trusted (`Under::Unknown`), is not: no call is made for a yes that is not known, and no answer is handed over that
+//! was made under one that is not.
 //!
 //! A picture is handed over as the adapter made it and as nothing else: one `image` part after the words, with no path, no file and no second copy (`handed_over`).
 
@@ -56,10 +63,42 @@ pub enum Lost {
     Unanswered(String),
 }
 
+/// The yes of the person that a window is lent under, as the window's process names it when it is asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Under {
+    /// The process gave the name of the yes (a name made of the lease's id, and not the id).
+    Named(String),
+    /// The process answered and names none: a build that gives no name. What it says is served as it was before names were given.
+    Unnamed,
+    /// The process could not be asked, or what it answered is no answer to the question, or names the yes by something that is no name: which yes the window is lent under is not known, and a call is
+    /// not made for it, nor an answer handed over that was made under it.
+    Unknown,
+}
+
+impl Under {
+    /// What the line that the window's process gave to the question says of the yes that the window is lent under (`tool::lent_under`).
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub fn of_the_answer(answer: &str) -> Under {
+        match tool::lent_under(answer) {
+            Some(Some(name)) => Under::Named(name),
+            Some(None) => Under::Unnamed,
+            None => Under::Unknown,
+        }
+    }
+}
+
 /// The window of the Thread that a server serves, as the server asks of it.
 pub trait Lent: Send + Sync + std::fmt::Debug {
     /// Whether a window is lent to this Thread now. It is asked of the window each time and never remembered, so that what the person took back is not offered again from a memory of it.
     fn is_lent(&self) -> bool;
+
+    /// The yes of the person that the window is lent under now, by the name that the window's process gives it (a name made of the lease's id, and not the id), or that it names none, or that it is not
+    /// known (`Under`). It is asked of the window each time. A server asks it before a call and again before it hands the answer over, and an answer that was made under one yes is not handed
+    /// over when the window is lent under another, even to the same window: the person stopped and said yes again, or the agent of the Thread was switched, while the answer was on its way. A window
+    /// that is stood in for by a test says nothing of it, and is served as a process that names none is.
+    fn lent_under(&self) -> Under {
+        Under::Unnamed
+    }
 
     /// One call of the tool, answered as the window answers it (a tool's result), or why there is no answer. It is made once: a call that did not answer is not asked again here, for what it did
     /// is not known. `give_up` is set when the server stops waiting (the hold of the door is over, or the client took the call back): the call then ends at once and lets go of the connection, so
@@ -178,11 +217,17 @@ fn held_words(hold: Duration) -> String {
     )
 }
 
-/// One call of the tool. A window that is not lent is asked nothing, and neither is one for a call that was taken back first. The answer is given only if a window is still lent when it comes, and it is
-/// given as `handed_over` has it; a call is never made twice, whatever came of it.
+/// One call of the tool. A window that is not lent is asked nothing, and neither is one for a call that was taken back first. The answer is given only if a window is still lent when it comes, under the
+/// yes that it was lent under when the call was made, and it is given as `handed_over` has it; a call is never made twice, whatever came of it.
 pub(super) fn call(lent: &Arc<dyn Lent>, arguments: &Value, cancel: &Cancel, hold: Option<Duration>) -> Value {
     if !lent.is_lent() {
         return refused("no_lease", NOT_LENT);
+    }
+    // Which yes the call is made under: the window's own word of it, and nothing that the agent said. An answer that is held for a while (the person is deciding, or the program is slow to read it) may
+    // come back to a window that is lent to the same Thread under another yes, and then it is of no yes that the agent holds. A yes that is not known is none to make a call under: nothing is asked.
+    let under = lent.lent_under();
+    if under == Under::Unknown {
+        return refused("not_connected", "window control could not say which yes of the person the window is lent under, so nothing was asked of it: look at the window again, and ask again");
     }
     let arguments = if arguments.is_null() { json!({}) } else { arguments.clone() };
     let answer = match answered(lent, arguments, cancel, hold) {
@@ -200,8 +245,10 @@ pub(super) fn call(lent: &Arc<dyn Lent>, arguments: &Value, cancel: &Cancel, hol
             return refused("not_connected", &reason);
         }
     };
-    // The person may have taken the window back while the answer was on its way: a picture of a window that is not lent any more is not handed over.
-    if !lent.is_lent() {
+    // The person may have taken the window back while the answer was on its way: a picture of a window that is not lent any more is not handed over. Nor is one of a window that was lent again in the
+    // meantime, to this Thread and even the same window: it is lent under another yes, and what was asked of the one is nothing that the other allowed. Nor is one when it cannot be told now which
+    // yes the window is lent under (`Under::Unknown` is never the name that it was asked under). Nothing is asked again for it.
+    if !lent.is_lent() || lent.lent_under() != under {
         return refused("stale_recipient", TAKEN_BACK);
     }
     handed_over(&answer).unwrap_or_else(|| refused("bad_answer", "window control answered with something that is not a tool's answer"))
@@ -233,6 +280,16 @@ impl Lent for Relayed {
     fn is_lent(&self) -> bool {
         // Where nothing listens there is no window to lend, and a program is not made to knock at a door that is not there.
         self.socket.exists() && relay_system::speak_until(&self.socket, tool::PROBE, ASK_WITHIN, &AtomicBool::new(false)).is_ok_and(|answer| tool::says_lent(&answer))
+    }
+
+    fn lent_under(&self) -> Under {
+        if !self.socket.exists() {
+            return Under::Unknown;
+        }
+        match relay_system::speak_until(&self.socket, tool::PROBE, ASK_WITHIN, &AtomicBool::new(false)) {
+            Ok(answer) => Under::of_the_answer(&answer),
+            Err(_) => Under::Unknown,
+        }
     }
 
     fn call(&self, arguments: &Value, give_up: &AtomicBool) -> Result<Value, Lost> {

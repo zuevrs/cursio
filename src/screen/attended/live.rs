@@ -16,7 +16,8 @@
 //! - the platform's word that the person's hands or another window took the lease back goes into the controller as a signal (`poll`), and the controller's word
 //!   that it holds back or lets go goes to the platform as a call, so that neither believes the lease is live when the other does not; a lease that the platform
 //!   holds back for a pause that was asked of the lease it took the place of is held back by the controller too, as the person's own, when it is made (`share_chosen`) or when
-//!   it is seen (`poll`);
+//!   it is seen (`poll`); what the person does between the pick of a window and the arm of its lease is the platform's to keep (it arms the lease held back, or does not arm it if
+//!   the person took the control back), and what was done before the pick, and the go on that was said to the lease before, are not carried to the one that takes its place;
 //! - the person's go-on, by the strip's button (`go_on`) or by a word that the voice or the keyboard gave the controller, lets one resume through the platform as the controller
 //!   asks for it (`open`), and a stop lets go of the platform at once, before the controller tells it (`take_back`);
 //! - the platform's word that the window of a lease was seen elsewhere since a point was made goes to whoever asked to be told (`on_mark_left_behind`), for the Thread that holds that lease and for no other
@@ -120,6 +121,13 @@ pub trait Platform: Send + Sync {
 
     /// The end of the lease, whatever is being served.
     fn disarm(&self);
+
+    /// The lease is let go of because the yes that is to take its place is being made: `disarm`, except that a platform that listens for the person's hands may go on listening until the lease that
+    /// the yes makes is armed, so that what the person does in between is heard and not lost with the listening. A yes that does not come to be ends the lease that stood and, with it, any listening
+    /// that was kept, as `disarm` does; a platform that has nothing to keep lets go as it does there.
+    fn disarm_to_replace(&self) {
+        self.disarm();
+    }
 
     /// The person takes the lease back for good. It never waits.
     fn revoke(&self);
@@ -397,7 +405,7 @@ impl Live {
             return Err(Refusal::new(Code::Busy, "stop what is shown first, then choose the screen again to be shown it"));
         }
         if replacing {
-            self.platform.disarm();
+            self.platform.disarm_to_replace();
             self.platform.withdraw_screen();
             self.mac.forget();
         }
@@ -472,6 +480,14 @@ impl Live {
             self.platform.withdraw_screen();
             self.mac.forget();
             return Err(Refusal::new(Code::Failed, why));
+        }
+        // A stop that reached the controller while the platform was being armed (the person's word, a Thread that ended) took the lease that this armed away already, and told the platform
+        // before it was armed, so it is armed for a lease that is over: it is let go of here, so that nothing is left armed that the controller does not hold and the next yes does not find it busy.
+        if self.controller.lease_of(thread).as_deref() != Some(grant.lease.as_str()) {
+            self.platform.disarm();
+            self.platform.withdraw_screen();
+            self.mac.forget();
+            return Err(Refusal::new(Code::NoLease, "the lease ended at once"));
         }
         self.hold_what_the_platform_holds(thread);
         Ok(grant)

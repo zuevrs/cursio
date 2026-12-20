@@ -18,6 +18,8 @@ use serde_json::{Value, json};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+mod replace;
+
 /// The person has the Thread open and the window in front.
 struct Eyes;
 
