@@ -12,6 +12,8 @@ use alacritty_terminal::index::{Column, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 /// The moment the first command's output began, by the clock of the marks.
 const STARTED: u64 = 7_000_000;
@@ -452,4 +454,220 @@ fn a_quote_that_waits_for_its_frame_takes_the_place_of_what_was_selected_when_it
     cx.update(|cx| terminal.update(cx, |terminal, _| terminal.show_excerpt_when_settled(capture.record.clone(), capture.text.clone(), None, true)));
     cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.laid_out(cx)));
     assert_eq!(selected(&terminal, cx).as_deref(), Some("2"), "the quote shows its lines as it does in a pane that is in sight, over what was there");
+}
+
+/// The lines that each run of the next test prints: three that say the same in a row, and the same said again after one that does not.
+const SAME_LINES: [&str; 5] = ["ok", "ok", "ok", "built", "ok"];
+/// When each run of the next test began, by the clock of the marks: the second of the two that are quoted, the one that goes by out of sight, the `clear` and the run that follows it.
+const SECOND_RUN: u64 = STARTED + 1_000;
+const THIRD_RUN: u64 = STARTED + 2_000;
+const CLEAR_RUN: u64 = STARTED + 3_000;
+const FOURTH_RUN: u64 = STARTED + 4_000;
+
+impl Marks {
+    /// The prompt that waits for a command, as the shell draws it before anything is typed.
+    fn waits(&mut self, terminal: &Entity<Terminal>, cx: &mut TestAppContext) {
+        self.say(terminal, None, PROMPT, cx);
+    }
+
+    /// `command` is typed at the prompt that waits, and its output begins at `started`.
+    fn begins(&mut self, terminal: &Entity<Terminal>, started: u64, command: &str, cx: &mut TestAppContext) {
+        self.say(terminal, None, &format!("{command}\r\n"), cx);
+        self.say(terminal, Some(started), "\x1b]133;C\x07", cx);
+    }
+
+    fn prints(&mut self, terminal: &Entity<Terminal>, lines: &[&str], cx: &mut TestAppContext) {
+        let text: String = lines.iter().map(|line| format!("{line}\r\n")).collect();
+        self.say(terminal, None, &text, cx);
+    }
+
+    /// The command ends well at `at`, and the prompt that waits for the next one is drawn.
+    fn ends(&mut self, terminal: &Entity<Terminal>, at: u64, cx: &mut TestAppContext) {
+        self.say(terminal, Some(at), &format!("\x1b]133;D;0\x07{PROMPT}"), cx);
+    }
+}
+
+/// What the pane tells its window of a question, a folder and the end of a command, by name and in the order it was told. The end of a command is news at once, whatever its length.
+fn told_by(terminal: &Entity<Terminal>, cx: &mut TestAppContext) -> Rc<RefCell<Vec<&'static str>>> {
+    let told: Rc<RefCell<Vec<&'static str>>> = Rc::default();
+    cx.update(|cx| {
+        let held = told.clone();
+        cx.subscribe(terminal, move |_, event: &TerminalEvent, _| {
+            let name = match event {
+                TerminalEvent::Asked => "asked",
+                TerminalEvent::Title => "title",
+                TerminalEvent::CommandEnded => "command ended",
+                TerminalEvent::CommandDone { .. } => "command done",
+                _ => return,
+            };
+            held.borrow_mut().push(name);
+        })
+        .detach();
+        terminal.update(cx, |terminal, _| {
+            terminal.notify_commands = true;
+            terminal.told_after = Some(Duration::ZERO);
+        });
+    });
+    told
+}
+
+/// What the server tells the pane, as a batch of its pump has it (`Terminal::handle_events`).
+fn hears(terminal: &Entity<Terminal>, events: Vec<Incoming>, cx: &mut TestAppContext) {
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.handle_events(events, cx)));
+    cx.run_until_parked();
+}
+
+/// What a pane is told of a program that waits for an answer, as the server tells it.
+fn question() -> Incoming {
+    let ask = crate::tsp::Ask { id: Some("a1".to_string()), kind: Some(crate::tsp::AskKind::Confirm), question: "Deploy now?".to_string(), ..crate::tsp::Ask::default() };
+    Incoming::Ask(Some(ask))
+}
+
+/// What the server tells of the folder that the shell of the pane is in.
+fn folder(path: &str) -> Incoming {
+    Incoming::Info { process: "zsh".to_string(), cwd: Some(path.to_string()), status: None, ports: Vec::new(), password: false }
+}
+
+/// What the shell says while nobody looks at the pane: a command that asks a question, goes to another folder and ends; a `clear`, which says `how`; and the same command again. `told` is whether
+/// the pane hears what its server tells of it (the question, the folder, the end of the command): the server's own copy of the pane hears the shell and nothing else.
+fn hours_out_of_sight(terminal: &Entity<Terminal>, marks: &mut Marks, told: bool, how: &str, cx: &mut TestAppContext) {
+    marks.begins(terminal, THIRD_RUN, "make", cx);
+    marks.prints(terminal, &SAME_LINES[..2], cx);
+    if told {
+        hears(terminal, vec![question()], cx);
+        assert!(cx.update(|cx| terminal.read(cx).ask.is_some()), "the question that was asked is the pane's");
+    }
+    marks.prints(terminal, &SAME_LINES[2..], cx);
+    if told {
+        hears(terminal, vec![folder("/work/the-new-folder")], cx);
+    }
+    marks.ends(terminal, THIRD_RUN + 50, cx);
+    if told {
+        hears(terminal, vec![Incoming::CommandDone(crate::osc::Finished { exit: Some(0), started: Some(THIRD_RUN), ended: THIRD_RUN + 50 })], cx);
+    }
+    marks.begins(terminal, CLEAR_RUN, "clear", cx);
+    marks.say(terminal, None, how, cx);
+    marks.ends(terminal, CLEAR_RUN + 50, cx);
+    marks.begins(terminal, FOURTH_RUN, "make", cx);
+    marks.prints(terminal, &SAME_LINES, cx);
+    marks.ends(terminal, FOURTH_RUN + 50, cx);
+}
+
+/// The `nth` line of the output of the command that began at `started`, which is `width` cells wide, selected whole as a drag selects it, and quoted.
+fn quote_line(terminal: &Entity<Terminal>, started: u64, nth: i32, width: usize, cx: &mut TestAppContext) -> Capture {
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, _| {
+            let (first, _) = {
+                let term = terminal.term.lock();
+                Blocks::of(&term).started_at(started).and_then(|block| block.output_range).expect("the run printed what the rows still hold")
+            };
+            let line = Line(first.0 + nth);
+            let mut selection = Selection::new(SelectionType::Simple, Point::new(line, Column(0)), Side::Left);
+            selection.update(Point::new(line, Column(width - 1)), Side::Right);
+            terminal.term.lock().selection = Some(selection);
+            terminal.excerpt_of_selection(None).expect("a quote")
+        })
+    })
+}
+
+/// The row that the `nth` line of the output of the command that began at `started` is on, where the rows of the pane hold the command.
+fn row_of_line(terminal: &Entity<Terminal>, started: u64, nth: i32, cx: &mut TestAppContext) -> Option<i32> {
+    cx.update(|cx| {
+        let terminal = terminal.read(cx);
+        let term = terminal.term.lock();
+        let range = Blocks::of(&term).started_at(started).and_then(|block| block.output_range);
+        range.map(|(first, _)| first.0 + nth)
+    })
+}
+
+/// The first row of what is selected in the pane.
+fn selection_top(terminal: &Entity<Terminal>, cx: &mut TestAppContext) -> Option<i32> {
+    cx.update(|cx| {
+        let terminal = terminal.read(cx);
+        let term = terminal.term.lock();
+        let range = term.selection.as_ref().and_then(|selection| selection.to_range(&term));
+        range.map(|range| range.start.line.0)
+    })
+}
+
+/// A pane that was out of sight while its shell asked, changed folder and ended a command, was cleared, and ran the same command again, and was then sent the picture of what the server holds and
+/// came back. It told its window what a pane in front tells, and each of two quotes that say the same words is with its own run: found where that run's lines are, or gone with them, and never at the
+/// lines of another run that says the same.
+#[gpui_kit::test]
+fn a_pane_out_of_sight_keeps_what_was_asked_changed_and_ended_and_its_quotes_stay_with_their_own_runs_after_a_clear_and_a_picture(cx: &mut TestAppContext) {
+    for (index, (name, how, kept)) in [("a clear that keeps the history", "\x1b[H\x1b[2J", true), ("a clear that erases it", "\x1b[H\x1b[2J\x1b[3J", false)].into_iter().enumerate() {
+        let base = 131 + 10 * index as u32;
+        // Three copies of one pane: the one that stays in front, the one that goes out of sight, and the server's, whose picture the second is sent when its line is mended.
+        let (_stays, front) = pane(base, 1_000, cx);
+        let (_goes, away) = pane(base + 1, 1_000, cx);
+        let (_server, whole) = pane(base + 2, 1_000, cx);
+        let (told_front, told_away) = (told_by(&front, cx), told_by(&away, cx));
+        let mut shells = [Marks::new(), Marks::new(), Marks::new()];
+        for (terminal, marks) in [&front, &away, &whole].into_iter().zip(shells.iter_mut()) {
+            marks.waits(terminal, cx);
+            for began in [STARTED, SECOND_RUN] {
+                marks.begins(terminal, began, "make", cx);
+                marks.prints(terminal, &SAME_LINES, cx);
+                marks.ends(terminal, began + 50, cx);
+            }
+        }
+        // The third line that says "ok", in each of the two runs, is quoted in the pane that stays and in the one that goes out of sight: the same words from two sources.
+        let in_front = [quote_line(&front, STARTED, 2, 2, cx), quote_line(&front, SECOND_RUN, 2, 2, cx)];
+        let out_of_sight = [quote_line(&away, STARTED, 2, 2, cx), quote_line(&away, SECOND_RUN, 2, 2, cx)];
+        assert_eq!(out_of_sight[0].text, out_of_sight[1].text, "{name}: the same words");
+        assert_ne!(out_of_sight[0].stem(), out_of_sight[1].stem(), "{name}: said by two runs they are two quotes");
+        cx.update(|cx| away.update(cx, |terminal, cx| terminal.set_in_front(false, cx)));
+        hours_out_of_sight(&front, &mut shells[0], true, how, cx);
+        hours_out_of_sight(&away, &mut shells[1], true, how, cx);
+        hours_out_of_sight(&whole, &mut shells[2], false, how, cx);
+
+        // What the pane told its window while it was out of sight is what the pane in front told, in the order that it came: the question, then the end of the command.
+        let (kept_front, kept_away) = (told_front.borrow().clone(), told_away.borrow().clone());
+        assert_eq!(kept_away, kept_front, "{name}: out of sight as in front");
+        let first = |what: &str| kept_away.iter().position(|told| *told == what).unwrap_or_else(|| panic!("{name}: {what} was told: {kept_away:?}"));
+        assert!(first("asked") < first("command ended") && first("command ended") < first("command done"), "{name}: {kept_away:?}");
+        assert_eq!(cx.update(|cx| away.read(cx).cwd.clone()), Some("/work/the-new-folder".into()), "{name}: the folder");
+        assert_eq!(cx.update(|cx| away.read(cx).ask.clone()), cx.update(|cx| front.read(cx).ask.clone()), "{name}: the question is over as it is in the pane in front");
+
+        // The line to the server is mended while the pane is out of sight: it is sent the picture of the pane that the server holds. Then it comes back.
+        let picture = picture_of(&whole, cx);
+        cx.update(|cx| away.read(cx).first_screen_for_test(&picture));
+        cx.update(|cx| away.update(cx, |terminal, cx| terminal.set_in_front(true, cx)));
+        look(&away, cx);
+
+        for (place, terminal, quotes) in [("in front all the time", &front, &in_front), ("back from out of sight", &away, &out_of_sight)] {
+            let mut tops = Vec::new();
+            for (quote, began) in quotes.iter().zip([STARTED, SECOND_RUN]) {
+                let found = standing(terminal, quote, cx);
+                let what = format!("{name}, {place}, the quote of the run that began at {began}");
+                if kept {
+                    let want = row_of_line(terminal, began, 2, cx).expect("the rows hold the run");
+                    assert!(matches!(found, Standing::Here { top, .. } if top == want), "{what}: {found:?}, its line is on row {want}");
+                    assert!(cx.update(|cx| terminal.update(cx, |terminal, _| terminal.show_excerpt_of(&quote.record, &quote.text))), "{what}: shown");
+                    assert_eq!(selected(terminal, cx).as_deref(), Some("ok"), "{what}");
+                    assert_eq!(selection_top(terminal, cx), Some(want), "{what}: the lines that are shown are those of its own run");
+                    tops.push(want);
+                } else {
+                    assert_eq!(found, Standing::Gone, "{what}");
+                    assert_eq!(row_of_line(terminal, began, 2, cx), None, "{what}: the rows of the run are gone");
+                    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.term.lock().selection = None));
+                    assert!(!cx.update(|cx| terminal.update(cx, |terminal, _| terminal.show_excerpt_of(&quote.record, &quote.text))), "{what}: nothing is shown in its place");
+                    assert_eq!(selected(terminal, cx), None, "{what}");
+                    assert_eq!(quote.text, "ok", "{what}: the words are the quote's");
+                }
+            }
+            if kept {
+                assert_ne!(tops[0], tops[1], "{name}, {place}: two runs say the same words on two places");
+                for began in [THIRD_RUN, FOURTH_RUN] {
+                    let other = row_of_line(terminal, began, 2, cx).expect("the rows hold the run");
+                    assert!(!tops.contains(&other), "{name}, {place}: the run that began at {began} says the same words on rows of its own");
+                }
+            }
+            // The run after the clear says the same words too: a quote of it is found at its own lines, and is another quote.
+            let fresh = quote_line(terminal, FOURTH_RUN, 2, 2, cx);
+            let want = row_of_line(terminal, FOURTH_RUN, 2, cx).expect("the rows hold the run");
+            assert!(matches!(standing(terminal, &fresh, cx), Standing::Here { top, .. } if top == want), "{name}, {place}: the run after the clear");
+            assert!(quotes.iter().all(|quote| quote.stem() != fresh.stem()), "{name}, {place}: it is a quote of its own");
+        }
+    }
 }

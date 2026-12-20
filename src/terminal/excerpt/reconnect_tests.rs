@@ -252,6 +252,14 @@ impl World {
         stamps
     }
 
+    /// The command `clear` is typed and run: it says `how`, and the prompt that follows it is at the top of the screen.
+    fn clear(&mut self, how: &str) {
+        self.begin("clear");
+        self.say(None, how);
+        self.end(0);
+        self.prompt();
+    }
+
     /// The line breaks: what the shell says now the window does not hear.
     fn cut(&mut self) {
         self.connected = false;
@@ -278,6 +286,10 @@ const LINES: [&str; 5] = [
     "ok",
     "done",
 ];
+
+/// What a shell's `clear` says: the screen goes up into the history and what the history held stays, or the history is erased as well (`ESC [ 3 J`, which the `clear` of most Linux shells adds).
+const CLEAR_KEEPING_HISTORY: &str = "\x1b[H\x1b[2J";
+const CLEAR_ERASING_HISTORY: &str = "\x1b[H\x1b[2J\x1b[3J";
 
 #[test]
 fn a_quote_is_found_after_the_server_and_the_window_were_given_other_widths_around_the_reconnect() {
@@ -495,4 +507,76 @@ fn a_window_is_told_that_the_prompt_open_at_its_picture_asks_for_the_rest_of_a_c
     let mut window = Taps::after_picture();
     assert!(window.hear(&told).is_empty());
     assert!(window.hear(PROMPT_ENDS.as_bytes()).is_empty(), "the end of a prompt that asks for the rest of a command is not marked");
+}
+
+/// The window that heard a clear and the command run again after it, or was cut off from the server before them and has the picture of what it missed: either way the same words said by two runs
+/// are two quotes, and each is where the lines of its own run are, by the rows that the picture made.
+#[test]
+fn two_quotes_that_say_the_same_stay_with_their_own_runs_after_a_clear_that_kept_the_history_and_a_reconnect() {
+    let lines = ["ok", "ok", "ok", "built", "ok", "ok"];
+    for skew in [-200, 0, 120, 249] {
+        for missed in [true, false] {
+            let mut world = World::new(40, 30, 400, false, skew);
+            let first = world.run("make", &lines, 0);
+            let second = world.run("make", &lines, 0);
+            let at = now_ms();
+            // The third of the lines that say "ok" in a row, in each run, and the one that stands after the line between them.
+            let one = world.window.quote(&[first.window], 2, 2, at);
+            let two = world.window.quote(&[second.window], 2, 2, at);
+            let after = world.window.quote(&[second.window], 4, 4, at);
+            let what = format!("skew {skew}, the clear missed by the window: {missed}");
+            assert_eq!(one.text, two.text, "{what}: the same words");
+            assert_ne!(one.stem(), two.stem(), "{what}: said by two runs they are two quotes");
+            if missed {
+                world.cut();
+            }
+            world.clear(CLEAR_KEEPING_HISTORY);
+            let third = world.run("make", &lines, 0);
+            if !missed {
+                world.cut();
+            }
+            world.mend();
+            world.window.assert_here(&one, &first.both(), 2, &what);
+            world.window.assert_here(&two, &second.both(), 2, &what);
+            world.window.assert_here(&after, &second.both(), 4, &what);
+            let rows = [first, second, third].map(|run| world.window.row_of(&run.both(), 2));
+            assert!(rows[0] != rows[1] && rows[1] != rows[2] && rows[0] != rows[2], "{what}: the three runs say it on three places: {rows:?}");
+        }
+    }
+}
+
+/// A clear that erased the history is the lines of every older run gone, wherever the window was when it came: no quote of them is shown at the rows of a run that says the same, and the quote of that run is.
+#[test]
+fn quotes_of_lines_that_a_clear_erased_are_gone_after_a_reconnect_and_not_found_in_the_run_that_says_the_same() {
+    let lines = ["ok", "ok", "built"];
+    for skew in [-200, 0, 120, 249] {
+        for missed in [true, false] {
+            let mut world = World::new(40, 30, 400, false, skew);
+            let first = world.run("make", &lines, 0);
+            let second = world.run("make", &lines, 0);
+            let at = now_ms();
+            let one = world.window.quote(&[first.window], 1, 1, at);
+            let two = world.window.quote(&[second.window], 1, 1, at);
+            let what = format!("skew {skew}, the clear missed by the window: {missed}");
+            if missed {
+                world.cut();
+            }
+            world.clear(CLEAR_ERASING_HISTORY);
+            let third = world.run("make", &lines, 0);
+            if !missed {
+                world.cut();
+            }
+            world.mend();
+            assert_eq!(world.window.standing(&one), Standing::Gone, "{what}: the first run");
+            assert_eq!(world.window.standing(&two), Standing::Gone, "{what}: the second run");
+            assert_eq!(world.window.command_of(&first.both()), None, "{what}: the rows of the first run are gone");
+            assert_eq!(world.window.command_of(&second.both()), None, "{what}: and those of the second");
+            // The same command that says the same words, after the clear, is another run: its own quote is found at its own rows.
+            let new = world.window.quote(&third.both(), 1, 1, now_ms());
+            assert_ne!(new.stem(), one.stem(), "{what}: it is a quote of its own");
+            world.window.assert_here(&new, &third.both(), 1, &what);
+            // The words of a quote are what they were.
+            assert_eq!((one.text.trim(), two.text.trim()), ("ok", "ok"), "{what}");
+        }
+    }
 }
