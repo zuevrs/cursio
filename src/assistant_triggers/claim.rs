@@ -18,6 +18,9 @@ use super::limits::{self, Active, Caps, Held};
 use super::record::{Cause, Missed, Receipt, Skip, Stage, State, TriggerId};
 use serde_json::Map;
 
+/// What a wake is told when the trigger is not the one it was made from. Nothing is written for it, and the event is taken at the next look at the trigger as it is.
+pub(super) const CHANGED_SINCE: &str = "the trigger was changed since this was seen";
+
 /// What an event uses up of the trigger once it is handled.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Advance {
@@ -138,7 +141,7 @@ impl Book {
             (State::Disabled, false) => return Ok(Decision::Quiet("the trigger is switched off")),
         }
         if trigger.revision != want.seen {
-            return Ok(Decision::Quiet("the trigger was changed since this was seen"));
+            return Ok(Decision::Quiet(CHANGED_SINCE));
         }
         let duplicate = self.is_handled(at, &want.advance)
             || (want.memory > 0 && self.receipts_of(&trigger.id).any(|receipt| receipt.is_run() && receipt.key == want.key && (now - receipt.at).max(0) < want.memory));

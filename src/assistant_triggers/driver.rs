@@ -18,7 +18,7 @@
 //! which claims this program is starting now. Everything else is in the file, so that a restart changes nothing.
 
 use super::book::Book;
-use super::claim::{Advance, Decision, Granted, Want};
+use super::claim::{Advance, CHANGED_SINCE, Decision, Granted, Want};
 use super::door::{Barred, Door, Launched, Shot};
 use super::event::{self, GITHUB_AT_ONCE, GITHUB_MEMORY, Source};
 use super::limits::{Active, Caps, Held};
@@ -426,12 +426,21 @@ impl<'a> Driver<'a> {
         }
     }
 
-    /// A wake that could not be made a run before anything was claimed. What a person asked for is answered and nothing is written; an event is written down once and used up.
+    /// A wake that could not be made a run before anything was claimed. What a person asked for is answered and nothing is written; an event is written down once and used up. Where the trigger was changed,
+    /// switched off or paused after the wake was read, nothing is written either (a claim of it writes nothing too): a one-time trigger is not done, and an event is not used up, by a refusal that is of what
+    /// the trigger used to be.
     fn refuse(&self, want: &Want, barred: Barred, now: i64) -> Woke {
         if !want.cause.by_hand() {
-            let written = self.triggers.change(|book| book.barred(&want.trigger, want.cause.clone(), want.key.clone(), &want.advance, &barred, now));
-            if let Err(fault) = written {
-                return Woke::Trouble(one_line(&fault.to_string()));
+            let written = self.triggers.change(|book| {
+                if book.get(&want.trigger).is_some_and(|one| one.revision != want.seen) {
+                    return Ok(false);
+                }
+                book.barred(&want.trigger, want.cause.clone(), want.key.clone(), &want.advance, &barred, now).map(|()| true)
+            });
+            match written {
+                Ok(true) => {}
+                Ok(false) => return Woke::Quiet(CHANGED_SINCE),
+                Err(fault) => return Woke::Trouble(one_line(&fault.to_string())),
             }
         }
         Woke::Refused { n: None, barred }

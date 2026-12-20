@@ -63,6 +63,8 @@ mod flow_tests;
 #[cfg(test)]
 mod history_tests;
 #[cfg(test)]
+mod lifecycle_tests;
+#[cfg(test)]
 mod preview_tests;
 #[cfg(test)]
 mod recipient_tests;
