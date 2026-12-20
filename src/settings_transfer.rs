@@ -36,6 +36,8 @@ mod keys_tests;
 #[cfg(test)]
 mod mixed_tests;
 #[cfg(test)]
+mod order_tests;
+#[cfg(test)]
 mod preview_tests;
 #[cfg(test)]
 mod target_tests;

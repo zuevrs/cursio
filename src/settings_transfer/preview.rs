@@ -4,7 +4,8 @@
 //!
 //! A row that changes nothing is not a row; it is counted. A row that cannot be applied here has no tick and says why. A row that can is ticked unless the person has reason to look at it first: a key that
 //! comes over by changing Command for Control or the other way (the file never does that for them, so it is theirs to tick), and a setting that points at a font this computer does not have. A tick that would
-//! give a key to a command while another has it is not given: the commands that have the key now, in this computer's file and in the rows that are ticked, are named instead.
+//! give a key to a command while another has it is not given: the commands that have the key now, in this computer's file and in the rows that are ticked, are named instead. A press that ticks a whole part
+//! does not choose between two rows that want one key: neither is ticked, and the person ticks the one they mean.
 //!
 //! Nothing here reads or writes a file. The caller gives the text of this computer's `config.toml` as it is, and `apply.rs` later checks that it still is.
 
@@ -243,22 +244,56 @@ impl Preview {
         self.refresh();
     }
 
-    /// Ticks every row of a section that can be, or unticks them all.
+    /// Ticks every row of a section that can be, or unticks them all. Ticking all does not choose between rows: of two rows that want one key neither is ticked, whichever comes first, and a row that was
+    /// ticked before stays ticked, so that a key that a person gave a row is theirs.
     pub fn set_section(&mut self, section: Section, on: bool) {
-        for at in 0..self.rows.len() {
-            if self.rows[at].section != section {
-                continue;
-            }
-            if !on {
-                self.rows[at].ticked = false;
-            } else if !self.rows[at].ticked && self.rows[at].can_tick() {
-                self.rows[at].ticked = true;
-                if !self.meets_of(at).is_empty() {
-                    self.rows[at].ticked = false;
-                }
+        if on {
+            self.tick_the_rows_that_meet_nothing(section);
+        } else {
+            for row in self.rows.iter_mut().filter(|row| row.section == section) {
+                row.ticked = false;
             }
         }
         self.refresh();
+    }
+
+    /// Ticks the rows of `section` that have no tick and can have one, then takes the tick back from the rows that meet a key. A row that meets the same command whether the rows of this press are ticked or
+    /// not (a key of this computer's file or of a row that was ticked before, a Send key) can never be ticked, and goes first with every other such row; the rows that were only in its way stay ticked.
+    /// When there is no such row, the rows that meet are in each other's way and go together, so that the place of a row does not decide which of two gets the key.
+    fn tick_the_rows_that_meet_nothing(&mut self, section: Section) {
+        let mut offered: Vec<usize> = (0..self.rows.len()).filter(|&at| self.rows[at].section == section && !self.rows[at].ticked && self.rows[at].can_tick()).collect();
+        for &at in &offered {
+            self.rows[at].ticked = true;
+        }
+        loop {
+            let met: Vec<(usize, Vec<String>)> = offered.iter().map(|&at| (at, self.meets_of(at))).filter(|(_, meets)| !meets.is_empty()).collect();
+            if met.is_empty() {
+                break;
+            }
+            let mut never: Vec<usize> = Vec::new();
+            for (at, meets) in &met {
+                if self.meets_with_none_of(*at, &offered).iter().any(|title| meets.contains(title)) {
+                    never.push(*at);
+                }
+            }
+            let left: Vec<usize> = if never.is_empty() { met.iter().map(|(at, _)| *at).collect() } else { never };
+            for &at in &left {
+                self.rows[at].ticked = false;
+            }
+            offered.retain(|at| !left.contains(at));
+        }
+    }
+
+    /// What the row `at` would meet if none of the rows in `offered` were ticked. All of them are ticked when this is asked, and are again after.
+    fn meets_with_none_of(&mut self, at: usize, offered: &[usize]) -> Vec<String> {
+        for &other in offered {
+            self.rows[other].ticked = false;
+        }
+        let meets = self.meets_of(at);
+        for &other in offered {
+            self.rows[other].ticked = true;
+        }
+        meets
     }
 
     /// The rows that are ticked.
