@@ -185,6 +185,8 @@ impl Workspace {
                     acting.upgrade().map(|workspace| workspace.read(cx).act_lines_for(what)).unwrap_or_default()
                 }));
             });
+            // The agent may be asking already, in the very batch that made this Thread: the notice that ends the batch is queued ahead of the view's observer, so its card is looked at here.
+            chat.update(cx, |chat, cx| chat.ask_first_look(window, cx));
             let focused = cx.subscribe_in(&chat, window, move |this, _, event: &ChatEvent, window, cx| match event {
                 ChatEvent::Focused => this.note_focus(id, cx),
                 // What a conversation that could not go back to its session offers (see `chat_states`).

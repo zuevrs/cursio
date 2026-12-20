@@ -91,6 +91,16 @@ fn the_app_keeps_tab_for_the_card(cx: &mut TestAppContext) {
     cx.update(|cx| cx.bind_keys([KeyBinding::new("tab", NoAction, Some("Permit")), KeyBinding::new("shift-tab", NoAction, Some("Permit"))]));
 }
 
+/// Where the keyboard is in the Thread of `pane`, after a frame: on its card, the card's keys in use, in its field.
+fn keyboard_in(cx: &mut TestAppContext, (_, handle, workspace): &Opened, pane: PaneId) -> (bool, bool, bool) {
+    cx.update_window(*handle, |_, window, cx| {
+        window.render_frame(cx);
+        let chat = workspace.read(cx).panes[&pane].chat.clone().expect("the pane shows a Thread");
+        chat.read(cx).keyboard_place(window)
+    })
+    .expect("the window is open")
+}
+
 #[gpui_kit::test]
 fn a_question_under_the_keys_that_another_window_answers_is_no_stop_and_the_one_left_is_reached_by_both_keys(cx: &mut TestAppContext) {
     // Two questions wait at once, and one agent works. The keys go to the second with N, and then the second is answered where the Board is not looking.
@@ -176,7 +186,8 @@ fn the_keys_go_on_to_the_next_question_when_a_card_of_the_board_answers_the_one_
 }
 
 #[gpui_kit::test]
-fn a_step_to_a_permission_and_the_return_that_takes_its_card_let_nothing(cx: &mut TestAppContext) {
+fn a_step_to_a_permission_lets_nothing_and_only_its_own_tab_and_return_in_its_thread_does(cx: &mut TestAppContext) {
+    the_app_keeps_tab_for_the_card(cx);
     let opened = board(cx, 2430, SIZE, 2, 1);
     let (order, asking) = walk(cx, &opened);
     let working = order.iter().copied().find(|ix| !asking.contains(ix)).expect("a card that works");
@@ -190,10 +201,46 @@ fn a_step_to_a_permission_and_the_return_that_takes_its_card_let_nothing(cx: &mu
     key(cx, &opened, "enter");
     assert_eq!(front(cx, &opened), (asking[0], false), "the Thread is in front and the Board is over");
     assert!(answers().is_empty(), "taking the card let nothing");
+    let thread = pane_of(cx, &opened, asking[0]);
+    assert_eq!(keyboard_in(cx, &opened, thread), (false, false, true), "the keyboard is in the field of the Thread, not on the card");
 
     // A Return of the field is the field's: the command is not let by it, whoever pressed the one before it.
     key(cx, &opened, "enter");
     assert!(answers().is_empty(), "a Return in the field answers nothing");
+
+    // This Thread was told its permission in the batch that made it, and nothing after: Tab is still its own key for the card, and brings the keyboard there with its keys in use. The Tab
+    // lets nothing; the Return after it is the person's own for the command that the card asks, and lets it once.
+    key(cx, &opened, "tab");
+    assert_eq!(keyboard_in(cx, &opened, thread), (true, true, false), "Tab put the keyboard on the card, its keys in use");
+    assert!(answers().is_empty(), "Tab let nothing");
+    key(cx, &opened, "enter");
+    assert_eq!(answers(), [(session_of(thread), 1, Some(0))], "the command was let once, by the Return that came after the Tab");
+}
+
+#[gpui_kit::test]
+fn a_return_meant_for_the_permission_a_card_handed_the_keyboard_to_does_not_let_the_one_that_came_in_its_place(cx: &mut TestAppContext) {
+    the_app_keeps_tab_for_the_card(cx);
+    let opened = board(cx, 2460, SIZE, 2, 1);
+    let (_, asking) = walk(cx, &opened);
+    let card = asking[0];
+    let thread = pane_of(cx, &opened, card);
+    put_cursor(cx, &opened, card);
+    ChatView::forget_told();
+    // `Answer` on the card brings its Thread up with the keyboard on the card, where a Return lets the command that it asks: the person pressed for that command.
+    in_window(cx, &opened, |ws, window, cx| {
+        ws.board_do(Act::Answer, card, window, cx);
+    });
+    assert_eq!(front(cx, &opened), (card, false), "the Thread of the card is in front");
+    assert_eq!(keyboard_in(cx, &opened, thread), (true, true, false), "the keyboard is on the card, its keys in use");
+    // Before the Return, the agent has that question answered somewhere else and asks leave to run another command: a card of a new ask starts from nothing.
+    tells(cx, &opened, thread, [vec![answered(1)], asks_leave(2, "rm -rf target")].concat());
+    assert!(!keyboard_in(cx, &opened, thread).1, "the keys of the card are not in use for a command that nobody has read");
+    key(cx, &opened, "enter");
+    assert!(answers().is_empty(), "the Return that was meant for the command before it lets nothing");
+    // The person's own Tab and Return, after reading it, let the command that is asked now.
+    key(cx, &opened, "tab");
+    key(cx, &opened, "enter");
+    assert_eq!(answers(), [(session_of(thread), 2, Some(0))], "the command that is asked now is let once, by the second Return");
 }
 
 #[gpui_kit::test]

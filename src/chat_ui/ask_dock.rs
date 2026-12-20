@@ -632,6 +632,14 @@ impl ChatView {
         self.ask_sync_with(true, window, cx);
     }
 
+    /// The window made this Thread over a conversation that may ask already (a pane taken in over an agent that waits for leave, or a session that the program tells again from its first
+    /// row): the card is looked at once, as `ask_sync` looks at it, so that it starts from what the program kept of it and has room for the keyboard (Tab, the Answer of the Board). The
+    /// Thread is made while the notice that ends the batch is queued, and an observer that is made then is put in place one step later, after that notice: no look would come to a Thread whose
+    /// agent waits for an answer and tells nothing more. The keyboard stays where it is: a card that was asked before this window looked is no card that comes up under a person's hands.
+    pub(crate) fn ask_first_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ask_sync(window, cx);
+    }
+
     /// `ask_sync`, where `patient` says whether a card whose question is not in the Thread for the moment is kept as it is while the program tells the Thread again (`ask_on_its_way`). The end of
     /// that wait is the one look that is not patient: the question did not come back, and the card goes as any card that is gone does.
     fn ask_sync_with(&mut self, patient: bool, window: &mut Window, cx: &mut Context<Self>) {
