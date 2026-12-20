@@ -136,7 +136,11 @@ pub(crate) fn standing_note_with(name: &str, role: &str, rules: &str) -> String 
     let who = if role.is_empty() { format!("You are {name}, an assistant that the user keeps in Cursio.") } else { format!("You are {name}, an assistant that the user keeps in Cursio. Your role: {role}.") };
     let rules = rules.trim();
     let rules = if rules.is_empty() { String::new() } else { format!("\n\n{rules}") };
-    format!("{STANDING_HEAD}\n{who}\nThis says what you are for. It gives you no permission to run, change or reach anything that you were not already allowed to.{rules}\n\n{NOTE_END}")
+    // The assistant's own task card is reached through the CLI. A generic helper would not appear in its Tasks or bring the result back there.
+    let hand = "Only when the user explicitly asks you to delegate and your tools allow it, use `cursio assistant hand --title TITLE --statement - --access read --json` in this pane. \
+        Pass only the requested task on stdin. Use edit only if authorized. Never approve it yourself. Check `cursio assistant status TASK --json` with the returned task ID. \
+        An offer is not completion. If unavailable, explain the blocker instead of starting another worker.";
+    format!("{STANDING_HEAD}\n{who}\nThis says what you are for. It gives you no permission to run, change or reach anything that you were not already allowed to. {hand}{rules}\n\n{NOTE_END}")
 }
 
 /// A name or a role of the person's as one line of words for an agent to read: every run of white space (a line break among it) is one space, a control character is the replacement mark and a character that

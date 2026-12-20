@@ -31,6 +31,11 @@ fn two_assistants_of_one_agent_and_one_model_with_two_roles_are_told_two_things_
     assert!(!reviewer.contains("Wren") && !reviewer.contains("changelog") && !writer.contains("Mira") && !writer.contains("diffs"), "{reviewer} / {writer}");
     // The person's words go to the agent whole, after the note and nothing else of the window's.
     assert!(reviewer.ends_with(WORDS) && writer.ends_with(WORDS));
+    for request in [reviewer, writer] {
+        assert_eq!(request.matches("cursio assistant hand ").count(), 1);
+        assert!(request.contains("--access read") && request.contains("cursio assistant status "));
+        assert_eq!(displayed_user_text(&request), WORDS);
+    }
 }
 
 #[test]
