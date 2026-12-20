@@ -1,8 +1,11 @@
-//! What the window says to the file connection of its Computer when something happens that concerns it: the session is up again (a person may have signed in), the Computer is let go of. The file
-//! connection is a far end in this process that counts how often it was dialled, and refuses the login as ssh does, so that what is told is the dials that were made and the questions' answers.
+//! What the window says to the file connection and the forwards of its Computer when something happens that concerns them: the session is up again (a person may have signed in), the Computer is let go of.
+//! The file connection is a far end in this process that counts how often it was dialled, and refuses the login as ssh does, so that what is told is the dials that were made and the questions' answers;
+//! a forward is a stand-in that nothing supervises, which says whether it was asked to try again. The window hears of its session as the session tells it (`Workspace::on_news`).
 
 use super::*;
 use crate::far::{Dial, Far, Question};
+use crate::forward::{was_asked_to_try_again, StandIn, State as ForwardState};
+use crate::session::Condition;
 use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::workspace::agent_door_tests::window_of;
 use gpui_kit::TestAppContext;
@@ -61,4 +64,74 @@ fn a_computer_that_is_let_go_of_does_not_dial_its_file_connection_again(cx: &mut
     cx.update(|cx| ws.update(cx, |ws, _| ws.channels_after_link()));
     assert!(far.ask(Question::Home).unwrap_err().contains("let go of"));
     assert_eq!(dials.load(Ordering::SeqCst), 1, "nothing was dialled after the disconnect");
+}
+
+/// The window is told `news`, as its session tells it.
+fn news(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, ws: &Entity<Workspace>, news: News) {
+    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.on_news(news, window, cx))).expect("the window is open");
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn the_link_coming_up_asks_each_service_that_broke_to_try_again_by_itself_and_leaves_what_is_up_alone(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("channels-apart");
+    let home = TestHome::new("channels-apart");
+    let (_guard, handle, ws) = window_of(cx, &home, &[(61, "zsh")], true);
+    let (far, dials) = refused();
+    let (this, other) = ("channels-apart-box", "channels-apart-other");
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            ws.machine = Some(this.to_string());
+            ws.far = Some(far.clone());
+        })
+    });
+    // The services of one Computer, each of its own: its files are refused as a login is, a forward is out for a pause after it was lost, one gave up, one is listening; and a forward of another
+    // Computer is out for a pause too.
+    let _lost = StandIn::standing(this, 4311, 4311, false, ForwardState::Lost("connection reset".into()));
+    let _failed = StandIn::standing(this, 4312, 4312, false, ForwardState::Failed("Permission denied (publickey).".into()));
+    let _listening = StandIn::open(this, 4313, 4313, false);
+    let _elsewhere = StandIn::standing(other, 4314, 4314, false, ForwardState::Lost("connection reset".into()));
+    assert!(far.ask(Question::Home).unwrap_err().contains("Permission denied"));
+    assert_eq!(dials.load(Ordering::SeqCst), 1);
+    // The conversation with the Computer is picked up again: the window hears it as news, and what it does is ask each service for a try of its own.
+    news(cx, handle, &ws, News::Link(Condition::Up));
+    assert!(was_asked_to_try_again(this, 4311), "a forward that waits out a pause tries now");
+    assert!(was_asked_to_try_again(this, 4312), "one that gave up tries once more");
+    assert!(!was_asked_to_try_again(this, 4313), "one that is listening is not touched: what is up is not made twice");
+    assert!(!was_asked_to_try_again(other, 4314), "and the forwards of another Computer are none of its business");
+    assert!(far.ask(Question::Home).is_err());
+    assert_eq!(dials.load(Ordering::SeqCst), 2, "the file connection that was refused tries once");
+    assert!(far.ask(Question::Home).is_err());
+    assert_eq!(dials.load(Ordering::SeqCst), 2, "and waits for a person again");
+}
+
+#[gpui_kit::test]
+fn what_is_told_of_a_link_that_is_not_up_asks_nothing_of_the_other_services(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("channels-not-up");
+    let home = TestHome::new("channels-not-up");
+    let (_guard, handle, ws) = window_of(cx, &home, &[(61, "zsh")], true);
+    let (far, dials) = refused();
+    let this = "channels-not-up-box";
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            ws.machine = Some(this.to_string());
+            ws.far = Some(far.clone());
+        })
+    });
+    let _lost = StandIn::standing(this, 4321, 4321, false, ForwardState::Lost("connection reset".into()));
+    assert!(far.ask(Question::Home).is_err());
+    assert_eq!(dials.load(Ordering::SeqCst), 1);
+    // A link that is being mended, one that waits for a person, and a Computer that does not answer or does again are none of them the link coming up: nothing is asked of the other services, and
+    // a login that was refused is not knocked at because the Thread's link had a bad moment.
+    for told in [
+        News::Link(Condition::Mending { tries: 1 }),
+        News::Link(Condition::Stuck { short: "needs a login", said: "No key.".into() }),
+        News::Quiet(true),
+        News::Quiet(false),
+    ] {
+        news(cx, handle, &ws, told);
+    }
+    assert!(!was_asked_to_try_again(this, 4321));
+    assert!(far.ask(Question::Home).is_err());
+    assert_eq!(dials.load(Ordering::SeqCst), 1, "no connection was made for any of them");
 }

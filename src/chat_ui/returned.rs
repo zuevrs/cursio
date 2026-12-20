@@ -1,7 +1,8 @@
 //! A Thread whose turn was at work when the computer went away and came back (`returns`).
 //!
 //! The Thread learns of the return in its own frame, once for each number that `returns` counts (a wake that three notices told, or a network that came and went ten times within
-//! seconds, is one). If a turn is at work then, no question waits, and the program is up, it keeps a RECORD of who that turn is: the session, the agent, how many of the person's
+//! seconds, is one). The returns that it hears are the Mac's wake and the coming back of the link of its own Computer, and not another Computer's: an agent whose link never went was not
+//! away. If a turn is at work then, no question waits, and the program is up, it keeps a RECORD of who that turn is: the session, the agent, how many of the person's
 //! messages had their turn, how long the turn had been at work and how many things the agent had told. The line under the last row counts the agent's silence from that moment and says
 //! that the computer is back, while the agent has told nothing since (`live_line::return_stall`); the first word that the agent tells ends it.
 //!
@@ -18,6 +19,10 @@ use crate::returns;
 /// How old a return may be for a Thread that did not look at the time (it was not in front) to take it up: a Thread that comes to the front a quarter of an hour after has no use for a
 /// notice of a return that long ago.
 const STALE: Duration = Duration::from_secs(600);
+
+/// How much later than the return a turn may have begun and still be the turn that it found at work: a turn counts its seconds from what the agent told, and the Thread looks a frame after the
+/// return, so a turn that began within these seconds of it is not told from one that was at work. One that began after that is a new turn, and the return is none of its business.
+const BEGAN_WITH: Duration = Duration::from_secs(2);
 
 /// The turn that was at work when the computer came back, as far as the Thread can tell who it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,25 +62,29 @@ impl Record {
     }
 }
 
-/// What a Thread has heard of the returns of the computer.
+/// What a Thread has heard of the returns of its computer.
 #[derive(Default)]
 pub(super) struct Returned {
-    /// The number of the last return that this Thread has taken up (or that was there before it was made, which is none of its business).
+    /// The number of the last return that this Thread has taken up (or that was there before it was made, whichever Computer it was for, which is none of its business).
     seen: u64,
     record: Option<Record>,
 }
 
 impl Returned {
+    /// A Thread that is made now: every return that has begun is before it, and the Computer that it is on is not known yet (the window says it after, `draft_machine`), so the count is of them all.
     pub(super) fn new() -> Returned {
         Returned { seen: returns::back().map_or(0, |back| back.number), record: None }
     }
 
-    /// Takes up the return `back` if it is one that this Thread has not taken up and is not stale: `record` is what it found at work, or none. Whether a record was made, which is where the line begins
+    /// Takes up the return `back` if it is newer than the last one that this Thread has taken up and is not stale: `record` is what it found at work, or none. A return that is no newer is an old
+    /// word, however late it is heard. A turn that began after the return is not the one that it found, which is what a Thread that was not looked at when the return came (it was not in front)
+    /// finds when the person comes to it: the return is taken up all the same, so that it is not looked at again, and it makes no record. Whether a record was made, which is where the line begins
     /// to count the agent's silence anew.
     pub(super) fn take_up(&mut self, back: Option<returns::Back>, record: impl FnOnce() -> Option<Record>) -> bool {
-        let Some(back) = back.filter(|back| back.number != self.seen) else { return false };
+        let Some(back) = back.filter(|back| back.number > self.seen) else { return false };
         self.seen = back.number;
-        self.record = if back.at.elapsed() < STALE { record() } else { None };
+        let since = back.at.elapsed();
+        self.record = if since < STALE { record().filter(|record| record.age + BEGAN_WITH >= since) } else { None };
         self.record.is_some()
     }
 
@@ -98,7 +107,9 @@ impl ChatView {
     /// one. The line counts the agent's silence from the return (`Live::forget_silence`) and says that the computer is back while the count of things told has not moved (`Facts::returned`).
     pub(super) fn returned_now(&mut self, cx: &App) -> Option<u64> {
         let terminal = self.terminal.clone();
-        let made = self.returned.take_up(returns::back(), || terminal.read(cx).chat().and_then(Record::of));
+        // The returns that a Thread hears are the Mac's wake and the coming back of the link of its own Computer, the one it is on from the first frame (`draft_machine`).
+        let whose = self.draft_machine(cx);
+        let made = self.returned.take_up(returns::back_for(&whose), || terminal.read(cx).chat().and_then(Record::of));
         if made {
             self.live.forget_silence();
         }
@@ -162,5 +173,98 @@ mod tests {
         returned.take_up(Some(back(1, Duration::ZERO)), || Some(record(5)));
         assert_eq!(returned.standing(|_| false), None);
         assert_eq!(returned.standing(|_| true), None, "a turn that went does not come back into the record when it seems to hold again");
+    }
+
+    #[test]
+    fn a_return_that_is_older_than_the_one_taken_up_is_not_taken_up_when_it_is_heard_late() {
+        let mut returned = Returned { seen: 0, record: None };
+        assert!(returned.take_up(Some(back(2, Duration::ZERO)), || Some(record(9))));
+        assert!(!returned.take_up(Some(back(1, Duration::ZERO)), || panic!("an older return is not read")), "the word of an older return, heard after a newer one");
+        assert_eq!(returned.standing(|_| true).map(|record| record.news), Some(9), "and what the Thread knows of the newer one stands");
+    }
+
+    #[test]
+    fn a_turn_that_began_after_the_return_is_not_the_one_that_it_found_and_the_return_is_not_looked_at_again() {
+        // The Thread was not in front when the computer came back; the person comes to it a minute after, at a turn that began five seconds ago.
+        let mut returned = Returned { seen: 0, record: None };
+        let new_turn = Record { age: Duration::from_secs(5), ..record(5) };
+        assert!(!returned.take_up(Some(back(1, Duration::from_secs(60))), || Some(new_turn)));
+        assert_eq!(returned.standing(|_| true), None);
+        assert!(!returned.take_up(Some(back(1, Duration::from_secs(61))), || panic!("a return that was looked at is not read again")));
+    }
+
+    #[test]
+    fn a_turn_that_was_at_work_when_the_return_came_is_the_one_that_it_found_however_late_the_thread_looks() {
+        let mut returned = Returned { seen: 0, record: None };
+        let at_work = Record { age: Duration::from_secs(400), ..record(5) };
+        assert!(returned.take_up(Some(back(1, Duration::from_secs(300))), || Some(at_work)), "it had been at work for a hundred seconds when the computer came back");
+        assert_eq!(returned.standing(|_| true).map(|record| record.news), Some(5));
+    }
+
+    #[test]
+    fn a_turn_that_began_in_the_seconds_that_the_return_takes_is_not_told_from_one_that_was_at_work() {
+        let mut returned = Returned { seen: 0, record: None };
+        let just_then = Record { age: Duration::from_secs(10), ..record(5) };
+        assert!(returned.take_up(Some(back(1, Duration::from_secs(11))), || Some(just_then)), "a second after: the clock of a turn is told in whole seconds");
+        let later = Record { age: Duration::from_secs(10), ..record(6) };
+        assert!(!returned.take_up(Some(back(2, Duration::from_secs(14))), || Some(later)), "four seconds after is a turn of its own");
+    }
+
+    #[test]
+    fn of_two_computers_one_comes_back_and_only_the_thread_on_it_takes_it_up() {
+        returns::start_over();
+        let (mut on_devbox, mut on_minibox) = (Returned::new(), Returned::new());
+        returns::link("devbox", false);
+        assert!(returns::link("devbox", true));
+        assert!(on_devbox.take_up(returns::back_for("devbox"), || Some(record(5))), "the Thread on the Computer whose link came back");
+        assert!(!on_minibox.take_up(returns::back_for("minibox"), || panic!("the agent of the other Computer was not away")), "and not the one on the Computer whose link never went");
+        assert_eq!(on_minibox.standing(|_| true), None);
+    }
+
+    #[test]
+    fn a_thread_that_is_made_after_a_return_is_not_told_of_it_on_whichever_computer_it_is() {
+        returns::start_over();
+        returns::link("devbox", false);
+        assert!(returns::link("devbox", true));
+        let (mut on_devbox, mut on_minibox) = (Returned::new(), Returned::new());
+        assert!(!on_devbox.take_up(returns::back_for("devbox"), || panic!("a return before the Thread was made is none of its business")));
+        assert!(!on_minibox.take_up(returns::back_for("minibox"), || panic!("nor is another Computer's")));
+    }
+
+    #[test]
+    fn the_return_of_another_computer_that_is_heard_after_the_thread_took_up_its_own_does_not_touch_it() {
+        returns::start_over();
+        let mut on_devbox = Returned::new();
+        returns::link("devbox", false);
+        returns::link("minibox", false);
+        assert!(returns::link("devbox", true));
+        assert!(on_devbox.take_up(returns::back_for("devbox"), || Some(record(5))));
+        // The window hears the other Computer's link come back late.
+        assert!(returns::link("minibox", true));
+        assert!(!on_devbox.take_up(returns::back_for("devbox"), || panic!("that is not its return")));
+        assert_eq!(on_devbox.standing(|_| true).map(|record| record.news), Some(5), "and what it knew stands");
+    }
+
+    #[test]
+    fn a_wake_that_is_told_after_the_return_of_the_link_of_its_own_computer_is_one_return_for_a_thread() {
+        returns::start_over();
+        let (mut on_devbox, mut on_minibox) = (Returned::new(), Returned::new());
+        returns::link("devbox", false);
+        assert!(returns::link("devbox", true));
+        assert!(on_devbox.take_up(returns::back_for("devbox"), || Some(record(5))));
+        returns::note(returns::Signal::Woke);
+        assert!(!on_devbox.take_up(returns::back_for("devbox"), || panic!("the wake is the return that was told")), "the link and the wake are one return for devbox");
+        assert_eq!(on_devbox.standing(|_| true).map(|record| record.news), Some(5), "and what it knew stands");
+        assert!(on_minibox.take_up(returns::back_for("minibox"), || Some(record(6))), "the Thread on the Computer whose link did not tell it hears the wake");
+    }
+
+    #[test]
+    fn a_wake_is_told_to_the_threads_of_every_computer_and_to_this_macs_own() {
+        returns::start_over();
+        let mut threads = [Returned::new(), Returned::new(), Returned::new()];
+        returns::note(returns::Signal::Woke);
+        for (whose, thread) in ["", "devbox", "minibox"].into_iter().zip(threads.iter_mut()) {
+            assert!(thread.take_up(returns::back_for(whose), || Some(record(5))), "a Thread on {whose:?}");
+        }
     }
 }

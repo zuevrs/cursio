@@ -245,6 +245,35 @@ fn a_connection_that_is_up_or_being_made_is_not_touched_by_a_request_to_try_agai
 }
 
 #[test]
+fn what_a_replaced_connection_says_late_is_told_to_what_waited_on_it_and_leaves_the_new_one_alone() {
+    let dials = Arc::new(AtomicUsize::new(0));
+    let (counted, behind, healthy) = (dials.clone(), silent(), there("", Arc::new(AtomicUsize::new(0))));
+    // The first connection is one that a sleeping computer left behind: it is up and says nothing. The one after it is a computer that is there.
+    let dial: Dial = Arc::new(move || if counted.fetch_add(1, Ordering::SeqCst) == 0 { behind() } else { healthy() });
+    let far = Far::over("devbox".into(), Duration::from_secs(2), dial);
+    assert!(far.ask_within(Question::Home, Duration::from_millis(200)).is_err());
+    until("the first connection is up", || is_up(&far));
+    let old = answers_of(&far);
+    patience_turn(&old, "devbox", Some((&far.me, Duration::from_millis(200))));
+    until("the first connection is cut", || is_down(&far));
+    back_in_time(&far, 3);
+    assert!(far.ask(Question::Home).is_ok(), "the next question makes a new connection");
+    assert_eq!(dials.load(Ordering::SeqCst), 2);
+    // The reader of the first connection tells that it ended a moment after it was hung up, which can be when the second one is up. What was left on the first is told why, and nothing of the second is.
+    let (tx, rx) = mpsc::channel();
+    let left: Done = Box::new(move |told| {
+        let _ = tx.send(told);
+    });
+    old.lock().unwrap().insert(900, Pending { done: left, until: Instant::now() + Duration::from_secs(60) });
+    far.broke(&old, "the old connection ended".to_string());
+    let told = rx.recv_timeout(slack_for(Duration::from_secs(20))).expect("what was left on the old connection was told");
+    assert_eq!(told.unwrap_err(), "the old connection ended");
+    assert!(is_up(&far), "the connection that is up is not the one that ended");
+    assert!(far.ask(Question::Home).is_ok(), "and it still answers");
+    assert_eq!(dials.load(Ordering::SeqCst), 2, "no connection was made for the late word");
+}
+
+#[test]
 fn a_computer_that_was_let_go_of_is_not_dialled_by_a_question_that_comes_late() {
     let dials = Arc::new(AtomicUsize::new(0));
     let far = Far::over("devbox".into(), Duration::from_secs(2), there("", dials.clone()));

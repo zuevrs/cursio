@@ -2,6 +2,8 @@
 //! agent's silence from then, and offers the person's own press only after half a minute, never over a command that still runs. It sends nothing, asks the agent nothing, starts nothing and
 //! replays nothing, keeps the draft, its files and the reading position as they were, and what it knows of the return goes with the turn: a word of the agent, the end of the turn, another session or
 //! another agent end it. No agent runs: the Thread is told by hand, a return is made by hand (`returns::make_one`, and the three signals that coalesce into one), and time is the window's motion clock.
+//! A Thread hears the returns of its own Computer and the Mac's wake, and not another Computer's: Threads on two Computers are made beside the window's (`thread_at_work_on`) and asked for what they
+//! read of a return in their next frame (`frame`), which is the call that the window's drawing makes.
 
 use super::live_line::{at_send, began, drawn, hear, pass};
 use super::*;
@@ -43,6 +45,41 @@ fn nothing_went_out() {
     assert!(said_so().is_empty(), "nothing is said to the agent by a return: {:?}", said_so());
 }
 
+/// A Thread of its own beside the window's, on `computer` (`None`: this Mac), at a turn that began `secs` seconds ago and has had no word of the agent since. It is made as the window makes one
+/// (`computer_words::thread_on`) and is not drawn: what it knows of a return is what its next frame reads (`frame`).
+fn thread_at_work_on(cx: &mut TestAppContext, handle: AnyWindowHandle, computer: Option<&str>, id: u32, secs: u64) -> Entity<ChatView> {
+    let session = Session::connect(false).expect("a server inside the test");
+    session.close();
+    if let Some(computer) = computer {
+        session.set_machine_for_test(computer);
+    }
+    let theme = Theme::new(Appearance::Dark);
+    cx.update_window(handle, |_, window, cx| {
+        let terminal = cx.new(|cx| {
+            let mut t = Terminal::spawn(&session, id, Some(PathBuf::from("/w-returned")), None, 100, theme.term, cx);
+            t.set_size(80, 24, 8.0, 16.0);
+            t.hears(
+                &[
+                    Event::Reset,
+                    Event::Hello { who: "Claude".into(), cwd: "/w-returned".into(), ready: true, session: Some(format!("s{id}")) },
+                    Event::User { text: "fix the build".into(), queued: false, files: Vec::new() },
+                    Event::Started,
+                    Event::Working { doing: None, secs },
+                ],
+                cx,
+            );
+            t
+        });
+        cx.new(|cx| ChatView::new(terminal, theme, "Menlo".into(), computer.is_none(), window, cx))
+    })
+    .unwrap()
+}
+
+/// What the Thread reads of a return in its next frame (`ChatView::returned_now`): how many things the agent had told when the computer came back, while the Thread has a record of it.
+fn frame(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<u64> {
+    cx.update(|cx| view.update(cx, |view, cx| view.returned_now(cx)))
+}
+
 #[gpui_kit::test]
 fn a_return_in_a_turn_at_work_is_said_once_and_the_press_comes_after_half_a_minute_and_nothing_is_sent(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
@@ -56,8 +93,8 @@ fn a_return_in_a_turn_at_work_is_said_once_and_the_press_comes_after_half_a_minu
     returns::note(Signal::Woke);
     returns::note(Signal::Woke);
     for _ in 0..10 {
-        returns::link(false);
-        returns::link(true);
+        returns::link("devbox", false);
+        returns::link("devbox", true);
     }
     assert_eq!(returns::back().map(|back| back.number), Some(1), "one return, whoever told it");
     let back = silent_for(cx, handle, &terminal, &view, 1);
@@ -188,5 +225,57 @@ fn what_the_person_had_written_and_where_they_read_stay_as_they_were_and_a_messa
     assert_eq!(drawn(cx, handle, &view, 860.0, 900.0).get("msg-box-0").copied(), first, "the first row is where it was: the reading place did not move");
     let waits = cx.update(|cx| terminal.read(cx).chat().is_some_and(|log| log.items.iter().any(|item| matches!(item, Item::User { queued: true, .. }))));
     assert!(waits, "the message that waited for its turn waits still: whether it arrived is not guessed");
+    nothing_went_out();
+}
+
+#[gpui_kit::test]
+fn of_two_computers_one_returns_and_only_the_thread_on_it_is_told_and_a_late_word_of_the_other_changes_nothing(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("returned-computers");
+    returns::start_over();
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, Vec::new());
+    forget_told();
+    // Two Threads at work, one on each of two Computers.
+    let devbox = thread_at_work_on(cx, handle, Some("devbox"), 7, 30);
+    let minibox = thread_at_work_on(cx, handle, Some("minibox"), 8, 30);
+    assert_eq!(frame(cx, &devbox), None, "nothing has come back yet");
+    // The link of devbox goes and comes back. The link of minibox never went: its agent was not away.
+    returns::link("devbox", false);
+    assert!(returns::link("devbox", true), "a return of devbox");
+    let told = frame(cx, &devbox);
+    assert!(told.is_some(), "the Thread on the Computer that came back finds its turn at work");
+    assert_eq!(frame(cx, &minibox), None, "the Thread on the other Computer hears nothing of it");
+    assert_eq!(cx.update(|cx| minibox.read(cx).returned_record()), None, "and has no record of it");
+    // A Thread that is made now, on either Computer, is made after that return.
+    let after = thread_at_work_on(cx, handle, Some("devbox"), 9, 30);
+    let beside = thread_at_work_on(cx, handle, Some("minibox"), 10, 30);
+    assert_eq!(frame(cx, &after), None, "a return that was before the Thread is none of its business");
+    assert_eq!(frame(cx, &beside), None);
+    // The link of minibox goes and comes back, and the window hears of it late: it is a return of minibox alone.
+    let known = cx.update(|cx| devbox.read(cx).returned_record());
+    returns::link("minibox", false);
+    assert!(returns::link("minibox", true), "a return of minibox");
+    assert!(frame(cx, &minibox).is_some(), "the Thread on minibox is told of the return of its own Computer");
+    assert!(frame(cx, &beside).is_some(), "and so is the one that was made after the return of the other");
+    assert_eq!(frame(cx, &devbox), told, "the Thread on devbox has the record that it had");
+    assert_eq!(cx.update(|cx| devbox.read(cx).returned_record()), known, "and it is as it was");
+    assert_eq!(frame(cx, &after), None, "the new Thread on devbox hears nothing of the return of minibox");
+    assert_eq!(cx.update(|cx| after.read(cx).returned_record()), None);
+    nothing_went_out();
+}
+
+#[gpui_kit::test]
+fn a_thread_that_looks_late_at_a_return_takes_it_up_only_for_the_turn_that_was_at_work_then(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("returned-late");
+    returns::start_over();
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, Vec::new());
+    forget_told();
+    // Two Threads that nobody is in front of: one at a turn that began five seconds ago, the other at one that began five minutes ago.
+    let new_turn = thread_at_work_on(cx, handle, None, 7, 5);
+    let old_turn = thread_at_work_on(cx, handle, None, 8, 300);
+    // The Mac woke a minute ago, and they are looked at now.
+    returns::make_one_ago(Signal::Woke, Duration::from_secs(60));
+    assert_eq!(frame(cx, &new_turn), None, "a turn that began after the return is not the one that it found");
+    assert!(frame(cx, &old_turn).is_some(), "a turn that was at work when it came is");
+    assert_eq!(frame(cx, &new_turn), None, "and the return is not looked at again");
     nothing_went_out();
 }

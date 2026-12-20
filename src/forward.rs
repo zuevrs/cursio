@@ -942,6 +942,16 @@ pub fn describe(machine: &str) -> String {
     lines.into_iter().map(|(_, line)| line).collect::<Vec<_>>().join("; ")
 }
 
+/// Whether the forward of `machine` that listens on `local` here was asked to try again now and has not gone to do it yet (`retry_machine`, `retry`), for a test of what a window asks of the forwards
+/// of its Computer.
+#[cfg(test)]
+pub(crate) fn was_asked_to_try_again(machine: &str, local: u16) -> bool {
+    let list = runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    list.iter()
+        .find(|run| same(&run.machine, machine) && run.local == local && !run.stopped())
+        .is_some_and(|run| *run.rung.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+}
+
 #[cfg(test)]
 mod cannot_listen_tests;
 #[cfg(test)]
