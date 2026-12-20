@@ -3,10 +3,13 @@
 //! Undo can take back are left as they were, a Cancel that comes after finds nothing to cancel, and a line that is picked again is an asking of its own. Where two plugins have a line out in one Thread,
 //! the one that goes takes only its own: the asking or the card of the other, its yes and the rewrite that Undo can take back are whole, an asking that a newer line took the place of is not heard again
 //! for the going of either, and the Thread's own question (a permission that the agent asks) keeps the place over the field through all of it, and gives it back to the card of the plugin that stayed.
+//! What goes along with the draft (the chip in its words, a quote, a file) and what Cursio itself said (a red note) are the person's and the window's, not the plugin's: the last test gives the plugin up
+//! and its answer comes late, while all of them stand, and none is touched.
 //! No plugin runs here: the answers are made by hand, which is all that the Thread ever sees of one.
 
 use super::format_keys::{say, selected_words, undo, words};
-use super::plugin_acts::{Heard, describe, draw, hear, message_line, quiet_notes, rewrite_line, say_yes, window};
+use super::plugin_acts::{Heard, chips, describe, draw, hear, message_line, quiet_notes, rewrite_line, say_yes, window};
+use super::plugin_acts_late::{ask_for, attached, cite_by_the_bar, kinds, marks, put_on, put_on_a_terminal_quote, put_the_chip_in};
 use super::*;
 use crate::plugin_host::actions::{OnDraft, OnMessage, Target};
 use crate::plugin_message::Role;
@@ -426,4 +429,98 @@ fn the_question_of_the_agent_keeps_the_place_over_the_field_through_the_going_of
     say_yes(cx, handle);
     assert_eq!(heard.borrow().new_threads, ["Task: do it", "Task: three"], "and its words go once");
     assert!(said_so().is_empty(), "nothing was sent to the agent in all of it");
+}
+
+/// The red notes of the Thread, in the order that they stand: what Cursio itself says went wrong, which no plugin writes, moves or takes away.
+fn warnings(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<String> {
+    cx.update(|cx| {
+        let terminal = view.read(cx).terminal.clone();
+        let log = terminal.read(cx);
+        log.chat().expect("a conversation").items.iter().filter_map(|item| if let Item::Note { text, bad: true } = item { Some(text.clone()) } else { None }).collect()
+    })
+}
+
+/// Cancel (or Escape) on the card or the asking, as it reaches the Thread. Whether it found one.
+fn cancel_act(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) -> bool {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.cancel_plugin_act(window, cx))).unwrap()
+}
+
+#[gpui_kit::test]
+fn a_plugin_that_goes_after_a_cancel_leaves_the_draft_its_chip_the_quotes_the_files_and_the_red_notes_whole_and_the_other_plugin_still_works(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("plugin-withdrawn-held");
+    let (_guard, handle, view, heard) = draft_window(cx, "see @REA and so on", 0..0);
+    put_the_chip_in(cx, handle, &view);
+    let (_planner_on, notes_on) = switches(cx, &view);
+    put_on(cx, &view, "withdrawn-held-first.txt");
+    cite_by_the_bar(cx, handle, &view, "Answer 0.");
+    put_on_a_terminal_quote(cx, &view, "alpha\nbeta");
+    put_on(cx, &view, "withdrawn-held-second.txt");
+    // Cursio itself says that something went wrong: the words are the window's own.
+    program_says(cx, handle, &view, vec![Event::Note { text: "Could not save the file".into(), bad: true }]);
+
+    // All that is the person's or the window's: the words and the chip in them, the quotes and the files that go along, and the red note.
+    let held = |cx: &mut TestAppContext| (words(&view, cx), chips(cx, &view), attached(cx, &view), kinds(cx, &view), warnings(cx, &view));
+    let at_first = held(cx);
+    assert_eq!(at_first.1.len(), 1, "the draft holds one chip: {:?}", at_first.1);
+    assert_eq!(at_first.3, [None, Some(context::Kind::Citation), Some(context::Kind::Excerpt), None], "two files and two quotes go along");
+    assert_eq!(at_first.4, ["Could not save the file"], "the note is the window's");
+
+    // The plugin `notes` is asked for the whole draft and the person gives it up. The plugin goes after that, so nothing stands for it: nothing is put away and nothing is said.
+    let ask = ask_for(cx, &view, &heard, OnDraft::Draft);
+    let mark = marks(&ask).remove(0);
+    assert!(cancel_act(cx, handle, &view), "the asking was given up");
+    assert!(describe(cx, &view).is_empty(), "nothing waits");
+    notes_on.set(false);
+    assert!(!withdraw(cx, &view, &["notes"]), "nothing of the plugin that went is out");
+    assert!(quiet_notes(cx, &view).iter().all(|note| !note.contains("not on any more")), "nothing is said: {:?}", quiet_notes(cx, &view));
+
+    // What it made comes late, whole, with the mark that its answer needs: nobody waits for it.
+    let late = json!({ "text": format!("Late: {mark} done"), "note": "made" });
+    assert!(!hear(cx, &view, ask.ticket, Ok(late.clone())), "the answer that comes after the Cancel finds nobody");
+    draw(cx, handle);
+    assert!(describe(cx, &view).is_empty(), "and makes no card");
+    assert_eq!(held(cx), at_first, "the words, the chip, the quotes, the files and the red note are as they were");
+
+    // The other plugin is none of that: its line is picked, its card is said yes to, and the words go to a new Thread and nowhere else.
+    let ticket = pick(cx, &view, &heard, "planner");
+    assert!(hear(cx, &view, ticket, Ok(json!("Task: do it"))), "the answer is this Thread's");
+    assert!(yes_is_drawn(cx, handle), "the card of the plugin that stayed stands with its button");
+    say_yes(cx, handle);
+    assert_eq!(heard.borrow().new_threads, ["Task: do it"], "the words go where the line says, once");
+    assert_eq!(held(cx), at_first, "and the draft, the quotes, the files and the red note are as they were");
+
+    // The plugin is back and asked afresh: its card stands over the quotes and the files, and it goes again with the card out. The card is put away with one quiet line, and the red note stands as it stood.
+    notes_on.set(true);
+    let again = ask_for(cx, &view, &heard, OnDraft::Draft);
+    assert_ne!(again.ticket, ask.ticket, "the line is asked afresh, under a ticket of its own");
+    let mark = marks(&again).remove(0);
+    let made = json!({ "text": format!("Report: {mark} done"), "note": "made" });
+    assert!(hear(cx, &view, again.ticket, Ok(made.clone())), "the answer is this Thread's");
+    assert!(yes_is_drawn(cx, handle), "the card stands with its button");
+    assert_eq!(held(cx), at_first, "a card changes nothing");
+    notes_on.set(false);
+    assert!(withdraw(cx, &view, &["notes"]), "the card of the plugin that went was put away");
+    assert!(!yes_is_drawn(cx, handle), "no button is left to say yes to");
+    assert!(describe(cx, &view).is_empty(), "nothing stands");
+    let said = quiet_notes(cx, &view).iter().filter(|note| note.contains("not on any more")).count();
+    assert_eq!(said, 1, "one quiet line says that the plugin went");
+    assert_eq!(held(cx), at_first, "the words, the chip, the quotes, the files and the red note are as they were: only the quiet line is new");
+    assert!(!hear(cx, &view, again.ticket, Ok(made)), "its answer is spent");
+    assert!(!hear(cx, &view, ask.ticket, Ok(late)), "so is the one that came late before it");
+
+    // The plugin is back once more and the same line is an asking of its own: what it makes is written once with the chip where its mark stood, and one Undo takes it back with every quote, file and note still there.
+    notes_on.set(true);
+    let last = ask_for(cx, &view, &heard, OnDraft::Draft);
+    let mark = marks(&last).remove(0);
+    assert!(hear(cx, &view, last.ticket, Ok(json!({ "text": format!("Report: {mark} done"), "note": "made" }))), "the answer is this Thread's");
+    draw(cx, handle);
+    say_yes(cx, handle);
+    assert_eq!(words(&view, cx), "Report: @README.md  done", "the rewrite took the place of the words, and the chip stands where its mark stood");
+    let after = held(cx);
+    assert_eq!((&after.1[0].0, &after.1[0].2), (&at_first.1[0].0, &at_first.1[0].2), "the same chip");
+    assert_eq!((&after.2, &after.3, &after.4), (&at_first.2, &at_first.3, &at_first.4), "the yes touched no quote, no file and no red note");
+    undo(cx, handle);
+    assert_eq!(held(cx), at_first, "one Undo puts the words and the chip back, and every quote, file and note is still there");
+    assert_eq!(heard.borrow().new_threads, ["Task: do it"], "nothing more was made in a new Thread");
+    assert!(said_so().is_empty(), "nothing was sent");
 }

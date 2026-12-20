@@ -4,16 +4,21 @@
 //! told, as the server tells them all, and in each of them the asking and the card are put away at once with one quiet line, an answer that comes after finds nobody, the person's Cancel finds nothing to cancel,
 //! the words that nobody sent are still in the field, and the list at the side is the window's own, whole, until the plugin is back. A plugin that is back is asked afresh, for its list and for every line, under
 //! tickets and tokens of its own, and what the old code answers late is nobody's. A second plugin that has a line of its own out beside it is no part of that: it keeps its asking and its card, in either window,
-//! until it goes itself (the last test), and a menu that stood open holds a line of each plugin that is called, or refused, for its own sake.
+//! until it goes itself (the test of the two plugins), and a menu that stood open holds a line of each plugin that is called, or refused, for its own sake. The last two tests give the list a second provider, which has
+//! a line of its own and puts an icon and a menu line into the rows of the list: when the plugin of the list loses its code its card goes and its list with it, the second provider keeps its icons and its line, and a
+//! message that is told over in the other window drops the second provider's answer for that change and for nothing else; when the second provider goes after a Cancel, or its call fails, nothing of the list or of the
+//! first plugin is touched. The red notes that Cursio itself said and the words that nobody sent stand through all of it.
 //!
 //! Nothing runs and nothing is sent: the half of each window is a stand-in that nothing serves (`Half::unserved`), what the window asks of the plugin stays in an inbox that the test reads, and what the plugin
 //! would answer is put into the window's hands by the ticket or the token of the question, as the half does when it hears it. The plugins are synthetic: a name, one list and one line, or one line alone, and no code.
 
 use super::returned::{answer, choose, chosen, held, only, plugin_runs_with, questions, stands, windows_list_alone};
+use super::slots::{add_on, arrange, expected_icons, icons};
 use super::*;
 use crate::chat::{Event, How, Item};
 use crate::chat_ui::{ActLine, ActWhat, ChatView};
 use crate::luau_window::Order;
+use crate::plugin_action::bind::Stale;
 use crate::plugin_host::actions::{self, OnMessage};
 use crate::plugin_message::Role;
 use crate::plugin_proto::PluginMessageActionSpec;
@@ -82,7 +87,13 @@ fn another_window(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Workspace
 
 /// The pane shows a Thread over two turns, as the program of the pane would tell them: the second answer, `Answer 1.`, is what a line is picked on.
 fn thread_in(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, session: &str) {
+    thread_with(cx, workspace, pane, session, None);
+}
+
+/// `thread_in` for a Thread that Cursio has said something in before its first turn: a red note, which no plugin wrote.
+fn thread_with(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, session: &str, warning: Option<&str>) {
     let mut told = vec![Event::Reset, Event::Hello { who: "Claude".into(), cwd: format!("/w/{pane}"), ready: true, session: Some(session.to_string()) }];
+    told.extend(warning.map(|text| Event::Note { text: text.to_string(), bad: true }));
     for (n, words) in ["first", "second"].into_iter().enumerate() {
         told.push(Event::User { text: words.into(), queued: false, files: Vec::new() });
         told.push(Event::Said { text: format!("Answer {n}."), fresh: true });
@@ -444,4 +455,246 @@ fn the_plugin_of_the_list_goes_with_its_card_while_a_second_plugin_keeps_its_ask
     assert_ne!(again_two, waiting_two, "every asking has a ticket of its own");
     answer_act(cx, handle_two, &elsewhere, waiting_two, "Task: from the old code");
     assert!(waits(&standing(cx, &chat_two)), "the old answer was not taken for the asking that waits now: {:?}", standing(cx, &chat_two));
+}
+
+/// The plugin `lister` as `planner` has it, with room in the rows of its list for the icons and the menu lines that other plugins add to them (`plugin_list_slots`).
+fn scribe(status: PluginStatus) -> PluginSummary {
+    let mut plugin = planner(status, "manifest-1:code-1");
+    plugin.sidebar_lists[0].slots = vec!["icon".to_string(), "menu".to_string()];
+    plugin
+}
+
+/// A second plugin, `b`, that gives no list: it has a line of its own in the menu of the selected words of an answer of the agent, and it puts an icon and a menu line into the rows of the list that the person gave it to.
+fn second_provider(status: PluginStatus) -> PluginSummary {
+    PluginSummary {
+        capabilities: vec!["places".to_string(), actions::PERMISSION.to_string()],
+        message_actions: vec![PluginMessageActionSpec { id: "plan".into(), title: "Make a plan".into(), on: Vec::new(), roles: vec!["agent".into()], to: "new_thread".into() }],
+        pin: Some("manifest-1:code-1".into()),
+        ..add_on("b", status)
+    }
+}
+
+/// What the server lists: the plugin of the list, the second provider, and `c`, which only adds an icon and a menu line to the rows.
+fn providers(list: PluginStatus, second: PluginStatus) -> Vec<PluginSummary> {
+    vec![scribe(list), second_provider(second), add_on("c", PluginStatus::Running)]
+}
+
+/// A plugin whose code stopped, as the half of a window says it.
+fn stopped() -> PluginStatus {
+    PluginStatus::Failed("its code stopped".into())
+}
+
+/// The red notes that the Thread in `pane` holds, in the order that they stand: what Cursio itself said went wrong, which no plugin writes, moves or takes away.
+fn warnings(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> Vec<String> {
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&pane].terminal.clone();
+        let log = terminal.read(cx);
+        log.chat().expect("the pane holds a conversation").items.iter().filter_map(|item| if let Item::Note { text, bad: true } = item { Some(text.clone()) } else { None }).collect()
+    })
+}
+
+/// The program of the pane tells its Thread `told`, as the session's reader does.
+fn pane_hears(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, told: Vec<Event>) {
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&pane].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&told, cx);
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+}
+
+/// The agent tells the Thread in `pane` over from the answer `was` on, with `words` as the answer: what stands in that row is another message now.
+fn retell(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, was: &str, words: &str) {
+    let keep = row_of(cx, workspace, pane, was);
+    pane_hears(cx, workspace, pane, vec![Event::Truncated { keep }, Event::Said { text: words.into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 1 }]);
+}
+
+/// The plugin's code stopped under the call `ticket`: the half hands the window the words of the failure, whether or not the window still holds an asking for it.
+fn fail_act(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, ticket: u64, why: &str) {
+    cx.update_window(handle, |_, _, cx| workspace.update(cx, |ws, cx| ws.plugin_act_answer(ticket, Err(why.to_string()), cx))).expect("the window is open");
+    frames(cx, handle);
+}
+
+/// What Cursio said in red in both Threads before the first turn, and what the person wrote in each without sending it.
+const WARNING: &str = "Could not save the file";
+const WORDS_ONE: &str = "words nobody sent, first window";
+const WORDS_TWO: &str = "words nobody sent, second window";
+
+/// Two windows that the same plugins serve. The first has the list of `lister` at its side, with the icon and the menu line of `b` and `c` in each row (`plugin_list_slots`); the second shows one Thread. Both
+/// Threads hold the red note that Cursio said, and the person has written words in both that nobody sent. The half of each window is a stand-in that nothing serves, and nothing was asked of it yet.
+struct Pair {
+    one: Opened,
+    handle_one: AnyWindowHandle,
+    first: Entity<Workspace>,
+    handle_two: AnyWindowHandle,
+    elsewhere: Entity<Workspace>,
+    chat_one: Entity<ChatView>,
+    chat_two: Entity<ChatView>,
+    inbox_one: Receiver<Order>,
+    inbox_two: Receiver<Order>,
+    /// The rows of the list in the order that its author gave them.
+    order: Vec<usize>,
+}
+
+fn two_windows(cx: &mut TestAppContext) -> Pair {
+    let one = four(cx);
+    let (handle_one, first) = (one.1, one.2.clone());
+    let (handle_two, elsewhere) = another_window(cx);
+    thread_with(cx, &first, ALPHA, "providers-first", Some(WARNING));
+    thread_with(cx, &elsewhere, LEFT, "providers-second", Some(WARNING));
+    settle(cx, handle_one);
+    settle(cx, handle_two);
+    let (chat_one, chat_two) = (chat_of(cx, &first, ALPHA), chat_of(cx, &elsewhere, LEFT));
+    let running = || providers(PluginStatus::Running, PluginStatus::Running);
+    let inbox_one = plugin_runs_with(cx, handle_one, &first, running());
+    let inbox_two = plugin_runs_with(cx, handle_two, &elsewhere, running());
+    let order = arrange(cx, &one, running(), &["b", "c"]);
+    assert!(questions(&inbox_one).is_empty(), "the list stands for the picture that the window shows, so nothing is asked");
+    assert_eq!(plugin_order(cx, handle_one), order, "the list of the plugin is what is drawn at the side of the first window");
+    assert_eq!(icons(cx, handle_one), expected_icons(&order, &["b", "c"]), "each add-on has its icon in each row");
+    assert_eq!(offered_by(cx, &first), ["b", "lister"], "both plugins have their line in the menu of the first window, in the order of their names");
+    assert_eq!(offered_by(cx, &elsewhere), ["b", "lister"], "and in the menu of the second");
+    type_into(cx, handle_one, &chat_one, WORDS_ONE);
+    type_into(cx, handle_two, &chat_two, WORDS_TWO);
+    assert_eq!((warnings(cx, &first, ALPHA), warnings(cx, &elsewhere, LEFT)), (vec![WARNING.to_string()], vec![WARNING.to_string()]), "Cursio's own note stands in both Threads");
+    Pair { one, handle_one, first, handle_two, elsewhere, chat_one, chat_two, inbox_one, inbox_two, order }
+}
+
+/// The plugin of the list loses its code while its card stands in the first window and the second provider's asking waits in the second, with the icons and the menu lines of the second provider in the rows
+/// of the list. The window that holds the list falls back to its own at once and drops the card with one quiet line; the other window is not told of a plugin that had nothing out there; and the second
+/// provider keeps its asking, its line and its place in the menus. A message that is told over in the second window drops that asking's answer for the change and for nothing else. The answers and the failure that
+/// the plugin of the list sends late find nobody, its old menu line is refused, and when it is back the first window asks it afresh and the icons come back with its list. The red notes and the words nobody sent
+/// are as they were, and the press on the icon of the other add-on asks that add-on for its command and no other.
+#[gpui_kit::test]
+fn a_list_provider_that_disconnects_under_an_open_transform_takes_only_its_own_card_and_list_while_the_second_provider_and_every_warning_stand(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("plugin-withdrawn-providers");
+    let Pair { one, handle_one, first, handle_two, elsewhere, chat_one, chat_two, inbox_one, inbox_two, order } = two_windows(cx);
+    let warned = (warnings(cx, &first, ALPHA), warnings(cx, &elsewhere, LEFT));
+    let words = |cx: &mut TestAppContext| (draft_of(cx, &chat_one), draft_of(cx, &chat_two));
+
+    // The plugin of the list made a card from selected words in the first window, and the second provider is at work on such words in the second. A menu that was opened before keeps the line of the plugin of the list.
+    let made_one = pick_of(cx, &first, ALPHA, "lister", &inbox_one);
+    answer_act(cx, handle_one, &first, made_one, "Task: made by the plugin of the list");
+    let waiting_two = pick_of(cx, &elsewhere, LEFT, "b", &inbox_two);
+    assert!(card_stands(&standing(cx, &chat_one)), "the first window shows a card: {:?}", standing(cx, &chat_one));
+    assert!(waits(&standing(cx, &chat_two)), "the second window waits for the second provider: {:?}", standing(cx, &chat_two));
+    let old_line = menu_line_of(cx, &first, "lister");
+
+    // The plugin of the list loses its code: the first window hears it from its half, the second from the server.
+    stands(cx, &one, providers(PluginStatus::Running, PluginStatus::Running), Some(stopped()));
+    plugins_stand(cx, handle_two, &elsewhere, providers(stopped(), PluginStatus::Running));
+    assert!(standing(cx, &chat_one).is_empty(), "the card of the plugin that went was taken down: {:?}", standing(cx, &chat_one));
+    assert!(notes(cx, &first, ALPHA).iter().any(|note| note.contains("not on any more")), "{:?}", notes(cx, &first, ALPHA));
+    assert!(waits(&standing(cx, &chat_two)), "what the second provider has out is as it was: {:?}", standing(cx, &chat_two));
+    assert!(notes(cx, &elsewhere, LEFT).iter().all(|note| !note.contains("not on any more")), "nothing is said of a plugin that had nothing out there: {:?}", notes(cx, &elsewhere, LEFT));
+    assert_eq!(offered_by(cx, &first), ["b"], "only the second provider has its line in the menu of the first window");
+    assert_eq!(offered_by(cx, &elsewhere), ["b"], "and of the second");
+    windows_list_alone(cx, handle_one, "the frame after the plugin of the list went");
+    assert!(icons(cx, handle_one).is_empty(), "the window's own rows carry no icon of anybody's, though the second provider runs");
+    assert_eq!((warnings(cx, &first, ALPHA), warnings(cx, &elsewhere, LEFT)), warned, "Cursio's own notes are as they were");
+    assert_eq!(words(cx), (WORDS_ONE.to_string(), WORDS_TWO.to_string()), "the words that nobody sent are still in the fields");
+    assert_eq!(asked_since(&inbox_one) + asked_since(&inbox_two), 0, "the going of the plugin of the list asks nothing of anybody");
+
+    // The message under the second provider's asking is told over in the second window: the answer comes for words that are not there any more, and is dropped for that and for nothing else.
+    retell(cx, &elsewhere, LEFT, "Answer 1.", "Answer 1, told over.");
+    answer_act(cx, handle_two, &elsewhere, waiting_two, "Plan: made by the second provider");
+    assert!(standing(cx, &chat_two).is_empty(), "no card is made for words that are not in the message any more: {:?}", standing(cx, &chat_two));
+    assert_eq!(notes(cx, &elsewhere, LEFT).last().cloned(), Some(Stale::Words.words()), "the Thread says that the answer was dropped for the words");
+    assert_eq!(warnings(cx, &elsewhere, LEFT), warned.1, "the red note was not touched by the change of the message");
+    retell(cx, &elsewhere, LEFT, "Answer 1, told over.", "Answer 1.");
+
+    // What the plugin of the list answers or fails with comes late, and its old menu line is picked after it went: nobody holds anything for them, and its code is not called.
+    answer_act(cx, handle_one, &first, made_one, "Task: from the plugin that went");
+    fail_act(cx, handle_one, &first, made_one, "its code stopped");
+    assert!(standing(cx, &chat_one).is_empty(), "a late answer makes no card: {:?}", standing(cx, &chat_one));
+    assert!(!cancel(cx, handle_one, &chat_one), "Cancel finds no preview and no asking");
+    let refused = pick_line_of(cx, &first, ALPHA, "lister", &old_line, &inbox_one);
+    assert!(refused.is_empty(), "the code of the plugin that went is not called: {refused:?}");
+    assert!(standing(cx, &chat_one).is_empty(), "and nothing waits for it");
+
+    // The second provider's line is picked in the first window, where the plugin of the list is gone: its code is called once, as its own.
+    let second_one = pick_of(cx, &first, ALPHA, "b", &inbox_one);
+    assert!(waits(&standing(cx, &chat_one)), "the second provider is asked: {:?}", standing(cx, &chat_one));
+
+    // The plugin of the list is back: the first window asks it afresh, under a token of its own, and what the second provider has out there is as it was until the list answers.
+    stands(cx, &one, providers(PluginStatus::Running, PluginStatus::Running), None);
+    plugins_stand(cx, handle_two, &elsewhere, providers(PluginStatus::Running, PluginStatus::Running));
+    let (fresh, told_fresh) = only(questions(&inbox_one));
+    windows_list_alone(cx, handle_one, "while the plugin that is back has not answered");
+    assert!(waits(&standing(cx, &chat_one)), "the asking of the second provider stands through the return of the plugin of the list: {:?}", standing(cx, &chat_one));
+    answer(cx, &one, fresh, &told_fresh);
+    assert_eq!(plugin_order(cx, handle_one), [3, 2, 1, 0], "its own answer brings its list back");
+    assert_eq!(icons(cx, handle_one), expected_icons(&order, &["b", "c"]), "with the icons of both add-ons in each row");
+    assert_eq!(offered_by(cx, &first), ["b", "lister"], "both plugins have their line in the menu again");
+    answer_act(cx, handle_one, &first, second_one, "Plan: made by the second provider");
+    assert!(card_stands(&standing(cx, &chat_one)), "the second provider's answer makes its card: {:?}", standing(cx, &chat_one));
+
+    // The icon of the other add-on asks that add-on for its command, and no other.
+    click(cx, handle_one, "plugin-slot-icon-", &format!("plugin-slot-icon-{}-c", order[1]));
+    let asked = first.read_with(cx, |ws, _| ws.plugin_state.asked_lately());
+    assert_eq!(asked, [("c".to_string(), "c-run".to_string())], "c was asked for its own command, and nobody else was");
+    assert_eq!((warnings(cx, &first, ALPHA), warnings(cx, &elsewhere, LEFT)), warned, "Cursio's own notes are as they were at the end");
+    assert_eq!(words(cx), (WORDS_ONE.to_string(), WORDS_TWO.to_string()), "and so are the words that nobody sent");
+}
+
+/// The second provider goes after the person gave its asking up, and again after its call failed, while the card of the plugin of the list stands in the first window and its list is drawn with the icons of
+/// both add-ons. The late answer after the Cancel finds nobody and says nothing; nothing of the plugin of the list is touched, nor of the other add-on: the card, the list, its icons and the press on them are as
+/// they were, and what the second provider's icons and line did is gone while it is away and back with it. A call that fails with the words of its code says so once, and the window that learns afterwards that
+/// the plugin does not run adds nothing to it. Cursio's red notes and the words nobody sent are as they were.
+#[gpui_kit::test]
+fn a_second_provider_that_disconnects_after_a_cancel_or_a_failed_call_leaves_the_card_the_list_and_the_other_add_on_as_they_were(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("plugin-withdrawn-second-provider");
+    let Pair { one, handle_one, first, handle_two, elsewhere, chat_one, chat_two, inbox_one, inbox_two, order } = two_windows(cx);
+    let warned = (warnings(cx, &first, ALPHA), warnings(cx, &elsewhere, LEFT));
+
+    let made_one = pick_of(cx, &first, ALPHA, "lister", &inbox_one);
+    answer_act(cx, handle_one, &first, made_one, "Task: made by the plugin of the list");
+    let waiting_two = pick_of(cx, &elsewhere, LEFT, "b", &inbox_two);
+    assert!(card_stands(&standing(cx, &chat_one)), "the first window shows a card: {:?}", standing(cx, &chat_one));
+    assert!(waits(&standing(cx, &chat_two)), "the second window waits for the second provider: {:?}", standing(cx, &chat_two));
+
+    // The person gives the second provider's asking up, and the provider goes after that: nothing stands for it any more, so nothing is put away and nothing is said.
+    assert!(cancel(cx, handle_two, &chat_two), "the asking was given up");
+    let said = notes(cx, &elsewhere, LEFT);
+    stands(cx, &one, providers(PluginStatus::Running, stopped()), None);
+    plugins_stand(cx, handle_two, &elsewhere, providers(PluginStatus::Running, stopped()));
+    assert!(standing(cx, &chat_two).is_empty(), "nothing stands in the second window: {:?}", standing(cx, &chat_two));
+    assert_eq!(notes(cx, &elsewhere, LEFT), said, "nothing is said of a plugin that had nothing out");
+
+    // What it made comes late, whole: nobody waits for it.
+    answer_act(cx, handle_two, &elsewhere, waiting_two, "Plan: made after the Cancel");
+    assert!(standing(cx, &chat_two).is_empty(), "a late answer after the Cancel makes no card: {:?}", standing(cx, &chat_two));
+    assert!(!cancel(cx, handle_two, &chat_two), "and Cancel finds nothing");
+    assert_eq!(notes(cx, &elsewhere, LEFT), said, "a late answer says nothing");
+
+    // The plugin of the list and the other add-on are none of that.
+    assert!(card_stands(&standing(cx, &chat_one)), "the card of the plugin of the list stands: {:?}", standing(cx, &chat_one));
+    assert!(notes(cx, &first, ALPHA).iter().all(|note| !note.contains("not on any more")), "nothing is said in the first window: {:?}", notes(cx, &first, ALPHA));
+    assert_eq!(plugin_order(cx, handle_one), [3, 2, 1, 0], "the plugin's list is still what is drawn");
+    assert!(stock_order(cx, handle_one).is_empty(), "and the window's own is not");
+    assert_eq!(icons(cx, handle_one), expected_icons(&order, &["c"]), "the icons of the second provider are gone from every row and the other add-on's are where they were");
+    assert_eq!(offered_by(cx, &first), ["lister"], "only the plugin of the list has its line in the menu");
+    assert_eq!(asked_since(&inbox_one) + asked_since(&inbox_two), 0, "the going of a provider asks nothing of the others");
+    click(cx, handle_one, "plugin-slot-icon-", &format!("plugin-slot-icon-{}-c", order[1]));
+    let asked = first.read_with(cx, |ws, _| ws.plugin_state.asked_lately());
+    assert_eq!(asked, [("c".to_string(), "c-run".to_string())], "the other add-on is asked for its command, and the one that went is not");
+
+    // The second provider is back and is asked again. Its call fails with the words of its code, and then the window hears that the plugin does not run: one quiet line, said once.
+    stands(cx, &one, providers(PluginStatus::Running, PluginStatus::Running), None);
+    plugins_stand(cx, handle_two, &elsewhere, providers(PluginStatus::Running, PluginStatus::Running));
+    assert_eq!(icons(cx, handle_one), expected_icons(&order, &["b", "c"]), "the icons of the second provider are back");
+    let again = pick_of(cx, &elsewhere, LEFT, "b", &inbox_two);
+    assert_ne!(again, waiting_two, "every asking has a ticket of its own");
+    let before = notes(cx, &elsewhere, LEFT).len();
+    fail_act(cx, handle_two, &elsewhere, again, "its code stopped");
+    assert!(standing(cx, &chat_two).is_empty(), "the call that failed is no asking any more: {:?}", standing(cx, &chat_two));
+    assert_eq!(notes(cx, &elsewhere, LEFT).len(), before + 1, "one quiet line says that it failed");
+    plugins_stand(cx, handle_two, &elsewhere, providers(PluginStatus::Running, stopped()));
+    assert_eq!(notes(cx, &elsewhere, LEFT).len(), before + 1, "and the window's hearing that the plugin does not run says nothing more");
+
+    assert!(card_stands(&standing(cx, &chat_one)), "the card of the plugin of the list stands through all of it: {:?}", standing(cx, &chat_one));
+    assert_eq!((warnings(cx, &first, ALPHA), warnings(cx, &elsewhere, LEFT)), warned, "Cursio's own notes are as they were in both windows");
+    assert_eq!((draft_of(cx, &chat_one), draft_of(cx, &chat_two)), (WORDS_ONE.to_string(), WORDS_TWO.to_string()), "the words that nobody sent are still in the fields");
 }

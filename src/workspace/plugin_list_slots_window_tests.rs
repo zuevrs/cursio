@@ -11,13 +11,13 @@ use crate::plugin_list::provider::Provider;
 use crate::plugin_proto::{PLACE_PANE_CHIP, PLACE_PANE_MENU, PlaceChip};
 
 /// The plugin that owns the list `mine`, with the room that it leaves in each row.
-fn owner(status: PluginStatus, room: &[&str]) -> PluginSummary {
+pub(super) fn owner(status: PluginStatus, room: &[&str]) -> PluginSummary {
     let mut plugin = lister(status);
     plugin.sidebar_lists[0].slots = room.iter().map(|word| word.to_string()).collect();
     plugin
 }
 
-fn add_on(id: &str, status: PluginStatus) -> PluginSummary {
+pub(super) fn add_on(id: &str, status: PluginStatus) -> PluginSummary {
     PluginSummary {
         id: id.into(),
         name: format!("Add-on {id}"),
@@ -36,7 +36,7 @@ fn gift(text: &str, icon: &str, command: &str) -> PlaceChip {
 
 /// The window as a person leaves it once they chose the list `mine` of `lister`, put `opted` into the lists (the key that Settings writes), and `b` and `c` filled their places; the list's answer stands,
 /// made for the picture that the window shows now. Gives the tabs in the order that the answer has them, which is not the window's own.
-fn arrange(cx: &mut TestAppContext, (_, handle, view, _): &Opened, plugins: Vec<PluginSummary>, opted: &[&str]) -> Vec<usize> {
+pub(super) fn arrange(cx: &mut TestAppContext, (_, handle, view, _): &Opened, plugins: Vec<PluginSummary>, opted: &[&str]) -> Vec<usize> {
     let order = cx
         .update_window(*handle, |_, _, cx| {
             view.update(cx, |ws, cx| {
@@ -90,12 +90,12 @@ fn opt(cx: &mut TestAppContext, (_, handle, view, _): &Opened, who: &[&str]) {
     frames(cx, *handle);
 }
 
-fn icons(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
+pub(super) fn icons(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
     names(cx, handle, "plugin-slot-icon-")
 }
 
 /// The icons that `who` has in the rows of `order`, by the names that the scripts know them by, as `names` gives them.
-fn expected_icons(order: &[usize], who: &[&str]) -> Vec<String> {
+pub(super) fn expected_icons(order: &[usize], who: &[&str]) -> Vec<String> {
     let mut want: Vec<String> = order.iter().flat_map(|ix| who.iter().map(move |id| format!("plugin-slot-icon-{ix}-{id}"))).collect();
     want.sort();
     want

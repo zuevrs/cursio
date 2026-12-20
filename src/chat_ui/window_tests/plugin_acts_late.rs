@@ -34,7 +34,7 @@ fn draft_window(cx: &mut TestAppContext, text: &str, selected: Range<usize>) -> 
 }
 
 /// The file `README.md` as a chip of the words, where the draft says `@REA`.
-fn put_the_chip_in(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
+pub(super) fn put_the_chip_in(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
     cx.update_window(handle, |_, window, cx| {
         let written = view.update(cx, |view, cx| view.write_chip(&Offer::File("README.md".to_string()), 4..8, window, cx));
         assert!(written, "the file is written as a chip");
@@ -43,13 +43,13 @@ fn put_the_chip_in(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Enti
 }
 
 /// The rewrite of the draft (all of it, or the selected words) is asked for, and what the Thread asked of the window is returned.
-fn ask_for(cx: &mut TestAppContext, view: &Entity<ChatView>, heard: &Rc<RefCell<Heard>>, on: OnDraft) -> ActAsk {
+pub(super) fn ask_for(cx: &mut TestAppContext, view: &Entity<ChatView>, heard: &Rc<RefCell<Heard>>, on: OnDraft) -> ActAsk {
     cx.update(|cx| view.update(cx, |view, cx| view.begin_draft_act(&rewrite_line(on), cx)));
     heard.borrow().asked.last().expect("the Thread asked the window").clone()
 }
 
 /// The marks that the plugin was given for the chips of the draft, in the order of the words.
-fn marks(ask: &ActAsk) -> Vec<String> {
+pub(super) fn marks(ask: &ActAsk) -> Vec<String> {
     ask.argument["anchors"].as_array().map(|list| list.iter().filter_map(|anchor| anchor["mark"].as_str().map(str::to_string)).collect()).unwrap_or_default()
 }
 
@@ -62,7 +62,7 @@ fn rewritten(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Cha
 }
 
 /// A file goes along, as a drop puts it on: its path.
-fn put_on(cx: &mut TestAppContext, view: &Entity<ChatView>, name: &str) -> String {
+pub(super) fn put_on(cx: &mut TestAppContext, view: &Entity<ChatView>, name: &str) -> String {
     let path = a_file(name);
     cx.update(|cx| view.update(cx, |view, cx| view.attach(std::slice::from_ref(&path), cx)));
     cx.run_until_parked();
@@ -70,14 +70,14 @@ fn put_on(cx: &mut TestAppContext, view: &Entity<ChatView>, name: &str) -> Strin
 }
 
 /// Words that were selected in a Terminal go along as one chip.
-fn put_on_a_terminal_quote(cx: &mut TestAppContext, view: &Entity<ChatView>, quoted: &str) {
+pub(super) fn put_on_a_terminal_quote(cx: &mut TestAppContext, view: &Entity<ChatView>, quoted: &str) {
     let run = Run { started: 11_000, digest: excerpt::digest("seq 1 2"), part: Part::Output, first: 1, lines: 1, command: Some("seq 1 2".to_string()), exit: Some(0) };
     let capture = Capture::new(quoted, Record { pane: 7, run: Some(run), project: Some("/projects/secret-app".to_string()), at: 11_000 }).expect("words to quote");
     assert!(cx.update(|cx| view.update(cx, |view, cx| view.add_excerpt(&capture, cx))), "the quote is a chip");
 }
 
 /// Words of the answer in the Thread (the row 1) are quoted as a hand does it: they are selected, and the button of the bar is pressed.
-fn cite_by_the_bar(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, quoted: &str) {
+pub(super) fn cite_by_the_bar(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, quoted: &str) {
     cx.update_window(handle, |_, window, cx| {
         let (top, bottom) = view.read(cx).spans.borrow().span_of(1).expect("the row of the answer was drawn");
         let at = gpui_kit::point(px(400.0), px(top + (bottom - top) * 0.5));
@@ -93,12 +93,12 @@ fn cite_by_the_bar(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Enti
 }
 
 /// The files that go along with the draft, as their paths say, in the order of the row.
-fn attached(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<String> {
+pub(super) fn attached(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<String> {
     cx.update(|cx| view.read(cx).attached())
 }
 
 /// What each of them is, where it is a chip of something and not a plain file.
-fn kinds(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<Option<context::Kind>> {
+pub(super) fn kinds(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<Option<context::Kind>> {
     cx.update(|cx| view.read(cx).files.iter().map(|file| file.pill.as_ref().map(|pill| pill.kind)).collect())
 }
 
