@@ -1,6 +1,6 @@
 //! The relay's door on this computer: a private socket in the window's process that the tool's program speaks to, one line in and one line out, and the system's words that
-//! make the line's sender known (`peer::pid`, `procinfo::parent_of`, and what `procinfo` says of the programs on the way up, to tell an agent's own from one that its engine has
-//! replaced). What is read of a call is what the tool sends; who sends it is read from the connection (`relay::sender_of`).
+//! make the line's sender known (`peer::pid`, `procinfo::parent_of`, and what `procinfo` says of the programs on the way up and of what the engine started, to tell the agent that runs
+//! from one that its engine has replaced). What is read of a call is what the tool sends; who sends it is read from the connection (`relay::sender_of`).
 
 use super::relay::{Answered, Facts, Kin, Kind, Relay};
 use std::io::{self, BufRead as _, Read as _, Write as _};
@@ -35,29 +35,39 @@ impl Kin for System {
         u32::try_from(parent).ok().filter(|parent| *parent > 0)
     }
 
-    /// Nothing for a program that has ended (it is listed still and is nobody's), or that the system will not say the arguments and the name of. A program is Cursio's by its file, and
-    /// its engine is `cursio acp`; any other is known by the name that the system gives it, never by what it was typed with.
+    /// Nothing for a program that has ended (it is listed still and is nobody's) or that the system lists no more. Of one that runs, when it began where the system says, and what it is by its
+    /// words (`kind_of`); a program that runs and whose words the system will not say is not left out, for what asks after it refuses on that (`Kind::Unsaid`).
     fn facts(&self, pid: u32) -> Option<Facts> {
         let number = i32::try_from(pid).ok()?;
         if crate::procinfo::is_zombie(number) {
             return None;
         }
-        let began = crate::procinfo::started_secs(number)?;
-        let leads_a_group = crate::procinfo::group_of(number) == Some(number);
-        let args = crate::procinfo::process_args(number)?;
-        let ours = args.first().is_some_and(|program| crate::remote_update::is_cursio_path(program.trim_start_matches('-').to_ascii_lowercase()));
-        let kind = match (ours, args.get(1).map(String::as_str)) {
-            (true, Some("acp")) => Kind::Engine,
-            (true, _) => Kind::Cursio,
-            (false, _) => Kind::Program(crate::procinfo::comm_of(number)?),
-        };
-        Some(Facts { began, leads_a_group, kind })
+        crate::procinfo::parent_of(number)?;
+        let kind = crate::procinfo::process_args(number).map_or(Kind::Unsaid, |args| kind_of(&args));
+        Some(Facts { began: crate::procinfo::started_secs(number), kind })
     }
 
+    /// The programs that `pid` started, as the system lists them. A list as long as the system gives at most (`CHILDREN_LISTED_AT_MOST`) may have been cut and is not given: what asks for it does not
+    /// find the program it looks for, and refuses.
     fn started_by(&self, pid: u32) -> Vec<u32> {
         let Ok(number) = i32::try_from(pid) else { return Vec::new() };
-        crate::procinfo::children_of(number).into_iter().filter_map(|child| u32::try_from(child).ok()).collect()
+        let started = crate::procinfo::children_of(number);
+        if started.len() >= crate::procinfo::CHILDREN_LISTED_AT_MOST {
+            return Vec::new();
+        }
+        started.into_iter().filter_map(|child| u32::try_from(child).ok()).collect()
     }
+}
+
+/// What the words of a program (its arguments, the program first) say it is: the shell that an engine starts beside an agent to hold the agent's group (`os_process::is_holder`; the number of the group
+/// is its last word), the engine (a file of Cursio's, and `acp`), or any other. A program is Cursio's by its file and never by what it was typed with, and the name that a program gives itself is not
+/// read: an agent is told by its holder, whatever program it is.
+fn kind_of(args: &[String]) -> Kind {
+    if crate::os_process::is_holder(args) {
+        return args.last().and_then(|group| group.parse().ok()).map_or(Kind::Unsaid, Kind::Holder);
+    }
+    let ours = args.first().is_some_and(|program| crate::remote_update::is_cursio_path(program.trim_start_matches('-').to_ascii_lowercase()));
+    if ours && args.get(1).map(String::as_str) == Some("acp") { Kind::Engine } else { Kind::Plain }
 }
 
 /// Where the window's process listens: a folder of this user's alone, and the socket in it.

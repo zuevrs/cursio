@@ -5,15 +5,23 @@
 //!
 //! * A pane that two Threads claim (the window's list may hold a Thread that was replaced beside the one that took its place, for as long as it takes to be told) names no sender. The first of
 //!   them found is no more the sender than the other, and a call must not go to whichever the list happened to put first.
-//! * A program of an agent that the Thread's engine has since replaced. The engine (`cursio acp`) runs one agent at a time and ends the one it lets go of, but a program of that one can be
-//!   there for a moment more, and the pane and the Thread are the same for it and for the agent that came after. Where the walk passes through the engine, the program just under it that the
-//!   call came from (the agent) is set beside the other programs that the engine started and that are of its own kind: leaders of a group of their own, with the same name. If one of them
-//!   began after it, or in the same second, the one that asks cannot be told from the agent that runs now and is refused. The later one is never refused for an earlier one, so the agent that
-//!   runs is served as soon as the other is gone. Where the system says too little (`Kin::facts`) or no engine is found on the way (a tool in the engine's own process), nothing is told apart.
+//! * A program that is not shown to be of the agent that the Thread's engine runs now. The engine (`cursio acp`) runs one agent at a time and ends the one it lets go of, but a program of that one can be
+//!   there for a moment more, and the pane and the Thread are the same for it and for the agent that came after. Where the walk passes through the engine, the program just under it (the agent that the
+//!   call came from) has to be an agent that the engine holds, and the last of them to begin. The engine holds the group of each agent that it starts with a holder, a shell in the group that says which
+//!   group it holds (`Kind::Holder`), so agents are known by that and never by their names (the next agent may be another program), and a tool server that the engine runs for an omp Thread, which leads a
+//!   group of its own and began after the agent, is not taken for one.
 //!
-//! What this rests on: every program that an engine starts in a group of its own is an agent's (a command that an agent asks the engine's terminal to run would be one too, but no real
-//! agent is offered it: `acp::engine::client_terminal`), and any other the engine starts has another name or leads no group. What it cannot reach: an agent that a Thread took ready from
-//! a holder (`acp::warm`) runs under the holder, which the window started, so its programs reach no pane through their parents and are refused as programs that no pane started.
+//! It fails closed: where the program that asks cannot be shown to be the agent that runs now, it is refused, and the reason says which. `NOT_HELD`: the program under the engine is not a group that a
+//! holder holds (a program of the engine's own, or an agent whose holder did not start). `LATER` and `TOGETHER`: another agent that is held and still there began after it, or in the same second.
+//! `UNCLEAR`: a program on the way, or one that the engine started, runs and the system does not say what it is; or the engine's list of what it started does not have the program that asks; or a start is
+//! not said. A call from the engine's own process (its door, its bridge) has no agent under it, and the lifetime of the grant that it holds protects it (`mcp::window::Held`); a program with no engine on
+//! its way is the program of a pane's own terminal. The agent that began last is never refused for another, so it is served as soon as the others are gone, and a call is judged by what runs when it is read.
+//!
+//! What this rests on: the system's word of who started whom, of when (in whole seconds, so two starts in one second are a tie and both are refused until one is gone), and of what a program is by its file
+//! and its arguments (the engine is a file of Cursio's with `acp`; a holder is the shell that `os_process::is_holder` knows); and that the groups that an engine holds are its agents' (`acp::cli::start_agent_logged`;
+//! a command that an agent asks the engine's terminal to run would be held too, and no real agent is offered it, `acp::engine::client_terminal`: while one ran, the agent's own calls would be refused, which
+//! is the safe side). What it cannot reach: an agent that a Thread took ready from a holder (`acp::warm`) runs under the holder, which the window started, so its programs reach no pane through their parents
+//! and are refused as programs that no pane started.
 
 /// How far up the programs are followed: a tool of an agent is a handful of programs under the pane's own, and a chain longer than this is not one.
 const MOST_UP: usize = 64;
@@ -23,31 +31,32 @@ const NO_PANE: &str = "no pane of a Thread started the program that asks";
 pub(super) const SEVERAL: &str = "more than one Thread claims the pane that started the program that asks";
 pub(super) const LATER: &str = "an agent program of this Thread that began after the one that asks is running: the one that asks is of an earlier start";
 pub(super) const TOGETHER: &str = "two agent programs of this Thread began together: the one that asks cannot be told from the other";
+pub(super) const NOT_HELD: &str = "the program that asks is not of an agent that the engine of its Thread holds";
+pub(super) const UNCLEAR: &str = "the system does not say enough of the programs of this Thread's engine to tell that the program that asks is of the agent that runs now";
 
 /// What the system says of how programs came to run. A test stands in for it.
 pub trait Kin: Send + Sync {
     /// The program that started `pid`.
     fn parent(&self, pid: u32) -> Option<u32>;
 
-    /// What the system says of the program `pid` for telling the programs of one agent's start from another's, or nothing where it does not say (a program that is gone, one that ended and is
-    /// not taken yet, one that is not ours to ask after). Where nothing is said of a program nothing is told apart by it.
+    /// What the system says of the program `pid` for telling an agent's programs from another's: none where it is gone (ended, or ended and not taken yet), and `Kind::Unsaid` where it runs and the
+    /// system does not say what it is. A table that knows only who started whom says every program is a plain one, and no engine is then found on the way.
     fn facts(&self, _pid: u32) -> Option<Facts> {
-        None
+        Some(Facts { began: None, kind: Kind::Plain })
     }
 
-    /// The programs that `pid` started and that run.
+    /// The programs that `pid` started and that run, as far as the system lists them. A list that may have been cut (the system gives a few at a time) is not given, and what looks for a program in it
+    /// and does not find it refuses.
     fn started_by(&self, _pid: u32) -> Vec<u32> {
         Vec::new()
     }
 }
 
-/// What the system says of one program.
+/// What the system says of one program that runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Facts {
-    /// When it began, in whole seconds since 1970. Two programs that began in the same second are not told apart by it.
-    pub began: u64,
-    /// It leads a process group of its own, as every agent that an engine starts does (a helper that the engine runs for a moment does not).
-    pub leads_a_group: bool,
+    /// When it began, in whole seconds since 1970, where the system says. Two programs that began in the same second are not told apart by it.
+    pub began: Option<u64>,
     pub kind: Kind,
 }
 
@@ -56,10 +65,12 @@ pub struct Facts {
 pub enum Kind {
     /// The program that speaks an agent's protocol in the pane of a Thread (`cursio acp`).
     Engine,
-    /// Another program of Cursio's own (`cursio mcp`, `cursio screen`): never an agent's.
-    Cursio,
-    /// Any other program, by the name that the system gives it.
-    Program(String),
+    /// The shell that an engine starts beside each agent to hold the group of the agent, with the number of the group (`os_process::is_holder`): the engine's own word of which programs are its agents.
+    Holder(u32),
+    /// Any other program that the system says the words of.
+    Plain,
+    /// A program that runs and whose words the system does not say.
+    Unsaid,
 }
 
 /// What the window's list says of the program `pid`: whether a Thread of this window runs in a pane that it is the program of.
@@ -106,7 +117,7 @@ pub fn sender_of(peer: Option<u32>, kin: &dyn Kin, seats: &dyn Seats) -> Result<
     for _ in 0..MOST_UP {
         path.push(pid);
         match seats.seat_at(pid) {
-            Seat::Thread(thread) => return earlier_than_another(kin, &path).map_or(Ok(thread), Err),
+            Seat::Thread(thread) => return not_the_agent_that_runs(kin, &path).map_or(Ok(thread), Err),
             Seat::Several => return Err(SEVERAL),
             Seat::Nobody => {}
         }
@@ -115,22 +126,50 @@ pub fn sender_of(peer: Option<u32>, kin: &dyn Kin, seats: &dyn Seats) -> Result<
     Err(NO_PANE)
 }
 
-/// Why the program at the start of `path` (the programs from the one that asks up to the pane's) is not served, where it is of an agent that the Thread's engine has replaced or cannot be
-/// told from the one that runs now; none where it is served. The engine is the nearest program on the way up that the system says is one, and the one that asks is not the engine itself (a
-/// tool in the engine's own process has no agent under it).
-fn earlier_than_another(kin: &dyn Kin, path: &[u32]) -> Option<&'static str> {
-    let (engine, under) = path.iter().enumerate().skip(1).find_map(|(at, pid)| (kin.facts(*pid)?.kind == Kind::Engine).then(|| (*pid, path[at - 1])))?;
-    let mine = kin.facts(under)?;
-    if !mine.leads_a_group || !matches!(mine.kind, Kind::Program(_)) {
-        return None;
-    }
-    for other in kin.started_by(engine) {
-        if other == under {
-            continue;
+/// Why the program at the start of `path` (the programs from the one that asks up to the pane's) is refused although a pane of a Thread started it: where the Thread's engine is on the way and the
+/// program just under it is not shown to be the agent that the engine runs now. None where it is served: no engine on the way (a pane's own terminal), or the program that asks is the engine itself
+/// (its door, its bridge: no agent is under it).
+fn not_the_agent_that_runs(kin: &dyn Kin, path: &[u32]) -> Option<&'static str> {
+    // The engine is the nearest program on the way that the system says is one. Every program up to it is looked at, so that one whose words the system does not say is not taken for no engine.
+    let mut engine_at = None;
+    for (at, pid) in path.iter().enumerate() {
+        match kin.facts(*pid) {
+            Some(Facts { kind: Kind::Engine, .. }) => {
+                engine_at = Some(at);
+                break;
+            }
+            Some(Facts { kind: Kind::Plain | Kind::Holder(_), .. }) => {}
+            Some(Facts { kind: Kind::Unsaid, .. }) | None => return Some(UNCLEAR),
         }
-        let Some(theirs) = kin.facts(other) else { continue };
-        if theirs.leads_a_group && theirs.kind == mine.kind && theirs.began >= mine.began {
-            return Some(if theirs.began == mine.began { TOGETHER } else { LATER });
+    }
+    let at = engine_at.filter(|at| *at > 0)?;
+    let (engine, under) = (path[at], path[at - 1]);
+    let started = kin.started_by(engine);
+    if !started.contains(&under) {
+        return Some(UNCLEAR);
+    }
+    // The groups that the engine holds: one for each agent that it started and has not yet let go of. A program that the engine started and that the system does not say the words of may be the holder of
+    // another agent, and what it is is not guessed.
+    let mut held = Vec::new();
+    for pid in &started {
+        match kin.facts(*pid) {
+            Some(Facts { kind: Kind::Holder(group), .. }) => held.push(group),
+            Some(Facts { kind: Kind::Unsaid, .. }) => return Some(UNCLEAR),
+            Some(_) | None => {}
+        }
+    }
+    if !held.contains(&under) {
+        return Some(NOT_HELD);
+    }
+    let Some(began) = kin.facts(under).and_then(|facts| facts.began) else { return Some(UNCLEAR) };
+    // The agents that the engine holds beside this one. A holder stays for a moment after its agent is gone, and the leader of the group it names is then no program of the engine's: only a leader that
+    // the engine started and that runs is another agent.
+    for group in held.iter().filter(|group| **group != under && started.contains(group)) {
+        match kin.facts(*group) {
+            None => {}
+            Some(Facts { began: Some(other), .. }) if other < began => {}
+            Some(Facts { began: Some(other), .. }) => return Some(if other == began { TOGETHER } else { LATER }),
+            Some(Facts { began: None, .. }) => return Some(UNCLEAR),
         }
     }
     None
