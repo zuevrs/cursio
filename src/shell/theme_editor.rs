@@ -92,9 +92,10 @@ impl Shell {
         cx.notify();
     }
 
-    /// The windows beside the sheet that wear its colours are put in the look the window is back in: the settings window and the sheet of Customize. A file taken up while the sheet was open
-    /// dressed them in the colours that were only being tried (`apply_config`), and a sheet that is put away without a save writes nothing that would take those colours from them. A window
-    /// that wears any other look is left as it is: something else dressed it, and this does not know what.
+    /// The windows beside the sheet that wear its colours are put in the look the window is back in: the settings window, the sheet of Customize and the sheets over the first window (the
+    /// welcome, the import and the help). A file taken up while the sheet was open dressed them in the colours that were only being tried (`apply_config`), a sheet that was opened meanwhile
+    /// was made in them, and a sheet that is put away without a save writes nothing that would take those colours from them. A window that wears any other look is left as it is: something
+    /// else dressed it, and this does not know what.
     fn put_back_the_windows_in_the_colours_of_the_sheet(&mut self, cx: &mut Context<Self>) {
         let theme = self.local().read(cx).theme;
         self.in_settings_window(cx, |settings, _, cx| {
@@ -109,6 +110,61 @@ impl Shell {
                 }
             });
         }
+        if let Some(welcome) = &self.welcome {
+            welcome.update(cx, |welcome, cx| {
+                if welcome.wears() == edit::TRYING_ID {
+                    welcome.set_theme(theme, cx);
+                }
+            });
+        }
+        if let Some(import) = &self.import {
+            import.update(cx, |import, cx| {
+                if import.wears() == edit::TRYING_ID {
+                    import.set_theme(theme, cx);
+                }
+            });
+        }
+        if let Some(help) = &self.help {
+            help.view.update(cx, |view, cx| {
+                if view.wears() == edit::TRYING_ID {
+                    view.set_theme(theme, cx);
+                }
+            });
+        }
+    }
+
+    /// A side, light or dark, was picked in a window (`WorkspaceEvent::Appearance`) and the windows of the list wear it now: what is dressed in the first window's colours turns with it, as it
+    /// does when the system turns (`system_look_is`) or a file is taken up (`apply_config`), and nothing else would tell it. The settings, the sheet of Customize and the sheets over the first
+    /// window are dressed again (the settings say which look the window keeps), and the sheet that edits a look is drawn in what the side made of the colours it is trying. A window that still
+    /// wears the colours of the sheet (the side picked was the one it keeps) has nothing new to give them: they are put in the look when the sheet is put away.
+    pub(super) fn follow_the_side_picked(&mut self, cx: &mut Context<Self>) {
+        let (theme, choice) = {
+            let workspace = self.local().read(cx);
+            (workspace.theme, workspace.theme_choice())
+        };
+        if theme.scheme == edit::TRYING_ID {
+            self.sync_theme_editor(cx);
+            return;
+        }
+        let config = self.config.clone();
+        let tell = |settings: &mut SettingsView, cx: &mut Context<SettingsView>| {
+            settings.set_theme(theme, cx);
+            settings.show(&config, choice, cx);
+        };
+        self.in_settings_window(cx, |settings, _, cx| tell(settings, cx));
+        if let Some(sheet) = self.customize.clone() {
+            sheet.update(cx, |sheet, cx| tell(sheet, cx));
+        }
+        if let Some(welcome) = &self.welcome {
+            welcome.update(cx, |welcome, cx| welcome.set_theme(theme, cx));
+        }
+        if let Some(import) = &self.import {
+            import.update(cx, |import, cx| import.set_theme(theme, cx));
+        }
+        if let Some(help) = &self.help {
+            help.view.update(cx, |view, cx| view.set_theme(theme, cx));
+        }
+        self.sync_theme_editor(cx);
     }
 
     /// The keyboard goes back to the place that had it when the sheet was opened, where the window can say that place is still there (a question of an agent that was waiting is not taken

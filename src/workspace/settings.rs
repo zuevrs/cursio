@@ -999,12 +999,20 @@ impl Workspace {
         cx.emit(WorkspaceEvent::Appearance(appearance));
     }
 
-    /// Another machine's was picked; this one follows.
+    /// Another machine's was picked; this one follows. The side that counts is the one of the look this window KEEPS: while the picker, the settings or the sheet that edits a look only tries
+    /// colours on it, what is worn can be of the other side, and the side that was picked elsewhere is the person's word for the look that Escape or Close would put back. A window whose
+    /// tried colours happen to be of the side that was picked would otherwise leave that word unheard and go back, when the trying ends, to the side that was just left.
     pub fn sync_appearance(&mut self, appearance: Appearance, window: &mut Window, cx: &mut Context<Self>) {
-        if self.theme.appearance != appearance {
+        if self.look.kept_family(self.theme.appearance) != appearance {
             self.appearance_chosen = true;
             self.set_theme(appearance, window, cx);
         }
+    }
+
+    /// The person picks light or dark in this window as the key that switches them does (`apply_theme`): for the tests of the shell, which cannot reach it.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn pick_side_for_test(&mut self, appearance: Appearance, window: &mut Window, cx: &mut Context<Self>) {
+        self.apply_theme(appearance, window, cx);
     }
 
     /// The family is changed, and with it the scheme: the one the family was last in.

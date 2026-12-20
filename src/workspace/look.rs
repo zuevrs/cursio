@@ -162,6 +162,12 @@ impl Look {
         self.before.unwrap_or(worn)
     }
 
+    /// The family of the scheme that is the window's own (`kept`): the one the picker or the editor began with while it only tries others on, else the family `worn` says, which is
+    /// that of what the window wears. A scheme that the list no longer has says nothing of its family, and what is worn stands in for it.
+    pub(super) fn kept_family(&self, worn: Appearance) -> Appearance {
+        self.before.and_then(schemes::find).map_or(worn, |scheme| scheme.family)
+    }
+
     /// The scheme is kept: the next time its family is asked for, it is the one that comes.
     pub(super) fn remember(&mut self, scheme: &Scheme) {
         self.remembered[Self::slot(scheme.family)] = scheme.id;
@@ -815,6 +821,23 @@ mod tests {
         look.settle();
         assert_eq!(look.colours_worn("(editing)"), None, "what the window settled on is a look of the list, and these colours are not it");
         assert_eq!(look.kept("(editing)"), "(editing)");
+    }
+
+    #[test]
+    fn the_family_a_window_keeps_is_the_one_of_the_look_it_began_with_while_colours_are_only_tried() {
+        let (dark, light) = (schemes::default_for(Appearance::Dark).id, schemes::default_for(Appearance::Light).id);
+        let mut look = look_in(dark);
+        assert_eq!(look.kept_family(Appearance::Dark), Appearance::Dark, "nothing is tried: it is the family that is worn");
+        assert_eq!(look.kept_family(Appearance::Light), Appearance::Light);
+        // The editor tries colours of the light family on a window that began in a dark look: what is worn is light, and what the window keeps is still dark.
+        look.try_colours_on(dark, &typed_like(light));
+        assert_eq!(look.kept_family(Appearance::Light), Appearance::Dark);
+        // Settled, what is worn is the window's own again.
+        look.settle();
+        assert_eq!(look.kept_family(Appearance::Light), Appearance::Light);
+        // A look that the list no longer has says nothing of its family: what is worn stands in for it.
+        look.try_on("no-such-look");
+        assert_eq!(look.kept_family(Appearance::Light), Appearance::Light);
     }
 }
 

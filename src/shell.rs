@@ -174,6 +174,8 @@ mod theme_editor;
 pub(crate) mod settings_window;
 #[cfg(all(test, feature = "offscreen"))]
 mod theme_editor_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod theme_cancel_scope_tests;
 // The card that chooses what stands behind the Threads, tried behind it, and the settings stepping aside for it (A1145).
 mod scene;
 // What the shell does for changing a plugin with an agent: the copies' scenes in the card, the review a choice of one leads to, and the background that goes back when a copy cannot give its scene.
@@ -1426,16 +1428,16 @@ impl Shell {
             WorkspaceEvent::Appearance(appearance) => {
                 for machine in &self.list {
                     if let Slot::Ready { workspace, .. } = &machine.slot {
-                        // The window that said it has the side already. The windows that hold an agent of a window are no part of the list: the window they came from tells them, the one that said it too.
-                        let said_it = workspace == source;
+                        // Every window of the list is told, the one named as the source too: a window that said it has the side already and is asked for nothing (`sync_appearance`), and the
+                        // window of an agent that was taken out says it through the window it came from, which has not the side yet. The windows that hold an agent of a window are no part of
+                        // the list: the window they came from tells them, the one that said it too.
                         workspace.update(cx, |workspace, cx| {
-                            if !said_it {
-                                workspace.sync_appearance(*appearance, window, cx);
-                            }
+                            workspace.sync_appearance(*appearance, window, cx);
                             workspace.sync_appearance_in_agent_windows(*appearance, cx);
                         });
                     }
                 }
+                self.follow_the_side_picked(cx);
                 cx.notify();
             }
             WorkspaceEvent::FontSize(size) => {

@@ -95,6 +95,11 @@ impl ImportView {
         view
     }
 
+    /// Which scheme the sheet is drawn in: the shell asks it to tell a sheet that wears the colours of a scheme sheet that is put away from one that wears another look.
+    pub(crate) fn wears(&self) -> &'static str {
+        self.theme.scheme
+    }
+
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
