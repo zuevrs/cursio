@@ -1,4 +1,5 @@
-//! The last steps of a change of a file (`install::rewrite_pausing`): the copy of the file as it is, a last look at it, the new file in its place, and what is put right when one of them is refused.
+//! The last steps of a change of a file (`install::rewrite_pausing`): the copy of the file as it is, a last look at it, the step that a caller asks to have made right before the new file takes the file's place
+//! (`staged`), the new file in its place, and what is put right when one of them is refused.
 //!
 //! The copy that `install::rewrite` keeps beside a file (`NAME.cursio-backup`) is made before the new file takes the file's place, so that the file is never changed without one. A copy that an
 //! earlier change left there is the last whole copy that the person has of what the file held before that change, and the new copy takes its name. Until the file is replaced that older copy
@@ -84,14 +85,18 @@ pub(super) struct Left {
 /// Puts the new file in place of the file with the copy of the file as it is beside it, and says where the copy is (none where the file was not there). Where a step is refused, what it said is
 /// `Failed::words`, the file is as it was, and the copy that was beside the file is at its own name again; where that cannot be, `Failed::left` says where it is.
 /// `io_at` says a refusal of the disk in the words of the program, and `copied` is what is done once the copy beside the file is made and before the file is looked at for the last time.
+/// `staged` is the caller's own step, made when nothing that this knows can refuse the change is left but the replacement itself: after the copy and the last looks, and right before the new file takes the file's place.
+/// A step that is refused is a change that is refused (`Failed::words` are its words, and what this did beside the file is put right); one that is made and then followed by a replacement that is refused is for the
+/// caller to give back.
 pub(super) fn replace<D: Disk>(
     disk: &D,
     job: &Replacing<'_>,
     io_at: &dyn Fn(&Path, io::Error) -> String,
     copied: &mut dyn FnMut(),
+    staged: Option<&mut dyn FnMut() -> Result<(), String>>,
 ) -> Result<Option<PathBuf>, Failed> {
     let mut stage = Stage::default();
-    match run(disk, job, io_at, copied, &mut stage) {
+    match run(disk, job, io_at, copied, staged, &mut stage) {
         Ok(copy) => {
             if let Some(kept) = stage.kept {
                 kept.done(disk);
@@ -131,6 +136,7 @@ fn run<D: Disk>(
     job: &Replacing<'_>,
     io_at: &dyn Fn(&Path, io::Error) -> String,
     copied: &mut dyn FnMut(),
+    staged: Option<&mut dyn FnMut() -> Result<(), String>>,
     stage: &mut Stage,
 ) -> Result<Option<PathBuf>, String> {
     // What does not wait for its turn (the agent saving its own settings) may have written the file since it was read here: that is not written over, and the person says it again.
@@ -148,6 +154,13 @@ fn run<D: Disk>(
         }
         None => None,
     };
+    if let Some(staged) = staged {
+        staged()?;
+        // The step puts a file on the disk, and that is a wait in which the agent may save its own settings once more: what it wrote is not written over, and the step is the caller's to give back.
+        if disk.text_of(job.target).as_deref() != job.before {
+            return Err(changed(job.path));
+        }
+    }
     disk.replace(job.staging, job.target).map_err(|error| io_at(job.path, error))?;
     Ok(copy)
 }

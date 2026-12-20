@@ -665,6 +665,35 @@ fn rewrite_pausing(
     keep: Backup,
     copied: &mut dyn FnMut(),
 ) -> Result<Wrote, String> {
+    rewrite_staging(path, edit, keep, copied, None)
+}
+
+/// `rewrite_keeping_first` for a caller that puts something of its own in place before the file is, and has to give it back when the file is not: the record that a settings transfer keeps of how to take itself back,
+/// which takes the place of the record of the transfer before it. `staged` is made last, once the new file is whole on the disk, the copy beside the file is kept and the file has been looked at for the last time, and
+/// it is given the text that is about to take the file's place. Every refusal that is known before the replacement (a file that is read only, a disk that fills, a folder where the copy is kept, a file that moved) therefore
+/// comes before it, and what it puts in place is never put in place for a change that was known to be refused. What it refuses is said after the name of the file, as what `edit` refuses is, and leaves the file and the copy as
+/// they were. The file is looked at once more after it. What is refused after it (a program that holds the file longer than it is waited for) is the caller's to give back: the step was made. It runs under the same turn as
+/// `edit`, and for a file that is not there as for one that is.
+///
+/// Only a test asks for it until a settings transfer does (an item that only tests call stands behind `cfg(test)`: `dead_rules`), and the transfer that asks takes that attribute off.
+#[cfg(test)]
+pub fn rewrite_keeping_first_staged(
+    path: &Path,
+    edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
+    staged: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<Wrote, String> {
+    let mut staged = Some(staged);
+    rewrite_staging(path, edit, Backup::First, &mut || {}, Some(&mut |after: &str| staged.take().map_or(Ok(()), |staged| staged(after))))
+}
+
+/// `rewrite_pausing`, and `staged` is the caller's own step before the file is replaced (`rewrite_keeping_first_staged`), given the text that takes the file's place.
+fn rewrite_staging(
+    path: &Path,
+    edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
+    keep: Backup,
+    copied: &mut dyn FnMut(),
+    staged: Option<&mut dyn FnMut(&str) -> Result<(), String>>,
+) -> Result<Wrote, String> {
     // A device is no file: refused before a turn is taken (a lock is made in its folder) or anything is read from it.
     if is_a_device_without_metadata(path) {
         return Err(tr_f!("{path} is not a file, so nothing is written to it", path = path.display()));
@@ -714,7 +743,12 @@ fn rewrite_pausing(
     // beside it at its own name; where that cannot be done (a program holds the file for the replacement and the copy for the put-back) the older copy stays under a second name, and the words say where.
     let backup = backup_path(&target);
     let job = replacement::Replacing { path, target: &target, staging: &staging, backup: &backup, before: before.as_deref(), each: keep == Backup::Each };
-    let done = written.map_err(io).and_then(|()| replacement::replace(&OnDisk, &job, &io_at, copied).map_err(told));
+    let mut step = staged.map(|staged| {
+        let after = after.as_str();
+        move || staged(after).map_err(|problem| format!("{} {problem}", path.display()))
+    });
+    let step = step.as_mut().map(|step| step as &mut dyn FnMut() -> Result<(), String>);
+    let done = written.map_err(io).and_then(|()| replacement::replace(&OnDisk, &job, &io_at, copied, step).map_err(told));
     if done.is_err() {
         // A program that holds the new file (a virus scanner on Windows) keeps it from being taken away: it is asked for again at the next write.
         crate::atomic_file::take_away(&staging);
@@ -1546,6 +1580,10 @@ mod refused_write_tests;
 /// another writer in between. Both copies and the file stay on the disk, the refusal says where the older copy is, and the change said again goes through.
 #[cfg(test)]
 mod replacement_tests;
+/// The step that a change makes right before its file is replaced (a settings transfer keeps how to take itself back there), on real files: every refusal that comes before the replacement leaves the way back of the transfer before
+/// it whole where it is kept last, and costs it where it is kept first and a program has the new one open; a replacement that is refused after the step, a file that a program holds, and a change said again.
+#[cfg(test)]
+mod staged_step_tests;
 /// A writer that is killed, and writers that run at once, in processes of their own: what is left of the first at the next start, and what none of the second may lose.
 #[cfg(test)]
 pub(crate) mod other_process_tests;

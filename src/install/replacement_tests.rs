@@ -37,6 +37,8 @@ struct Fake {
     refused_replacement: Cell<bool>,
     /// The files that cannot be taken away, as a scanner that is looking at them does not let them go.
     held: RefCell<Vec<PathBuf>>,
+    /// What the disk was asked to do that changes a file, in the order it was asked (a copy by its name, a replacement), and the steps that a caller made between them (`staged`).
+    asked: RefCell<Vec<String>>,
 }
 
 impl Fake {
@@ -101,10 +103,12 @@ impl Disk for Fake {
         }
         placed?;
         self.copies_made.borrow_mut().push(copy.to_path_buf());
+        self.asked.borrow_mut().push(format!("copy {}", copy.file_name().unwrap_or_default().to_string_lossy()));
         Ok(())
     }
 
     fn replace(&self, staging: &Path, file: &Path) -> io::Result<()> {
+        self.asked.borrow_mut().push("replace".to_string());
         if self.refused_replacement.get() {
             return Err(io::Error::from(io::ErrorKind::PermissionDenied));
         }
@@ -164,7 +168,19 @@ impl Scene {
         let staging = self.dir.join(format!("settings.json.1-{number}.part"));
         std::fs::write(&staging, new).unwrap();
         let job = Replacing { path: &self.file, target: &self.file, staging: &staging, backup: &self.backup, before, each };
-        let done = replace(disk, &job, &words, copied);
+        let done = replace(disk, &job, &words, copied, None);
+        if done.is_err() {
+            disk.take_away(&staging);
+        }
+        done
+    }
+
+    /// A change of every kind that the person says, from the file as it is, with a step of the caller's own to make right before the replacement (`replace`'s `staged`).
+    fn say_staged(&self, disk: &Fake, number: usize, copied: &mut dyn FnMut(), staged: &mut dyn FnMut() -> Result<(), String>) -> Result<Option<PathBuf>, Failed> {
+        let staging = self.dir.join(format!("settings.json.1-{number}.part"));
+        std::fs::write(&staging, NEW).unwrap();
+        let job = Replacing { path: &self.file, target: &self.file, staging: &staging, backup: &self.backup, before: Some(DARK), each: true };
+        let done = replace(disk, &job, &words, copied, Some(staged));
         if done.is_err() {
             disk.take_away(&staging);
         }
@@ -600,4 +616,138 @@ fn a_file_and_a_copy_that_a_program_holds_keep_the_file_and_both_copies_through_
     assert_eq!(text(&scene.backup), DARK);
     assert_eq!(names(&scene.dir), TWO);
     let _ = std::fs::remove_dir_all(&scene.dir);
+}
+
+// The step that a caller makes right before the replacement (`staged`): a settings transfer keeps the record of how to take itself back there, over the record of the transfer before it, so that everything
+// that can refuse the change comes before the record is touched.
+
+#[test]
+fn the_step_of_the_caller_is_made_after_the_copies_and_right_before_the_replacement() {
+    let scene = Scene::new("staged-order");
+    let disk = Fake::default();
+    let mut seen = Vec::new();
+    let copy = scene
+        .say_staged(&disk, 1, &mut || {}, &mut || {
+            seen.push((text(&scene.file), text(&scene.backup)));
+            disk.asked.borrow_mut().push("staged".to_string());
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(copy.as_deref(), Some(scene.backup.as_path()));
+    assert_eq!(*disk.asked.borrow(), ["copy settings.json.cursio-backup.previous", "copy settings.json.cursio-backup", "staged", "replace"]);
+    assert_eq!(seen, [(DARK.to_string(), DARK.to_string())], "at the step the file is not replaced yet, and the copy beside it is the file as it is");
+    assert_eq!(text(&scene.file), NEW);
+    assert_eq!(text(&scene.backup), DARK);
+    assert_eq!(names(&scene.dir), TWO);
+    let _ = std::fs::remove_dir_all(&scene.dir);
+}
+
+#[test]
+fn a_step_that_is_refused_is_a_change_that_is_refused_and_leaves_what_was_beside_the_file_as_it_was() {
+    let scene = Scene::new("staged-refused");
+    let disk = Fake::default();
+    let failed = scene.say_staged(&disk, 1, &mut || {}, &mut || Err("cannot keep how to take it back".to_string())).expect_err("a step that was refused was followed by a replacement");
+    assert_eq!(failed.words, "cannot keep how to take it back", "the words of the step are the words of the change");
+    assert!(failed.left.is_none(), "an older copy that is back at its own name is nothing to tell: {failed:?}");
+    assert!(!disk.asked.borrow().contains(&"replace".to_string()), "the file was replaced after a step that was refused: {:?}", disk.asked.borrow());
+    assert_eq!(text(&scene.file), DARK);
+    assert_eq!(text(&scene.backup), OLDER, "the copy of the earlier change is back at its own name");
+    assert_eq!(names(&scene.dir), TWO, "no older copy and no new file is left beside the file");
+    // The same change said again, with a step that goes through, is made once.
+    let mut made = 0;
+    scene
+        .say_staged(&disk, 2, &mut || {}, &mut || {
+            made += 1;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(made, 1);
+    assert_eq!(text(&scene.file), NEW);
+    assert_eq!(text(&scene.backup), DARK);
+    assert_eq!(names(&scene.dir), TWO);
+    let _ = std::fs::remove_dir_all(&scene.dir);
+}
+
+#[test]
+fn a_replacement_that_is_refused_after_the_step_was_made_is_said_in_its_own_words_and_the_step_is_left_to_the_caller_to_give_back() {
+    let scene = Scene::new("staged-then-refused");
+    let disk = Fake::default();
+    disk.refuse_replacement();
+    let mut made = 0;
+    let failed = scene
+        .say_staged(&disk, 1, &mut || {}, &mut || {
+            made += 1;
+            Ok(())
+        })
+        .expect_err("a replacement that was refused was made");
+    assert_eq!(made, 1, "the step was made once, and no other step undoes it");
+    assert!(failed.words.starts_with("cannot write ") && failed.words.ends_with("; nothing was changed"), "{}", failed.words);
+    assert!(failed.left.is_none(), "{failed:?}");
+    assert_eq!(text(&scene.file), DARK);
+    assert_eq!(text(&scene.backup), OLDER, "the copy of the earlier change is back at its own name");
+    assert_eq!(names(&scene.dir), TWO);
+    // The program lets go, and the change is said again: the step is made again, once, and the change goes through.
+    disk.let_go();
+    scene
+        .say_staged(&disk, 2, &mut || {}, &mut || {
+            made += 1;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(made, 2);
+    assert_eq!(text(&scene.file), NEW);
+    assert_eq!(text(&scene.backup), DARK);
+    assert_eq!(names(&scene.dir), TWO);
+    let _ = std::fs::remove_dir_all(&scene.dir);
+}
+
+#[test]
+fn a_file_that_the_agent_saved_while_the_step_was_made_is_not_written_over_and_the_copy_of_the_earlier_change_is_back() {
+    let scene = Scene::new("staged-saved");
+    let disk = Fake::default();
+    let failed = scene
+        .say_staged(&disk, 1, &mut || {}, &mut || {
+            std::fs::write(&scene.file, SAVED).unwrap();
+            Ok(())
+        })
+        .expect_err("a file that was saved in the moment between was written over");
+    assert!(failed.words.contains("was changed by something else"), "{}", failed.words);
+    assert!(!disk.asked.borrow().contains(&"replace".to_string()), "{:?}", disk.asked.borrow());
+    assert_eq!(text(&scene.file), SAVED, "what the agent saved is what the file holds");
+    assert_eq!(text(&scene.backup), OLDER);
+    assert_eq!(names(&scene.dir), TWO);
+    let _ = std::fs::remove_dir_all(&scene.dir);
+}
+
+#[test]
+fn the_step_is_not_made_for_a_change_that_a_step_before_it_refuses() {
+    let mut made = 0;
+    let mut step = || {
+        made += 1;
+        Ok(())
+    };
+    // The copy beside the file is refused.
+    let scene = Scene::new("staged-copy-refused");
+    let disk = Fake::default();
+    disk.refuse_copies_to(&scene.backup, 0);
+    scene.say_staged(&disk, 1, &mut || {}, &mut step).expect_err("a copy that was refused was followed by a replacement");
+    assert_eq!((text(&scene.file), text(&scene.backup)), (DARK.to_string(), OLDER.to_string()));
+    assert_eq!(names(&scene.dir), TWO);
+    let _ = std::fs::remove_dir_all(&scene.dir);
+    // A folder stands where the copy is kept.
+    let scene = Scene::new("staged-copy-is-a-folder");
+    std::fs::remove_file(&scene.backup).unwrap();
+    std::fs::create_dir(&scene.backup).unwrap();
+    scene.say_staged(&disk, 1, &mut || {}, &mut step).expect_err("a folder was written over");
+    assert!(scene.backup.is_dir() && text(&scene.file) == DARK);
+    let _ = std::fs::remove_dir_all(&scene.dir);
+    // The agent saved its settings while the copy was made.
+    let scene = Scene::new("staged-saved-in-the-copy");
+    let failed = scene
+        .say_staged(&disk, 1, &mut || std::fs::write(&scene.file, SAVED).unwrap(), &mut step)
+        .expect_err("a file that was saved while its copy was made was written over");
+    assert!(failed.words.contains("was changed by something else"), "{}", failed.words);
+    assert_eq!((text(&scene.file), text(&scene.backup)), (SAVED.to_string(), OLDER.to_string()));
+    let _ = std::fs::remove_dir_all(&scene.dir);
+    assert_eq!(made, 0, "the step was made for a change that was refused before it");
 }
