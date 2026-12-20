@@ -149,6 +149,8 @@ fn the_page_of_a_thread_that_has_not_said_its_conversation_lists_that_thread_and
     let (_guard, handle, ws, _clock) = opened;
     found_agents(cx, &ws, &["claude"]);
     let mira = store.create(personal("Mira")).expect("made");
+    // A personal assistant without a folder asks for one before it opens. Start with the folder the creation sheet gives it.
+    assert_eq!(crate::assistants::sheet::settle_home(&store, &mira), Ok(true));
     changed(cx, &ws);
     let said = with(cx, handle, &ws, |ws, window, cx| ws.talk_to_assistant(mira.as_str(), window, cx));
     assert!(matches!(said, Said::Opened), "its Thread opens: {said:?}");
