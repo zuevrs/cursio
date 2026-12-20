@@ -22,6 +22,8 @@ pub(super) struct Seek {
     exact: Option<(u64, usize)>,
     /// The person's N-th message (from 1) that a link named, waiting in the same way for the Thread to have all its messages (`show_message`).
     message: Option<usize>,
+    /// How many times a hand had moved the list when that message was asked for: a reader who takes the list in his hand while the Thread is still being read keeps it, and the jump that comes late is let go of (`hit_seek`).
+    hand: u32,
     /// The item that is lit, and the first word that was looked for (the part of a long answer that holds it is the part that is lit).
     lit: Option<usize>,
     word: String,
@@ -113,9 +115,22 @@ impl ChatView {
         self.seek.nth = 0;
         self.seek.wanted = None;
         self.seek.message = Some(number);
+        self.seek.hand = self.list.read(cx).hand().0;
         self.seek.lit = None;
         self.seek.hold = None;
         self.hit_seek(cx);
+    }
+
+    /// `show_message` for a link that was pressed in the Thread that is read: where the list stands is kept for Back (`remember_place`), once, when the list is taken to the message or may yet be (a Thread that still
+    /// has its messages to come). A message that is not there moves nothing, and leaves Back to the window's own. A reader who is up in the rows of a preview is not promised a place: the whole Thread
+    /// that comes in their stead numbers its items otherwise, so the item that stood at the top would be another one (a reader at the end is put there again whatever comes).
+    pub(crate) fn show_message_keeping_place(&mut self, number: usize, cx: &mut Context<Self>) {
+        let previewing = self.terminal.read(cx).chat().is_none_or(|log| log.previewing());
+        let goes = self.states.read(cx).hides_the_list(cx) || previewing || item_of_message(&self.prompts(cx), number).is_some();
+        if goes && !(previewing && self.list.read(cx).is_scrolled_up()) {
+            self.remember_place(None, cx);
+        }
+        self.show_message(number, cx);
     }
 
     /// Shows the passage that the chip of a quote named, as soon as the Thread has its messages (at once when it has them): the list goes to it and it is lit, as a hit is. Where the passage is
@@ -141,6 +156,10 @@ impl ChatView {
         // before the one meant is of the whole: the Thread waits for the replay to take their place, as it waits for the card of the load to go.
         if self.terminal.read(cx).chat().is_some_and(|log| log.previewing()) {
             return;
+        }
+        // A reader who took the list in his hand while the jump of a link waited keeps it: what he reads is where he put it, and the message is not taken from him by the replay that came late.
+        if self.seek.message.is_some() && self.list.read(cx).hand().0 != self.seek.hand {
+            self.seek.message = None;
         }
         let ix = if let Some((anchor, name)) = self.seek.passage.take() {
             let Some(log) = self.terminal.read(cx).chat() else {

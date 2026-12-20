@@ -99,7 +99,7 @@ impl Workspace {
     /// One half of the capsule. It is dim while `nav_can` says there is no place that way, and then has no press; the tip says what a press does and what a hold does.
     fn nav_half(&self, forward: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let can = self.nav_can(forward);
+        let can = self.nav_can_here(forward, cx);
         let (name, icon, label, keys) = if forward {
             ("nav-forward", assets::CHEVRON_RIGHT, tr!("Forward"), tip_keys("go-forward", "\u{2325}\u{2318}]"))
         } else {

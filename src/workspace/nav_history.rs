@@ -217,6 +217,12 @@ impl Workspace {
         chat.read(cx).cite_returns().then(|| chat.clone())
     }
 
+    /// `nav_can`, with the way back that the Thread in front keeps counted: a link or a row of the line under the last row took its list away, and Back puts it where it stood (`cite_way_back`), though
+    /// the window has no other place to go to. What the capsule of Back and the palette ask.
+    pub(super) fn nav_can_here(&self, forward: bool, cx: &gpui_kit::App) -> bool {
+        (!forward && self.cite_way_back(cx).is_some()) || self.nav_can(forward)
+    }
+
     /// Whether Back (`forward` false) or Forward has a place to go to, for the palette.
     pub(super) fn nav_can(&self, forward: bool) -> bool {
         if !forward && (self.quote_way_back().is_some() || self.search_way_back().is_some()) {
