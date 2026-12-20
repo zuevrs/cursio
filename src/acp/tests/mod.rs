@@ -1309,6 +1309,8 @@ mod empty_ticks;
 mod hermes_fork;
 // Side questions of omp over its RPC (`btw`, `btw_cancel`, `get_btw_history` and the frames `btw_record` and `btw_delta`): what the bridge sends, what the engine tells the window, and the whole way with a stand-in omp (b2395).
 mod omp_btw;
+// Two copies of omp that are programs, one from before side questions and one with them, for `omp_btw`: what a Thread is told by the one that the PATH finds first, over a real pipe.
+#[cfg(unix)] mod omp_btw_programs;
 // What a tool of a server that answers with JSON on one line shows: the text set out over lines, and a text that is not JSON left as it was said (b1695).
 mod server_json;
 // The turn that Codex's `turn/steer` names is the one that this session last gave: an update of another session, or of a sub-agent of this one, does not change it.

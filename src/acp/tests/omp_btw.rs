@@ -411,6 +411,60 @@ fn an_old_session_refuses_for_good_and_a_new_session_on_the_current_omp_takes_th
     assert!(!new.omp.types().iter().any(|kind| kind == "prompt"), "and it is no message of the Thread either: {:?}", new.omp.types());
 }
 
+/// Two copies of omp on the disk that are programs, as a person has them when an update went to a folder that the PATH finds second: the one that comes first is what a Thread runs, and
+/// its refusal is its own, over a real pipe, whatever omp the person has in a terminal. When the order is mended and a Thread is begun, the fresh copy answers, and the topic that it lists
+/// when the panel asks again is the one that it answered: the window has it once, and the Thread has none of it. Only the three commands of side questions go to the programs; the rest of
+/// omp's talk, its start and its state, is still the stand-in's.
+#[cfg(unix)]
+#[test]
+fn the_copy_of_omp_that_the_path_finds_first_decides_whether_a_thread_has_side_questions() {
+    use super::omp_btw_programs::{BEFORE_SIDE_QUESTIONS, Program, WITH_SIDE_QUESTIONS, folder_with_omp};
+    let root = super::warm::scratch("btw-two-copies", "folders");
+    let (stale, fresh) = (folder_with_omp(&root.join("stale"), BEFORE_SIDE_QUESTIONS), folder_with_omp(&root.join("fresh"), WITH_SIDE_QUESTIONS));
+    let folder = work_folder("btw-two-copies");
+    let ask = |wired: &mut Wired| {
+        wired.talk.says(chat::Input::Btw { question: "why is it slow?".into(), topic: None });
+        wired.run();
+        wired.heard()
+    };
+
+    // The stale folder is first: that copy runs, and each question is refused by the program itself, as one that lasts.
+    let first = crate::os_exec::find_in("omp", &[stale.clone(), fresh.clone()]).expect("a copy of omp");
+    assert_eq!(first, stale.join("omp"), "the first folder that has the program is the copy that runs");
+    let mut old = Wired::start_with(omp_rpc_options(&folder, None), Vec::new(), |omp: &mut FakeOmp| omp.btw.program = Some(Program::run(&first)));
+    old.heard();
+    for _ in 0..2 {
+        let told = ask(&mut old);
+        assert_eq!((refusals_told(&told), lasting_told(&told)), (vec![(None, OLD_OMP.to_string())], vec![true]), "{told:?}");
+        assert!(no_thread_row(&told), "{told:?}");
+    }
+    assert_eq!(old.omp.types().iter().filter(|kind| *kind == "btw").count(), 2, "the old copy was asked each time and said so itself");
+
+    // The order is mended and a Thread is begun: the same question is taken and answered, and listing the topics again gives the window nothing it had not.
+    let first = crate::os_exec::find_in("omp", &[fresh.clone(), stale.clone()]).expect("a copy of omp");
+    assert_eq!(first, fresh.join("omp"));
+    let mut new = Wired::start_with(omp_rpc_options(&folder, None), Vec::new(), |omp: &mut FakeOmp| omp.btw.program = Some(Program::run(&first)));
+    new.heard();
+    let mut told = ask(&mut new);
+    assert!(refusals_told(&told).is_empty(), "the fresh copy takes it: {told:?}");
+    new.talk.says(chat::Input::ReadBtw);
+    new.run();
+    told.extend(new.heard());
+    assert_eq!(history_told(&told), Some((vec!["btw-1".to_string()], None)), "{told:?}");
+    assert!(no_thread_row(&told), "{told:?}");
+    let log = log_of(told);
+    assert_eq!(log.btw.topics.len(), 1, "one topic, however often it was told");
+    let turn = &log.btw.topics[0].turns[0];
+    assert_eq!((turn.question.as_str(), turn.answer.as_str(), turn.status), ("why is it slow?", "Because of the lock.", Status::Complete));
+    assert_eq!(new.omp.types().iter().filter(|kind| *kind == "btw").count(), 1, "the question went to omp once: {:?}", new.omp.types());
+    assert!(!new.omp.types().iter().any(|kind| kind == "prompt"), "and it is no message of the Thread: {:?}", new.omp.types());
+
+    // The Thread that was begun before the order was mended is still on the old copy: it is not told otherwise by the other one's answer.
+    let told = ask(&mut old);
+    assert_eq!((refusals_told(&told), lasting_told(&told)), (vec![(None, OLD_OMP.to_string())], vec![true]), "{told:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 // ---- the stand-in: omp answering side questions as 19.1.0 does ----
 
 /// What the stand-in omp does when it is asked a side question (`rpc-mode.ts` of omp 19.1.0, read and not run): the question is a record that is told as `btw_record` when it
@@ -427,6 +481,9 @@ pub(super) struct SideQuestions {
     made: u32,
     /// Every stop that reached it, by the record named (none for the one that runs).
     pub(super) stops: Vec<Option<String>>,
+    /// A copy of omp that is a process, in the place of the stand-in's own answers: the three commands go to it over a pipe (`omp_btw_programs.rs`).
+    #[cfg(unix)]
+    pub(super) program: Option<super::omp_btw_programs::Program>,
 }
 
 fn reply(id: &Value, kind: &str, data: Value) -> String {
@@ -442,6 +499,12 @@ fn newest(record: &mut Value) -> &mut Value {
 impl FakeOmp {
     /// The answer to `btw`, `btw_cancel` or `get_btw_history`: the lines omp writes for it, in order.
     pub(super) fn side_question(&mut self, kind: &str, frame: &Value, id: &Value) -> Vec<String> {
+        #[cfg(unix)]
+        {
+            if let Some(program) = self.btw.program.as_mut() {
+                return program.ask(&frame.to_string());
+            }
+        }
         if self.btw.old {
             return vec![json!({"id": id, "type": "response", "command": kind, "success": false, "error": format!("Unknown command: {kind}")}).to_string()];
         }
