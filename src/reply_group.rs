@@ -11,7 +11,7 @@
 //! A worker of the Manager that runs on another Computer is a row of the same list (`Far`). It is never ticked until the person ticks it, it is told by its assignment and never by the number of its pane
 //! (that number is a pane of this window, and of every other Computer, too), `Group::preview` says where each ticked row goes exactly and which ticked row is left out and why, and `far_refresh` reads how
 //! each stands again, without touching a tick, as the ledger of its Manager changes. The words reach it only through `reply_far::pass`, which looks at its Computer once more just before and says the words
-//! into no pane but the one that look confirmed.
+//! into no pane but the one that look confirmed. What a pass came to is read by the list that sent it and by no other (`Group::far_answers`): a sheet that was opened again has the same places.
 //!
 //! What it never does: it sends nothing, it makes no second way to say a message again (a row that did not leave is tried again by a press of the person on that row, through the same
 //! road as the first try, and a row that may have arrived is never offered one), and it never lets text stand for an answer (a Thread that is asked something is not written to).
@@ -20,6 +20,7 @@ use crate::chat::filed_rows::RowId;
 use crate::dispatch::relay::Bound;
 use crate::send_policy::{Moved, Standing, Who};
 use crate::session::Attempt;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// How the Thread takes a message that is said by a road other than its own field: as a turn of its own, behind the turn that is at work, or into it. It is what Return in that Thread's own
 /// field would do now, by its own setting and by what its agent takes (`chat_ui::send_ways`); a reply never picks a way that the Thread would not.
@@ -527,6 +528,9 @@ pub struct Counts {
     pub sending: usize,
 }
 
+/// The number that the next list gets: no two lists that a process makes have one number, so that what is asked for one list is never taken for another's.
+static LISTS: AtomicU64 = AtomicU64::new(1);
+
 /// The reply as the sheet holds it: the list and what became of each.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
@@ -534,6 +538,8 @@ pub struct Group {
     /// How many candidates were the same conversation as another and are not listed twice.
     merged: usize,
     phase: Phase,
+    /// Which list this is (`number`).
+    number: u64,
 }
 
 impl Group {
@@ -555,7 +561,12 @@ impl Group {
             .zip(labels)
             .map(|(cand, label)| Row { ticked: cand.far.is_none() && cand.stand.is_open(), cand, label, delivery: Delivery::Waiting, attempt: None, way: None, place: None, pin: None, ended: false, again: false, tries: 0 })
             .collect();
-        Group { rows, merged, phase: Phase::Writing }
+        Group { rows, merged, phase: Phase::Writing, number: LISTS.fetch_add(1, Ordering::Relaxed) }
+    }
+
+    /// Which list this is, among all that the process made: what is asked for a list away from the window (`far_answers`) carries it, and comes back to it.
+    pub fn number(&self) -> u64 {
+        self.number
     }
 
     pub fn rows(&self) -> &[Row] {
@@ -683,8 +694,8 @@ impl Group {
         }
     }
 
-    /// What became of the words that were on their way to the worker of row `at`. Only a row that is on its way is moved: an answer that comes for a row that is not (the sheet was left and opened again,
-    /// a second answer) says nothing. Whether anything changed.
+    /// What became of the words that were on their way to the worker of row `at`. Only a row that is on its way is moved: an answer that comes for a row that is not (a second answer) says nothing. The
+    /// answers of a pass come through `far_answers`, which also says that they are for this list. Whether anything changed.
     pub fn far_ended(&mut self, at: usize, end: FarEnd) -> bool {
         let Some(row) = self.rows.get_mut(at).filter(|row| row.delivery == Delivery::Sending) else { return false };
         row.delivery = match end {
@@ -694,6 +705,21 @@ impl Group {
             FarEnd::Lost => Delivery::Unknown,
         };
         true
+    }
+
+    /// What became of the words that one pass of Send told to workers on other Computers (`reply_far::pass`), for the list that sent them: `number` is the one that the pass was asked with (`number`). The
+    /// row of an answer is a place in that list, and a list that is made anew (the sheet was left and opened again, and the words were sent again) has the same places. An answer for another list is dropped
+    /// whole, so that it cannot say that a worker received, or did not receive, what this list told it at another time, and so that the answer of this list's own pass is not left to find its row answered
+    /// already. Whether anything changed.
+    pub fn far_answers(&mut self, number: u64, ended: Vec<(usize, FarEnd)>) -> bool {
+        if number != self.number {
+            return false;
+        }
+        let mut changed = false;
+        for (at, end) in ended {
+            changed |= self.far_ended(at, end);
+        }
+        changed
     }
 
     /// Where the reply would go as the sheet stands: each row that is ticked by its name and its exact place (the Computer and the pane there), and each ticked row that cannot take it now, with why.

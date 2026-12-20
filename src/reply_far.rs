@@ -131,3 +131,7 @@ pub fn pass(world: &dyn Computers, jobs: &[Job], words: &str) -> Vec<(usize, Far
 #[cfg(test)]
 #[path = "reply_far_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "reply_far_retry_tests.rs"]
+mod retry_tests;

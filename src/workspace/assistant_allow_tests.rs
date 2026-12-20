@@ -14,6 +14,8 @@ use crate::testkit::assistants::personal;
 use gpui_kit::{AnyWindowHandle, Keystroke, TestAppContext};
 use std::path::Path;
 
+mod dialog;
+
 // Numbers that no other test gives a pane: what the window knows of what an agent does is kept for each pane number for the whole run.
 const TAB: PaneId = 9781;
 const OTHER: PaneId = 9782;

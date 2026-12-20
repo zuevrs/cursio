@@ -66,7 +66,8 @@ pub(super) enum View {
 /// A Project that the assistant may work in, as the card names it.
 struct Place {
     project: ProjectId,
-    /// What the place is called: the name of the Project's folder, and for the folder of the assistant's own what it is. That folder keeps on the disk the name that the assistant had when it was made,
+    /// What the place is called: the name of the Project's folder with where it is when another Project of the assistant is called the same, and for the folder of the assistant's own what it is. That
+    /// folder keeps on the disk the name that the assistant had when it was made,
     /// which says nothing of the assistant it is now once it has been renamed, so no line of the card calls it by that leaf (`own_folder_words`).
     name: String,
     /// The folder is the one that Cursio made for this assistant alone (`assistants::store::is_home`), which no Project of the person's is: it is not named by its folder.
@@ -197,6 +198,47 @@ impl Card {
     }
 }
 
+/// The most sets of words for a new decision that are kept at once: a person types for a few Projects, and the oldest is let go of first.
+const MOST_UNSAVED: usize = 8;
+
+/// What was typed for a new decision and not saved, for the assistant and the Project that it was typed for. The line of the card holds the words of the Project that is shown; the words of any other
+/// wait here for that Project, so that a press on `Save` in one Project can never keep what was typed for another. It is kept in the memory of this window and nowhere else: a card that is left
+/// (Close, Escape, a click away) drops it, and so does a window that is closed.
+#[derive(Default)]
+pub(super) struct Unsaved {
+    kept: Vec<(AssistantId, ProjectId, String)>,
+}
+
+impl Unsaved {
+    /// Keeps `words` for `assistant` in `project`, in place of what was kept for them before. Words that say nothing keep nothing, and let go of what was kept.
+    pub(super) fn set_aside(&mut self, assistant: &AssistantId, project: &ProjectId, words: &str) {
+        self.kept.retain(|(who, place, _)| !(who == assistant && place == project));
+        if words.trim().is_empty() {
+            return;
+        }
+        if self.kept.len() == MOST_UNSAVED {
+            self.kept.remove(0);
+        }
+        self.kept.push((assistant.clone(), project.clone(), words.to_string()));
+    }
+
+    /// What was kept for exactly `assistant` in `project`, which is not kept after this.
+    pub(super) fn take(&mut self, assistant: &AssistantId, project: &ProjectId) -> Option<String> {
+        let at = self.kept.iter().position(|(who, place, _)| who == assistant && place == project)?;
+        Some(self.kept.remove(at).2)
+    }
+
+    /// Lets go of all that was kept for `assistant`, in every Project: the person cancelled.
+    pub(super) fn forget(&mut self, assistant: &AssistantId) {
+        self.kept.retain(|(who, _, _)| who != assistant);
+    }
+
+    /// Lets go of what was kept for `assistant` in any Project that is not among `allowed`: access that was taken back takes what was typed for it along, and no other Project is given it.
+    pub(super) fn keep_in(&mut self, assistant: &AssistantId, allowed: &[&ProjectId]) {
+        self.kept.retain(|(who, place, _)| who != assistant || allowed.contains(&place));
+    }
+}
+
 /// What the window keeps for the card between one opening and the next.
 pub(super) struct Notes {
     /// Where the decisions are kept: a test says another place.
@@ -206,8 +248,9 @@ pub(super) struct Notes {
     /// What the window tells `wake` of the agent that does the assistant's work, before the card asks.
     pub(super) look: Rc<Look>,
     pub(super) card: Option<Card>,
-    /// What was typed for a new decision when the card was left to go to the Thread that a decision came from: it is there again when the card is opened for the same assistant.
-    kept: Option<(AssistantId, String)>,
+    /// What was typed for a new decision and not saved, for each assistant and Project, while the card showed another Project or gave way to the Thread that a decision came from: it is there again
+    /// when that Project is shown for the same assistant, and in no other (`Unsaved`). It is gone with what a person ended (`leave_assistant_notes`).
+    pub(super) unsaved: Unsaved,
     /// What was typed in the two lines of new background work and not added, while the card gave way to a Thread or was opened over again: it is there again for the same assistant and the same
     /// binding and for no other, and it is gone with what a person ended (`assistant_notes_background.rs`).
     pub(super) unsent: Unsent,
@@ -227,7 +270,7 @@ impl Notes {
             wake: Rc::new(Engine::here(look.clone())),
             look,
             card: None,
-            kept: None,
+            unsaved: Unsaved::default(),
             unsent: Unsent::default(),
             stepping: false,
             in_step: false,
@@ -354,15 +397,21 @@ impl Workspace {
             self.say_here(tr!("That assistant is not there any more").to_string(), true, cx);
             return;
         };
+        // Two Projects of one name say where each is (`names_told_apart`), so that a chip and the head of the card never name a place that a person cannot tell from another.
+        let told = self.names_told_apart(one.allowed.iter().filter(|allowed| !is_home(&allowed.root)).map(|allowed| Path::new(allowed.root.as_str())));
         let places: Vec<Place> = one
             .allowed
             .iter()
             .map(|allowed| {
                 let home = is_home(&allowed.root);
-                let name = if home { own_folder_words() } else { self.config.project_label(Path::new(&allowed.root)) };
+                let root = Path::new(allowed.root.as_str());
+                let name = if home { own_folder_words() } else { told.get(root).cloned().unwrap_or_else(|| self.config.project_label(root)) };
                 Place { project: allowed.project.clone(), name, home }
             })
             .collect();
+        // What was typed for a Project that the assistant may not work in any more is not kept for it: access that was taken back takes the words along.
+        let allowed: Vec<&ProjectId> = one.allowed.iter().map(|allowed| &allowed.project).collect();
+        self.assistants.notes.unsaved.keep_in(&id, &allowed);
         // The Project of the folder that the person is in comes first, where the assistant is allowed there.
         let here = self.memory_key_of(self.current_directory(cx).as_deref());
         let at = here.and_then(|here| one.allowed.iter().position(|allowed| Path::new(&allowed.root) == here.as_path())).unwrap_or(0);
@@ -375,11 +424,6 @@ impl Workspace {
         let draft = cx.new(|cx| Field::new(tr!("Say it once, in a few words"), theme, 13.0, window, cx));
         let when = cx.new(|cx| Field::new(tr!("When, like weekdays 09:00 or every 2h"), theme, 13.0, window, cx));
         let what = cx.new(|cx| Field::new(tr!("What it should do each time"), theme, 13.0, window, cx));
-        // What was typed when the card was left for a Thread is put back, for the assistant it was typed for and for no other.
-        match self.assistants.notes.kept.take() {
-            Some((kept_for, words)) if kept_for == id => draft.update(cx, |field, cx| field.preset(&words, window, cx)),
-            other => self.assistants.notes.kept = other,
-        }
         let typing = vec![
             cx.subscribe(&draft, |this, _, _: &FieldEvent, cx| this.assistant_notes_typed(cx)),
             cx.subscribe(&when, |this, _, _: &FieldEvent, cx| this.assistant_notes_typed(cx)),
@@ -416,6 +460,8 @@ impl Workspace {
         });
         // What was typed in the two lines of new background work before is there again, for the assistant and the binding it was typed for and for no other.
         self.notes_put_lines_back(window, cx);
+        // And so are the words of a new decision, for the assistant and the Project that is shown and for no other.
+        self.notes_put_draft_back(window, cx);
         window.focus(&first, cx);
         cx.notify();
     }
@@ -425,6 +471,7 @@ impl Workspace {
     pub(super) fn leave_assistant_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.take() else { return };
         self.assistants.notes.unsent.forget(&card.id);
+        self.assistants.notes.unsaved.forget(&card.id);
         self.focus_current(window, cx);
         cx.notify();
     }
@@ -631,31 +678,66 @@ impl Workspace {
     }
 
     /// The Project whose decisions are shown. The keyboard goes to the line of a new decision, and to the card itself where the Project is one that the assistant may not work in any more and
-    /// there is no line. The two lines of new background work belong to a Project: what was typed in them waits for the one it was typed for, and the Project shown now has its own.
+    /// there is no line. The two lines of new background work and the line of a new decision belong to a Project: what was typed in them waits for the one it was typed for, and the Project shown now has
+    /// its own. What the last press was refused for was a refusal of the Project that was shown, and is not said over the next.
     pub(super) fn notes_pick_place(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let on_a_choice = self.notes_keyboard_on_a_choice(window, cx);
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         let lines_were = card.whose_lines();
+        let draft_was = card.project().cloned();
         card.at = at;
         card.asked_to_clear = false;
         card.edit = None;
+        card.fault = None;
         let focus = if card.project().is_some() { card.draft.read(cx).focus.clone() } else { card.focus.clone() };
         if !on_a_choice {
             window.focus(&focus, cx);
         }
         self.notes_follow_lines(lines_were, window, cx);
+        self.notes_follow_draft(draft_was, window, cx);
         cx.notify();
     }
 
+    /// Another Project is shown (`before` is the one whose words the line held until now): what was typed is put aside for the Project that it was typed for, and the line holds what was put aside for
+    /// the one that is shown now. Nothing that was typed for one Project can be kept in another, and what was typed for a Project is still there when it is shown again.
+    fn notes_follow_draft(&mut self, before: Option<ProjectId>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        if card.project() == before.as_ref() {
+            return;
+        }
+        let (id, line) = (card.id.clone(), card.draft.clone());
+        if let Some(before) = before {
+            let words = line.read(cx).text().to_string();
+            self.assistants.notes.unsaved.set_aside(&id, &before, &words);
+        }
+        self.notes_put_draft_back(window, cx);
+    }
+
+    /// What was put aside for the assistant in the Project that is shown is put in the line, and the line is emptied where nothing was: what stands in it is only ever what was typed for the Project it
+    /// shows, and none is shown for what is out of reach (it has no line).
+    fn notes_put_draft_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        let (id, line, project) = (card.id.clone(), card.draft.clone(), card.project().cloned());
+        match project.and_then(|project| self.assistants.notes.unsaved.take(&id, &project)) {
+            Some(words) => {
+                line.update(cx, |field, cx| field.preset(&words, window, cx));
+            }
+            None => {
+                line.update(cx, |field, cx| field.clear(window, cx));
+            }
+        }
+    }
+
     /// A press on the place that a decision came from: the Thread it names is gone to, by the agent and the conversation and nothing else. What was typed for a new decision is kept for this
-    /// assistant, and is in the line again when the card is next opened for it; the two lines of new background work are kept for the assistant and the binding they were typed for.
+    /// assistant and the Project that is shown, and is in the line again when that Project is shown for it; the two lines of new background work are kept for the assistant and the binding they were
+    /// typed for.
     pub(super) fn notes_open_source(&mut self, agent: String, session: String, message: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
         self.notes_set_lines_aside(cx);
-        if let Some(card) = self.assistants.notes.card.take() {
+        if let Some(card) = self.assistants.notes.card.take()
+            && let Some(project) = card.project().cloned()
+        {
             let words = card.draft.read(cx).text().to_string();
-            if !words.trim().is_empty() {
-                self.assistants.notes.kept = Some((card.id.clone(), words));
-            }
+            self.assistants.notes.unsaved.set_aside(&card.id, &project, &words);
         }
         self.focus_current(window, cx);
         self.open_thread_link(&agent, &session, message.map(|number| number as usize), window, cx);

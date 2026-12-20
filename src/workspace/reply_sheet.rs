@@ -637,6 +637,8 @@ impl Workspace {
             return;
         };
         let words = sheet.words_sent.clone();
+        // The answers come back by place in this list, and a sheet that is left and opened again has the same places: they come back with the number of the list that was told.
+        let number = sheet.group.number();
         let mut jobs: Vec<reply_far::Job> = Vec::new();
         for at in rows {
             let Some(row) = sheet.group.row(at) else { continue };
@@ -653,19 +655,16 @@ impl Workspace {
         }
         cx.spawn(async move |this, cx| {
             let ended = cx.background_executor().spawn(async move { reply_far::pass(world.as_ref(), &jobs, &words) }).await;
-            this.update(cx, |this, cx| this.reply_far_ended(ended, cx)).ok();
+            this.update(cx, |this, cx| this.reply_far_ended(number, ended, cx)).ok();
         })
         .detach();
     }
 
-    /// What became of the words that were told to workers on other Computers, row by row. A row that is not on its way any more (the sheet was left, or opened again) says nothing.
-    fn reply_far_ended(&mut self, ended: Vec<(usize, FarEnd)>, cx: &mut Context<Self>) {
+    /// What became of the words that were told to workers on other Computers, row by row, for the list that told them (`number`). A sheet that was left says nothing, and one that was opened again says nothing
+    /// of a pass that was not its own: it may have its own words on their way to the worker that has the same place there (`Group::far_answers`).
+    fn reply_far_ended(&mut self, number: u64, ended: Vec<(usize, FarEnd)>, cx: &mut Context<Self>) {
         let Some(sheet) = self.reply.as_mut() else { return };
-        let mut changed = false;
-        for (at, end) in ended {
-            changed |= sheet.group.far_ended(at, end);
-        }
-        if changed {
+        if sheet.group.far_answers(number, ended) {
             cx.notify();
         }
     }

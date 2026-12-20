@@ -9,6 +9,10 @@
 //!
 //! Where the Project cannot be allowed (the folder is gone, or is the home folder) the card says why in ONE line and stays, so that another Project is chosen and nothing is typed again. A folder of its own
 //! that cannot be made says why the same way.
+//!
+//! A folder that the window does not list is one more row, `Choose another folder…`, which asks the system's own dialog for it as the sheet does (`assistant_sheet_choose_folder`). What the dialog
+//! answers is only a row of this card that is picked: it allows nothing, a dialog that is closed with no folder changes nothing, and the answer of a dialog that was asked for another card is dropped.
+//! A folder of the dialog that cannot be allowed any more (it is gone) goes from the card with the line that says why, and another is asked for.
 
 use super::*;
 use crate::assistants::id::AssistantId;
@@ -49,6 +53,8 @@ enum Chosen {
     Own,
     /// The Project at this place in the list.
     Project(usize),
+    /// The system's own dialog for a folder that the window does not list.
+    Another,
 }
 
 /// The card while it is open.
@@ -66,6 +72,8 @@ pub(super) struct Card {
     pub(super) own: bool,
     /// Whether that row is the pick: it and a Project are never both.
     pub(super) own_picked: bool,
+    /// The folder that the system's dialog gave, where it is none of the listed Projects: the last of `folders`, a row of this card alone that goes with it. At most one stands there.
+    asked: Option<PathBuf>,
 }
 
 impl Card {
@@ -107,7 +115,7 @@ impl Workspace {
         let picked = Card::begin_at(&folders, here.as_ref());
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.assistants.allow = Some(Card { id, name, folders, picked, anchor, fault: None, focus, own, own_picked: false });
+        self.assistants.allow = Some(Card { id, name, folders, picked, anchor, fault: None, focus, own, own_picked: false, asked: None });
         cx.notify();
         true
     }
@@ -145,6 +153,50 @@ impl Workspace {
         }
     }
 
+    /// `Choose another folder…`: the system's own dialog asks for one folder, as the one of the sheet does (`assistant_sheet_choose_folder`), for a Project that the window does not list. A dialog
+    /// that is closed with no folder changes nothing; what it answers goes to `assistant_allow_take_folder` and allows nothing by itself.
+    fn assistant_allow_choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            return;
+        }
+        let Some(id) = self.assistants.allow.as_ref().map(|card| card.id.clone()) else { return };
+        let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(tr!("Choose").into()) });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = asked.await
+                && let Some(folder) = paths.into_iter().next()
+            {
+                let _ = this.update_in(cx, |this, _, cx| this.assistant_allow_take_folder(&id, folder, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// The folder that the dialog gave: a row of the card from now on (the one that the listed Projects already have where it is one of them), and the pick. Nothing is allowed by it: the button is the
+    /// approval. The one place that the answer of the dialog goes to, and where the tests of the window come. An answer for a card that is gone, or for another assistant's, changes nothing: what was
+    /// chosen for one assistant is never allowed to another.
+    pub(super) fn assistant_allow_take_folder(&mut self, id: &AssistantId, folder: PathBuf, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.allow.as_mut() else { return };
+        if card.id != *id {
+            return;
+        }
+        let at = match card.folders.iter().position(|have| *have == folder) {
+            Some(at) => at,
+            None => {
+                // One row of the dialog at most: a later answer takes the place of the earlier one.
+                if let Some(before) = card.asked.take() {
+                    card.folders.retain(|have| *have != before);
+                }
+                card.asked = Some(folder.clone());
+                card.folders.push(folder);
+                card.folders.len() - 1
+            }
+        };
+        card.picked = Some(at);
+        card.own_picked = false;
+        card.fault = None;
+        cx.notify();
+    }
+
     /// `Allow & open`: the Project that is picked is allowed to the assistant, or, where the folder of its own is picked, that folder is made and allowed to it and to it alone, and its Thread opens.
     /// Without a pick the card says so and stays, and so it does where the folder or the Project cannot be had.
     pub(super) fn assistant_allow_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -172,6 +224,14 @@ impl Workspace {
             Err(fault) => {
                 if let Some(card) = self.assistants.allow.as_mut() {
                     card.fault = Some(super::assistant_sheet::fault_words(&fault));
+                    // A folder of the dialog that cannot be allowed (it is gone) is not left as a row to press again: the line says why, and another folder is asked for.
+                    if matches!(fault, crate::assistants::Fault::Place(_))
+                        && let Some(gone) = card.asked.clone().filter(|asked| card.picked_folder() == Some(asked))
+                    {
+                        card.folders.retain(|have| *have != gone);
+                        card.asked = None;
+                        card.picked = None;
+                    }
                 }
                 cx.notify();
             }
@@ -216,7 +276,9 @@ impl Workspace {
         let (id, ink) = match which {
             Chosen::Own => ("assistant-allow-own".to_string(), theme.text_faint),
             Chosen::Project(at) => (format!("assistant-allow-folder-{at}"), theme.text_dim),
+            Chosen::Another => ("assistant-allow-another".to_string(), theme.text_dim),
         };
+        let glyph_of = if matches!(which, Chosen::Another) { assets::FOLDER_PLUS } else { assets::FOLDER };
         let (title, under) = words;
         let shown = div()
             .id(SharedString::from(id.clone()))
@@ -230,7 +292,7 @@ impl Workspace {
             .cursor_pointer()
             .map(|row| controls::fade_fill(row, design::hover(&theme, Tone::Floating)))
             .when(picked, |row| row.bg(design::hover(&theme, Tone::Floating)))
-            .child(glyph(assets::FOLDER, controls::ICON, ink))
+            .child(glyph(glyph_of, controls::ICON, ink))
             .child(
                 div()
                     .flex_1()
@@ -239,14 +301,15 @@ impl Workspace {
                     .flex_col()
                     .justify_center()
                     .child(div().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(title)))
-                    .child(div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(under))),
+                    .children((!under.is_empty()).then(|| div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(under)))),
             )
             .child(div().flex_none().w(px(controls::ICON_SMALL)).h(px(controls::ICON_SMALL)).children(picked.then(|| glyph(assets::CHECK, controls::ICON_SMALL, theme.text))))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 match which {
                     Chosen::Own => this.assistant_allow_pick_own(cx),
                     Chosen::Project(at) => this.assistant_allow_pick(at, cx),
+                    Chosen::Another => this.assistant_allow_choose_folder(window, cx),
                 }
             }));
         probe::named(shown, move || id).into_any_element()
@@ -267,12 +330,15 @@ impl Workspace {
             let words = (tr!("No Project").to_string(), tr!("It works in a folder of its own").to_string());
             self.assistant_allow_row(Chosen::Own, words, card.own_picked, cx)
         });
+        // The system's own dialog for a folder that none of the rows is stands last, as it does in the sheet; a window of another Computer has no such dialog for that Computer's folders.
+        let another = self.machine.is_none().then(|| self.assistant_allow_row(Chosen::Another, (tr!("Choose another folder\u{2026}").to_string(), String::new()), false, cx));
         let rows: Vec<gpui_kit::AnyElement> = own
             .into_iter()
             .chain(card.folders.iter().enumerate().map(|(at, folder)| {
                 let words = (self.config.project_label(folder), place_of(folder, home.as_deref(), PLACE_MOST));
                 self.assistant_allow_row(Chosen::Project(at), words, card.picked == Some(at), cx)
             }))
+            .chain(another)
             .collect();
         let list = div().id("assistant-allow-rows").flex().flex_col().max_h(px(ROW * SHOWN)).overflow_y_scroll().children(rows);
 
