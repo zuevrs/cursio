@@ -1,0 +1,305 @@
+//! A settings transfer and its undo when a program holds the file that keeps the way back (`settings-transfer-undo.json`). A scanner, an indexer or a backup that has the file open for reading, and has not let others delete it, can read it,
+//! and Windows does not let it be taken away, or have another file put over it, for as long as that lasts. The undo then put the keys back, could not take the way back away, said nothing of it and counted the keys as done. Asked again it found the way
+//! back there and used it once more, and counted the same keys as changed after the transfer. A transfer that was refused after its way back was kept left that one in the place of the one before it, unsaid, when it could not take it away either.
+//!
+//! The tests of `held` hold the file as such a program does, with a real handle on the real file, and say what a person meets: the words, the settings file, the way back and the state folder. A hold is Windows's own, so they are Windows's alone. The
+//! words that an undo and a refused transfer say of a way back that stays are made by the code for every system, and are tested for every system at the top.
+
+use super::apply::{self, Fault};
+
+/// Why a record could not be taken away, as a person is told: one cause for every test below.
+const WHY: &str = "another program is using it";
+
+/// What is said of a record that stays, after what was done.
+const LEFT: &str = "What was kept for taking it back could not be taken away (another program is using it).";
+
+#[test]
+fn an_undo_whose_way_back_stays_says_how_many_keys_are_back_and_how_many_were_left_and_then_why() {
+    assert_eq!(apply::undone_words(2, 1, WHY), format!("Put back 2 settings. 1 was changed after the transfer and is left as it is. {LEFT}"));
+    assert_eq!(apply::undone_words(1, 2, WHY), format!("Put back 1 setting. 2 were changed after the transfer and are left as they are. {LEFT}"));
+    assert_eq!(apply::undone_words(3, 0, WHY), format!("Put back 3 settings. {LEFT}"));
+    // A count of none is not said: a retry whose keys were all put back by the try before it says what was left and why and no `Put back 0 settings.`, and an undo that had nothing to do says only why.
+    assert_eq!(apply::undone_words(0, 2, WHY), format!("2 were changed after the transfer and are left as they are. {LEFT}"));
+    assert_eq!(apply::undone_words(0, 0, WHY), LEFT);
+}
+
+#[test]
+fn a_refused_transfer_whose_way_back_stays_says_what_refused_it_and_then_that_the_way_back_stays() {
+    let refused = "cannot write C:/home/config.toml: the disk is full; nothing was changed";
+    assert_eq!(apply::refused(refused.to_string(), Some(WHY.to_string())), Fault::Words(format!("{refused}. {LEFT}")));
+    // The mark that ends what refused it is not said twice.
+    assert_eq!(apply::refused(format!("{refused}."), Some(WHY.to_string())), Fault::Words(format!("{refused}. {LEFT}")));
+    // Where nothing stays a refusal is told as it was: its own words, and for the file that changed since the preview the fault that says to open it again.
+    assert_eq!(apply::refused(refused.to_string(), None), Fault::Words(refused.to_string()));
+    let changed = "C:/home/config.toml the settings file changed after the preview was made";
+    assert_eq!(apply::refused(changed.to_string(), None), Fault::Changed);
+    assert_eq!(apply::refused(changed.to_string(), Some(WHY.to_string())), Fault::Words(format!("{}. {LEFT}", Fault::Changed.words())), "what stays is told after it, and the refusal in the words that a person is given for it");
+}
+
+#[cfg(windows)]
+mod held {
+    use super::super::apply::{self, Fault, Undone};
+    use super::super::fixtures_tests::{Place, doc_text};
+    use super::super::preview::Preview;
+    use super::{LEFT, WHY};
+    use crate::testkit::atomic_file::kit::{DISK_FULL, WRITE_CUT, WriteCut};
+    use std::fs::{File, OpenOptions};
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use std::path::Path;
+    use toml::Value;
+
+    /// What the transfer brings: two keys of the look.
+    const INCOMING: &str = "[appearance]\ntheme = \"nord\"\nui_scale = 110\n";
+
+    /// What a newer transfer brings: the same look and another size, so that its way back is not the way back of the first.
+    const LATER: &str = "[appearance]\ntheme = \"nord\"\nui_scale = 125\n";
+
+    /// A file that the transfer changes, with words of its own that an undo must leave.
+    const FIRST: &str = "# the first file\ntheme = \"dark\"\nui_scale = 100\nlocal_note = \"first\"\n";
+
+    /// A file with values that are neither.
+    const OTHER: &str = "# the second file\ntheme = \"light\"\nui_scale = 90\nlocal_note = \"second\"\n";
+
+    /// What the way back is kept as in the state folder.
+    const RECORD: &str = "settings-transfer-undo.json";
+
+    /// `FILE_SHARE_READ` of Windows: others may read the file, and none may write it, delete it or put a file over it.
+    const SHARE_READ: u32 = 1;
+
+    /// A program that has the file open for reading and has not let others delete it: what a scanner, an indexer or a backup is to a file that it reads. The file can be read and cannot be taken away. It lets go when the handle is dropped.
+    fn hold_for_reading(path: &Path) -> File {
+        OpenOptions::new().read(true).share_mode(SHARE_READ).open(path).expect("the file is held")
+    }
+
+    /// A program that has the file open and lets nobody else open it at all.
+    fn hold_exclusively(path: &Path) -> File {
+        OpenOptions::new().read(true).share_mode(0).open(path).expect("the file is held")
+    }
+
+    fn text(place: &Place) -> String {
+        place.text().expect("the file is there")
+    }
+
+    fn at(place: &Place, key: &str) -> Option<Value> {
+        let all: toml::Table = toml::from_str(&text(place)).expect("the file is TOML");
+        all.get(key).cloned()
+    }
+
+    /// A second settings file that keeps its way back in the state folder of `first`.
+    fn sharing_with(first: &Place, text: Option<&str>) -> Place {
+        Place { data: first.data.clone(), ..Place::new(text) }
+    }
+
+    /// The transfer is made to the file of `place`.
+    fn transfer(place: &Place) {
+        let now = place.text();
+        let preview = Preview::build(&doc_text(INCOMING, "mac"), now.as_deref(), None).expect("the file is previewed");
+        apply::apply_in(&place.config, &place.data, &preview).expect("applies");
+    }
+
+    /// A newer transfer to the file of `place`, made from the file as it is now.
+    fn later(place: &Place) -> Preview {
+        Preview::build(&doc_text(LATER, "mac"), place.text().as_deref(), None).expect("the file is previewed")
+    }
+
+    /// The way back as it is kept in the state folder `data`.
+    fn kept_way_back(data: &Path) -> String {
+        std::fs::read_to_string(data.join(RECORD)).expect("a way back is kept")
+    }
+
+    /// What is in the state folder `data`, by name.
+    fn names_in(data: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(data).expect("the state folder is there").flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    }
+
+    /// What is told of the record when it is asked to be taken away while it is held: what the system says of this very removal, which does nothing where it is refused.
+    fn why_it_cannot_be_taken_away(record: &Path) -> String {
+        let error = std::fs::remove_file(record).expect_err("a record that is held is not taken away");
+        crate::io_words::why_at(record, &error)
+    }
+
+    /// What is told of the record when it is asked to be read while it is held so that nobody can.
+    fn why_it_cannot_be_read(record: &Path) -> String {
+        let error = std::fs::read_to_string(record).expect_err("a record that is held so cannot be read");
+        crate::io_words::cannot_at("read", record, &error)
+    }
+
+    /// The next write on this thread lets `skip` writes go through, and is then cut: the new file keeps `kept` bytes and the disk says that it is full.
+    fn cut_after(skip: usize, kept: u64) {
+        WRITE_CUT.with(|slot| slot.set(Some(WriteCut { skip, kept, code: DISK_FULL })));
+    }
+
+    /// Whether a write met the cut (and took it): a cut that no write reached shows nothing, and is taken off so that it is not met by whatever comes next.
+    fn was_met() -> bool {
+        WRITE_CUT.with(std::cell::Cell::take).is_none()
+    }
+
+    #[test]
+    fn the_cause_that_a_person_is_told_of_a_held_record_is_that_a_program_is_using_it() {
+        let place = Place::new(Some(FIRST));
+        transfer(&place);
+        let record = place.data.join(RECORD);
+        let held = hold_for_reading(&record);
+        assert_eq!(why_it_cannot_be_taken_away(&record), WHY, "what a held record is told as, so that the tests below are about the words and not the cause");
+        drop(held);
+    }
+
+    #[test]
+    fn an_undo_whose_way_back_is_held_puts_the_keys_back_and_says_that_the_way_back_stays() {
+        let place = Place::new(Some(FIRST));
+        transfer(&place);
+        let (record, kept) = (place.data.join(RECORD), kept_way_back(&place.data));
+        let held = hold_for_reading(&record);
+        let result = apply::undo_in(&place.config, &place.data);
+        // The keys are back, and what was done and what was not is told together, as what stops an undo is: a count of an undo that is done would hide that the way back stays.
+        assert_eq!(result, Err(Fault::Words(format!("Put back 2 settings. {LEFT}"))));
+        assert_eq!((at(&place, "theme"), at(&place, "ui_scale")), (Some(Value::String("dark".into())), Some(Value::Integer(100))), "the keys are back");
+        let now = text(&place);
+        assert!(now.contains("# the first file") && now.contains("local_note = \"first\""), "the words of the file are as they were:\n{now}");
+        assert_eq!(kept_way_back(&place.data), kept, "the way back is as it was, for the next try");
+        assert_eq!(names_in(&place.data), [RECORD], "nothing else is left in the state folder");
+        drop(held);
+    }
+
+    #[test]
+    fn an_undo_asked_again_while_the_way_back_is_held_leaves_what_the_person_changed_and_is_done_when_it_is_let_go_of() {
+        let place = Place::new(Some(FIRST));
+        transfer(&place);
+        let (record, kept) = (place.data.join(RECORD), kept_way_back(&place.data));
+        let held = hold_for_reading(&record);
+        assert!(matches!(apply::undo_in(&place.config, &place.data), Err(Fault::Words(_))), "the first ask puts the keys back and says that the way back stays");
+        // The person opens it again and changes the file: a value of their own, and a line.
+        place.edit(|now| now.replace("theme = \"dark\"", "theme = \"mine\"") + "# changed after the undo\n");
+        let edited = text(&place);
+        // Asked again, neither key says what the transfer wrote, so none is put back, and it is told what was left and why, with no count of none.
+        let again = Fault::Words(format!("2 were changed after the transfer and are left as they are. {LEFT}"));
+        assert_eq!(apply::undo_in(&place.config, &place.data), Err(again.clone()), "the second ask");
+        assert_eq!(apply::undo_in(&place.config, &place.data), Err(again), "and the third says the same");
+        assert_eq!((text(&place), kept_way_back(&place.data)), (edited.clone(), kept), "what they changed is theirs and so is every other line, and the way back is as it was");
+        // The program lets go: the next ask takes the way back away, and is told as an undo that is done.
+        drop(held);
+        assert_eq!(apply::undo_in(&place.config, &place.data), Ok(Undone { restored: 0, kept: 2 }));
+        assert_eq!(text(&place), edited, "the file is as they left it");
+        assert!(names_in(&place.data).is_empty(), "the way back is gone");
+        assert_eq!(apply::undo_in(&place.config, &place.data), Err(Fault::NothingToUndo), "and it is used once");
+    }
+
+    #[test]
+    fn a_newer_transfer_waits_for_the_program_that_holds_the_way_back_and_is_made_when_it_lets_go() {
+        let place = Place::new(Some(FIRST));
+        transfer(&place);
+        let record = place.data.join(RECORD);
+        let held = hold_for_reading(&record);
+        assert!(matches!(apply::undo_in(&place.config, &place.data), Err(Fault::Words(_))), "the undo says that the way back stays");
+        let (file, kept) = (text(&place), kept_way_back(&place.data));
+        // The way back cannot be put over, and a file that cannot be taken back is never written: the transfer is refused, with nothing written and nothing left beside the way back.
+        let refused = apply::apply_in(&place.config, &place.data, &later(&place));
+        let Err(Fault::Words(said)) = refused else { panic!("a transfer whose way back cannot be kept is told in words: {refused:?}") };
+        assert!(said.contains("cannot keep how to take it back"), "{said}");
+        assert_eq!((text(&place), kept_way_back(&place.data), names_in(&place.data)), (file, kept.clone(), vec![RECORD.to_string()]));
+        // Let go of, it is made, and its way back is its own: the one that stayed is not used for it and does not take it back.
+        drop(held);
+        apply::apply_in(&place.config, &place.data, &later(&place)).expect("applies once the way back can be put over");
+        assert_ne!(kept_way_back(&place.data), kept, "the way back is the newer transfer's");
+        assert_eq!(apply::undo_in(&place.config, &place.data), Ok(Undone { restored: 2, kept: 0 }));
+        assert_eq!((at(&place, "theme"), at(&place, "ui_scale")), (Some(Value::String("dark".into())), Some(Value::Integer(100))));
+        assert_eq!(apply::undo_in(&place.config, &place.data), Err(Fault::NothingToUndo));
+    }
+
+    #[test]
+    fn another_settings_file_is_neither_undone_nor_changed_by_the_way_back_that_is_held_for_the_first() {
+        let first = Place::new(Some(FIRST));
+        let second = sharing_with(&first, Some(OTHER));
+        transfer(&first);
+        let record = first.data.join(RECORD);
+        let (kept, held) = (kept_way_back(&first.data), hold_for_reading(&record));
+        // The way back is the first file's: the second is refused as it always was, and a transfer to it waits for the program, as one to the first does.
+        assert_eq!(apply::undo_in(&second.config, &second.data), Err(Fault::OtherFile));
+        let refused = apply::apply_in(&second.config, &second.data, &later(&second));
+        let Err(Fault::Words(said)) = refused else { panic!("a transfer whose way back cannot be kept is told in words: {refused:?}") };
+        assert!(said.contains("cannot keep how to take it back"), "{said}");
+        assert_eq!((text(&second), kept_way_back(&first.data)), (OTHER.to_string(), kept), "the second file is not written, and the way back is the first's, as it was");
+        // The first file is undone, and told that the way back stays.
+        let undone = apply::undo_in(&first.config, &first.data);
+        assert_eq!(undone, Err(Fault::Words(format!("Put back 2 settings. {LEFT}"))));
+        drop(held);
+        // The second file is transferred to once the program lets go, and the way back is then the second's: the first file does not take it back, and the second does, once.
+        apply::apply_in(&second.config, &second.data, &later(&second)).expect("applies");
+        assert_eq!(apply::undo_in(&first.config, &first.data), Err(Fault::OtherFile));
+        assert_eq!(apply::undo_in(&second.config, &second.data), Ok(Undone { restored: 2, kept: 0 }));
+        assert_eq!((text(&first).contains("theme = \"dark\""), text(&second)), (true, OTHER.to_string()), "each file is as it was");
+    }
+
+    #[test]
+    fn a_way_back_that_a_program_lets_nobody_read_is_told_and_neither_an_undo_nor_a_transfer_changes_anything() {
+        let place = Place::new(Some(FIRST));
+        transfer(&place);
+        let (record, kept, made) = (place.data.join(RECORD), kept_way_back(&place.data), text(&place));
+        let held = hold_exclusively(&record);
+        let reason = why_it_cannot_be_read(&record);
+        assert_eq!(apply::undo_in(&place.config, &place.data), Err(Fault::Words(reason.clone())), "a way back that cannot be read is told as that, and is not nothing to take back");
+        let refused = apply::apply_in(&place.config, &place.data, &later(&place));
+        let Err(Fault::Words(said)) = refused else { panic!("a way back that cannot be read is told in words: {refused:?}") };
+        assert!(said.ends_with(&reason), "it says why the way back could not be read: {said}");
+        assert_eq!(text(&place), made, "the file is as it was");
+        assert_eq!(names_in(&place.data), [RECORD], "nothing is added to the state folder");
+        drop(held);
+        assert_eq!(kept_way_back(&place.data), kept, "the way back is as it was");
+        assert_eq!(apply::undo_in(&place.config, &place.data), Ok(Undone { restored: 2, kept: 0 }), "it is used once the program lets go");
+    }
+
+    #[test]
+    fn an_undo_whose_write_is_cut_while_the_way_back_is_held_changes_nothing_and_is_done_whole_when_asked_again() {
+        let place = Place::new(Some(FIRST));
+        transfer(&place);
+        let (record, kept, made) = (place.data.join(RECORD), kept_way_back(&place.data), text(&place));
+        let held = hold_for_reading(&record);
+        cut_after(0, 3);
+        let result = apply::undo_in(&place.config, &place.data);
+        assert!(was_met(), "the write was not cut, so this shows nothing: {result:?}");
+        let Err(Fault::Words(said)) = result else { panic!("a write that the disk cuts is told in words: {result:?}") };
+        assert!(said.contains("the disk is full") && !said.contains("Put back"), "{said}");
+        assert_eq!((text(&place), kept_way_back(&place.data), names_in(&place.data)), (made, kept, vec![RECORD.to_string()]), "nothing is written, and nothing is left beside the way back");
+        drop(held);
+        assert_eq!(apply::undo_in(&place.config, &place.data), Ok(Undone { restored: 2, kept: 0 }), "asked again, it is done whole");
+        assert!(names_in(&place.data).is_empty(), "and the way back is gone");
+    }
+
+    #[test]
+    fn a_record_that_is_held_is_taken_away_by_no_one_and_the_cause_is_told_to_the_one_that_asked() {
+        let place = Place::new(None);
+        std::fs::create_dir_all(&place.data).expect("the state folder is made");
+        let record = place.data.join(RECORD);
+        let (earlier, kept, newer) = ("the way back of the first transfer", "the way back of the refused one", "the way back of a transfer that was made since");
+        let read = || std::fs::read_to_string(&record).expect("the record is there");
+        // One that is held and is a newer transfer's is not the asker's to take away, and nothing is wrong with it.
+        std::fs::write(&record, newer).unwrap();
+        let held = hold_for_reading(&record);
+        assert_eq!(apply::use_up(&record, kept), Ok(()));
+        assert_eq!(apply::give_back(&record, Some(earlier.as_bytes()), kept), Ok(()));
+        assert_eq!(read(), newer);
+        drop(held);
+        // The one that the undo used, held: it stays, and the cause is told.
+        std::fs::write(&record, kept).unwrap();
+        let held = hold_for_reading(&record);
+        let why = why_it_cannot_be_taken_away(&record);
+        assert_eq!(apply::use_up(&record, kept), Err(why.clone()));
+        // The one that a refused transfer kept, held: the earlier one cannot be put back, nor can this one be taken away, and neither is made of it; the cause is told.
+        assert_eq!(apply::give_back(&record, Some(earlier.as_bytes()), kept), Err(why.clone()));
+        assert_eq!(apply::give_back(&record, None, kept), Err(why));
+        assert_eq!(read(), kept, "it stays as it was");
+        // Let go of, it is given back as it always was.
+        drop(held);
+        assert_eq!(apply::give_back(&record, Some(earlier.as_bytes()), kept), Ok(()));
+        assert_eq!(read(), earlier);
+        // Held so that nobody can read it, it cannot be told whose it is: it is left, and the cause is told.
+        let held = hold_exclusively(&record);
+        let reason = crate::io_words::why_at(&record, &std::fs::read(&record).expect_err("a record that is held so cannot be read"));
+        assert_eq!(apply::use_up(&record, earlier), Err(reason.clone()));
+        assert_eq!(apply::give_back(&record, None, earlier), Err(reason));
+        drop(held);
+        assert_eq!(read(), earlier, "it stays as it was");
+    }
+}

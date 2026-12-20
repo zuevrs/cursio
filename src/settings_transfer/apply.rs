@@ -26,6 +26,11 @@
 //! The earlier one can be put back only if it was read, so it is read before it is replaced (`earlier_way_back`), and one that is there and cannot be read (shut to this person, held by another program, a folder where the file should be) is not replaced: the
 //! apply is refused before anything is written, and says what could not be read. Only a record that is not there (or a state folder that is not a folder) is no way back. An undo is told the same way: a record that cannot be read is not "nothing to take back", it is
 //! left where it is, and the words say what could not be read. An undo takes away the record that it used only while it is still the one that it read (`use_up`): another is a newer transfer's.
+//!
+//! A record that cannot be taken away (a program holds it: Windows does not let a file go, or take another's place, while another program has it open without leave to delete it) is not silently left. Nothing is written to the folder to mark it as used, since what cannot
+//! be taken away cannot be written over either, so the record stays and would put the keys back again if the undo were asked once more. The undo says so, after the keys that it put back and the ones that it left, in the place of the count that it would say when it is done
+//! (`Fault::Words`, as the sibling import tells a record that stays): the words that say how many keys are back tell a part of an undo from none, which is told as what stopped it. A refused transfer says it the same way after what refused it, when the way back that it kept
+//! cannot be taken away or the one before it cannot be put back (`give_back`, `refused`). A newer transfer is refused while the record is held (it cannot be put over), and made when the program lets go, which is the recovery.
 
 use super::allow;
 use super::keys::SAFE_ACTIONS;
@@ -215,15 +220,16 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, preview: &Preview) -> Resul
         Ok(Some(after))
     });
     // A way back that was kept for a write that did not happen would say that a transfer was made, and it has taken the place of the one of the transfer before it: a file that was never written is as it was, and so is the way back.
+    let mut stuck = None;
     if !matches!(result, Ok(install::Wrote::Changed { .. }))
         && let Some(kept) = &kept
     {
-        give_back(&record, kept.earlier.as_deref(), &kept.text);
+        stuck = give_back(&record, kept.earlier.as_deref(), &kept.text).err();
     }
     match result {
         Ok(install::Wrote::Nothing) => Err(Fault::Nothing),
         Ok(install::Wrote::Changed { backup }) => Ok(Applied { rows: preview.ticked(), backup }),
-        Err(problem) => Err(if problem.ends_with(CHANGED) { Fault::Changed } else { Fault::Words(problem) }),
+        Err(problem) => Err(refused(problem, stuck)),
     }
 }
 
@@ -268,17 +274,65 @@ fn is_not_there(error: &std::io::Error) -> bool {
 /// the one that was kept: any other is a newer transfer's, and is neither taken away nor put over by an older one, and a record that cannot be read now is left too, since it cannot be told whose it is. Where the earlier one cannot be put back (the disk
 /// is full) none is left, as there is none after a first transfer that is refused. One that could not be read is never met here: the apply is refused before it is replaced (`earlier_way_back`).
 /// The look and the step that follows it are made under the turn of the state folder, which the apply that calls this holds already: a newer transfer is not made between them, so it is neither put over nor taken away.
-pub(super) fn give_back(record: &Path, earlier: Option<&[u8]>, kept: &str) {
+/// What cannot be done is told, as the cause in words (`io_words::why_at`): the record that this apply kept stays where it is when it cannot be read (it cannot be told whose it is) or taken away (a program holds it), and the way back of the transfer
+/// before it is then not what is in the folder, which is what the apply that was refused has to say after what refused it (`left_over`).
+pub(super) fn give_back(record: &Path, earlier: Option<&[u8]>, kept: &str) -> Result<(), String> {
     let _turn = install::hold(record);
-    if std::fs::read(record).ok().as_deref() != Some(kept.as_bytes()) {
-        return;
+    match std::fs::read(record) {
+        Ok(now) if now == kept.as_bytes() => {}
+        // Another is there, from a newer transfer; or none is, since it was used or taken away: nothing of it is this one's to do.
+        Ok(_) => return Ok(()),
+        Err(error) if is_not_there(&error) => return Ok(()),
+        Err(error) => return Err(crate::io_words::why_at(record, &error)),
     }
     if let Some(earlier) = earlier
         && crate::atomic_file::write(record, earlier, crate::atomic_file::Mode::Usual).is_ok()
     {
-        return;
+        return Ok(());
     }
-    let _ = std::fs::remove_file(record);
+    take_away(record)
+}
+
+/// Takes the record away. One that is not there, or whose state folder is not a folder, is as good as taken away. What stops it is a program that holds the file: Windows refuses to take away, or to put a file over, one that another program has open and has not
+/// let others delete (a scanner, an indexer or a backup that is reading it). That is told, as the cause in words, and not left unsaid: the record that stays is a way back that would be used again.
+fn take_away(record: &Path) -> Result<(), String> {
+    match std::fs::remove_file(record) {
+        Err(error) if !is_not_there(&error) => Err(crate::io_words::why_at(record, &error)),
+        _ => Ok(()),
+    }
+}
+
+/// What is said of a record that stays after the keys were put back, or after a transfer that was refused: it could not be taken away, and why. The cause is `io_words`'s, and goes in the sentence as it goes after a colon elsewhere.
+fn left_over(why: &str) -> String {
+    tr_f!("What was kept for taking it back could not be taken away ({why}).", why = why)
+}
+
+/// What an undo says when its record stays: the keys that it put back and the ones that it left, as the window says them when an undo is done, and then `left_over`. A count of none is not said, so that a retry that has nothing to put back (the first try put everything
+/// back already) says only what was left and why, and never `Put back 0 settings.`
+pub(super) fn undone_words(restored: usize, kept: usize, why: &str) -> String {
+    let mut said = Vec::new();
+    if restored > 0 {
+        said.push(tr_n!(restored, "Put back {n} setting.", "Put back {n} settings."));
+    }
+    if kept > 0 {
+        said.push(tr_n!(kept, "{n} was changed after the transfer and is left as it is.", "{n} were changed after the transfer and are left as they are."));
+    }
+    said.push(left_over(why));
+    said.join(" ")
+}
+
+/// What an apply that was refused says: why it was, and when the way back that it kept stays in the folder (`give_back`), that too. A refusal of the kind that says to open the file again (`Fault::Changed`) is told as it was when nothing stays, and in the words
+/// that a person is given for it when something does.
+pub(super) fn refused(problem: String, stuck: Option<String>) -> Fault {
+    let changed = problem.ends_with(CHANGED);
+    match stuck {
+        None if changed => Fault::Changed,
+        None => Fault::Words(problem),
+        Some(why) => {
+            let said = if changed { Fault::Changed.words() } else { problem };
+            Fault::Words(format!("{}. {}", said.trim_end_matches('.'), left_over(&why)))
+        }
+    }
 }
 
 /// What an undo goes by: the place that the file it is asked of reaches, which is the place that the way back was kept for and where it is written, and the keys to put back there. `text` is the record as it was read, which is what it
@@ -291,11 +345,17 @@ struct WayBack {
 
 /// Takes away the record that an undo used, only while the one in the folder is still the text that it read: the state folder is one for every settings file, and another is a newer transfer's (to this file or to another), which is not
 /// this one's to take away. A record that cannot be read now is left too, as it cannot be told which it is. The look and the removal are made under the turn of the state folder: a newer transfer is not made between them, and its way back is not
-/// the one that is taken away.
-pub(super) fn use_up(record: &Path, used: &str) {
+/// the one that is taken away. A record that is left because it cannot be read or taken away is told, as the cause in words, and an undo says so after the keys that it put back (`undone_words`): by then they are back, and what stays is a record that
+/// would put them back again, and that a newer transfer cannot be put over while a program holds it.
+pub(super) fn use_up(record: &Path, used: &str) -> Result<(), String> {
     let _turn = install::hold(record);
-    if std::fs::read(record).ok().as_deref() == Some(used.as_bytes()) {
-        let _ = std::fs::remove_file(record);
+    match std::fs::read(record) {
+        Ok(now) if now == used.as_bytes() => take_away(record),
+        // Another is there, from a newer transfer: it is not this one's to take away, and nothing is wrong.
+        Ok(_) => Ok(()),
+        // None is there (it was used, or taken away since).
+        Err(error) if is_not_there(&error) => Ok(()),
+        Err(error) => Err(crate::io_words::why_at(record, &error)),
     }
 }
 
@@ -378,11 +438,12 @@ pub fn undo_in(config_file: &Path, undo_dir: &Path) -> Result<Undone, Fault> {
     match result {
         // Nothing was written, and the way back is still the one of the file it is for.
         Ok(_) if moved => Err(Fault::OtherFile),
-        // The record is the last transfer's: it is gone once it has been used, whatever it found, unless a newer transfer has taken its place since it was read.
-        Ok(_) => {
-            use_up(&record_file(undo_dir), &back.text);
-            Ok(Undone { restored, kept })
-        }
+        // The record is the last transfer's: it is gone once it has been used, whatever it found, unless a newer transfer has taken its place since it was read. One that stays (a program holds it) is told after what was done: the keys are
+        // back, so what is said is what was put back and what was left and then why the record stays, and the window shows it as it shows what stopped an undo.
+        Ok(_) => match use_up(&record_file(undo_dir), &back.text) {
+            Ok(()) => Ok(Undone { restored, kept }),
+            Err(why) => Err(Fault::Words(undone_words(restored, kept, &why))),
+        },
         Err(problem) => Err(Fault::Words(problem)),
     }
 }

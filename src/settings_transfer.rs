@@ -42,6 +42,8 @@ mod preview_tests;
 #[cfg(test)]
 mod target_tests;
 #[cfg(test)]
+mod undo_held_tests;
+#[cfg(test)]
 mod undo_race_tests;
 #[cfg(test)]
 mod undo_target_tests;

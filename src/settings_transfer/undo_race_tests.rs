@@ -437,27 +437,28 @@ fn a_way_back_is_given_back_only_while_it_is_the_one_that_the_refused_transfer_k
     let record = place.data.join(RECORD);
     let (earlier, kept, newer) = ("the way back of the first transfer", "the way back of the refused one", "the way back of a transfer that was made since");
     let now = || std::fs::read_to_string(&record).ok();
+    // Mended to the new fact: `give_back` says whether anything stops it (`undo_held_tests` has the cases that something does), and nothing does in any of these.
     // The one that was kept is there: it is taken away, and the earlier one is put back.
     std::fs::write(&record, kept).unwrap();
-    apply::give_back(&record, Some(earlier.as_bytes()), kept);
+    apply::give_back(&record, Some(earlier.as_bytes()), kept).expect("nothing stops it");
     assert_eq!(now().as_deref(), Some(earlier));
     // There was none before it: none is left.
     std::fs::write(&record, kept).unwrap();
-    apply::give_back(&record, None, kept);
+    apply::give_back(&record, None, kept).expect("nothing stops it");
     assert_eq!(now(), None);
     // Another one is there, from a newer transfer: it is neither taken away nor put over.
     std::fs::write(&record, newer).unwrap();
-    apply::give_back(&record, Some(earlier.as_bytes()), kept);
-    apply::give_back(&record, None, kept);
+    apply::give_back(&record, Some(earlier.as_bytes()), kept).expect("nothing stops it");
+    apply::give_back(&record, None, kept).expect("nothing stops it");
     assert_eq!(now().as_deref(), Some(newer));
     // None is there (it was used, or taken away since): the earlier one is not made again.
     std::fs::remove_file(&record).unwrap();
-    apply::give_back(&record, Some(earlier.as_bytes()), kept);
+    apply::give_back(&record, Some(earlier.as_bytes()), kept).expect("nothing stops it");
     assert_eq!(now(), None);
     // The earlier one cannot be written back: none is left, and not the one that was kept.
     std::fs::write(&record, kept).unwrap();
     cut_after(0, 0);
-    apply::give_back(&record, Some(earlier.as_bytes()), kept);
+    apply::give_back(&record, Some(earlier.as_bytes()), kept).expect("nothing stops it: the one that was kept is taken away");
     assert!(was_met(), "the write was not cut, so this shows nothing");
     assert_eq!(now(), None);
 }
@@ -675,22 +676,24 @@ fn a_way_back_that_was_used_is_taken_away_only_while_it_is_the_one_that_was_read
     let record = place.data.join(RECORD);
     let (used, newer) = ("the way back that the undo read", "the way back of a transfer that was made since");
     let now = || std::fs::read_to_string(&record).ok();
+    // Mended to the new fact: `use_up` says whether anything stops it (`undo_held_tests` has the cases that something does), and nothing does in the first three.
     // The one that was read is there: it is taken away.
     std::fs::write(&record, used).unwrap();
-    apply::use_up(&record, used);
+    apply::use_up(&record, used).expect("nothing stops it");
     assert_eq!(now(), None);
     // Another is there, from a newer transfer (to this file or to another one that shares the folder): it stays.
     std::fs::write(&record, newer).unwrap();
-    apply::use_up(&record, used);
+    apply::use_up(&record, used).expect("nothing is wrong with a record of a newer transfer");
     assert_eq!(now().as_deref(), Some(newer));
     // None is there (it was used, or taken away since): nothing is made of it.
     std::fs::remove_file(&record).unwrap();
-    apply::use_up(&record, used);
+    apply::use_up(&record, used).expect("nothing is wrong with a record that is not there");
     assert_eq!(now(), None);
-    // A folder is there where the record was: it and what is in it are left.
+    // A folder is there where the record was: it and what is in it are left, and what the system says of reading it is said.
     std::fs::create_dir(&record).unwrap();
     std::fs::write(record.join("inside.txt"), "something of someone's").unwrap();
-    apply::use_up(&record, used);
+    let why = crate::io_words::why_at(&record, &std::fs::read(&record).expect_err("a folder is not read"));
+    assert_eq!(apply::use_up(&record, used), Err(why));
     assert_eq!(std::fs::read_to_string(record.join("inside.txt")).ok().as_deref(), Some("something of someone's"));
 }
 
@@ -734,7 +737,7 @@ fn an_undo_takes_the_way_back_it_used_away_only_when_the_turn_of_the_state_folde
     assert_eq!(std::fs::read_to_string(&record).ok().as_deref(), Some(used), "the way back is as it was");
     drop(turn);
     heard.recv_timeout(crate::testkit::slack_for(DONE_IN)).expect("the turn was not given to the undo when the thread that had it let go");
-    one.join().expect("the undo ends");
+    one.join().expect("the undo ends").expect("nothing stops it from taking the way back away");
     assert!(!record.exists(), "it takes the way back that it used away once the turn is its own");
 }
 
@@ -755,7 +758,7 @@ fn a_refused_transfer_takes_its_own_way_back_away_only_when_the_turn_of_the_stat
     assert_eq!(std::fs::read_to_string(&record).ok().as_deref(), Some(kept), "the way back is as it was");
     drop(turn);
     heard.recv_timeout(crate::testkit::slack_for(DONE_IN)).expect("the turn was not given to the refused transfer when the thread that had it let go");
-    one.join().expect("the refused transfer ends");
+    one.join().expect("the refused transfer ends").expect("nothing stops it from taking its way back away");
     assert!(!record.exists(), "it takes its way back away once the turn is its own");
 }
 

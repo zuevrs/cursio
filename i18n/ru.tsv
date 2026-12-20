@@ -4248,6 +4248,7 @@ Your settings changed while this was open, so nothing was written. Open the file
 cannot keep how to take it back: {why}	не удалось сохранить данные для отката: {why}
 it cannot be told which file the settings are in	нельзя определить, в каком файле лежат настройки
 what was kept for taking it back cannot be read ({place})	данные для отката не читаются ({place})
+What was kept for taking it back could not be taken away ({why}).	Данные для отката не удалось убрать ({why}).
 A setting in this file holds another table, which a settings file never does	Настройка в этом файле содержит вложенную таблицу, а в файле настроек такого не бывает
 The start of this file does not say what it is	Начало этого файла не говорит, что это за файл
 This file cannot be read as a settings file	Этот файл нельзя прочитать как файл настроек
