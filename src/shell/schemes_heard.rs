@@ -67,9 +67,11 @@ impl Shell {
         for problem in theme::custom::reload(&dir) {
             eprintln!("cursio: a look in the folder of looks: {problem}");
         }
-        let (mut fresh, _) = Config::load();
-        crate::app::apply_environment(&mut fresh);
-        if fresh.theme != self.config.theme {
+        // The file is read as the poll reads it, and a file with a mistake in it names no look: the theme in use stays (the poll tells the mistake, and
+        // the defaults that the start would make of such a file are not what to put on a window that is open).
+        if let Ok(fresh) = settings_read::settings_file_now(crate::termfont::installed(cx))
+            && fresh.theme != self.config.theme
+        {
             let mut config = self.config.clone();
             config.theme = fresh.theme;
             self.apply_config(config, window, cx);

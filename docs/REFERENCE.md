@@ -512,7 +512,7 @@ A project can say more in `.cursio/worktree.toml`:
 
 ### Import from another terminal
 
-Settings, Appearance, *Import settings* (or `cursio import`) opens a dialog, *Import from another terminal*, that brings along, from Ghostty, WezTerm, iTerm2, Alacritty or Terminal.app, the font and its size, the colours, how much is kept above the screen, the Option key and copy on select. The colours become a look of Cursio's own, called "Imported: ...", chosen at once and kept as a file in `schemes/` beside the config. What does not come, such as key bindings, is listed with the reason. Before anything is written the config is copied to `config.toml.cursio-backup-TIME`, and *Undo import* (or `cursio import --undo`) puts it back.
+Settings, Appearance, *Import settings* (or `cursio import`) opens a dialog, *Import from another terminal*, that brings along, from Ghostty, WezTerm, iTerm2, Alacritty or Terminal.app, the font and its size, the colours, how much is kept above the screen, the Option key and copy on select. The colours become a look of Cursio's own, called "Imported: ...", chosen at once and kept as a file in `schemes/` beside the config. What does not come, such as key bindings, is listed with the reason. Before anything is written the config is copied to `config.toml.cursio-backup-TIME`, and *Undo import* (or `cursio import --undo`) puts it back. If you saved `config.toml` with a mistake in it since, whether before an undo or between two tries of it, the file is left as you saved it, the window keeps the settings it has and says what is wrong with the file, with its line and column, as it does for any change that you make by hand, and the settings are taken up within a second of the mistake being mended.
 
 ```sh
 cursio import

@@ -135,6 +135,8 @@ mod thread_offers_tests;
 mod rail_reply_trip_tests;
 // The folder of the looks that a person writes by hand is listened to while the window is open (build101 t3).
 mod schemes_heard;
+// How the window that is open reads the settings file when an import or the folder of looks says that it may have changed: as the poll reads it, and a file with a mistake in it leaves the settings in use.
+mod settings_read;
 // The windows that follow the system between two looks of the person's own (`build104` t1).
 mod system_look;
 #[cfg(all(test, feature = "offscreen"))]
@@ -283,6 +285,9 @@ mod end_asked_tests;
 // How many more looks have a mistake: the count says its verb and its noun in English and in Russian.
 #[cfg(all(test, feature = "offscreen"))]
 mod schemes_count_tests;
+// A settings file with a mistake in it, read again for an import that changed files or for the folder of looks: the settings in use stay, the file is left alone and the mistake is told as the poll tells it.
+#[cfg(all(test, feature = "offscreen"))]
+mod settings_mistake_tests;
 // What the fields of the window's Threads and prompt bars have not written when the window is closed is written before it goes.
 #[cfg(all(test, feature = "offscreen"))]
 mod draft_close_tests;
@@ -1824,14 +1829,19 @@ impl Shell {
     }
 
     /// An import was written or taken back: the looks in the folder are read again, and the config as the file says it now
-    /// is taken up, as it is when the settings change it.
+    /// is taken up, as it is when the settings change it. A file with a mistake in it (an edit of a person's that came between an
+    /// undo that stopped and the same undo said again) is not taken up: the settings in use stay, the file is left as it is, and
+    /// the mistake is told as the poll tells it, once, since this look at the file is the one that the poll skips.
     fn after_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for problem in theme::custom::reload(&crate::import::schemes_dir()) {
             eprintln!("cursio: a look in the folder of looks: {problem}");
         }
-        let config = crate::app::reloaded_config();
+        // Marked as seen before it is read: a save that comes between the two is a change that the poll finds.
         self.config_seen = config_stamp();
-        self.apply_config(config, window, cx);
+        match settings_read::settings_file_now(crate::termfont::installed(cx)) {
+            Ok(config) => self.apply_config(config, window, cx),
+            Err(problem) => self.config_trouble(problem, cx),
+        }
     }
 
     // ---- the settings --------------------------------------------------------
@@ -2532,23 +2542,13 @@ impl Shell {
 
     /// What the file said when it was read (`config_file_due`): taken up, or a word of what is wrong with it.
     fn config_file_read(&mut self, read: std::io::Result<String>, window: &mut Window, cx: &mut Context<Self>) {
-        let text = match read {
-            Ok(text) => text,
-            Err(error) => {
-                self.config_trouble(tr_f!("cannot read config.toml: {}; the settings in use stay", crate::io_words::why(&error)), cx);
-                return;
-            }
-        };
-        let mut fresh = match Config::parse(&text) {
+        let fresh = match settings_read::read_settings(read, crate::termfont::installed(cx)) {
             Ok(config) => config,
-            Err(error) => {
-                let at = Config::mistake_in(&text, &error);
-                self.config_trouble(tr_f!("config.toml has a mistake at {at}; the settings in use stay", at = at), cx);
+            Err(problem) => {
+                self.config_trouble(problem, cx);
                 return;
             }
         };
-        crate::app::apply_environment(&mut fresh);
-        fresh.font.settle_for(crate::termfont::installed(cx));
         if fresh == self.config {
             return;
         }
