@@ -360,7 +360,8 @@ fn reading(cx: &mut TestAppContext, path: &Path, token: u64) -> Entity<Thread> {
             item: None,
             fitting: Fitting::Reading(Reading { token, cost: 1 << 20, running: true, views: Vec::new() }),
             drawn: crate::widgets::now(),
-            owner: Owner::Thread(thread.entity_id()),
+            owners: vec![(thread.entity_id(), crate::widgets::now())],
+            elsewhere: None,
             mended: None,
         };
         let pictures = cx.global_mut::<Pictures>();

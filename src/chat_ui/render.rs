@@ -385,8 +385,10 @@ impl ChatView {
         file_chip::keep_root(cx.entity_id(), if self.local { self.agent_root(cx) } else { None });
         // A folder that did not answer in time is looked at again soon, for the files that the Thread's words and offers name (`late_links`).
         self.look_again_for_late_links(cx);
-        // The pictures that the rows of this frame draw are the Thread's own, and the ones of its own that this frame leaves out are far from the reader (`picture_watch.rs`).
+        // The pictures that the rows of this frame draw are the Thread's own, and the ones of its own that this frame leaves out are far from the reader (`picture_watch.rs`). The window is told too: what the
+        // Threads of a window that rests had in view is on its screen, and the system's last word of trouble leaves it, whichever window drew last.
         crate::picture_cache::thread_framed(cx.entity_id(), cx);
+        crate::picture_cache::thread_drawn_in(window.window_handle().window_id(), cx.entity_id(), cx);
         self.pictures_framed(cx);
         file_chip::keep_also(cx.entity_id(), if self.local { self.also_roots(cx) } else { Vec::new() });
         // The pictures drawn from bytes (diagrams, pictures in an answer) that were not drawn for a while are given back, once this frame has noted the ones it draws.

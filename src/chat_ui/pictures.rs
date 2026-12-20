@@ -456,6 +456,9 @@ pub(super) fn parse_block(node: &markdown_ast::Node, cx: &MarkdownParseContext<'
 /// The block of a picture in the Thread's words (`TextView::markdown_block_renderer`): its own size, at most 360 points high and no wider
 /// than the column, in its own proportions. A file that is not there any more, or is no picture that the Thread draws, is quiet words.
 pub(super) fn block(node: &MarkdownNode, theme: Theme, door: &WeakEntity<ChatView>) -> AnyElement {
+    // The words are drawn by a Markdown view that is a view inside the Thread's own, so the cache cannot tell from the view that draws a picture which Thread it is for: it is told here, and the picture is
+    // given back when the Thread has left it behind and kept while the Thread's last frame draws it.
+    let thread = door.entity_id();
     let drawn = node.data::<Block>().and_then(|block| match &block.held {
         Held::File(url) => match prose_of(url) {
             Prose::File(path) => {
@@ -464,9 +467,9 @@ pub(super) fn block(node: &MarkdownNode, theme: Theme, door: &WeakEntity<ChatVie
                 let source = match pixels {
                     Some(pixels) => {
                         let (width, ratio) = prose_box(pixels);
-                        crate::picture_cache::source_fitted(path.clone(), (width, width / ratio))
+                        crate::picture_cache::source_fitted_in(thread, path.clone(), (width, width / ratio))
                     }
-                    None => crate::picture_cache::source(path.clone()),
+                    None => crate::picture_cache::source_in(thread, path.clone()),
                 };
                 Some((source, pixels, ThreadPicture::file(path, node.as_text())))
             }

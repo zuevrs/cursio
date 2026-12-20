@@ -162,18 +162,23 @@ fn a_picture_that_another_view_draws_in_the_frame_stays_though_the_thread_left_i
 }
 
 #[gpui_kit::test]
-fn a_picture_that_two_threads_draw_is_held_for_both_of_them(cx: &mut TestAppContext) {
+fn a_picture_that_two_threads_draw_is_held_while_either_of_them_shows_it_and_goes_when_both_have_left_it(cx: &mut TestAppContext) {
     let _guard = crate::probe::lock_window();
     let files = small_pictures("far-two-threads", 3);
     let (handle, one, other) = window(cx, (true, true));
     show(cx, handle, (&one, &files[..2]), (&other, &files[..1]));
     crate::widgets::advance_clock(Duration::from_secs(5));
-    // The first Thread goes on to the third, and the other Thread's frame draws none: of the pictures that the first drew alone, the second is left behind, and the first, which both drew, is not.
-    show(cx, handle, (&one, &files[2..]), (&other, &[]));
+    // The first Thread goes on to the third, and the other Thread's frame still draws the first: of the pictures that the first drew alone, the second is left behind, and the first, which both drew, is not.
+    show(cx, handle, (&one, &files[2..]), (&other, &files[..1]));
     assert_eq!(cx.update(|cx| let_go_of_far(None, None, cx)), 1, "only the second, which the first Thread alone drew");
     let held = held_files(cx);
     assert!(held.contains(&files[0]), "the first picture was drawn by both Threads: what one leaves behind the other may still show");
     assert!(!held.contains(&files[1]) && held.contains(&files[2]));
+    // A picture that two Threads drew was once held for good, whichever of them left it behind, and this test had the other Thread draw none. It goes now, when the last Thread that draws it has gone past it.
+    crate::widgets::advance_clock(Duration::from_secs(5));
+    show(cx, handle, (&one, &files[2..]), (&other, &files[2..]));
+    assert_eq!(cx.update(|cx| let_go_of_far(None, None, cx)), 1, "the first, which neither of them draws now");
+    assert_eq!(held_files(cx), vec![files[2].clone()]);
 }
 
 #[gpui_kit::test]

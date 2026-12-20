@@ -32,7 +32,8 @@ fn shrinking(cx: &mut TestAppContext, path: &Path) -> Entity<Thread> {
             item: None,
             fitting: Fitting::Shrinking(vec![thread.entity_id()]),
             drawn: crate::widgets::now(),
-            owner: Owner::Thread(thread.entity_id()),
+            owners: vec![(thread.entity_id(), crate::widgets::now())],
+            elsewhere: None,
             mended: None,
         };
         cx.global_mut::<Pictures>().held.push(held);
@@ -51,7 +52,7 @@ fn a_shrink_that_ends_after_its_thread_was_closed_leaves_the_copy_held_under_the
         let [held] = pictures.held.as_slice() else { panic!("one file, one entry: {}", pictures.held.len()) };
         assert!(held.path == path && matches!(held.fitting, Fitting::Small(_)) && held.item.is_none(), "the shrink came home: the copy is held, and nothing of the file is");
         assert!(held.weight() * 2 < whole(), "it holds {} bytes where the picture of its file would hold {}", held.weight(), whole());
-        assert!(held.owner == Owner::Nobody, "its Thread is gone, and no frame draws it");
+        assert!(held.owners.is_empty(), "its Thread is gone, and no frame draws it");
     });
     assert_eq!(cx.update(|cx| let_go_of_far(None, None, cx)), 0, "no frame will say that it is far: the bound takes it in time");
 }
@@ -72,7 +73,16 @@ fn a_shrink_that_ends_after_the_file_was_held_again_at_another_size_leaves_that_
     let other = (64, 48);
     // The same file is asked for at another size now: it is a picture of its own, read and shrunk by itself.
     cx.update(|cx| {
-        let held = Held { path: path.clone(), fit: Some(other), item: None, fitting: Fitting::Untouched, drawn: crate::widgets::now(), owner: Owner::Thread(thread.entity_id()), mended: None };
+        let held = Held {
+            path: path.clone(),
+            fit: Some(other),
+            item: None,
+            fitting: Fitting::Untouched,
+            drawn: crate::widgets::now(),
+            owners: vec![(thread.entity_id(), crate::widgets::now())],
+            elsewhere: None,
+            mended: None,
+        };
         cx.global_mut::<Pictures>().held.push(held);
     });
     cx.update(|cx| arrived(cx, &path, ROOM, Some(small())));
