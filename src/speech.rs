@@ -156,10 +156,35 @@ mod preroll;
 #[cfg(any(target_os = "macos", test))]
 mod restart;
 
+/// The two phrases that the voice of this Mac says into memory for `cursio --voice phrases`, and how a run of them is read. The run itself is `system::proof`.
+#[cfg(any(target_os = "macos", test))]
+mod phrases;
+
+/// What a talk tells, as the conversation takes it: the words so far, the last of them, or why there are none. The one place where the talk's words become what is heard.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn heard_of(told: restart::Told) -> Heard {
+    match told {
+        restart::Told::Words(words) => Heard::Words(words),
+        restart::Told::Said(words) => Heard::Said(words),
+        restart::Told::Failed(why) => Heard::Failed(why),
+    }
+}
+
+/// Two phrases made in memory and a recognizer that is a script of its own, to try that talk with and to put through the conversation, where no microphone and no recognizer of this computer is asked.
+#[cfg(test)]
+pub(crate) mod synthetic;
+
 /// What dictation would do on this Mac, for `cursio --voice`: asks the system
 /// nothing it would show a dialog for.
 pub fn report(language: &str) -> String {
     system::report(language)
+}
+
+/// What the recognizer of this Mac makes of two phrases that its own voice says into memory (`cursio --voice phrases`): it says what it finds to the terminal as it goes, and the exit status is 0 where both
+/// phrases came out whole in every run, 1 where some words did not, and 2 where it did not run (the last thing said is why). It asks nobody, opens no microphone and plays nothing, and runs only where
+/// dictation could, on the recognizer of this Mac alone.
+pub fn prove(language: &str) -> i32 {
+    system::prove(language)
 }
 
 /// How macOS stands towards one of the two things that dictation needs, as it says it.
@@ -649,6 +674,11 @@ mod system {
         "Dictation works on macOS only\n".to_string()
     }
 
+    pub fn prove(_: &str) -> i32 {
+        eprintln!("Dictation works on macOS only");
+        2
+    }
+
     pub fn standing() -> Standing {
         Standing { microphone: Grant::NotAsked, speech: Grant::NotAsked, can_ask: false }
     }
@@ -677,12 +707,16 @@ mod system {
         SFSpeechRecognitionTaskHint, SFSpeechRecognizer, SFSpeechRecognizerAuthorizationStatus, SFTranscription,
     };
     use super::preroll::Preroll;
-    use super::restart::{self, Answer, Told};
+    use super::restart::{self, Answer};
     use std::cell::{Cell, RefCell};
     use std::ptr::NonNull;
     use std::sync::{Arc, Mutex, PoisonError, Weak};
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::time::{Duration, Instant};
+
+    /// `cursio --voice phrases`: the recognizer of this Mac hears two phrases that its own voice makes in memory, through the same talk and the same requests as dictation.
+    mod proof;
+    pub use proof::prove;
 
     const SPEECH_KEY: &str = "NSSpeechRecognitionUsageDescription";
     const MICROPHONE_KEY: &str = "NSMicrophoneUsageDescription";
@@ -1170,11 +1204,7 @@ mod system {
         let on_device = settings.on_device;
         Ok(Arc::new_cyclic(|talk| {
             restart::Shared::new(Hearing { recognizer, on_device, talk: talk.clone() }, move |told| {
-                let _ = sink.unbounded_send(match told {
-                    Told::Words(words) => Heard::Words(words),
-                    Told::Said(words) => Heard::Said(words),
-                    Told::Failed(why) => Heard::Failed(why),
-                });
+                let _ = sink.unbounded_send(super::heard_of(told));
             })
         }))
     }
@@ -1676,6 +1706,15 @@ mod tests {
             }
         }
         assert_eq!(words, ["one", "one two"]);
+    }
+
+    /// What a talk tells reaches the conversation as the words so far, the last words, or why there are none, each as itself: the one mapping that the Mac's recognizer and the tests of the talk share.
+    #[test]
+    fn what_a_talk_tells_is_what_the_conversation_hears() {
+        use super::restart::Told;
+        assert_eq!(heard_of(Told::Words("one".to_string())), Heard::Words("one".to_string()));
+        assert_eq!(heard_of(Told::Said("one two".to_string())), Heard::Said("one two".to_string()));
+        assert_eq!(heard_of(Told::Failed("why".to_string())), Heard::Failed("why".to_string()));
     }
 
     /// 1107 is an interrupted recognizer where the assistant says it and nothing of Dictation, and 201 is Dictation that is off where the language recognizer says it and nothing of a connection:

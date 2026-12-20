@@ -901,8 +901,12 @@ usage: cursio                 open the window
                               Thread of it, the notes that its Manager keeps of the
                               work, and the commands it offers to run
                               (cursio project --help)
-       cursio --voice         whether dictation can work: the permissions it has,
-                              and the language it would listen in
+       cursio --voice [phrases]
+                              whether dictation can work: the permissions it has,
+                              and the language it would listen in; `phrases` has
+                              the recognizer of this Mac hear two phrases that its
+                              own voice says into memory, with no microphone and
+                              nothing played, and stops where dictation could not run
        cursio checkpoint save|list|diff|undo|prune [--scope S] [--root DIR] [--machine NAME] [--json]
                               the files of a project as they were at the start and the
                               end of each turn of an agent, what a turn changed, and
@@ -1257,6 +1261,14 @@ fn windows_refusal(shown: &str) -> String {
 #[cfg(feature = "gui")]
 fn voice_report() {
     let (config, _) = config::Config::load();
+    // `phrases` runs the recognizer of this Mac over two phrases that its own voice says into memory. It asks nobody, and says why where it cannot run (the status is 2).
+    if rest().first().is_some_and(|word| word == "phrases") {
+        let status = speech::prove(&config.voice.language);
+        if status != 0 {
+            std::process::exit(status);
+        }
+        return;
+    }
     print!("{}", speech::report(&config.voice.language));
 }
 

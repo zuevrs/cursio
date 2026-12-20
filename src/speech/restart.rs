@@ -188,6 +188,11 @@ impl<R: Recognizer> Talk<R> {
         begun
     }
 
+    /// How many requests were begun so far: the first, and one for each that took the talk up where a request ended by itself.
+    pub fn begun(&self) -> u64 {
+        self.began
+    }
+
     /// The microphone gave this sound. It goes to the request that is running, and it is held for the one that may follow.
     pub fn feed(&mut self, sound: R::Sound, length: Duration) {
         if self.stage != Stage::Listening || self.gone {
@@ -364,6 +369,8 @@ pub struct Shared<R: Recognizer> {
     inbox: Mutex<Inbox<R::Sound>>,
     talk: Mutex<Talk<R>>,
     tell: Box<dyn Fn(Told) + Send + Sync>,
+    /// What time it is when an answer comes, for the rule that a request that ends at once is not begun again: the program's own clock, or a test's.
+    now: fn() -> Instant,
 }
 
 fn locked<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -373,7 +380,23 @@ fn locked<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 impl<R: Recognizer> Shared<R> {
     /// A talk over `rec`, whose words are told to `tell`, in order, by whichever thread has the talk when they come.
     pub fn new(rec: R, tell: impl Fn(Told) + Send + Sync + 'static) -> Shared<R> {
-        Shared { inbox: Mutex::new(Inbox { events: VecDeque::new(), sound: Duration::ZERO }), talk: Mutex::new(Talk::new(rec)), tell: Box::new(tell) }
+        Shared::timed(rec, tell, Instant::now)
+    }
+
+    /// The same over a clock of a test's own, which time never goes by on but when the test says: a request is held to `WELL_BEGUN` by it, and a test that feeds a talk faster than the room speaks
+    /// would have every request that ends by itself taken for a fault.
+    #[cfg(test)]
+    pub fn with_clock(rec: R, tell: impl Fn(Told) + Send + Sync + 'static, now: fn() -> Instant) -> Shared<R> {
+        Shared::timed(rec, tell, now)
+    }
+
+    fn timed(rec: R, tell: impl Fn(Told) + Send + Sync + 'static, now: fn() -> Instant) -> Shared<R> {
+        Shared {
+            inbox: Mutex::new(Inbox { events: VecDeque::new(), sound: Duration::ZERO }),
+            talk: Mutex::new(Talk::new(rec)),
+            tell: Box::new(tell),
+            now,
+        }
     }
 
     /// Sound from the microphone.
@@ -440,7 +463,7 @@ impl<R: Recognizer> Shared<R> {
             match event {
                 Event::Sound(sound, length) => talk.feed(sound, length),
                 Event::Answer(epoch, answer) => {
-                    for told in talk.heard(Instant::now(), epoch, answer) {
+                    for told in talk.heard((self.now)(), epoch, answer) {
                         (self.tell)(told);
                     }
                 }

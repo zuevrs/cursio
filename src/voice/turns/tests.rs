@@ -10,6 +10,7 @@
 //! microphone, or the leave to listen, is lost while it waits is `kept_in_a_loss`. What a talk by the key does with the words that were said in full when the microphone is lost under it before the key
 //! is let go is `held_in_a_loss`. What it does with the first words of a talk that no recognizer had said in full when the microphone was lost (kept as text to write over by hand, never sent, and
 //! never put beside words that were said in full) is `heard_in_a_loss`.
+//! What reaches the Thread when a recognizer ends a request by itself at a pause and the talk goes on over the next, with two phrases made in memory for a voice, is `synthetic_talk`.
 
 mod acoustic;
 mod adapters;
@@ -43,6 +44,7 @@ mod sample_echo;
 mod sample_interrupted;
 mod second_turn;
 mod speech_kinds;
+mod synthetic_talk;
 mod watch_mic;
 mod windows_limits;
 mod windows_seam;
