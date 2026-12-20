@@ -9,6 +9,12 @@
 //! the two decorations only as `create_decorations_collection` and `create_range_decorations_collection` of an `EditorMode`, and nothing that hides a range. `gpui-base` 0.10.0 has
 //! `set_decorations` for the textarea and still neither of the others, and it needs `gpui-pre` 0.3.12 where this program is locked to 0.3.10: no release of the kit is enough on its own.
 //!
+//! A drawing of the program's own on the locked kit was worked out against the kit's source and is not safe, so it is not here. A layer over the field (`view_spell.rs` lays the spell
+//! marks so, from `range_to_bounds`) can only add to what the field draws: the stars keep their width, so the wrapping, the caret and the selection would stand on gaps that the layer
+//! hides. Making each mark an inline token takes its width, but every token is a step of undo and a change of the words that a person did not make, an input method refuses while a word is
+//! being made up, and a token has no way to give the words beside it a look. What the field has to have is what `kit::give` asks for: a range that its wrapper, its measure, its caret, its
+//! selection, its click and the `bounds_for_range` of the input method all count as no width, a look for a range of the words of a textarea, and a band or a bar behind whole lines.
+//!
 //! The keys that go by a letter or a word go by what is seen. The field steps by one `char`, so a step may end inside the stars of a mark, or on the offset that stands at the place where
 //! the caret began: it is let go on to the field's own handler and, once it has run, sent again in this turn of the window until the end stands at another place of the screen
 //! (`draft_hop`, the way `whole_letters` goes on over a letter of several chars). Backspace and Delete select the one letter that is seen, with the stars of a mark that it was the last

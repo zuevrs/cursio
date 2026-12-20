@@ -3,7 +3,8 @@
 //! The field's text is the Markdown that is sent (`prompt_marks.rs` writes the marks and says where they are), and nothing here changes it. What the field draws is a reading of that
 //! text: the words between `**` and `**` in bold with the stars not drawn, the words of a link in the colour of a link with the brackets and the address not drawn, a block of code
 //! on a ground of its own with its fences quiet. A mark that does not pair up (`**bold` with no end) is not a mark, so it is drawn as the characters it is, and nothing is looked for
-//! inside a block of code. The other look, `Look::Markdown`, draws the text as it is, in the same field.
+//! inside a block of code. What is drawn as a mark, a quote, a bullet or a fence is what the Thread draws as one when the draft is sent (`Confirmed`): where the two read a line
+//! differently, the characters are left as they were typed. The other look, `Look::Markdown`, draws the text as it is, in the same field.
 //!
 //! A character that is not drawn has no width, so two offsets of the text can stand at the same place of the screen: the one before the stars that close a word and the one after them.
 //! Everything that a person does with the caret goes by what is seen: `Styled::class` says which offsets are one place, `inside` finds a caret that stands in a character that is not
@@ -13,7 +14,11 @@
 
 use super::prompt_marks::{self, Mark};
 use crate::whole_letters::{edge_after, edge_before};
+use markdown::mdast::Node;
+use markdown::{ParseOptions, to_mdast};
+use std::collections::HashSet;
 use std::ops::Range;
+use std::panic::AssertUnwindSafe;
 
 /// How the field draws its words.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,8 +30,128 @@ pub(super) enum Look {
     Markdown,
 }
 
-/// The most bytes of a draft that is drawn in place: a longer one is drawn as the Markdown it is, because every key would read all of it again.
-pub(super) const MOST: usize = 48 * 1024;
+/// The most bytes of a draft that is drawn in place: a longer one is drawn as the Markdown it is, because every key would read all of it again. The library that reads Markdown for the
+/// Thread takes a few thousandths of a second for sixteen kilobytes of words and marks, and up to a fifth of a second for the same of stars that nothing closes.
+pub(super) const MOST: usize = 16 * 1024;
+
+/// The most blocks that may nest at the start of a line (`> - > x`) for the library to be let at a draft: it takes the square of the depth of them, so a line of twenty thousand
+/// bullets holds the window for most of a minute, and no person writes more than a few.
+const DEEPEST: usize = 8;
+
+/// What the reader of the Thread (`markdown`, set as the text view and `library_safe` set it) finds in a draft: where its marks, links, quotes, items and code are. A character is left out
+/// of the drawing only where that reader leaves it out too, so the draft shows what the Thread shows once it is sent, and a quote, a bullet or a fence is drawn only where it has one.
+/// The grammar of `prompt_marks.rs` reads a line at a time and knows neither a block of indented code, nor a formula, nor a mark that runs over a line break, so it can find a mark where
+/// the Thread finds none: such a mark is drawn as written. The other way is left alone, a mark that only the reader finds is not drawn as one. A draft is drawn with less than the Thread
+/// shows, never with more.
+#[derive(Default)]
+struct Confirmed {
+    marks: HashSet<(Mark, usize, usize)>,
+    links: HashSet<(usize, usize)>,
+    /// The places of blocks and runs of code and of formulas, where the words of a mark are not read as a mark.
+    code: Vec<Range<usize>>,
+    /// The places of the quotes and of the items of lists, and the first byte of every block of code.
+    quotes: Vec<Range<usize>>,
+    items: Vec<Range<usize>>,
+    blocks: Vec<usize>,
+}
+
+impl Confirmed {
+    /// The reading of `text`, or none where the library panics on it (the Thread sets such words as plain lines, `library_safe`) or where a line nests blocks too deep for it to be asked:
+    /// none of the marks of such words is drawn.
+    fn of(text: &str) -> Option<Confirmed> {
+        if text.lines().any(|line| nesting(line) > DEEPEST) {
+            return None;
+        }
+        let mut options = ParseOptions::gfm();
+        options.constructs.math_text = true;
+        options.constructs.math_flow = true;
+        let Ok(Ok(tree)) = crate::window_log::catch_quietly(AssertUnwindSafe(|| to_mdast(text, &options))) else { return None };
+        let mut found = Confirmed::default();
+        let mut open = vec![&tree];
+        while let Some(node) = open.pop() {
+            if let Some(at) = node.position().map(|at| at.start.offset..at.end.offset) {
+                match node {
+                    Node::Strong(_) => {
+                        found.marks.insert((Mark::Bold, at.start, at.end));
+                    }
+                    Node::Emphasis(_) => {
+                        found.marks.insert((Mark::Italic, at.start, at.end));
+                    }
+                    Node::Delete(_) => {
+                        found.marks.insert((Mark::Strike, at.start, at.end));
+                    }
+                    Node::InlineCode(_) => {
+                        found.marks.insert((Mark::Code, at.start, at.end));
+                        found.code.push(at);
+                    }
+                    Node::Code(_) => {
+                        found.blocks.push(at.start);
+                        found.code.push(at);
+                    }
+                    Node::Math(_) | Node::InlineMath(_) => found.code.push(at),
+                    Node::Blockquote(_) => found.quotes.push(at),
+                    Node::ListItem(_) => found.items.push(at),
+                    Node::Link(_) => {
+                        found.links.insert((at.start, at.end));
+                    }
+                    _ => {}
+                }
+            }
+            open.extend(node.children().into_iter().flatten());
+        }
+        Some(found)
+    }
+
+    /// Whether a quote of the reader holds the mark `lead` that the grammar takes for a quote's.
+    fn holds_quote(&self, lead: &Range<usize>) -> bool {
+        self.quotes.iter().any(|quote| quote.start < lead.end && lead.start < quote.end)
+    }
+
+    /// Whether an item of the reader holds the marker `lead` that the grammar takes for an item's.
+    fn holds_item(&self, lead: &Range<usize>) -> bool {
+        self.items.iter().any(|item| item.start < lead.end && lead.start < item.end)
+    }
+
+    /// Whether the reader starts a block of code on the line of the fence `open` that the grammar takes for one.
+    fn starts_block(&self, open: &Range<usize>) -> bool {
+        self.blocks.iter().any(|start| open.contains(start))
+    }
+
+    /// Whether the reader finds the mark `span` where the grammar does. The underline is not Markdown (the Thread draws it from its tags), so it stands wherever it is not in code.
+    fn confirms(&self, span: &prompt_marks::Span) -> bool {
+        let whole = span.whole();
+        match span.mark {
+            Mark::Underline => !self.code.iter().any(|code| code.start <= whole.start && whole.end <= code.end),
+            mark => self.marks.contains(&(mark, whole.start, whole.end)),
+        }
+    }
+}
+
+/// How many blocks nest at the start of `line`: quote marks and list markers, one after the other, with spaces between. Counting stops past `DEEPEST`.
+fn nesting(line: &str) -> usize {
+    let mut rest = line;
+    let mut depth = 0;
+    while depth <= DEEPEST {
+        rest = rest.trim_start_matches([' ', '\t']);
+        let bytes = rest.as_bytes();
+        let stands_alone = |at: usize| matches!(bytes.get(at), None | Some(b' ' | b'\t'));
+        let width = match bytes.first() {
+            Some(b'>') => 1,
+            Some(b'-' | b'*' | b'+') if stands_alone(1) => 1,
+            Some(b'0'..=b'9') => {
+                let digits = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+                if matches!(bytes.get(digits), Some(b'.' | b')')) && stands_alone(digits + 1) { digits + 1 } else { 0 }
+            }
+            _ => 0,
+        };
+        if width == 0 {
+            break;
+        }
+        rest = &rest[width..];
+        depth += 1;
+    }
+    depth
+}
 
 /// What a stretch of words is drawn with, as a set: one bit for each of the looks a mark can give.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -111,12 +236,16 @@ impl Styled {
         }
         let clear = |range: &Range<usize>| !tokens.iter().any(|token| token.start < range.end && range.start < token.end);
         let found = prompt_marks::found_in(text);
+        // A text with no mark, no link, no quote, no item and no fence has nothing to draw, so the library is not asked about it.
+        let nothing = found.spans.is_empty() && found.links.is_empty() && found.quotes.is_empty() && found.items.is_empty() && found.fenced.is_empty();
+        let confirmed = if nothing { Some(Confirmed::default()) } else { Confirmed::of(text) };
+        let Some(confirmed) = confirmed else { return Styled::default() };
         let mut hidden: Vec<Range<usize>> = Vec::new();
         let mut groups = Vec::new();
         let mut inks: Vec<(Range<usize>, Ink)> = Vec::new();
         for span in &found.spans {
             let inner = span.inner();
-            if inner.is_empty() || !clear(&span.open) || !clear(&span.close) {
+            if inner.is_empty() || !clear(&span.open) || !clear(&span.close) || !confirmed.confirms(span) {
                 continue;
             }
             hidden.push(span.open.clone());
@@ -126,7 +255,7 @@ impl Styled {
         }
         for link in &found.links {
             let (open, close) = (link.whole.start..link.label.start, link.label.end..link.whole.end);
-            if link.label.is_empty() || !clear(&open) || !clear(&close) {
+            if link.label.is_empty() || !clear(&open) || !clear(&close) || !confirmed.links.contains(&(link.whole.start, link.whole.end)) {
                 continue;
             }
             hidden.push(open.clone());
@@ -136,14 +265,22 @@ impl Styled {
         }
         let mut bands = Vec::new();
         for quote in &found.quotes {
+            if !confirmed.holds_quote(quote) {
+                continue;
+            }
             inks.push((quote.clone(), Ink::QUIET));
             let end = prompt_marks::line_end(text, quote.end);
             bands.push(Band { range: quote.start..end, shape: Shape::Quote });
         }
         for item in &found.items {
-            inks.push((item.clone(), Ink::QUIET));
+            if confirmed.holds_item(item) {
+                inks.push((item.clone(), Ink::QUIET));
+            }
         }
         for block in &found.fenced {
+            if !confirmed.starts_block(&block.open) {
+                continue;
+            }
             inks.push((block.open.clone(), Ink::QUIET));
             if let Some(close) = &block.close {
                 inks.push((close.clone(), Ink::QUIET));

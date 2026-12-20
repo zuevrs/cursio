@@ -275,9 +275,11 @@ fn the_last_letter_of_a_mark_takes_the_mark_with_it_so_no_stars_are_left_to_show
 #[test]
 fn a_letter_made_of_several_characters_goes_whole_and_with_it_the_mark_it_filled() {
     let family = "👨‍👩‍👧";
-    let text = format!("**{family}**x");
-    let end = text.len() - 1;
-    assert_eq!(after_cut(&text, end, true), "x");
+    // Stars that close right after a sign (the family is one) and are followed by a letter do not close a mark for the reader of the Thread, so the draft draws them as written: the
+    // test is of the letter that goes whole with its mark, and the mark stands apart from what follows it (it was `**{family}**x`, which the draft read as a mark and the Thread does not).
+    let text = format!("**{family}** x");
+    let end = text.len() - 2;
+    assert_eq!(after_cut(&text, end, true), " x");
     let text = format!("**a{family}**");
     assert_eq!(after_cut(&text, text.len(), true), "**a**");
     let text = format!("é**e\u{301}**");
