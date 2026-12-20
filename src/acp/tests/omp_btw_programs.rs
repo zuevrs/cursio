@@ -21,8 +21,9 @@ while IFS= read -r line; do
 done
 "#;
 
-/// An omp of 19.7.1: a question is a record that is told as `btw_record` when it begins, as `btw_delta` for each piece of the answer and as `btw_record` when it ends, and the response is the
-/// record; `get_btw_history` lists the records it has, and a command that it has not got is answered as an unknown one. Only the three of the side questions are asked of it.
+/// An omp of 19.7.1, in the order that its source writes the frames: a question is a record that is told as `btw_record` when it begins, the response to the command follows at once with the
+/// record as it was then (the turn starts after the response, so that the response never trails the frames of the turn), then `btw_delta` for each piece of the answer and `btw_record` when it
+/// ends; `get_btw_history` lists the records it has, and a command that it has not got is answered as an unknown one. Only the three of the side questions are asked of it.
 pub(super) const WITH_SIDE_QUESTIONS: &str = r#"
 n=0
 last=
@@ -34,12 +35,13 @@ while IFS= read -r line; do
       n=$((n + 1))
       question=$(printf '%s' "$line" | sed -E 's/.*"question":"([^"]*)".*/\1/')
       record() { printf '{"id":"btw-%s","leafId":"leaf-1","question":"%s","answer":"%s","status":"%s","createdAt":1700000000001,"updatedAt":1700000000002}' "$n" "$question" "$1" "$2"; }
-      printf '{"type":"btw_record","record":%s}\n' "$(record '' running)"
+      began=$(record '' running)
+      printf '{"type":"btw_record","record":%s}\n' "$began"
+      printf '{"id":%s,"type":"response","command":"btw","success":true,"data":{"record":%s}}\n' "$id" "$began"
       printf '{"type":"btw_delta","recordId":"btw-%s","delta":"Because "}\n' "$n"
       printf '{"type":"btw_delta","recordId":"btw-%s","delta":"of the lock."}\n' "$n"
       last=$(record 'Because of the lock.' complete)
       printf '{"type":"btw_record","record":%s}\n' "$last"
-      printf '{"id":%s,"type":"response","command":"btw","success":true,"data":{"record":%s}}\n' "$id" "$last"
       ;;
     get_btw_history)
       printf '{"id":%s,"type":"response","command":"get_btw_history","success":true,"data":{"records":[%s]}}\n' "$id" "$last"

@@ -447,6 +447,9 @@ fn the_copy_of_omp_that_the_path_finds_first_decides_whether_a_thread_has_side_q
     new.heard();
     let mut told = ask(&mut new);
     assert!(refusals_told(&told).is_empty(), "the fresh copy takes it: {told:?}");
+    // The copy writes the response to the command before the pieces of the answer, with the record as it was then: the window is told the topic as begun, and the record that ends it is the last word.
+    let statuses: Vec<Status> = turns_told(&told).iter().map(|turn| turn.4).collect();
+    assert_eq!((statuses.first(), statuses.last()), (Some(&Status::Running), Some(&Status::Complete)), "{told:?}");
     new.talk.says(chat::Input::ReadBtw);
     new.run();
     told.extend(new.heard());
