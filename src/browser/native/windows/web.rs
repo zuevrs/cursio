@@ -19,6 +19,7 @@ use super::find::{self, Looking, Search, Seeking};
 use super::mouse::{Drag, Message, Pointed};
 use super::nav::{self, Going, Whereabouts};
 use super::pick::{Pick, Wv2};
+use super::record::{Record, Wv2Scripts};
 use super::runtime::{self, Runtime};
 use super::state::Done;
 use super::tabs::{Ask, Load, Made, System, Then};
@@ -347,6 +348,8 @@ pub(super) struct Web {
     holding: Option<Holding>,
     /// The scripts that run in the page's world of its own (the pick), and what that world says.
     pick: Pick,
+    /// The record's script, in the page's own world, and what it says: nothing is put in the page until the person asks for a record (`Made::record`).
+    record: Record,
 }
 
 impl Web {
@@ -407,7 +410,8 @@ impl Web {
                 // The door's flag of the keyboard is no reason to go without the page.
                 let holding = Holding::make(&controller, tab).map_err(|why| log::warn!("the keyboard of the page of tab {tab} is not followed: {why}")).ok();
                 let pick = Pick::new(tab, Box::new(Wv2::new(view.clone(), events.clone())));
-                Ok(Web { composition, controller, drags, scaled, view, events, going, watching, tab, seeking: Rc::new(Seeking::default()), finder: RefCell::new(None), holding, cursor, following: Cell::new(following), keying: Cell::new(keying), pick })
+                let record = Record::new(tab, Box::new(Wv2Scripts::new(view.clone(), events.clone())));
+                Ok(Web { composition, controller, drags, scaled, view, events, going, watching, tab, seeking: Rc::new(Seeking::default()), finder: RefCell::new(None), holding, cursor, following: Cell::new(following), keying: Cell::new(keying), pick, record })
             }
             Err(why) => {
                 // SAFETY: the controller is a live object, and this thread made it.
@@ -502,6 +506,21 @@ impl Made for Web {
         unsafe { self.view.OpenDevToolsWindow() }.map_err(its("OpenDevToolsWindow"))
     }
 
+    /// The record's script is put in the page, or taken out of it: the one that is in is taken out first (`Record::start`).
+    fn record(&self, script: Option<&str>) -> Result<(), String> {
+        match script {
+            Some(source) => self.record.start(source),
+            None => {
+                self.record.stop();
+                Ok(())
+            }
+        }
+    }
+
+    fn recording(&self) -> bool {
+        self.record.in_place()
+    }
+
     fn clear_data(&self, done: Done) -> Result<(), String> {
         // The profile is the person's one, which every page of the environment shares; it is reached through a page (`ICoreWebView2_13`).
         let view: ICoreWebView2_13 = self.view.cast().map_err(its("the page's profile"))?;
@@ -524,6 +543,7 @@ impl Made for Web {
         // The handlers are taken away first: what the page says while it closes is not heard.
         self.watching.stop();
         self.pick.close();
+        self.record.close();
         if let Some(token) = self.following.take() {
             unfollow_cursor(&self.composition, token);
         }

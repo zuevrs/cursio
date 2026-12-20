@@ -7,7 +7,8 @@
 //! what the person's hand does (the buttons, the wheel and the pointer) and how it is sent to the page in front, since a page gets none of it by itself, and `cursor` is the table that turns the cursor that a page
 //! asks for into one that the window can draw; `text` is what typing needs of the host (the keys that are an input method's, and where the page stands in its window, which the input method's windows are put by),
 //! and `drops` is what is dragged into a page (the window's own drop target takes every drag that comes over the window, so a drop target of ours stands in front of it and gives the page the drags that are over it); `nav` is where a page is taken (the calls that take it, and the rule of where it may go) and `watch` is what a page tells while it is used (the handlers of its
-//! events), and `read` is what the window is told of the page itself (its address, its title, whether it loads and which way it can go, and why it did not load), told when it differs from what the window was told; `find` is what the page decides of a search in it (a new search or the next match, what ends one, and whether anything was found, which the window is told); `door` is what the window's door tells of the keyboard (who has it, as the system says, and what the pages' controllers say); and `pick` is what runs in a page's world of its own (the script that picks an element for the agent) and how what that says comes back.
+//! events), and `read` is what the window is told of the page itself (its address, its title, whether it loads and which way it can go, and why it did not load), told when it differs from what the window was told; `find` is what the page decides of a search in it (a new search or the next match, what ends one, and whether anything was found, which the window is told); `door` is what the window's door tells of the keyboard (who has it, as the system says, and what the pages' controllers say); and `pick` is what runs in a page's world of its own (the script that picks an element for the agent) and how what that says comes back; `record` is what a person's request for the record of a failed attempt puts in the
+//! page (the script that the shared capture makes, in the page's own world, and the handler that hears it) and takes out again.
 //!
 //! What is made so far is the layer and the placing of the pages in it: the page of the tab in front is hung on its surface, put in the pane's card and fitted to it at the window's scale, and
 //! every other page is hidden and its surface left empty; a page is hung again when the window's composition has rebuilt its surface after the graphics device was lost. A tab's page is made, hidden, some
@@ -41,6 +42,7 @@ mod nav;
 mod pick;
 mod place;
 mod read;
+mod record;
 mod runtime;
 mod state;
 #[cfg(test)]
@@ -52,7 +54,7 @@ mod web;
 mod wire;
 
 use super::model::{Caps, TabId};
-use super::{Event, Events, Go, Holder, Host, KeyFacts};
+use super::{Event, Events, Go, Holder, Host, KeyFacts, capture};
 use gpui_kit::{Bounds, CursorStyle, Pixels, Window};
 use keys::Keys;
 use mouse::Mouse;
@@ -256,6 +258,16 @@ impl Host for Page {
         if let Err(why) = self.tabs.clear_data() {
             self.events.push(Event::NotCleared { why });
         }
+    }
+
+    /// The pages can show the window what they request: the record's script is put in the page of a tab, in the page's own world (`record`).
+    fn sees(&self) -> capture::Sees {
+        capture::Sees::Scripts
+    }
+
+    /// The record's script is put in the tab's page, or taken out of it (`Tabs::record`): false where the tab's page is not made (nothing is kept for it to do later) or the web view refuses.
+    fn record(&self, tab: TabId, script: Option<&str>) -> bool {
+        self.tabs.record(tab, script)
     }
 }
 

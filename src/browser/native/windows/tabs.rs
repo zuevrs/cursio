@@ -21,7 +21,8 @@
 //! page again, which loads the address that the old one was at (`Made::address`; a page that has said nothing yet leaves the tab where it was last opened or sent, `Tab::at`) and stands on the surface that the tab had. A tab keeps its own surface through this, because a surface tells the placing when the window's
 //! composition has rebuilt it by the number of its tab. What the environment that ended answers after that is not heard (`epoch`: each answer is the answer of the environment that it was asked of). A browser that ends
 //! again and again is not made again for ever (`Mends`), and one that cannot be made again is the end of the web view; the window is told once (`Event::Down`, by `place`). A clearing that was running is not answered by the system,
-//! so the mend tells it as lost (`Tabs::news`).
+//! so the mend tells it as lost (`Tabs::news`). A record that a person asked for and that was put in a page (`Tabs::record`) goes with the page: the page that is made again is not given it (nothing that was asked of the old page
+//! is asked of the new, and a person who asked about one page did not ask about the next), and the window is told that the record is gone (`Event::RecordLost`, by `news`), so that it ends as it does for a page that was left.
 //!
 //! THE KEYBOARD (row 21 of the plan; the rule and what the system keeps are in `keys`). The pane asks `Tabs::holder` every frame and `Tabs::focus` when who has the keyboard is not who it wants to have it: the page
 //! in front takes it when it is shown, and the window has it back in every other case, so that it is never left with nobody.
@@ -123,6 +124,14 @@ pub(super) trait Made: Pointed {
     fn ask(&self, ask: &Ask) -> Result<(), String>;
     /// The page's inspector is opened, in a window of its own that the system makes.
     fn inspect(&self) -> Result<(), String>;
+    /// The record's script is put in the page (`Some`), or taken out of it (`None`): `Host::record`, for this page. A page that cannot keep one refuses, and so says the words.
+    fn record(&self, _script: Option<&str>) -> Result<(), String> {
+        Err("this page cannot record requests".to_string())
+    }
+    /// Whether the record's script is put in the page now (one that `record` put there and nothing has taken out): what `Tab::lose` reads before it lets the page go, to tell the window that the record went with it.
+    fn recording(&self) -> bool {
+        false
+    }
     /// What the pages kept (the store is the profile that all of them share) is cleared; `done` is called when that has ended, and never when this call is refused.
     fn clear_data(&self, done: Done) -> Result<(), String>;
     /// Where the page is, as far as the system has said (the address of its document): what a page that is made again in its place is taken to. A page that has said nothing yet (it was made a moment ago and what it loads has
@@ -300,6 +309,20 @@ impl Tab {
         }
     }
 
+    /// The record's script is put in the tab's page (`Some`) or taken out of it (`None`), where the page is made; whether it was done. It is NOT kept for a page that is being made, whatever is asked: the record is
+    /// asked for the tab in front after the person asked, for a page that is there, and what waits in a queue is done when the page comes, which may be after the person has left the page, or after another has been
+    /// asked for; a page that is made later is not recorded. Where the page is not there a record is not begun (the window says so), and none is there to take out.
+    pub(super) fn record(&self, script: Option<&str>) -> bool {
+        let Some(page) = self.page() else { return false };
+        match page.record(script) {
+            Ok(()) => true,
+            Err(why) => {
+                log::warn!("the page of tab {} could not {} the record: {why}", self.id, if script.is_some() { "begin" } else { "end" });
+                false
+            }
+        }
+    }
+
     /// The system answered the request for the tab's page. What the window is to hear of it: that the page is made (it lays the pages out again), or that the web view cannot go on; nothing for a tab that was
     /// let go of.
     pub(super) fn made(&self, outcome: Result<Rc<dyn Made>, String>) -> Option<Event> {
@@ -356,11 +379,13 @@ impl Tab {
     /// meanwhile. What else was asked of the old page is not asked of the new. A page that says nothing of where it is (what it loads has not committed: it was made a moment ago, as the pages that a layout kept are, or again
     /// after an end) leaves the tab where it was last opened or sent (`at`): a tab that came back blank from there would be left out of the layout and shown as a page that is not there, and a browser that ends again and again
     /// does not take the tab's address away at the second end. What a page said wins over what was asked of it: one that is at an address that it reached is made again there, whatever it was sent to after, unless the
-    /// navigation to that is on its way, which the page says (`Going::whereabouts`). A tab that is waiting for its page keeps what it waits with, and one that has no page, or is let go of, is left as it is.
-    pub(super) fn lose(&self) {
+    /// navigation to that is on its way, which the page says (`Going::whereabouts`). A tab that is waiting for its page keeps what it waits with, and one that has no page, or is let go of, is left as it is. A record that was put
+    /// in the page is not put in the new one (see above: the queue keeps the load and the zoom, and nothing else of what was asked); whether there was one is what is given back, for the window to be told.
+    pub(super) fn lose(&self) -> bool {
         let before = std::mem::replace(&mut *self.state.borrow_mut(), State::Closed);
         match before {
             State::Ready(page) => {
+                let recorded = page.recording();
                 let at = match page.address() {
                     Whereabouts::Address(at) => match Load::of(&at) {
                         Load::Url(at) => Some(at),
@@ -374,8 +399,12 @@ impl Tab {
                 page.close();
                 let asks = self.zoom.get().map(Ask::Zoom).into_iter().collect();
                 *self.state.borrow_mut() = State::Creating(Queue { load, asks });
+                recorded
             }
-            other => *self.state.borrow_mut() = other,
+            other => {
+                *self.state.borrow_mut() = other;
+                false
+            }
         }
     }
 }
@@ -531,9 +560,11 @@ impl Tabs {
         }
         let tabs: Vec<Rc<Tab>> = self.list.borrow().iter().map(|entry| entry.tab.clone()).collect();
         for tab in &tabs {
-            // The page is hidden first, which gives the keyboard back to the window if the page was shown (`Stood::show`), and then it is let go of.
+            // The page is hidden first, which gives the keyboard back to the window if the page was shown (`Stood::show`), and then it is let go of. A record that was put in it goes with it: the window is told.
             self.placing.release(tab.id);
-            tab.lose();
+            if tab.lose() {
+                self.news.borrow_mut().push(Event::RecordLost { tab: tab.id });
+            }
         }
         for entry in self.list.borrow_mut().iter_mut() {
             entry.joined = false;
@@ -562,6 +593,11 @@ impl Tabs {
     /// The inspector of a tab's page is opened: whether it was.
     pub(super) fn inspect(&self, id: TabId) -> bool {
         self.tab(id).is_some_and(|tab| tab.inspect())
+    }
+
+    /// The record's script is put in a tab's page, or taken out of it (`Tab::record`): whether it was. The tab's own, and no other's: a tab that is not open has no page, and one whose page is not made is not asked.
+    pub(super) fn record(&self, id: TabId, script: Option<&str>) -> bool {
+        self.tab(id).is_some_and(|tab| tab.record(script))
     }
 
     /// This tab's page is the one in front from the next frame on.
@@ -704,6 +740,11 @@ impl Tabs {
 #[cfg(test)]
 #[path = "tabs_recovery_tests.rs"]
 mod recovery_tests;
+
+// What a tab does with the record that a person asked for: the page of the tab that is asked, a page that is not made, and the page that the browser process takes with its record.
+#[cfg(test)]
+#[path = "tabs_record_tests.rs"]
+mod record_tests;
 
 #[cfg(test)]
 mod tests {

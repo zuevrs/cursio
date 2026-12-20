@@ -16,6 +16,8 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2CompositionController2_Vtbl, ICoreWebView2CompositionController3, ICoreWebView2CompositionController3_Vtbl, ICoreWebView2CompositionController_Vtbl, ICoreWebView2Controller, ICoreWebView2Controller_Vtbl, ICoreWebView2CursorChangedEventHandler, ICoreWebView2Environment, ICoreWebView2Environment_Vtbl,
     ICoreWebView2, ICoreWebView2_Vtbl, ICoreWebView2CallDevToolsProtocolMethodCompletedHandler, ICoreWebView2DevToolsProtocolEventReceivedEventArgs,
     ICoreWebView2DevToolsProtocolEventReceivedEventArgs_Vtbl, ICoreWebView2DevToolsProtocolEventReceivedEventHandler, ICoreWebView2DevToolsProtocolEventReceiver, ICoreWebView2DevToolsProtocolEventReceiver_Vtbl,
+    ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler, ICoreWebView2ExecuteScriptCompletedHandler, ICoreWebView2WebMessageReceivedEventArgs, ICoreWebView2WebMessageReceivedEventArgs_Vtbl,
+    ICoreWebView2WebMessageReceivedEventHandler,
 };
 use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_POINTER, HWND, POINT, POINTL, RECT, S_OK};
 use windows::Win32::System::Com::{FORMATETC, IDataObject, IDataObject_Vtbl, STGMEDIUM};
@@ -46,7 +48,8 @@ pub(super) fn why_down(event: &Event) -> &str {
         Event::Crashed { .. } => "(a page was loaded again after its process ended, which is no end of the web view)",
         Event::Cleared | Event::NotCleared { .. } => "(what the pages kept was cleared, or not, which is no end of the web view)",
         Event::Chord(_) | Event::Act(_) => "(a key that the window keeps from the page, which is no end of the web view)",
-        Event::Script { .. } => "(the script of the pick said something, which is no end of the web view)",
+        Event::Script { .. } => "(the script of the pick or of the record said something, which is no end of the web view)",
+        Event::RecordLost { .. } => "(the record that was put in a page went with it, which is no end of the web view)",
     }
 }
 
@@ -987,6 +990,22 @@ pub(super) struct Traced {
     pub refuses_receivers: Cell<bool>,
     /// Set to have `add_DevToolsProtocolEventReceived` refused.
     pub refuses_handlers: Cell<bool>,
+    /// Each script that `AddScriptToExecuteOnDocumentCreated` took, in order: its source, and the handler that is to be told the id that it was given (held as the system holds it, by a reference of its own).
+    pub scripts: RefCell<Vec<(String, ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler)>>,
+    /// Each id that `RemoveScriptToExecuteOnDocumentCreated` was told to take away, in order.
+    pub scripts_taken_away: RefCell<Vec<String>>,
+    /// Each source that `ExecuteScript` took, in order, with the handler that is to be told how it ended.
+    pub runs: RefCell<Vec<(String, ICoreWebView2ExecuteScriptCompletedHandler)>>,
+    /// The handlers that were added for the messages of the page (`add_WebMessageReceived`), each with the registration that it was given, until `remove_WebMessageReceived` takes that back.
+    pub hearing: RefCell<Vec<(i64, ICoreWebView2WebMessageReceivedEventHandler)>>,
+    /// Each registration of that kind that was taken back, in order (a number that was not given out is refused).
+    pub hearing_taken_back: RefCell<Vec<i64>>,
+    /// Set to have `AddScriptToExecuteOnDocumentCreated` refused at once.
+    pub refuses_scripts: Cell<bool>,
+    /// Set to have `ExecuteScript` refused at once.
+    pub refuses_runs: Cell<bool>,
+    /// Set to have `add_WebMessageReceived` refused.
+    pub refuses_hearing: Cell<bool>,
 }
 
 /// A web view that takes the calls of the protocol and the requests for a receiver of its events, keeps what it was asked, and writes all of it in the `Traced` that comes with it; it answers nothing else.
@@ -1000,13 +1019,19 @@ pub(super) fn event_arguments(json: &str) -> ICoreWebView2DevToolsProtocolEventR
     make(std::ptr::from_ref(&PROTOCOL_ARGUMENTS).cast(), json.to_string())
 }
 
-/// What every function of the web view's table is but the few that the pick calls: it says that it is not done.
+/// The arguments of a message that a page posted to the window, as the system raises it to a handler: with `Some(text)` the page posted a string and `TryGetWebMessageAsString` says it; with `None` it posted
+/// anything else (a value that is no string), and that call fails, as the system's does. The source and the JSON form of the message are not done.
+pub(super) fn message_arguments(text: Option<&str>) -> ICoreWebView2WebMessageReceivedEventArgs {
+    make(std::ptr::from_ref(&MESSAGE_ARGUMENTS).cast(), text.map(str::to_string))
+}
+
+/// What every function of the web view's table is but the few that the pick and the record call: it says that it is not done.
 unsafe extern "system" fn not_done() -> HRESULT {
     E_NOTIMPL
 }
 
-/// The table of the web view's functions. It has fifty-eight of its own besides the three of COM, and the pick calls two of them, so all are written at once, being of a size, with the function that says it is not done,
-/// and those that are done are put in their places.
+/// The table of the web view's functions. It has fifty-eight of its own besides the three of COM, and the pick and the record call seven of them, so all are written at once, being of a size, with the function that says
+/// it is not done, and those that are done are put in their places.
 fn view_table() -> &'static ICoreWebView2_Vtbl {
     static TABLE: OnceLock<&'static ICoreWebView2_Vtbl> = OnceLock::new();
     TABLE.get_or_init(|| {
@@ -1021,6 +1046,11 @@ fn view_table() -> &'static ICoreWebView2_Vtbl {
         table.base__ = IUnknown_Vtbl { QueryInterface: query_of::<ICoreWebView2, Rc<Traced>>, AddRef: add_ref_of::<Rc<Traced>>, Release: release_of::<Rc<Traced>> };
         table.CallDevToolsProtocolMethod = take_a_call;
         table.GetDevToolsProtocolEventReceiver = take_a_receiver;
+        table.AddScriptToExecuteOnDocumentCreated = take_a_script;
+        table.RemoveScriptToExecuteOnDocumentCreated = take_a_script_away;
+        table.ExecuteScript = take_a_run;
+        table.add_WebMessageReceived = take_a_listener;
+        table.remove_WebMessageReceived = take_a_listener_back;
         Box::leak(Box::new(table))
     })
 }
@@ -1119,6 +1149,109 @@ unsafe extern "system" fn say_parameters(this: *mut c_void, value: *mut PWSTR) -
     // SAFETY: `this` is the block that `event_arguments` made, which keeps the text; `value` is the caller's and is not null. The text is allocated as the runtime allocates its own, for the caller to free.
     unsafe { *value = webview2_com::pwstr_from_str(kept_by::<String>(this)) };
     S_OK
+}
+
+static MESSAGE_ARGUMENTS: ICoreWebView2WebMessageReceivedEventArgs_Vtbl = ICoreWebView2WebMessageReceivedEventArgs_Vtbl {
+    base__: IUnknown_Vtbl {
+        QueryInterface: query_of::<ICoreWebView2WebMessageReceivedEventArgs, Option<String>>,
+        AddRef: add_ref_of::<Option<String>>,
+        Release: release_of::<Option<String>>,
+    },
+    Source: message_not_done,
+    WebMessageAsJson: message_not_done,
+    TryGetWebMessageAsString: say_message,
+};
+
+unsafe extern "system" fn message_not_done(_this: *mut c_void, _value: *mut PWSTR) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn say_message(this: *mut c_void, value: *mut PWSTR) -> HRESULT {
+    if value.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: `this` is the block that `message_arguments` made, which keeps the text if the page posted one.
+    let Some(text) = (unsafe { kept_by::<Option<String>>(this) }) else {
+        return E_INVALIDARG;
+    };
+    // SAFETY: `value` is the caller's and is not null. The text is allocated as the runtime allocates its own, for the caller to free.
+    unsafe { *value = webview2_com::pwstr_from_str(text) };
+    S_OK
+}
+
+unsafe extern "system" fn take_a_script(this: *mut c_void, source: PCWSTR, handler: *mut c_void) -> HRESULT {
+    // SAFETY: as in `take_a_call`.
+    let seen = unsafe { kept_by::<Rc<Traced>>(this) };
+    if seen.refuses_scripts.get() {
+        return E_FAIL;
+    }
+    // SAFETY: as in `take_a_call`: the handler is the caller's live object, and the clone is this stand-in's own.
+    let Some(handler) = (unsafe { ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler::from_raw_borrowed(&handler) }).cloned() else {
+        return E_POINTER;
+    };
+    // SAFETY: the text is the caller's, and NUL-ended.
+    let source = unsafe { source.to_string() }.unwrap_or_default();
+    seen.scripts.borrow_mut().push((source, handler));
+    S_OK
+}
+
+unsafe extern "system" fn take_a_script_away(this: *mut c_void, id: PCWSTR) -> HRESULT {
+    // SAFETY: as in `take_a_call`.
+    let seen = unsafe { kept_by::<Rc<Traced>>(this) };
+    // SAFETY: the text is the caller's, and NUL-ended.
+    seen.scripts_taken_away.borrow_mut().push(unsafe { id.to_string() }.unwrap_or_default());
+    S_OK
+}
+
+unsafe extern "system" fn take_a_run(this: *mut c_void, source: PCWSTR, handler: *mut c_void) -> HRESULT {
+    // SAFETY: as in `take_a_call`.
+    let seen = unsafe { kept_by::<Rc<Traced>>(this) };
+    if seen.refuses_runs.get() {
+        return E_FAIL;
+    }
+    // SAFETY: as in `take_a_call`: the handler is the caller's live object, and the clone is this stand-in's own.
+    let Some(handler) = (unsafe { ICoreWebView2ExecuteScriptCompletedHandler::from_raw_borrowed(&handler) }).cloned() else {
+        return E_POINTER;
+    };
+    // SAFETY: the text is the caller's, and NUL-ended.
+    let source = unsafe { source.to_string() }.unwrap_or_default();
+    seen.runs.borrow_mut().push((source, handler));
+    S_OK
+}
+
+unsafe extern "system" fn take_a_listener(this: *mut c_void, handler: *mut c_void, token: *mut i64) -> HRESULT {
+    if handler.is_null() || token.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: as in `take_a_call`.
+    let seen = unsafe { kept_by::<Rc<Traced>>(this) };
+    if seen.refuses_hearing.get() {
+        return E_FAIL;
+    }
+    // SAFETY: as in `take_a_call`: the handler is the caller's live object, and the clone is this stand-in's own.
+    let Some(handler) = (unsafe { ICoreWebView2WebMessageReceivedEventHandler::from_raw_borrowed(&handler) }).cloned() else {
+        return E_POINTER;
+    };
+    let registration = FIRST_REGISTRATION + seen.given.get();
+    seen.given.set(seen.given.get() + 1);
+    seen.hearing.borrow_mut().push((registration, handler));
+    // SAFETY: `token` is the caller's, and is not null.
+    unsafe { *token = registration };
+    S_OK
+}
+
+unsafe extern "system" fn take_a_listener_back(this: *mut c_void, token: i64) -> HRESULT {
+    // SAFETY: as in `take_a_call`.
+    let seen = unsafe { kept_by::<Rc<Traced>>(this) };
+    seen.hearing_taken_back.borrow_mut().push(token);
+    let mut hearing = seen.hearing.borrow_mut();
+    match hearing.iter().position(|(held, _)| *held == token) {
+        Some(at) => {
+            hearing.remove(at);
+            S_OK
+        }
+        None => E_INVALIDARG,
+    }
 }
 
 #[cfg(test)]

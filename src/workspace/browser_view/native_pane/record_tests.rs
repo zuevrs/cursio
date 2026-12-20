@@ -248,6 +248,26 @@ fn a_page_that_is_left_ends_the_record_and_a_reload_or_a_new_query_does_not(cx: 
 }
 
 #[gpui_kit::test]
+fn a_record_that_went_with_its_page_ends_as_one_that_was_left_and_the_loss_of_no_record_or_of_another_tabs_is_nothing_to_it(cx: &mut TestAppContext) {
+    let (_guard, _handle, ws, host, tab, word) = recording(cx);
+    assert!(hear(cx, &ws, tab, &begins(&word, 1, "GET", "https://api.test/a")));
+    assert!(hear(cx, &ws, tab, &ends(&word, 1, 503, 9)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.native_record_lost(tab.wrapping_add(1), cx)));
+    assert_eq!(held(cx, &ws).map(|held| held.state), Some(State::Armed), "what the host says of the record of a tab that is not this record's is nothing to it");
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.native_record_lost(tab, cx)));
+    assert_eq!(held(cx, &ws).map(|held| (held.tab, held.state, held.rows, held.seen)), Some((tab, State::Ended(Stop::Left), 1, 1)), "a record that went with its page ends as one that was left, and what it found stays");
+    assert_eq!(host.records_of(tab).last(), Some(&None), "the page that is there is told to let go: it is the one that was made again, and has none to take out");
+    assert_eq!(said(cx, &ws).as_deref(), Some(tr!("Stopped recording requests: the page was left")), "the foot says that it ended, and not that nothing failed");
+    assert!(!sheet_is_requests(cx, &ws), "no sheet covers a page that nobody asked to look at again");
+    assert_eq!(summary(cx, &ws), Some(Summary::Failed { failed: 1, seen: 1 }), "what was seen before the page went is what it says, and no more");
+    // A record that has ended is not ended again, and what the old page says late is nothing.
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.native_record_lost(tab, cx)));
+    assert!(hear(cx, &ws, tab, &begins(&word, 9, "GET", "https://api.test/late")));
+    assert_eq!(held(cx, &ws).map(|held| (held.state, held.seen)), Some((State::Ended(Stop::Left), 1)));
+    assert_eq!(host.records_of(tab).iter().filter(|call| call.is_none()).count(), 1, "the page was told to let go once");
+}
+
+#[gpui_kit::test]
 fn another_tab_in_front_ends_the_record_and_a_new_one_is_for_that_tab_alone(cx: &mut TestAppContext) {
     let (_guard, handle, ws, host, first, word) = recording(cx);
     assert!(hear(cx, &ws, first, &begins(&word, 1, "GET", "https://api.test/a")));

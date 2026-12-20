@@ -210,6 +210,16 @@ impl Workspace {
         }
     }
 
+    /// The host says that the record that it put in a tab's page went with the page (`Event::RecordLost`: the page was made again after the browser process of the web view ended, or the web view would not keep the script for
+    /// the documents to come). The record ends as it does for a page that was left, and what it had seen stays for the menu to show: the new page was not asked about, and says nothing, so a record that went on would say
+    /// that the page made no requests. The record of another tab, and none at all, are not this page's business.
+    #[cfg(any(all(windows, feature = "native-browser"), all(test, feature = "offscreen")))]
+    pub(super) fn native_record_lost(&mut self, tab: TabId, cx: &mut Context<Self>) {
+        if self.browser.native.as_ref().and_then(|native| native.recording.as_ref()).is_some_and(|recording| recording.tab == tab) {
+            self.native_record_stop(Stop::Left, cx);
+        }
+    }
+
     /// The page's script said something. True when it was for the record (and so is not the pick's): it carries the record's own word, from the tab that the record is for.
     #[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
     pub(super) fn native_record_hears(&mut self, tab: TabId, json: &str, cx: &mut Context<Self>) -> bool {

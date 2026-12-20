@@ -49,7 +49,7 @@ fn what_a_web_view_tells_is_one_list_for_the_two_systems_that_have_one() {
     assert_eq!(gate, r#"#[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]"#, "the list is there where a web view is made");
     let (shared, windows): (Vec<_>, Vec<_>) = variants_written().into_iter().partition(|(_, only_windows)| !only_windows);
     assert_eq!(shared.len(), 8, "the Mac's eight are the ones that both say: {shared:?}");
-    assert_eq!(windows.len(), 6, "and Windows says six more: {windows:?}");
+    assert_eq!(windows.len(), 7, "and Windows says seven more: {windows:?}");
 }
 
 #[test]

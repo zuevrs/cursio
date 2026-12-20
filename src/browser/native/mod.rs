@@ -61,7 +61,7 @@ pub(crate) const STAND_IN_VARIABLE: &str = "CURSIO_NATIVE_STAND_IN";
 
 /// What a system's web view tells the window: one list for the two systems that have one, the Mac's and Windows' (in the build that has the layers), because a page says the same things on either. The variants marked
 /// `cfg(windows)` are the ones that only Windows' view says: its page is drawn into the window's own composition, so the window has to hear what a view of the system's own would have done by itself (that the web view
-/// cannot go on, that a page is made, the page's cursor, the keys that the window keeps from the page, a clearing that failed). A callback of the system makes one and nothing else (`macos`'s wire, `windows::wire`), which is
+/// cannot go on, that a page is made, the page's cursor, the keys that the window keeps from the page, a clearing that failed, a record that went with its page). A callback of the system makes one and nothing else (`macos`'s wire, `windows::wire`), which is
 /// why the queue below takes them from any thread. Only a system's web view makes one (`create`), and no test of the window does: it, `Refusal` and the window's way of hearing it are there and nowhere else, so that the GUI
 /// check of a system with no web view yet, its tests included, finds no `dead_code` in them (b2374). What the tests do read (`Change`, the pick's messages) is behind `any(target_os = "macos", test)`.
 #[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
@@ -75,7 +75,8 @@ pub enum Event {
     Refused { tab: TabId, what: Refusal },
     /// The mouse went down on the page: the keyboard is the page's now. On Windows the window's composition gives a press to the page and not to the card under it, so the card's own focus never hears it.
     Pressed,
-    /// What the script of the pick said (see `pick::decode`): the string that its function was called with, from the world that the script runs in.
+    /// What the script of the pick said (see `pick::decode`): the string that its function was called with, from the world that the script runs in. Or what the script of the record said (`capture::decode`): the string
+    /// that the page's script posted, from the page of this tab and of no other. The window tells which it was by the word that the message carries.
     Script { tab: TabId, json: String },
     /// A search in the page ended (on Windows also each time that the runtime counts the matches again while a search lives): whether anything was found.
     Found { tab: TabId, found: bool },
@@ -103,6 +104,11 @@ pub enum Event {
     /// A key of the browser's own (the address, reload, find, the size of the page, back to the Thread or the terminal) was pressed while the page had the keyboard, and was taken from the page: the window does what it says.
     #[cfg(windows)]
     Act(model::Act),
+    /// The record of failed requests that was put in this tab's page (`Host::record`) is gone with the page: the page was made again after the browser process of the web view ended (it is not put in again: a new page has
+    /// none), or the web view would not keep the script for the documents to come. The window ends the record that it holds for the tab as it ends one whose page was left, so that what was seen stays and a page that
+    /// was not watched is never said to have made no requests.
+    #[cfg(windows)]
+    RecordLost { tab: TabId },
 }
 
 /// The same on a system that has no web view (`create`): no event is made there, and an enum with no variant has no value, so `Events::take` is always empty and what the window does

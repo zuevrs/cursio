@@ -449,7 +449,8 @@ pub fn report(rows: &[&Row], page: &str, seen: u32) -> String {
 
 // ---- the script that is put into the page ------------------------------------------------------------------------------------------
 
-/// The name of the handler that the script talks through, in the page's own world.
+/// The name of the handler that the script talks through, in the page's own world, on the Mac (`window.webkit.messageHandlers.cursioNet`). The web view of Windows has one channel from a page to its host
+/// (`window.chrome.webview`), which has no name to register, so the script finds it there and speaks through it for the top frame only (the web view puts the script at the start of every frame).
 pub const HANDLER: &str = "cursioNet";
 
 /// The script that makes the record: it wraps `fetch` and `XMLHttpRequest` and tells the handler when a request begins and ends (a request's address, method, status, how it failed, and how long
@@ -472,7 +473,11 @@ const SHIM: &str = r#"(function () {
   if (G && G.off) { try { G.off(); } catch (e) {} }
   var wk = window.webkit;
   var H = wk && wk.messageHandlers && wk.messageHandlers.cursioNet;
-  if (!H) { return; }
+  if (!H) {
+    var cw = window.chrome && window.chrome.webview;
+    try { if (!cw || typeof cw.postMessage !== "function" || window.top !== window) { return; } } catch (e) { return; }
+    H = cw;
+  }
   var F = window.fetch, XO = XMLHttpRequest.prototype.open, XS = XMLHttpRequest.prototype.send;
   var seq = 0, sent = 0, MOST = 1200, live = true;
   var now = function () { return (window.performance && performance.now) ? performance.now() : Date.now(); };
@@ -876,5 +881,19 @@ mod tests {
         }
         // The address leaves the page without its query, fragment or credentials, so the whole `href` is never read.
         assert!(!script.contains(".href"), "the address is cut in the page, before it speaks");
+    }
+
+    #[test]
+    fn the_script_talks_through_the_channel_of_the_web_view_that_it_is_put_in_and_says_nothing_from_a_frame_of_the_page() {
+        let script = shim(NONCE);
+        let mac = script.find("window.webkit").expect("the Mac's channel is looked for");
+        let windows = script.find("window.chrome.webview").expect("the channel of the web view of Windows is looked for");
+        assert!(mac < windows, "the Mac's channel is looked for first, so that what the script does there is what it did");
+        assert!(script.contains("H.postMessage(JSON.stringify(o))"), "either channel is told one string, the message as JSON");
+        // The web view of Windows puts the script at the start of every frame of the page, and only the top document's requests are the tab's (the Mac's script is put in the main frame only).
+        let top = script.find("window.top !== window").expect("a frame that is not the top one is left out");
+        assert!(top > windows && script[top..].contains("return;"), "the frame's script ends before it wraps anything");
+        assert!(top < script.find("XMLHttpRequest.prototype.open").expect("it wraps the requests"), "and it ends before the requests are wrapped");
+        assert!(!UNSHIM.contains("chrome") && !UNSHIM.contains("webkit"), "taking the script off needs no channel: it only stops what the script said");
     }
 }

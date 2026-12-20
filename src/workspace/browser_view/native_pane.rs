@@ -1099,7 +1099,7 @@ impl Workspace {
     /// The web view tells what a page says of itself (its address, its title, whether it loads, which way it can go, that it did not load), that a page asked for a window, what a page refused to do, that the mouse went
     /// down on it, how a search in a page ended, that a page stopped and was loaded again, how the clearing of what the pages kept ended, and what the script of the pick said: the same on the two systems that make a web view
     /// (the Mac's, and Windows' in the build that has it). Windows' view tells besides that a tab's page is made, that the cursor to show may be another, that a key was taken from the page (the browser's own, or a chord of the
-    /// window's), and that it cannot go on: then the pages are let go of, and the window keeps its pictures for the rest of its life, as it does where the host was not made. Where no web view is made (`web::create`) there is no
+    /// window's), that a record that was put in a page went with it (the page was made again), and that it cannot go on: then the pages are let go of, and the window keeps its pictures for the rest of its life, as it does where the host was not made. Where no web view is made (`web::create`) there is no
     /// event to hear, and no test makes one (b2374).
     #[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
     fn native_hear(&mut self, event: web::Event, window: &mut Window, cx: &mut Context<Self>) {
@@ -1162,6 +1162,9 @@ impl Workspace {
                 warn!("what the pages kept was not cleared: {why}");
                 self.browser_say(tr!("Browsing data could not be cleared").to_string(), Notice::Trouble, cx);
             }
+            // The record that was put in a tab's page went with the page (it was made again after the browser process ended, or the web view would not keep the script): it ends as it does for a page that was left.
+            #[cfg(windows)]
+            web::Event::RecordLost { tab } => self.native_record_lost(tab, cx),
         }
     }
 
