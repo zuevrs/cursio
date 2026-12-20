@@ -39,6 +39,13 @@ impl Shell {
         card.menu.clone().filter(|menu| matches!(menu.kind, MenuKind::Offered | MenuKind::OfferedOrWords))
     }
 
+    /// The ask that the open card of this agent was drawn for, in the queue's name for it (`rail::Stack::ask`): the one that a person who presses on the card has seen. None where the open card is
+    /// another agent's, or was drawn before the queue came to hold an ask of this one.
+    pub(super) fn drawn_ask_of(&self, key: &rail::Key, cx: &App) -> Option<crate::waiting::Id> {
+        let state = self.rail.state.read(cx);
+        state.card.as_ref().filter(|card| &card.agent.key == key).and_then(|card| card.stack.ask.clone())
+    }
+
     /// A press on a choice, as `answer_menu` is asked it: Some(what came of it) for a question that a Thread asks, or that the press was made on a card of
     /// a Thread's question for; None for every other, which is typed as it always was. The card that was pressed (`rail_asked_as`) must be what the Thread
     /// asks now, word for word, and the row must say what it said then. Nothing is told to the agent for a press that does not find them: the card stays as
@@ -58,10 +65,11 @@ impl Shell {
         let Some(label) = label.filter(|label| menu.options.get(option).is_some_and(|offered| offered.as_str() == *label)) else {
             return Some(self.declined_offer(Declined::Changed));
         };
-        // The ask that the press was picked for is the one that is asked: the queue takes this answer and no other's.
+        // The ask that the press was picked for is the one that is asked: the queue takes this answer and no other's, though the Thread asks the same words with the same choices again.
         let pinned = self.rail_asked.as_ref().filter(|(asked, _)| asked == key).map(|(_, id)| id.clone());
-        if pinned.is_some_and(|id| self.ask_of(key) != Some(id)) {
-            return Some(self.declined_offer(Declined::Gone));
+        let asked = self.ask_of(key);
+        if pinned.is_some_and(|id| asked.as_ref() != Some(&id)) {
+            return Some(self.declined_offer(if asked.is_some() { Declined::Changed } else { Declined::Gone }));
         }
         let Some(workspace) = self.workspace_of(&key.0) else {
             return Some(self.declined_offer(Declined::Gone));

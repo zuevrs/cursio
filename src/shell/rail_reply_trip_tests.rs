@@ -1,6 +1,7 @@
 //! A reply in the rail from the project and its question to the Thread and back, in one window with the card of the rail as it is drawn and the Threads as they are: the person begins a reply on
 //! one card, goes to the card of another that asks and picks a choice, an error comes late on the first, and what was written is still there when its card is open again and goes with
-//! `Open in Thread` into the field of its own Thread, unsent. The choice goes once, to the agent whose card it was picked on and to no other of the same name, and what became of it
+//! `Open in Thread` into the field of its own Thread, unsent. A press on the row of a pane in the group of the agent that began it opens that pane's own card, for the question it asks now, and a
+//! choice pressed on a card that was drawn before its Thread asked again in the same words goes nowhere. The choice goes once, to the agent whose card it was picked on and to no other of the same name, and what became of it
 //! (sent, declined, taken back) leaves nothing behind that is taken for the next answer. The shell is GPUI's test platform over a session that is closed (the link is pretended up where a
 //! send is the point); the panes are stand-ins whose program tells what an agent tells, nothing is started and no real agent is asked, and the computer that is far away is a name that
 //! the settings do not have, so that no ssh is run.
@@ -115,6 +116,15 @@ fn asks_for_a_name(cx: &mut TestAppContext, o: &Opened, pane: u32, id: u64) {
 fn asks_again(cx: &mut TestAppContext, o: &Opened, pane: u32, answered: u64, id: u64) {
     let mut events = vec![Event::Answered { id: answered, label: None, ok: true }];
     events.extend(asks_name(id));
+    hear(cx, o, pane, events);
+    sync(cx, o);
+    refresh(cx, o);
+}
+
+/// The Thread in `pane` has its question `answered` answered in its own field and asks which database again, in the same words with the same choices, as its question `id`.
+fn asks_which_again(cx: &mut TestAppContext, o: &Opened, pane: u32, answered: u64, id: u64) {
+    let mut events = vec![Event::Answered { id: answered, label: None, ok: true }];
+    events.extend(asks_which(id, false));
     hear(cx, o, pane, events);
     sync(cx, o);
     refresh(cx, o);
@@ -736,4 +746,97 @@ fn words_left_on_the_card_of_a_row_of_the_list_of_what_was_missed_stay_with_thei
     assert!(field_has_words(cx, &o), "its field has them");
     assert!(said_to(cx, &o, FIRST).is_empty() && said_to(cx, &o, SECOND).is_empty(), "{:?} {:?}", said_to(cx, &o, FIRST), said_to(cx, &o, SECOND));
     assert!(waits(cx, &o, FIRST), "the other Thread still waits for its own answer");
+}
+
+#[gpui_kit::test]
+fn a_choice_pressed_on_a_card_drawn_before_its_thread_asked_again_in_the_same_words_goes_nowhere_and_the_next_press_goes_once(cx: &mut TestAppContext) {
+    fresh();
+    let _link = crate::terminal::pretend_link_up();
+    let o = opened(cx, 0.0);
+    // Two Threads in tabs of one name ask which database, in the same words with the same choices.
+    begin(cx, &o, FIRST, "main", told(FIRST));
+    begin(cx, &o, SECOND, "main", told(SECOND));
+    hear(cx, &o, FIRST, asks_which(11, false));
+    says(cx, &o, FIRST, AgentState::Waiting, "Which database?");
+    hear(cx, &o, SECOND, asks_which(21, false));
+    says(cx, &o, SECOND, AgentState::Waiting, "Which database?");
+    sync(cx, &o);
+    show(cx, &o, FIRST);
+    let before = ask_shown(cx, &o).expect("the card of a Thread that asks knows which ask it shows");
+
+    // The first Thread has its question answered in its own field and asks again, in the same words with the same choices: the queue holds the ask that is asked now and the open card, which is what
+    // the person looks at, has not been drawn again. The press is on a row of the question before, which is not asked any more: nothing goes to either Thread, and the person is told.
+    asks_which_again(cx, &o, FIRST, 11, 12);
+    drawn_for(cx, &o, Some(before.clone()));
+    press(cx, &o, RailEvent::Answer((None, FIRST), 0));
+    assert!(said_to(cx, &o, FIRST).is_empty() && said_to(cx, &o, SECOND).is_empty(), "the press was for the question before: {:?} {:?}", said_to(cx, &o, FIRST), said_to(cx, &o, SECOND));
+    assert!(voice(cx, &o).is_some(), "the person is told that it was not sent");
+    assert!(waits(cx, &o, FIRST) && waits(cx, &o, SECOND), "the questions that are asked are still open");
+
+    // The card is drawn for the question that is asked now and the second row is pressed: it goes once, to that question, and to the Thread of the same name that did not ask it nothing goes.
+    show(cx, &o, FIRST);
+    assert_ne!(ask_shown(cx, &o), Some(before), "the card is drawn for the question that is asked now");
+    press(cx, &o, RailEvent::Answer((None, FIRST), 1));
+    assert_eq!(said_to(cx, &o, FIRST), vec![Input::Answer { ask: 12, choice: Some(1) }]);
+    assert!(said_to(cx, &o, SECOND).is_empty() && waits(cx, &o, SECOND), "the other Thread of the same name has nothing said to it and still waits");
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_row_of_a_pane_in_the_group_of_its_agent_opens_that_pane_for_the_question_it_asks_now_and_leaves_the_words_of_the_agent(cx: &mut TestAppContext) {
+    fresh();
+    let _link = crate::terminal::pretend_link_up();
+    let o = opened(cx, 0.0);
+    // One agent began two panes, in tabs of one name, and both of them ask which database in the same words with the same choices.
+    begin(cx, &o, FIRST, "main", told(FIRST));
+    begin(cx, &o, SECOND, "main", told(SECOND));
+    begin(cx, &o, THIRD, "main", told(THIRD));
+    for kid in [SECOND, THIRD] {
+        o.shell.update(cx, |shell, cx| shell.local().update(cx, |workspace, _| workspace.began_by_for_test(kid, FIRST)));
+    }
+    hear(cx, &o, SECOND, asks_which(21, false));
+    says(cx, &o, SECOND, AgentState::Waiting, "Which database?");
+    hear(cx, &o, THIRD, asks_which(31, false));
+    says(cx, &o, THIRD, AgentState::Waiting, "Which database?");
+    sync(cx, &o);
+    show(cx, &o, FIRST);
+    type_on_card(cx, &o, "keep the old schema");
+    let head = agent_at(cx, &o, &(None, FIRST));
+    assert_eq!(rail::kin_of(&head).len(), 2, "the two panes stand under the agent that began them");
+    assert!(!rail::is_expanded(&head.key), "and the group is folded");
+
+    // The group is opened, as a press on its row does it: the card of the agent stays open, with what was written in it.
+    rail::toggle_expanded(&head.key);
+    press(cx, &o, RailEvent::Step(0));
+    assert_eq!(open_card_of(cx, &o), Some((None, FIRST)), "opening the group takes the card nowhere");
+    assert!(field_has_words(cx, &o), "and takes nothing of what was written");
+
+    // The row of the second pane is pressed: its card opens for its own question, and not for the first pane's, which is asked in the same words.
+    let (second_ask, third_ask) = o.shell.read_with(cx, |shell, _| (shell.ask_of(&(None, SECOND)), shell.ask_of(&(None, THIRD))));
+    assert!(second_ask.is_some() && third_ask.is_some() && second_ask != third_ask, "two questions in the same words, and the queue has two");
+    press(cx, &o, RailEvent::Pick((None, THIRD)));
+    assert_eq!(open_card_of(cx, &o), Some((None, THIRD)), "the row of the second pane opens its card");
+    assert_eq!(ask_shown(cx, &o), third_ask, "for its own question");
+    assert_eq!(choices(cx, &o), Some((Some("Which database?".to_string()), vec!["Postgres".to_string(), "SQLite".to_string()])));
+
+    // Back on the card of the agent: what was written is in its field, and nothing was sent to any of the three.
+    press(cx, &o, RailEvent::Pick((None, FIRST)));
+    assert_eq!(open_card_of(cx, &o), Some((None, FIRST)));
+    assert!(field_has_words(cx, &o), "the words begun on the card of the agent are in its field again");
+    assert_eq!(kept(cx, &o, FIRST).as_deref(), Some("keep the old schema"));
+    assert!(said_to(cx, &o, FIRST).is_empty() && said_to(cx, &o, SECOND).is_empty() && said_to(cx, &o, THIRD).is_empty(), "nothing was sent by going from card to card");
+
+    // The first pane has its question answered in its own field and asks again in the same words while the card of the agent is open: the card stays where it is, and so do its words.
+    asks_which_again(cx, &o, SECOND, 21, 22);
+    assert_eq!(open_card_of(cx, &o), Some((None, FIRST)), "a question of a pane in the group does not take the card");
+    assert!(field_has_words(cx, &o), "or the words of its field");
+
+    // The row of the first pane is pressed: its card is for the question that it asks now, a choice on it goes once to that question, and nothing goes to the other pane that asks the same.
+    press(cx, &o, RailEvent::Pick((None, SECOND)));
+    let now = o.shell.read_with(cx, |shell, _| shell.ask_of(&(None, SECOND)));
+    assert_ne!(now, second_ask, "the pane asks again");
+    assert_eq!(ask_shown(cx, &o), now, "and its card is for the question that is asked now");
+    press(cx, &o, RailEvent::Answer((None, SECOND), 1));
+    assert_eq!(said_to(cx, &o, SECOND), vec![Input::Answer { ask: 22, choice: Some(1) }]);
+    assert!(said_to(cx, &o, THIRD).is_empty() && said_to(cx, &o, FIRST).is_empty(), "nothing was said to the others: {:?} {:?}", said_to(cx, &o, THIRD), said_to(cx, &o, FIRST));
+    assert!(waits(cx, &o, THIRD), "the question of the other pane is still open");
 }

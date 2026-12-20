@@ -4,6 +4,8 @@
 //! the panes (a Thread is a pane that was told what an agent says); the picture is a file that is written into a scratch folder after the answer that names it was drawn, and nobody tells the list that
 //! the row changed; the hand is the events of the wheel, the keys and the input method are the events of the window's own input path, and the clock is stepped by hand. No real keyboard layout, input
 //! method, agent or picture of a person's is used: what a real input method does with its letters when the keyboard leaves its field is for a device, and is not said here.
+//! The words written in the field of the Thread that is read are kept the same way, through the late picture, a question that nobody asked and a helper's question that opens the tray of its agents by itself,
+//! and through a press on the row of that helper, which goes to the helper's own question, and the way back.
 use crate::chat::{AskKind, Event, How, Item};
 use crate::chat_ui::reading_place::ListFacts;
 use crate::testkit::{chords, steps};
@@ -223,6 +225,17 @@ impl Scene {
         self.frames(cx, 2);
     }
 
+    /// The person writes `text` in the field of the Thread `pane`: it is the draft of that Thread, and nothing is sent.
+    fn write(&self, cx: &mut TestAppContext, pane: PaneId, text: &'static str) {
+        cx.update_window(self.handle, |_, window, cx| {
+            let composer = self.workspace.read(cx).panes[&pane].chat.as_ref().expect("the pane is a Thread").read(cx).composer.clone();
+            composer.update(cx, |input, cx| input.set_value(text, window, cx));
+        })
+        .expect("the window is open");
+        cx.run_until_parked();
+        self.frames(cx, 2);
+    }
+
     fn key(&self, cx: &mut TestAppContext, letter: Letter) {
         cx.update_window(self.handle, |_, window, cx| {
             window.dispatch_keystroke(Keystroke { modifiers: Modifiers::none(), key: letter.key.to_string(), key_char: Some(letter.typed.to_string()) }, cx);
@@ -349,6 +362,14 @@ fn fields_are(scene: &Scene, cx: &mut TestAppContext, step: &str, draft: &str, c
     }
     if !read.is_empty() {
         found.push(format!("{step}: the Thread that is read was given {read:?}"));
+    }
+}
+
+/// The Thread that is read still has in its own field the words that were written in it.
+fn words_in_the_field(scene: &Scene, cx: &mut TestAppContext, step: &str, words: &str, found: &mut Vec<String>) {
+    let held = scene.draft(cx, READ);
+    if held != words {
+        found.push(format!("{step}: the field of the Thread that is read has {held:?} where it is to have {words:?}"));
     }
 }
 
@@ -550,4 +571,122 @@ fn a_thread_read_far_back_keeps_its_place_and_words_through_a_late_picture_and_a
 fn a_thread_read_with_the_picture_in_sight_keeps_its_place_and_words_through_it_and_a_question_while_the_thread_beside_composes_in_russian_and_cancels(cx: &mut TestAppContext) {
     let (found, trace) = the_story(cx, Stand::InView);
     assert!(found.is_empty(), "{found:#?}\n{trace:#?}");
+}
+
+#[gpui_kit::test]
+fn a_thread_read_far_back_keeps_its_place_and_the_words_written_in_its_own_field_through_a_late_picture_and_a_question_that_nobody_asked(cx: &mut TestAppContext) {
+    let mut found: Vec<String> = Vec::new();
+    chords::as_the_system(|| {
+        let scene = Scene::open(cx);
+        let answers = scene.answers(cx, READ);
+        let top = answers[PICTURE_TURN + 5].0;
+        // The reader stands far back in the older conversation with words begun in the field of that Thread, and the keyboard goes on to the Thread beside.
+        scene.stand(cx, READ, top, 6.0);
+        scene.rest(cx, 600);
+        scene.write(cx, READ, "keep the old schema");
+        steps::press_keys(cx, scene.handle, pane_right());
+        keyboard_in(&scene, cx, "the key for the pane beside", WRITE, &mut found);
+        scene.rest(cx, 600);
+        let start = scene.facts(cx, READ);
+        if start.place.map(|place| place.0) != Some(top) || !start.scrolled_up || start.follows {
+            found.push(format!("the reader is not where the test needs him: place {:?}, scrolled up {}, follows {}", start.place, start.scrolled_up, start.follows));
+        }
+        words_in_the_field(&scene, cx, "the words were written", "keep the old schema", &mut found);
+
+        // The picture comes late: it is on its disk now, and nobody tells the list.
+        the_picture_lands();
+        scene.rest(cx, 1500);
+        let late = scene.facts(cx, READ);
+        place_held("the picture came", &start, &late, usize::MAX, &mut found);
+        words_in_the_field(&scene, cx, "the picture came", "keep the old schema", &mut found);
+
+        // The agent asks a question in the Thread that is read, and it is answered where it was asked.
+        scene.hear(cx, READ, vec![a_question()]);
+        scene.rest(cx, 1500);
+        let asked = scene.facts(cx, READ);
+        if spots(cx, scene.handle, "chat-ask-7").is_empty() {
+            found.push("the question was told and its card is not drawn in the Thread that is read".to_string());
+        }
+        place_held("the question was asked", &late, &asked, usize::MAX, &mut found);
+        words_in_the_field(&scene, cx, "the question was asked", "keep the old schema", &mut found);
+        scene.hear(cx, READ, vec![Event::Answered { id: 7, label: Some("nom".into()), ok: true }]);
+        scene.rest(cx, 1500);
+        let answered = scene.facts(cx, READ);
+        place_held("the question was answered", &asked, &answered, usize::MAX, &mut found);
+        words_in_the_field(&scene, cx, "the question was answered", "keep the old schema", &mut found);
+    });
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+#[gpui_kit::test]
+fn a_thread_read_far_back_keeps_its_place_and_words_when_a_helper_it_started_asks_and_the_press_on_the_helpers_row_goes_to_the_helpers_own_question(cx: &mut TestAppContext) {
+    let mut found: Vec<String> = Vec::new();
+    chords::as_the_system(|| {
+        let scene = Scene::open(cx);
+        // The Thread beside was started by the one that is read and has a tab of its own, as a helper has: the one that is read stands alone in the tab in front.
+        cx.update(|cx| scene.workspace.update(cx, |workspace, _| workspace.began_by_for_test(WRITE, READ)));
+        run(cx, scene.handle, &scene.workspace, |ws, window, cx| {
+            ws.break_pane_out(WRITE, window, cx);
+            ws.active = 0;
+            ws.focus_current(window, cx);
+        });
+        scene.give(cx, READ);
+        let answers = scene.answers(cx, READ);
+        let top = answers[PICTURE_TURN + 5].0;
+        // The reader stands far back with words begun in his field, and the keyboard is in that field.
+        scene.stand(cx, READ, top, 6.0);
+        scene.rest(cx, 600);
+        scene.write(cx, READ, "keep the old schema");
+        scene.rest(cx, 600);
+        let start = scene.facts(cx, READ);
+        if start.place.map(|place| place.0) != Some(top) || !start.scrolled_up || start.follows {
+            found.push(format!("the reader is not where the test needs him: place {:?}, scrolled up {}, follows {}", start.place, start.scrolled_up, start.follows));
+        }
+        if !spots(cx, scene.handle, "chat-family-card").is_empty() {
+            found.push("the tray of the agents is open before the helper asks, where the test needs it shut".to_string());
+        }
+        words_in_the_field(&scene, cx, "the words were written", "keep the old schema", &mut found);
+        keyboard_in(&scene, cx, "the words were written", READ, &mut found);
+
+        // The helper asks, in a tab that is not in front. Nobody pressed anything in the Thread that is read: what needs the person is not left behind a chip, so the tray opens
+        // in the frame of the question, and the Thread that is read goes on as it was.
+        scene.hear(cx, WRITE, vec![a_question()]);
+        scene.rest(cx, 1500);
+        if spots(cx, scene.handle, "chat-family-card").is_empty() {
+            found.push("the helper asked and the tray of the agents did not open over the field of the Thread that is read".to_string());
+        }
+        if !spots(cx, scene.handle, "chat-ask-7").is_empty() {
+            found.push("the question of the helper is drawn before anybody went to its tab".to_string());
+        }
+        let asked = scene.facts(cx, READ);
+        place_held("the helper asked", &start, &asked, usize::MAX, &mut found);
+        words_in_the_field(&scene, cx, "the helper asked", "keep the old schema", &mut found);
+        keyboard_in(&scene, cx, "the helper asked", READ, &mut found);
+
+        // The person presses Open on the row of the helper: its tab comes in front with the question that it asks, and the keyboard goes there.
+        match spots(cx, scene.handle, "chat-family-open-32").get("chat-family-open-32").copied() {
+            None => found.push("the row of the helper in the tray has no Open".to_string()),
+            Some(open) => {
+                click_at(cx, scene.handle, open[0] + open[2] / 2.0, open[1] + open[3] / 2.0);
+                scene.rest(cx, 1500);
+                let (_, tab) = scene.keyboard(cx);
+                if tab != WRITE {
+                    found.push(format!("Open on the row of the helper did not bring its tab in front: the tab in front says {tab}"));
+                }
+                if spots(cx, scene.handle, "chat-ask-7").is_empty() {
+                    found.push("Open on the row of the helper did not show the question that it asks".to_string());
+                }
+                // The person goes back to the Thread that he was reading: the place, the words and the keyboard are where he left them.
+                run(cx, scene.handle, &scene.workspace, |ws, window, cx| {
+                    ws.reveal(READ, window, cx);
+                });
+                scene.rest(cx, 1500);
+                let back = scene.facts(cx, READ);
+                place_held("back in the Thread that was read", &start, &back, usize::MAX, &mut found);
+                words_in_the_field(&scene, cx, "back in the Thread that was read", "keep the old schema", &mut found);
+                keyboard_in(&scene, cx, "back in the Thread that was read", READ, &mut found);
+            }
+        }
+    });
+    assert!(found.is_empty(), "{found:#?}");
 }

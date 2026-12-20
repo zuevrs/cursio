@@ -1327,9 +1327,7 @@ impl CardView {
 
     /// What the card of the agent asks now, as it stands in the state: the choices it draws and the queue's name for its ask.
     fn question_now(&self, cx: &App) -> Asked {
-        let state = self.state.read(cx);
-        let card = state.card.as_ref();
-        Asked { menu: card.and_then(|card| card.menu.clone()), ask: card.and_then(|card| card.stack.ask.clone()) }
+        Asked::of(self.state.read(cx).card.as_ref())
     }
 
     /// The card of the agent with `key` is to be shown. Where cards are handed over (a window that the system moves, and motion wanted) the card that is drawn goes first and this one comes after,
@@ -1884,11 +1882,22 @@ struct Asked {
 }
 
 impl Asked {
+    /// What `card` asks: the choices it draws and the queue's name for its ask. A shut card asks nothing.
+    fn of(card: Option<&Card>) -> Asked {
+        Asked { menu: card.and_then(|card| card.menu.clone()), ask: card.and_then(|card| card.stack.ask.clone()) }
+    }
+
     /// Whether the card asks now what it asked then: the same ask of the queue, drawing the same choices (`same_question`). Where the queue knows no ask of the card, as it does not for a
     /// question that is only read off a screen, the choices are all there is to tell by.
     fn is_still(&self, now: &Asked) -> bool {
         self.ask == now.ask && same_question(self.menu.as_ref(), now.menu.as_ref())
     }
+}
+
+thread_local! {
+    /// What the card asked, as it drew it, when the pointer went down on one of its answers. The press ends on whatever the card draws where the pointer comes up, which may be the next
+    /// question asked in the same words with the same choices, and an answer is for the question that the person saw when they began it. It is taken by the press that ends.
+    static PRESSED: RefCell<Option<(Key, Asked)>> = const { RefCell::new(None) };
 }
 
 /// The answers the agent offers, a row for each. What is being held for this agent is shown made, and the others step
@@ -1897,6 +1906,8 @@ fn options_view(menu: &crate::menu::Menu, card: &Card, tone: Hsla, pill: &Entity
     let key = card.agent.key.clone();
     let held_here = card.pending.as_ref().filter(|held| held.key == key).map(|held| held.option);
     let answers = keycaps::caps_of(card).answers;
+    // The question as it is drawn: what a press on a row of it is an answer to.
+    let then = Asked::of(Some(card));
     let options = menu.options.iter().enumerate().map(|(ix, option)| {
         let cursor = menu.cursor == Some(ix);
         // A row that ticks something shows a box, ticked or not, and says what it is for.
@@ -1909,7 +1920,7 @@ fn options_view(menu: &crate::menu::Menu, card: &Card, tone: Hsla, pill: &Entity
         let (quiet, primary) = (design::quiet(&theme), design::primary(&theme));
         let pill = pill.clone();
         let key = key.clone();
-        let drawn = menu.clone();
+        let then = then.clone();
         crate::probe::named(
             div()
                 .id(("option", ix))
@@ -1925,11 +1936,17 @@ fn options_view(menu: &crate::menu::Menu, card: &Card, tone: Hsla, pill: &Entity
                 .bg(if chosen { primary.fill } else if cursor { quiet.hover } else { quiet.fill })
                 .cursor_pointer()
                 .when(!chosen, |this| crate::controls::fade_fill_with_press(this, quiet.hover).active(move |style| style.bg(quiet.pressed)))
+                .on_mouse_down(MouseButton::Left, {
+                    let (key, then) = (key.clone(), then.clone());
+                    move |_, _, _| PRESSED.with(|pressed| *pressed.borrow_mut() = Some((key.clone(), then.clone())))
+                })
                 .on_click(move |_: &ClickEvent, _, cx| {
-                    // A press is an answer to the question that was drawn. Where the card holds another one now (the agent asked again, or went on to its next) the press is let go of and
-                    // the card is drawn as it stands (`same_ask`): an answer is never given to a question that its giver did not see.
-                    let now = pill.read(cx).card.as_ref().filter(|card| card.agent.key == key).and_then(|card| card.menu.clone());
-                    if same_ask(&drawn, now.as_ref()) {
+                    // A press is an answer to the question that was drawn, and to the one that stood when the pointer went down on it. Where the card holds another one now (the agent asked
+                    // again, or went on to its next; the queue's name for the ask is told apart as well as the choices, so that the same words asked again are another question) the press is
+                    // let go of and the card is drawn as it stands (`Asked::is_still`): an answer is never given to a question that its giver did not see.
+                    let down = PRESSED.with(|pressed| pressed.borrow_mut().take()).filter(|(from, _)| *from == key).map(|(_, asked)| asked);
+                    let now = pill.read(cx).card.as_ref().filter(|card| card.agent.key == key).map(|card| Asked::of(Some(card)));
+                    if now.as_ref().is_some_and(|now| then.is_still(now) && down.as_ref().is_none_or(|down| down.is_still(now))) {
                         emit(&pill, RailEvent::Answer(key.clone(), ix), cx);
                     } else {
                         pill.update(cx, |_, cx| cx.notify());
@@ -2011,6 +2028,12 @@ fn waiting_head(place: Option<(usize, usize)>, others: usize) -> String {
     }
 }
 
+/// What a row of a list is known by: the computer of its pane and its number, so that the row that a press began on is the same row where the pointer comes up, though the list was put in
+/// order in between (a pane that began to ask goes to the top), and two panes of two computers that have one number are two rows.
+fn pane_ident(key: &Key) -> String {
+    format!("{}:{}", key.0.as_deref().unwrap_or(""), key.1)
+}
+
 /// The other asks that wait for the user, in the order of the queue: a line each, and a click opens its card. A row is the one height of a row of a list in a card
 /// (`rail::STACK_ROW`, `anatomy::ROW`) and has the anatomy of a row of an agent: a mark's box with the dot of what is asked in it, the words in the 12 points of the card's second
 /// size and in regular weight (the kind of ask was semibold, a second bold style), and, as every row that opens something has it, the chevron at the right end.
@@ -2028,8 +2051,9 @@ fn stack_view(stack: &rail::Stack, pill: &Entity<RailState>, theme: Theme) -> gp
             Asks::SignIn => theme.text_faint,
         };
         let (pill, to) = (pill.clone(), row.key.clone());
+        // A row is known by whose ask it is and not by the place it stands in: where the queue is put in order while the pointer is down on a row, the press does not end on another's.
         let line = div()
-                .id(("queued", ix))
+                .id(format!("queued-{}", pane_ident(&row.key)))
                 .h(px(rail::STACK_ROW as f32))
                 .flex_none()
                 .flex()
@@ -2214,6 +2238,12 @@ fn kids_view(agent: &Agent, pill: &Entity<RailState>, theme: Theme) -> gpui_kit:
             rail::Kin::Pane(pane) => (pane.key.clone(), Some(pane.key.clone())),
             rail::Kin::Helper(_) => (head.clone(), None),
         };
+        // A row is known by its pane and not by the place it stands in: the list is put in order while the pointer is down on a row (a pane that began to ask goes to the top), and the press
+        // that began on one pane's row does not end on another's. A subagent has no pane, and is known by its place among the helpers.
+        let ident = match one {
+            rail::Kin::Pane(pane) => pane_ident(&pane.key),
+            rail::Kin::Helper(_) => format!("helper-{ix}"),
+        };
         // A pane that sleeps stands at the quiet dot and says `Asleep` in the quiet ink, and not at the green of what is done.
         let look = if matches!(one, rail::Kin::Pane(pane) if pane.sleeping().is_some()) { Look::Idle } else { one.look() };
         let word = match one {
@@ -2234,7 +2264,7 @@ fn kids_view(agent: &Agent, pill: &Entity<RailState>, theme: Theme) -> gpui_kit:
         let arrow = {
             let pill = pill.clone();
             crate::probe::named(
-                agent_row::action_button(("kid-open", ix), agent_row::open_mark, tr!("Open in Cursio"), None, theme).on_click(move |_: &ClickEvent, _, cx| {
+                agent_row::action_button(format!("kid-open-{ident}"), agent_row::open_mark, tr!("Open in Cursio"), None, theme).on_click(move |_: &ClickEvent, _, cx| {
                     // The press is the arrow's, and not the row's as well: the row of a pane opens its card.
                     cx.stop_propagation();
                     emit(&pill, RailEvent::Reveal(shows.clone()), cx)
@@ -2253,7 +2283,7 @@ fn kids_view(agent: &Agent, pill: &Entity<RailState>, theme: Theme) -> gpui_kit:
                 names: agent_row::Names { word: Some(format!("rail-kid-word-{n}")), ..Default::default() },
             },
         )
-        .id(("kid", ix))
+        .id(format!("kid-{ident}"))
         .flex_none()
         .when_some(opens, |this, to| {
             let pill = pill.clone();

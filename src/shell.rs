@@ -4068,8 +4068,10 @@ impl Shell {
         self.rail_answers += 1;
         let serial = self.rail_answers;
         self.rail_from_board = from_board.then_some(serial);
-        // The ask that this is the answer to is the one that is shown now: a later ask of the same agent is not answered by it.
-        self.rail_asked = self.ask_of(key).map(|ask| (key.clone(), ask));
+        // The ask that this is the answer to is the one that the card was drawn for: a later ask of the same agent is not answered by it, though it be asked in the same words with the same
+        // choices, and nor is one that the queue came to hold in the moment before the card was drawn again. A card of the Board is drawn from the queue, and is pressed for the ask that stands.
+        let drawn = if from_board { None } else { self.drawn_ask_of(key, cx) };
+        self.rail_asked = drawn.or_else(|| self.ask_of(key)).map(|ask| (key.clone(), ask));
         // And, where it is the choices of a Thread's question, the card that was pressed: it goes to that very card or to none.
         self.rail_asked_as = self.drawn_offers(key, cx).map(|menu| (key.clone(), menu));
         // And what the agent had said of itself: a card of the Board is given no number of the ask, so this is what tells its question from the next.

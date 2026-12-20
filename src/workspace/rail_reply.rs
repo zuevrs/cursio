@@ -43,4 +43,9 @@ impl Workspace {
     pub(crate) fn thread_draft_for_test(&self, id: PaneId, cx: &gpui_kit::App) -> Option<String> {
         self.panes.get(&id)?.chat.as_ref().map(|chat| chat.read(cx).draft(cx))
     }
+
+    /// The pane `child` was begun by the pane `parent`, as the server tells the window at every look at its panes: the rail stands the one under the other.
+    pub(crate) fn began_by_for_test(&self, child: PaneId, parent: PaneId) {
+        self.session.set_parent_for_test(child, Some(parent));
+    }
 }

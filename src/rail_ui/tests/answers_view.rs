@@ -1,6 +1,8 @@
-//! What the card lets a person do about a question, a failure and a half-written reply, from the card's side: an answer that is pressed is an answer to the question that was drawn, and to none
-//! that came since; words are the answer to the question that stood when they were begun; words that the shell did not take come back to their field; `Open Thread` offers the reply to the Thread
-//! and sends nothing; and a card that failed offers its Thread and no retry of its own. The window is the card over a state that the test changes, as the shell changes it.
+//! What the card lets a person do about a question, a failure and a half-written reply, from the card's side: an answer that is pressed is an answer to the question that was drawn and that stood
+//! when the pointer went down, and to none that came since, though it be asked in the same words with the same choices; words are the answer to the question that stood when they were begun, and
+//! stay in their field while the group of the card is opened or one of its panes asks; a press on the row of a pane in that group ends on the pane it began on; words that the shell did not take
+//! come back to their field; `Open Thread` offers the reply to the Thread and sends nothing; and a card that failed offers its Thread and no retry of its own. The window is the card over a state
+//! that the test changes, as the shell changes it.
 
 use super::card_words::drawn_card;
 use super::scene::{Scene, held, said, scene, show, type_in};
@@ -91,16 +93,64 @@ fn asking_in_words(pane: u32, question: &str, ask: &crate::waiting::Id) -> Card 
     card
 }
 
-/// A press on the middle of what was drawn under `name`, with no pointer movement and no frame before it: what a click is that comes before the card has been drawn again.
-fn press_at(window: &mut Window, cx: &mut App, name: &str) {
+/// A card of the agent in `pane` that asks `question` and offers `options`, as the queue knows the ask by `ask`: the same words and the same choices can be asked twice, and the queue's name is
+/// what tells the two asks apart.
+fn asking_as(pane: u32, question: &str, options: &[&str], ask: &crate::waiting::Id) -> Card {
+    let mut card = asking(pane, question, options);
+    card.stack.ask = Some(ask.clone());
+    card
+}
+
+/// The panes whose cards were asked for by a press on a row, in order.
+fn picks(heard: &Heard) -> Vec<Key> {
+    heard
+        .borrow()
+        .iter()
+        .filter_map(|event| match event {
+            RailEvent::Pick(key) => Some(key.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The agent in pane 1 and the panes that it began (pane 2 and on, one for each look given), and a window with the card of the first, over a state that holds all of them. The group under the
+/// first is folded, and the rail knows who began whom as the shell tells it at every look.
+fn begun_by_one(cx: &mut TestAppContext, kids: &[Look]) -> (Scene, Vec<Agent>) {
+    let mut agents = vec![agent(1, Look::Done)];
+    for (at, look) in kids.iter().enumerate() {
+        agents.push(agent(2 + at as u32, *look));
+    }
+    let scene = scene(cx, &agents[0], agents.clone());
+    for kid in &agents[1..] {
+        rail::set_parent(&kid.key, Some(agents[0].key.clone()));
+    }
+    rail::set_family(&agents);
+    (scene, agents)
+}
+
+/// The agents are told to the card again, as the shell tells them when one has changed how it stands.
+fn told_again(cx: &mut TestAppContext, scene: &Scene, agents: &[Agent]) {
+    cx.update(|cx| scene.state.update(cx, |state, _| state.agents = agents.to_vec()));
+    rail::set_family(agents);
+}
+
+/// The pointer goes down (`down`) or comes up on the middle of what was drawn under `name`, with no movement and no frame before it.
+fn pointer_at(window: &mut Window, cx: &mut App, name: &str, down: bool) {
     use gpui_kit::InputEvent as _;
     let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} was not drawn"));
     let position = gpui_kit::point(px(x), px(y));
-    window.dispatch_event(
-        gpui_kit::MouseDownEvent { button: MouseButton::Left, position, modifiers: Default::default(), click_count: 1, first_mouse: false }.to_platform_input(),
-        cx,
-    );
-    window.dispatch_event(gpui_kit::MouseUpEvent { button: MouseButton::Left, position, modifiers: Default::default(), click_count: 1 }.to_platform_input(), cx);
+    let event = if down {
+        gpui_kit::MouseDownEvent { button: MouseButton::Left, position, modifiers: Default::default(), click_count: 1, first_mouse: false }.to_platform_input()
+    } else {
+        gpui_kit::MouseUpEvent { button: MouseButton::Left, position, modifiers: Default::default(), click_count: 1 }.to_platform_input()
+    };
+    window.dispatch_event(event, cx);
+}
+
+/// A press on the middle of what was drawn under `name`, with no pointer movement and no frame before it: what a click is that comes before the card has been drawn again.
+fn press_at(window: &mut Window, cx: &mut App, name: &str) {
+    pointer_at(window, cx, name, true);
+    pointer_at(window, cx, name, false);
 }
 
 /// The send of the card, as the key and the arrow of its field do it.
@@ -156,6 +206,49 @@ fn a_press_on_an_answer_of_a_question_that_has_since_changed_is_let_go_of(cx: &m
 
     // Drawn for the question that is asked now, a press on its first answer is that answer, for that agent.
     show(cx, &scene, Some(second));
+    cx.update_window(scene.handle, |_, window, cx| press_at(window, cx, "rail-ask-1")).unwrap();
+    assert_eq!(answers(&heard), vec![((None, 1), 0)]);
+}
+
+#[gpui_kit::test]
+fn a_press_on_an_answer_of_a_question_that_was_asked_again_in_the_same_words_is_let_go_of(cx: &mut TestAppContext) {
+    let _turn = one_at_a_time();
+    fresh();
+    let (before, after) = two_asks();
+    // The same question with the same answers, asked twice by one agent: the queue's name for the ask is all that tells the one from the other.
+    let (first, second) = (asking_as(1, "Allow it?", &["Yes", "No"], &before), asking_as(1, "Allow it?", &["Yes", "No"], &after));
+    assert!(same_ask(first.menu.as_ref().unwrap(), second.menu.as_ref()), "the words and the answers are the same");
+    let scene = scene(cx, &first.agent, vec![first.agent.clone()]);
+    let heard = listen(cx, &scene);
+    show(cx, &scene, Some(first));
+    // The agent asks again, in the same words, before the card has been drawn for it: the press is an answer to the question that was seen, which is not asked any more.
+    cx.update(|cx| scene.state.update(cx, |state, _| state.card = Some(second.clone())));
+    cx.update_window(scene.handle, |_, window, cx| press_at(window, cx, "rail-ask-1")).unwrap();
+    assert!(answers(&heard).is_empty(), "an answer to the question before was given to the one asked in its words: {:?}", heard.borrow());
+
+    // Drawn for the question that is asked now, a press on its first answer is that answer.
+    show(cx, &scene, Some(second));
+    cx.update_window(scene.handle, |_, window, cx| press_at(window, cx, "rail-ask-1")).unwrap();
+    assert_eq!(answers(&heard), vec![((None, 1), 0)]);
+}
+
+#[gpui_kit::test]
+fn a_press_that_began_on_a_question_is_no_answer_to_the_one_asked_in_its_words_before_the_pointer_came_up(cx: &mut TestAppContext) {
+    let _turn = one_at_a_time();
+    fresh();
+    let (before, after) = two_asks();
+    let (first, second) = (asking_as(1, "Allow it?", &["Yes", "No"], &before), asking_as(1, "Allow it?", &["Yes", "No"], &after));
+    let scene = scene(cx, &first.agent, vec![first.agent.clone()]);
+    let heard = listen(cx, &scene);
+    show(cx, &scene, Some(first));
+    // The pointer goes down on the first answer of the question that the person has read, the agent asks it again in the same words, the card is drawn for the new ask, and then the pointer comes
+    // up on what is drawn there: the press began on the one question and does not end on the other.
+    cx.update_window(scene.handle, |_, window, cx| pointer_at(window, cx, "rail-ask-1", true)).unwrap();
+    show(cx, &scene, Some(second));
+    cx.update_window(scene.handle, |_, window, cx| pointer_at(window, cx, "rail-ask-1", false)).unwrap();
+    assert!(answers(&heard).is_empty(), "a press that began on the question before answered the next: {:?}", heard.borrow());
+
+    // The next press is the person's, who has seen the question that is asked now.
     cx.update_window(scene.handle, |_, window, cx| press_at(window, cx, "rail-ask-1")).unwrap();
     assert_eq!(answers(&heard), vec![((None, 1), 0)]);
 }
@@ -352,4 +445,51 @@ fn a_card_that_failed_offers_its_thread_and_the_mark_that_it_was_seen_and_no_ret
     assert!(seen.has("rail-open") && seen.has("rail-seen"), "{:?}", seen.0.keys().collect::<Vec<_>>());
     assert!(!seen.has("rail-retry") && !seen.has("rail-stop"), "nothing on a failed card runs the work again: {:?}", seen.0.keys().collect::<Vec<_>>());
     rail::clear_slot_controls();
+}
+
+#[gpui_kit::test]
+fn words_begun_on_a_card_stay_in_its_field_while_its_group_is_opened_and_a_pane_in_it_asks(cx: &mut TestAppContext) {
+    let _turn = one_at_a_time();
+    fresh();
+    let (scene, mut agents) = begun_by_one(cx, &[Look::Working, Look::Working]);
+    let heard = listen(cx, &scene);
+    show(cx, &scene, Some(plain_card(agents[0].clone())));
+    type_in(cx, &scene, "keep the old schema");
+    let begun = held(cx, &scene);
+
+    // The group is opened: the card is drawn again with a row for each pane, and the words and the caret are where they were.
+    rail::toggle_expanded(&agents[0].key);
+    show(cx, &scene, Some(plain_card(agents[0].clone())));
+    assert_eq!(held(cx, &scene), begun, "opening the group moved what was written");
+
+    // A pane in the group asks something that nobody asked for and the card is drawn again with it: the words are the reply of the agent whose card this is, and go to it as they were.
+    agents[2].look = Look::Waiting;
+    told_again(cx, &scene, &agents);
+    show(cx, &scene, Some(plain_card(agents[0].clone())));
+    assert_eq!(held(cx, &scene), begun, "a question in the group moved what was written");
+    send(cx, &scene);
+    assert_eq!(replies_sent(&heard), vec![((None, 1), "keep the old schema".to_string())], "the question of a pane in the group is not the question that these words were written beside");
+}
+
+#[gpui_kit::test]
+fn a_press_that_began_on_the_row_of_one_pane_does_not_end_on_the_row_of_another_that_took_its_place(cx: &mut TestAppContext) {
+    let _turn = one_at_a_time();
+    fresh();
+    // Six panes were begun by the agent and its open group lists five: a pane that begins to ask is listed in place of the last of those that are at work.
+    let (scene, mut agents) = begun_by_one(cx, &[Look::Working; 6]);
+    let heard = listen(cx, &scene);
+    rail::toggle_expanded(&agents[0].key);
+    show(cx, &scene, Some(plain_card(agents[0].clone())));
+
+    // The pointer goes down on the fifth row, which is the row of pane 6, and while it is down pane 7 begins to ask: it is listed there, and the card is drawn again for it.
+    cx.update_window(scene.handle, |_, window, cx| pointer_at(window, cx, "rail-kid-5", true)).unwrap();
+    agents[6].look = Look::Waiting;
+    told_again(cx, &scene, &agents);
+    show(cx, &scene, Some(plain_card(agents[0].clone())));
+    cx.update_window(scene.handle, |_, window, cx| pointer_at(window, cx, "rail-kid-5", false)).unwrap();
+    assert!(picks(&heard).is_empty(), "a press that began on the row of one pane opened the card of another: {:?}", heard.borrow());
+
+    // A press on what is drawn there now is on the pane that asks.
+    cx.update_window(scene.handle, |_, window, cx| press_at(window, cx, "rail-kid-5")).unwrap();
+    assert_eq!(picks(&heard), vec![agents[6].key.clone()]);
 }
