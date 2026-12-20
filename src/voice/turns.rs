@@ -71,7 +71,7 @@ pub use ports::{MicEvent, Microphone, Mute, Overhear, Routes, Speaker};
 pub use reply::{Lost, ReplyTap, Seen};
 pub use route::{NoRoutes, SystemRoutes};
 pub use state::{
-    AtWork, Config, Delivery, End, Facts, How, Kept, KeptWays, KeptWhy, Look, Mode, NoVoice, Notice, Pause, Phase, Refusal, Snapshot, Spoke, Submitted, Timing,
+    AtWork, Config, Delivery, End, Facts, How, Kept, KeptWays, KeptWhy, Last, Look, Mode, NoVoice, Notice, Pause, Phase, Refusal, Snapshot, Spoke, Submitted, Timing,
 };
 pub use thread::{is_command_like, listen_verdict, offered, verdict, verdict_by};
 

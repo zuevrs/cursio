@@ -44,6 +44,7 @@ fn snapshot(phase: Phase, message: Option<&str>) -> Snapshot {
         kept_ways: Default::default(),
         message_caret: message.map_or(0, str::len),
         message_blocked: None,
+        last: None,
     }
 }
 

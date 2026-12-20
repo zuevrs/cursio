@@ -114,8 +114,9 @@ enum Shown {
 
 impl ChatView {
     /// The card of this Thread's share over the field: the preview that says who gets what (`Start showing` or `Cancel`; once a whole screen's picture is on it, `Show this screen` or `Cancel`), the start (`Cancel` only: the controller has not answered), a question
-    /// about the agent's next step, and the plain statement that a share is over (`Dismiss`). Nothing where this Thread holds no share, and nothing before a controller is connected.
-    pub(super) fn screen_strip(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// about the agent's next step, and the plain statement that a share is over (`Dismiss`). Nothing where this Thread holds no share, and nothing before a controller is connected. It is the card
+    /// of the foot that it is, so that a conversation that stands at once can take it into its own frame (`render`).
+    pub(super) fn screen_card(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<FootCard> {
         if !share::connected() {
             let_go_of_the_picture(window, cx);
             return None;
@@ -187,6 +188,6 @@ impl ChatView {
                 FootCard::new(theme, "chat-screen-card", sign, title).said(says).said_warns(warning).ways([dismiss])
             }
         };
-        Some(card.width(self.foot_width()).element())
+        Some(card.width(self.foot_width()))
     }
 }

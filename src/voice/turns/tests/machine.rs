@@ -56,13 +56,14 @@ fn what_the_recognizer_had_when_it_did_not_finish_in_time_is_never_sent_and_is_k
     let id = b.id();
     b.at(300, words(id, "run the tests"));
     b.at(900, Input::KeyUp);
-    assert!(b.at(3800, Input::Tick).is_empty(), "three seconds are not over yet");
-    assert_eq!(b.at(3900, Input::Tick), vec![Effect::Cancel(id)]);
+    // MENDED TO THE NEW FACT: the recognizer is given five seconds for its last words and not three (`Timing::finalize`), so that a request that showed words and said none can be asked once more.
+    assert!(b.at(5800, Input::Tick).is_empty(), "five seconds are not over yet");
+    assert_eq!(b.at(5900, Input::Tick), vec![Effect::Cancel(id)]);
     assert_eq!(b.phase(), Phase::Idle);
-    assert_eq!(b.snap(3900).notice, Some(Notice::DidNotFinish));
-    assert_eq!(b.snap(3900).kept, Some(Kept { text: "run the tests".into(), why: KeptWhy::Partial }));
+    assert_eq!(b.snap(5900).notice, Some(Notice::DidNotFinish));
+    assert_eq!(b.snap(5900).kept, Some(Kept { text: "run the tests".into(), why: KeptWhy::Partial }));
     // The last words that come later have nowhere to go.
-    assert!(b.at(4500, said(id, "Run the tests.")).is_empty());
+    assert!(b.at(6500, said(id, "Run the tests.")).is_empty());
     assert!(b.submitted().is_empty());
 }
 

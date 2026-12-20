@@ -626,7 +626,10 @@ fn what_a_recognizer_said_in_full_is_sent_when_the_last_words_of_the_one_after_i
     stage.key_up(4000);
     stage.run_to(6000);
     assert!(stage.texts().is_empty(), "the last words are still waited for");
+    // MENDED TO THE NEW FACT: they are waited for five seconds (`Timing::finalize`) and not three.
     stage.run_to(8000);
+    assert!(stage.texts().is_empty(), "they are still waited for after three seconds");
+    stage.run_to(10_000);
     assert_eq!(stage.texts(), vec![PRIVET.to_string()], "they did not come in time, and the words before them are the talk");
     assert!(stage.all_shut());
 }

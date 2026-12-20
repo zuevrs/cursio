@@ -189,6 +189,8 @@ impl Way {
         let press = self.press;
         if let Some((icon, tip)) = self.icon {
             let button = crate::controls::icon_button(probe, icon, theme).tip(tip, None);
+            // A picture that throws something away (the end of a conversation) is drawn in the danger's ink, as the word of such a way is.
+            let button = if self.ink == Ink::Danger { button.ink(theme.danger) } else { button };
             let button = match self.list {
                 Some(open) => button.selected(open).opens_list(open),
                 None => button,
@@ -350,6 +352,7 @@ pub(super) struct FootCard {
     said_warns: bool,
     said_most: Option<f32>,
     field: Option<AnyElement>,
+    lines: Option<AnyElement>,
     rows: Vec<Row>,
     ways: Vec<Way>,
     width: f32,
@@ -359,6 +362,8 @@ pub(super) struct FootCard {
     also: Vec<String>,
     title_also: Vec<String>,
     note_also: Vec<String>,
+    /// Cards that stand in this one's frame, after its own parts (`then`).
+    then: Vec<FootCard>,
 }
 
 impl FootCard {
@@ -376,6 +381,7 @@ impl FootCard {
             said_warns: false,
             said_most: None,
             field: None,
+            lines: None,
             rows: Vec::new(),
             ways: Vec::new(),
             width: AT_MOST,
@@ -385,6 +391,7 @@ impl FootCard {
             also: Vec::new(),
             title_also: Vec::new(),
             note_also: Vec::new(),
+            then: Vec::new(),
         }
     }
 
@@ -467,6 +474,20 @@ impl FootCard {
         self
     }
 
+    /// What was said in a spoken conversation and what the agent answered, a row for each, under the head and before the field and the sentence: it begins where the head's mark does, so that the
+    /// mark of who said it stands in the rail of the head's own.
+    pub(super) fn lines(mut self, lines: impl IntoElement) -> Self {
+        self.lines = Some(lines.into_any_element());
+        self
+    }
+
+    /// Another card that stands in this one's frame, after all of its own parts, with a head of its own: a card of a conversation and a card of a share that are up at once are one panel, and no band
+    /// is drawn twice (`render`). The other card's own frame and name are not drawn; the names of what is in it (its sentence, its ways) are.
+    pub(super) fn then(mut self, other: FootCard) -> Self {
+        self.then.push(other);
+        self
+    }
+
     /// Rows under the head (the programs of a switch or of the tray).
     pub(super) fn rows(mut self, rows: impl IntoIterator<Item = Row>) -> Self {
         self.rows.extend(rows);
@@ -485,9 +506,9 @@ impl FootCard {
         self
     }
 
-    /// The card, in its place: the box with the room under it that is the one gap to the field.
-    pub(super) fn element(self) -> AnyElement {
-        let FootCard { theme, name, sign, title, note, before, chip, said, said_warns, said_most, field, rows, ways, width, one_line, quiet, frame, also, title_also, note_also } = self;
+    /// What the card is made of before it stands in a frame: its head and what is under it, as the parts of a card, with the name of the frame and the other names that a script knows it by.
+    fn made(self) -> (ThreadCard, &'static str, Vec<String>) {
+        let FootCard { theme, name, sign, title, note, before, chip, said, said_warns, said_most, field, lines, rows, ways, width, one_line, quiet, frame, also, title_also, note_also, then: _ } = self;
         let sign = match sign {
             Sign::Dot => widgets::dot(theme.waiting, DOT).into_any_element(),
             Sign::Warn => glyph(assets::ALERT, crate::controls::ICON_SMALL, theme.warn).into_any_element(),
@@ -539,6 +560,10 @@ impl FootCard {
         let (head_ways, under_ways) = if laid.ways_under { (Vec::new(), ways) } else { (ways, Vec::new()) };
         let head = head.actions(head_ways);
         let mut card = ThreadCard::new(Seat::Field, theme).named(frame.unwrap_or(name)).head(head);
+        if let Some(lines) = lines {
+            // The mark of who said it stands in the rail of the head's own mark, and the words after it, so that the rows read as the head does.
+            card = card.parts([div().w_full().min_w_0().pl(px(thread_card::SIDE)).pr(px(thread_card::SIDE)).pb(px(S1)).child(lines).into_any_element()]);
+        }
         if let Some(field) = field {
             // Under the title, where the words of the head begin, as the sentence under it is.
             card = card.parts([div().w_full().min_w_0().pl(px(thread_card::SIDE + thread_card::SIGN + thread_card::GAP)).pr(px(thread_card::SIDE)).pb(px(S1)).child(field).into_any_element()]);
@@ -571,6 +596,16 @@ impl FootCard {
                 Some(code) => card = card.parts([line().pl(at_words).child(div().flex_1().min_w_0().child(code)).children(under_ways)]),
                 None => card = card.parts([ways_line().children(under_ways)]),
             }
+        }
+        (card, name, also)
+    }
+
+    /// The card, in its place: the box with the room under it that is the one gap to the field.
+    pub(super) fn element(mut self) -> AnyElement {
+        let then = std::mem::take(&mut self.then);
+        let (mut card, name, also) = self.made();
+        for other in then {
+            card = card.with(other.made().0);
         }
         let mut card = card.frame().occlude();
         for also in also {

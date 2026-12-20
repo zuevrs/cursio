@@ -239,6 +239,14 @@ const MOST_NEWS: usize = 3;
 /// How many events are remembered as told, so that one that is told again is said once.
 const MOST_TOLD: usize = 32;
 
+/// The last turn that the Thread took, which the strip keeps in sight (`Snapshot::last`): from the moment it took it until it takes the next, or the conversation moves to another Thread.
+struct Latest {
+    id: TurnId,
+    said: String,
+    /// What the voice was asked to read of the reply, once it was.
+    reply: Option<String>,
+}
+
 /// What was said last, for the words that it is taken to be when they come back through the microphone.
 struct Spoken {
     text: String,
@@ -271,6 +279,7 @@ pub struct Machine {
     speeches: u32,
     turns: u32,
     sent: Option<Sent>,
+    latest: Option<Latest>,
     /// Words handed over beside a turn while `sent` is waited for, whose outcome is not known yet.
     side: Option<Side>,
     /// The last such words that were given up as a doubt for want of an answer, so that an answer that comes late can still settle it, once.
@@ -334,6 +343,7 @@ impl Machine {
             speeches: 0,
             turns: 0,
             sent: None,
+            latest: None,
             side: None,
             doubted: None,
             talk: None,
@@ -424,6 +434,11 @@ impl Machine {
             message,
             message_caret,
             message_blocked,
+            last: self.latest.as_ref().map(|latest| Last {
+                said: latest.said.clone(),
+                reply: latest.reply.clone(),
+                voicing: latest.reply.is_some() && self.talk.as_ref().is_some_and(|talk| talk.kind == Saying::Reply),
+            }),
         }
     }
 
@@ -1137,6 +1152,8 @@ impl Machine {
             }
             self.side = None;
             self.doubted = None;
+            // What was said and answered belongs to the Thread that it was said in.
+            self.latest = None;
             self.pause(Pause::Target, now, fx);
         } else if gone && self.edit.is_none() {
             // A message that is put together stays under the person's hands, and says what stops it from going.
@@ -1187,6 +1204,9 @@ impl Machine {
     fn took(&mut self, began: bool, now: Instant) {
         let begin_within = self.cfg.timing.begin_within;
         let Some(sent) = self.sent.as_mut() else { return };
+        if self.latest.as_ref().is_none_or(|latest| latest.id != sent.id) {
+            self.latest = Some(Latest { id: sent.id, said: sent.text.clone(), reply: None });
+        }
         if began {
             sent.began = true;
             sent.begin_by = None;
@@ -1281,6 +1301,11 @@ impl Machine {
         let t = &self.cfg.timing;
         let until = now + t.per_char * text.chars().count() as u32 + t.speech_slack;
         self.spoken = Some(Spoken { text: text.clone(), until: None, sample: kind == Saying::Sample });
+        if kind == Saying::Reply
+            && let Some(latest) = self.latest.as_mut()
+        {
+            latest.reply = Some(text.clone());
+        }
         fx.push(Effect::Speak { id, text: text.clone() });
         self.talk = Some(Talk { id, text, until, kind });
         if !(kind == Saying::Sample && matches!(self.phase, Phase::Paused(_))) {

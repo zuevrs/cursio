@@ -99,13 +99,13 @@ fn what_was_not_finished_when_the_person_asked_to_write_is_never_made_into_text(
     assert_eq!(b.at(1800, Input::Edit), vec![Effect::Stop(id)]);
     assert_eq!(message(&b, 1800), "", "what was heard so far is not text");
     assert_eq!(b.snap(1800).words, "fix this", "it is shown as what is heard");
-    // The recognizer does not give its last words: what it had is dropped and not put in.
-    assert!(b.at(4700, Input::Tick).is_empty());
-    assert_eq!(b.at(4800, Input::Tick), vec![Effect::Cancel(id)]);
-    assert_eq!(b.snap(4800).notice, Some(Notice::DidNotFinish));
-    assert_eq!(message(&b, 4800), "");
-    assert!(b.at(5000, said(id, "Fix this.")).is_empty(), "a final that comes after that has nowhere to go");
-    assert_eq!(message(&b, 5000), "");
+    // The recognizer does not give its last words: what it had is dropped and not put in. MENDED TO THE NEW FACT: it is given five seconds (`Timing::finalize`) and not three.
+    assert!(b.at(6700, Input::Tick).is_empty());
+    assert_eq!(b.at(6800, Input::Tick), vec![Effect::Cancel(id)]);
+    assert_eq!(b.snap(6800).notice, Some(Notice::DidNotFinish));
+    assert_eq!(message(&b, 6800), "");
+    assert!(b.at(7000, said(id, "Fix this.")).is_empty(), "a final that comes after that has nowhere to go");
+    assert_eq!(message(&b, 7000), "");
     assert!(b.submitted().is_empty());
 }
 
@@ -244,13 +244,14 @@ fn a_send_that_the_recognizer_never_answers_sends_nothing_and_the_message_stays(
     let id = b.id();
     b.at(200, words(id, "ship it"));
     b.at(300, Input::Send);
-    assert_eq!(b.at(3400, Input::Tick), vec![Effect::Cancel(id)]);
-    assert_eq!(b.snap(3400).notice, Some(Notice::DidNotFinish));
-    assert_eq!(message(&b, 3400), "now ");
-    assert!(b.at(3500, said(id, "Ship it.")).is_empty());
+    // MENDED TO THE NEW FACT: the recognizer is given five seconds (`Timing::finalize`) and not three.
+    assert_eq!(b.at(5400, Input::Tick), vec![Effect::Cancel(id)]);
+    assert_eq!(b.snap(5400).notice, Some(Notice::DidNotFinish));
+    assert_eq!(message(&b, 5400), "now ");
+    assert!(b.at(5500, said(id, "Ship it.")).is_empty());
     assert!(b.submitted().is_empty(), "the late final finds nothing that waits for it");
     // The person's own press, once the words are decided, is what sends.
-    let fx = b.at(4000, Input::Send);
+    let fx = b.at(6000, Input::Send);
     assert_eq!(sends(&fx), vec!["now"]);
 }
 

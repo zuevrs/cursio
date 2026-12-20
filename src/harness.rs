@@ -464,6 +464,7 @@ fn call_gear_seed(phase: &str, with_gear: bool) -> (crate::call_panel::Model, Op
         message: None,
         message_caret: 0,
         message_blocked: None,
+        last: None,
     };
     let model = Model {
         agent: "Codex".into(),

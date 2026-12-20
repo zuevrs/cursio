@@ -11,6 +11,7 @@
 //! is let go is `held_in_a_loss`. What it does with the first words of a talk that no recognizer had said in full when the microphone was lost (kept as text to write over by hand, never sent, and
 //! never put beside words that were said in full) is `heard_in_a_loss`.
 //! What reaches the Thread when a recognizer ends a request by itself at a pause and the talk goes on over the next, with two phrases made in memory for a voice, is `synthetic_talk`.
+//! What the conversation keeps in sight of the turn that the Thread took last, for the strip to show beside what is being said now, is `last_turn`.
 
 mod acoustic;
 mod adapters;
@@ -28,6 +29,7 @@ mod hands_free_call;
 mod input_lost;
 mod interplay;
 mod kept_in_a_loss;
+mod last_turn;
 mod follow_up;
 mod heard_in_a_loss;
 mod heard_without_a_last_word;

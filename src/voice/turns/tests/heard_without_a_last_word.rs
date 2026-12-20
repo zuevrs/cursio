@@ -107,16 +107,16 @@ fn a_last_word_that_comes_empty_after_the_first_words_keeps_them_to_write_over_a
 fn a_recognizer_whose_last_words_never_come_leaves_the_first_words_kept_and_sends_nothing() {
     let (mut b, id) = listening();
     b.at(300, words(id, HEARD));
-    // The quiet that ends a phrase, the grace period, and the three seconds that the last words are given.
+    // The quiet that ends a phrase, the grace period, and the five seconds that the last words are given.
     assert!(b.at(1500, Input::Tick).is_empty());
     assert_eq!(b.at(3500, Input::Tick), vec![Effect::Stop(id)]);
-    assert_eq!(b.at(6500, Input::Tick), vec![Effect::Cancel(id)]);
-    let shown = b.snap(6500);
+    assert_eq!(b.at(8500, Input::Tick), vec![Effect::Cancel(id)]);
+    let shown = b.snap(8500);
     assert_eq!((shown.phase, shown.notice.clone(), shown.kept.clone(), shown.armed), (Phase::Idle, Some(Notice::DidNotFinish), partly(HEARD), false));
     assert!(shown.can_edit());
     // The last words that come after all are nobody's.
-    assert!(b.at(7000, said(id, "Open the settings.")).is_empty());
-    stands_by(&mut b, 8000);
+    assert!(b.at(9000, said(id, "Open the settings.")).is_empty());
+    stands_by(&mut b, 10_000);
     assert!(b.submitted().is_empty());
     assert!(b.at(70_000, Input::Edit).is_empty());
     assert_eq!(b.snap(70_000).message.as_deref(), Some(HEARD));

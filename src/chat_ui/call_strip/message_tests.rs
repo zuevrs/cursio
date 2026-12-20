@@ -26,6 +26,7 @@ fn snapshot(phase: Phase) -> Snapshot {
         kept_ways: Default::default(),
         message_caret: 0,
         message_blocked: None,
+        last: None,
     }
 }
 

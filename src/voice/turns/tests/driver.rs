@@ -77,12 +77,12 @@ fn partial_words_that_the_recognizer_never_finished_are_never_sent() {
     rig.turns.key_down(false, false, rig.at(0));
     rig.hear(300, Heard::Words("delete the whole".into()));
     rig.turns.key_up(rig.at(900));
-    // Three seconds pass and the recognizer says nothing more.
-    assert!(rig.turns.tick(rig.at(4000)).is_none());
-    assert_eq!(rig.snap(4000).notice, Some(Notice::DidNotFinish));
+    // MENDED TO THE NEW FACT: five seconds pass (`Timing::finalize`, once three) and the recognizer says nothing more.
+    assert!(rig.turns.tick(rig.at(6000)).is_none());
+    assert_eq!(rig.snap(6000).notice, Some(Notice::DidNotFinish));
     // A final that comes after the fact is no one's.
-    assert!(rig.hear(5000, Heard::Said("Delete the whole disk.".into())).is_none());
-    assert_eq!(rig.snap(5000).phase, Phase::Idle);
+    assert!(rig.hear(7000, Heard::Said("Delete the whole disk.".into())).is_none());
+    assert_eq!(rig.snap(7000).phase, Phase::Idle);
 }
 
 #[test]

@@ -298,7 +298,8 @@ pub struct Timing {
     pub min_hold: Duration,
     /// The longest one talk lasts before it is ended for the person: the recognizer ends one at about a minute.
     pub longest: Duration,
-    /// How long the recognizer is given for its last words after the key is up.
+    /// How long the recognizer is given for its last words after the key is up. It is long enough for a request that showed words and said none as its last to be asked once more over the sound
+    /// that it was given (`speech::restart`), which takes the time of a second request.
     pub finalize: Duration,
     /// Hands-free: the quiet that ends a phrase.
     pub end_of_speech: Duration,
@@ -328,7 +329,7 @@ impl Default for Timing {
         Timing {
             min_hold: Duration::from_millis(300),
             longest: Duration::from_secs(55),
-            finalize: Duration::from_secs(3),
+            finalize: Duration::from_secs(5),
             end_of_speech: Duration::from_millis(1200),
             grace: Duration::from_millis(2000),
             silence_limit: Duration::from_secs(30),
@@ -385,6 +386,18 @@ impl Default for Config {
     }
 }
 
+/// The last turn that the Thread took, kept in sight while the conversation goes on, so that the strip can show what was said and what the agent answered (`Snapshot::last`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Last {
+    /// The words as they were handed to the Thread, and not what has been said since.
+    pub said: String,
+    /// What the voice was asked to read of the reply, as it was cleaned for the ear: the reply is shown in full in the Thread, and this is only the part that is said. `None` until a reply comes, and
+    /// for a reply that is not read.
+    pub reply: Option<String>,
+    /// The voice is reading that reply now: it was asked to and has neither ended nor failed. Nothing tells the engine when the sound begins, so this is as near to "heard" as it gets.
+    pub voicing: bool,
+}
+
 /// What a conversation shows, taken at one moment.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
@@ -422,6 +435,8 @@ pub struct Snapshot {
     pub message_caret: usize,
     /// Why the message cannot go now, if it cannot (it stays in the field).
     pub message_blocked: Option<Refusal>,
+    /// The last turn that the Thread took, from the moment it did until the next one is taken or the conversation moves to another Thread.
+    pub last: Option<Last>,
 }
 
 impl Snapshot {

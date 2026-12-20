@@ -3,8 +3,9 @@
 //! The conversation is the window's (`shell/call.rs`; the engine is `voice::turns`) and a Thread is only shown what it says of itself (`ChatView::set_call`), as it is shown a dictation
 //! (`dictation_bar.rs`): one card of the foot's family (`foot_card.rs`), docked in the flow over the field where the Thread has a list to give it room, and hung from the field's top edge where
 //! the field stands in the middle (an empty Thread), in the place of the row of the folder and the model, which is not drawn while the strip is up. It says what stage the conversation is at and
-//! whom it is with (the agent, the Thread, and the computer where that is not this Mac), the words that are heard or read in a line under, and the few things a person does with it: talk,
-//! pause, stop the voice, stop the task, end. It stands in the Thread it is tied to and in no other, so that the Thread that is spoken to is always the one in front of the person.
+//! whom it is with (the agent, the Thread, and the computer where that is not this Mac), the words that are heard or read in a line under, what was said and answered in the turn that the Thread took
+//! last (`lines.rs`), and the few things a person does with it: talk, show a window, pause, stop the voice, stop the task, end. It stands in the Thread it is tied to and in no other, so that the
+//! Thread that is spoken to is always the one in front of the person.
 //!
 //! Nothing here decides anything: a press asks the window (`ChatEvent::Call`), which asks the conversation. What the strip is made of is a plain value (`plan`) that a test reads.
 
@@ -12,6 +13,7 @@ use super::dictation_bar::{self, latest};
 use super::foot_card::{FootCard, Sign, Way, letters_in};
 use super::thread_card;
 use super::*;
+use self::lines::{Line, exchange_of};
 use crate::call_panel::{self, CallChoice, CallPanelEvent, Model, What};
 use crate::os_words::by_system;
 use crate::voice::call::{self, Main};
@@ -57,6 +59,8 @@ pub(super) struct Plan {
     pub(super) live: bool,
     /// The message that the person puts together is shown in a field under the head (`call_field.rs`).
     pub(super) field: bool,
+    /// What was said and answered in the turn that the Thread took last, in rows under the head: none while the line under it has newer words to say (`lines::shown`).
+    pub(super) lines: Vec<Line>,
 }
 
 /// The Thread a conversation is held in, as the head says it: its name (cut where it is long), and the computer where that is not this Mac. A Thread that is an assistant's has no name of its
@@ -101,7 +105,12 @@ fn heard(words: &str, width: f32) -> String {
 
 /// The words that are read aloud, from their start: the voice begins there.
 fn read(words: &str, width: f32) -> String {
-    let most = letters_in(said_room(width)).max(2);
+    cut(words, said_room(width))
+}
+
+/// The start of `words` that has room in `room` points, with an ellipsis where the rest is left out.
+fn cut(words: &str, room: f32) -> String {
+    let most = letters_in(room).max(2);
     let whole = words.trim();
     if whole.chars().count() <= most {
         return whole.to_string();
@@ -279,10 +288,12 @@ fn said_of(model: &Model, snapshot: &Snapshot, width: f32) -> (String, bool) {
     }
     match snapshot.phase {
         Phase::Speaking => match snapshot.saying.as_deref().filter(|said| !said.trim().is_empty()) {
-            // A person who asked to cut in by speaking is told what holds: that the microphone listens, or exactly why it does not.
-            Some(saying) => match call_panel::cut_in_words(&snapshot.cut_in) {
-                Some(cut) => (format!("{}\n{}", read(saying, width), cut), false),
-                None => (read(saying, width), false),
+            // A person who asked to cut in by speaking is told what holds: that the microphone listens, or exactly why it does not. The reply that is read stands in the exchange above as the
+            // agent's own row, and is not said twice: what is left of it here is only how it can be cut in on.
+            Some(saying) => match (call_panel::cut_in_words(&snapshot.cut_in), lines::shown(snapshot) && snapshot.last.as_ref().is_some_and(|last| last.voicing)) {
+                (cut, true) => (cut.unwrap_or_default(), false),
+                (Some(cut), false) => (format!("{}\n{}", read(saying, width), cut), false),
+                (None, false) => (read(saying, width), false),
             },
             None => (hint, false),
         },
@@ -407,6 +418,7 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                     levels: Vec::new(),
                     live: false,
                     field: false,
+                    lines: Vec::new(),
                 };
             }
             // A conversation that cannot begin offers no button that does nothing: the line says why, the thing that mends it where a button can (`Fix`, and Cursio's own settings where they mend it
@@ -432,7 +444,7 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                     ways.push(Pressing { probe: "call-retry", label: tr!("Try again"), event: Some(CallPanelEvent::Retry), main: true, danger: false });
                 }
                 ways.push(not_now(!again, tr!("Close")));
-                return Plan { sign: Sign::Warn, title: tr_f!("Talk with {agent}", agent = model.agent), note: place_of(model), said, warn: true, ways, levels: Vec::new(), live: false, field: false };
+                return Plan { sign: Sign::Warn, title: tr_f!("Talk with {agent}", agent = model.agent), note: place_of(model), said, warn: true, ways, levels: Vec::new(), live: false, field: false, lines: Vec::new() };
             }
             Plan {
                 sign: Sign::Wave,
@@ -447,6 +459,7 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 levels: Vec::new(),
                 live: false,
                 field: false,
+                lines: Vec::new(),
             }
         }
         What::Call { snapshot } => {
@@ -475,9 +488,20 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 levels: snapshot.levels.clone(),
                 live: snapshot.listening && !snapshot.muted,
                 field: snapshot.message.is_some(),
+                lines: exchange_of(model, snapshot, width),
             }
         }
     }
+}
+
+/// The order that the ways are drawn in: the pause stands beside the end, at the right of the pictures, and the others keep the order that the stage gave them (`ways_of`).
+fn drawn_order(mut ways: Vec<Pressing>) -> Vec<Pressing> {
+    if let Some(at) = ways.iter().position(|way| way.probe == "call-pause") {
+        let pause = ways.remove(at);
+        let end = ways.iter().position(|way| way.probe == "call-end").unwrap_or(ways.len());
+        ways.insert(end, pause);
+    }
+    ways
 }
 
 /// Whether the model is a conversation whose main button is held to talk.
@@ -604,8 +628,8 @@ impl ChatView {
         cx.emit(ChatEvent::Call(event));
     }
 
-    /// The strip over the card while a conversation is tied to the Thread, or nothing.
-    pub(super) fn call_strip(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The strip over the card while a conversation is tied to the Thread, as the card of the foot that it is (a share that is up at the same time stands in the same frame: `render`), or nothing.
+    pub(super) fn call_card(&self, window: &Window, cx: &mut Context<Self>) -> Option<FootCard> {
         // The names of one frame: a strip that is gone leaves none of them.
         for name in [
             "chat-call",
@@ -617,6 +641,11 @@ impl ChatView {
             "call-pause",
             "call-settings",
             "call-end",
+            "call-screen",
+            "chat-call-lines",
+            "chat-call-you",
+            "chat-call-reply",
+            "chat-call-voicing",
             "call-stop-task",
             "call-text",
             "call-resend",
@@ -639,7 +668,7 @@ impl ChatView {
         let model = self.call.as_ref()?;
         let theme = self.theme;
         let width = self.foot_width();
-        let Plan { sign, title, note, said, warn, ways, levels, live, field } = plan(model, width);
+        let Plan { sign, title, note, said, warn, ways, levels, live, field, lines: exchange } = plan(model, width);
         // Before a first call the row says whom it is with and where the voice goes, and has one way on; the rest of the explanation is one press away, under `Details`. Where the voice cannot be
         // recognized, or the system is still being read, the words are the whole of the card and are shown.
         let ready_to_begin = matches!(&model.what, What::Intro { place, .. } if !matches!(place, Where::Checking | Where::Nowhere));
@@ -663,6 +692,9 @@ impl ChatView {
                 .ok();
             })
         });
+        let ways = drawn_order(ways);
+        // The pause and the end stand last; the pictures that are added stand before them.
+        let tail = ways.iter().rev().take_while(|way| matches!(way.probe, "call-pause" | "call-end")).count();
         let mut ways: Vec<Way> = details
             .into_iter()
             .chain(ways.into_iter().map(|pressing| {
@@ -674,6 +706,13 @@ impl ChatView {
                     Some(event) if ready_to_begin && pressing.probe == "call-not-now" => {
                         let say = tell(event);
                         return Way::icon(pressing.probe, assets::CLOSE, pressing.label, move |_: &ClickEvent, window, cx| say(window, cx));
+                    }
+                    // The pause and the end of a conversation that goes on are pictures beside the microphone, and say what they do when they are rested on; the end is in the danger's ink (`danger`).
+                    Some(event) if pressing.probe == "call-pause" || (pressing.probe == "call-end" && event == CallPanelEvent::End) => {
+                        let icon = if pressing.probe == "call-pause" { assets::PAUSE } else { assets::CALL_END };
+                        let stop = self.stop_handle(pressing.probe, cx);
+                        let say = tell(event);
+                        Way::icon(pressing.probe, icon, pressing.label, move |_: &ClickEvent, window, cx| say(window, cx)).stop(stop)
                     }
                     // The microphone that talks is held, as the button was: the key goes down on the press and up on the release, once each, by the pointer or by Space and Return.
                     None if mic => {
@@ -699,12 +738,11 @@ impl ChatView {
                 }
             }))
             .collect();
-        // The gear and the text of the conversation stand beside the end, which is the last of the ways.
-        if let Some(gear) = self.call_gear_way(cx) {
-            ways.insert(ways.len().saturating_sub(1), gear);
-        }
-        if let Some(text) = self.call_text_way(cx) {
-            ways.insert(ways.len().saturating_sub(1), text);
+        // The pictures stand together after the microphone and before the pause and the end: the screen that is shown to the agent, the gear and the text of the conversation.
+        let pictures = self.call_screen_way(cx).into_iter().chain(self.call_gear_way(cx)).chain(self.call_text_way(cx));
+        let at = ways.len().saturating_sub(tail);
+        for (more, picture) in pictures.enumerate() {
+            ways.insert(at + more, picture);
         }
         // The chart of the microphone is for a call that is on: the explanation before the first one has nothing to measure, and the room it would take goes to its words.
         let on = matches!(model.what, What::Call { .. });
@@ -724,6 +762,10 @@ impl ChatView {
         if let Some(chart) = chart {
             card = card.before(chart);
         }
+        // What was said and what the agent answered, under the head, before the message and the line.
+        if !exchange.is_empty() {
+            card = card.lines(lines::element(&exchange, theme));
+        }
         // The message that is put together stands under the head, where the words of the head begin.
         if field && let Some(field) = self.call_field.as_ref() {
             card = card.field(field.element(theme, cx));
@@ -732,10 +774,13 @@ impl ChatView {
         if !said.trim().is_empty() {
             card = card.said(said).said_warns(warn).said_most((f32::from(crate::scale::viewport(window).height) * SAID_SHARE).max(SAID_LEAST));
         }
-        Some(card.element())
+        Some(card)
     }
 }
 
+mod lines;
+#[cfg(test)]
+mod lines_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

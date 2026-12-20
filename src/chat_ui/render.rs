@@ -1502,9 +1502,15 @@ impl ChatView {
         // The strip of a spoken conversation with this Thread's agent (`call_strip.rs`): whom it is with, the stage it is at, the words, and the few things to do. It stands where the listening strip does.
         // The field of the message that the conversation puts together follows what the conversation holds, before the strip is made (`call_field.rs`).
         self.call_field_follow(window, cx);
-        let calling = self.call_strip(window, cx).map(clear);
+        let calling = self.call_card(window, cx);
         // The question that a window or a screen shown to this Thread's agent asks before anything is given, and the line that holds its place while the share starts (`screen_card.rs`): the person's own yes.
-        let sharing = self.screen_strip(window, cx).map(clear);
+        // While a conversation stands too, the share's card is a section of the conversation's own frame under its rows: one panel, and no band drawn twice.
+        let sharing = self.screen_card(window, cx);
+        let (calling, sharing) = match (calling, sharing) {
+            (Some(call), Some(share)) => (Some(call.then(share)), None),
+            other => other,
+        };
+        let (calling, sharing) = (calling.map(|card| clear(card.element())), sharing.map(|card| clear(card.element())));
         // What stands over the field takes its room from the list over it and none from the field. Where the field stands in the middle of the pane (an empty Thread) there is no list over it
         // that could give the room, and a card in the flow would move the field by half its height: the cards hang over the field's top edge instead, out of the flow, so that the field
         // stays where it is whether a card stands or not.

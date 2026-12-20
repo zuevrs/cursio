@@ -37,6 +37,7 @@ fn snapshot(phase: Phase) -> Snapshot {
         message: None,
         message_caret: 0,
         message_blocked: None,
+        last: None,
     }
 }
 

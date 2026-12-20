@@ -137,8 +137,9 @@ fn a_failure_that_comes_after_the_key_is_let_go_sends_what_was_said_in_full_at_o
 fn last_words_that_do_not_come_leave_the_words_before_them_as_the_talk() {
     let (mut b, _, second) = gone_on();
     assert_eq!(b.at(3000, Input::KeyUp), vec![Effect::Stop(second)]);
-    assert!(b.at(5900, Input::Tick).is_empty(), "the last words are waited for");
-    let fx = b.at(6100, Input::Tick);
+    // MENDED TO THE NEW FACT: the last words are waited for five seconds (`Timing::finalize`) and not three.
+    assert!(b.at(7900, Input::Tick).is_empty(), "the last words are waited for");
+    let fx = b.at(8100, Input::Tick);
     assert_eq!(fx.len(), 2, "{fx:?}");
     assert_eq!(fx[0], Effect::Cancel(second), "the recognizer that did not answer is let go of");
     assert!(matches!(&fx[1], Effect::Submit { text, .. } if text == "Run the tests."), "{fx:?}");

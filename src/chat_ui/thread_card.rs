@@ -885,6 +885,12 @@ impl ThreadCard {
         self
     }
 
+    /// The parts of another card, after this one's own, in this one's frame: two cards that stand at once are one panel (`FootCard::then`).
+    pub(super) fn with(mut self, other: ThreadCard) -> Self {
+        self.parts.extend(other.parts);
+        self
+    }
+
     /// The card as the box it is, for a caller that has more to say of the box itself (a card that clears as a whole says its opacity).
     pub(super) fn frame(self) -> Div {
         let frame = self.seat.frame(self.theme).children(self.parts);
