@@ -439,8 +439,8 @@ fn one_file_more_than_was_put_aside(cx: &mut TestAppContext, put_aside: usize, l
 }
 
 /// The older draft is aside with `put_aside` files and the newer one, with a file more, is in the field when the window ends. The window that comes after it reads the saved draft (`with_stash`: the slot first,
-/// then the field, the files of both, the slot's first) into a field that is new: the words of both are in it, and the files up to the most that a message carries, in the order that they were saved in.
-/// A file that has no room is left out of the field; unlike the slot that brings its files back, the saved draft is read without a word of it (`draft_restore`).
+/// then the field, the files of both, the slot's first) into a field that is new. Where the files of both are no more than a message carries, the words of both are in the field, and every file, in the order that
+/// they were saved in. Where they are more, the draft is read back as the places it was (`draft_front`): the older draft aside again, whole, and the field with its own words and its own file; no file is let go of.
 fn one_file_more_than_was_put_aside_at_a_restart(cx: &mut TestAppContext, put_aside: usize, label: &str) {
     let _drafts = crate::testkit::scrollsave::use_test_draft_dir(label);
     let files = numbered_files(label, put_aside + 1);
@@ -466,10 +466,19 @@ fn one_file_more_than_was_put_aside_at_a_restart(cx: &mut TestAppContext, put_as
         })
     })
     .unwrap();
-    assert_eq!(field(cx, &view), "the older draft\n\nthe newer draft", "the words of both, the older first, each once");
-    let room = all.len().min(MOST_FILES);
-    assert_eq!(attached(cx, &view), paths(&all[..room]), "the files up to the most that a message holds, in the order that they were saved in");
-    assert_eq!(aside(cx, &view), None, "the slot is empty: nothing is in the field and in the slot at once");
+    // MENDED to the NEW fact: this said that the file past the most was left out of the field when the window came back, and that the slot was empty. The draft is read back as the places it was
+    // (`draft_front`, as `draft_apart_restart` pins for the same state): where the files of both would not all find room the older draft is aside again, whole, and the field has what was its own;
+    // where they do, the two are in the field as one and the slot is empty, as it was. No file is let go of for want of room.
+    if all.len() > MOST_FILES {
+        assert_eq!(field(cx, &view), "the newer draft", "the field has its own words");
+        assert_eq!(attached(cx, &view), paths(&all[put_aside..]), "and its own file, none of the older draft's");
+        assert_eq!(aside(cx, &view).as_deref(), Some("the older draft"), "the older draft is aside again, whole");
+        assert_eq!(aside_files(cx, &view), paths(&all[..put_aside]), "with every file of it, in its order");
+    } else {
+        assert_eq!(field(cx, &view), "the older draft\n\nthe newer draft", "the words of both, the older first, each once");
+        assert_eq!(attached(cx, &view), paths(&all), "every file, in the order that they were saved in");
+        assert_eq!(aside(cx, &view), None, "the slot is empty: nothing is in the field and in the slot at once");
+    }
     assert!(all_notes(&terminal, cx).is_empty(), "the saved draft is read without a note: {:?}", all_notes(&terminal, cx));
 }
 
@@ -484,7 +493,7 @@ fn seven_files_aside_and_one_written_after_them_come_back_as_eight_and_nothing_i
 }
 
 #[gpui_kit::test]
-fn eight_files_aside_and_one_in_the_field_are_eight_in_the_field_after_a_restart_and_the_ninth_is_left_out(cx: &mut TestAppContext) {
+fn eight_files_aside_and_one_in_the_field_come_back_as_two_places_after_a_restart_and_none_is_left_out(cx: &mut TestAppContext) {
     one_file_more_than_was_put_aside_at_a_restart(cx, MOST_FILES, "draft-aside-nine-restart");
 }
 
