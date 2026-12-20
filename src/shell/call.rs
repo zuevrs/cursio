@@ -565,7 +565,10 @@ impl Shell {
     /// The conversation is over, whichever way: the microphone is let go of before anything else is done, the voice stops, the Thread is no longer listened to and its strip goes. The
     /// keyboard, where it was on a button of the strip, is the Thread's again (`ChatView::call_pressed`).
     pub(super) fn end_call(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let now = self.call_clock();
+        self.finish_call(self.call_clock(), cx);
+    }
+
+    fn finish_call(&mut self, now: Instant, cx: &mut Context<Self>) {
         // What the person put together in the conversation and did not send is asked for before it ends, which lets go of it: the Thread keeps it below, over its field (`voice_keep_unsent`).
         let unsent = self.talk.turns.as_ref().and_then(Turns::unsent);
         self.call_leave_line(now, cx);
@@ -968,7 +971,11 @@ impl Shell {
         self.call_hold_unsent(cx);
         self.call_gear_refresh(now, cx);
         // The clock of a conversation that is over stops where it ended.
-        let over = self.talk.turns.as_ref().and_then(|turns| turns.snapshot(now)).is_some_and(|snapshot| matches!(snapshot.phase, Phase::Ended(_)));
+        let phase = self.talk.turns.as_ref().and_then(|turns| turns.snapshot(now)).map(|snapshot| snapshot.phase);
+        if matches!(phase, Some(Phase::Ended(crate::voice::turns::End::Person))) {
+            return self.finish_call(now, cx);
+        }
+        let over = matches!(phase, Some(Phase::Ended(_)));
         if let Some(seat) = self.talk.seat.as_mut()
             && over
             && seat.over.is_none()

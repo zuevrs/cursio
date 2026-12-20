@@ -9,6 +9,36 @@ fn is_submit(effect: &Effect) -> bool {
     matches!(effect, Effect::Submit { .. })
 }
 
+#[test]
+fn a_spoken_hang_up_ends_the_call_locally_only_after_the_final_words() {
+    for command in ["Заверши звонок.", "Положи трубку!", "End the call.", "Hang up"] {
+        let mut b = Bench::new(hands_free_config());
+        b.at(0, Input::Listen);
+        let id = b.id();
+        b.at(500, words(id, command));
+        b.at(1700, Input::Tick);
+        assert_eq!(b.phase(), Phase::Pending);
+        b.at(3700, Input::Tick);
+        b.at(3800, said(id, command));
+        assert_eq!(b.phase(), Phase::Ended(End::Person));
+        b.at(5000, Input::Tick);
+        assert!(b.submitted().is_empty());
+    }
+}
+
+#[test]
+fn talking_about_ending_a_call_does_not_hang_up() {
+    for phrase in ["Не заверши звонок", "Заверши звонок завтра", "Hang up?", "Say “hang up”", "Стоп"] {
+        let mut b = Bench::new(Config::default());
+        b.at(0, down());
+        let id = b.id();
+        b.at(400, words(id, "Hang up"));
+        b.at(900, Input::KeyUp);
+        let fx = b.at(1100, said(id, phrase));
+        assert!(fx.iter().any(is_submit), "{phrase}: {fx:?}");
+    }
+}
+
 // Push to talk.
 
 #[test]

@@ -881,6 +881,10 @@ impl Machine {
         }
         match cap.last {
             Some(text) => {
+                // Only a complete spoken turn may end this call. Editing, resending and ordinary dictation never pass through here.
+                if self.kept.is_none() && spoken_hang_up(&text) && !self.is_the_replys_own(&text, now) && !self.is_a_sentence_heard_back(&text, now) {
+                    return self.end(End::Person, fx);
+                }
                 self.cut_talk_ended(cap.id, &text, now);
                 self.commit(text, now, fx)
             }
@@ -1789,6 +1793,13 @@ impl Machine {
             self.notice = None;
         }
     }
+}
+
+// Match a complete instruction. Questions, quoted examples and longer requests are ordinary conversation.
+fn spoken_hang_up(words: &str) -> bool {
+    let words = words.trim().trim_end_matches(['.', '!', '…']).trim_end().to_lowercase();
+    matches!(words.as_str(), "hang up" | "end call" | "end the call" | "end this call" | "end voice chat"
+        | "заверши звонок" | "закончи звонок" | "заверши вызов" | "заверши разговор" | "закончи разговор" | "положи трубку")
 }
 
 /// Words as the recognizer gave them, on one line.

@@ -4,6 +4,24 @@
 
 use super::*;
 
+#[gpui_kit::test]
+fn a_spoken_hang_up_releases_the_call_without_touching_the_thread_draft(cx: &mut TestAppContext) {
+    let s = scene(cx, "Claude Code", true);
+    s.writes(cx, PANE, "not part of this call");
+    let draft = s.draft_in(cx, PANE);
+    s.begin(cx, false);
+    s.key(cx, 1000, true);
+    s.hears("заверши звонок");
+    s.at(cx, 1400);
+    assert!(s.seat_is(cx).is_some());
+    s.key(cx, 2000, false);
+    s.said("Заверши звонок.");
+    s.at(cx, 2100);
+    assert_eq!(s.seat_is(cx), None);
+    assert!(spoken().is_empty());
+    assert_eq!(s.draft_in(cx, PANE), draft);
+}
+
 /// A path, as a person pastes it into the field.
 const PATH: &str = "/Users/me/app/src/lib.rs";
 
