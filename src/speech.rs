@@ -152,6 +152,10 @@ pub mod local;
 #[cfg(any(target_os = "macos", test))]
 mod preroll;
 
+/// A talk that goes on over the recognizer that ended by itself, with the sound that no request has said in full held in memory for the next one.
+#[cfg(any(target_os = "macos", test))]
+mod restart;
+
 /// What dictation would do on this Mac, for `cursio --voice`: asks the system
 /// nothing it would show a dialog for.
 pub fn report(language: &str) -> String {
@@ -670,13 +674,15 @@ mod system {
     use objc2_foundation::{NSBundle, NSError, NSLocale, NSString};
     use objc2_speech::{
         SFSpeechAudioBufferRecognitionRequest, SFSpeechRecognitionResult, SFSpeechRecognitionTask,
-        SFSpeechRecognitionTaskHint, SFSpeechRecognizer, SFSpeechRecognizerAuthorizationStatus,
+        SFSpeechRecognitionTaskHint, SFSpeechRecognizer, SFSpeechRecognizerAuthorizationStatus, SFTranscription,
     };
     use super::preroll::Preroll;
+    use super::restart::{self, Answer, Told};
     use std::cell::{Cell, RefCell};
     use std::ptr::NonNull;
-    use std::sync::{Arc, Mutex, PoisonError};
+    use std::sync::{Arc, Mutex, PoisonError, Weak};
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::time::{Duration, Instant};
 
     const SPEECH_KEY: &str = "NSSpeechRecognitionUsageDescription";
     const MICROPHONE_KEY: &str = "NSMicrophoneUsageDescription";
@@ -1050,13 +1056,134 @@ mod system {
         Ok(Box::new(Open { engine, _tap: tap, closed: Cell::new(false), over }))
     }
 
-    pub struct Listening {
-        engine: Retained<AVAudioEngine>,
+    /// The system's recognizer for one talk, as the talk asks it: it begins requests, hands them sound and has them end. What a request says goes back to the talk by the epoch that it was begun with.
+    struct Hearing {
+        recognizer: Retained<SFSpeechRecognizer>,
+        on_device: bool,
+        /// The talk that this recognizer is for. A request that it begins holds no more of the talk than this, so that a talk that is let go of is not kept alive by a request that the system has not
+        /// finished with.
+        talk: Weak<Talking>,
+    }
+
+    /// A talk that the tap of the microphone, the answers of the system and the one who holds the ear all reach (`restart::Shared`).
+    type Talking = restart::Shared<Hearing>;
+
+    /// A request that was begun, and what keeps it going.
+    struct Asked {
         request: Retained<SFSpeechAudioBufferRecognitionRequest>,
         task: Retained<SFSpeechRecognitionTask>,
-        _recognizer: Retained<SFSpeechRecognizer>,
-        _tap: RcBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)>,
         _handler: RcBlock<dyn Fn(*mut SFSpeechRecognitionResult, *mut NSError)>,
+    }
+
+    impl restart::Recognizer for Hearing {
+        type Sound = Retained<AVAudioPCMBuffer>;
+        type Request = Asked;
+
+        /// Begins a request for the settings of the talk. No microphone is touched: what it hears is what is appended to it.
+        fn begin(&mut self, epoch: u64) -> Result<Asked, String> {
+            // SAFETY: reads a flag.
+            if !unsafe { self.recognizer.isAvailable() } {
+                return Err(tr!("Speech recognition is not available just now").to_string());
+            }
+
+            // SAFETY: the request is configured before it is used, with
+            // properties it has; one that older systems lack is asked about first.
+            let request = unsafe {
+                let request = SFSpeechAudioBufferRecognitionRequest::new();
+                request.setShouldReportPartialResults(true);
+                request.setTaskHint(SFSpeechRecognitionTaskHint::Dictation);
+                if self.on_device && self.recognizer.supportsOnDeviceRecognition() {
+                    request.setRequiresOnDeviceRecognition(true);
+                }
+                if request.respondsToSelector(sel!(setAddsPunctuation:)) {
+                    request.setAddsPunctuation(true);
+                }
+                request
+            };
+
+            let talk = self.talk.clone();
+            let handler = RcBlock::new(move |result: *mut SFSpeechRecognitionResult, error: *mut NSError| {
+                // SAFETY: the system hands over objects that are live for the call, or null for the one that is not there.
+                let (result, error) = unsafe { (result.as_ref(), error.as_ref()) };
+                let Some(answer) = answer_of(result, error) else { return };
+                if let Some(talk) = talk.upgrade() {
+                    talk.answer(epoch, answer);
+                }
+            });
+            // SAFETY: the request and the block are live; the task holds the block.
+            let task = unsafe { self.recognizer.recognitionTaskWithRequest_resultHandler(&request, &handler) };
+            Ok(Asked { request, task, _handler: handler })
+        }
+
+        fn append(&mut self, request: &Asked, sound: &Retained<AVAudioPCMBuffer>) {
+            // SAFETY: the request takes buffers from any thread, and the sound is a copy that nobody writes to.
+            unsafe { request.request.appendAudioPCMBuffer(sound) };
+        }
+
+        fn end_audio(&mut self, request: &Asked) {
+            // SAFETY: the request is live.
+            unsafe { request.request.endAudio() };
+        }
+
+        fn cancel(&mut self, request: &Asked) {
+            // SAFETY: the task is live.
+            unsafe { request.task.cancel() };
+        }
+
+        /// The leave to listen is what the system says it is now: a talk that goes on for minutes may have had it taken back.
+        fn allowed(&self) -> Result<(), String> {
+            match access() {
+                Access::Refused(why) => Err(why),
+                _ => Ok(()),
+            }
+        }
+    }
+
+    /// What the system's answer to a request comes to: its words so far, its words in full and how far into its sound they reach, or its failure and whether that is the recognizer's own end.
+    fn answer_of(result: Option<&SFSpeechRecognitionResult>, error: Option<&NSError>) -> Option<Answer> {
+        if let Some(result) = result {
+            // SAFETY: the result is live for the call, and read only.
+            let (transcription, last) = unsafe { (result.bestTranscription(), result.isFinal()) };
+            // SAFETY: as above.
+            let text = unsafe { transcription.formattedString() }.to_string();
+            return Some(if last { Answer::Final { text, covered: covered_by(&transcription) } } else { Answer::Words(text) });
+        }
+        let error = error?;
+        let domain = error.domain().to_string();
+        let again = matches!(Trouble::of(&domain, error.code() as i64), Trouble::NoSpeech | Trouble::Interrupted);
+        Some(Answer::Failed { why: describe(error), again })
+    }
+
+    /// How far into its sound the words of a transcription reach: where the last of its segments ends, as the system times them from the beginning of what the request was given. None where it timed none.
+    fn covered_by(transcription: &SFTranscription) -> Option<Duration> {
+        // SAFETY: the segments are live for the call, and read only.
+        let words: Vec<(f64, f64)> = unsafe { transcription.segments().iter().map(|segment| (segment.timestamp(), segment.duration())).collect() };
+        restart::reach(words)
+    }
+
+    /// The recognizer for `settings` and the talk that it hears for: its words and failures come on `sink`. No request is begun yet.
+    fn talking(settings: &Settings, sink: Sink) -> Result<Arc<Talking>, String> {
+        if !may_ask() {
+            return Err(tr!(NOT_BUNDLED).to_string());
+        }
+        let recognizer = recognizer(&settings.language)?;
+        let on_device = settings.on_device;
+        Ok(Arc::new_cyclic(|talk| {
+            restart::Shared::new(Hearing { recognizer, on_device, talk: talk.clone() }, move |told| {
+                let _ = sink.unbounded_send(match told {
+                    Told::Words(words) => Heard::Words(words),
+                    Told::Said(words) => Heard::Said(words),
+                    Told::Failed(why) => Heard::Failed(why),
+                });
+            })
+        }))
+    }
+
+    pub struct Listening {
+        engine: Retained<AVAudioEngine>,
+        /// The talk, which goes on over a new request where the recognizer ends one by itself (`restart`).
+        talk: Arc<Talking>,
+        _tap: RcBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)>,
         /// The microphone is closed. The tap, which runs on another thread,
         /// is told, so that it hands nothing more to a request that has ended
         /// (which the system does not take).
@@ -1083,19 +1210,17 @@ mod system {
     impl Ear for Listening {
         fn stop(&self) {
             if self.close() {
-                // SAFETY: the request is live.
-                unsafe { self.request.endAudio() };
+                self.talk.stop();
             }
         }
 
         fn cancel(&self) {
             self.close();
-            // SAFETY: the task is live.
-            unsafe { self.task.cancel() };
+            self.talk.cancel();
         }
 
         /// An engine that was not closed here and is not running any more was stopped by the system: the input was pulled out or changed, and no sound comes through the tap again. The engine
-        /// is never started again from here.
+        /// is never started again from here, and the sound that was held for a restart is let go of.
         fn lost(&self) -> Option<String> {
             if self.closed.get() {
                 return None;
@@ -1104,6 +1229,7 @@ mod system {
             if unsafe { self.engine.isRunning() } {
                 return None;
             }
+            self.talk.lost();
             Some(tr!(MIC_GONE).to_string())
         }
     }
@@ -1115,70 +1241,16 @@ mod system {
         }
     }
 
-    /// A recognizer that was begun, and takes the sound that is appended to its request: the same for the talk that `listen` opens and for the one that a watch becomes (`Eye::adopt`).
-    struct Recognizing {
-        recognizer: Retained<SFSpeechRecognizer>,
-        request: Retained<SFSpeechAudioBufferRecognitionRequest>,
-        task: Retained<SFSpeechRecognitionTask>,
-        handler: RcBlock<dyn Fn(*mut SFSpeechRecognitionResult, *mut NSError)>,
-    }
-
-    /// Begins the recognizer for `settings`, whose words and failures come on `sink`. No microphone is touched: what it hears is what is appended to the request.
-    fn begin(settings: &Settings, sink: &Sink) -> Result<Recognizing, String> {
-        if !may_ask() {
-            return Err(tr!(NOT_BUNDLED).to_string());
-        }
-        let recognizer = recognizer(&settings.language)?;
-        // SAFETY: reads a flag.
-        if !unsafe { recognizer.isAvailable() } {
-            return Err(tr!("Speech recognition is not available just now").to_string());
-        }
-
-        // SAFETY: the request is configured before it is used, with
-        // properties it has; one that older systems lack is asked about first.
-        let request = unsafe {
-            let request = SFSpeechAudioBufferRecognitionRequest::new();
-            request.setShouldReportPartialResults(true);
-            request.setTaskHint(SFSpeechRecognitionTaskHint::Dictation);
-            if settings.on_device && recognizer.supportsOnDeviceRecognition() {
-                request.setRequiresOnDeviceRecognition(true);
-            }
-            if request.respondsToSelector(sel!(setAddsPunctuation:)) {
-                request.setAddsPunctuation(true);
-            }
-            request
-        };
-
-        let words = sink.clone();
-        let handler = RcBlock::new(move |result: *mut SFSpeechRecognitionResult, error: *mut NSError| {
-            // SAFETY: the system hands over objects that are live for the
-            // call, or null for the one that is not there.
-            unsafe {
-                if let Some(result) = result.as_ref() {
-                    let text = result.bestTranscription().formattedString().to_string();
-                    let _ = words.unbounded_send(if result.isFinal() {
-                        Heard::Said(text)
-                    } else {
-                        Heard::Words(text)
-                    });
-                } else if let Some(error) = error.as_ref() {
-                    let _ = words.unbounded_send(Heard::Failed(describe(error)));
-                }
-            }
-        });
-        // SAFETY: the request and the block are live; the task holds the block.
-        let task = unsafe { recognizer.recognitionTaskWithRequest_resultHandler(&request, &handler) };
-        Ok(Recognizing { recognizer, request, task, handler })
-    }
-
     pub fn listen(settings: &Settings, sink: Sink) -> Result<Listening, String> {
-        let Recognizing { recognizer, request, task, handler } = begin(settings, &sink)?;
+        let talk = talking(settings, sink.clone())?;
+        // The first request is begun before the microphone is, so that nothing it hears is given to no one.
+        talk.with(|talk| talk.start(Instant::now()))?;
 
         // SAFETY: the engine is made, tapped and started on this thread; the
         // tap runs on the audio thread and does nothing but hand the sound on.
         let engine = unsafe { AVAudioEngine::new() };
         let levels = sink;
-        let fed = request.clone();
+        let fed = talk.clone();
         let kept = settings.keep.clone();
         let count = AtomicU32::new(0);
         let over = Arc::new(AtomicBool::new(false));
@@ -1189,8 +1261,10 @@ mod system {
             }
             // SAFETY: the buffer is live for the call.
             let buffer = unsafe { buffer.as_ref() };
-            // SAFETY: the request takes buffers from any thread.
-            unsafe { fed.appendAudioPCMBuffer(buffer) };
+            // The talk takes a copy, which it may hold for the request that follows.
+            if let Some((sound, length)) = copy_of(buffer) {
+                fed.sound(sound, length);
+            }
             if let Some(keep) = &kept {
                 tap_sound(keep, buffer);
             }
@@ -1204,7 +1278,7 @@ mod system {
             let input = engine.inputNode();
             let format = input.outputFormatForBus(0);
             if format.sampleRate() <= 0.0 || format.channelCount() == 0 {
-                task.cancel();
+                talk.cancel();
                 return Err(tr!("There is no microphone to listen to").to_string());
             }
             let block: *const DynBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)> = &*tap;
@@ -1214,22 +1288,11 @@ mod system {
         };
         if let Err(error) = started {
             // SAFETY: undoing what was done.
-            unsafe {
-                engine.inputNode().removeTapOnBus(0);
-                task.cancel();
-            }
+            unsafe { engine.inputNode().removeTapOnBus(0) };
+            talk.cancel();
             return Err(tr_f!("The microphone would not open: {why}", why = error.localizedDescription()));
         }
-        Ok(Listening {
-            engine,
-            request,
-            task,
-            _recognizer: recognizer,
-            _tap: tap,
-            _handler: handler,
-            closed: Cell::new(false),
-            over,
-        })
+        Ok(Listening { engine, talk, _tap: tap, closed: Cell::new(false), over })
     }
 
     /// How much of the last of the sound a watch holds: more than a talk that begins in it asks for (`Onset` asks for two seconds at most).
@@ -1239,8 +1302,8 @@ mod system {
     enum Tapped {
         /// The microphone is open for its level alone: the sound is held for a moment, in memory, and the oldest of it is let go of.
         Held(Preroll<Retained<AVAudioPCMBuffer>>),
-        /// The watch became a talk: the sound goes to its recognizer.
-        Fed(Retained<SFSpeechAudioBufferRecognitionRequest>),
+        /// The watch became a talk: the sound goes to it.
+        Fed(Arc<Talking>),
     }
 
     /// What the tap of a watch reads and what changes when the watch becomes a talk: where the sound goes, and where its level is told.
@@ -1317,41 +1380,44 @@ mod system {
                 mic.close();
                 return Err(tr!(MIC_GONE).to_string());
             }
-            let Recognizing { recognizer, request, task, handler } = match begin(settings, &sink) {
-                Ok(recognizing) => recognizing,
+            let talk = match talking(settings, sink.clone()) {
+                Ok(talk) => talk,
                 Err(why) => {
                     mic.close();
                     return Err(why);
                 }
             };
+            // The first request is begun before the tap is made to wait, as it always was: the system may take its time over it, and the tap goes on holding what it hears meanwhile.
+            if let Err(why) = talk.with(|talk| talk.start(Instant::now())) {
+                mic.close();
+                return Err(why);
+            }
             {
                 // What was heard before goes first and what is heard after follows it, in one step that the tap waits for, so that none of it is out of order.
                 let mut taps = mic.taps.lock().unwrap_or_else(PoisonError::into_inner);
                 if let Tapped::Held(held) = &mut taps.sound {
                     for piece in held.take(preroll) {
-                        // SAFETY: the request takes buffers from any thread.
-                        unsafe { request.appendAudioPCMBuffer(&piece) };
+                        let length = length_of(&piece);
+                        talk.sound(piece, length);
                     }
                 }
-                taps.sound = Tapped::Fed(request.clone());
+                taps.sound = Tapped::Fed(talk.clone());
                 taps.levels = sink;
             }
-            Ok(Box::new(Listening {
-                engine: mic.engine,
-                request,
-                task,
-                _recognizer: recognizer,
-                _tap: mic.tap,
-                _handler: handler,
-                closed: Cell::new(false),
-                over: mic.over,
-            }))
+            Ok(Box::new(Listening { engine: mic.engine, talk, _tap: mic.tap, closed: Cell::new(false), over: mic.over }))
         }
+    }
+
+    /// How long the sound in a buffer lasts.
+    fn length_of(buffer: &AVAudioPCMBuffer) -> Duration {
+        // SAFETY: reads the length of a buffer that is live for the call, and the rate of its format.
+        let (frames, rate) = unsafe { (buffer.frameLength(), buffer.format().sampleRate()) };
+        if rate > 0.0 { Duration::try_from_secs_f64(frames as f64 / rate).unwrap_or(Duration::ZERO) } else { Duration::ZERO }
     }
 
     /// A copy of the sound that the tap took, to hold: the buffer is the engine's and is not to be kept past the call. None for sound that is not float samples laid out by channel (which is
     /// what the input of a Mac gives), and for none at all.
-    fn copy_of(buffer: &AVAudioPCMBuffer) -> Option<(Retained<AVAudioPCMBuffer>, std::time::Duration)> {
+    fn copy_of(buffer: &AVAudioPCMBuffer) -> Option<(Retained<AVAudioPCMBuffer>, Duration)> {
         // SAFETY: the buffer is live for the call, and `frameLength` samples are valid in each of its channels, which are laid out apart when the format is not interleaved. The copy has the same
         // format and room for as many frames, and is written here alone.
         unsafe {
@@ -1372,7 +1438,7 @@ mod system {
             for channel in 0..channels {
                 std::ptr::copy_nonoverlapping(from.add(channel).read().as_ptr(), to.add(channel).read().as_ptr(), frames as usize);
             }
-            Some((copy, std::time::Duration::from_secs_f64(frames as f64 / rate)))
+            Some((copy, Duration::from_secs_f64(frames as f64 / rate)))
         }
     }
 
@@ -1400,8 +1466,11 @@ mod system {
                         held.push(piece, length);
                     }
                 }
-                // SAFETY: the request takes buffers from any thread.
-                Tapped::Fed(request) => unsafe { request.appendAudioPCMBuffer(buffer) },
+                Tapped::Fed(talk) => {
+                    if let Some((sound, length)) = copy_of(buffer) {
+                        talk.sound(sound, length);
+                    }
+                }
             }
             // About fifteen times a second.
             if count.fetch_add(1, Ordering::Relaxed).is_multiple_of(3) {

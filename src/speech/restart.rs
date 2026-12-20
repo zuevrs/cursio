@@ -1,0 +1,1159 @@
+//! A talk that goes on over a recognizer that ended by itself, with none of its sound lost and none of it heard twice.
+//!
+//! The recognizer of macOS ends a request on its own: where the person pauses it says what it has as final, and where it heard nothing it fails. A request that has ended takes no more sound, and
+//! what it was given between the point where it ended and the moment that it said so was heard by nobody. Beginning the next request when that is said, with what comes after, lets that stretch go,
+//! and the beginning of what the person said next with it; giving the next request all that was held would have it hear again what the one before said in full. So the sound that no request has said
+//! in full is held, in memory and for no longer than the talk needs it, and the next request begins with the part of it that the one before did not cover.
+//!
+//! What the system's recognizer is, how its answers are read and where the sound comes from are the other side's (`Recognizer`): this is only the order of things, and it is the same for a stand-in.
+
+use std::collections::VecDeque;
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
+use std::time::{Duration, Instant};
+
+/// How long a request must have listened before its end is taken for the end of what it was asked to hear and not for a fault: one that ends at once, again and again, is not begun again, so that a
+/// fault never becomes a loop. The conversation holds a talk by the key to the same rule.
+const WELL_BEGUN: Duration = Duration::from_secs(1);
+
+/// The most sound that is held for a restart. What lies further back is let go of, the oldest first, so that a long talk never holds more than this, and no request is given more than this at once.
+const MOST_HELD: Duration = Duration::from_secs(10);
+
+/// How much of the newest sound the next request is given when the one before it ended without saying how far it heard (it said nothing, or said its words with no time on them): the moments
+/// before it said that it was over, which it may not have heard, and no more, so that what it did hear is not heard twice.
+const UNSURE: Duration = Duration::from_millis(1500);
+
+/// What the system's recognizer is asked to do for a talk. A request is one stretch of listening, and its epoch is the number that its answers carry back (`Talk::heard`).
+pub trait Recognizer {
+    /// A piece of sound as the microphone gave it. It is cheap to copy, and it is given to more than one request when it is held for a restart.
+    type Sound: Clone;
+    type Request;
+
+    /// Begins a request for the language and the settings of this talk. Where it cannot, why in words.
+    fn begin(&mut self, epoch: u64) -> Result<Self::Request, String>;
+    fn append(&mut self, request: &Self::Request, sound: &Self::Sound);
+    /// No more sound comes: the request says its last words.
+    fn end_audio(&mut self, request: &Self::Request);
+    /// The request is let go of, and what it has is dropped.
+    fn cancel(&mut self, request: &Self::Request);
+    /// Whether the leave to listen still stands, and where it does not, the words that say so. Asked before a request is begun again, since the person may have taken the leave back while the
+    /// talk went on.
+    fn allowed(&self) -> Result<(), String>;
+}
+
+/// What a request says, as the other side reads it from the system.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Answer {
+    /// The words so far of this request, which may still change.
+    Words(String),
+    /// The request is over, and these are its words in full. `covered` is how far into the sound that it was given they reach, where the system times them.
+    Final { text: String, covered: Option<Duration> },
+    /// The request failed. `again` is whether that is the recognizer's own end (it heard nothing, or its service went) and not a fault in what it was asked to do.
+    Failed { why: String, again: bool },
+}
+
+/// What a talk has to tell, in the order that it happens: the words of the talk as a whole, and not of one request.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Told {
+    /// The words so far, which may still change.
+    Words(String),
+    /// The talk is over, with these words. They are told once.
+    Said(String),
+    /// The talk is over without a word, and why.
+    Failed(String),
+}
+
+/// A piece of sound, where it lies in the talk and how long it lasts.
+struct Piece<S> {
+    sound: S,
+    start: Duration,
+    length: Duration,
+}
+
+/// The sound that no request has said in full yet, in the order that it came. It is in memory and nowhere else, and it is let go of when the talk ends, however it ends.
+struct Held<S> {
+    pieces: VecDeque<Piece<S>>,
+    /// Where in the talk the next piece begins: the length of all the sound that came, held or not.
+    end: Duration,
+    /// How much sound is held.
+    kept: Duration,
+}
+
+impl<S: Clone> Held<S> {
+    fn new() -> Held<S> {
+        Held { pieces: VecDeque::new(), end: Duration::ZERO, kept: Duration::ZERO }
+    }
+
+    /// Takes in the newest piece, and lets go of the oldest for as long as more than `MOST_HELD` is held (the newest piece is kept, however long it is).
+    fn push(&mut self, sound: S, length: Duration) {
+        self.pieces.push_back(Piece { sound, start: self.end, length });
+        self.end += length;
+        self.kept += length;
+        while self.kept > MOST_HELD && self.pieces.len() > 1 {
+            if let Some(oldest) = self.pieces.pop_front() {
+                self.kept -= oldest.length;
+            }
+        }
+    }
+
+    /// The pieces that end after `at`, oldest first, each with where it begins. The piece that `at` falls in comes whole.
+    fn after(&self, at: Duration) -> Vec<(S, Duration)> {
+        self.pieces.iter().filter(|piece| piece.start + piece.length > at).map(|piece| (piece.sound.clone(), piece.start)).collect()
+    }
+
+    /// Lets go of the pieces that end by `at`.
+    fn release_to(&mut self, at: Duration) {
+        while self.pieces.front().is_some_and(|piece| piece.start + piece.length <= at) {
+            if let Some(oldest) = self.pieces.pop_front() {
+                self.kept -= oldest.length;
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.pieces.clear();
+        self.kept = Duration::ZERO;
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    /// The microphone gives sound, and a request that ends by itself is begun again.
+    Listening,
+    /// The last words were asked for: no sound is taken, and no request is begun again.
+    Stopping,
+    /// The talk has said its last, or was let go of: nothing is taken, begun or told.
+    Over,
+}
+
+/// The request that takes the sound now.
+struct Running<Q> {
+    request: Q,
+    epoch: u64,
+    /// Where in the talk the first sound that it was given lies. The system times the words of a request from there.
+    origin: Duration,
+    /// When it was begun, for the rule that one that ends at once is not begun again.
+    since: Instant,
+    /// Its words so far, which may still change.
+    text: String,
+}
+
+/// How a request ended by itself.
+enum Ending {
+    Said { covered: Option<Duration> },
+    Failed { why: String, again: bool },
+}
+
+/// The words of the parts, each as it was said, with one space between.
+fn joined<'a>(parts: impl IntoIterator<Item = &'a str>) -> String {
+    parts.into_iter().map(str::trim).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+/// How far into its sound the words of a request reach, from the times that the system gives them: for each word, where it begins and how long it lasts, in seconds from the beginning of what the
+/// request was given. None where it timed no word, and where its numbers are no time (not a number, or too long for a duration): they come from the system, and are never to bring a panic on the
+/// thread that it calls from.
+pub fn reach(words: impl IntoIterator<Item = (f64, f64)>) -> Option<Duration> {
+    let end = words.into_iter().map(|(begins, lasts)| begins + lasts).filter(|end| end.is_finite()).fold(0.0, f64::max);
+    Duration::try_from_secs_f64(end).ok().filter(|reach| !reach.is_zero())
+}
+
+/// One talk, from the moment the microphone opens until its last words are told or it is let go of: the requests that it takes one after the other, and the sound that is held between them.
+pub struct Talk<R: Recognizer> {
+    rec: R,
+    stage: Stage,
+    now: Option<Running<R::Request>>,
+    /// What the requests before this one said in full, each as it said it.
+    said: Vec<String>,
+    /// The words of the talk as they were last told, so that the same words are not told again.
+    told: String,
+    held: Held<R::Sound>,
+    /// How many requests were begun: the epoch of the newest.
+    began: u64,
+    /// The microphone was taken away: no sound comes, and no request is begun again.
+    gone: bool,
+}
+
+impl<R: Recognizer> Talk<R> {
+    pub fn new(rec: R) -> Talk<R> {
+        Talk { rec, stage: Stage::Listening, now: None, said: Vec::new(), told: String::new(), held: Held::new(), began: 0, gone: false }
+    }
+
+    /// Begins the first request, which is given no sound yet. What a watch held for the talk that begins in it is given by `feed` right after, oldest first, so that a request is not begun while the
+    /// microphone's thread is kept waiting. Where it cannot begin, why in words, and the talk is over.
+    pub fn start(&mut self, at: Instant) -> Result<(), String> {
+        let begun = self.begin_at(at, Duration::ZERO);
+        if begun.is_err() {
+            self.stage = Stage::Over;
+            self.held.clear();
+        }
+        begun
+    }
+
+    /// The microphone gave this sound. It goes to the request that is running, and it is held for the one that may follow.
+    pub fn feed(&mut self, sound: R::Sound, length: Duration) {
+        if self.stage != Stage::Listening || self.gone {
+            return;
+        }
+        if let Some(now) = &self.now {
+            self.rec.append(&now.request, &sound);
+        }
+        self.held.push(sound, length);
+    }
+
+    /// A request answered. An answer of a request that was let go of, or that the talk has gone past, changes nothing.
+    pub fn heard(&mut self, at: Instant, epoch: u64, answer: Answer) -> Vec<Told> {
+        let mut told = Vec::new();
+        if self.stage == Stage::Over || self.now.as_ref().is_none_or(|now| now.epoch != epoch) {
+            return told;
+        }
+        match answer {
+            Answer::Words(text) => {
+                if let Some(now) = self.now.as_mut() {
+                    now.text = text;
+                }
+                self.tell_words(&mut told);
+            }
+            Answer::Final { text, covered } => {
+                let Some(was) = self.now.take() else { return told };
+                if !text.trim().is_empty() {
+                    self.said.push(text);
+                }
+                self.ended(at, was, Ending::Said { covered }, &mut told);
+            }
+            Answer::Failed { why, again } => {
+                let Some(was) = self.now.take() else { return told };
+                self.ended(at, was, Ending::Failed { why, again }, &mut told);
+            }
+        }
+        told
+    }
+
+    /// The person asked for the last words: the request that is running is told that no more sound comes, and what is held is let go of, since nothing is begun again after it. The words come as the
+    /// talk's last, from that request, and an answer of one that ended by itself before it is told that way too.
+    pub fn stop(&mut self) {
+        if self.stage != Stage::Listening {
+            return;
+        }
+        self.stage = Stage::Stopping;
+        self.held.clear();
+        if let Some(now) = &self.now {
+            self.rec.end_audio(&now.request);
+        }
+    }
+
+    /// The talk is let go of: the request that is running is cancelled, and nothing that was heard or held is kept or told.
+    pub fn cancel(&mut self) {
+        self.stage = Stage::Over;
+        self.held.clear();
+        self.said.clear();
+        if let Some(now) = self.now.take() {
+            self.rec.cancel(&now.request);
+        }
+    }
+
+    /// The microphone was taken away from under the talk (the input was pulled out, or the default one was changed): no sound comes from it again, so what is held for a restart is let go of, and a
+    /// request that ends by itself from now on is the end of the talk's words and is told so, with what was said in full.
+    pub fn lost(&mut self) {
+        self.gone = true;
+        self.held.clear();
+    }
+
+    /// The talk goes on over a request of its own, from `from`, or ends where it cannot.
+    fn ended(&mut self, at: Instant, was: Running<R::Request>, ending: Ending, told: &mut Vec<Told>) {
+        // Where the next request begins: after what this one said in full, where it says how far that reaches; from the beginning of it where it only had words that it did not finish; and otherwise
+        // at the last moments, which it may not have heard.
+        let (from, again, mut fault) = match ending {
+            Ending::Said { covered: Some(covered) } => (was.origin.saturating_add(covered), true, None),
+            Ending::Said { covered: None } => (self.held.end.saturating_sub(UNSURE), true, None),
+            Ending::Failed { why, again } if !was.text.is_empty() => (was.origin, again, Some(why)),
+            Ending::Failed { why, again } => (self.held.end.saturating_sub(UNSURE), again, Some(why)),
+        };
+        let from = from.max(was.origin);
+        let well_begun = at.saturating_duration_since(was.since) >= WELL_BEGUN;
+        if self.stage == Stage::Listening && !self.gone && again && well_begun {
+            match self.rec.allowed().and_then(|()| self.begin_at(at, from)) {
+                Ok(()) => return self.tell_words(told),
+                Err(why) => fault = Some(why),
+            }
+        }
+        self.end(fault, told);
+    }
+
+    /// Begins a request, gives it the sound held from `from` on, and lets go of what lies before it.
+    fn begin_at(&mut self, at: Instant, from: Duration) -> Result<(), String> {
+        self.began += 1;
+        let epoch = self.began;
+        let request = self.rec.begin(epoch)?;
+        let replay = self.held.after(from);
+        let origin = replay.first().map_or(self.held.end, |(_, start)| *start);
+        for (sound, _) in &replay {
+            self.rec.append(&request, sound);
+        }
+        self.held.release_to(origin);
+        self.now = Some(Running { request, epoch, origin, since: at, text: String::new() });
+        Ok(())
+    }
+
+    /// The talk cannot go on, so what it said in full is its last words; where it said none, the fault is what it tells.
+    fn end(&mut self, fault: Option<String>, told: &mut Vec<Told>) {
+        self.stage = Stage::Over;
+        self.held.clear();
+        let words = joined(self.said.iter().map(String::as_str));
+        told.push(match fault {
+            Some(why) if words.is_empty() => Told::Failed(why),
+            _ => Told::Said(words),
+        });
+    }
+
+    /// Tells the words so far of the whole talk, if they are not the ones that were told last.
+    fn tell_words(&mut self, told: &mut Vec<Told>) {
+        let live = self.now.as_ref().map_or("", |now| now.text.as_str());
+        let words = joined(self.said.iter().map(String::as_str).chain([live]));
+        if words != self.told {
+            self.told.clone_from(&words);
+            told.push(Told::Words(words));
+        }
+    }
+}
+
+/// What came to a talk and has not been given to it yet, in the order that it came: the owner's calls stand in the same line as the sound and the answers, so that a stop is never given before the sound
+/// that was taken ahead of it.
+enum Event<S> {
+    Sound(S, Duration),
+    Answer(u64, Answer),
+    Stop,
+    Cancel,
+    Lost,
+}
+
+/// What waits for the talk. The sound that waits is held to the same most as the sound held for a restart: where the one in the talk is stalled for longer, the oldest sound that waits is let go of, so
+/// that a recognizer that does not answer never has memory grow without end. What is let go of was never given to any request, so no request has a gap that the others do not.
+struct Inbox<S> {
+    events: VecDeque<Event<S>>,
+    /// How much sound waits in `events`.
+    sound: Duration,
+}
+
+impl<S> Inbox<S> {
+    fn push(&mut self, event: Event<S>) {
+        if let Event::Sound(_, length) = &event {
+            self.sound += *length;
+        }
+        self.events.push_back(event);
+        while self.sound > MOST_HELD {
+            let Some(oldest) = self.events.iter().position(|event| matches!(event, Event::Sound(..))) else { break };
+            if let Some(Event::Sound(_, length)) = self.events.remove(oldest) {
+                self.sound -= length;
+            }
+        }
+    }
+
+    fn pop(&mut self) -> Option<Event<S>> {
+        let event = self.events.pop_front()?;
+        if let Event::Sound(_, length) = &event {
+            self.sound -= *length;
+        }
+        Some(event)
+    }
+}
+
+/// A talk that the microphone's thread, the system's answers and its owner reach at once. None of them waits for another: what comes while the talk is busy is left for the one that is in it, which gives
+/// it before it lets go. The microphone's thread must not be kept, and the system's callback and the owner's thread must not wait on a lock that is held while sound is handed to the system, which
+/// may itself be waiting for either of them.
+pub struct Shared<R: Recognizer> {
+    /// What came while the talk was busy, in the order that it came.
+    inbox: Mutex<Inbox<R::Sound>>,
+    talk: Mutex<Talk<R>>,
+    tell: Box<dyn Fn(Told) + Send + Sync>,
+}
+
+fn locked<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl<R: Recognizer> Shared<R> {
+    /// A talk over `rec`, whose words are told to `tell`, in order, by whichever thread has the talk when they come.
+    pub fn new(rec: R, tell: impl Fn(Told) + Send + Sync + 'static) -> Shared<R> {
+        Shared { inbox: Mutex::new(Inbox { events: VecDeque::new(), sound: Duration::ZERO }), talk: Mutex::new(Talk::new(rec)), tell: Box::new(tell) }
+    }
+
+    /// Sound from the microphone.
+    pub fn sound(&self, sound: R::Sound, length: Duration) {
+        self.post(Event::Sound(sound, length));
+    }
+
+    /// An answer of the request with this epoch.
+    pub fn answer(&self, epoch: u64, answer: Answer) {
+        self.post(Event::Answer(epoch, answer));
+    }
+
+    /// The person asked for the last words (`Talk::stop`).
+    pub fn stop(&self) {
+        self.post(Event::Stop);
+    }
+
+    /// The talk is let go of (`Talk::cancel`).
+    pub fn cancel(&self) {
+        self.post(Event::Cancel);
+    }
+
+    /// The microphone was taken away (`Talk::lost`).
+    pub fn lost(&self) {
+        self.post(Event::Lost);
+    }
+
+    /// Does `then` with the talk, after whatever came before it, and tells how it went. It waits for the talk, so it is for the one call that has to know, before the microphone is open and
+    /// nothing else holds the talk: a call from a thread that others wait on, or that the system may be waiting on, is a `stop`, a `cancel` or a `lost`.
+    pub fn with<T>(&self, then: impl FnOnce(&mut Talk<R>) -> T) -> T {
+        let mut talk = locked(&self.talk);
+        self.drain(&mut talk);
+        let done = then(&mut talk);
+        drop(talk);
+        self.run();
+        done
+    }
+
+    fn post(&self, event: Event<R::Sound>) {
+        locked(&self.inbox).push(event);
+        self.run();
+    }
+
+    /// Gives what waits to the talk if it is free. If it is not, whoever is in it gives it when it lets go, so nothing waits for good.
+    fn run(&self) {
+        loop {
+            let mut talk = match self.talk.try_lock() {
+                Ok(talk) => talk,
+                Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+                Err(TryLockError::WouldBlock) => return,
+            };
+            self.drain(&mut talk);
+            drop(talk);
+            if locked(&self.inbox).events.is_empty() {
+                return;
+            }
+        }
+    }
+
+    fn drain(&self, talk: &mut Talk<R>) {
+        loop {
+            let next = locked(&self.inbox).pop();
+            let Some(event) = next else { return };
+            match event {
+                Event::Sound(sound, length) => talk.feed(sound, length),
+                Event::Answer(epoch, answer) => {
+                    for told in talk.heard(Instant::now(), epoch, answer) {
+                        (self.tell)(told);
+                    }
+                }
+                Event::Stop => talk.stop(),
+                Event::Cancel => talk.cancel(),
+                Event::Lost => talk.lost(),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Weak};
+
+    /// How long a block of sound lasts, and how many blocks make a word.
+    const BLOCK: Duration = Duration::from_millis(20);
+    const WORD: u32 = 10;
+
+    /// What is said in a scene and where each word begins, in blocks from where the speech does: a phrase, the room for thirty blocks, a second phrase that begins where the room ends, the
+    /// room again, and a third.
+    const SAID: [(u32, &str); 11] = [
+        (0, "turn"),
+        (10, "on"),
+        (20, "the"),
+        (30, "lights"),
+        (70, "and"),
+        (80, "open"),
+        (90, "the"),
+        (100, "door"),
+        (150, "now"),
+        (160, "run"),
+        (170, "it"),
+    ];
+    const FIRST: &str = "turn on the lights";
+    const SECOND: &str = "and open the door";
+    const THIRD: &str = "now run it";
+
+    /// A request of the stand-in: the blocks that it was given, and the block from which it no longer heard them (the recognizer had ended it by itself, and nobody knew yet).
+    struct Given {
+        blocks: Vec<u32>,
+        deaf_from: Option<u32>,
+        /// How many blocks of the room come before the first word.
+        room: u32,
+    }
+
+    impl Given {
+        /// The words that it was given all the blocks of, each with the block that it ends at.
+        fn words(&self) -> Vec<(u32, &'static str)> {
+            let heard: Vec<u32> = self.blocks.iter().copied().filter(|block| self.deaf_from.is_none_or(|from| *block < from)).collect();
+            SAID.iter()
+                .map(|(start, word)| (start + self.room, *word))
+                .filter(|(start, _)| (*start..*start + WORD).all(|block| heard.contains(&block)))
+                .map(|(start, word)| (start + WORD, word))
+                .collect()
+        }
+
+        fn text(&self) -> String {
+            joined(self.words().into_iter().map(|(_, word)| word))
+        }
+
+        /// How far into the sound that it was given its last word reaches, the way the system times it.
+        fn covered(&self) -> Option<Duration> {
+            let first = *self.blocks.first()?;
+            Some(BLOCK * (self.words().last()?.0 - first))
+        }
+    }
+
+    /// A recognizer that hears what it is given of what `SAID` says, and has the epochs and the calls of the system.
+    #[derive(Default)]
+    struct Stand {
+        requests: Vec<Given>,
+        ended: Vec<u64>,
+        cancelled: Vec<u64>,
+        /// Why the leave to listen is gone, once it is.
+        refused: Option<String>,
+        /// The recognizer is not there for the next request.
+        unavailable: bool,
+        room: u32,
+        /// The talk that it is in, for a stand-in that calls back at once (as a system may) from inside the call that it is in.
+        me: Option<Weak<Shared<Stand>>>,
+        echoes: bool,
+        answers_at_once: Option<String>,
+    }
+
+    impl Recognizer for Stand {
+        type Sound = u32;
+        type Request = u64;
+
+        fn begin(&mut self, epoch: u64) -> Result<u64, String> {
+            if self.unavailable {
+                return Err("not available".to_string());
+            }
+            assert_eq!(epoch as usize, self.requests.len() + 1, "the epochs count up from one");
+            self.requests.push(Given { blocks: Vec::new(), deaf_from: None, room: self.room });
+            if let (Some(words), Some(me)) = (self.answers_at_once.clone(), self.me.as_ref().and_then(Weak::upgrade)) {
+                me.answer(epoch, Answer::Words(words));
+            }
+            Ok(epoch)
+        }
+
+        fn append(&mut self, request: &u64, sound: &u32) {
+            self.requests[*request as usize - 1].blocks.push(*sound);
+            if let (true, true, Some(me)) = (self.echoes, *sound < 100, self.me.as_ref().and_then(Weak::upgrade)) {
+                me.sound(sound + 100, BLOCK);
+            }
+        }
+
+        fn end_audio(&mut self, request: &u64) {
+            self.ended.push(*request);
+        }
+
+        fn cancel(&mut self, request: &u64) {
+            self.cancelled.push(*request);
+        }
+
+        fn allowed(&self) -> Result<(), String> {
+            self.refused.clone().map_or(Ok(()), Err)
+        }
+    }
+
+    /// A talk over the stand-in, and the clock of its sound, which runs a block at a time.
+    struct Scene {
+        talk: Talk<Stand>,
+        start: Instant,
+        next: u32,
+        told: Vec<Told>,
+    }
+
+    impl Scene {
+        fn new() -> Scene {
+            Scene::after_room(0)
+        }
+
+        /// A scene whose speech begins after this many blocks of the room.
+        fn after_room(room: u32) -> Scene {
+            let start = Instant::now();
+            let mut talk = Talk::new(Stand { room, ..Stand::default() });
+            talk.start(start).expect("the stand-in begins");
+            Scene { talk, start, next: 0, told: Vec::new() }
+        }
+
+        fn now(&self) -> Instant {
+            self.start + BLOCK * self.next
+        }
+
+        /// The microphone gives this many more blocks.
+        fn hear(&mut self, blocks: u32) {
+            for _ in 0..blocks {
+                self.talk.feed(self.next, BLOCK);
+                self.next += 1;
+            }
+        }
+
+        fn given(&self, epoch: u64) -> &Given {
+            &self.talk.rec.requests[epoch as usize - 1]
+        }
+
+        fn requests(&self) -> usize {
+            self.talk.rec.requests.len()
+        }
+
+        /// The recognizer ends request `epoch` by itself: it hears nothing from block `from` on, and nobody is told yet.
+        fn ends_at(&mut self, epoch: u64, from: u32) {
+            self.talk.rec.requests[epoch as usize - 1].deaf_from = Some(from);
+        }
+
+        fn answer(&mut self, epoch: u64, answer: Answer) {
+            let now = self.now();
+            let told = self.talk.heard(now, epoch, answer);
+            self.told.extend(told);
+        }
+
+        /// Request `epoch` says what it heard as its last words, and how far into its sound they reach.
+        fn says_its_last(&mut self, epoch: u64) {
+            let (text, covered) = (self.given(epoch).text(), self.given(epoch).covered());
+            self.answer(epoch, Answer::Final { text, covered });
+        }
+
+        fn says_so_far(&mut self, epoch: u64) {
+            let text = self.given(epoch).text();
+            self.answer(epoch, Answer::Words(text));
+        }
+
+        fn fails(&mut self, epoch: u64, why: &str, again: bool) {
+            self.answer(epoch, Answer::Failed { why: why.to_string(), again });
+        }
+
+        fn held(&self) -> usize {
+            self.talk.held.pieces.len()
+        }
+
+        /// The talk's last words, if it has told them.
+        fn last_words(&self) -> Option<&str> {
+            self.told.iter().rev().find_map(|told| match told {
+                Told::Said(words) => Some(words.as_str()),
+                _ => None,
+            })
+        }
+    }
+
+    /// The first scene: the first phrase, the room, and the second phrase that begins at block 70, where the recognizer ended its first request without telling anyone yet.
+    fn at_the_pause() -> Scene {
+        let mut scene = Scene::new();
+        scene.hear(70);
+        scene.ends_at(1, 70);
+        scene
+    }
+
+    #[test]
+    fn a_second_phrase_that_begins_where_the_recognizer_ended_is_heard_from_its_first_word() {
+        let mut scene = at_the_pause();
+        // The second phrase has begun when the final of the first request comes.
+        scene.hear(8);
+        scene.says_its_last(1);
+        scene.hear(42);
+        scene.talk.stop();
+        scene.says_its_last(2);
+        assert_eq!(scene.last_words(), Some(format!("{FIRST} {SECOND}").as_str()));
+        assert_eq!(scene.requests(), 2);
+    }
+
+    #[test]
+    fn the_next_request_is_given_what_the_last_one_did_not_say_in_full_and_nothing_twice() {
+        let mut scene = at_the_pause();
+        scene.hear(8);
+        scene.says_its_last(1);
+        scene.hear(42);
+        // The last word of the first phrase ends at block 40: the second request begins there, and has every block after it once, in order.
+        assert_eq!(scene.given(2).blocks, (40..120).collect::<Vec<_>>());
+        // The first request is not given sound again once it said its last.
+        assert_eq!(scene.given(1).blocks, (0..78).collect::<Vec<_>>());
+        assert_eq!(scene.held(), 80, "what the first request said in full is let go of");
+    }
+
+    #[test]
+    fn a_final_that_is_late_by_any_while_costs_no_word_and_repeats_none() {
+        for late in [0, 1, 5, 13, 25, 40] {
+            let mut scene = at_the_pause();
+            scene.hear(late);
+            scene.says_its_last(1);
+            scene.hear(120 - 70 - late);
+            scene.talk.stop();
+            scene.says_its_last(2);
+            assert_eq!(scene.last_words(), Some(format!("{FIRST} {SECOND}").as_str()), "late by {late} blocks");
+            let blocks = &scene.given(2).blocks;
+            assert!(blocks.windows(2).all(|pair| pair[1] == pair[0] + 1), "no block is missed or given twice, late by {late}: {blocks:?}");
+        }
+    }
+
+    #[test]
+    fn a_request_begun_empty_after_the_final_loses_the_beginning_of_the_next_phrase() {
+        // How a talk went on before the sound was held: the first request said its last words at the pause, and the request that was begun for the rest was given only what the microphone gave
+        // from the moment that it was open, a few blocks after the final came.
+        let first = Given { blocks: (0..78).collect(), deaf_from: Some(70), room: 0 };
+        let after = Given { blocks: (90..120).collect(), deaf_from: None, room: 0 };
+        let before = joined([first.text().as_str(), after.text().as_str()]);
+        assert_eq!(before, format!("{FIRST} the door"), "the first words of the second phrase were gone");
+
+        let mut scene = at_the_pause();
+        scene.hear(8);
+        scene.says_its_last(1);
+        scene.hear(42);
+        scene.talk.stop();
+        scene.says_its_last(2);
+        assert_eq!(scene.last_words(), Some(format!("{FIRST} {SECOND}").as_str()));
+    }
+
+    #[test]
+    fn the_talk_goes_on_over_each_pause_the_same_way() {
+        let mut scene = at_the_pause();
+        scene.hear(8);
+        scene.says_its_last(1);
+        scene.hear(72);
+        // The second request ends by itself at the second pause (block 150), and says so a few blocks late.
+        scene.ends_at(2, 150);
+        scene.hear(8);
+        assert_eq!(scene.given(2).blocks.last(), Some(&157));
+        scene.says_its_last(2);
+        scene.hear(42);
+        scene.talk.stop();
+        scene.says_its_last(3);
+        assert_eq!(scene.last_words(), Some(format!("{FIRST} {SECOND} {THIRD}").as_str()));
+        assert_eq!(scene.given(3).blocks, (110..200).collect::<Vec<_>>());
+        assert_eq!(scene.told.iter().filter(|told| matches!(told, Told::Said(_))).count(), 1, "the words are told as the last once");
+    }
+
+    #[test]
+    fn the_words_told_are_those_of_the_whole_talk_and_the_same_ones_are_not_told_twice() {
+        let mut scene = at_the_pause();
+        scene.says_so_far(1);
+        scene.says_so_far(1);
+        scene.hear(8);
+        scene.says_its_last(1);
+        scene.hear(10);
+        scene.says_so_far(2);
+        assert_eq!(scene.told, vec![Told::Words(FIRST.to_string()), Told::Words(format!("{FIRST} and"))]);
+    }
+
+    #[test]
+    fn a_stop_before_a_late_final_tells_what_it_said_and_does_not_give_the_held_sound_to_another_request() {
+        let mut scene = at_the_pause();
+        scene.hear(8);
+        scene.talk.stop();
+        assert_eq!(scene.held(), 0, "what was held for a restart is let go of at the stop");
+        assert_eq!(scene.talk.rec.ended, vec![1]);
+        scene.says_its_last(1);
+        assert_eq!(scene.last_words(), Some(FIRST));
+        assert_eq!(scene.requests(), 1, "nothing is begun after a stop");
+        // A tap that was still in flight gives sound that nobody takes.
+        scene.hear(5);
+        assert_eq!(scene.given(1).blocks.len(), 78);
+        assert_eq!(scene.held(), 0);
+    }
+
+    #[test]
+    fn a_stop_asks_the_request_that_is_running_for_its_last_words() {
+        let mut scene = at_the_pause();
+        scene.hear(8);
+        scene.says_its_last(1);
+        scene.hear(10);
+        scene.talk.stop();
+        assert_eq!(scene.talk.rec.ended, vec![2]);
+        assert_eq!(scene.held(), 0);
+        assert!(scene.last_words().is_none(), "the last words are the request's to say");
+    }
+
+    #[test]
+    fn a_cancelled_talk_lets_go_of_what_it_held_and_tells_nothing_more() {
+        let mut scene = at_the_pause();
+        scene.hear(8);
+        scene.says_its_last(1);
+        scene.hear(10);
+        let told = scene.told.clone();
+        scene.talk.cancel();
+        assert_eq!(scene.talk.rec.cancelled, vec![2]);
+        assert_eq!(scene.held(), 0);
+        scene.says_its_last(2);
+        scene.fails(2, "late", false);
+        scene.hear(5);
+        assert_eq!(scene.told, told, "nothing is told after a cancel");
+        assert_eq!(scene.given(2).blocks.len(), 48);
+        assert_eq!(scene.requests(), 2);
+    }
+
+    #[test]
+    fn the_next_talk_is_given_none_of_the_sound_that_a_cancelled_talk_held() {
+        let mut first = at_the_pause();
+        first.hear(8);
+        first.says_its_last(1);
+        first.hear(5);
+        // A change of language, or anything else, ends the talk and begins another in its own.
+        first.talk.cancel();
+        let mut second = Scene::new();
+        second.hear(3);
+        assert_eq!(second.given(1).blocks, vec![0, 1, 2]);
+        assert_eq!(first.held(), 0);
+    }
+
+    #[test]
+    fn a_leave_that_was_taken_back_ends_the_talk_with_what_it_said_and_begins_nothing() {
+        let mut scene = at_the_pause();
+        scene.hear(8);
+        scene.talk.rec.refused = Some("Speech Recognition is off".to_string());
+        scene.says_its_last(1);
+        assert_eq!(scene.last_words(), Some(FIRST));
+        assert_eq!(scene.requests(), 1);
+        assert_eq!(scene.held(), 0);
+        scene.hear(5);
+        assert_eq!(scene.given(1).blocks.len(), 78, "no sound is taken once the talk is over");
+    }
+
+    #[test]
+    fn a_leave_taken_back_where_nothing_was_said_tells_why() {
+        let mut scene = Scene::after_room(300);
+        scene.hear(305);
+        scene.talk.rec.refused = Some("Speech Recognition is off".to_string());
+        scene.fails(1, "Heard nothing", true);
+        assert_eq!(scene.told, vec![Told::Failed("Speech Recognition is off".to_string())]);
+        assert_eq!(scene.requests(), 1);
+        assert_eq!(scene.held(), 0);
+    }
+
+    #[test]
+    fn a_route_change_lets_go_of_the_held_sound_and_the_talk_ends_with_what_was_said_at_the_next_pause() {
+        let mut scene = at_the_pause();
+        scene.hear(8);
+        scene.says_its_last(1);
+        // The second request has listened long enough for its end to be the end of what it was asked to hear.
+        scene.hear(60);
+        // The input was changed, and the system stopped the stream: nothing comes through it again.
+        scene.talk.lost();
+        assert_eq!(scene.held(), 0);
+        scene.hear(5);
+        assert_eq!(scene.given(2).blocks.len(), 98, "no sound comes from a microphone that is gone");
+        scene.ends_at(2, 110);
+        scene.says_its_last(2);
+        assert_eq!(scene.last_words(), Some(format!("{FIRST} {SECOND}").as_str()));
+        assert_eq!(scene.requests(), 2, "no request is begun on a microphone that is gone");
+    }
+
+    #[test]
+    fn a_route_change_before_a_late_final_keeps_the_words_of_that_final() {
+        let mut scene = at_the_pause();
+        scene.hear(8);
+        scene.talk.lost();
+        assert_eq!(scene.held(), 0);
+        scene.says_its_last(1);
+        assert_eq!(scene.last_words(), Some(FIRST));
+        assert_eq!(scene.requests(), 1);
+    }
+
+    #[test]
+    fn a_request_that_ends_at_once_is_not_begun_again() {
+        let mut scene = Scene::after_room(300);
+        scene.hear(20);
+        scene.fails(1, "Speech recognition was interrupted", true);
+        assert_eq!(scene.told, vec![Told::Failed("Speech recognition was interrupted".to_string())]);
+        assert_eq!(scene.requests(), 1, "a fault is not a loop");
+    }
+
+    #[test]
+    fn a_fault_that_is_not_the_recognizers_own_end_is_told_and_not_begun_again() {
+        let mut scene = at_the_pause();
+        scene.hear(8);
+        scene.says_its_last(1);
+        scene.hear(60);
+        scene.fails(2, "The operation could not be completed", false);
+        assert_eq!(scene.last_words(), Some(FIRST), "what was said in full is the talk's last words");
+        assert_eq!(scene.requests(), 2);
+        assert_eq!(scene.held(), 0);
+    }
+
+    #[test]
+    fn a_failure_with_nothing_said_before_it_is_told_as_it_was() {
+        let mut scene = Scene::after_room(300);
+        scene.hear(60);
+        scene.talk.stop();
+        scene.fails(1, "Heard nothing", true);
+        assert_eq!(scene.told, vec![Told::Failed("Heard nothing".to_string())]);
+        assert_eq!(scene.requests(), 1, "no request is begun after a stop");
+    }
+
+    #[test]
+    fn a_recognizer_that_heard_nothing_is_begun_again_on_the_last_moments_only() {
+        let mut scene = Scene::after_room(300);
+        scene.hear(305);
+        scene.ends_at(1, 300);
+        scene.fails(1, "Heard nothing", true);
+        let given = &scene.given(2).blocks;
+        let first = 305 - (UNSURE.as_millis() / BLOCK.as_millis()) as u32;
+        assert_eq!(given, &(first..305).collect::<Vec<_>>(), "the room that it heard is not given again, and the first word that it did not is");
+        scene.hear(105);
+        scene.talk.stop();
+        scene.says_its_last(2);
+        assert_eq!(scene.last_words(), Some(format!("{FIRST} {SECOND}").as_str()));
+    }
+
+    #[test]
+    fn a_request_whose_service_went_is_begun_again_on_all_it_was_given_when_it_had_not_said_its_words() {
+        let mut scene = Scene::new();
+        scene.hear(60);
+        scene.answer(1, Answer::Words("turn on".to_string()));
+        scene.fails(1, "Speech recognition was interrupted", true);
+        assert_eq!(scene.given(2).blocks, (0..60).collect::<Vec<_>>());
+        scene.hear(60);
+        scene.talk.stop();
+        scene.says_its_last(2);
+        assert_eq!(scene.last_words(), Some(format!("{FIRST} {SECOND}").as_str()));
+        assert_eq!(scene.told.first(), Some(&Told::Words("turn on".to_string())));
+    }
+
+    #[test]
+    fn the_answer_of_a_request_that_was_let_go_of_changes_nothing() {
+        let mut scene = at_the_pause();
+        scene.hear(8);
+        scene.says_its_last(1);
+        scene.hear(10);
+        let told = scene.told.clone();
+        scene.answer(1, Answer::Words("something that is not there".to_string()));
+        scene.fails(1, "late", false);
+        scene.says_its_last(1);
+        scene.answer(7, Answer::Words("a request that never was".to_string()));
+        assert_eq!(scene.told, told);
+        assert_eq!(scene.requests(), 2);
+        scene.says_so_far(2);
+        assert_eq!(scene.told.len(), told.len() + 1, "the request that is running still answers");
+    }
+
+    #[test]
+    fn what_is_held_never_passes_the_most_and_a_final_that_reaches_back_further_gives_what_is_there() {
+        let mut scene = Scene::new();
+        // A minute of sound with no pause in it.
+        scene.hear(3000);
+        assert!(scene.talk.held.kept <= MOST_HELD);
+        assert!(scene.held() as u32 <= (MOST_HELD.as_millis() / BLOCK.as_millis()) as u32 + 1);
+        scene.ends_at(1, 3000);
+        scene.answer(1, Answer::Final { text: "all of it".to_string(), covered: Some(Duration::from_secs(1)) });
+        let blocks = &scene.given(2).blocks;
+        assert!(BLOCK * blocks.len() as u32 <= MOST_HELD, "no request is given more than the most that is held");
+        assert_eq!(blocks.last(), Some(&2999));
+        assert!(blocks.windows(2).all(|pair| pair[1] == pair[0] + 1));
+    }
+
+    #[test]
+    fn a_final_that_says_it_covered_more_than_was_given_gives_the_next_request_nothing_old() {
+        let mut scene = at_the_pause();
+        scene.hear(8);
+        scene.answer(1, Answer::Final { text: FIRST.to_string(), covered: Some(Duration::from_secs(600)) });
+        assert!(scene.given(2).blocks.is_empty());
+        scene.hear(2);
+        assert_eq!(scene.given(2).blocks, vec![78, 79]);
+    }
+
+    #[test]
+    fn a_final_that_says_it_covered_the_longest_time_there_is_does_not_overflow_where_the_request_began_late() {
+        let mut scene = at_the_pause();
+        scene.hear(8);
+        scene.says_its_last(1);
+        // The second request began at block 40, a little way into the talk, and what its final says it covered is added to that.
+        scene.hear(60);
+        scene.answer(2, Answer::Final { text: SECOND.to_string(), covered: Some(Duration::MAX) });
+        assert_eq!(scene.requests(), 3, "the talk goes on over a third request");
+        assert!(scene.given(3).blocks.is_empty(), "which is given nothing that was said before");
+    }
+
+    #[test]
+    fn a_final_with_words_and_no_time_gives_the_next_request_the_last_moments_only() {
+        let mut scene = at_the_pause();
+        scene.hear(8);
+        scene.answer(1, Answer::Final { text: FIRST.to_string(), covered: None });
+        let first = 78 - (UNSURE.as_millis() / BLOCK.as_millis()) as u32;
+        assert_eq!(scene.given(2).blocks, (first..78).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_request_that_cannot_be_begun_again_ends_the_talk_with_what_was_said() {
+        let mut scene = at_the_pause();
+        scene.hear(8);
+        scene.talk.rec.unavailable = true;
+        scene.says_its_last(1);
+        assert_eq!(scene.last_words(), Some(FIRST));
+        assert_eq!(scene.held(), 0);
+    }
+
+    #[test]
+    fn a_talk_that_cannot_begin_is_over_and_holds_nothing() {
+        let mut talk = Talk::new(Stand { unavailable: true, ..Stand::default() });
+        assert_eq!(talk.start(Instant::now()), Err("not available".to_string()));
+        assert_eq!(talk.held.pieces.len(), 0);
+        talk.feed(3, BLOCK);
+        assert_eq!(talk.held.pieces.len(), 0);
+    }
+
+    #[test]
+    fn the_sound_that_a_watch_held_is_the_first_the_first_request_is_given() {
+        let mut talk = Talk::new(Stand::default());
+        talk.start(Instant::now()).expect("begins");
+        // The first five are what the watch held, given as soon as the request has begun; the next four come from the microphone.
+        for block in 0..9 {
+            talk.feed(block, BLOCK);
+        }
+        assert_eq!(talk.rec.requests[0].blocks, (0..9).collect::<Vec<_>>(), "what was held, and then what comes, in order");
+        assert_eq!(talk.now.as_ref().map(|now| now.origin), Some(Duration::ZERO), "the request's own time begins with the first of what the watch held");
+    }
+
+    #[test]
+    fn how_far_the_words_reach_is_where_the_last_of_them_ends_and_never_a_number_that_is_no_time() {
+        assert_eq!(reach([(0.5, 0.25), (1.0, 0.5), (0.0, 0.5)]), Some(Duration::from_millis(1500)), "the last to end, in whatever order they are given");
+        assert_eq!(reach([]), None);
+        assert_eq!(reach([(0.0, 0.0)]), None, "words that end where they begin, at the start, reach nowhere");
+        assert_eq!(reach([(f64::NAN, 1.0), (2.0, 0.5)]), Some(Duration::from_millis(2500)), "a word with no time is not counted, and the others are");
+        assert_eq!(reach([(f64::NAN, 1.0), (1.0, f64::INFINITY), (-3.0, 1.0)]), None);
+        assert_eq!(reach([(1e30, 1.0)]), None, "a time that no duration can hold is no time, and no panic");
+    }
+
+    #[test]
+    fn what_is_held_is_the_newest_stretch_and_a_piece_is_given_whole_where_a_time_falls_in_it() {
+        let mut held = Held::new();
+        for block in 0..10u32 {
+            held.push(block, BLOCK);
+        }
+        let from = held.after(BLOCK * 3 + BLOCK / 2);
+        assert_eq!(from.iter().map(|(block, _)| *block).collect::<Vec<_>>(), (3..10).collect::<Vec<_>>());
+        assert_eq!(from[0].1, BLOCK * 3);
+        held.release_to(BLOCK * 3);
+        assert_eq!(held.pieces.front().map(|piece| piece.sound), Some(3));
+        assert_eq!(held.kept, BLOCK * 7);
+        held.clear();
+        assert_eq!((held.pieces.len(), held.kept), (0, Duration::ZERO));
+        assert_eq!(held.end, BLOCK * 10, "the talk's own time goes on");
+    }
+
+    #[test]
+    fn the_words_of_a_talk_are_joined_with_one_space_and_none_of_nothing() {
+        assert_eq!(joined(["", " Hello. ", "", "how are you"]), "Hello. how are you");
+        assert_eq!(joined([]), "");
+    }
+
+    fn talk_that_is_shared(set: impl FnOnce(&mut Stand)) -> (Arc<Shared<Stand>>, Arc<Mutex<Vec<Told>>>) {
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let sink = told.clone();
+        let shared = Arc::new_cyclic(|me| {
+            let mut stand = Stand { me: Some(me.clone()), ..Stand::default() };
+            set(&mut stand);
+            Shared::new(stand, move |what| locked(&sink).push(what))
+        });
+        (shared, told)
+    }
+
+    #[test]
+    fn sound_that_comes_while_the_talk_is_busy_is_given_to_it_in_order_by_the_one_that_is_in_it() {
+        let (shared, _) = talk_that_is_shared(|stand| stand.echoes = true);
+        shared.with(|talk| talk.start(Instant::now()).expect("begins"));
+        // The stand-in answers a call by calling the talk, from inside the call: the new sound waits, and is given right after, before the next that comes.
+        shared.sound(1, BLOCK);
+        shared.sound(2, BLOCK);
+        assert_eq!(shared.with(|talk| talk.rec.requests[0].blocks.clone()), vec![1, 101, 2, 102]);
+        assert!(locked(&shared.inbox).events.is_empty());
+    }
+
+    #[test]
+    fn what_comes_while_the_owner_is_in_the_talk_is_given_when_it_lets_go() {
+        let (shared, _) = talk_that_is_shared(|_| {});
+        shared.with(|talk| talk.start(Instant::now()).expect("begins"));
+        shared.with(|_| shared.sound(7, BLOCK));
+        assert!(locked(&shared.inbox).events.is_empty(), "nothing waits for good");
+        assert_eq!(shared.with(|talk| talk.rec.requests[0].blocks.clone()), vec![7]);
+    }
+
+    #[test]
+    fn an_answer_that_the_system_gives_from_inside_the_call_that_begins_a_request_is_not_lost() {
+        let (shared, told) = talk_that_is_shared(|stand| stand.answers_at_once = Some("hello".to_string()));
+        shared.with(|talk| talk.start(Instant::now()).expect("begins"));
+        assert_eq!(*locked(&told), vec![Told::Words("hello".to_string())]);
+    }
+
+    #[test]
+    fn what_a_stop_follows_is_given_before_it_and_an_answer_after_it_is_the_last_words() {
+        let (shared, told) = talk_that_is_shared(|_| {});
+        shared.with(|talk| talk.start(Instant::now()).expect("begins"));
+        shared.with(|_| {
+            shared.sound(1, BLOCK);
+            shared.sound(2, BLOCK);
+        });
+        shared.stop();
+        shared.sound(3, BLOCK);
+        shared.answer(1, Answer::Final { text: "hello".to_string(), covered: None });
+        assert_eq!(shared.with(|talk| (talk.rec.requests[0].blocks.clone(), talk.rec.ended.clone())), (vec![1, 2], vec![1]));
+        assert_eq!(*locked(&told), vec![Told::Said("hello".to_string())]);
+    }
+
+    #[test]
+    fn a_cancel_and_a_lost_microphone_that_come_while_the_talk_is_busy_are_done_in_the_line_of_the_sound() {
+        let (shared, _) = talk_that_is_shared(|_| {});
+        shared.with(|talk| talk.start(Instant::now()).expect("begins"));
+        shared.with(|_| {
+            shared.sound(1, BLOCK);
+            shared.lost();
+            shared.sound(2, BLOCK);
+        });
+        assert_eq!(shared.with(|talk| (talk.rec.requests[0].blocks.clone(), talk.held.pieces.len())), (vec![1], 0));
+        shared.with(|_| {
+            shared.cancel();
+            shared.sound(3, BLOCK);
+        });
+        assert!(locked(&shared.inbox).events.is_empty(), "nothing waits for good");
+        assert_eq!(shared.with(|talk| (talk.rec.requests[0].blocks.clone(), talk.rec.cancelled.clone())), (vec![1], vec![1]));
+    }
+
+    #[test]
+    fn sound_that_waits_for_a_talk_that_is_stalled_is_held_to_the_most_and_the_newest_is_given() {
+        let (shared, _) = talk_that_is_shared(|_| {});
+        shared.with(|talk| talk.start(Instant::now()).expect("begins"));
+        let waited = (MOST_HELD.as_millis() / BLOCK.as_millis()) as u32;
+        shared.with(|_| {
+            // The recognizer does not answer for a long while, and the microphone goes on.
+            for block in 0..waited * 3 {
+                shared.sound(block, BLOCK);
+            }
+            assert!(locked(&shared.inbox).sound <= MOST_HELD);
+            shared.stop();
+        });
+        let given = shared.with(|talk| talk.rec.requests[0].blocks.clone());
+        assert_eq!(given, (waited * 2..waited * 3).collect::<Vec<_>>(), "the newest sound that waited, in order, and none out of it");
+        assert_eq!(shared.with(|talk| talk.rec.ended.clone()), vec![1], "what is not sound is never let go of");
+    }
+
+    #[test]
+    fn sound_from_many_threads_is_all_given_to_the_request_each_thread_in_its_own_order() {
+        let (shared, _) = talk_that_is_shared(|_| {});
+        shared.with(|talk| talk.start(Instant::now()).expect("begins"));
+        // Eight seconds of sound in all: less than the most that is let wait, so that none is let go of however the threads run.
+        let threads: Vec<_> = (0..4u32)
+            .map(|thread| {
+                let shared = shared.clone();
+                std::thread::spawn(move || {
+                    for piece in 0..100 {
+                        shared.sound(thread * 1000 + piece, BLOCK);
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().expect("a thread of sound");
+        }
+        assert!(locked(&shared.inbox).events.is_empty(), "no sound is left waiting for a thread that has gone");
+        let blocks = shared.with(|talk| talk.rec.requests[0].blocks.clone());
+        assert_eq!(blocks.len(), 400);
+        for thread in 0..4u32 {
+            let own: Vec<u32> = blocks.iter().copied().filter(|block| block / 1000 == thread).collect();
+            assert_eq!(own, (0..100).map(|piece| thread * 1000 + piece).collect::<Vec<_>>());
+        }
+    }
+}

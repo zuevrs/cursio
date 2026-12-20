@@ -195,6 +195,7 @@ objc2-speech = { version = "0.3", optional = true, default-features = false, fea
     "SFSpeechRecognitionTask",
     "SFSpeechRecognitionTaskHint",
     "SFTranscription",
+    "SFTranscriptionSegment",
     "objc2-avf-audio",
     "block2",
 ] }
