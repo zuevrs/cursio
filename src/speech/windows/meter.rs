@@ -1,6 +1,10 @@
 //! What Windows says of the microphone without taking any sound from it: whether there is a default input, and how loud it hears now. The meter of an endpoint tells a peak and nothing of what was
 //! said; no stream is opened on it, so it opens no microphone of its own and keeps nothing.
+//!
+//! A meter that cannot be had, or cannot be read, is a capture with no levels and no more (`Gauge`, `Reading::Unread`). A meter that Windows says is of an endpoint that is gone is the microphone
+//! lost (`Reading::Lost`), which the recognizers tell as the capture's own `Trouble::DeviceLost` (`provider::look`).
 
+use super::provider::{Gauge, Reading};
 use super::trouble::Trouble;
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
 use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole};
@@ -36,10 +40,12 @@ impl Meter {
             Some(Meter { meter })
         }
     }
+}
 
-    /// The loudest it heard since it was last asked, from 0 to 1.
-    pub fn peak(&self) -> Option<f32> {
+impl Gauge for Meter {
+    /// The loudest it heard since it was last asked, from 0 to 1; or that Windows says its endpoint is gone; or nothing, where it could not be read for any other reason.
+    fn read(&self) -> Reading {
         // SAFETY: a plain call on the interface that this value holds.
-        unsafe { self.meter.GetPeakValue() }.ok().map(|peak| peak.clamp(0.0, 1.0))
+        Reading::of(unsafe { self.meter.GetPeakValue() }.map_err(|error| error.code().0))
     }
 }

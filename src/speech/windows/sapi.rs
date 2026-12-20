@@ -6,7 +6,7 @@
 
 use super::facts::{Offline, Takes};
 use super::meter::Meter;
-use super::provider::{Event, Recognizer, Stamped};
+use super::provider::{Event, Recognizer, Stamped, look};
 use super::tag::Tag;
 use super::trouble::Trouble;
 use std::ffi::c_void;
@@ -216,8 +216,9 @@ impl Recognizer for Dictating {
                 break;
             }
         }
-        if let Some(peak) = self.meter.as_ref().and_then(Meter::peak) {
-            self.tell(out, Event::Level(peak.sqrt()));
+        // What the recognizer said is told first. The meter then says the level, or that the endpoint is gone, which the stream of the recognizer may never say.
+        if let Some(event) = look(&mut self.meter) {
+            self.tell(out, event);
         }
         if !self.ended && self.finishing.is_some_and(|since| since.elapsed() >= SETTLE) {
             self.ended = true;

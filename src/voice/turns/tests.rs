@@ -22,6 +22,7 @@ mod editing;
 mod evidence;
 pub(crate) mod fixtures;
 mod hands_free_call;
+mod input_lost;
 mod interplay;
 mod kept_in_a_loss;
 mod follow_up;

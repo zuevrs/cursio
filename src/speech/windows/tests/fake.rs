@@ -1,10 +1,12 @@
 //! A PC and a recognizer made of what a test says.
 
-use super::super::{Event, Facts, Mic, Offline, Online, Provider, Recognizer, Stamped, Tag, Takes, Trouble, Way};
+use super::super::{Event, Facts, Gauge, Mic, Offline, Online, Provider, Reading, Recognizer, Stamped, Tag, Takes, Trouble, Way, look};
 use crate::voice::turns::CaptureId;
 use crate::voice::turns::tests::fixtures::{Bench, down};
 use crate::voice::turns::Config;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::cell::Cell;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -35,6 +37,10 @@ pub struct Script {
     pub on_finish: Vec<Event>,
     pub finish_asked: u32,
     pub abort_asked: u32,
+    /// What the meter of the input gives at its next looks, in order, one at each look of the recognizer. Where none is left, a look gives no reading.
+    pub readings: VecDeque<Reading>,
+    /// How many times a recognizer was looked at.
+    pub looks: u32,
 }
 
 /// The PC, as a provider.
@@ -42,6 +48,8 @@ pub struct Fake {
     pub facts: Mutex<Facts>,
     pub refusal: Mutex<Option<Trouble>>,
     pub fail_open: Mutex<Option<Trouble>>,
+    /// Whether the default input has a meter for the recognizers that are opened: where it has none, they listen with no levels.
+    pub has_meter: AtomicBool,
     pub script: Arc<Mutex<Script>>,
     /// The captures that were opened, and the way that each was opened by.
     pub opened: Mutex<Vec<(u64, Way)>>,
@@ -57,6 +65,7 @@ impl Fake {
             facts: Mutex::new(facts),
             refusal: Mutex::new(None),
             fail_open: Mutex::new(None),
+            has_meter: AtomicBool::new(true),
             script: Arc::new(Mutex::new(Script::default())),
             opened: Mutex::new(Vec::new()),
             released: Arc::new(AtomicUsize::new(0)),
@@ -104,17 +113,50 @@ impl Fake {
     pub fn when_finished(&self, events: Vec<Event>) {
         self.script().on_finish = events;
     }
+
+    /// What the meter of the input gives at the next looks of the recognizer, one at each, after what it was told before.
+    pub fn reads(&self, readings: Vec<Reading>) {
+        self.script().readings.extend(readings);
+    }
+
+    /// Whether the default input has a meter, for the recognizers that are opened after this.
+    pub fn meter_is_there(&self, there: bool) {
+        self.has_meter.store(there, Ordering::SeqCst);
+    }
+}
+
+/// The meter of the default input, as a test says it is: it gives what it was given at the look of the recognizer, which is the script's next reading.
+struct Endpoint {
+    gives: Cell<Reading>,
+}
+
+impl Gauge for Endpoint {
+    fn read(&self) -> Reading {
+        self.gives.get()
+    }
 }
 
 struct Open {
     capture: u64,
     script: Arc<Mutex<Script>>,
     released: Arc<AtomicUsize>,
+    gauge: Option<Endpoint>,
 }
 
 impl Recognizer for Open {
+    /// What it was told, and then what its meter says, as the recognizers of the system do. What the script has for both is taken at one look, so that what a test tells together is told together.
     fn poll(&mut self, out: &mut Vec<Stamped>) {
-        out.append(&mut self.script.lock().expect("the script").queue);
+        {
+            let mut script = self.script.lock().expect("the script");
+            script.looks += 1;
+            out.append(&mut script.queue);
+            if let Some(gauge) = &self.gauge {
+                gauge.gives.set(script.readings.pop_front().unwrap_or(Reading::Unread));
+            }
+        }
+        if let Some(event) = look(&mut self.gauge) {
+            out.push(Stamped { capture: self.capture, event });
+        }
     }
 
     fn finish(&mut self) {
@@ -150,7 +192,8 @@ impl Provider for Fake {
             return Err(trouble);
         }
         self.opened.lock().expect("the opened").push((capture, way.clone()));
-        Ok(Box::new(Open { capture, script: self.script.clone(), released: self.released.clone() }))
+        let gauge = self.has_meter.load(Ordering::SeqCst).then(|| Endpoint { gives: Cell::new(Reading::Unread) });
+        Ok(Box::new(Open { capture, script: self.script.clone(), released: self.released.clone(), gauge }))
     }
 }
 

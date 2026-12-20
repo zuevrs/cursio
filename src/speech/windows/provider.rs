@@ -1,5 +1,5 @@
-//! What the system gives the engine, as two traits: a recognizer that is open (`Recognizer`) and what opens one (`Provider`). The real ones are Windows' (`system`), and a test puts its own in:
-//! nothing in the order of a capture, the decisions or the port knows which it has.
+//! What the system gives the engine, as traits: a recognizer that is open (`Recognizer`), what opens one (`Provider`), and the meter of the microphone that it listens to (`Gauge`). The real ones are
+//! Windows' (`system`), and a test puts its own in: nothing in the order of a capture, the decisions or the port knows which it has.
 //!
 //! A recognizer lives and dies on the thread of its capture (it is not `Send`: a COM object belongs to the apartment that made it). What the system calls back from its own threads waits in a
 //! queue that `poll` empties, so that no callback of the system ever runs engine logic.
@@ -30,6 +30,49 @@ pub enum Event {
 pub struct Stamped {
     pub capture: u64,
     pub event: Event,
+}
+
+/// What one look at the meter of the microphone says.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Reading {
+    /// The loudest that it heard since it was last looked at, from 0 to 1.
+    Level(f32),
+    /// Windows says that the endpoint is gone (`AUDCLNT_E_DEVICE_INVALIDATED`): unplugged, turned off, or no longer what the capture listens to. It is the one thing that a meter says of the microphone itself.
+    Lost,
+    /// No reading, and nothing known of why. A level is a help to the person, and a look that gives none is never taken for a microphone that is gone.
+    Unread,
+}
+
+impl Reading {
+    /// What Windows answered to a look at the meter: the level, or the code (`HRESULT`) that it failed with. Only the code that says that the endpoint was invalidated is a loss; any other failure is a
+    /// look that gave nothing.
+    pub fn of(answer: Result<f32, i32>) -> Reading {
+        match answer {
+            Ok(level) => Reading::Level(level.clamp(0.0, 1.0)),
+            Err(code) if Trouble::from_code(code, "") == Trouble::DeviceLost => Reading::Lost,
+            Err(_) => Reading::Unread,
+        }
+    }
+}
+
+/// The meter of the microphone that a recognizer listens to.
+pub trait Gauge {
+    /// Looks at the meter. Never waits.
+    fn read(&self) -> Reading;
+}
+
+/// What a recognizer tells of the meter of its microphone at one look, if anything: the level, or, once, that the microphone is gone. That is the same `Trouble::DeviceLost` that the stream of the recognizer
+/// gives, and the capture takes whichever comes first as the loss and lets the other go. A recognizer with no meter (`None`: the default input has none, or it could not be had) tells nothing of it, and
+/// neither does one whose meter cannot be read: that is no word on the microphone, and no loss. A meter that said that its microphone is gone is let go of with it.
+pub fn look<G: Gauge>(meter: &mut Option<G>) -> Option<Event> {
+    match meter.as_ref()?.read() {
+        Reading::Level(level) => Some(Event::Level(level.sqrt())),
+        Reading::Lost => {
+            *meter = None;
+            Some(Event::Trouble(Trouble::DeviceLost))
+        }
+        Reading::Unread => None,
+    }
 }
 
 /// A recognizer that is open. Dropping it closes the microphone and gives back every handle of the system, on every path: finished, cancelled, failed or forgotten.

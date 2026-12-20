@@ -7,7 +7,7 @@
 
 use super::facts::Online;
 use super::meter::Meter;
-use super::provider::{Event, Recognizer, Stamped};
+use super::provider::{Event, Recognizer, Stamped, look};
 use super::settings;
 use super::tag::Tag;
 use super::trouble::{Slow, Trouble};
@@ -182,8 +182,9 @@ impl Recognizer for Listening {
         while let Ok(event) = self.events.try_recv() {
             out.push(Stamped { capture: self.capture, event });
         }
-        if let Some(peak) = self.meter.as_ref().and_then(Meter::peak) {
-            out.push(Stamped { capture: self.capture, event: Event::Level(peak.sqrt()) });
+        // What the session said is told first. The meter then says the level, or that the endpoint is gone, which the session may never say.
+        if let Some(event) = look(&mut self.meter) {
+            out.push(Stamped { capture: self.capture, event });
         }
     }
 

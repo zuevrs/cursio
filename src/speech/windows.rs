@@ -41,7 +41,7 @@ pub(crate) mod tests;
 pub use capture::Limits;
 pub use facts::{Consent, Facts, Mic, Missing, Next, Offline, Online, Policy, Takes, Way, decide, notice};
 pub use port::WindowsMic;
-pub use provider::{Event, Provider, Recognizer, Stamped};
+pub use provider::{Event, Gauge, Provider, Reading, Recognizer, Stamped, look};
 pub use tag::Tag;
 pub use trial::Trial;
 pub use trouble::{Slow, Trouble};

@@ -252,7 +252,7 @@ fn a_person_who_is_still_speaking_when_the_key_is_let_go_is_waited_for_until_the
 fn a_person_who_goes_on_speaking_is_waited_for_no_longer_than_the_most() {
     let mut rig = listening_rig();
     // A voice that does not stop and is never steady: the swings of speech.
-    let levels = |ms: u64| Some(if (ms / 60) % 2 == 0 { 0.5 } else { 0.2 });
+    let levels = |ms: u64| Some(if (ms / 60).is_multiple_of(2) { 0.5 } else { 0.2 });
     assert_eq!(beats(&mut rig, 0, 2000, &levels), None);
     assert!(rig.capture.finishing(rig.at(2000)));
     assert_eq!(beats(&mut rig, 2000, 2680, &levels), None, "a voice is waited for");

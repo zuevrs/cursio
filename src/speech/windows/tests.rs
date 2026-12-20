@@ -5,6 +5,7 @@ mod captures;
 mod conversation;
 mod decisions;
 pub(crate) mod fake;
+mod gauge;
 mod port;
 #[cfg(windows)]
 mod real;
