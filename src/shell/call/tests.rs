@@ -925,6 +925,7 @@ mod quit_asks;
 mod close_asks;
 mod first_message;
 mod handover;
+mod task_reply;
 mod settings_way;
 mod screen_words;
 mod joinflow;

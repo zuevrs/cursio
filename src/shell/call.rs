@@ -108,8 +108,10 @@ struct Seat {
     /// The messages that the conversation handed to the Thread, in the order it handed them: the line that it leaves when it ends says how many there were, and is the way back to the first of them
     /// (`chat::call_note`). What the person wrote by hand in the Thread meanwhile is none of them.
     handed: Vec<Handed>,
-    /// How many reports of helpers the Thread held when it was last looked at: what comes after is news for the person, and is told once (`Workspace::voice_helper_news`).
-    helpers: usize,
+    /// What the conversation knows of the helpers of the Thread, by the key of each event: the ends and questions that stood in the Thread when it began, and those that it was told since. What is not among them
+    /// is news for the person, and is told once (`Workspace::voice_helper_news`). Kept by what each event is and not by how many the Thread holds, so that a Thread that is told again from its beginning gives
+    /// the conversation none of its old events as news, in however many pieces it is told.
+    helpers: Vec<u64>,
     /// The voice of the window is the conversation's for as long as the seat is (see `HasTheVoice`).
     _voice: HasTheVoice,
 }
@@ -255,7 +257,7 @@ impl Shell {
             shown: None,
             gear: None,
             handed: Vec::new(),
-            helpers: 0,
+            helpers: Vec::new(),
             _voice: HasTheVoice::new(),
         });
         if let Some(reading) = reading {
@@ -897,12 +899,12 @@ impl Shell {
             if let Some(turns) = self.talk.turns.as_mut() {
                 submissions.extend(turns.observe(look, now));
             }
-            // What the helpers that this Thread's agent started have to tell, a question or an end, since the last look: said once by the voice, where the conversation can say it. The Thread
-            // shows them as it always did, and a question is answered there and nowhere else.
-            let seen = self.talk.seat.as_ref().map_or(0, |seat| seat.helpers);
-            let (count, news) = workspace.read(cx).voice_helper_news(pane, seen, cx);
+            // What the helpers that this Thread's agent started, and the tasks that its assistant handed out, have to tell, a question or an end, since the last look: said once by the voice, where
+            // the conversation can say it. The Thread shows them as it always did, and a question is answered there and nowhere else.
+            let seen = self.talk.seat.as_ref().map(|seat| seat.helpers.clone()).unwrap_or_default();
+            let (known, news) = workspace.read(cx).voice_helper_news(pane, &seen, cx);
             if let Some(seat) = self.talk.seat.as_mut() {
-                seat.helpers = count;
+                seat.helpers = known;
             }
             if let Some(turns) = self.talk.turns.as_mut() {
                 for (key, words) in news {

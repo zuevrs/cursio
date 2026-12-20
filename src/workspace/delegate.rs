@@ -480,6 +480,14 @@ impl Delegate {
     }
 }
 
+/// What a question of a task is known by while it waits: the task and the number of the question among its own (`Asked::seq`), so that an agent that uses an id again makes another question.
+fn ask_key(task: &str, seq: u32) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (task, seq).hash(&mut hasher);
+    hasher.finish()
+}
+
 /// The first lines of a text, as many as a card carries.
 fn lines_of(text: &str) -> Vec<String> {
     text.lines().take(MOST_LINES).map(str::to_string).collect()
@@ -599,6 +607,17 @@ impl Workspace {
                 if !mine.is_empty() {
                     made.entry(*pane).or_default().rules = mine;
                 }
+            }
+        }
+        // The question that the Thread of a task waits for a person to answer is news of the Thread that handed the work out, the exact conversation and no other with the same name: a spoken conversation
+        // with it says it once (`Workspace::voice_helper_news`). It is said and never answered or allowed by the voice: the answer is given in the Thread of the task.
+        for task in tasks.all().iter().filter(|task| task.phase == Phase::NeedsAnswer) {
+            let Some(pane) = self.delegate_pane_of(&task.caller.thread, cx) else { continue };
+            for ask in task.asks.iter().filter(|ask| matches!(ask.state, crate::assistant_tasks::record::AskState::Open)) {
+                // The words of the question are the Thread's own, and a voice says nothing that a row of the Thread would not show with its secrets taken out (`delegate_tell_here`).
+                let said = crate::report::redact(&ask.text);
+                let Some(words) = crate::voice::turns::announcement(&task.title, crate::wire::AgentState::Waiting, &said) else { continue };
+                made.entry(pane).or_default().asked.push((ask_key(&task.id.to_string(), ask.seq), words));
             }
         }
         made.into_iter().map(|(pane, one)| (pane, Rc::new(one))).collect()

@@ -42,6 +42,9 @@ pub struct Delegation {
     pub keep: Option<Keep>,
     /// The standing rules of this Thread's assistant that hold now, each of which the person can take back.
     pub rules: Vec<Rule>,
+    /// The questions that the Threads of the tasks that this Thread handed out wait for a person to answer, each with a key that is the same for as long as the question waits and the words that a
+    /// spoken conversation with this Thread says of it (`Workspace::voice_helper_news`). The Thread draws none of it: the question is answered in the Thread of the task.
+    pub asked: Vec<(u64, String)>,
 }
 
 /// What kind of thing goes along.

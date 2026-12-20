@@ -17,11 +17,11 @@ use gpui_kit::test::TestWindowExt as _;
 use std::path::Path;
 
 /// What the person says to have the work done, and what they say to give their yes aloud.
-const ASKS: &str = "ask Codex to check the parser";
-const YES: &str = "yes, hand it over";
+pub(super) const ASKS: &str = "ask Codex to check the parser";
+pub(super) const YES: &str = "yes, hand it over";
 
 /// The folder of a Project of an assistant, made new, as the disk names it, with a file in it that the work reads. It is named `tag`, so that two Projects of one test are told apart by their names.
-fn project(tag: &str) -> PathBuf {
+pub(super) fn project(tag: &str) -> PathBuf {
     let root = crate::testkit::scratch::fresh(tag).join(tag);
     std::fs::create_dir_all(root.join("src")).expect("a folder");
     std::fs::write(root.join("src/parser.rs"), "fn parse() {}\n").expect("a file");
@@ -43,12 +43,12 @@ fn left_at_the_door(root: &Path, title: &str) -> String {
 }
 
 /// The window of the scene keeps its assistants, tasks and yes's in files of the test's own and begins nothing.
-fn records_in(s: &Scene, cx: &mut TestAppContext) {
+pub(super) fn records_in(s: &Scene, cx: &mut TestAppContext) {
     ask(cx, &s.o, |shell, _, cx| shell.local().update(cx, |workspace, _| workspace.delegate_on_records_for_test()));
 }
 
 /// The Thread in `pane` is the Thread of the assistant `name` of the Project at `root`; `model` is what a person chose for the agent that does its work.
-fn assistant_in(s: &Scene, cx: &mut TestAppContext, pane: PaneId, name: &str, root: &Path, model: Option<&str>) {
+pub(super) fn assistant_in(s: &Scene, cx: &mut TestAppContext, pane: PaneId, name: &str, root: &Path, model: Option<&str>) {
     let (name, root, model) = (name.to_string(), root.to_path_buf(), model.map(str::to_string));
     ask(cx, &s.o, move |shell, _, cx| {
         shell.local().update(cx, |workspace, cx| workspace.assistant_thread_for_test(pane, &name, &root, model.as_deref(), cx));
@@ -56,7 +56,7 @@ fn assistant_in(s: &Scene, cx: &mut TestAppContext, pane: PaneId, name: &str, ro
 }
 
 /// The assistant's tool asks at the door of the shell, from the Thread in `pane`, with the line that the command puts to the door (`hand PANE KEY`), and the door says what came of it in the line that goes back.
-fn the_tool_asks(s: &Scene, cx: &mut TestAppContext, pane: PaneId, root: &Path, title: &str) -> Said {
+pub(super) fn the_tool_asks(s: &Scene, cx: &mut TestAppContext, pane: PaneId, root: &Path, title: &str) -> Said {
     let line = crate::open_door::question(&crate::open_door::Asked::Hand { pane, key: left_at_the_door(root, title) });
     let answer = Rc::new(RefCell::new(String::new()));
     let told = answer.clone();
@@ -67,7 +67,7 @@ fn the_tool_asks(s: &Scene, cx: &mut TestAppContext, pane: PaneId, root: &Path, 
 }
 
 /// The card that the Thread in `pane` is shown, as the Thread reads it from the window.
-fn card_in(s: &Scene, cx: &mut TestAppContext, pane: PaneId) -> Option<DelegateOffer> {
+pub(super) fn card_in(s: &Scene, cx: &mut TestAppContext, pane: PaneId) -> Option<DelegateOffer> {
     s.o.shell.read_with(cx, |shell, cx| {
         let chat = shell.local().read(cx).voice_chat_to_stop(pane)?;
         chat.read(cx).delegate_shown(cx)
@@ -75,22 +75,22 @@ fn card_in(s: &Scene, cx: &mut TestAppContext, pane: PaneId) -> Option<DelegateO
 }
 
 /// What the records hold of the work that was handed over, oldest first.
-fn tasks_of(s: &Scene, cx: &mut TestAppContext) -> Vec<Operation> {
+pub(super) fn tasks_of(s: &Scene, cx: &mut TestAppContext) -> Vec<Operation> {
     s.o.shell.read_with(cx, |shell, cx| shell.local().read(cx).delegate_tasks_for_test())
 }
 
-fn task_of(s: &Scene, cx: &mut TestAppContext, op: &str) -> Operation {
+pub(super) fn task_of(s: &Scene, cx: &mut TestAppContext, op: &str) -> Operation {
     tasks_of(s, cx).into_iter().find(|task| task.id.to_string() == op).expect("the task is kept")
 }
 
 /// Whether a task is written down and waits for a yes: no Thread was begun for it.
-fn waits(task: &Operation) -> bool {
+pub(super) fn waits(task: &Operation) -> bool {
     matches!(task.phase, TaskPhase::Proposed | TaskPhase::Waiting) && task.child.is_none()
 }
 
 /// A press on the middle of the control of this name of the card that the Thread in front draws, down and up through the window's own input path, and what the window does about it. The frame is drawn
 /// again a few times before it is said that the control is not there: another test that clears the registry between two frames can take a name away.
-fn press_card(s: &Scene, cx: &mut TestAppContext, name: &str) {
+pub(super) fn press_card(s: &Scene, cx: &mut TestAppContext, name: &str) {
     let mut at = None;
     for _ in 0..6 {
         s.o.handle
@@ -125,7 +125,7 @@ fn press_card(s: &Scene, cx: &mut TestAppContext, name: &str) {
 }
 
 /// The person asks at the microphone's menu of the Thread in `pane`, at `ms`, which is the Thread's own: the Thread is in front.
-fn begin_at(s: &Scene, cx: &mut TestAppContext, pane: PaneId, hands_free: bool, ms: u64) {
+pub(super) fn begin_at(s: &Scene, cx: &mut TestAppContext, pane: PaneId, hands_free: bool, ms: u64) {
     s.set_time(ms);
     s.go_to(cx, pane);
     ask(cx, &s.o, move |shell, window, cx| {

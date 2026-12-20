@@ -24,6 +24,17 @@ fn call_message_asked(pane: PaneId, agent: &str, words: &str) -> u64 {
     CALL_MESSAGE_ASKED | (hasher.finish() & ((1_u64 << 58) - 1))
 }
 
+/// How many events of helpers a conversation keeps the key of (`Workspace::voice_helper_news`): the newest. What is older than that was told, or was there before the conversation began, long ago.
+const MOST_KNOWN_EVENTS: usize = 256;
+
+/// What the report of a helper is known by: the same helper, ending the same way, in the same words, is the same event, whichever way the Thread was told of it.
+fn report_key(helper: PaneId, state: crate::wire::AgentState, name: &str, said: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (helper, state as u8, name, said).hash(&mut hasher);
+    hasher.finish()
+}
+
 /// The words that a spoken conversation holds and has not sent, as the window that asks before something drops them was last told (`Workspace::voice_hold_unsent`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Unsent {
@@ -182,34 +193,47 @@ impl Workspace {
         });
     }
 
-    /// How many reports of helpers the Thread of `pane` holds (`Item::Report`): where a conversation counts from, so that what was there before it began is not told as news.
-    pub(crate) fn voice_reports(&self, pane: PaneId, cx: &App) -> usize {
-        let Some(log) = self.panes.get(&pane).and_then(|found| found.terminal.read(cx).chat()) else { return 0 };
-        log.items.iter().filter(|item| matches!(item, crate::chat::Item::Report { .. })).count()
+    /// The events of helpers that the Thread of `pane` tells now, by their keys (`voice_helper_news`): where a conversation begins from, so that what was told of the helpers before it began is not
+    /// news in it.
+    pub(crate) fn voice_reports(&self, pane: PaneId, cx: &App) -> Vec<u64> {
+        self.voice_helper_news(pane, &[], cx).0
     }
 
-    /// What the helpers that the agent of `pane` started have to tell since the first `seen` reports of them: a key for each event, and what is said aloud of it (`voice::turns::announcement`),
-    /// with how many reports the Thread holds now, which is where the next look counts from. Only the Thread that the conversation is tied to is read, so a helper of another Thread is never told
-    /// into this one. A Thread that holds fewer than before (it was cleared, or told again from its beginning) goes on from what it holds, and none of that is news.
-    pub(crate) fn voice_helper_news(&self, pane: PaneId, seen: usize, cx: &App) -> (usize, Vec<(u64, String)>) {
-        use std::hash::{Hash, Hasher};
-        let Some(log) = self.panes.get(&pane).and_then(|found| found.terminal.read(cx).chat()) else { return (seen, Vec::new()) };
-        let reports: Vec<&crate::chat::Item> = log.items.iter().filter(|item| matches!(item, crate::chat::Item::Report { .. })).collect();
-        if reports.len() <= seen {
-            return (reports.len(), Vec::new());
+    /// What the helpers have to tell that a conversation with the Thread of `pane` does not know yet (`seen` are the keys of what it knows): the reports of the helpers that the Thread's agent started
+    /// (`Item::Report`), and the questions that the Threads of the tasks that its assistant handed out wait for a person to answer, which no row of the Thread says until the task ends
+    /// (`Delegation::asked`). A key for each event, and what is said aloud of it (`voice::turns::announcement`), with the keys of everything that the conversation knows now, which is where the next
+    /// look begins from. Only the Thread that the conversation is tied to is read, so a helper or a task of another Thread is never told into this one. What is known by its key stays known: a Thread that
+    /// is cleared or told again from its beginning, in however many pieces, gives the conversation none of its old events as news. Nothing that is told allows or answers anything.
+    pub(crate) fn voice_helper_news(&self, pane: PaneId, seen: &[u64], cx: &App) -> (Vec<u64>, Vec<(u64, String)>) {
+        let mut known = seen.to_vec();
+        let mut news: Vec<(u64, String)> = Vec::new();
+        if let Some(log) = self.panes.get(&pane).and_then(|found| found.terminal.read(cx).chat()) {
+            // The same helper that ends the same way in the same words again is one more event: it is the next of its kind that the Thread holds, and has a key after the first one's.
+            let mut repeats: std::collections::HashMap<u64, u64> = std::collections::HashMap::new();
+            for item in log.items.iter() {
+                let crate::chat::Item::Report { pane: helper, name, state, said } = item else { continue };
+                let same = report_key(*helper, *state, name, said);
+                let before = repeats.entry(same).or_insert(0);
+                let key = same.wrapping_add(before.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+                *before += 1;
+                if known.contains(&key) {
+                    continue;
+                }
+                known.push(key);
+                news.extend(crate::voice::turns::announcement(name, *state, said).map(|words| (key, words)));
+            }
         }
-        let news = reports[seen..]
-            .iter()
-            .filter_map(|item| {
-                let crate::chat::Item::Report { pane: helper, name, state, said } = item else { return None };
-                let words = crate::voice::turns::announcement(name, *state, said)?;
-                // The same helper, ending the same way, in the same words, is the same event, whichever way the Thread was told of it.
-                let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                (*helper, *state as u8, name, said).hash(&mut hasher);
-                Some((hasher.finish(), words))
-            })
-            .collect();
-        (reports.len(), news)
+        for (key, words) in &self.delegation_of(pane, cx).asked {
+            if !known.contains(key) {
+                known.push(*key);
+                news.push((*key, words.clone()));
+            }
+        }
+        if known.len() > MOST_KNOWN_EVENTS {
+            let excess = known.len() - MOST_KNOWN_EVENTS;
+            known.drain(..excess);
+        }
+        (known, news)
     }
 
     /// Whether the turn that goes on in the Thread of `pane` began from words that were said into a call, as the Thread's own rows say it (`ChatLog::spoken_turn`). The call is not asked: one that

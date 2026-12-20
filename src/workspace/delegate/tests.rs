@@ -27,6 +27,7 @@ mod recheck;
 mod withdraw;
 mod spoken_turn;
 mod spoken;
+mod spoken_news;
 
 // Numbers that no other test gives a pane: what the window knows of what an agent does is kept for each pane number for the whole run.
 const MINE: PaneId = 9881;
@@ -300,6 +301,38 @@ impl Workspace {
     /// Every task that the records hold, oldest first.
     pub(crate) fn delegate_tasks_for_test(&self) -> Vec<crate::assistant_tasks::record::Operation> {
         self.delegate.stores.tasks.read().all().iter().cloned().collect()
+    }
+
+    /// What `cursio assistant status` says of the task `op`: it reads the records that this window keeps, as the command does from the file.
+    pub(crate) fn delegate_status_for_test(&self, op: &str) -> Result<crate::assistant_hand::Status, String> {
+        crate::assistant_hand::status_of(&self.delegate.stores.tasks, op)
+    }
+
+    /// The Thread of the task `op` asks `words` and waits for a person to answer, as the look at that Thread finds it (`delegate_look_after`) and the records are told (`delegate_report`).
+    pub(crate) fn delegate_asked_for_test(&mut self, op: &str, request: &str, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let id = OperationId::try_from(op.to_string()).expect("the id of a task");
+        let Some(task) = self.delegate.stores.tasks.read().get(&id).cloned() else { return };
+        let Some(child) = task.child.as_ref() else { return };
+        let link = Link { host: task.host.clone(), agent: task.executor.agent.clone(), thread: child.native.clone() };
+        self.delegate_report(vec![(link, DelegateEvent::Asked { request: request.to_string(), words: words.to_string() })], window, cx);
+    }
+
+    /// The end of the task `op` is told to the Thread that handed it out, as the door of the window tells it (`delegate_tell_here`): one row there for each `key`, and the same key again is that row.
+    pub(crate) fn delegate_told_for_test(&mut self, op: &str, key: &str, text: &str, cx: &mut Context<Self>) -> Result<String, Failed> {
+        let id = OperationId::try_from(op.to_string()).expect("the id of a task");
+        let task = self.delegate.stores.tasks.read().get(&id).cloned().expect("the task is kept");
+        let thread = task.child.as_ref().map(|child| child.native.clone()).unwrap_or_default();
+        let job = TellJob {
+            to: task.caller.clone(),
+            task: id,
+            title: task.title.clone(),
+            key: key.to_string(),
+            kind: ReportKind::Result,
+            text: text.to_string(),
+            cut: false,
+            link: Link { host: task.host.clone(), agent: task.executor.agent.clone(), thread },
+        };
+        self.delegate_tell_here(&job, cx)
     }
 }
 
