@@ -102,7 +102,7 @@ mod leftover_windows_tests;
 mod held_roots_tests;
 #[cfg(test)]
 mod halt_output_tests;
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod held_stage_tests;
 #[cfg(test)]
 mod late_look_tests;
@@ -319,10 +319,25 @@ pub(crate) fn is_no_git(error: &str) -> bool {
     error.contains(no_git()) || error.contains(NO_GIT)
 }
 
+/// What a test says in place of git: the folder it is asked in and the words it is asked, and what git says to them.
+#[cfg(test)]
+type FakeGit = std::rc::Rc<dyn Fn(&Path, &[&str]) -> Said>;
+
+#[cfg(test)]
+thread_local! {
+    /// The git of a test that starts none (`held_stage_tests`): where it is set, every question that this thread asks of git is answered by it, and no program is started for it. A thread's
+    /// own, so that no other test of the binary meets it.
+    static TEST_GIT: std::cell::RefCell<Option<FakeGit>> = const { std::cell::RefCell::new(None) };
+}
+
 /// Runs git in a folder with these arguments: no shell, no password asked, no program that the folder's own git config names (a
 /// `core.fsmonitor` that came with a copy of a repository runs on the first `status`; every other place that asks git turns it off), no
 /// lock that only a refresh of the index wants, and ended if it takes too long.
 fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
+    #[cfg(test)]
+    if let Some(answer) = TEST_GIT.with(|fake| fake.borrow().clone()) {
+        return Ok(answer(dir, args));
+    }
     let program = disk::git().ok_or_else(no_git)?;
     let mut command = crate::os_exec::command(program);
     command

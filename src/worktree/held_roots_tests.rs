@@ -35,7 +35,7 @@ pub(super) fn text(path: &Path) -> String {
 }
 
 /// A path as git writes it into its own files: with `/` between the names, on every system.
-fn as_git_writes(path: &Path) -> String {
+pub(super) fn as_git_writes(path: &Path) -> String {
     text(path).replace('\\', "/")
 }
 
@@ -113,7 +113,7 @@ pub(super) fn project_at(main: &Path) -> Project {
 
 /// The ways a folder is written where the system does not tell a capital letter from a small one: as it is, in capitals, in small letters, with `/` between the names, with a `\` at its end and in the
 /// long spelling that `canonicalize` gives. A system that tells letters apart has the one spelling that is its own.
-fn spelled(folder: &Path) -> Vec<(&'static str, PathBuf)> {
+pub(super) fn spelled(folder: &Path) -> Vec<(&'static str, PathBuf)> {
     let native = text(folder);
     let mut all = vec![("as it is", folder.to_path_buf())];
     if cfg!(windows) {
