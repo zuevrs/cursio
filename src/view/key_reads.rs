@@ -7,8 +7,10 @@
 //! paging key and Command with Home or End when the pane is not on the screen of a program (the history goes up); the rest of a suggestion that is shown in grey; the keys that move in the list that Tab opened;
 //! Tab at the prompt of a shell that it can ask what the line can be completed with; and, on a PC, Control-C when words are selected (a copy), Control-V (a paste), Control with → (a word of the suggestion)
 //! and AltGr (the character that the key makes). Control-C is also the stop of an agent that works in the pane. Option with a key that makes a character is told apart too: where Option is Alt the program is
-//! given an Escape before the key, and where it is not the pane types what the keyboard makes of the key. A link or a paste that asks first is not asked: it takes every key for as long as it lasts, and
-//! says so on the pane itself.
+//! given an Escape before the key, and where it is not the pane types what the keyboard makes of the key. An accent that waits for its letter is told as that text too: a dead key's on a PC, and Alt or Option
+//! held with a key that types one. A link to another program and a paste that ask first take every key while their sheet is up, before every other state of the pane, and the answer says that the card has the
+//! press (the sheet shows its own words, and Return and Escape answer it). What the answer cannot tell is a dead key whose mark is an ordinary character of ASCII (the `^` of a German layout, the `'` of the US
+//! international one): the system says so only with the press itself (`prefer_character_input`), and the window's hearing of a press, which asks this, has the keystroke and no more.
 
 mod keeps;
 
@@ -29,10 +31,12 @@ impl TerminalView {
             press
         };
         let held = &keystroke.modifiers;
-        let press = keeps::Press { key: keystroke.key.as_str(), control: held.control, alt: held.alt, shift: held.shift, platform: held.platform, typed: keystroke.key_char.is_some() };
+        let press = keeps::Press { key: keystroke.key.as_str(), control: held.control, alt: held.alt, shift: held.shift, platform: held.platform, text: keystroke.key_char.as_deref() };
         let now = Now { view: self, keystroke, mode: self.mode(cx), cx };
         let command = |what: &str| Reads::Command(what.to_string(), Place::Terminal);
         Some(match keeps::of(cfg!(windows), &press, &now)? {
+            // The sheet of a link and the card of a paste are questions that wait, and the keys are theirs as those of a Thread's question are: the words of that one.
+            Kept::LinkCard | Kept::PasteCard => Reads::GivenTo(Where::Question),
             Kept::StandsBack => Reads::GivenTo(Where::Replay),
             Kept::CopyMode => Reads::GivenTo(Where::CopyMode),
             Kept::Composing => Reads::GivenTo(Where::Composing),
@@ -49,7 +53,7 @@ impl TerminalView {
             Kept::Copy => command(tr!("Copy")),
             Kept::Paste => command(tr!("Paste")),
             Kept::StopAgent => command(tr!("Stop the agent that works in this pane")),
-            Kept::AltGrText | Kept::OptionText => Reads::GivenTo(Where::OptionText),
+            Kept::AltGrText | Kept::DeadAccent | Kept::OptionText => Reads::GivenTo(Where::OptionText),
             Kept::AltKey => Reads::GivenTo(Where::AltKey),
         })
     }
@@ -72,6 +76,14 @@ struct Now<'a> {
 }
 
 impl keeps::Pane for Now<'_> {
+    fn link_waits(&self) -> bool {
+        self.view.pending_link.is_some()
+    }
+
+    fn paste_waits(&self) -> bool {
+        self.view.pending_paste.is_some()
+    }
+
     fn stands_back(&self) -> bool {
         self.view.replay.as_ref().is_some_and(|replay| replay.back())
     }
