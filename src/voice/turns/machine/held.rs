@@ -9,7 +9,7 @@ use super::*;
 
 /// How long a recognizer must have listened before its end is taken for the end of what it was asked to hear and not for a fault: one that ends at once, again and again, is not begun again, so
 /// that a fault never becomes a loop.
-const WELL_BEGUN: Duration = Duration::from_secs(1);
+pub(super) const WELL_BEGUN: Duration = Duration::from_secs(1);
 
 /// What was said before, and what is said now, as one text.
 pub(super) fn joined(before: &str, now: &str) -> String {

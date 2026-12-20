@@ -6,6 +6,7 @@
 //! its level alone and handed on to a talk is `watch_mic`. The order of a talk that the key still holds when its recognizer is over is `held`. What an open microphone makes of the sentence that the voice is tried by when the room gives it back is `sample_echo`. A second
 //! spoken turn with each of the three agents, and what must not disturb it (a late end of the first reading, a stopped turn, an agent that is started again), is `second_turn`.
 //! What a conversation that lets a person speak over the voice does where it ends, when the system says nothing of the route, for a short word and for the button is `cut_in_ends`.
+//! What a hands-free talk does with a phrase that was said in full and waits to go, while the person goes on speaking over its end, is `next_phrase`.
 
 mod acoustic;
 mod adapters;
@@ -24,6 +25,7 @@ mod interplay;
 mod follow_up;
 mod held;
 mod news;
+mod next_phrase;
 mod local_choice;
 mod machine;
 mod overhear;

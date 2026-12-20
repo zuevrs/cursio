@@ -728,6 +728,93 @@ fn a_hands_free_call_whose_recognizer_failed_says_so_and_listens_again_when_it_i
     assert_eq!(stage.texts(), vec![PRIVET.to_string()], "the word that is said after it was asked again is heard");
 }
 
+// ---- a phrase that waits to go, and a person who goes on speaking --------------------------------------------------------------------------------
+
+#[test]
+fn what_is_said_while_a_phrase_that_the_recognizer_ended_by_itself_waits_to_go_is_heard_and_goes_with_it_once() {
+    // The recognizer says its last words by itself a little after the word, and the microphone that it had is shut with them: what the person says next, in the time that the phrase waits to go,
+    // has to be heard by another, and the whole is one message.
+    let mut stage = Stage::hands_free(Ears { ends_by_itself: Some(700), ..Ears::default() });
+    stage.says(&[(PRIVET, 500, 1100), (KAK, 3000, 3300), (DELA, 3400, 3800)]);
+    stage.run_to(10_000);
+    assert_eq!(stage.texts(), vec![format!("{PRIVET} {KAK} {DELA}")], "one message, once, with every word of it");
+    assert!(stage.opened() > 1, "a microphone was open for the rest of the phrase");
+}
+
+#[test]
+fn a_phrase_that_the_recognizer_ended_by_itself_goes_once_and_leaves_no_microphone_open() {
+    let mut stage = Stage::hands_free(Ears { ends_by_itself: Some(700), ..Ears::default() });
+    stage.says(&[(PRIVET, 500, 1100)]);
+    stage.run_to(8000);
+    assert_eq!(stage.texts(), vec![PRIVET.to_string()]);
+    assert!(stage.all_shut(), "the microphone that waited for what comes after the phrase is let go of with it");
+}
+
+#[test]
+fn a_person_who_goes_on_speaking_past_the_end_of_the_grace_period_is_heard_to_the_end() {
+    // The person begins the next word as the grace period of the first is out, the recognizer has no word of it yet, and they go on for a second after the microphone would have been shut on them.
+    let mut stage = Stage::hands_free(Ears::default());
+    stage.says(&[(PRIVET, 500, 1100), (KAK, 4400, 5000), (DELA, 5100, 6000)]);
+    stage.run_to(14_000);
+    assert_eq!(stage.texts(), vec![format!("{PRIVET} {KAK} {DELA}")], "the long answer is not clipped");
+}
+
+#[test]
+fn a_sound_that_looks_like_speech_and_makes_no_words_holds_the_phrase_for_a_while_and_no_longer() {
+    let mut stage = Stage::hands_free(Ears::default());
+    stage.says(&[(PRIVET, 500, 1100)]);
+    // Bursts of a syllable's length for a minute, as a person who goes on and on in the next room makes them.
+    stage.room.borrow_mut().noise = (3000..60_000).step_by(450).map(|from| (from, from + 300, 0.4)).collect();
+    stage.run_to(6200);
+    assert!(stage.texts().is_empty(), "a sound that is a person's is waited for");
+    stage.run_to(14_000);
+    assert_eq!(stage.texts(), vec![PRIVET.to_string()], "and is not waited for for ever");
+}
+
+#[test]
+fn a_steady_hum_is_the_room_and_the_phrase_goes_at_its_time() {
+    let mut stage = Stage::hands_free(Ears::default());
+    stage.says(&[(PRIVET, 500, 1100)]);
+    stage.room.borrow_mut().noise = vec![(0, 60_000, 0.4)];
+    stage.run_to(7000);
+    assert_eq!(stage.texts(), vec![PRIVET.to_string()]);
+}
+
+#[test]
+fn a_microphone_that_went_and_said_so_as_a_failure_is_told_and_not_begun_again_as_a_quiet_room_is() {
+    // Windows tells the loss of an input as the failure of what listens to it, in the words that the Mac's adapter says it in.
+    let mut stage = Stage::hands_free(Ears::default());
+    stage.says(&[(KAK, 16_500, 16_800)]);
+    stage.run_to(3000);
+    stage.fails(0, &gone());
+    stage.run_to(3200);
+    let shown = stage.snapshot();
+    assert_eq!((shown.phase, shown.notice), (Phase::Paused(Pause::Device), Some(Notice::Failed(gone()))), "the person is told what became of the microphone");
+    stage.run_to(15_000);
+    assert_eq!(stage.opened(), 1, "no microphone was opened in its place behind the person's back");
+    assert!(stage.texts().is_empty());
+    // Resume is the recovery.
+    stage.resume(16_000);
+    stage.run_to(24_000);
+    assert_eq!(stage.texts(), vec![KAK.to_string()], "what is said after it was resumed is heard");
+}
+
+#[test]
+fn a_microphone_that_goes_while_a_finished_phrase_waits_to_go_sends_the_phrase_and_the_call_stands_still() {
+    let mut stage = Stage::hands_free(Ears { ends_by_itself: Some(700), ..Ears::default() });
+    stage.says(&[(PRIVET, 500, 1100)]);
+    stage.run_to(2200);
+    assert_eq!(stage.opened(), 2, "the phrase waits to go, with a microphone open behind it");
+    stage.unplug(2400, 1);
+    stage.run_to(2800);
+    assert_eq!(stage.texts(), vec![PRIVET.to_string()], "what was said in full goes");
+    let shown = stage.snapshot();
+    assert_eq!((shown.phase, shown.notice), (Phase::Paused(Pause::Device), Some(Notice::Failed(gone()))), "and the person is told that the microphone went");
+    stage.run_to(12_000);
+    assert_eq!(stage.opened(), 2, "nothing was opened in its place");
+    assert_eq!(stage.texts().len(), 1);
+}
+
 #[test]
 fn the_end_of_a_hands_free_call_lets_go_of_the_microphone_that_listens() {
     let mut stage = Stage::hands_free(Ears::default());

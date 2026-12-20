@@ -5,7 +5,10 @@
 //!
 //! - Only the final, non-empty recognition of one talk is ever handed to the Thread, once. A partial result, the words that were had when the
 //!   recognizer did not finish in time, an empty final and a second final of the same talk are dropped. A talk by the key is the whole of the time that the key is down, and when its recognizer
-//!   ends under it the talk goes on over another: the finals of all of them, in order, are the one message (`held`).
+//!   ends under it the talk goes on over another: the finals of all of them, in order, are the one message (`held`). Hands-free does the same while a phrase waits to go: when its recognizer ends by
+//!   itself, what the person says in the grace period is heard by another, and the whole is one message (`goes_on`).
+//! - The end of a phrase is not taken while a person is speaking: the words of a recognizer come after the voice, so the levels of the microphone put the end off, for a time that is bounded
+//!   (`goes_on`). A microphone that went is told and the call stands still; it is never begun again as the quiet that a recognizer gave up on is, and what was said in full goes before it is told.
 //! - Nothing that a callback says counts unless it names what is open now. Captures, speeches and turns are numbered for the conversation
 //!   (`ids`), so that what comes late, after a retry, a switch or the end, is let go of and counted (`ignored`).
 //! - The microphone is open only after the person asked for it (a key held, or hands-free switched on) and never while a reply is said, while the
@@ -34,6 +37,8 @@ mod cut_in;
 use cut_in::Watch;
 mod editing;
 use editing::Edit;
+mod goes_on;
+use goes_on::{Sounding, is_mic_gone};
 mod held;
 use held::joined;
 
@@ -174,8 +179,10 @@ struct Cap {
     unopened: bool,
     /// When the recognizer of this capture began to listen: `opened` is when the talk did, and a talk that the key holds goes on over another recognizer when the first ends (`held`).
     since: Instant,
-    /// What the recognizers that listened to this talk before this one said in full, which stands in front of what this one says (`held`).
+    /// What the recognizers that listened to this talk before this one said in full, which stands in front of what this one says (`held`, and `goes_on` for a phrase that waits to go).
     before: String,
+    /// What the levels of this talk's microphone say of a person's sound in it (`goes_on`).
+    sound: Sounding,
 }
 
 /// The message that was handed to the Thread, and what is known of it.
@@ -389,7 +396,7 @@ impl Machine {
 
     pub fn snapshot(&self, now: Instant) -> Snapshot {
         let words = match (&self.cap, &self.sent, self.phase) {
-            (Some(cap), _, Phase::Pending) => cap.grace.as_ref().map(|(_, phrase)| phrase.clone()).unwrap_or_else(|| cap.words.clone()),
+            (Some(cap), _, Phase::Pending) => joined(&cap.before, &cap.grace.as_ref().map(|(_, phrase)| phrase.clone()).unwrap_or_else(|| cap.words.clone())),
             (Some(cap), _, _) => joined(&cap.before, &cap.words),
             (None, Some(sent), _) => sent.text.clone(),
             _ => String::new(),
@@ -473,7 +480,13 @@ impl Machine {
             Input::Sound(sound) => self.sounded(sound),
             Input::Queue => self.deliver(Delivery::Queue, now, &mut fx),
             Input::Steer => self.deliver(Delivery::Steer, now, &mut fx),
-            Input::Edit => self.begin_edit(now, &mut fx),
+            Input::Edit => {
+                // A phrase that was said in full and waits to go, with nothing said after it, is text already: it is not asked of a recognizer that has nothing more to give.
+                if self.nothing_more_was_said() {
+                    self.settle_on_what_was_heard();
+                }
+                self.begin_edit(now, &mut fx)
+            }
             Input::Edited { text, caret, composing } => self.edited(&text, caret, composing),
             Input::Send => self.send(now, &mut fx),
             Input::Overheard { capture } => self.overheard(capture, now, &mut fx),
@@ -780,7 +793,7 @@ impl Machine {
     fn begin_capture(&mut self, held: bool, now: Instant) -> CaptureId {
         self.captures += 1;
         let id = CaptureId::new(self.call, self.captures);
-        self.cap = Some(Cap { id, opened: now, held, words: String::new(), words_at: now, last: None, over: false, stopped: None, grace: None, evidence: Evidence::default(), unopened: false, since: now, before: String::new() });
+        self.cap = Some(Cap { id, opened: now, held, words: String::new(), words_at: now, last: None, over: false, stopped: None, grace: None, evidence: Evidence::default(), unopened: false, since: now, before: String::new(), sound: Sounding::default() });
         self.levels.clear();
         self.reopen_at = None;
         if matches!(self.notice, Some((Notice::NoSound | Notice::Faint, _))) {
@@ -862,6 +875,7 @@ impl Machine {
                 self.stretch.note(level);
                 if let Some(cap) = self.cap.as_mut() {
                     cap.evidence.note(level);
+                    cap.sound.note(level, now);
                 }
             }
             Heard::Words(words) => self.words(words, now),
@@ -888,6 +902,11 @@ impl Machine {
             cap.grace = None;
             self.phase = Phase::Listening;
         }
+        // A recognizer that takes its words back leaves the phrase that was said in full waiting, and not a talk that nothing is said in.
+        if self.mode == Mode::HandsFree && self.phase == Phase::Listening && cap.words.is_empty() && !cap.before.is_empty() {
+            cap.grace = Some((now + self.cfg.timing.grace, String::new()));
+            self.phase = Phase::Pending;
+        }
     }
 
     fn said(&mut self, text: String, now: Instant, fx: &mut Vec<Effect>) {
@@ -898,7 +917,8 @@ impl Machine {
             return;
         }
         cap.over = true;
-        let text = joined(&cap.before, &squeezed(&text));
+        let own = squeezed(&text);
+        let text = joined(&cap.before, &own);
         cap.last = Some(text).filter(|text| !text.is_empty());
         match self.phase {
             // The person asked for them, or the grace period is over: they go.
@@ -908,15 +928,20 @@ impl Machine {
             // The message is put together: the last words go into it when the key is let go, or at once where the recognizer was asked for them or ended by itself hands-free.
             Phase::Editing if cap.stopped.is_some() || self.mode == Mode::HandsFree => self.finished(now, fx),
             Phase::Editing => {}
-            // Hands-free, by itself: the phrase waits out its grace period like any other.
+            // Hands-free, by itself: the phrase waits out its grace period like any other, and the talk goes on over a recognizer of its own for what is said in it (`goes_on`).
             Phase::Listening => {
                 if cap.last.is_some() {
                     cap.grace = Some((now + self.cfg.timing.grace, cap.words.clone()));
                     self.phase = Phase::Pending;
+                    if !own.is_empty() {
+                        self.goes_on(now, fx);
+                    }
                 } else {
                     self.finished(now, fx);
                 }
             }
+            // The recognizer ended by itself while the phrase waits to go: the same.
+            Phase::Pending if !own.is_empty() => self.goes_on(now, fx),
             _ => {}
         }
     }
@@ -929,12 +954,18 @@ impl Machine {
             self.ignored += 1;
             return;
         };
-        // A recognizer that gave up on silence says so as a failure. Hands-free, with nothing heard in a stretch that was long enough to be a wait
-        // and not a fault, that is only the quiet that it listens through: it begins again.
-        let open = now.saturating_duration_since(cap.opened);
-        let quiet = self.mode == Mode::HandsFree && cap.words.is_empty() && open >= Duration::from_secs(2);
+        let (open, words_empty) = (now.saturating_duration_since(cap.opened), cap.words.is_empty());
+        // A microphone that went, as Windows says it (the Mac's adapter says it as `Input::MicLost`), is no quiet room and no failure of the recognizer: it is told, and the call stands still where
+        // the way back is in view.
+        if self.mode == Mode::HandsFree && is_mic_gone(&why) {
+            return self.mic_lost(id, why, now, fx);
+        }
+        let kind = Trouble::told(&why);
         // A recognizer that heard no speech says so as a failure: it is no fault of the Mac, and it is told by what the microphone gave (`evidence`), as a talk that ended with no words is.
-        let nothing_said = cap.words.is_empty() && Trouble::told(&why) == Trouble::NoSpeech;
+        let nothing_said = words_empty && kind == Trouble::NoSpeech;
+        // A recognizer that gave up on silence, or whose service was interrupted, says so as a failure. Hands-free, with nothing heard in a stretch that was long enough to be a wait and not a fault,
+        // that is only the quiet that it listens through: it begins again. Any other failure is told: the call is not made to listen again behind the person's back.
+        let quiet = self.mode == Mode::HandsFree && words_empty && matches!(kind, Trouble::NoSpeech | Trouble::Interrupted) && open >= Duration::from_secs(2);
         if self.failed_under_the_key(nothing_said, now, fx) {
             return;
         }
@@ -971,6 +1002,7 @@ impl Machine {
             return;
         }
         self.adopted_failed(id, &why);
+        self.send_what_was_said_in_full(now, fx);
         self.tell(Notice::Failed(why), now);
         self.pause(Pause::Permission, now, fx);
     }
@@ -996,6 +1028,8 @@ impl Machine {
             return;
         }
         self.adopted_failed(id, &why);
+        // A phrase that was said in full and waits to go is whole: it goes before the loss is told, and only what came after it is let go of.
+        self.send_what_was_said_in_full(now, fx);
         self.drop_capture(fx);
         self.tell(Notice::Failed(why), now);
         if self.mode == Mode::HandsFree {
@@ -1558,7 +1592,7 @@ impl Machine {
                     }
                 } else if age >= t.longest {
                     self.finalize(now, fx);
-                } else if spoke && quiet >= t.end_of_speech {
+                } else if spoke && quiet >= t.end_of_speech && !self.sound_holds_the_end(now) {
                     if let Some(cap) = self.cap.as_mut() {
                         cap.grace = Some((now + t.grace, cap.words.clone()));
                     }
@@ -1573,9 +1607,15 @@ impl Machine {
                 }
             }
             Phase::Pending => {
+                // A person who speaks while the phrase waits to go puts its end off: what the recognizer has not made words of yet is not cut (`goes_on`).
+                self.put_off_by_sound(now);
                 let Some(cap) = &self.cap else { return };
                 if cap.grace.as_ref().is_some_and(|(at, _)| now >= *at) {
                     if cap.over {
+                        self.finished(now, fx);
+                    } else if self.nothing_more_was_said() {
+                        // The recognizer that was begun after a phrase that was said in full heard nothing of its own: the phrase is the talk, and there are no last words to ask for.
+                        self.settle_on_what_was_heard();
                         self.finished(now, fx);
                     } else {
                         self.finalize(now, fx);

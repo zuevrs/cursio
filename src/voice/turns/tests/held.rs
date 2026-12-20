@@ -176,12 +176,19 @@ fn a_hold_that_goes_on_over_several_recognizers_is_ended_at_the_longest_that_one
 }
 
 #[test]
-fn what_is_said_under_the_key_by_a_hands_free_conversation_is_not_taken_over() {
-    // Hands-free has a rule of its own for what comes after a phrase (it waits, shows it, and sends it): the key's rule is not its rule.
+fn a_hands_free_phrase_that_the_recognizer_ended_waits_to_go_by_its_own_time_and_not_by_a_key() {
+    // MENDED TO THE NEW FACT: this pinned that nothing is begun after the last words of a hands-free recognizer. The phrase still has a rule of its own (it waits, is shown, and is sent once when its
+    // time is out), but a recognizer of its own listens for what is said while it waits (`goes_on`), so that a second phrase said in that time is heard and goes with it. What the key does is not it.
     let mut b = Bench::new(Config { hands_free: true, ..Config::default() });
     b.at(0, Input::Listen);
     let id = b.id();
     b.at(300, words(id, "run it"));
     let fx = b.at(2500, said(id, "Run it."));
-    assert!(!fx.iter().any(|effect| matches!(effect, Effect::Open { .. })), "{fx:?}");
+    let next = b.id();
+    assert_eq!(fx, vec![Effect::Cancel(id), Effect::Open { id: next }], "{fx:?}");
+    assert_eq!((b.phase(), b.snap(2500).words.as_str()), (Phase::Pending, "Run it."), "it waits, and it is shown");
+    assert!(b.at(4400, Input::Tick).is_empty(), "nothing goes before its time");
+    let fx = b.at(4500, Input::Tick);
+    assert!(matches!(&fx[..], [Effect::Cancel(last), Effect::Submit { text, .. }] if *last == next && text == "Run it."), "{fx:?}");
+    assert_eq!(b.submitted().len(), 1);
 }

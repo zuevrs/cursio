@@ -1,0 +1,160 @@
+//! A hands-free talk that goes on over the end of a phrase.
+//!
+//! A recognizer says its last words by itself when the person pauses, and the microphone that it had goes with it. Hands-free, that is the middle of a talk and not its end: the phrase waits out
+//! its grace period, in which the person may say more, and a microphone that is shut for that time hears nobody. So the talk goes on over a recognizer of its own, from where the last one ended, as
+//! it does under a key that is held (`held`): what the one before it said in full stands in front of what the next says (`Cap::before`), and the whole is one message, sent once.
+//!
+//! The end of a phrase is not taken while a person is speaking either. The words of a recognizer come after the voice, and its last words after the pause that it waited for, so the clock of the
+//! words alone can run out on a person who has begun again. The levels of the microphone say it, read as the watch for a cut reads them (`onset::Talking`): a stretch of sound that a person makes
+//! puts the end off while it lasts and a moment after it, for at most `SOUND_WAIT` from the last words, so that a room that is never quiet does not hold a phrase for ever. A hum that stays one
+//! level is the room, and is not waited for.
+//!
+//! A microphone that went is no quiet room: it is told, and a phrase that was said in full goes before it is.
+
+use super::super::onset::Talking;
+use super::held::WELL_BEGUN;
+use super::*;
+use crate::speech::MIC_GONE;
+
+/// How long after the last frame of a person's sound the end of a phrase is still put off: more than the dip between two words, so that speech is one stretch, and less than a pause to think.
+const SOUND_HOLD: Duration = Duration::from_millis(400);
+
+/// How long from the last words a sound may put the end of a phrase off. A recognizer has made words of speech in a few seconds: a sound that has made none by then is not waited for any more.
+const SOUND_WAIT: Duration = Duration::from_secs(4);
+
+/// What the levels of a talk's microphone say of a person's sound in it, as they come. It keeps the shape of the levels only, as `Talking` does.
+#[derive(Default)]
+pub(super) struct Sounding {
+    talking: Talking,
+    /// The levels that came together at `beat_at`: a microphone gives them in a beat, the last of them at its end, and they are read as such.
+    beat: Vec<f32>,
+    beat_at: Option<Instant>,
+    /// The last moment at which a person was taken to be speaking.
+    seen: Option<Instant>,
+}
+
+impl Sounding {
+    /// A level of the microphone, read at `now`.
+    pub(super) fn note(&mut self, level: f32, now: Instant) {
+        if self.beat_at.is_some_and(|at| at != now) {
+            self.read();
+        }
+        self.beat_at = Some(now);
+        self.beat.push(level);
+    }
+
+    /// The levels of the last beat are looked at together.
+    fn read(&mut self) {
+        let Some(at) = self.beat_at else { return };
+        if self.beat.is_empty() {
+            return;
+        }
+        self.talking.frames(&self.beat, at);
+        self.beat.clear();
+        if self.talking.speaking(at) {
+            self.seen = Some(at);
+        }
+    }
+
+    /// Whether a person was speaking within a moment before `now`.
+    pub(super) fn holds(&mut self, now: Instant) -> bool {
+        self.read();
+        self.seen.is_some_and(|seen| now.saturating_duration_since(seen) < SOUND_HOLD)
+    }
+}
+
+impl Machine {
+    /// Whether the end of what was said is not to be taken now, because a person is speaking: their sound is in the levels, and the last words are not so old that the sound is more likely to be no
+    /// one's. What the recognizer said in full is what goes, and a recognizer that was asked for its last words is given the time that it was promised, so neither is waited for by the sound.
+    pub(super) fn sound_holds_the_end(&mut self, now: Instant) -> bool {
+        let wait = self.cfg.timing.end_of_speech + SOUND_WAIT;
+        let Some(cap) = self.cap.as_mut() else { return false };
+        if cap.over || cap.stopped.is_some() || now.saturating_duration_since(cap.words_at) >= wait {
+            return false;
+        }
+        cap.sound.holds(now)
+    }
+
+    /// A person speaks while the phrase waits to go: the time that it has is counted again from their sound.
+    pub(super) fn put_off_by_sound(&mut self, now: Instant) {
+        if !self.sound_holds_the_end(now) {
+            return;
+        }
+        let until = now + self.cfg.timing.grace;
+        if let Some((at, _)) = self.cap.as_mut().and_then(|cap| cap.grace.as_mut()) {
+            *at = (*at).max(until);
+        }
+    }
+
+    /// The recognizer of a hands-free talk said its last words by itself, and the phrase waits to go: the talk goes on over a recognizer of its own, with the time that the phrase has. It does not
+    /// where the talk is as long as one may be, where the recognizer ended at once (that is a fault and no end of what it was asked to hear, and a fault never becomes a loop of recognizers),
+    /// where there was nothing in what it said, and where what it said is the voice's own coming back: those wait as they always did and go when their time is out.
+    pub(super) fn goes_on(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        let Some(cap) = self.cap.as_ref() else { return };
+        let Some(text) = cap.last.clone() else { return };
+        let t = &self.cfg.timing;
+        if self.mode != Mode::HandsFree
+            || cap.stopped.is_some()
+            || now.saturating_duration_since(cap.since) < WELL_BEGUN
+            || now.saturating_duration_since(cap.opened) >= t.longest
+            || self.is_the_replys_own(&text, now)
+            || self.is_a_sentence_heard_back(&text, now)
+        {
+            return;
+        }
+        let Some(old) = self.cap.take() else { return };
+        // The microphone that the recognizer left open is closed, as `finished` does.
+        fx.push(Effect::Cancel(old.id));
+        // A talk that a cut began was a person's, as these words show: what is said next is theirs too, and cutting in is not shut by it.
+        self.cut_talk_ended(old.id, &text, now);
+        if self.adopted.is_some_and(|(id, _)| id == old.id) {
+            self.adopted = None;
+        }
+        let id = self.begin_capture(false, now);
+        self.phase = Phase::Pending;
+        if let Some(cap) = self.cap.as_mut() {
+            cap.opened = old.opened;
+            cap.evidence = old.evidence;
+            cap.before = text;
+            cap.grace = old.grace.map(|(at, _)| (at, String::new()));
+        }
+        fx.push(Effect::Open { id });
+    }
+
+    /// A phrase that was said in full waits to go with a recognizer begun after it that has made no words of its own: there is nothing more to wait for it with.
+    pub(super) fn nothing_more_was_said(&self) -> bool {
+        self.mode == Mode::HandsFree && self.cap.as_ref().is_some_and(|cap| !cap.over && cap.stopped.is_none() && !cap.before.is_empty() && cap.words.is_empty())
+    }
+
+    /// The phrase that waits is the talk: what was said in full stands as its last words, as when the recognizer says them itself.
+    pub(super) fn settle_on_what_was_heard(&mut self) {
+        if let Some(cap) = self.cap.as_mut() {
+            cap.over = true;
+            cap.last = Some(cap.before.clone());
+        }
+    }
+
+    /// The microphone went, or was refused, while a phrase that was said in full waits to go (or is being asked for its last words): the phrase is whole and the person's, and goes now, before the
+    /// loss is told. Only what the recognizer had of anything after it was partial, and is let go of with the talk.
+    pub(super) fn send_what_was_said_in_full(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.mode != Mode::HandsFree || !matches!(self.phase, Phase::Listening | Phase::Pending | Phase::Finalizing) {
+            return;
+        }
+        let said = match self.cap.as_ref() {
+            Some(cap) if cap.over => cap.last.clone(),
+            Some(cap) if !cap.before.is_empty() => Some(cap.before.clone()),
+            _ => None,
+        };
+        let Some(said) = said else { return };
+        if let Some(cap) = self.cap.as_mut() {
+            cap.over = true;
+            cap.last = Some(said);
+        }
+        self.finished(now, fx);
+    }
+}
+
+/// Whether `why` is what the adapter says of a microphone that went away: Windows says it as the failure of what listens, the Mac's adapter as a microphone that was lost (`Input::MicLost`).
+pub(super) fn is_mic_gone(why: &str) -> bool {
+    why == tr!(MIC_GONE).to_string()
+}

@@ -3,7 +3,7 @@
 
 use super::fixtures::*;
 use super::super::*;
-use crate::speech::Heard;
+use crate::speech::{Heard, Trouble};
 
 fn is_submit(effect: &Effect) -> bool {
     matches!(effect, Effect::Submit { .. })
@@ -308,11 +308,15 @@ fn a_final_that_comes_in_the_grace_period_waits_for_it_to_end() {
     let id = b.id();
     b.at(500, words(id, "open the settings"));
     b.at(1700, Input::Tick);
-    assert!(b.at(2500, said(id, "Open the settings.")).is_empty(), "the person can still cancel it");
+    // MENDED TO THE NEW FACT: the recognizer that said its last words by itself is replaced by one that listens for what the person says while the phrase waits to go (`goes_on`), so the final
+    // opens a microphone, and it is that one that is closed with the phrase.
+    let fx = b.at(2500, said(id, "Open the settings."));
+    let next = b.id();
+    assert_eq!(fx, vec![Effect::Cancel(id), Effect::Open { id: next }], "the person can still cancel it, and say more");
     assert_eq!(b.phase(), Phase::Pending);
     let fx = b.at(3700, Input::Tick);
     assert_eq!(fx.len(), 2, "{fx:?}");
-    assert_eq!(fx[0], Effect::Cancel(id), "the microphone that the recognizer left open is closed");
+    assert_eq!(fx[0], Effect::Cancel(next), "the microphone that was left open for the rest is closed");
     assert!(matches!(&fx[1], Effect::Submit { text, .. } if text == "Open the settings."));
 }
 
@@ -323,7 +327,9 @@ fn a_second_final_in_the_grace_period_changes_nothing() {
     let id = b.id();
     b.at(500, words(id, "open the settings"));
     b.at(1700, Input::Tick);
-    assert!(b.at(2500, said(id, "Open the settings.")).is_empty());
+    // MENDED TO THE NEW FACT: the first final replaces the recognizer (`goes_on`), so the second one of the old recognizer names what is not open any more: it is counted and let go of, as before.
+    let fx = b.at(2500, said(id, "Open the settings."));
+    assert!(matches!(&fx[..], [Effect::Cancel(_), Effect::Open { .. }]), "{fx:?}");
     assert!(b.at(2600, said(id, "Open the settings and quit.")).is_empty());
     assert_eq!(b.m.ignored(), 1);
     let fx = b.at(3700, Input::Tick);
@@ -351,7 +357,8 @@ fn a_recognizer_that_gives_up_on_quiet_is_begun_again_without_a_fault() {
     let mut b = Bench::new(hands_free_config());
     b.at(0, Input::Listen);
     let first = b.id();
-    let fx = b.at(8000, Input::Heard { capture: first, heard: Heard::Failed("No speech detected".into()) });
+    // MENDED TO THE NEW FACT: it is the quiet that a recognizer says it gave up on (the system's own words for it) that is begun again without a word; any other failure, however long the wait, is told.
+    let fx = b.at(8000, Input::Heard { capture: first, heard: Heard::Failed(Trouble::NoSpeech.words().expect("the words of a room where nothing was said")) });
     assert_eq!(fx, vec![Effect::Cancel(first)]);
     assert_eq!(b.snap(8000).notice, None, "quiet is no fault");
     let fx = b.at(8000, Input::Tick);
@@ -398,7 +405,8 @@ fn an_armed_conversation_that_loses_the_window_stops_listening_even_between_talk
     let mut b = Bench::new(hands_free_config());
     b.at(0, Input::Listen);
     let id = b.id();
-    b.at(3000, Input::Heard { capture: id, heard: Heard::Failed("No speech detected".into()) });
+    // MENDED TO THE NEW FACT: the quiet that a recognizer gave up on, in the system's own words (see `a_recognizer_that_gives_up_on_quiet_is_begun_again_without_a_fault`).
+    b.at(3000, Input::Heard { capture: id, heard: Heard::Failed(Trouble::NoSpeech.words().expect("the words of a room where nothing was said")) });
     assert_eq!(b.phase(), Phase::Idle);
     assert!(b.snap(3000).armed);
     b.at(3100, Input::Focus(false));

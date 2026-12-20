@@ -52,6 +52,9 @@ fn a_phrase_in_its_grace_period_becomes_a_message_that_waits_for_the_person() {
     b.at(1600, Input::Tick);
     assert_eq!(b.phase(), Phase::Pending);
     b.at(1700, said(id, "Fix this."));
+    // MENDED TO THE NEW FACT: the final that the recognizer says by itself in the grace period has a recognizer begun after it (`goes_on`), and it is that one that is let go of when the person asks
+    // to write.
+    let id = b.id();
     // The grace period is going when the person asks to write in it.
     assert_eq!(b.at(2000, Input::Edit), vec![Effect::Cancel(id)]);
     assert_eq!(b.phase(), Phase::Editing);
