@@ -284,6 +284,25 @@ fn differs_words(what: &str) -> String {
     }
 }
 
+/// What the line over the lines that add background work says: where the work is made. The folder that Cursio made for the assistant alone (`own`) is no Project that the person named, and its name on
+/// the disk is the name the assistant had when it was made, which it may not have now: it is said for what it is, as the head of the card says it.
+pub(super) fn add_words(own: bool, place: &str) -> String {
+    if own {
+        tr!("Add background work in its own folder. It is switched off until you turn it on").to_string()
+    } else {
+        tr_f!("Add background work in {project}. It is switched off until you turn it on", project = place)
+    }
+}
+
+/// What stands where nothing can be added yet because the assistant has not talked in the place: the Project, or the folder of its own.
+pub(super) fn first_talk_words(own: bool) -> &'static str {
+    if own {
+        tr!("Background work is made from the assistant's own Thread in its own folder, and it has none here yet: talk with it once first, and it can be added")
+    } else {
+        tr!("Background work is made from the assistant's own Thread in the Project, and it has none here yet: talk with it once first, and it can be added")
+    }
+}
+
 /// What the last wake came to, in the history's words.
 fn last_words(line: &Line) -> String {
     outcome_words(outcome_of(line.stage, line.skip))
@@ -658,13 +677,11 @@ impl Workspace {
         let Some((_, place)) = card.work_place() else {
             return note(tr!("It may work in no Project yet, so no background work can be added: allow one in its settings first"), "assistant-notes-wake-no-project");
         };
+        let own = card.works_in_its_own_folder();
         if card.making() == Making::NotYet {
-            return note(
-                tr!("Background work is made from the assistant's own Thread in the Project, and it has none here yet: talk with it once first, and it can be added"),
-                "assistant-notes-wake-first",
-            );
+            return note(first_talk_words(own), "assistant-notes-wake-first");
         }
-        let caption = Self::notes_line(tr_f!("Add background work in {project}. It is switched off until you turn it on", project = place), theme.text);
+        let caption = Self::notes_line(add_words(own, place), theme.text);
         let when = self.notes_well(&card.when, "assistant-notes-wake-when", window, cx);
         let times: Vec<gpui_kit::AnyElement> = [("weekdays", tr!("Weekdays"), WHEN_WEEKDAYS), ("hourly", tr!("Hourly"), WHEN_HOURLY), ("files", tr!("On file change"), WHEN_FILES)]
             .into_iter()

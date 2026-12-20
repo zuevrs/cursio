@@ -300,6 +300,8 @@ mod tips_facts;
 mod branch_unworked;
 // The folder that was made for a Thread with no project, as the chip over the field and its tip say it: two words, and when it was made (his A1131a).
 mod scratch_folder_chip;
+// The folder that Cursio made for one assistant alone, as the chip over the field and the chain say it: what it is, and not the name it has on the disk.
+mod own_folder_chip;
 // The words of a call of computer use: which calls are one, what its row and the line over the field say, the caption of its picture and the place of the pointer (b3377).
 mod computer_row;
 // The card of the windows that the agent looks at: which picture is of which window, what stands in front, how many windows and for how long (his A1105).

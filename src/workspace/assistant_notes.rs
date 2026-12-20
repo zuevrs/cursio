@@ -66,15 +66,33 @@ pub(super) enum View {
 /// A Project that the assistant may work in, as the card names it.
 struct Place {
     project: ProjectId,
+    /// What the place is called: the name of the Project's folder, and for the folder of the assistant's own what it is. That folder keeps on the disk the name that the assistant had when it was made,
+    /// which says nothing of the assistant it is now once it has been renamed, so no line of the card calls it by that leaf (`own_folder_words`).
     name: String,
     /// The folder is the one that Cursio made for this assistant alone (`assistants::store::is_home`), which no Project of the person's is: it is not named by its folder.
     home: bool,
 }
 
 impl Place {
-    /// What names the place on a chip: the name of the Project's folder, and for the folder of the assistant's own what it is.
+    /// What names the place on a chip.
     fn chip(&self) -> String {
-        if self.home { tr!("Its own folder").to_string() } else { self.name.clone() }
+        self.name.clone()
+    }
+}
+
+/// What the card, the chip over a Thread (`chat_ui::newroom::folder_of`) and the head of its pane (`pane_view::place_beside`) call the folder that Cursio made for one assistant alone: what it is,
+/// and not the name it has on the disk.
+fn own_folder_words() -> String {
+    tr!("Its own folder").to_string()
+}
+
+/// What the list says where nothing is kept yet in the place that is shown. The folder that Cursio made for the assistant alone is no Project that the person named: the head of the card says so,
+/// and so does this line.
+pub(super) fn nothing_kept_words(own_folder: bool) -> &'static str {
+    if own_folder {
+        tr!("Nothing is kept yet. Say it once below, and it is told to this assistant's new work in its own folder")
+    } else {
+        tr!("Nothing is kept yet. Say it once below, and it is told to this assistant's new work in this Project")
     }
 }
 
@@ -151,6 +169,11 @@ impl Card {
     /// The Project that background work is made in, and its name: the one that is shown, and the first that the assistant may work in where what is shown is what is out of reach.
     pub(super) fn work_place(&self) -> Option<(&ProjectId, &str)> {
         self.places.get(self.at()).or_else(|| self.places.first()).map(|place| (&place.project, place.name.as_str()))
+    }
+
+    /// Whether the place that background work is made in (`work_place`) is the folder that Cursio made for the assistant alone, which is no Project: what is said of it does not call it one.
+    pub(super) fn works_in_its_own_folder(&self) -> bool {
+        self.places.get(self.at()).or_else(|| self.places.first()).is_some_and(|place| place.home)
     }
 
     /// Whether background work can be made for this assistant now, as the assistants stood at the last look.
@@ -334,7 +357,11 @@ impl Workspace {
         let places: Vec<Place> = one
             .allowed
             .iter()
-            .map(|allowed| Place { project: allowed.project.clone(), name: self.config.project_label(Path::new(&allowed.root)), home: is_home(&allowed.root) })
+            .map(|allowed| {
+                let home = is_home(&allowed.root);
+                let name = if home { own_folder_words() } else { self.config.project_label(Path::new(&allowed.root)) };
+                Place { project: allowed.project.clone(), name, home }
+            })
             .collect();
         // The Project of the folder that the person is in comes first, where the assistant is allowed there.
         let here = self.memory_key_of(self.current_directory(cx).as_deref());
@@ -889,7 +916,7 @@ impl Workspace {
         if card.count() == 0 {
             out.push(Self::notes_line(tr!("It is allowed in no Project yet, so nothing can be kept for it: allow one in its settings first").to_string(), theme.text_dim));
         } else if shown.is_empty() {
-            out.push(Self::notes_line(tr!("Nothing is kept yet. Say it once below, and it is told to this assistant's new work in this Project").to_string(), theme.text_dim));
+            out.push(Self::notes_line(nothing_kept_words(card.in_its_own_folder()).to_string(), theme.text_dim));
         }
         let rows: Vec<gpui_kit::AnyElement> = shown.iter().enumerate().map(|(at, one)| self.notes_decision(card, at, one, window, cx)).collect();
         if !rows.is_empty() {

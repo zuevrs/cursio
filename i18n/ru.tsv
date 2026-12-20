@@ -12266,6 +12266,9 @@ In its own folder on this Computer, for this assistant alone	В своей па�
 Its own folder	Своя папка
 Its own folder could not be made: {why}	Папку помощника не удалось создать: {why}
 {name}'s own folder could not be made: {why}	Папку помощника {name} не удалось создать: {why}
+Nothing is kept yet. Say it once below, and it is told to this assistant's new work in its own folder	Пока ничего не сохранено. Скажите это один раз ниже, и это будут сообщать новой работе этого ассистента в его собственной папке
+Background work is made from the assistant's own Thread in its own folder, and it has none here yet: talk with it once first, and it can be added	Фоновая работа создаётся из собственного Треда ассистента в его папке, а здесь его ещё нет: сначала поговорите с ним один раз, и её можно будет добавить
+Add background work in its own folder. It is switched off until you turn it on	Добавить фоновую работу в его собственной папке. Она выключена, пока вы её не включите
 It cannot run now: {why}	Сейчас он не может запуститься: {why}
 What it was turned on for has changed: {what}	Изменилось то, для чего вы его включили: {what}
 Last: {what}, {when}	Последнее: {what}, {when}

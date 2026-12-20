@@ -678,6 +678,25 @@ impl Workspace {
         }
     }
 
+    /// An assistant was renamed: the tabs of its open Threads, which `name_front_tab` called by the name it had, are called by the new one. A tab that the person called something else, or that holds a
+    /// Thread that is not the assistant's, is left as it is.
+    pub(super) fn rename_assistant_tabs(&mut self, id: &AssistantId, from: &str, to: &str, cx: &gpui_kit::App) {
+        if from == to {
+            return;
+        }
+        let snapshot = self.assistants.store.read();
+        let tabs: Vec<usize> = self
+            .panes
+            .keys()
+            .filter(|pane| self.assistant_of_pane(**pane, &snapshot, cx).as_ref() == Some(id))
+            .filter_map(|pane| self.tab_of_pane(*pane))
+            .filter(|ix| self.tabs[*ix].name.as_deref() == Some(from))
+            .collect();
+        for ix in tabs {
+            self.tabs[ix].name = Some(to.to_string());
+        }
+    }
+
     /// A Thread said something: where it was begun for an assistant and its agent has said its conversation, the assistant is tied to it, once. The same Thread saying it again changes nothing, and a
     /// Thread that was not begun for an assistant is not looked at beyond this one question.
     pub(super) fn assistant_thread_told(&mut self, pane: PaneId, cx: &mut Context<Self>) {

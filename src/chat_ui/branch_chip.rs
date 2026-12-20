@@ -303,4 +303,10 @@ impl ChatView {
     pub(crate) fn where_tip(&self, cx: &App) -> Option<String> {
         self.where_chain(cx).map(|chain| chain.more)
     }
+
+    /// What the chip of the chain calls the folder of this Thread now, read where a window test of the workspace has no box to look at.
+    #[cfg(test)]
+    pub(crate) fn where_folder(&self, cx: &App) -> Option<String> {
+        self.where_chain(cx).map(|chain| chain.folder)
+    }
 }

@@ -217,11 +217,16 @@ pub(super) fn shown_path(full: &str, home: Option<&str>) -> String {
     }
 }
 
-/// The name of the folder: the last word of its path (`~` for the home folder, which has none), and the two words of a folder that was made for a Thread with no project
-/// (`thread_scratch::display_name`: the folder keeps its own name on the disk, and the path says it).
+/// The name of the folder: the last word of its path (`~` for the home folder, which has none), the two words of a folder that was made for a Thread with no project
+/// (`thread_scratch::display_name`: the folder keeps its own name on the disk, and the path says it), and what the folder is for the one that Cursio made for an assistant alone.
 pub(super) fn folder_of(path: &str) -> String {
     if let Some(words) = crate::thread_scratch::display_name_of_shown(path) {
         return words;
+    }
+    // That folder keeps on the disk the name its assistant had when it was made, which is no name of the assistant once it has been renamed, and it is no Project that anyone named: the chip says
+    // what it is, in the words that the card of the assistant's decisions says it in, however the Thread came to be there (made, renamed, brought back after a restart).
+    if crate::assistants::store::is_home(path) {
+        return tr!("Its own folder").to_string();
     }
     // A path of Windows ends in a `\` as often as in a `/` (`C:\Users\me\work\`), which was left as the empty word after it, and the root of a drive has no name above it: it is said as it is.
     let ends: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };

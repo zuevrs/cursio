@@ -554,6 +554,9 @@ fn link_wait(link: &crate::session::Condition) -> Option<(String, Ink)> {
 /// the root for its parent has nothing left to say.
 pub(super) fn place_beside(name: &str, place: Option<String>) -> Option<String> {
     let place = place?;
+    if let Some(words) = own_folder_in(&place) {
+        return Some(words);
+    }
     if place == name {
         return None;
     }
@@ -565,6 +568,24 @@ pub(super) fn place_beside(name: &str, place: Option<String>) -> Option<String> 
         Some(parent) => Some(parent.to_string()),
         None => Some(place),
     }
+}
+
+/// The folder line of the head where the Thread works in the folder that Cursio made for an assistant alone (`assistants::store::is_home`): what the folder is, and not its path, which is an id
+/// that means nothing to a person and ends in the name the assistant had when the folder was made, which it may not have now. The line comes as `given_folders::head_place` makes it, the
+/// folder and, after ` + `, the names of the folders that were added to it, which stay. None for any other folder. The chip over the field says the same words (`chat_ui::newroom::folder_of`).
+fn own_folder_in(place: &str) -> Option<String> {
+    let (folder, added) = match place.split_once(" + ") {
+        Some((folder, added)) => (folder, Some(added)),
+        None => (place, None),
+    };
+    if !crate::assistants::store::is_home(folder) {
+        return None;
+    }
+    let words = tr!("Its own folder");
+    Some(match added {
+        Some(added) => format!("{words} + {added}"),
+        None => words.to_string(),
+    })
 }
 
 /// What the quiet line of a pane's head has to say, before the width of the pane is asked.
@@ -3441,6 +3462,26 @@ mod tests {
         assert_eq!(place("Claude", Some("~/projects/alpha")).as_deref(), Some("~/projects/alpha"));
         assert_eq!(place("", Some("~/projects/alpha")).as_deref(), Some("~/projects/alpha"), "no name to leave out");
         assert_eq!(place("~", None), None);
+    }
+
+    #[test]
+    fn the_line_of_the_head_calls_the_folder_of_an_assistants_own_what_it_is_and_not_its_path_or_the_name_it_was_made_with() {
+        let place = |name: &str, folder: &str| place_beside(name, Some(folder.to_string()));
+        let words = tr!("Its own folder");
+        let home = "~/.cursio/assistant-homes/asst-0123456789abcdef0123456789abcdef/Mira";
+        // Whatever the Thread is called (the assistant under the name it was made with or the one it was renamed to, the agent, nothing), the line says the same: not the id that stands in the path,
+        // and not the leaf, which is the name the assistant had when its folder was made.
+        for name in ["Mira", "Robin", "Claude", ""] {
+            assert_eq!(place(name, home).as_deref(), Some(words), "{name:?}");
+        }
+        // The folders that were added to the Thread stay after it, as they do after any folder.
+        assert_eq!(place("Robin", &format!("{home} + docs, tools")), Some(format!("{words} + docs, tools")));
+        // Any other folder is as it was: one of the same leaf, one inside it, and one that stands under a folder of the same name with no folder of an id between.
+        assert_eq!(place("Mira", "~/projects/Mira").as_deref(), Some("~/projects"));
+        assert_eq!(place("Robin", &format!("{home}/src")).as_deref(), Some(format!("{home}/src").as_str()));
+        assert_eq!(place("Robin", "~/.cursio/assistant-homes/Mira").as_deref(), Some("~/.cursio/assistant-homes/Mira"));
+        // Where the Thread has no folder to say there is nothing to say.
+        assert_eq!(place_beside("Mira", None), None);
     }
 
     #[test]

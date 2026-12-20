@@ -656,9 +656,20 @@ impl Workspace {
         // What the sheet was opened for decides what comes after the save; what a press writes is the assistant that an earlier press went half through with, where there was one (`Sheet::retry`).
         let (asked, form, fields) = (sheet.form.clone(), sheet.retry.clone().unwrap_or_else(|| sheet.form.clone()), sheet.fields.clone());
         let host = self.machine.clone().unwrap_or_default();
+        // The name that the assistant has before the change is written: the tabs of its open Threads are called by it.
+        let was = match &form {
+            Which::Edit { id, .. } => self.assistants.store.read().get(id).map(|one| one.name.clone()),
+            Which::New => None,
+        };
         match logic::save(&self.assistants.store, &form, &fields, &host) {
             Ok(id) => {
                 self.assistants.forget();
+                if let Some(was) = was {
+                    let now = self.assistants.store.read().get(&id).map(|one| one.name.clone());
+                    if let Some(now) = now {
+                        self.rename_assistant_tabs(&id, &was, &now, cx);
+                    }
+                }
                 // An assistant that is left allowed in no Project is given its folder of its own. Where that cannot be done it was written all the same: the sheet stays with what was typed and says why,
                 // and the next press goes on with THIS assistant, so that no second one is made and no Project that the person did not name is allowed in its place.
                 if let Err(fault) = self.assistant_settle_home(&id) {
