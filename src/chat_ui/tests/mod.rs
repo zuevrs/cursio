@@ -17,6 +17,8 @@ mod draft_read_order;
 mod draft_front_paths;
 // The messages that waited when a switch broke a turn off join the Thread's own words, read the way a Thread reads them: its pane's number before the session's key.
 mod waiting_carry_order;
+// The same, for what the draft held: its words to the byte, its chips on the same letters, the pictures that a message placed in its words as chips at their places, and every file.
+mod waiting_carry_exact;
 mod prompt_walk;
 // The Thread's words in the language of the window: the text that a const holds, a sentence with holes, a counted noun, and the names that never stand behind the language.
 mod language_thread_words;

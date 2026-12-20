@@ -817,6 +817,10 @@ impl ChatView {
     /// draft is written under the keys that the Thread reads it by, the session's as well where the session is known (`carry_screen_words`), and the Thread that comes back finds the words
     /// in its field where it finds any draft. What the draft holds is read the way a Thread reads its own (`own_first`): the number of the pane, which `carry_draft` has just put this Thread's words under,
     /// before the session's key, which a Thread of the same session that wrote it later holds the words of.
+    ///
+    /// The messages come back as `take_back_waiting` has them (`merged_waiting`): the indent of the first line of a message is kept, and a picture that a message placed in its words is a chip at its place. What
+    /// the draft holds stays as it was, to the byte, and its chips and the places of its words move on with what came in front of them (`draft_waiting::put_first`). Nothing is written where nothing came,
+    /// and a draft that cannot be written is left as it was.
     pub(crate) fn carry_waiting_messages(machine: &str, to: u32, session: Option<&str>, waiting: &[(String, Vec<String>)]) {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
             return;
@@ -826,19 +830,12 @@ impl ChatView {
             keys.push(format!("chat-session:{machine}:{session}"));
         }
         keys.push(pane_draft_key(machine, to));
-        let mut draft = crate::scrollsave::read_chat_draft_in(&state_dir, &own_first(&keys)).unwrap_or_default();
-        let mut paragraphs: Vec<&str> = waiting.iter().map(|(words, _)| words.trim()).filter(|words| !words.is_empty()).collect();
-        if !draft.text.trim().is_empty() {
-            paragraphs.push(draft.text.trim_end());
-        }
-        let mut files: Vec<String> = Vec::new();
-        for path in waiting.iter().flat_map(|(_, files)| files.iter()).chain(draft.files.iter()) {
-            if !files.contains(path) {
-                files.push(path.clone());
-            }
-        }
-        draft.text = paragraphs.join("\n\n");
-        draft.files = files;
+        let saved = crate::scrollsave::read_chat_draft_in(&state_dir, &own_first(&keys)).unwrap_or_default();
+        let (words, places) = merged_waiting(waiting);
+        let files: Vec<String> = waiting.iter().flat_map(|(_, files)| files.iter().cloned()).collect();
+        let Some(draft) = draft_waiting::put_first(saved, &words, placing::chips_of(&places), &files) else {
+            return;
+        };
         let _ = crate::scrollsave::write_chat_draft_in(&state_dir, &keys, &draft);
     }
 

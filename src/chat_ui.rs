@@ -257,6 +257,8 @@ mod view_draft;
 // A draft put aside in one slot with Control-S in any Thread, and brought back once the next message is sent.
 mod draft_front;
 mod draft_stash;
+// The messages that waited, put in front of the saved draft of the Thread that takes their place, with every place in it moved on (`carry_waiting_messages`).
+mod draft_waiting;
 // A file that a draft names and that is not there when it comes back stays in the field as a card that says so, and the message does not go without it (`draft_missing.rs`).
 mod draft_missing;
 // Control-G in the field: the words go to the person's own editor and come back (`draft_editor.rs`, `workspace/draft_edit.rs`).

@@ -1,0 +1,144 @@
+//! The messages that waited, put in front of the saved draft of the Thread that takes the place of the one that ended (`ChatView::carry_waiting_messages`). A saved draft is its words, the places of the
+//! chips in them (`SavedChip`: bytes of the words, not letters) and its files. Putting words in front of it moves every place in it by as many bytes as were put there, and changes nothing else: the words
+//! that were there are kept to the byte (no blank line, indent or letter is cut), a chip stays on the same letters, and a file that was there stays. This is plain data, tested with no window.
+
+use crate::scrollsave::{ChatDraft, SavedChip};
+
+/// `saved` with the messages that waited in front of it, or none where there is nothing to put in front. `words` are the messages as one text of paragraphs in the order they were sent (`merged_waiting`);
+/// `chips` are the places of the pictures that stand in them, counted from the start of `words`; `files` are the files that came with the messages, in the order they were sent, which stand before the
+/// files that the draft has, each once.
+///
+/// The draft's own words follow `words` after a blank line, as they were; a draft with nothing but blanks keeps them after `words` without one. A chip of the draft moves by the bytes that came in front of
+/// its words, behind the chips of `words`. The mark of what stood in front of the words (`Front`) described the draft as it was, and no longer fits the words that came before it: it is let go of, and
+/// a reader that finds more files than a field takes puts the ones that find no room aside (`draft_front::place`), so that none is lost with it.
+pub(super) fn put_first(saved: ChatDraft, words: &str, chips: Vec<SavedChip>, files: &[String]) -> Option<ChatDraft> {
+    let mut all: Vec<String> = Vec::new();
+    for path in files.iter().chain(&saved.files) {
+        if !all.contains(path) {
+            all.push(path.clone());
+        }
+    }
+    if words.is_empty() && all == saved.files {
+        return None;
+    }
+    let mut draft = saved;
+    draft.files = all;
+    if words.is_empty() {
+        return Some(draft);
+    }
+    let own = std::mem::take(&mut draft.text);
+    let blank = own.trim().is_empty();
+    let moved = words.len() + if blank { 0 } else { 2 };
+    draft.text = if blank { format!("{words}{own}") } else { format!("{words}\n\n{own}") };
+    let mut places = chips;
+    places.extend(std::mem::take(&mut draft.chips).into_iter().map(|chip| SavedChip { start: chip.start + moved, end: chip.end + moved, ..chip }));
+    draft.chips = places;
+    draft.front = None;
+    Some(draft)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scrollsave::Front;
+
+    fn chip(start: usize, end: usize, id: &str) -> SavedChip {
+        SavedChip { start, end, id: id.into(), label: id.into() }
+    }
+
+    fn draft(text: &str, files: &[&str]) -> ChatDraft {
+        ChatDraft { text: text.into(), files: files.iter().map(|file| file.to_string()).collect(), ..Default::default() }
+    }
+
+    fn names(files: &[&str]) -> Vec<String> {
+        files.iter().map(|file| file.to_string()).collect()
+    }
+
+    #[test]
+    fn a_chip_of_the_draft_stays_on_its_letters_when_words_come_in_front() {
+        let mut saved = draft("look at @src/lib.rs now", &[]);
+        saved.chips = vec![chip(8, 19, "file:/p/src/lib.rs")];
+        let after = put_first(saved, "first", Vec::new(), &[]).unwrap();
+        assert_eq!(after.text, "first\n\nlook at @src/lib.rs now");
+        assert_eq!(after.chips, vec![chip(15, 26, "file:/p/src/lib.rs")]);
+        assert_eq!(&after.text[15..26], "@src/lib.rs");
+    }
+
+    #[test]
+    fn the_words_of_the_draft_are_kept_to_the_byte() {
+        let after = put_first(draft("  indented line\n  second\n\n", &[]), "first", Vec::new(), &[]).unwrap();
+        assert_eq!(after.text, "first\n\n  indented line\n  second\n\n");
+    }
+
+    #[test]
+    fn a_draft_of_blanks_keeps_them_after_the_words_and_takes_no_blank_line() {
+        let after = put_first(draft("  \n", &[]), "first", Vec::new(), &[]).unwrap();
+        assert_eq!(after.text, "first  \n");
+        let nothing = put_first(draft("", &[]), "first", Vec::new(), &[]).unwrap();
+        assert_eq!(nothing.text, "first");
+    }
+
+    #[test]
+    fn places_are_bytes_and_not_letters() {
+        let words = "h\u{e9}llo \u{2713} \u{65e5}\u{672c}\u{8a9e}";
+        let mut saved = draft("caf\u{e9} \u{2615} @\u{fc}", &[]);
+        let at = "caf\u{e9} \u{2615} ".len();
+        saved.chips = vec![chip(at, at + "@\u{fc}".len(), "mention")];
+        let after = put_first(saved, words, Vec::new(), &[]).unwrap();
+        assert_eq!(&after.text[after.chips[0].start..after.chips[0].end], "@\u{fc}");
+        assert_eq!(after.chips[0].start, at + words.len() + 2);
+    }
+
+    #[test]
+    fn the_chips_of_the_messages_stand_before_the_chips_of_the_draft_each_where_it_was() {
+        let mut saved = draft("typed [Attachment]", &["/w/own.png"]);
+        saved.chips = vec![chip(6, 18, "attach:/w/own.png")];
+        let words = "see [Attachment]";
+        let after = put_first(saved, words, vec![chip(4, 16, "attach:/w/a.png")], &names(&["/w/a.png"])).unwrap();
+        assert_eq!(after.text, "see [Attachment]\n\ntyped [Attachment]");
+        assert_eq!(after.chips, vec![chip(4, 16, "attach:/w/a.png"), chip(24, 36, "attach:/w/own.png")]);
+        assert!(after.chips.iter().all(|chip| &after.text[chip.start..chip.end] == "[Attachment]"));
+        assert_eq!(after.files, ["/w/a.png", "/w/own.png"]);
+    }
+
+    #[test]
+    fn a_file_is_there_once_the_files_of_the_messages_first_and_the_ones_of_the_draft_after_them() {
+        let saved = draft("typed", &["/w/own1.txt", "/w/q3.txt", "/w/own2.txt"]);
+        let waiting: Vec<String> = (1..=9).map(|n| format!("/w/q{n}.txt")).collect();
+        let after = put_first(saved, "one", Vec::new(), &waiting).unwrap();
+        let mut want = waiting.clone();
+        want.extend(["/w/own1.txt".to_string(), "/w/own2.txt".to_string()]);
+        assert_eq!(after.files, want, "none is let go of for the most that a message carries: that is the field's to say");
+    }
+
+    #[test]
+    fn words_that_are_not_there_leave_the_draft_as_it_was_and_only_files_come_in_front_of_its_files() {
+        let mut saved = draft("typed", &["/w/own.txt"]);
+        saved.chips = vec![chip(0, 5, "mention")];
+        saved.front = Some(Front { text: "typed".into(), files: names(&["/w/own.txt"]) });
+        assert_eq!(put_first(saved.clone(), "", Vec::new(), &[]), None, "nothing to put in front: nothing to write");
+        assert_eq!(put_first(saved.clone(), "", Vec::new(), &names(&["/w/own.txt"])), None, "a file that the draft has is not put in front of itself");
+        let files_only = put_first(saved, "", Vec::new(), &names(&["/w/x.txt"])).unwrap();
+        assert_eq!((files_only.text.as_str(), files_only.files), ("typed", names(&["/w/x.txt", "/w/own.txt"])), "the words are the draft's, the files stand in front");
+        assert_eq!(files_only.chips, vec![chip(0, 5, "mention")], "and no place moved");
+    }
+
+    #[test]
+    fn the_mark_of_what_stood_in_front_is_let_go_of_with_words_that_came_before_it() {
+        let mut saved = draft("aside\n\nown", &["/w/a.txt", "/w/b.txt"]);
+        saved.front = Some(Front { text: "aside".into(), files: names(&["/w/a.txt"]) });
+        let after = put_first(saved, "first", Vec::new(), &[]).unwrap();
+        assert_eq!(after.front, None);
+        assert_eq!(after.text, "first\n\naside\n\nown");
+        assert_eq!(after.files, ["/w/a.txt", "/w/b.txt"], "no file is let go of with it");
+    }
+
+    #[test]
+    fn what_the_draft_holds_besides_its_words_stays() {
+        let mut saved = draft("typed", &[]);
+        saved.edits = vec![crate::scrollsave::SavedEdit::default()];
+        let after = put_first(saved.clone(), "first", Vec::new(), &[]).unwrap();
+        assert_eq!(after.edits, saved.edits);
+        assert_eq!(after.open_edit, saved.open_edit);
+    }
+}
