@@ -37,6 +37,13 @@ impl Workspace {
         terminal.cwd.as_deref().and_then(|cwd| self.home_name_of(cwd)).or_else(|| terminal.folder())
     }
 
+    /// What a card of the agents calls the folder that a grant keeps as text (`folder`): the name the assistant has now for the folder that Cursio made for it alone, else the last part of the
+    /// path, as the card always said it. None where the path has no last part.
+    pub(super) fn folder_leaf_named(&self, folder: &str) -> Option<String> {
+        let path = Path::new(folder);
+        self.home_name_of(path).or_else(|| path.file_name().map(|name| name.to_string_lossy().into_owned()).filter(|name| !name.is_empty()))
+    }
+
     /// The assistants, archived ones too, each by its id with the name it has now: what the one search is given besides the names of the Projects, so that a Thread found in a folder of its own is called by the
     /// assistant's name and not by the leaf of the folder (`Sources::project_name`). Nothing in a window of another Computer.
     pub(super) fn home_names(&self) -> Arc<Vec<(String, String)>> {

@@ -204,6 +204,11 @@ fn the_thread_of_a_helper_in_its_own_folder_says_the_name_it_has_now_and_what_th
     assert!(lead.starts_with("Robin") && !lead.contains("Mira"), "the banner of the Thread begins with the name that the assistant has now: {lead}");
     cx.update(|cx| ws.update(cx, |ws, _| ws.active = ws.tab_of_pane(HELD).expect("the tab of its Thread")));
     assert_eq!(ws.read_with(cx, |ws, cx| ws.quick_project(cx)).as_deref(), Some("Robin"), "and the quick-entry bar says the same of the folder it starts in");
+    // The card that asks whether the assistant may hand work out keeps the folder as text, and says it in the same words: the name for this one, the last part for any other.
+    let leaf = |cx: &mut TestAppContext, folder: &str| ws.read_with(cx, |ws, _| ws.folder_leaf_named(folder));
+    assert_eq!(leaf(cx, &home).as_deref(), Some("Robin"), "the grant's folder is called by the assistant that has it");
+    assert_eq!(leaf(cx, "/work/api").as_deref(), Some("api"), "any other folder by its last part");
+    assert_eq!(leaf(cx, "/").as_deref(), None, "a path with no last part says nothing, and the card keeps the whole path");
 
     // Any other folder is told by its last part, as it was; so is this one when its assistant is let go of.
     cx.update(|cx| ws.read(cx).panes[&HELD].terminal.clone().update(cx, |terminal, _| terminal.cwd = Some(std::path::PathBuf::from("/work/api"))));
@@ -215,4 +220,5 @@ fn the_thread_of_a_helper_in_its_own_folder_says_the_name_it_has_now_and_what_th
     store.let_go(&id, revision).expect("let go of");
     changed(cx, &ws);
     assert_eq!(word(cx).as_deref(), Some("Mira"), "nobody is left to ask: the folder says what the disk says");
+    assert_eq!(leaf(cx, &home).as_deref(), Some("Mira"), "and so does the card of a grant that was given in it");
 }

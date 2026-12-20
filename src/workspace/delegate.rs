@@ -660,7 +660,7 @@ impl Workspace {
                 .chain(preview.files().iter().enumerate().map(|(at, one)| DelegatePiece { id: format!("f{at}"), kind: DelegateKind::File, label: one.path.clone(), lines: Vec::new(), out: false }))
                 .collect(),
         };
-        let folder = Path::new(preview.folder()).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| preview.folder().to_string());
+        let folder = self.folder_leaf_named(preview.folder()).unwrap_or_else(|| preview.folder().to_string());
         let mode = Cards::mode_for(&preview.executor().agent, preview.access()).ok().map(|mode| mode.name.to_string());
         let notice = extra.and_then(|extra| extra.notice.clone()).or(note.map(|note| tr_f!("The last try came to nothing: {why}", why = note)));
         Some(DelegateOffer {
@@ -695,7 +695,7 @@ impl Workspace {
     /// The name of the folder of a Project that the assistant `owner` was allowed in. The preview of a yes is let go of once the Thread is there, so a yes that was given and the rule made of it
     /// are named by the folder that the assistant was allowed in; the folder of a preview that is still held is the second choice.
     fn delegate_project_name(&self, owner: &AssistantId, project: &ProjectId, shown: Option<&str>) -> String {
-        let named = |folder: &str| Path::new(folder).file_name().map(|name| name.to_string_lossy().into_owned()).filter(|name| !name.is_empty());
+        let named = |folder: &str| self.folder_leaf_named(folder);
         let people = self.delegate.stores.people.read();
         people
             .get(owner)
