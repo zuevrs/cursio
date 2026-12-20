@@ -292,7 +292,6 @@ fn words_that_cut_a_fenced_block_in_two_get_no_fence_and_the_bar_has_no_code_lit
 fn a_stroke_that_would_join_a_run_of_the_same_stroke_beside_it_is_not_written() {
     // `2*3*4` and the like are words of arithmetic and globs: a mark at their edge would make `***` of them, which no reader takes as it was written.
     for (before, mark) in [
-        ("«snake_case and 2»*3*4", Mark::Bold),
         ("«snake_case and 2»*3*4", Mark::Italic),
         ("a ~~b~~«c»", Mark::Strike),
         ("`x`«y»", Mark::Code),
@@ -303,6 +302,11 @@ fn a_stroke_that_would_join_a_run_of_the_same_stroke_beside_it_is_not_written() 
     ] {
         assert_eq!(marked(before, mark), NOTHING, "{mark:?} on {before}");
     }
+    // Bold at the edge of an italic is not refused any more (it was, while a run of three stars that may open or close was always read as an opening): the two strokes
+    // of the bold and the first of the italic are a run that closes the bold and opens the italic, as the Thread reads it, so the words are bold, the italic is as
+    // it was, and the same command again gives the words back.
+    assert_eq!(marked("«snake_case and 2»*3*4", Mark::Bold), "**«snake_case and 2»***3*4");
+    assert_eq!(marked("**«snake_case and 2»***3*4", Mark::Bold), "«snake_case and 2»*3*4");
     // Where a space or another stroke stands between, the mark goes in as always, and a mark that is a pair round the words goes in round words that another mark is round too.
     assert_eq!(marked("«snake_case and 2» *3*4", Mark::Bold), "**«snake_case and 2»** *3*4");
     assert_eq!(marked("*«i»*", Mark::Bold), "***«i»***");

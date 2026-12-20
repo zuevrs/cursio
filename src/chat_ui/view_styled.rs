@@ -4,6 +4,11 @@
 //! to leave out of its drawing, what to draw the words with and the grounds to lay behind whole lines (`kit::give`). That needs a text field that can do those things, which the kit the
 //! program is built on does not (`DRAWS`): without the feature `kit-styles` nothing is given, the draft is drawn as the Markdown it is and the choice of a look is not offered.
 //!
+//! `kit::give` calls three methods that the locked kit (`gpui-base` 0.8.1) has on no `TextareaState`: `set_hidden_ranges` (a byte range that takes no width in the wrapper and in the rows),
+//! `set_decorations` (the looks of the words) and `set_range_decorations` (a band behind whole lines, in a `RangeDecorationStyle` that has `Fill` and `Frame` and no band or bar). The kit has
+//! the two decorations only as `create_decorations_collection` and `create_range_decorations_collection` of an `EditorMode`, and nothing that hides a range. `gpui-base` 0.10.0 has
+//! `set_decorations` for the textarea and still neither of the others, and it needs `gpui-pre` 0.3.12 where this program is locked to 0.3.10: no release of the kit is enough on its own.
+//!
 //! The keys that go by a letter or a word go by what is seen. The field steps by one `char`, so a step may end inside the stars of a mark, or on the offset that stands at the place where
 //! the caret began: it is let go on to the field's own handler and, once it has run, sent again in this turn of the window until the end stands at another place of the screen
 //! (`draft_hop`, the way `whole_letters` goes on over a letter of several chars). Backspace and Delete select the one letter that is seen, with the stars of a mark that it was the last

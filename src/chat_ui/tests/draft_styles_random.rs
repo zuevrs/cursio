@@ -87,6 +87,7 @@ fn check(text: &str, tokens: &[Range<usize>]) {
         }
     }
     // settled
+    assert_eq!(styled.settled(0..len), 0..len, "{}", why("everything selected is not the whole text"));
     for &a in &places {
         for &b in &places {
             if a > b {

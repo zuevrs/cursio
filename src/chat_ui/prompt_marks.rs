@@ -374,6 +374,13 @@ fn code_spans(text: &str, range: &Range<usize>) -> Vec<Span> {
     out
 }
 
+/// Whether byte `at` is in one of `code`, the runs of code of a line, which come in the order of the text and never overlap. A line of thousands of them is read at
+/// every key, so this is a search and no scan.
+fn within(code: &[Span], at: usize) -> bool {
+    let next = code.partition_point(|span| span.close.end <= at);
+    code.get(next).is_some_and(|span| span.open.start <= at)
+}
+
 /// One stroke of a mark that may open it or close it, by what stands round it.
 struct Token {
     mark: Mark,
@@ -382,14 +389,43 @@ struct Token {
     closes: bool,
 }
 
+/// Whether a run of `stroke` that has `before` on its left and `after` on its right may open a mark and may close one, as the text view of the Thread reads Markdown
+/// (the `markdown` crate): it opens before a word and closes after one, and a sign beside it (a bracket, a quote, a full stop) only lets it open when a space or a sign
+/// stands on the other side, so the stars of `f(*args, **kwargs)` are stars and those of `**"quoted"**` and of `(**b**)` are marks; stars beside a `~` or an underscore
+/// may open and close anyway (`**~~x~~**`). The two ends of the line count as spaces. Only the signs of ASCII are signs here: those of another script read as letters,
+/// which can only make more of a mark, as the field has always done.
+fn flanks(before: Option<char>, after: Option<char>, stroke: u8) -> (bool, bool) {
+    let space = |c: Option<char>| c.is_none_or(char::is_whitespace);
+    let sign = |c: Option<char>| c.is_some_and(|c| c.is_ascii_punctuation());
+    let stroked = |c: Option<char>| stroke == b'*' && matches!(c, Some('*' | '_' | '~'));
+    let opens = (!space(after) && (!sign(after) || space(before) || sign(before))) || stroked(after);
+    let closes = (!space(before) && (!sign(before) || space(after) || sign(after))) || stroked(before);
+    (opens, closes)
+}
+
+/// What a stroke does to the marks that are open: it closes the last one of its mark that it may close, and what was opened after that one and never closed is not a mark;
+/// where it closes none, and may open one, it is opened.
+fn deal(token: Token, open: &mut Vec<Token>, spans: &mut Vec<Span>) {
+    if token.closes
+        && let Some(found) = open.iter().rposition(|before| before.mark == token.mark)
+    {
+        let opener = open.remove(found);
+        open.truncate(found);
+        spans.push(Span { mark: token.mark, open: opener.at, close: token.at });
+    } else if token.opens {
+        open.push(token);
+    }
+}
+
 /// The marks of a line that pair up, code included. A mark opens before a word and closes after one, and what opens last closes first.
 fn spans_in(text: &str, range: &Range<usize>) -> Vec<Span> {
     let code = code_spans(text, range);
     let words = &text[range.clone()];
     let bytes = words.as_bytes();
     let base = range.start;
-    let in_code = |at: usize| code.iter().any(|span| span.open.start <= base + at && base + at < span.close.end);
-    let mut tokens = Vec::new();
+    let in_code = |at: usize| within(&code, base + at);
+    let mut open: Vec<Token> = Vec::new();
+    let mut spans = Vec::new();
     let mut at = 0;
     while at < bytes.len() {
         if in_code(at) {
@@ -400,52 +436,41 @@ fn spans_in(text: &str, range: &Range<usize>) -> Vec<Span> {
             b'\\' => at += 2,
             stroke @ (b'*' | b'~') => {
                 let run = bytes[at..].iter().take_while(|byte| **byte == stroke).count();
-                let opens = words[at + run..].chars().next().is_some_and(|c| !c.is_whitespace());
-                let closes = words[..at].chars().next_back().is_some_and(|c| !c.is_whitespace());
+                let (opens, closes) = flanks(words[..at].chars().next_back(), words[at + run..].chars().next(), stroke);
                 let here = base + at;
                 let token = |mark: Mark, at: Range<usize>| Token { mark, at, opens, closes };
                 match (stroke, run) {
-                    (b'*', 1) => tokens.push(token(Mark::Italic, here..here + 1)),
-                    (b'*', 2) => tokens.push(token(Mark::Bold, here..here + 2)),
-                    // Three stars open both marks or close both, and what opened last closes first.
-                    (b'*', 3) if closes && !opens => {
-                        tokens.push(token(Mark::Bold, here..here + 2));
-                        tokens.push(token(Mark::Italic, here + 2..here + 3));
-                    }
+                    (b'*', 1) => deal(token(Mark::Italic, here..here + 1), &mut open, &mut spans),
+                    (b'*', 2) => deal(token(Mark::Bold, here..here + 2), &mut open, &mut spans),
+                    // Three stars are the strokes of both marks, and what was opened last is closed first: where that is the bold the run is the bold and then the italic
+                    // (`***a***`), and where it is the italic or none is open it is the italic and then the bold, which closes both of `**a *b***` and opens both of `***a***`.
                     (b'*', 3) => {
-                        tokens.push(token(Mark::Italic, here..here + 1));
-                        tokens.push(token(Mark::Bold, here + 1..here + 3));
+                        let bold_last = open.iter().rev().find(|before| matches!(before.mark, Mark::Bold | Mark::Italic)).is_some_and(|before| before.mark == Mark::Bold);
+                        let (first, second) = if closes && bold_last {
+                            (token(Mark::Bold, here..here + 2), token(Mark::Italic, here + 2..here + 3))
+                        } else {
+                            (token(Mark::Italic, here..here + 1), token(Mark::Bold, here + 1..here + 3))
+                        };
+                        deal(first, &mut open, &mut spans);
+                        deal(second, &mut open, &mut spans);
                     }
-                    (b'~', 2) => tokens.push(token(Mark::Strike, here..here + 2)),
+                    (b'~', 2) => deal(token(Mark::Strike, here..here + 2), &mut open, &mut spans),
                     _ => {}
                 }
                 at += run;
             }
             b'<' if words[at..].starts_with("<u>") => {
-                tokens.push(Token { mark: Mark::Underline, at: base + at..base + at + 3, opens: true, closes: false });
+                deal(Token { mark: Mark::Underline, at: base + at..base + at + 3, opens: true, closes: false }, &mut open, &mut spans);
                 at += 3;
             }
             b'<' if words[at..].starts_with("</u>") => {
-                tokens.push(Token { mark: Mark::Underline, at: base + at..base + at + 4, opens: false, closes: true });
+                deal(Token { mark: Mark::Underline, at: base + at..base + at + 4, opens: false, closes: true }, &mut open, &mut spans);
                 at += 4;
             }
             _ => at += 1,
         }
     }
-    let mut spans = code;
-    let mut open: Vec<Token> = Vec::new();
-    for token in tokens {
-        if token.closes
-            && let Some(found) = open.iter().rposition(|before| before.mark == token.mark)
-        {
-            let opener = open.remove(found);
-            // What was opened after it and never closed is not a mark.
-            open.truncate(found);
-            spans.push(Span { mark: token.mark, open: opener.at, close: token.at });
-        } else if token.opens {
-            open.push(token);
-        }
-    }
+    spans.extend(code);
     spans.sort_by_key(|span| span.open.start);
     spans
 }
@@ -454,7 +479,7 @@ fn spans_in(text: &str, range: &Range<usize>) -> Vec<Span> {
 fn links_in(text: &str, range: &Range<usize>) -> Vec<Link> {
     let code = code_spans(text, range);
     let bytes = text.as_bytes();
-    let in_code = |at: usize| code.iter().any(|span| span.open.start <= at && at < span.close.end);
+    let in_code = |at: usize| within(&code, at);
     let mut out = Vec::new();
     let mut at = range.start;
     while at < range.end {
