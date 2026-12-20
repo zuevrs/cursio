@@ -265,7 +265,8 @@ impl ChatView {
         self.held = held;
         // The draft that was put aside in the Thread that went stays aside in this one, as it was: it is set, not joined, so that the Thread that is given its own copy back (`carry_over` read from itself) has it once.
         // The messages that waited come after it (`take_back_waiting`), and what the field has no room for goes after those (`attach_what_fits`).
-        if put_aside.0.is_some() {
+        let had_slot = put_aside.0.is_some();
+        if had_slot {
             self.stash = put_aside.0;
         }
         self.restarting = true;
@@ -287,6 +288,11 @@ impl ChatView {
         });
         self.empty = draft.trim().is_empty();
         self.sync(cx);
+        // The pane that put this Thread back has let go of the saved draft of the one before it, and an empty field makes no change that would save the slot: it is saved now, so that a window that
+        // ends before the next key does not lose what was put aside.
+        if had_slot {
+            self.draft_save_now(cx);
+        }
         // The window is being updated when a Thread is put back (`Workspace::replace_chat_in_pane`), and what the field says of whom the Thread is with is read from that window
         // (`addressee`), which cannot be read while it is updated: the field is told as soon as that update is over, and every frame tells it again.
         cx.defer_in(window, |this, window, cx| this.address(window, cx));

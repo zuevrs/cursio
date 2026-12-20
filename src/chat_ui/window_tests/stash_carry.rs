@@ -6,9 +6,13 @@ use super::stash_overflow::{attached_file, files_named, said, send, slot};
 use super::*;
 use crate::chat_ui::draft_stash::Stash;
 
-/// The Thread that takes the place is a new one: what the old one held is not in it, and it is given the copy.
-fn put_in_a_new_thread(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
+/// The Thread that takes the place is a new one: what the old one held is not in it, and it is given the copy. `forget_saved` is the pane's own step, which lets go of what the old Thread saved
+/// (`Workspace::replace_chat_in_pane`) before it gives the copy.
+fn put_in_a_new_thread(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, forget_saved: bool) {
     let carry = cx.update(|cx| view.read(cx).carry_over(cx));
+    if forget_saved {
+        cx.update(|cx| view.read(cx).draft_forget(cx));
+    }
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             view.stash = None;
@@ -39,7 +43,7 @@ fn a_draft_that_was_put_aside_goes_on_with_the_thread_that_takes_its_place_and_i
     .unwrap();
     let _copy = cx.update(|cx| view.read(cx).carry_over(cx));
     assert_eq!(slot(cx, &view), Some(("put aside".to_string(), aside.clone())), "the Thread that stays where it is keeps its slot: what is carried is a copy");
-    put_in_a_new_thread(cx, handle, &view);
+    put_in_a_new_thread(cx, handle, &view, false);
     assert_eq!(cx.update(|cx| (view.read(cx).draft(cx), view.read(cx).attached())), ("in the field".to_string(), own.clone()), "the field comes with it");
     assert_eq!(slot(cx, &view), Some(("put aside".to_string(), aside.clone())), "and so does what was put aside, whole");
     // The message that is sent from the field carries its own files and none of the draft's, and the draft comes back after it.
@@ -60,7 +64,7 @@ fn the_files_that_a_restart_put_aside_go_on_with_the_next_restart_and_all_sevent
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.take_back_waiting(&waiting, window, cx))).unwrap();
     assert_eq!(slot(cx, &view), Some((String::new(), all[8..].to_vec())));
     // It is started again before anything is sent: what is aside goes on, and the field with it.
-    put_in_a_new_thread(cx, handle, &view);
+    put_in_a_new_thread(cx, handle, &view, false);
     assert_eq!(cx.update(|cx| view.read(cx).attached()), all[..8].to_vec());
     assert_eq!(slot(cx, &view), Some((String::new(), all[8..].to_vec())), "the nine are still aside, in order");
     forget_told();
@@ -87,4 +91,26 @@ fn a_thread_that_is_given_its_own_copy_back_has_the_draft_aside_once_and_one_tha
     // A Thread that is given no draft (the Thread of a fork is: `Default`) keeps the one it has aside.
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.restore_after_restart(Default::default(), Some("a brief".into()), window, cx))).unwrap();
     assert_eq!(slot(cx, &view), Some(("mine".to_string(), file)));
+}
+
+#[gpui_kit::test]
+fn the_draft_that_goes_on_with_the_new_thread_is_on_the_disk_at_once_though_its_field_is_empty(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("stash-carry-saved");
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    let dir = crate::testkit::scratch::dir("stash-carry-saved-files");
+    let aside = files_named(&dir, "s", 2);
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.composer.update(cx, |input, cx| input.set_value("put aside", window, cx));
+            view.attach(&aside.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
+            assert!(view.stash_key(window, cx), "the draft is put aside, and the field is empty");
+        })
+    })
+    .unwrap();
+    // The pane lets go of what the Thread before it saved, and an empty field makes no change that would save the slot of the one that takes its place.
+    let state = crate::scrollsave::draft_state_dir().expect("the test has a folder of its own");
+    put_in_a_new_thread(cx, handle, &view, true);
+    let saved = cx.update(|cx| crate::scrollsave::read_chat_draft_in(&state, &view.read(cx).draft_keys_all(cx)));
+    let saved = saved.expect("the draft that was put aside is saved");
+    assert_eq!((saved.text.as_str(), saved.files), ("put aside", aside), "with its words and its files");
 }
