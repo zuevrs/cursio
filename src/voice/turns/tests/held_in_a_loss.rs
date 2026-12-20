@@ -169,6 +169,21 @@ fn the_words_that_were_kept_by_a_loss_under_the_key_are_let_go_of_when_the_perso
 }
 
 #[test]
+fn the_words_that_were_kept_by_a_loss_under_the_key_can_be_taken_in_hand_and_go_once_when_they_are_sent() {
+    let (mut b, _, second) = gone_on();
+    b.at(3000, Input::MicLost { capture: second, why: gone() });
+    stands_by(&mut b, 4000);
+    assert!(b.at(5000, Input::Edit).is_empty());
+    let shown = b.snap(5000);
+    assert_eq!((shown.phase, shown.kept), (Phase::Editing, None), "they are the message now, and they are not kept a second time");
+    assert_eq!(b.m.unsent().as_deref(), Some(PHRASE));
+    let fx = b.at(5500, Input::Send);
+    assert!(matches!(&fx[..], [Effect::Submit { text, .. }] if text == PHRASE), "{fx:?}");
+    assert!(b.at(5600, Input::Send).is_empty(), "a second press sends nothing");
+    assert_eq!((b.submitted().len(), opened(&b)), (1, 2), "one message, and no microphone was opened over it");
+}
+
+#[test]
 fn words_that_wait_for_an_agent_at_work_are_not_taken_away_by_a_loss_under_the_key() {
     let mut b = Bench::new(Config::default());
     let turn = b.talk(0, 900, "ask the tester to run the checks");
