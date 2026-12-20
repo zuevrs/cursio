@@ -535,6 +535,9 @@ impl Workspace {
         if !super::return_trip::can_go_back(&line, &who) {
             return Err(Refusal::NotOpened);
         }
+        // What the agent last said the Thread's access was is kept for the session under the folder that the Thread works in. The program that is begun in the project looks for it under that folder and
+        // judges what the agent comes up with by it, as it does for a session that it goes back to: the access is not carried by the picks (`commit_continuation`), and the project may word it otherwise.
+        crate::acp::carry_access(&stamp.folder, &place, &stamp.session, &who);
         let (id, terminal, _, _) = self.make_pane_terminal(Some(place.clone()), Some(format!("{line}\r")), None, cx);
         terminal.update(cx, |terminal, _| {
             terminal.copy_dimensions(dims);

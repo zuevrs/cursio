@@ -8,7 +8,10 @@
 //! The access is the agent's `mode` setting, or where the agent names its mode by an id of its own (Droid's `autonomy_level`) the setting of the category `mode`. What the Thread had is the value
 //! that the agent last said of it (`Guard::seen`), and for a Thread that is opened again, or begun in a new session in the place of the one it asked for, the one that was kept on disk under that session
 //! (`scopes/`). When the new session is up and what was asked of it again has been answered, the value that it says is compared with the one the Thread had: by
-//! the id, and by what the card of the agent says of that id (`vendors::power::mode_row`), never by the name, which the agent may change, and never by a guess. What an agent says of its options
+//! the id, and by what the card of the agent says of that id (`vendors::power::mode_row`), never by the name, which the agent may change, and never by a guess. The same id that the agent words
+//! otherwise than it did (another line, with both lines said) is no access that the Thread had: Codex's adapter gives `workspace-write` the same id and name and another line where the folder configures
+//! a sandbox, and the id alone would call it the same. A Thread that goes on in another folder (`Continue in project`) is a program that is begun there for the same session: what the Thread had is
+//! kept for it under that folder before it is begun (`carry_access`), and it is judged as one that is opened again. What an agent says of its options
 //! before it has answered the request for its session is said of a session that is not up (Devin does, for the session it loads and for one it begins): it is no word of what the Thread has, and
 //! is not kept as that (`Guard::begun`). A value that is wider, or that is not known to be as narrow (an id that no row names, or none said at all), holds what would be sent: the messages stay
 //! where they are and are shown waiting, with a line that says what changed, until the person presses Send now on one or picks an access. A narrower value holds nothing and is said. A pick that is wider than
@@ -36,13 +39,34 @@ fn access_of(settings: &[chat::Setting]) -> Option<&chat::Setting> {
 /// The most records that the folder keeps: one for each session that said its access, the oldest go first.
 const KEPT: usize = 256;
 
-/// What an agent said its access is: the id of the value of its `mode` setting and the name that it gave the value. The id is what is compared; the name is what the person reads.
+/// What an agent said its access is: the id of the value of its `mode` setting, the name that it gave the value and the line that it gave it. The id is what is compared, with what the card says of it;
+/// the name is what the person reads. The line is compared only for the same id (`worded_apart`).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Scope {
     /// The agent that said it, as the Thread names it: a record of another agent's is not read.
     agent: String,
     value: String,
     name: String,
+    /// What the agent said the value allows (the line of its row). An adapter that keeps the id and the name of a value and changes what is behind it says so only here: Codex's `workspace-write` under a
+    /// sandbox that the folder configures. A record that was kept before the line was, and a row without one, have none.
+    #[serde(default)]
+    words: String,
+}
+
+/// The most of a line that a record keeps and compares: a row of an agent may carry a long text.
+const MOST_WORDS: usize = 400;
+
+/// Whether the same value was worded differently: both sayings have a line, and it is not the same line. A line that is missing on either side says nothing of what changed.
+fn worded_apart(was: &Scope, now: &Scope) -> bool {
+    !was.words.is_empty() && !now.words.is_empty() && was.words != now.words
+}
+
+/// How a value is named to the person beside the value that it stands against: by its name, and where the other has the same name and the same id, by its line as well, which is what differs.
+fn named_beside(own: &Scope, other: Option<&Scope>) -> String {
+    match other {
+        Some(other) if own.value == other.value && own.name == other.name && worded_apart(own, other) => format!("{} ({})", own.name, own.words),
+        _ => own.name.clone(),
+    }
 }
 
 /// How the access that a session came up with stands against the one the Thread had.
@@ -54,7 +78,7 @@ pub(super) enum Shift {
     Narrower,
     /// Known to be wider.
     Broader,
-    /// Not known: an id that no row of the card names, on either side, or no value said at all.
+    /// Not known: an id that no row of the card names, on either side, no value said at all, or the same value that the agent words otherwise than it did.
     Unclear,
 }
 
@@ -100,6 +124,11 @@ fn words_of(choice: &chat::Choose) -> String {
     if choice.name.trim().is_empty() { choice.value.clone() } else { choice.name.clone() }
 }
 
+/// The line that the agent gave a value, as a record keeps it.
+fn line_of(choice: &chat::Choose) -> String {
+    crate::graphemes::head(choice.note.trim(), MOST_WORDS).to_string()
+}
+
 /// Where the record of the access of a session is kept in the state folder `home`: by the folder and the session.
 fn scope_file(home: &Path, cwd: &Path, session: &str) -> PathBuf {
     let key = format!("scope-session:{}:{session}", cwd.display());
@@ -122,6 +151,43 @@ pub(crate) fn kept_access_in(home: &Path, cwd: &Path, session: &str, agent: &str
 /// `kept_access_in` in the state folder of this computer: what a window asks before it gives a Thread that goes on from another the access that the other had.
 pub(crate) fn kept_access(cwd: &Path, session: &str, agent: &str) -> Option<String> {
     kept_access_in(&crate::config::data_dir(), cwd, session, agent)
+}
+
+/// The ways a folder may be spelled in the key of a record: as it was given, and as the system spells it. A program reads its own working folder, which the system spells with the links resolved, and a
+/// folder that the person picked by a link is named by the link.
+fn spelled(folder: &Path) -> Vec<PathBuf> {
+    let mut spelled = vec![folder.to_path_buf()];
+    if let Ok(real) = std::fs::canonicalize(folder)
+        && real != folder
+    {
+        spelled.push(real);
+    }
+    spelled
+}
+
+/// What `agent` last said the access of the session `session` was in the folder `from`, kept for the same session in the folder `to` of the state folder `home`: a Thread that goes on in another
+/// folder (`Continue in project`) is a program that is begun there for the session, and it looks for what the Thread had under the folder that it works in. It is judged by it as a session that is gone back to is.
+/// True where the record was there and is kept under the new folder; nothing is copied where `agent` kept none for the session in `from`, and a record that was kept under `to` already is written over.
+pub(crate) fn carry_access_in(home: &Path, from: &Path, to: &Path, session: &str, agent: &str) -> bool {
+    let Some(record) = spelled(from).iter().find_map(|folder| read_scope(&scope_file(home, folder, session), agent)) else { return false };
+    let Ok(bytes) = serde_json::to_vec(&record) else { return false };
+    let mut kept = false;
+    for folder in spelled(to) {
+        let path = scope_file(home, &folder, session);
+        // Written on the window's own thread, which does not wait for the disk: a record that a power cut leaves empty is no record, and the Thread is then judged by nothing, as it was.
+        if crate::atomic_file::write_quick(&path, &bytes, crate::atomic_file::Mode::Exact(0o600)).is_ok() {
+            kept = true;
+        }
+    }
+    if let Some(folder) = scope_file(home, to, session).parent() {
+        prune(folder);
+    }
+    kept
+}
+
+/// `carry_access_in` in the state folder of this computer: what the window asks before it begins the program that goes on in another folder.
+pub(crate) fn carry_access(from: &Path, to: &Path, session: &str, agent: &str) -> bool {
+    carry_access_in(&crate::config::data_dir(), from, to, session, agent)
 }
 
 /// The records past `KEPT`, the oldest, are taken away.
@@ -153,7 +219,12 @@ impl Engine {
     fn access_now(&self) -> Option<Scope> {
         let setting = access_of(&self.settings)?;
         let choice = setting.choices.iter().find(|choice| choice.value == setting.current)?;
-        Some(Scope { agent: self.who.clone(), value: choice.value.clone(), name: words_of(choice) })
+        Some(self.scope_of(choice))
+    }
+
+    /// A value of the access as this Thread's agent says it: its id, its name and its line.
+    fn scope_of(&self, choice: &chat::Choose) -> Scope {
+        Scope { agent: self.who.clone(), value: choice.value.clone(), name: words_of(choice), words: line_of(choice) }
     }
 
     /// Whether a change of the access waits for the agent's answer: the setting says what was asked then, and not yet what the agent holds.
@@ -162,12 +233,13 @@ impl Engine {
         self.changes.values().any(|change| !change.taken_back && (change.id == ACCESS || Some(change.id.as_str()) == own))
     }
 
-    /// How `now` stands against `was`, by the ids and by the rows of the card. The same id is the same, whatever the card knows of it. Two ids that the card names are as the card ranks them. Anything
-    /// else, a name that was changed included, is not known to be narrower.
+    /// How `now` stands against `was`, by the ids and by the rows of the card. The same id is the same, whatever the card knows of it, unless the agent words it otherwise than it did: an adapter that
+    /// keeps the id and the name of a value and changes what is behind it says so only in its line, and that is no value that the Thread had. Two ids that the card names are as the card ranks them.
+    /// Anything else, a name that was changed included, is not known to be narrower.
     fn scope_shift(&self, was: &Scope, now: Option<&Scope>) -> Shift {
         let Some(now) = now else { return Shift::Unclear };
         if was.value == now.value {
-            return Shift::Same;
+            return if worded_apart(was, now) { Shift::Unclear } else { Shift::Same };
         }
         let level = |value: &str| self.vendor().and_then(|card| mode_row(card, value)).map_or(Level::Unknown, |row| row.level);
         let (before, after) = (level(&was.value), level(&now.value));
@@ -322,18 +394,20 @@ impl Engine {
     /// The Thread says what changed: a line in red where it holds what would be sent, a quiet one where it only tells.
     fn scope_say(&mut self, was: &Scope, now: Option<&Scope>, holds: bool, out: &mut Vec<Out>) {
         let who = self.who.clone();
+        // A value that the agent worded otherwise is named with its two lines, or the sentence would say that the access is the one it had.
+        let was_named = named_beside(was, now);
         let words = match (now, holds) {
             (Some(now), true) => tr_f!(
                 "{who} now works in {now}; it had {was}. Nothing is sent until you press Send now on a message that waits, or pick an access.",
                 who = who,
-                now = now.name,
-                was = was.name
+                now = named_beside(now, Some(was)),
+                was = was_named
             ),
-            (Some(now), false) => tr_f!("{who} now works in {now}; it had {was}.", who = who, now = now.name, was = was.name),
+            (Some(now), false) => tr_f!("{who} now works in {now}; it had {was}.", who = who, now = named_beside(now, Some(was)), was = was_named),
             (None, _) => tr_f!(
                 "{who} does not say what access it has now; it had {was}. Nothing is sent until you press Send now on a message that waits, or pick an access.",
                 who = who,
-                was = was.name
+                was = was_named
             ),
         };
         let shown = if holds { format!("{} {words}", self.look.red("\u{2717}")) } else { self.look.dim(&format!("\u{b7} {words}")) };
@@ -350,7 +424,7 @@ impl Engine {
         }
         let chosen = access_of(&self.settings).filter(|setting| setting.id == id).and_then(|setting| setting.choices.iter().find(|choice| choice.value == value));
         let Some(choice) = chosen else { return };
-        let picked = Scope { agent: self.who.clone(), value: choice.value.clone(), name: words_of(choice) };
+        let picked = self.scope_of(choice);
         // What the Thread had before the pick: what an earlier pick that the agent has not answered stood over, else what it had when the session was made again, else what the agent last said.
         let had = self.scope.picked_over.take().or_else(|| self.scope.restoring.clone()).or_else(|| self.scope.seen.clone());
         self.scope.picked_over = had.filter(|had| self.scope_shift(had, Some(&picked)) == Shift::Broader);
@@ -385,7 +459,7 @@ impl Engine {
         // where the chip showed a wider access than the Thread had before it: the agent was in it, and the Thread was held at what it had.
         asked.sort_unstable_by_key(|(call, _, _, _)| *call);
         let (Some((_, shown, _, _)), Some((_, _, picked, _))) = (asked.first(), asked.last()) else { return };
-        let named = |value: &str| Scope { agent: self.who.clone(), value: value.to_string(), name: String::new() };
+        let named = |value: &str| Scope { agent: self.who.clone(), value: value.to_string(), name: String::new(), words: String::new() };
         let wider = self.scope.picked_over.is_some() || !matches!(self.scope_shift(&named(shown), Some(&named(picked))), Shift::Same | Shift::Narrower);
         if !wider {
             return;

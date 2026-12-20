@@ -456,6 +456,8 @@ impl Engine {
         // What the table says of this agent, and over it what the agent says now (`vendors::thread_caps`): the controls that follow are drawn by that.
         self.caps = crate::vendors::thread_caps::Run::of_card(self.vendor().map(|card| card.id));
         self.caps.at_initialize(&result);
+        // A doubt of an empty list is the program's that said it: the one that is begun again has said no list that was not believed yet, so its first empty one is held as any first one is (`list_holds`).
+        self.list_doubts = list_holds::Doubts::default();
         let can = result.get("agentCapabilities").unwrap_or(&Value::Null);
         self.can_load = can.get("loadSession").and_then(Value::as_bool).unwrap_or(false);
         self.can_resume = can.get("sessionCapabilities").and_then(|sessions| sessions.get("resume")).is_some_and(|resume| !resume.is_null());

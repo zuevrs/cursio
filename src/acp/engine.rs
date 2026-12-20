@@ -133,8 +133,11 @@ pub(crate) use self::own_log::{folders_here, lines_seen};
 // What the agent of a Thread last said its access was, which the window that gives a Thread that goes on from another no more than that asks for (`workspace::fork_carry`); the session server, which has no window, does not.
 #[allow(unused_imports)]
 pub(crate) use self::scope::kept_access;
+// What the Thread had is kept for its session under the folder that a Thread goes on in, which is where the program begun there reads it (`workspace::thread_attach`); the session server, which has no window, does not.
+#[allow(unused_imports)]
+pub(crate) use self::scope::carry_access;
 #[cfg(test)]
-pub(super) use self::scope::kept_access_in;
+pub(super) use self::scope::{carry_access_in, kept_access_in};
 // The holder of an adapter that is held ahead of a Thread and the Thread that takes it (`acp::warm`) say the same first line, and read it by this name.
 pub(crate) use self::session::first_request;
 #[cfg(all(test, unix))]
