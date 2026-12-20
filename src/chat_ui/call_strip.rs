@@ -219,9 +219,22 @@ fn ways_of(snapshot: &Snapshot) -> Vec<Pressing> {
 }
 
 /// Whether a notice says why words did not go, or what befell the way that they were to be said or sent (a microphone that went or was taken, a leave to listen that was taken back): the words
-/// are shown with it (`with_kept`). A short notice of anything else (nothing was heard, the sound is too faint) is shown alone, and the words are shown again when it is gone.
+/// are shown with it (`with_kept`). A short notice of anything else (nothing was heard, the sound is too faint) is shown alone, and the words are shown again when it is gone; over a conversation that
+/// stands still it is not shown at all, since the reason for the pause is (`stood_it_still`).
 fn tells_of_kept(notice: &Notice) -> bool {
     matches!(notice, Notice::NotSent(_) | Notice::Uncertain | Notice::Failed(_) | Notice::MicTaken | Notice::AccessAsked)
+}
+
+/// Whether a notice is what stood the conversation still, and says so in the words of the system or of the Thread: a microphone that went or a leave that was taken back, words that may or may not
+/// have gone, words that a Thread which is not the call's refused. Any other notice (a talk that was not recognized, a sound that was too faint, words that waited for an agent at work) is older than
+/// the pause or has nothing to do with it, and never hides it. A window that was left, a machine that slept, a pause that was asked for and a reply that was lost have no notice of their own.
+fn stood_it_still(notice: &Notice, why: Pause) -> bool {
+    match why {
+        Pause::Device | Pause::Permission => matches!(notice, Notice::Failed(_)),
+        Pause::Uncertain => matches!(notice, Notice::Uncertain | Notice::NotSent(_)),
+        Pause::Target | Pause::Link => matches!(notice, Notice::NotSent(_)),
+        Pause::Person | Pause::Inactive | Pause::Sleep | Pause::ReplyLost => false,
+    }
 }
 
 /// A reason that the line under the head gives, with the words that did not go under it where there are any, so that what `Discard` would let go of is in sight beside the reason: words that are
@@ -236,8 +249,9 @@ fn with_kept(reason: String, snapshot: &Snapshot, width: f32) -> String {
 /// The line under the head of a conversation that goes, and whether it is a warning.
 fn said_of(model: &Model, snapshot: &Snapshot, width: f32) -> (String, bool) {
     let agent = model.agent.as_str();
-    // What did not go, why the conversation stands still, and what the agent asks on the screen are what the person has to know first.
-    if let Some(notice) = &snapshot.notice {
+    // What did not go, why the conversation stands still, and what the agent asks on the screen are what the person has to know first. A conversation that stands still says why before any notice that
+    // is not the very thing that stood it still (`stood_it_still`): a frame of it must be able to tell a window that was left from a pause that was asked for.
+    if let Some(notice) = snapshot.notice.as_ref().filter(|notice| !matches!(snapshot.phase, Phase::Paused(why) if !stood_it_still(notice, why))) {
         let line = call_panel::notice_words(notice, agent);
         return if tells_of_kept(notice) { (with_kept(line, snapshot, width), true) } else { (line, true) };
     }

@@ -24,8 +24,9 @@ impl Machine {
             Phase::Idle | Phase::Listening | Phase::Finalizing | Phase::Pending => {}
             // Words that may or may not have gone: they are the person's to write again, and nothing was sent a second time.
             Phase::Paused(Pause::Uncertain) if self.kept.is_some() => {}
-            // Words that were kept when the microphone went or the leave to listen was taken back: the person writes them over, and it opens no microphone (`Snapshot::can_edit` is the same rule).
-            Phase::Paused(Pause::Device | Pause::Permission) if self.kept.is_some() => {}
+            // Words that were kept when the microphone went, the leave to listen was taken back, the window was left or the machine slept: the person writes them over, and it opens no microphone
+            // (`Snapshot::can_edit` is the same rule).
+            Phase::Paused(Pause::Device | Pause::Permission | Pause::Inactive | Pause::Sleep) if self.kept.is_some() => {}
             _ => return,
         }
         let msg = match self.kept.take() {

@@ -85,7 +85,7 @@ pub enum Notice {
     HeardNothing,
     /// The key was let go before there was time to say anything.
     TooShort,
-    /// The recognizer did not give its last words in time: what it had was dropped, not sent.
+    /// The recognizer did not give its last words in time: what it had was not sent, and where no message is put together it is kept as text to write over (`KeptWhy::Partial`).
     DidNotFinish,
     /// Hands-free gave up for want of anything said.
     Silence,
@@ -426,13 +426,14 @@ pub struct Snapshot {
 
 impl Snapshot {
     /// Whether there is something said, waiting or not sent that the person may take into their own hands as a message (`Input::Edit`): the phrase that is being said (its words are shown), the one
-    /// that waits to go, and words that did not go, among them those that were kept when the microphone went or the leave to listen was taken back, where the conversation stands still. The engine
-    /// begins a message in exactly these places (`begin_edit`) and the strip offers it in these and no others. Taking the words in hand opens no microphone.
+    /// that waits to go, and words that did not go, among them those that were kept when the microphone went, the leave to listen was taken back, the window was left or the talk ended with nothing
+    /// to say, where the conversation stands still. The first words of a talk that were kept (`KeptWhy::Partial`) are offered while the call listens again, as nothing else would give them back
+    /// once it does. The engine begins a message in exactly these places (`begin_edit`) and the strip offers it in these and no others. Taking the words in hand opens no microphone.
     pub fn can_edit(&self) -> bool {
         match self.phase {
             Phase::Pending => true,
-            Phase::Listening | Phase::Finalizing => !self.words.trim().is_empty(),
-            Phase::Idle | Phase::Paused(Pause::Uncertain | Pause::Device | Pause::Permission) => self.kept.is_some(),
+            Phase::Listening | Phase::Finalizing => !self.words.trim().is_empty() || self.kept.as_ref().is_some_and(|kept| kept.why == KeptWhy::Partial),
+            Phase::Idle | Phase::Paused(Pause::Uncertain | Pause::Device | Pause::Permission | Pause::Inactive | Pause::Sleep) => self.kept.is_some(),
             _ => false,
         }
     }

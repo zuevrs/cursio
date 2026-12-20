@@ -654,6 +654,13 @@ impl Machine {
         if self.phase == Phase::Speaking {
             self.silence_quietly(now, fx);
         }
+        // A window that is left, or a machine that goes to sleep, stands the call still without the person having asked for it, and the talk that was open is not taken away with it without a trace: what
+        // was said in full is kept as words that did not go are, and what a recognizer had made of the first words is kept as text to write over by hand; a talk that is part of a message that is
+        // put together puts what it had heard into it, as when the microphone goes (`mic_lost`). Nothing is sent by it, and the person's own Pause keeps nothing: they asked for the stop.
+        if matches!(why, Pause::Inactive | Pause::Sleep) {
+            self.keep_what_was_said_in_full("");
+            self.put_what_was_heard_in_the_message();
+        }
         self.drop_capture(fx);
         self.armed = false;
         self.reopen_at = None;
@@ -863,6 +870,9 @@ impl Machine {
                 self.commit(text, now, fx)
             }
             None => {
+                // The recognizer ended with nothing to say, and what it had heard before is no phrase and is never sent. It is the person's still, and it is kept as text to write over by hand
+                // (`KeptWhy::Partial`), so that a talk that ends empty never takes the first words of it away without a trace.
+                self.keep_as_heard(&cap.words);
                 // What it comes to is what the microphone gave, and nothing is guessed: no sound, too little of it, or sound and no words (`evidence`). A microphone that was never opened gave nothing to read.
                 let notice = if cap.unopened { Notice::HeardNothing } else { cap.evidence.without_words(now.saturating_duration_since(cap.opened)) };
                 self.tell(notice, now);
@@ -985,6 +995,10 @@ impl Machine {
         let Some(cap) = self.cap.as_ref() else { return };
         let evidence = cap.evidence;
         self.adopted_failed(id, &why);
+        // A recognizer that failed after the first words took no phrase with it that was whole, and what it had made so far is the person's: it is kept, and never sent (`mic_lost` is the same).
+        self.keep_what_was_said_in_full(&why);
+        self.keep_what_was_said_under_the_key(&why);
+        self.put_what_was_heard_in_the_message();
         self.drop_capture(fx);
         if quiet && self.phase == Phase::Listening {
             self.phase = Phase::Idle;
@@ -1088,7 +1102,8 @@ impl Machine {
         if active {
             return;
         }
-        // Nothing is listened to behind the person's back: what was being said is dropped, and hands-free stops until it is resumed. A talk that
+        // Nothing is listened to behind the person's back: the microphone is let go of, and hands-free stops until it is resumed. What was being said is kept as text to write over where the call
+        // stands still (`pause`), and is dropped, with the person told, in a talk by the key (`Notice::FocusLost`). A talk that
         // the person ended by letting the key go has its microphone shut, or about to be (the adapter gives the end of the last word a moment: `mic.rs`), and is given the moment that the
         // recognizer needs.
         if self.cap.is_some() {
@@ -1652,7 +1667,8 @@ impl Machine {
                     if self.timed_out_with_words_before(now, fx) {
                         return;
                     }
-                    // The recognizer did not give its last words: what it had is partial and is not sent.
+                    // The recognizer did not give its last words: what it had is partial and is not sent, but it is not lost either: it is kept as text to write over (`keep_what_was_heard`).
+                    self.keep_what_was_heard();
                     self.drop_capture(fx);
                     self.tell(Notice::DidNotFinish, now);
                     self.armed = false;

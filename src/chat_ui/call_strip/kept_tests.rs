@@ -73,12 +73,74 @@ fn a_notice_of_the_loss_comes_first_with_the_words_and_the_reason_that_the_call_
     }
 }
 
+// MENDED TO THE NEW FACT: a short notice of something else (nothing recognized, no sound, nothing said) used to come first and alone over a call that stands still, so that a frame of it could not say
+// why it was paused. Such a notice is older than the pause or has nothing to do with it: the reason comes first, with the words under it. A notice that is the very thing that stood the call still
+// still comes first, as the test above says.
 #[test]
-fn a_short_notice_of_something_else_still_comes_first_and_alone() {
+fn a_short_notice_of_something_else_does_not_hide_why_the_call_stands_still() {
     for notice in [Notice::HeardNothing, Notice::NoSound, Notice::Silence] {
         let shown = under_the_head(kept_by(Phase::Paused(Pause::Device), Some(notice.clone()), PHRASE), 780.0);
-        assert_eq!(shown, call_panel::notice_words(&notice, "Codex"), "{notice:?}");
+        assert_eq!(shown, format!("{}\n{PHRASE}", call_panel::pause_words(Pause::Device, "Codex")), "{notice:?}");
     }
+}
+
+const PAUSES: [Pause; 9] = [Pause::Person, Pause::Inactive, Pause::Sleep, Pause::Target, Pause::Link, Pause::Permission, Pause::Uncertain, Pause::ReplyLost, Pause::Device];
+
+#[test]
+fn a_call_that_stands_still_says_why_whatever_older_notice_is_still_told() {
+    // What a talk that did not work, a voice or a reply tells, and a microphone that another part of the app took: none of it is why a call stands still, in any of its pauses.
+    let older = [Notice::HeardNothing, Notice::NoSound, Notice::Faint, Notice::DidNotFinish, Notice::Silence, Notice::TooShort, Notice::FocusLost, Notice::MicTaken, Notice::Echo, Notice::HandsFreeOff];
+    for why in PAUSES {
+        for notice in &older {
+            let shown = plan(&model(snapshot(Phase::Paused(why), Some(notice.clone()))), 780.0);
+            assert_eq!(shown.said, call_panel::pause_words(why, "Codex"), "{why:?} with {notice:?} still told: the reason is what the frame says");
+            assert!(shown.warn, "{why:?} {notice:?}");
+            assert_eq!(probes(&shown).contains(&"call-main"), why != Pause::Uncertain, "{why:?} {notice:?}: the way to go on is there where going on is the person's own press");
+        }
+    }
+    // A window that was left, a machine that slept, a pause that was asked for and a reply that was lost have no notice of their own: words that waited for an agent at work, a failure of an earlier
+    // talk and the doubt about words that went are older than the pause, and they do not hide it either.
+    for why in [Pause::Person, Pause::Inactive, Pause::Sleep, Pause::ReplyLost] {
+        for notice in [Notice::NotSent(Refusal::Busy), Notice::Failed("it went".into()), Notice::Uncertain] {
+            let shown = plan(&model(snapshot(Phase::Paused(why), Some(notice.clone()))), 780.0);
+            assert_eq!(shown.said, call_panel::pause_words(why, "Codex"), "{why:?} with {notice:?} still told");
+        }
+    }
+}
+
+#[test]
+fn the_notice_that_stood_the_call_still_comes_first_in_the_words_of_the_system_and_the_reason_is_left_for_when_it_is_gone() {
+    let stood = [
+        (Pause::Device, Notice::Failed("The microphone was unplugged".into())),
+        (Pause::Permission, Notice::Failed("Microphone access is off".into())),
+        (Pause::Uncertain, Notice::Uncertain),
+        (Pause::Target, Notice::NotSent(Refusal::Target)),
+    ];
+    for (why, notice) in stood {
+        let told = plan(&model(snapshot(Phase::Paused(why), Some(notice.clone()))), 780.0);
+        assert_eq!(told.said, call_panel::notice_words(&notice, "Codex"), "{why:?}: while it is told, it is the reason");
+        let gone = plan(&model(snapshot(Phase::Paused(why), None)), 780.0);
+        assert_eq!(gone.said, call_panel::pause_words(why, "Codex"), "{why:?}: and the reason is what is left");
+    }
+}
+
+#[test]
+fn the_first_words_that_were_kept_when_a_window_was_left_are_shown_beside_the_reason_and_offered_to_write_over_whatever_notice_is_told() {
+    for notice in [None, Some(Notice::HeardNothing), Some(Notice::DidNotFinish)] {
+        for why in [Pause::Inactive, Pause::Sleep] {
+            let shown = plan(&model(heard_in_part(Phase::Paused(why), notice.clone(), "open the sett")), 780.0);
+            assert_eq!(shown.said, format!("{}\nopen the sett", call_panel::pause_words(why, "Codex")), "{why:?} {notice:?}: the reason, and under it the words");
+            let offered = probes(&shown);
+            assert!(offered.contains(&"call-edit") && offered.contains(&"call-discard") && offered.contains(&"call-main"), "{why:?} {notice:?}: {offered:?}");
+            assert!(!offered.contains(&"call-resend") && !offered.contains(&"call-pause"), "{why:?} {notice:?}: {offered:?}");
+            let main = shown.ways.iter().find(|way| way.probe == "call-main").expect("the way that goes on");
+            assert_eq!(main.event, Some(CallPanelEvent::Resume), "{why:?} {notice:?}: going on is the person's own press");
+            assert_eq!(main.label, tr!("Resume"), "{why:?} {notice:?}");
+        }
+    }
+    // A pause that the person asked for kept nothing, and offers no way to write over what is not there.
+    let asked = plan(&model(snapshot(Phase::Paused(Pause::Person), None)), 780.0);
+    assert!(!probes(&asked).contains(&"call-edit") && !probes(&asked).contains(&"call-discard"));
 }
 
 #[test]
@@ -156,6 +218,7 @@ fn the_strip_offers_edit_exactly_where_the_engine_says_that_asking_takes_the_wor
         Phase::Paused(Pause::Uncertain),
         Phase::Paused(Pause::Person),
         Phase::Paused(Pause::Inactive),
+        Phase::Paused(Pause::Sleep),
     ];
     let kept = [None, Some(KeptWhy::Partial), Some(KeptWhy::NotSent(Refusal::Declined(String::new()))), Some(KeptWhy::Uncertain)];
     for phase in phases {
@@ -169,6 +232,25 @@ fn the_strip_offers_edit_exactly_where_the_engine_says_that_asking_takes_the_wor
             }
         }
     }
+}
+
+#[test]
+fn the_first_words_that_were_kept_when_a_talk_ended_with_nothing_are_in_sight_and_offered_to_write_over_while_the_call_listens_again() {
+    for phase in [Phase::Idle, Phase::Listening] {
+        let shown = plan(&model(heard_in_part(phase, None, "open the sett")), 780.0);
+        assert!(shown.said.contains("open the sett"), "{phase:?}: the words are in sight: {:?}", shown.said);
+        let offered = probes(&shown);
+        assert!(offered.contains(&"call-edit") && offered.contains(&"call-discard"), "{phase:?}: {offered:?}");
+        assert!(!offered.contains(&"call-resend"), "{phase:?}: half of a phrase is not offered to be sent as it is: {offered:?}");
+    }
+    // The talk that was begun after them has words of its own: they are what is said, and the first words are still there to write over or let go of.
+    let mut talking = heard_in_part(Phase::Listening, None, "open the sett");
+    talking.listening = true;
+    talking.words = "check the docs".into();
+    let shown = plan(&model(talking), 780.0);
+    let offered = probes(&shown);
+    assert!(shown.said.contains("check the docs"), "{:?}", shown.said);
+    assert!(offered.contains(&"call-edit") && offered.contains(&"call-discard") && !offered.contains(&"call-resend"), "{offered:?}");
 }
 
 #[test]

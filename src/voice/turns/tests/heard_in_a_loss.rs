@@ -10,18 +10,18 @@ use super::kept_in_a_loss::{opened, stands_by};
 use super::next_phrase::{failed, gone, listening, waiting};
 
 /// What the first talk had heard when its input went.
-const HEARD: &str = "open the settings";
+pub(super) const HEARD: &str = "open the settings";
 
-fn partly(text: &str) -> Option<Kept> {
+pub(super) fn partly(text: &str) -> Option<Kept> {
     Some(Kept { text: text.into(), why: KeptWhy::Partial })
 }
 
-fn typed(text: &str) -> Input {
+pub(super) fn typed(text: &str) -> Input {
     Input::Edited { text: text.into(), caret: text.len(), composing: false }
 }
 
 /// What the effects hand to the Thread.
-fn sends(effects: &[Effect]) -> Vec<&str> {
+pub(super) fn sends(effects: &[Effect]) -> Vec<&str> {
     effects
         .iter()
         .filter_map(|effect| match effect {
@@ -41,7 +41,7 @@ fn lost_in_the_first_words() -> (Bench, CaptureId) {
 }
 
 /// What the recognizer that was lost says late, and the loss that is told again: nobody's words, and nothing is begun by them.
-fn late_words_of(b: &mut Bench, id: CaptureId, from: u64) {
+pub(super) fn late_words_of(b: &mut Bench, id: CaptureId, from: u64) {
     let late = [said(id, "Open the settings and quit."), Input::MicLost { capture: id, why: gone() }, words(id, "and quit"), failed(id, "late"), level(id, 0.9)];
     let before = b.m.ignored();
     for (n, input) in late.into_iter().enumerate() {
@@ -216,7 +216,7 @@ fn an_input_that_is_lost_under_the_key_while_a_message_is_put_together_puts_in_w
     }
 }
 
-fn opened_by(fx: &[Effect]) -> CaptureId {
+pub(super) fn opened_by(fx: &[Effect]) -> CaptureId {
     fx.iter().find_map(|effect| if let Effect::Open { id } = effect { Some(*id) } else { None }).expect("a microphone was asked for")
 }
 

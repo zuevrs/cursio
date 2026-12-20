@@ -757,7 +757,7 @@ impl Shell {
     /// Words that the engine gave back from a call that has no window at hand (the focus): they are handed over the next time there is one, which is the next beat.
     fn call_after(&mut self, submission: Option<Submission>, now: Instant, cx: &mut Context<Self>) {
         if let Some(submission) = submission {
-            // Nothing a change of focus gives back can be words: the engine drops what was being said when the window is left. A message that does come is refused rather than sent unseen.
+            // Nothing a change of focus gives back can be words: the engine keeps what was being said when the window is left as text for the person to write over, and sends none of it. A message that does come is refused rather than sent unseen.
             if let Some(turns) = self.talk.turns.as_mut() {
                 let _ = turns.submitted(submission.turn, Submitted::Refused(Refusal::NotReady), now);
             }

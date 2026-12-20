@@ -13,6 +13,10 @@
 //! (`keep_what_was_said_in_full`) and is not sent, nothing listens over it, and it goes once, when the person says so. A talk by the key that loses its microphone keeps what it said in full the same
 //! way (`held`).
 //!
+//! The first words of a talk are not lost without a trace where a recognizer ends them either: the last words that come empty or never come, a recognizer that fails after them, a window that is left
+//! and a machine that sleeps under an open talk. What was said in full is kept as above, and what a recognizer had made of the first words is kept as text to write over by hand (`keep_what_was_heard`,
+//! `keep_as_heard`), and is never sent by anything but the person's own Send.
+//!
 //! On a Mac the speech layer begins the recognizer again by itself inside one talk (`speech::restart`) and says the talk's last words only when it cannot go on. What ends a capture there is the
 //! end of that talk, and the one new talk that is begun here is the only restart made here: a capture that is no more than a second old is not gone on over, a failure of the new talk begins
 //! nothing (the phrase goes when its grace period is out), and a loss that the old capture names after the new one began is let go of with it.
@@ -168,11 +172,23 @@ impl Machine {
     /// whole or not, are never taken away for these. Where something was said in full this keeps nothing, and what the open recognizer made of anything after it is never put beside it: it is partial,
     /// and a recognizer that goes on may repeat what came before.
     pub(super) fn keep_what_was_heard(&mut self) {
-        if !matches!(&self.kept, None | Some(Kept { why: KeptWhy::Partial, .. })) || self.said_in_full().is_some() {
+        if self.said_in_full().is_some() {
             return;
         }
-        let Some(heard) = self.cap.as_ref().map(|cap| cap.words.trim()).filter(|heard| !heard.is_empty()) else { return };
-        self.kept = Some(Kept { text: heard.to_string(), why: KeptWhy::Partial });
+        let Some(heard) = self.cap.as_ref().map(|cap| cap.words.clone()) else { return };
+        self.keep_as_heard(&heard);
+    }
+
+    /// The same, for words that a recognizer that is gone already had made so far (`finished` has taken it): the last words of a talk that came empty, or never came. `heard` is only put where
+    /// nothing is kept, or where what is kept is partial too and the newer words take its place.
+    pub(super) fn keep_as_heard(&mut self, heard: &str) {
+        if !matches!(&self.kept, None | Some(Kept { why: KeptWhy::Partial, .. })) {
+            return;
+        }
+        let heard = heard.trim();
+        if !heard.is_empty() {
+            self.kept = Some(Kept { text: heard.to_string(), why: KeptWhy::Partial });
+        }
     }
 }
 

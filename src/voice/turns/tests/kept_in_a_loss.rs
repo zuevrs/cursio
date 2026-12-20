@@ -209,9 +209,11 @@ fn words_that_are_said_again_after_a_loss_take_the_place_of_the_ones_that_were_k
 
 // What the person asks for, and what the speech layer of a Mac leaves.
 
+// MENDED TO THE NEW FACT: a window that is left (`Input::Focus(false)`) was listed here as a stop that the person asked for. It is not: nobody asked for it, and a talk under it keeps what was said, as it
+// does for a microphone that goes (`heard_without_a_last_word`). The stops that the person did ask for still keep nothing.
 #[test]
 fn a_stop_that_the_person_asked_for_still_lets_go_of_the_whole_talk_and_keeps_nothing() {
-    let stops = [Input::Cancel, Input::Pause, Input::End, Input::Focus(false), Input::Mute(true)];
+    let stops = [Input::Cancel, Input::Pause, Input::End, Input::Mute(true)];
     for stop in stops {
         let (mut b, _, second) = waiting();
         let fx = b.at(2000, stop.clone());

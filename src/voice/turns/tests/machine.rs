@@ -43,10 +43,14 @@ fn partial_words_are_never_sent_when_the_final_is_empty() {
     assert_eq!(b.phase(), Phase::Idle);
     assert_eq!(b.snap(1000).notice, Some(Notice::HeardNothing));
     assert!(b.submitted().is_empty());
+    // MENDED TO THE NEW FACT: nothing is sent, as before, and the words that were heard are no longer thrown away with the talk: they are kept as text to write over by hand.
+    assert_eq!(b.snap(1000).kept, Some(Kept { text: "run the tests".into(), why: KeptWhy::Partial }));
 }
 
+// MENDED TO THE NEW FACT (the name said that what the recognizer had is dropped): it is still never sent and the talk still ends without a phrase, but the words that it had are kept as text to
+// write over by hand, so that a recognizer that is late takes nothing away without a trace.
 #[test]
-fn what_the_recognizer_had_when_it_did_not_finish_in_time_is_dropped() {
+fn what_the_recognizer_had_when_it_did_not_finish_in_time_is_never_sent_and_is_kept_to_write_over() {
     let mut b = Bench::new(Config::default());
     b.at(0, down());
     let id = b.id();
@@ -56,6 +60,7 @@ fn what_the_recognizer_had_when_it_did_not_finish_in_time_is_dropped() {
     assert_eq!(b.at(3900, Input::Tick), vec![Effect::Cancel(id)]);
     assert_eq!(b.phase(), Phase::Idle);
     assert_eq!(b.snap(3900).notice, Some(Notice::DidNotFinish));
+    assert_eq!(b.snap(3900).kept, Some(Kept { text: "run the tests".into(), why: KeptWhy::Partial }));
     // The last words that come later have nowhere to go.
     assert!(b.at(4500, said(id, "Run the tests.")).is_empty());
     assert!(b.submitted().is_empty());
