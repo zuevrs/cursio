@@ -20,12 +20,13 @@ use gpui_kit::{
 };
 use std::path::PathBuf;
 use crate::design::{Form, Shaped};
+use files::Files;
 
 /// What the dialog asks of the window.
 pub enum ImportEvent {
     /// It is to be put away.
     Close,
-    /// An import was written, or taken back: the config and the looks are to be read again.
+    /// An import was written, or taken back, or stopped part way after it had changed the config or a look: the config and the looks are to be read again.
     Changed,
     /// The person chose an agent to finish the keys: the line that starts its own screen and the brief that it is given as its first message. The
     /// window starts it in a new pane at the right of the one the person was in.
@@ -152,6 +153,7 @@ impl ImportView {
         let Some(Read { result: Ok(imported), .. }) = &self.read else {
             return;
         };
+        let before = Files::seen();
         match import::apply(imported) {
             Ok(applied) => {
                 let mut lines = vec![tr_f!("Written to {}.", crate::install::shown(&applied.config))];
@@ -166,7 +168,13 @@ impl ImportView {
                 self.undoable = true;
                 cx.emit(ImportEvent::Changed);
             }
-            Err(problem) => self.outcome = Some(Outcome::Failed(problem)),
+            Err(problem) => {
+                self.outcome = Some(Outcome::Failed(problem));
+                // An import that stopped puts back what it wrote, and what it could not put back is on the disk: the window is told if the files are other than they were.
+                if Files::seen() != before {
+                    cx.emit(ImportEvent::Changed);
+                }
+            }
         }
         cx.notify();
     }
@@ -175,6 +183,7 @@ impl ImportView {
         if !self.undoable {
             return;
         }
+        let before = Files::seen();
         match import::undo() {
             Ok(said) => {
                 self.outcome = Some(Outcome::Undone(said));
@@ -184,6 +193,11 @@ impl ImportView {
             Err(problem) => {
                 self.outcome = Some(Outcome::Failed(problem));
                 self.undoable = import::can_undo();
+                // An undo puts the settings file back first and stops at the colours of a look when the disk is full: the settings are back and the window is to say so, and the
+                // undo that is said again does the rest. One that stopped before it wrote anything leaves the files as they were, and the window is told nothing.
+                if Files::seen() != before {
+                    cx.emit(ImportEvent::Changed);
+                }
             }
         }
         cx.notify();
@@ -610,6 +624,11 @@ mod keys_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod swatches_tests;
+mod files;
+#[cfg(test)]
+mod files_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod undo_tests;
 mod keys_part;
 #[cfg(all(test, feature = "offscreen"))]
 mod keys_part_tests;
