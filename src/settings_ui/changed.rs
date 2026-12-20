@@ -243,6 +243,12 @@ impl SettingsView {
         }
     }
 
+    /// An Undo that is not a row's of the list (the corrected words have their own) was not made because the file says something else than the change left: the strip says so as it does for a setting,
+    /// `name` being what it was of.
+    pub(super) fn changed_kept(&mut self, name: String, cx: &mut Context<Self>) {
+        self.changed_say(Note::Kept(name), false, cx);
+    }
+
     /// What an Undo says: for a short while where it went well, until the next thing that is done where it did not.
     fn changed_say(&mut self, note: Note, timed: bool, cx: &mut Context<Self>) {
         self.changed.note = Some(note);

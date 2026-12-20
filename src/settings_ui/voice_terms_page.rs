@@ -3,11 +3,11 @@
 //! before (`TermEdit::undone`) and stands until the next change. An entry is written the way every other pick of the page is (`Pick::VoiceTerm`, the shell's one door to the file), held to the rule that the
 //! reader of the file holds (`voice_terms::admit`): what the rule would refuse is said in the hint of the line and not written. What a press changes in the block (the line that stays open or shuts, the
 //! `Undo` that is offered or used up) is changed once the file has taken it (`voice_terms_saved`), and a write that is refused leaves the block, the typed words and the way back from the change before as they
-//! were (`voice_terms_refused`, `voice_terms_undo`). Where the project of an entry is, and the computer it is on, is not changed here: an entry is moved by taking it out and keeping it again from the Thread
+//! were (`voice_terms_refused`, `voice_terms_undo`). An `Undo` is weighed against the file first, so that it never writes over what another hand wrote for the same words. Where the project of an entry is, and the computer it is on, is not changed here: an entry is moved by taking it out and keeping it again from the Thread
 //! where the words were said. The words of a person are shown, and never sent anywhere.
 
 use super::diagnostics_page::kept;
-use super::voice_terms_undo::Held;
+use super::voice_terms_undo::{Back, Held};
 use super::*;
 use crate::config::voice_terms::{admit, same_place, same_words, Admitted, Refusal, VoiceTerm};
 use crate::config_edit::Change;
@@ -213,11 +213,19 @@ impl SettingsView {
         self.pick(Pick::VoiceTerm(edit), cx);
     }
 
-    /// `Undo`: the list is as it was before the last change made here. It is used up once the file has taken it, so that a write that is refused can be asked again by the same press.
+    /// `Undo`: the list is as it was before the last change made here. It is weighed against the file as it is now, as the `Undo` of the strip is (`changed::settings_text`): where another hand or another
+    /// window wrote other words for the same words and place since, the way back is not taken, what the file says is not written over, and the strip says so in the words it has for it. It is used up once
+    /// the file has taken it, so that a write that is refused can be asked again by the same press.
     fn undo_voice_term(&mut self, cx: &mut Context<Self>) {
-        let Some(edit) = self.voice_terms.held.put_back() else { return };
-        self.pick(Pick::VoiceTerm(edit), cx);
-        cx.notify();
+        let in_file = Config::parse_keeping_the_good_keys(&changed::settings_text()).ok().map(|(config, _)| config.voice_terms);
+        match self.voice_terms.held.put_back(in_file.as_deref()) {
+            Back::Nothing => {}
+            Back::Moved(heard) => self.changed_kept(heard, cx),
+            Back::Ask(edit) => {
+                self.pick(Pick::VoiceTerm(edit), cx);
+                cx.notify();
+            }
+        }
     }
 
     /// The writer took a save: if it is what the block asked for, the block is as the press said it would be (the line open on the entry that is written, or shut; the way back that is offered, or used up).
