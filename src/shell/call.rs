@@ -12,6 +12,7 @@
 
 mod ears;
 mod gear;
+mod handed;
 
 use super::*;
 use crate::call_panel::{CallChoice, CallPanelEvent, Gear, Model, What};
@@ -586,6 +587,8 @@ impl Shell {
             });
             self.call_hold_nothing(&seat.workspace, cx);
         }
+        // The strip's microphone that the conversation was listened to by has nothing to listen to now: it goes dark.
+        self.strip_voice_follows();
         self.talk.task = None;
         self.talk.checking = None;
         self.talk.beating = false;
@@ -718,10 +721,12 @@ impl Shell {
         self.call_do(window, cx, |turns, now| if down { turns.key_down(false, false, now) } else { turns.key_up(now) });
     }
 
-    /// Whether the person is where the conversation is: the window is in front, as the app counts that, and the Thread that it is tied to is the one in front of it.
+    /// Whether the person is where the conversation is: the window is in front, as the app counts that, and the Thread that it is tied to is the one in front of it. A person who handed the screen to the app of the
+    /// shared window, and pressed the microphone on the strip over it, is where the conversation is for as long as that press stands (`call_is_handed`): the strip is in sight and is theirs, and nothing else makes
+    /// a conversation listen while Cursio is not in front.
     fn call_in_front(&self, window: &Window, cx: &App) -> bool {
-        let in_front = self.talk.seat.as_ref().is_some_and(|seat| self.workspace().as_ref() == Some(&seat.workspace) && seat.workspace.read(cx).voice_pane_in_front(seat.pane));
-        crate::notify::window_active(window) && self.visible && in_front
+        let in_front = self.call_seat_in_front(cx);
+        (crate::notify::window_active(window) && self.visible && in_front) || (in_front && self.call_is_handed())
     }
 
     /// The window came to the front or left it, as the app counts that (`notify::window_active`, which a script may set), or the Thread that the conversation is tied to did: another tab, another
@@ -838,6 +843,8 @@ impl Shell {
         }
         self.call_watch_sleep(now);
         self.call_focus(window, cx);
+        // A press of the strip's microphone that the conversation was listened to by is over with the hand-over it stood on, and the strip goes dark with it.
+        self.strip_voice_follows();
         let dictating = self.voice.has_the_microphone();
         let here = workspace.read(cx).voice_pane_is_here(pane);
         // Whatever the engine hands back is handed on, each of them: none is dropped for another.

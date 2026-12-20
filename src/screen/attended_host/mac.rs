@@ -44,6 +44,14 @@ impl Platform for MacPlatform {
         attended_mac::allow_resume();
     }
 
+    fn bring_forward(&self) -> Result<(), String> {
+        attended_mac::bring_forward()
+    }
+
+    fn lent_app_in_front(&self) -> Option<bool> {
+        attended_mac::lent_app_in_front()
+    }
+
     fn standing(&self) -> Standing {
         let (state, escaped) = attended_mac::state_and_cause();
         standing_of(state, escaped)

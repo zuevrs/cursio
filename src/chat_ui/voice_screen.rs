@@ -377,16 +377,31 @@ fn access_row(view: &WeakEntity<ChatView>, name: &'static str, words: String, cu
     })
 }
 
-/// The list that the access control opens: to work or to look alone (the person's own press is the right to work), to pause or go on, and to stop showing. A whole screen is never given the right to work.
+/// The row of the list that asks for the app of the shared window to come in front, in the words that a person says it with ("Switch to Notes"): the way from talking to the agent in Cursio to
+/// watching it work the window, which only the person's press makes. None for a whole screen, which has no app to bring, and for a window that names no app.
+pub(super) fn front_words(voice: &share::Voice) -> Option<String> {
+    match voice.scope.as_ref()? {
+        share::Scope::Window { app, .. } if !app.trim().is_empty() => Some(tr_f!("Switch to {app}", app = app.trim()).to_string()),
+        _ => None,
+    }
+}
+
+/// The list that the access control opens: to work or to look alone (the person's own press is the right to work), to switch to the app of the window that is shown, to pause or go on, and to stop
+/// showing. A whole screen is never given the right to work, and has no app to switch to.
 fn access_rows(view: WeakEntity<ChatView>, voice: &share::Voice, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let (reach, paused) = (voice.access, voice.paused.is_some());
     let can_work = !voice.scope.as_ref().is_some_and(|scope| scope.is_display());
+    let front = front_words(voice);
     move |menu, _, _| {
         let (pause_words, pause) = if paused { (tr!("Resume"), share::Command::Resume) } else { (tr!("Pause"), share::Command::Pause) };
-        menu.item(access_row(&view, "voice-access-work", tr!("Control allowed").to_string(), reach == share::Reach::Work, can_work, share::Command::Access(share::Reach::Work), theme))
+        let mut menu = menu
+            .item(access_row(&view, "voice-access-work", tr!("Control allowed").to_string(), reach == share::Reach::Work, can_work, share::Command::Access(share::Reach::Work), theme))
             .item(access_row(&view, "voice-access-look", tr!("View only").to_string(), reach == share::Reach::Look, true, share::Command::Access(share::Reach::Look), theme))
-            .separator()
-            .item(access_row(&view, "voice-access-pause", pause_words.to_string(), false, true, pause, theme))
+            .separator();
+        if let Some(words) = front.clone() {
+            menu = menu.item(access_row(&view, "voice-access-front", words, false, true, share::Command::Front, theme));
+        }
+        menu.item(access_row(&view, "voice-access-pause", pause_words.to_string(), false, true, pause, theme))
             .item(access_row(&view, "voice-access-stop", tr!("Stop showing").to_string(), false, true, share::Command::Stop, theme))
             .min_w(px(LIST_LEAST))
     }

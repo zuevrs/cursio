@@ -1,0 +1,71 @@
+//! A conversation that is listened to from the strip while the person has handed the screen to the app of the shared window.
+//!
+//! A conversation stands still when Cursio is not in front (`call_focus`): nothing is listened to behind the person's back. A person who handed the screen to the app that the agent works in (`Intent::Front`) is
+//! in that app and not in Cursio, and still wants to talk to the agent: the one way is the microphone on the strip over that app, which is in sight, takes no keyboard, and is the person's own press. That
+//! press is the yes, and it stands only while all of this does: the screen is handed to the app (`Live::handed`), the strip that says so is up, the conversation is tied to the Thread in front of the window,
+//! and the press is still open. Where any of it stops, the conversation is where it was left (paused if it listens by itself, with nothing open), and it is never gone on with by itself: the next listening is
+//! the person's next press. Nothing here opens a microphone but the conversation's own, at the person's press, and nothing is heard for the agent from an app that the person has not handed the screen to.
+
+use super::*;
+use crate::screen::attended_host::bridge::{Ending, Press, Stage};
+use crate::screen::attended_ui as share;
+use crate::shell::strip_voice::Going;
+use std::sync::Arc;
+
+impl Shell {
+    /// Whether the conversation is tied to the pane that is in front of this window (the one the Thread in front is in).
+    pub(super) fn call_seat_in_front(&self, cx: &App) -> bool {
+        self.talk.seat.as_ref().is_some_and(|seat| self.workspace().as_ref() == Some(&seat.workspace) && seat.workspace.read(cx).voice_pane_in_front(seat.pane))
+    }
+
+    /// Whether a press of the strip's microphone for the share that `thread` holds is the person's yes to the conversation listening from there: a conversation that has begun and is tied to the Thread in front, and
+    /// the person's hand-over of the screen to the app of the window that the share is of, with the strip up.
+    pub(in crate::shell) fn call_can_be_handed_to(&self, thread: &str, cx: &App) -> bool {
+        self.talk.turns.is_some()
+            && self.talk.seat.as_ref().is_some_and(|seat| seat.intro.is_none())
+            && self.call_seat_in_front(cx)
+            && share::with(|ui| ui.handed_to(thread))
+    }
+
+    /// Whether the conversation is listened to from the strip now: its press is open (the strip is lit by nothing else), the conversation has its seat, and the hand-over and the strip stand. It is asked at every beat and
+    /// at every change of focus, so that a conversation whose hand-over is over is told, in that moment, that the person is not where it is.
+    pub(in crate::shell) fn call_is_handed(&self) -> bool {
+        let Some(press) = self.strip_call_press() else { return false };
+        self.talk.seat.as_ref().is_some_and(|seat| seat.intro.is_none()) && press.stage() == Stage::Open && share::with(|ui| ui.handed_to(press.thread()))
+    }
+
+    /// Whether the conversation is one that is spoken to by holding or pressing a key and not by itself (`Mode::PushToTalk`).
+    fn call_is_pushed(&self) -> bool {
+        let now = self.call_clock();
+        self.talk.turns.as_ref().and_then(|turns| turns.snapshot(now)).is_some_and(|snapshot| snapshot.mode != Mode::HandsFree)
+    }
+
+    /// The person pressed the strip's microphone while the screen is handed to the app of the window (`call_can_be_handed_to`): the strip is lit, which is what the conversation's focus follows from now on
+    /// (`call_in_front`), and the conversation is asked to listen as the person would ask it with the window in front: a push to talk conversation begins the person's turn, one that listens by itself goes on
+    /// listening. What it had kept of what was said before it stood still is the person's, as always, and is not sent by this.
+    pub(in crate::shell) fn call_handed_begins(&mut self, press: &Arc<Press>, window: &mut Window, cx: &mut Context<Self>) {
+        // The strip is lit first, by the answer of the window (`Press::opened`): a press that was ended while it waited, or whose share is gone, lights nothing and opens nothing.
+        if !press.opened() {
+            return;
+        }
+        self.strip_talk = Some(Going::of_the_call(press.clone()));
+        self.call_focus(window, cx);
+        if self.call_is_pushed() {
+            self.call_talk(true, window, cx);
+        } else {
+            self.call_panel_does(&CallPanelEvent::Resume, window, cx);
+        }
+    }
+
+    /// The press of the strip's microphone that the conversation was listened to by is over: the person turned it off, or the hand-over, the strip or the share ended it. A person who turns it off in a push to talk
+    /// conversation hands over what they said as one who lets the key go does; every other end gives up what was heard (the conversation keeps it for them to write over, as for any that stands still).
+    /// The conversation is then where the person is not, unless they are in Cursio: it listens to nothing, and it is not gone on with by itself.
+    pub(in crate::shell) fn call_handed_ends(&mut self, press: &Arc<Press>, how: Ending, window: &mut Window, cx: &mut Context<Self>) {
+        if how == Ending::Finish && self.call_is_pushed() {
+            self.call_talk(false, window, cx);
+        }
+        self.strip_talk = None;
+        press.closed();
+        self.call_focus(window, cx);
+    }
+}

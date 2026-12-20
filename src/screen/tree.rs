@@ -314,6 +314,7 @@ pub mod mac {
         ) -> AXError;
         fn AXUIElementCopyActionNames(element: AXUIElementRef, names: *mut CFArrayRef) -> AXError;
         fn AXUIElementPerformAction(element: AXUIElementRef, action: CFStringRef) -> AXError;
+        fn AXUIElementSetAttributeValue(element: AXUIElementRef, attribute: CFStringRef, value: CFTypeRef) -> AXError;
         fn AXValueGetValue(value: AXValueRef, the_type: u32, value_ptr: *mut c_void) -> bool;
     }
 
@@ -414,12 +415,7 @@ pub mod mac {
         names.iter().any(|name| name.to_string() == "AXPress")
     }
 
-    fn find_ax_window(window: &Window) -> Result<CFType, String> {
-        let app_ptr = unsafe { AXUIElementCreateApplication(window.pid) };
-        if app_ptr.is_null() {
-            return Err(format!("could not reach {} (pid {}) through Accessibility", window.app, window.pid));
-        }
-        let app = unsafe { CFType::wrap_under_create_rule(app_ptr as CFTypeRef) };
+    fn candidates_of(app: &CFType, window: &Window) -> Result<Vec<CFType>, String> {
         let Some(windows_val) = copy_attr(app.as_CFTypeRef() as AXUIElementRef, "AXWindows") else {
             return Err(format!("{} has no accessible windows", window.app));
         };
@@ -435,6 +431,16 @@ pub mod mac {
         if candidates.is_empty() {
             return Err(format!("{} has no accessible windows", window.app));
         }
+        Ok(candidates)
+    }
+
+    fn find_ax_window(window: &Window) -> Result<CFType, String> {
+        let app_ptr = unsafe { AXUIElementCreateApplication(window.pid) };
+        if app_ptr.is_null() {
+            return Err(format!("could not reach {} (pid {}) through Accessibility", window.app, window.pid));
+        }
+        let app = unsafe { CFType::wrap_under_create_rule(app_ptr as CFTypeRef) };
+        let candidates = candidates_of(&app, window)?;
 
         // 1. Exact match by AXWindowNumber when the app exposes it.
         for candidate in &candidates {
@@ -597,7 +603,7 @@ pub mod mac {
         let ax_win = find_ax_window(window)?;
         let window_number = attr_number(ax_win.as_CFTypeRef() as AXUIElementRef, "AXWindowNumber");
         let window_frame = attr_frame(ax_win.as_CFTypeRef() as AXUIElementRef);
-        let mut current = ax_win;
+        let mut current = ax_win.clone();
         for &idx in path {
             let children = attr_children(current.as_CFTypeRef() as AXUIElementRef);
             current = children.into_iter().nth(idx).ok_or_else(|| {
@@ -605,7 +611,10 @@ pub mod mac {
             })?;
         }
         let element = current.as_CFTypeRef() as AXUIElementRef;
-        if !meant(&Found { window_number, window_frame, element: read_identity(element) }) {
+        let identity = read_identity(element);
+        // The person could have switched to another window of this app while the tree was being walked.
+        if !target_pair(window).is_ok_and(|(app, found)| found == ax_win && copy_attr(app.as_CFTypeRef() as AXUIElementRef, "AXFocusedWindow").as_ref() == Some(&found))
+            || !meant(&Found { window_number, window_frame, element: identity }) {
             return Ok(Pressed::Another);
         }
         let action = CFString::from_static_string("AXPress");
@@ -614,6 +623,84 @@ pub mod mac {
             Ok(Pressed::Done)
         } else {
             Err(format!("AXPress failed on window {} (AXError {err})", window.id))
+        }
+    }
+
+    /// A known number wins. Without one, two indistinguishable windows must never be resolved by enumeration order.
+    fn unique_target(entries: impl Iterator<Item = (Option<i64>, bool)>, id: i64) -> Option<usize> {
+        let mut exact = Vec::new();
+        let mut possible = Vec::new();
+        for (index, (number, matches)) in entries.enumerate() {
+            match number {
+                Some(n) if n == id => exact.push(index),
+                None if matches => possible.push(index),
+                _ => {}
+            }
+        }
+        match (exact.as_slice(), possible.as_slice()) {
+            ([one], _) | ([], [one]) => Some(*one),
+            _ => None,
+        }
+    }
+
+    fn target_pair(window: &Window) -> Result<(CFType, CFType), String> {
+        if window.pid <= 0 {
+            return Err(format!("{} has no process to bring to the front", window.app));
+        }
+        let app_ptr = unsafe { AXUIElementCreateApplication(window.pid) };
+        if app_ptr.is_null() {
+            return Err(format!("could not reach {} (pid {}) through Accessibility", window.app, window.pid));
+        }
+        let app = unsafe { CFType::wrap_under_create_rule(app_ptr as CFTypeRef) };
+        let candidates = candidates_of(&app, window)?;
+        let entries = candidates.iter().map(|one| {
+            let element = one.as_CFTypeRef() as AXUIElementRef;
+            let number = attr_number(element, "AXWindowNumber");
+            let near = |a: f64, b: f64| (a - b).abs() <= 2.0;
+            let same = number.is_none()
+                && attr_frame(element).is_some_and(|(x, y, w, h)| near(x, window.x) && near(y, window.y) && near(w, window.width) && near(h, window.height))
+                && (window.title.is_empty() || attr_string(element, "AXTitle").as_deref() == Some(window.title.as_str()));
+            (number, same)
+        });
+        let index = unique_target(entries, i64::from(window.id)).ok_or_else(|| format!("Cannot identify the shared window in {}", window.app))?;
+        let found = candidates[index].clone();
+        Ok((app, found))
+    }
+
+    pub fn window_focused(window: &Window) -> bool {
+        target_pair(window).is_ok_and(|(app, found)| copy_attr(app.as_CFTypeRef() as AXUIElementRef, "AXFocusedWindow").as_ref() == Some(&found))
+    }
+
+    /// Keep the exact accessibility element through the asynchronous change of focus. A sibling has the same process id.
+    pub fn bring_forward(window: &Window) -> Result<impl Fn() -> bool, String> {
+        let (app, found) = target_pair(window)?;
+        let attribute = CFString::from_static_string("AXFrontmost");
+        let err = unsafe {
+            AXUIElementSetAttributeValue(app.as_CFTypeRef() as AXUIElementRef, attribute.as_concrete_TypeRef(), CFBoolean::true_value().as_CFTypeRef())
+        };
+        if err != K_AX_ERROR_SUCCESS {
+            return Err(format!("{} would not come to the front (AXError {err})", window.app));
+        }
+        let action = CFString::from_static_string("AXRaise");
+        let err = unsafe { AXUIElementPerformAction(found.as_CFTypeRef() as AXUIElementRef, action.as_concrete_TypeRef()) };
+        if err != K_AX_ERROR_SUCCESS {
+            return Err(format!("{} could not raise the shared window (AXError {err})", window.app));
+        }
+        Ok(move || copy_attr(app.as_CFTypeRef() as AXUIElementRef, "AXFocusedWindow").as_ref() == Some(&found))
+    }
+
+    #[cfg(test)]
+    mod focus_tests {
+        use super::unique_target;
+
+        #[test]
+        fn a_sibling_cannot_stand_in_for_the_shared_window() {
+            let pick = |entries: &[(Option<i64>, bool)]| unique_target(entries.iter().copied(), 7);
+            assert_eq!(pick(&[(Some(8), true)]), None);
+            assert_eq!(pick(&[(None, true), (None, true)]), None);
+            assert_eq!(pick(&[(None, true), (Some(7), false)]), Some(1));
+            assert_eq!(pick(&[(Some(7), false), (Some(7), false)]), None);
+            assert_eq!(pick(&[(None, false), (None, true)]), Some(1));
         }
     }
 }

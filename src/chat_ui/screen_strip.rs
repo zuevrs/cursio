@@ -154,8 +154,22 @@ pub(super) fn pause_words(why: share::PauseWhy, agent: &str) -> String {
     }
 }
 
-/// What the strip says: who sees what, and whether it stands still.
+/// What a press that was turned away says, in the words that the platform gave for it: a button that did nothing and said nothing is one that is pressed again.
+pub(super) fn turned_words(turned: &share::Turned, scope: &share::Scope) -> String {
+    match turned {
+        share::Turned::Front(why) => match scope {
+            share::Scope::Window { app, .. } if !app.trim().is_empty() => tr_f!("Switch to {app}: {why}", app = app.trim(), why = why.trim()),
+            _ => tr_f!("Switch: {why}", why = why.trim()),
+        },
+        share::Turned::Resume(why) => tr_f!("Resume: {why}", why = why.trim()),
+    }
+}
+
+/// What the strip says: who sees what, and whether it stands still. What the last press was turned away for comes first, until the person presses something else.
 pub(super) fn head_words(live: &share::Live) -> String {
+    if let Some(turned) = &live.turned {
+        return turned_words(turned, &live.scope);
+    }
     let what = scope_words(&live.scope);
     match (&live.paused, live.reach) {
         (Some(why), _) => tr_f!("Paused: {why}", why = pause_words(*why, &live.agent)),
@@ -556,6 +570,7 @@ fn keep(displays_moved: bool, cx: &mut App) {
         return;
     }
     let mut held = std::mem::take(cx.global_mut::<Panels>());
+    let mut lost = false;
     if let Some(theme) = held.theme {
         match share::with(|ui| plan(ui.step())) {
             None => {
@@ -586,6 +601,16 @@ fn keep(displays_moved: bool, cx: &mut App) {
                 }
             }
         }
+        // What is heard for the agent from the app that a window was handed to is heard only while this strip is up, and it is what the person sees and presses over that app: the model is told whether it is, and a strip that
+        // could not be opened or is gone hands the screen back (`Intent::Back`) at once, which shuts the microphone and holds the lease back. Nothing brings the hand-over back by itself.
+        let up = held.strip.is_some();
+        lost = share::with(|ui| {
+            ui.strip_is(up);
+            ui.handed_without_strip()
+        });
     }
     *cx.global_mut::<Panels>() = held;
+    if lost {
+        super::screen_share::press(share::Intent::Back, cx);
+    }
 }

@@ -1379,6 +1379,20 @@ pub(crate) fn window_lost() -> Option<String> {
     window_lost_in(&mut session, &RealMac)
 }
 
+/// The host's side of the door: whether the app of the window that is lent has the keyboard now, for the host to end a hand-over (`bring_forward`) the moment it has not: false where another app has it
+/// (a third app, or Cursio itself), true where the lent app does, and none where there is no lease of a window to ask for, or the system cannot say which app it is (that is not a no: nothing is ended
+/// for what nobody saw). It reads no window and touches nothing. It never waits for a request that is being served: a session that is busy is asked again at the next tick.
+pub(crate) fn lent_app_in_front() -> Option<bool> {
+    let session = SESSION.try_lock().ok()?;
+    lent_app_in_front_in(&session, &RealMac)
+}
+
+fn lent_app_in_front_in(session: &Session, mac: &impl Mac) -> Option<bool> {
+    let armed = session.armed.as_ref().filter(|armed| armed.display.is_none())?;
+    let pid = mac.front()?.pid?;
+    Some(pid == armed.identity.pid)
+}
+
 /// The host's side of the door: the lease whose mark of a point was left behind because its window was seen at another place or size than it stood at when the point was made, and where the
 /// mark was, in the points of the screens as the point told it; none while no mark was left behind. It is told again until it is taken in (`mark_left_taken`). It never waits for a request that
 /// is being served: a session that is busy is asked again at the next tick.
@@ -1422,6 +1436,13 @@ fn permissions_of(mac: &impl Mac) -> Permissions {
 /// The host's side of the door: the person said go on after a pause. It lets one `resume` through.
 pub(crate) fn allow_resume() {
     INTERLOCK.allow_resume();
+}
+
+/// The host's side of the door: the person pressed "Switch to" for the window that is lent, which asks its app, and no other, to come in front (`bring_forward_in`). Nothing in a request does this, and it
+/// goes on for nothing: the lease stands as it was, and a pause is left only by the person's go on. It waits for a request that is being served, so a host calls it off its interface thread.
+pub(crate) fn bring_forward() -> Result<(), String> {
+    let mut session = lock_session();
+    bring_forward_in(&mut session, &mut RealMac).map_err(|why| why.words())
 }
 
 /// The host's side of the door: the end of the lease, whatever is being served. What is in flight is made old at once; the lease itself is
@@ -2521,9 +2542,9 @@ fn scene(mac: &impl Mac) -> Result<Scene, Refusal> {
 
 /// Whether the app of the window has the keyboard. When the system cannot say, that is not a yes and not a no: nothing is done, and the
 /// lease is not paused for a thing nobody saw.
-fn has_the_keyboard(front: &Option<Front>, window: &Window) -> Result<bool, Refusal> {
+fn has_the_keyboard(mac: &impl Mac, front: &Option<Front>, window: &Window) -> Result<bool, Refusal> {
     match front.as_ref().and_then(|front| front.pid) {
-        Some(pid) => Ok(pid == window.pid),
+        Some(pid) => Ok(pid == window.pid && mac.window_focused(window)),
         None => Err(Refusal::Platform("the app that has the keyboard cannot be told".into())),
     }
 }
@@ -2608,7 +2629,7 @@ fn is_the_element(entry: &TreeRef, found: &AxNode) -> bool {
 /// The last look before an action is sent, at the screen as it is then: the element can be seen (`seeable`) and its window has the
 /// keyboard. A window that lost the keyboard pauses the lease, since the person or something else took it and going on is the person's
 /// to say; every other thing is a refusal, and the next look is a new one.
-fn ready(interlock: &Interlock, window: &Window, seen: &Look, entry: &TreeRef, now: &Scene) -> Result<(), Refusal> {
+fn ready(mac: &impl Mac, interlock: &Interlock, window: &Window, seen: &Look, entry: &TreeRef, now: &Scene) -> Result<(), Refusal> {
     // Nobody is listening for a person who takes over: nothing is done.
     if !now.watching {
         return Err(Refusal::NoWatch("the listening stopped".into()));
@@ -2617,7 +2638,7 @@ fn ready(interlock: &Interlock, window: &Window, seen: &Look, entry: &TreeRef, n
     if in_a_password(&seen.roots) {
         return Err(Refusal::Secret);
     }
-    if !has_the_keyboard(&now.front, window)? {
+    if !has_the_keyboard(mac, &now.front, window)? {
         return Err(match interlock.pause(Why::Focus) {
             State::Paused(why) => Refusal::Paused(why),
             State::Revoked => Refusal::Revoked,
@@ -2730,7 +2751,7 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
     }
     // Everything slow is done: what the screen is like is read now, and judged now.
     let now = scene(mac)?;
-    ready(&interlock, &window, &seen, entry, &now)?;
+    ready(mac, &interlock, &window, &seen, entry, &now)?;
     if !interlock.unchanged_since(epoch) {
         return Err(Refusal::Interrupted);
     }
@@ -2796,7 +2817,7 @@ fn resume(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resul
         }
         let window = live_window(armed, mac, &session.registry)?;
         // Going on is for a window that has the keyboard again: otherwise the first action would only pause the lease once more.
-        if !has_the_keyboard(&mac.front(), &window)? {
+        if !has_the_keyboard(mac, &mac.front(), &window)? {
             return Err(Refusal::Paused(Why::Focus));
         }
         // The listening may have stopped (the system turns one off that is slow): a person who says go on gets it started again, or
@@ -2814,6 +2835,49 @@ fn resume(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resul
     Ok(done(None, json!({ "state": State::Running.word(), "next": "preview" })))
 }
 
+/// The person's own press brings the app of the window that is lent in front, for a lease that is live and is of a window: the person talks to the agent in Cursio, and the window can be worked only
+/// while its app has the keyboard, so this is the way from the one to the other. It is the host's call (`bring_forward`) and no word of a request reaches it. Only the app of the approved window is
+/// asked (`live_window` finds it as every look and press does), and nothing is pressed, typed or moved for it. The lease is left as it stands: a pause is still a pause and only the person's go on
+/// (`allow_resume`) lets it go, and `resume` and every action still need the window's app to have the keyboard, so a window that lost it again is paused again and not worked. A person who takes the
+/// control back while the app is asked for ends it at once.
+fn bring_forward_in(session: &mut Session, mac: &mut impl Mac) -> Result<(), Refusal> {
+    let (state, _) = session.interlock.read();
+    if session.armed.as_ref().is_some_and(|armed| mac.now_ms() >= armed.ends_at) {
+        session.clear();
+        mac.unwatch();
+        return Err(Refusal::Expired);
+    }
+    let Some(armed) = session.armed.as_ref() else {
+        return Err(if state == State::Revoked { Refusal::Revoked } else { Refusal::NotArmed });
+    };
+    match state {
+        State::Revoked => return Err(Refusal::Revoked),
+        State::Idle => return Err(Refusal::NotArmed),
+        State::Running | State::Paused(_) => {}
+    }
+    if armed.display.is_some() {
+        return Err(Refusal::Scope);
+    }
+    if !mac.can_control() {
+        return Err(Refusal::NoAccess);
+    }
+    let window = live_window(armed, mac, &session.registry)?;
+    let interlock = session.interlock.clone();
+    let lease_is_live = || matches!(interlock.read().0, State::Running | State::Paused(_));
+    mac.bring_forward(&window, &lease_is_live).map_err(Refusal::Platform)?;
+    // The person's hands, or a stop, came while it was asked: nothing is gone on with, and the lease is as the person left it.
+    match interlock.read().0 {
+        State::Revoked => return Err(Refusal::Revoked),
+        State::Idle => return Err(Refusal::Interrupted),
+        State::Running | State::Paused(_) => {}
+    }
+    if !has_the_keyboard(mac, &mac.front(), &window)? {
+        return Err(Refusal::Platform(format!("{} did not come to the front", window.app)));
+    }
+    mac.note(&format!("attended: brought {} to the front at the person's word", window.app));
+    Ok(())
+}
+
 // ---- the platform ----------------------------------------------------------------------------------------
 
 /// What this module needs of the computer. The real one is the Mac; the fake is a window made up for the tests.
@@ -2824,6 +2888,11 @@ trait Mac {
     fn windows(&self) -> Result<Vec<Window>, String>;
     /// The app that has the keyboard, or `None` when the system cannot say.
     fn front(&self) -> Option<Front>;
+    fn window_focused(&self, window: &Window) -> bool;
+    /// Asks for the app of the window, and no other, to come in front, because the person pressed for it, and waits a moment for it to have the keyboard. Nothing is pressed, typed or moved for it.
+    /// `wanted` is asked while it waits and says no once the lease was stopped or taken back: the wait ends at once. It says when the ask was made or why it could not be; whether the app has the
+    /// keyboard is for the caller to look at.
+    fn bring_forward(&mut self, window: &Window, wanted: &dyn Fn() -> bool) -> Result<(), String>;
     /// The screens that are on, with their places and scales.
     fn displays(&self) -> Result<Vec<Display>, String>;
     /// When the process began, in microseconds since 1970, or `None` if it cannot be asked (it is gone, or not let be asked).
@@ -2865,6 +2934,10 @@ trait Mac {
     fn now_ms(&self) -> u64;
 }
 
+/// How often, and how far apart in milliseconds, the keyboard is looked at while an app that was asked to come in front does so: half a second in all.
+const FORWARD_LOOKS: u32 = 10;
+const FORWARD_STEP_MS: u64 = 50;
+
 struct RealMac;
 
 impl Mac for RealMac {
@@ -2879,6 +2952,23 @@ impl Mac for RealMac {
     }
     fn front(&self) -> Option<Front> {
         platform::front()
+    }
+    fn window_focused(&self, window: &Window) -> bool {
+        platform::window_focused(window)
+    }
+    fn bring_forward(&mut self, window: &Window, wanted: &dyn Fn() -> bool) -> Result<(), String> {
+        let focused = platform::bring_forward(window)?;
+        // The system brings an app forward a moment after it says yes: the keyboard is looked at until it is this app's, for half a second at the most, and not at all once the lease is over.
+        for _ in 0..FORWARD_LOOKS {
+            if !wanted() {
+                return Err("The shared window is no longer available".to_string());
+            }
+            if platform::front().and_then(|front| front.pid) == Some(window.pid) && focused() {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(FORWARD_STEP_MS));
+        }
+        Err(format!("The shared window in {} did not get focus", window.app))
     }
     fn displays(&self) -> Result<Vec<Display>, String> {
         read_displays()
@@ -3277,6 +3367,7 @@ pub(crate) mod tests {
     mod chosen;
     mod display;
     mod given_up;
+    mod handoff;
     mod making;
     mod moved;
     mod window;
@@ -3305,6 +3396,7 @@ pub(crate) mod tests {
         trees_read: std::cell::Cell<usize>,
         /// The app that has the keyboard (`None`: the system cannot say).
         front: Option<Front>,
+        sibling_focused: bool,
         displays: Vec<Display>,
         windows_read: std::cell::Cell<usize>,
         displays_read: std::cell::Cell<usize>,
@@ -3329,6 +3421,13 @@ pub(crate) mod tests {
         /// The windows whose tree was read, and the ones that were pictured, in order: nothing may be read or pictured but the approved one.
         read_ids: std::cell::RefCell<Vec<u32>>,
         pictured_ids: Vec<u32>,
+        /// The windows whose app was asked to come in front, in order: nothing may be asked for but the approved one.
+        forwarded: Vec<u32>,
+        /// Why the platform cannot bring an app in front, when it cannot, and whether an app that is asked does take the keyboard (the system may let an app stay behind).
+        forward_fails: Option<String>,
+        forward_gives_the_keyboard: bool,
+        /// A lease whose person takes everything back while the app is being asked to come in front.
+        takes_back_at_forward: Option<Arc<Interlock>>,
         /// Whether listening to the keyboard and the mouse can be started, whether it goes on, and how often it was started and stopped.
         watch_works: bool,
         watching: std::cell::Cell<bool>,
@@ -3438,6 +3537,7 @@ pub(crate) mod tests {
                 log: Vec::new(),
                 clock: 1_000,
                 trees_read: std::cell::Cell::new(0),
+                sibling_focused: false,
                 front: Some(Front { name: "Fixture App".into(), bundle: None, pid: Some(FIXTURE_PID) }),
                 displays: vec![Display { id: 1, x: 0.0, y: 0.0, width: 1440.0, height: 900.0, scale: 2.0 }],
                 windows_read: std::cell::Cell::new(0),
@@ -3458,6 +3558,10 @@ pub(crate) mod tests {
                 takes_back_at_note: None,
                 read_ids: std::cell::RefCell::new(Vec::new()),
                 pictured_ids: Vec::new(),
+                forwarded: Vec::new(),
+                forward_fails: None,
+                forward_gives_the_keyboard: true,
+                takes_back_at_forward: None,
                 watch_works: true,
                 watching: std::cell::Cell::new(false),
                 watches: std::cell::Cell::new(0),
@@ -3626,6 +3730,22 @@ pub(crate) mod tests {
                 interlock.pause(Why::Manual);
             }
             self.front.clone()
+        }
+        fn window_focused(&self, _window: &Window) -> bool {
+            !self.sibling_focused
+        }
+        fn bring_forward(&mut self, window: &Window, wanted: &dyn Fn() -> bool) -> Result<(), String> {
+            self.forwarded.push(window.id);
+            if let Some(why) = &self.forward_fails {
+                return Err(why.clone());
+            }
+            if let Some(interlock) = &self.takes_back_at_forward {
+                interlock.revoke();
+            }
+            if wanted() && self.forward_gives_the_keyboard {
+                self.bring_to_front(window.id);
+            }
+            Ok(())
         }
         fn displays(&self) -> Result<Vec<Display>, String> {
             let mut displays = self.displays.clone();
@@ -4625,6 +4745,12 @@ pub(crate) mod tests {
             fn front(&self) -> Option<Front> {
                 self.0.front()
             }
+            fn window_focused(&self, window: &Window) -> bool {
+                self.0.window_focused(window)
+            }
+            fn bring_forward(&mut self, window: &Window, wanted: &dyn Fn() -> bool) -> Result<(), String> {
+                self.0.bring_forward(window, wanted)
+            }
             fn displays(&self) -> Result<Vec<Display>, String> {
                 self.0.displays()
             }
@@ -4911,6 +5037,21 @@ pub(crate) mod tests {
 
     fn in_front(pid: i32) -> Option<Front> {
         Some(Front { name: "Made-up App".into(), bundle: None, pid: Some(pid) })
+    }
+
+    #[test]
+    fn a_sibling_window_of_the_same_app_cannot_authorize_a_press_or_resume() {
+        let mut rig = Rig::armed(true);
+        rig.fixture.sibling_focused = true;
+        assert_eq!(code(&rig.act(json!({ "ref": 5 }))), "paused");
+        assert_eq!(state_of(&rig), State::Paused(Why::Focus));
+        rig.session.interlock.allow_resume();
+        assert_eq!(code(&rig.ask(rig.request("resume", json!({})))), "paused");
+        assert!(rig.fixture.pressed.is_empty());
+        rig.fixture.sibling_focused = false;
+        assert_eq!(rig.ask(rig.request("resume", json!({})))["ok"], true);
+        assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
+        assert_eq!(rig.fixture.pressed.len(), 1);
     }
 
     #[test]

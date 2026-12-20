@@ -101,6 +101,8 @@ pub enum Command {
     Pause,
     Resume,
     Stop,
+    /// The app of the window that is shown is asked to come in front: the person's own press of "Switch to", which leaves the share as it stands. Added at the end.
+    Front,
 }
 
 impl Ui {
@@ -140,6 +142,7 @@ impl Ui {
             Command::Pause => Intent::Pause,
             Command::Resume => Intent::Resume,
             Command::Stop => Intent::Stop,
+            Command::Front => Intent::Front,
         };
         if !self.is_of(thread) {
             return Ok(None);

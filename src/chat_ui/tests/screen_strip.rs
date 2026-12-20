@@ -6,7 +6,7 @@ use crate::screen::attended_ui as share;
 use crate::summon::Frame;
 
 fn live(scope: share::Scope, reach: share::Reach) -> share::Live {
-    share::Live { agent: "Codex".into(), scope, reach, frame: None, paused: None, listening: false, marking: None, asking: None }
+    share::Live { agent: "Codex".into(), scope, reach, frame: None, paused: None, listening: false, marking: None, asking: None, handed: false, turned: None }
 }
 
 fn window() -> share::Scope {
@@ -147,4 +147,23 @@ fn a_window_whose_place_is_not_known_is_not_rung() {
     let mut asked = live(window(), share::Reach::Look);
     asked.asking = Some(ask(share::Rect::default()));
     assert_eq!(plan(&share::Step::Live(asked)).map(|plan| (plan.asking, plan.pointed)), Some((true, None)), "the strip asks, and nothing is marked on the screen");
+}
+
+#[test]
+fn what_a_press_was_turned_away_for_is_said_with_the_platforms_reason_until_something_else_is_pressed() {
+    let mut turned = live(window(), share::Reach::Look);
+    turned.paused = Some(share::PauseWhy::Person);
+    let resting = head_words(&turned);
+    for (what, why) in [(share::Turned::Front("Notes would not come forward".into()), "Notes would not come forward"), (share::Turned::Resume("the window is gone".into()), "the window is gone")] {
+        turned.turned = Some(what);
+        let said = head_words(&turned);
+        assert!(said.contains(why), "the reason is the platform's own: {said}");
+        assert_ne!(said, resting, "and it is said in place of what the strip said before");
+    }
+    // A scope that names no app still says why.
+    let mut anywhere = live(display(), share::Reach::Look);
+    anywhere.turned = Some(share::Turned::Front("the screen has no app".into()));
+    assert!(head_words(&anywhere).contains("the screen has no app"));
+    turned.turned = None;
+    assert_eq!(head_words(&turned), resting, "once something else is pressed the strip says what it said");
 }

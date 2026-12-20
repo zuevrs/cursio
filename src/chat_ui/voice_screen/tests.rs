@@ -92,3 +92,16 @@ fn the_picture_is_drawn_as_large_as_the_window_was_and_no_larger_and_fits_its_ro
     let (width, height) = picture_size(&frame(800, 400, at), (0.0, 0.0));
     assert!(width >= 1.0 && height >= 1.0);
 }
+
+#[test]
+fn the_row_that_brings_the_app_in_front_names_the_app_and_a_screen_or_a_window_with_no_app_has_none() {
+    let window = voice(share::Reach::Work, None, None);
+    let said = front_words(&window).expect("a window has an app to switch to");
+    assert!(said.contains("Notes") && !said.contains('{'), "it names the app, whole: {said}");
+    assert!(front_words(&voice(share::Reach::Work, Some(share::PauseWhy::Away), None)).is_some(), "it is there while the share stands still too: that is when it is needed");
+
+    let screen = share::Voice { scope: Some(share::Scope::Display { id: 1, name: "Main display".to_string() }), ..voice(share::Reach::Look, None, None) };
+    assert_eq!(front_words(&screen), None, "a screen has no app to bring");
+    let nameless = share::Voice { scope: Some(share::Scope::Window { id: 7, app: "  ".to_string(), title: "Shopping list".to_string() }), ..window };
+    assert_eq!(front_words(&nameless), None, "an app that has no name is not asked for by a name that is not there");
+}

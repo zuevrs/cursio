@@ -7970,6 +7970,7 @@ Did {action} on {what}	Выполнено «{action}»: {what}
 {agent} has not looked at {what} yet	{agent} ещё не смотрел на {what}
 Show another window to {agent}	Показать агенту {agent} другое окно
 What {agent} may do	Что может делать {agent}
+Switch to {app}	Переключиться на {app}
 # src/chat_ui/screen_strip.rs
 you paused it	вы поставили на паузу
 you are typing	вы печатаете
@@ -7983,6 +7984,9 @@ Paused: {why}	Пауза: {why}
 {agent} sees {what}	{agent} видит {what}
 Turn the microphone off	Выключить микрофон
 Speak to the agent	Говорить с агентом
+Switch to {app}: {why}	Переключение на {app}: {why}
+Switch: {why}	Переключение: {why}
+Resume: {why}	Возобновить: {why}
 # src/chat_ui/scroller.rs
 Jump to latest	К последнему
 # src/chat_ui/selection.rs

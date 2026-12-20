@@ -203,6 +203,16 @@ pub enum PauseWhy {
     Agent,
 }
 
+/// What a press of the person was turned away for, in the words that the platform gave, until the person presses anything else: the strip says it where their eyes are, because a refusal that is only
+/// written down is a button that did nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Turned {
+    /// "Switch to" was turned away: the app did not come in front.
+    Front(String),
+    /// Go on was turned away for a reason that is not the keyboard being in another window (that is `PauseWhy::Away`, said as it always was).
+    Resume(String),
+}
+
 /// Why a share is over.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EndWhy {
@@ -294,6 +304,11 @@ pub struct Live {
     pub listening: bool,
     pub marking: Option<Highlight>,
     pub asking: Option<Ask>,
+    /// The person pressed "Switch to" and the app of the shared window has the keyboard (`Event::Handed`): the strip over that app is what they see and press, and the one way that what they say is heard for
+    /// the agent from there. It is over the moment the app has not the keyboard, a third app is in front, the strip is lost or the share ends, and nothing but the person's next press begins it again.
+    pub handed: bool,
+    /// What the last press of the person was turned away for, where it was (`Event::Turned`).
+    pub turned: Option<Turned>,
 }
 
 /// How a share ended, until the person has seen it.
@@ -336,6 +351,10 @@ pub enum Request {
     Work { scope: Scope },
     /// The person takes the right to work the window back to a look alone. Added at the end.
     Look { scope: Scope },
+    /// The person's press of "Switch to" for the app of the window that is shown: it is asked to come in front, and nothing else is asked or given. Added at the end.
+    Front,
+    /// The screen is handed back: the microphone that the strip opened is shut, the hand-over ends, and the lease is held back as the person's own pause. Added at the end.
+    Back,
 }
 
 /// What the controller tells the screen.
@@ -363,6 +382,10 @@ pub enum Event {
     Pointed { frame: Option<String>, highlight: Highlight },
     /// A step that the platform confirmed it carried out. Added at the end.
     Worked(Done),
+    /// The app of the shared window has the keyboard by the person's press of "Switch to" (`true`), or is handed back: it has not the keyboard any more, a third app is in front, or the strip is lost (`false`). Added at the end.
+    Handed(bool),
+    /// A press of the person was turned away, and why. Added at the end.
+    Turned(Turned),
 }
 
 /// What a press of the person can mean, before it is a request.
@@ -382,6 +405,11 @@ pub enum Intent {
     /// The person's press on the permission control: the agent may work the window that is shown (`Reach::Work`), or only look at it (`Reach::Look`). It is no yes to any step, and what the screen
     /// shows changes only when the controller says the right is as asked (`Event::Reach`). Added at the end.
     Access(Reach),
+    /// The person's press of "Switch to" for the app of the window that is shown, so that the app that holds the keyboard is the window's, as working it needs. It asks for nothing else and gives nothing:
+    /// the share stands as it was, a pause is left only by the person's own go on, and a whole screen has no app to bring. Added at the end.
+    Front,
+    /// The strip that stands for a hand-over is lost: nothing is heard for the agent from the app of the window any more, and the lease is held back. It is never a go on. Added at the end.
+    Back,
 }
 
 /// Why the screen button begins nothing.
@@ -508,6 +536,8 @@ pub struct Ui {
     ring: Option<Pinned>,
     /// The last step that the platform confirmed under the lease that goes on.
     done: Option<Done>,
+    /// The strip over the screen is up, as the app that draws it says (`strip_is`).
+    strip_open: bool,
 }
 
 /// Whether a ring over `ring` is left behind where the window was, now that the window is told to be at `now` (and was at `was`, where that is known). A ring is over a place on the screen and
@@ -530,7 +560,7 @@ impl Default for Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { step: Step::Idle, owner: None, revision: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume_wanted: false, seen: None, ring: None, done: None }
+        Ui { step: Step::Idle, owner: None, revision: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume_wanted: false, seen: None, ring: None, done: None, strip_open: false }
     }
 
     pub fn step(&self) -> &Step {
@@ -557,6 +587,22 @@ impl Ui {
     /// Whether `owner` is the Thread that holds the share.
     pub fn is_of(&self, owner: &str) -> bool {
         self.owner.as_deref() == Some(owner)
+    }
+
+    /// The strip over the screen is up, or is not, as the app that draws it says. It is the app's word and is asked of nobody: what is heard from the strip while a window is handed over is heard only while
+    /// it is up, and a strip that is gone while one is handed over hands it back (`handed_without_strip`).
+    pub fn strip_is(&mut self, up: bool) {
+        self.strip_open = up;
+    }
+
+    /// Whether the person handed the screen of the share that `owner` holds to the app of its window, and the strip that says so is up: the one case in which a call is listened to while Cursio is not in front.
+    pub fn handed_to(&self, owner: &str) -> bool {
+        self.strip_open && self.is_of(owner) && matches!(&self.step, Step::Live(live) if live.handed)
+    }
+
+    /// A window is handed over and the strip that is to say so is not up: nothing may go on without it.
+    pub fn handed_without_strip(&self) -> bool {
+        !self.strip_open && matches!(&self.step, Step::Live(live) if live.handed)
     }
 
     fn set(&mut self, step: Step) {
@@ -590,6 +636,10 @@ impl Ui {
     /// What a press of the person means now, as a request for the controller, or none where it means nothing. A stop takes effect here at once and is
     /// then asked for: the screen never shows a share as going on that the person has ended.
     pub fn intend(&mut self, intent: Intent) -> Option<Request> {
+        // What the last press was turned away for is told until the next press, whatever it is.
+        if matches!(&self.step, Step::Live(live) if live.turned.is_some()) {
+            self.with_live(|live| live.turned = None);
+        }
         match (intent, &self.step) {
             (Intent::Share, Step::Preview(preview)) => {
                 let preview = preview.clone();
@@ -671,6 +721,20 @@ impl Ui {
                 Some(Request::Work { scope })
             }
             (Intent::Access(Reach::Look), Step::Live(live)) if live.reach == Reach::Work => Some(Request::Look { scope: live.scope.clone() }),
+            // The app of a shared window is asked to come in front by the person's press and by nothing else, and the share is left as it stands: nothing here pauses it, goes on or changes what the agent may do.
+            (Intent::Front, Step::Live(live)) if !live.scope.is_display() => Some(Request::Front),
+            // A hand-over that has lost its strip, or is taken back, is over at once: nothing is heard for the agent from it, and the lease is held back as the person's own pause, which only their go on lets go of.
+            (Intent::Back, Step::Live(live)) if live.handed => {
+                self.flush();
+                self.with_live(|live| {
+                    live.handed = false;
+                    live.listening = false;
+                    if live.paused.is_none() {
+                        live.paused = Some(PauseWhy::Person);
+                    }
+                });
+                Some(Request::Back)
+            }
             _ => None,
         }
     }
@@ -721,7 +785,7 @@ impl Ui {
         match (event, &self.step) {
             (Event::Granted { frame }, Step::Starting(preview)) => {
                 let agent = preview.recipient.agent.clone();
-                let live = Live { agent, scope: preview.scope.clone(), reach: preview.reach, frame, paused: None, listening: false, marking: None, asking: None };
+                let live = Live { agent, scope: preview.scope.clone(), reach: preview.reach, frame, paused: None, listening: false, marking: None, asking: None, handed: false, turned: None };
                 self.forget_seen();
                 self.set(Step::Live(live));
             }
@@ -745,7 +809,10 @@ impl Ui {
                 self.resume_wanted = false;
                 // What was seen before the pause is not known to be there now: the controller looks again, and until it has, nothing is marked or done.
                 self.observed = None;
-                self.with_live(|live| live.paused = None);
+                self.with_live(|live| {
+                    live.paused = None;
+                    live.turned = None;
+                });
             }
             // A display is looked at and nothing more, whatever the controller says.
             (Event::Reach(reach), Step::Live(live)) if !(live.scope.is_display() && reach == Reach::Work) => {
@@ -802,6 +869,15 @@ impl Ui {
                 self.with_live(|live| live.asking = Some(ask));
             }
             (Event::Listening(on), Step::Live(_)) => self.with_live(|live| live.listening = on),
+            // A whole screen has no app to hand over to. The microphone that the strip opened is never left lit for a hand-over that is over.
+            (Event::Handed(on), Step::Live(live)) if !live.scope.is_display() => self.with_live(|live| {
+                live.handed = on;
+                live.turned = None;
+                if !on {
+                    live.listening = false;
+                }
+            }),
+            (Event::Turned(why), Step::Live(_)) => self.with_live(|live| live.turned = Some(why)),
             (Event::Unasked(number), Step::Live(live)) if live.asking.as_ref().is_some_and(|asked| asked.id == number) => self.with_live(|live| live.asking = None),
             _ => {}
         }
@@ -1167,6 +1243,10 @@ fn refuse(reason: &str) -> Value {
 
 #[cfg(test)]
 mod moved_tests;
+#[cfg(test)]
+mod front_tests;
+#[cfg(test)]
+mod handed_tests;
 #[cfg(test)]
 mod chosen_tests;
 #[cfg(test)]

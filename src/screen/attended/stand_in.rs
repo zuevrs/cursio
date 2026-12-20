@@ -101,6 +101,10 @@ pub struct Machine {
     pub armed: Mutex<Option<(String, String)>>,
     /// The person's yes as the adapter keeps it once `confirm_screen` took it: the picture, the Thread, the lease and the agent that it is for. A lease that is armed has none until a yes is made for it.
     pub yes: Mutex<Option<(String, String, String, String)>>,
+    /// What `bring_forward` says: that the app of the window came in front, until a test says that it could not.
+    pub forwards: Mutex<Result<(), String>>,
+    /// What `lent_app_in_front` says: that the app of the window has the keyboard, until a test says that another has it (`Some(false)`) or that the system cannot say (`None`).
+    pub in_front: Mutex<Option<bool>>,
     mac: Box<dyn Fn(&Value) -> Value + Send + Sync>,
 }
 
@@ -130,6 +134,8 @@ impl Machine {
             shown: Mutex::new(None),
             armed: Mutex::new(None),
             yes: Mutex::new(None),
+            forwards: Mutex::new(Ok(())),
+            in_front: Mutex::new(Some(true)),
         }
     }
 
@@ -194,6 +200,15 @@ impl Platform for Machine {
 
     fn allow_resume(&self) {
         self.log.locked().push("allow_resume".to_string());
+    }
+
+    fn bring_forward(&self) -> Result<(), String> {
+        self.log.locked().push("bring_forward".to_string());
+        self.forwards.locked().clone()
+    }
+
+    fn lent_app_in_front(&self) -> Option<bool> {
+        *self.in_front.locked()
     }
 
     fn standing(&self) -> Standing {

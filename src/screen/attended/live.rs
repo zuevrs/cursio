@@ -135,6 +135,20 @@ pub trait Platform: Send + Sync {
     /// The person said go on after a pause, by the button or by a word: one resume goes through. It is called just before the resume that the controller asks for.
     fn allow_resume(&self);
 
+    /// The person pressed for the app of the window that is lent to come in front, and no other app is asked for anything: the window can be worked only while its app has the keyboard, and a person who
+    /// talks to the agent in Cursio has not given it. Nothing is pressed, typed or moved for it, the lease stands as it was (a pause is left only by `allow_resume`), and the platform's own check of who
+    /// has the keyboard stays what it is. It waits for a request that is being served, so it is called off the interface thread. A platform that cannot refuses.
+    fn bring_forward(&self) -> Result<(), String> {
+        Err("this computer cannot bring a window in front".to_string())
+    }
+
+    /// Whether the app of the window that is lent has the keyboard now: false where another app has it (a third app, or Cursio itself), true where the lent app does, and none where there is no lease of a
+    /// window to ask about or the platform cannot say, which is no answer and ends nothing. It is what ends a hand-over (`Live::poll`). It never waits for a request that is being served: it is asked
+    /// again at the next tick. A platform that cannot say says none.
+    fn lent_app_in_front(&self) -> Option<bool> {
+        None
+    }
+
     fn standing(&self) -> Standing;
 
     /// The screens that can be lent to be looked at, each by the system's number for it and a name for the person to tell them by, the main one first. A platform that lends none
@@ -237,6 +251,9 @@ pub(super) fn forget() {
 /// Whoever is told that the mark of a point was left behind (`Live::on_mark_left_behind`): the Thread that holds the lease it was left behind for, and where the mark was.
 type MarkLeft = Arc<dyn Fn(&str, Rect) + Send + Sync>;
 
+/// Whoever is told that a hand-over ended (`Live::on_handed_back`): the Thread that holds the lease it was made for.
+type HandedBack = Arc<dyn Fn(&str) + Send + Sync>;
+
 /// The assembly, open.
 pub struct Live {
     controller: Arc<Controller>,
@@ -259,6 +276,12 @@ pub struct Live {
     refused_why: Mutex<Option<String>>,
     /// Who is told that the mark of a point was left behind by its window moving, where `poll` found it so (`on_mark_left_behind`).
     mark_left: Mutex<Vec<MarkLeft>>,
+    /// The Thread whose person handed the screen to the app of its window (`hand_over`) and whose app has not lost the keyboard since: while it is set, a person's word to the agent may be heard from the strip, and
+    /// nothing else is. It ends the moment the lent app has not the keyboard (a third app, or Cursio, in front), the lease ends or the strip's control is lost (`hand_back`), and nothing brings it back but the person's
+    /// own press. The person's hands on the mouse or the keyboard hold the agent back (`Takeover`) and do not end it: a press of the strip's own microphone is one of them.
+    handed: Mutex<Option<String>>,
+    /// Who is told that a hand-over ended (`on_handed_back`).
+    handed_back: Mutex<Vec<HandedBack>>,
 }
 
 /// What a yes is for, by the system's number for it: one window, which may be worked, or one whole screen, which is only looked at.
@@ -314,6 +337,8 @@ impl Live {
             lost: Mutex::new(None),
             refused_why: Mutex::new(None),
             mark_left: Mutex::new(Vec::new()),
+            handed: Mutex::new(None),
+            handed_back: Mutex::new(Vec::new()),
         });
         *OPEN.locked() = Some(live.clone());
         Ok(live)
@@ -355,6 +380,12 @@ impl Live {
 
     /// A Thread ends, or its agent is switched: nothing is offered to it, its lease ends with it, and the platform is let go of.
     pub fn thread_ended(&self, thread: &str) {
+        {
+            let mut handed = self.handed.locked();
+            if handed.as_deref() == Some(thread) {
+                *handed = None;
+            }
+        }
         self.bound.locked().remove(thread);
         self.agents.locked().remove(thread);
         self.door.unbind(thread);
@@ -533,6 +564,7 @@ impl Live {
     /// The person's stop: the platform lets go at once and takes back what was shown and said yes to, then the controller ends the lease and the platform is told, and the Mac's link lets go
     /// of the pick and of the agent that was seated with it.
     pub fn take_back(&self) {
+        *self.handed.locked() = None;
         self.platform.revoke();
         self.platform.withdraw_screen();
         self.controller.signal(Signal::Stop);
@@ -573,6 +605,65 @@ impl Live {
         self.controller.resume(thread)
     }
 
+    /// The person's press of "Switch to" for the window that `thread` holds the lease of: the app of that window, and no other, is asked to come in front (`Platform::bring_forward`), so that the person who
+    /// talks to the agent in Cursio can hand the screen to it. Only the Thread that holds the lease of a window asks for it, and only while the assembly is open. It goes on for nothing and gives nothing:
+    /// the lease stands as it was, a pause is left only by the person's `go_on` (which the platform lets through only for a window whose app has the keyboard), and what the agent may do is what it was.
+    /// No word of an agent reaches it: the tool has none, and only a press of the person calls it.
+    pub fn hand_over(&self, thread: &str) -> Result<(), Refusal> {
+        if self.is_closed() {
+            return Err(switched_off());
+        }
+        let facts = self.controller.lease_facts(thread).ok_or_else(|| Refusal::new(Code::NoLease, "nothing is lent to that Thread"))?;
+        if facts.scope != Scope::Window {
+            return Err(Refusal::new(Code::WrongWindow, "only a window is brought in front, and a screen is only looked at"));
+        }
+        self.platform.bring_forward().map_err(|why| Refusal::new(Code::Failed, why))?;
+        // The platform said the app has the keyboard (it checked before it did): the screen is handed to it, until it has not (`check_handed`) or the person's hands, the strip or the end of the lease take it back (`hand_back`).
+        *self.handed.locked() = Some(thread.to_string());
+        Ok(())
+    }
+
+    /// Whether the person's press of "Switch to" handed the screen to the app of the window that `thread` holds, and nothing has taken it back since.
+    pub fn is_handed(&self, thread: &str) -> bool {
+        self.handed.locked().as_deref() == Some(thread)
+    }
+
+    /// The hand-over of `thread` is over, and whoever asked is told once (`on_handed_back`): the app of its window has not the keyboard any more (a third app came in front, or the person went back to Cursio), or the strip
+    /// that is to say it is gone. It says whether there was one to end. The lease is not touched here: the platform and the controller hold it back as they do, a lease that the person held back stays so, and the hand-over
+    /// does not come back by itself when the app does: the next one is the person's own press.
+    pub fn hand_back(&self, thread: &str) -> bool {
+        let was = {
+            let mut handed = self.handed.locked();
+            if handed.as_deref() == Some(thread) { handed.take().is_some() } else { false }
+        };
+        if !was {
+            return false;
+        }
+        let told: Vec<HandedBack> = self.handed_back.locked().clone();
+        for tell in told {
+            tell(thread);
+        }
+        true
+    }
+
+    /// `told` is called, from the call that ended a hand-over, with the Thread whose hand-over it was: the strip's microphone that was opened for it is shut. Every one that asked is told, in the order it asked.
+    pub fn on_handed_back(&self, told: impl Fn(&str) + Send + Sync + 'static) {
+        self.handed_back.locked().push(Arc::new(told));
+    }
+
+    /// A screen that was handed over to the app of a window whose lease is over, or whose app has not the keyboard now, is handed back at the tick that finds it, and never again for that press. A platform that cannot say
+    /// which app has the keyboard (`lent_app_in_front` none) ends nothing: that is not a no.
+    fn check_handed(&self) {
+        let Some(thread) = self.handed.locked().clone() else { return };
+        if self.controller.lease_of(&thread).is_none() {
+            *self.handed.locked() = None;
+            return;
+        }
+        if self.platform.lent_app_in_front() == Some(false) {
+            self.hand_back(&thread);
+        }
+    }
+
     /// Takes the platform's word of the lease into the controller's. It is called often, from wherever the host ticks: what changes nothing costs nothing. A pause that was asked is
     /// the controller's own (it held its lease back before it asked) and is no news; one that the controller does not hold came late, to a lease that took the place of the one it
     /// was asked of, and is held here.
@@ -603,6 +694,9 @@ impl Live {
             self.controller.signal(Signal::WindowGone);
             self.let_go_of_what_was_shown();
         }
+        // A screen that was handed to the app of the window and whose app has not the keyboard now is handed back here, at the tick, and not when the agent next asks: what the person said to the agent from the strip is
+        // heard no more, and the strip's microphone is shut (`on_handed_back`).
+        self.check_handed();
         // A window that is the one that was lent and was seen elsewhere since a point was made has left the element from under the mark that was drawn for it: whoever drew a ring from that mark is told, once,
         // so that it does not point at what is not there.
         self.tell_marks_left_behind();

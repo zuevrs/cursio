@@ -354,6 +354,12 @@ impl Bridge {
                 bridge.left_behind(thread, place);
             }
         });
+        let weak = Arc::downgrade(&bridge);
+        bridge.live.on_handed_back(move |thread| {
+            if let Some(bridge) = weak.upgrade() {
+                bridge.handed_back(thread);
+            }
+        });
         bridge
     }
 
@@ -404,6 +410,11 @@ impl Bridge {
             let mut asks = self.asks.locked();
             self.face.with(&mut |strip| tell_of(strip, &mut asks, event, ended_as.clone(), held.as_deref()));
         }
+        // Another app in front takes the screen back from the app that the person handed it to: what they said to the agent from the strip is heard no more. The person's hands do not: pressing the strip's own
+        // microphone is a hand on the mouse, and the lease is held back for it as it is for any (`Takeover`), which stops what the agent does and is not the end of what the person chose to say from there.
+        if let attended::Event::Held { why: attended::Pause::Focus, .. } = event {
+            self.live.hand_back(event.thread());
+        }
         // An end by `Replaced` is the share going on under a new yes; every other end is the end of what the person said yes to.
         if let attended::Event::Ended { why, .. } = event
             && end_of(*why).is_some()
@@ -419,6 +430,26 @@ impl Bridge {
     fn left_behind(&self, thread: &str, place: attended::Rect) {
         let mut asks = self.asks.locked();
         self.face.with(&mut |strip| tell_left_behind(strip, &mut asks, thread, place));
+    }
+
+    /// The screen that the person handed to the app of the window of `thread` is handed back (`Live::hand_back`): the microphone that the strip opened for it is shut and nothing that it heard is written, and the
+    /// strip says no more that the screen is handed. The lease is not touched here, and nothing is gone on with: the person's next "Switch to" is a press of its own.
+    fn handed_back(&self, thread: &str) {
+        self.mic.end(Some(thread), Ending::Cancel);
+        self.face.with(&mut |strip| {
+            if strip.is_of(thread) {
+                strip.apply(ui::Event::Handed(false));
+            }
+        });
+    }
+
+    /// What a press of the person was turned away for, told on the strip in the platform's own words, where the strip is still of `owner`'s share.
+    fn turned(&self, owner: &str, why: ui::Turned) {
+        self.face.with(&mut |strip| {
+            if strip.is_of(owner) {
+                strip.apply(ui::Event::Turned(why.clone()));
+            }
+        });
     }
 
     /// Tells whoever opened the assembly for this share that it is over. It is told off the thread that noticed: that thread may be inside the controller.
@@ -543,7 +574,49 @@ impl ui::Controller for Bridge {
                 self.job(move |bridge| {
                     if let Err(refusal) = bridge.live.go_on(&owner) {
                         crate::window_log::note(&format!("window control: it was not let go on ({})", refusal.code.word()));
+                        // A lease is let go on only for a window whose app has the keyboard: a go on that is refused as held back is the person being in another window, whatever held the lease back first.
+                        // The strip says that, and not the reason that stood: the press is not lost, and what to do is clear. The lease itself stays as it was, held back.
+                        if refusal.code == Code::Paused {
+                            bridge.face.with(&mut |strip| {
+                                if strip.is_of(&owner) {
+                                    strip.apply(ui::Event::Paused(ui::PauseWhy::Away));
+                                }
+                            });
+                            // The app that the screen was handed to has not the keyboard, whatever was thought a moment ago: nothing is heard from the strip for the agent any more.
+                            bridge.live.hand_back(&owner);
+                        } else {
+                            // Any other refusal is said on the strip too: a button that did nothing and said nothing is one that the person presses again.
+                            bridge.turned(&owner, ui::Turned::Resume(refusal.reason.clone()));
+                        }
                     }
+                });
+            }
+            // The person's press of "Switch to": the app of the lent window, and no other, is asked to come in front. The lease is not touched: the person's go on is a press of its own, and the platform lets it
+            // through only once that app has the keyboard. A refusal is written down and the screen stays as it is: an app that did not come in front is seen not to have, and a window that is gone or a leave
+            // that was taken back ends the lease at the next tick, as it does for any press.
+            ui::Request::Front => {
+                let Some(owner) = self.owner() else { return };
+                self.job(move |bridge| match bridge.live.hand_over(&owner) {
+                    // The screen is handed to the app: the strip says so while that stays so, and is what the person sees and presses over it. A hand-over that was taken back already while this was told is not told.
+                    Ok(()) => bridge.face.with(&mut |strip| {
+                        if strip.is_of(&owner) && bridge.live.is_handed(&owner) {
+                            strip.apply(ui::Event::Handed(true));
+                        }
+                    }),
+                    Err(refusal) => {
+                        crate::window_log::note(&format!("window control: the window was not brought in front ({}): {}", refusal.code.word(), refusal.reason));
+                        bridge.turned(&owner, ui::Turned::Front(refusal.reason));
+                    }
+                });
+            }
+            // The screen is handed back: the strip's microphone is shut before anything is waited for, so that nothing is heard once it is asked, and the lease is held back as the person's own pause, which only their go on
+            // lets go of. Nothing here brings the app to the front, goes on or asks for a thing.
+            ui::Request::Back => {
+                let Some(owner) = self.owner() else { return };
+                self.mic.end(Some(&owner), Ending::Cancel);
+                self.job(move |bridge| {
+                    bridge.live.hand_back(&owner);
+                    bridge.live.hold(&owner);
                 });
             }
             ui::Request::Stop(_) => {
@@ -570,6 +643,8 @@ impl ui::Controller for Bridge {
 mod access_tests;
 #[cfg(test)]
 mod ask_numbers_tests;
+#[cfg(test)]
+mod front_tests;
 #[cfg(test)]
 mod marks_tests;
 #[cfg(test)]

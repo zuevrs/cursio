@@ -47,7 +47,7 @@ impl share::Controller for Desk {
             share::Request::Look { .. } => Some(share::Event::Reach(share::Reach::Look)),
             share::Request::Resume => Some(share::Event::Resumed),
             share::Request::Listen(_) => Some(share::Event::Listening(false)),
-            share::Request::Pause | share::Request::Stop(_) | share::Request::Answer { .. } => None,
+            share::Request::Pause | share::Request::Stop(_) | share::Request::Answer { .. } | share::Request::Front | share::Request::Back => None,
         };
         if let Some(said) = said {
             share::with(|ui| ui.apply(said));
@@ -68,6 +68,8 @@ fn describe(request: &share::Request) -> String {
         share::Request::Stop(why) => format!("stop {why:?}"),
         share::Request::Answer { ask, allow } => format!("answer {ask} {}", if *allow { "allow" } else { "refuse" }),
         share::Request::Listen(on) => format!("listen {}", if *on { "yes" } else { "no" }),
+        share::Request::Front => "front".to_string(),
+        share::Request::Back => "back".to_string(),
     }
 }
 

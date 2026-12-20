@@ -206,6 +206,8 @@ mod late_words_tests;
 #[cfg(test)]
 mod lifetime_tests;
 #[cfg(test)]
+mod live_front_tests;
+#[cfg(test)]
 mod live_move_tests;
 #[cfg(test)]
 mod live_replace_tests;

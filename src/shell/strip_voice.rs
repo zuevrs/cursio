@@ -69,6 +69,16 @@ impl Talks for Port {
 pub(super) struct Going {
     press: Arc<Press>,
     talk: u64,
+    /// The press is the person's yes to the conversation listening from the strip while the screen is handed to the app of the shared window (`call_handed_begins`): there is no talk of the Thread's own to end, and the
+    /// strip is lit for as long as the hand-over, the strip and the conversation stand (`call_is_handed`).
+    call: bool,
+}
+
+impl Going {
+    /// The press of a conversation that is listened to from the strip.
+    pub(super) fn of_the_call(press: Arc<Press>) -> Going {
+        Going { press, talk: 0, call: true }
+    }
 }
 
 impl Shell {
@@ -102,6 +112,11 @@ impl Shell {
         if !self.config.voice.enabled {
             return self.strip_voice_refused(press, crate::call_panel::unavailable_words(&Unavailable::Off, ""), window, cx);
         }
+        // The person handed the screen to the app of the shared window and a conversation is tied to this Thread: it stood still when Cursio left the front, and this press, on the strip that is in sight over that app, is
+        // the person's yes to its listening from there, for as long as the hand-over stands. Everything that makes the conversation stand still again is checked at every beat (`call_is_handed`).
+        if self.call_can_be_handed_to(press.thread(), cx) {
+            return self.call_handed_begins(press, window, cx);
+        }
         // A call that has the microphone is not talked over: it says so on the pill itself.
         if self.call_refuses_dictation(cx) {
             self.voice_moved(None, window, cx);
@@ -116,7 +131,7 @@ impl Shell {
             return;
         }
         if press.opened() {
-            self.strip_talk = Some(Going { press: press.clone(), talk: self.voice.talks() });
+            self.strip_talk = Some(Going { press: press.clone(), talk: self.voice.talks(), call: false });
         } else {
             // The press ended while the microphone was being opened: it is closed again at once, and nothing that it heard is written.
             self.command(Command::DictateCancel, window, cx);
@@ -131,10 +146,14 @@ impl Shell {
     }
 
     fn strip_voice_ends(&mut self, press: &Arc<Press>, how: Ending, window: &mut Window, cx: &mut Context<Self>) {
-        let talk = match &self.strip_talk {
-            Some(going) if Arc::ptr_eq(&going.press, press) => going.talk,
+        let (talk, call) = match &self.strip_talk {
+            Some(going) if Arc::ptr_eq(&going.press, press) => (going.talk, going.call),
             _ => return,
         };
+        // The conversation was being listened to by this press: it is let go of as the person is not where the conversation is, which is where it was left when they went (`call_handed_ends`).
+        if call {
+            return self.call_handed_ends(press, how, window, cx);
+        }
         // Only the talk that this press began is ended, and only while its microphone is open: a talk of the Thread's own that came after it is the person's.
         if self.voice.talks() == talk && self.voice.listening() {
             let command = match how {
@@ -151,10 +170,17 @@ impl Shell {
     /// a recognizer that failed, a cancel in the strip over the Thread's field) darkens it the same way.
     pub(super) fn strip_voice_follows(&mut self) {
         let Some(going) = &self.strip_talk else { return };
-        if self.voice.talks() == going.talk && self.voice.listening() {
+        // A conversation that is listened to from the strip is lit while the hand-over, the strip and the conversation stand; it is the conversation that listens, and not a talk of the Thread's own.
+        let held = if going.call { self.call_is_handed() } else { self.voice.talks() == going.talk && self.voice.listening() };
+        if held {
             return;
         }
         going.press.closed();
         self.strip_talk = None;
+    }
+
+    /// The press of the strip's microphone that a conversation is listened to by, while one is.
+    pub(super) fn strip_call_press(&self) -> Option<&Arc<Press>> {
+        self.strip_talk.as_ref().filter(|going| going.call).map(|going| &going.press)
     }
 }
