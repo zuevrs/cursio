@@ -72,6 +72,13 @@ fn asks_while_printing(cx: &mut TestAppContext, scene: &Scene, printers: &[PaneI
     watch.read()
 }
 
+/// Whether the line that `lines` made for `number` is on the screen. The four panes of a tab in a row are narrow and a line wider than a pane is broken over its rows, so the screen is read without
+/// its breaks and its spaces.
+fn is_on_screen(screen: &str, number: u32) -> bool {
+    let flat: String = screen.chars().filter(|c| !c.is_whitespace()).collect();
+    flat.contains(&format!("compilingcrate{number:06}"))
+}
+
 /// A zoom leaves three of four panes of a tab out, and a float that is put away is a chip of the strip: the window tells each of them that it is out of sight, and tells it that it stands in
 /// front again at once when it is drawn.
 #[gpui_kit::test]
@@ -183,8 +190,8 @@ fn what_a_shell_printed_while_a_zoom_left_it_out_is_on_its_screen_when_the_zoom_
 
     zoom(cx, &scene, FRONT);
     let screen = cx.update(|cx| printer.read(cx).screen_text());
-    let last = format!("compiling crate {:06}", 300 * 4 - 1);
-    assert!(screen.contains(&last), "the last line that the shell printed while it was out is on its screen: {last:?} in {screen:?}");
+    let last = 300 * 4 - 1;
+    assert!(is_on_screen(&screen, last), "the last line that the shell printed while it was out is on its screen: line {last} in {screen:?}");
     assert_eq!(standing(cx, &scene.workspace), only_of(&PANES), "and the four panes stand in front");
 
     let before = watch.read()["terminal printer"];
@@ -335,8 +342,8 @@ fn the_panes_under_the_board_stand_out_of_sight_until_it_is_gone_however_it_goes
         assert!(!open(cx), "the Board is gone ({how_it_goes})");
         assert_eq!(standing(cx, &scene.workspace), only_of(&PANES), "the four panes stand in front once the Board is gone ({how_it_goes})");
         let screen = cx.update(|cx| printer.read(cx).screen_text());
-        let last = format!("compiling crate {:06}", step * 4 - 1);
-        assert!(screen.contains(&last), "the last line that the shell printed under the Board is on its screen ({how_it_goes}): {last:?} in {screen:?}");
+        let last = step * 4 - 1;
+        assert!(is_on_screen(&screen, last), "the last line that the shell printed under the Board is on its screen ({how_it_goes}): line {last} in {screen:?}");
     }
     close_window(cx, &scene);
 }
