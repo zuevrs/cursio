@@ -776,10 +776,10 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         why: Option<String>,
     },
-    /// A question that omp did not take (`Input::Btw`), and why: an omp that is older than 18.13.0 has no side questions, the topic may be gone, or the model could not be
+    /// A question that omp did not take (`Input::Btw`), and why: an omp that is older than 18.6.3 has no side questions, the topic may be gone, or the model could not be
     /// reached. `topic` is the topic that the question went on from, none for one that began a topic. `lasting` says that asking this program again cannot change the answer: it has no
-    /// side questions at all (an omp before 18.13.0 answers `btw` as it does a command it does not know), so the panel offers no `Try again` and says what does help (a new Thread, which
-    /// begins the omp that is installed now: a Thread of omp cannot be begun again in its place). A window that does not know the word reads it as false. Not kept for a window that comes later.
+    /// side questions at all (an omp before 18.6.3 answers `btw` as it does a command it does not know, and a Thread that runs omp's ACP has none), so the panel offers no `Try again` and
+    /// says what does help (an update of omp and a new Thread: a Thread of omp cannot be begun again in its place). A window that does not know the word reads it as false. Not kept for a window that comes later.
     BtwRefused {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         topic: Option<String>,
@@ -2869,9 +2869,10 @@ impl ChatLog {
                     login_providers: self.login_providers.take(),
                     logout_accounts: self.logout_accounts.take(),
                     // The same goes for the tree of the session and for omp's side questions (`/tree`, `/btw`): told to the window that asked for them (`Input::ReadTree`, `Input::ReadBtw`) and to none
-                    // that comes later, and the telling again is of the same session. The answer of a side question that is being written goes on arriving into the topic that the window has.
+                    // that comes later, and the telling again is of the same session. The answer of a side question that is being written goes on arriving into the topic that the window has,
+                    // and a card that is open asks omp for the topics once more, for the ones it has may be older than omp's after a link that was down (`btw::Log::told_again`).
                     tree: self.tree.take(),
-                    btw: std::mem::take(&mut self.btw),
+                    btw: self.btw.told_again(),
                     ..ChatLog::default()
                 };
                 if let Some((text, files)) = early {

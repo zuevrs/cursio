@@ -1,4 +1,4 @@
-//! Side questions of omp over its RPC (`btw`, `btw_cancel`, `get_btw_history` and the frames `btw_record` and `btw_delta` of omp 18.13.0, b2395): what the bridge sends and what
+//! Side questions of omp over its RPC (`btw`, `btw_cancel`, `get_btw_history` and the frames `btw_record` and `btw_delta` of omp 18.6.3 and after, b2395): what the bridge sends and what
 //! it tells the engine, what the engine tells the window (a question at a time, bounded, never a row of the Thread), and the whole way, window to omp and back, with a stand-in
 //! omp that answers them as its `rpc-mode.ts` of 19.1.0 does (read, not run). The wire shapes of the commands and of the frames are pinned in `omp_wire_18_13.rs`.
 
@@ -9,7 +9,8 @@ use crate::acp::wire::Message;
 use crate::chat::btw::Status;
 use crate::testkit::small::log_of;
 
-const OLD_OMP: &str = "This omp has no side questions. They came with omp 18.13.";
+/// MENDED to the new fact: the sentence said 18.13, the release that the first reading of omp's source named. The published wire has `btw` from 18.6.3 (the test below keeps the two together).
+const OLD_OMP: &str = "This omp has no side questions. They came with omp 18.6.3.";
 const NOT_OMP: &str = "omp's side questions are not available in this Thread.";
 
 fn command(line: &str) -> Value {
@@ -207,6 +208,9 @@ fn a_thread_that_is_not_omps_own_protocol_refuses_in_words_and_sends_nothing() {
     assert_eq!(plain.sent.len(), before, "{:?}", plain.sent.last());
     let told = plain.heard();
     assert_eq!(refusals_told(&told), [(None, NOT_OMP.to_string())]);
+    // MENDED to the new fact: this refusal lasts. The Thread's omp was started over ACP (it fell back before the session began) and cannot take a side question later, so `Try again` would be
+    // refused the same way, again and again; the way on is a new Thread.
+    assert_eq!(lasting_told(&told), [true], "asking again in this Thread is refused the same way");
     assert_eq!(history_told(&told), Some((Vec::new(), Some(NOT_OMP.to_string()))), "the panel that opens is told why it has no topics");
 }
 
@@ -285,7 +289,7 @@ fn a_question_that_omp_did_not_take_is_worded_for_a_person() {
     let mut talk = omp_thread();
     talk.update(json!({"sessionUpdate": "omp_btw_refused", "recordId": "t1", "error": "Unknown command: btw"}));
     let told = talk.heard();
-    assert_eq!(refusals_told(&told), [(Some("t1".to_string()), OLD_OMP.to_string())], "an omp before 18.13.0 is told in a sentence of its own");
+    assert_eq!(refusals_told(&told), [(Some("t1".to_string()), OLD_OMP.to_string())], "an omp before 18.6.3 is told in a sentence of its own");
     assert_eq!(lasting_told(&told), [true], "and as one that lasts: that program answers a command it has not got, so it answers the same question the same way again");
     talk.update(json!({"sessionUpdate": "omp_btw_refused", "recordId": null, "error": "rate limited"}));
     let told = talk.heard();
@@ -295,6 +299,23 @@ fn a_question_that_omp_did_not_take_is_worded_for_a_person() {
     let told = talk.heard();
     assert_eq!(refusals_told(&told), [(None, "omp did not take the question.".to_string())]);
     assert_eq!(lasting_told(&told), [false]);
+}
+
+/// The release that the sentence names is the first one whose published wire has `btw`: the header of `omp_wire_frames.txt` says it, by a bisection of the schemas of the releases (nothing
+/// was run), so a person on an older omp is told the release that fixes it, and a list that moves it is a red here.
+#[test]
+fn the_sentence_for_an_omp_without_side_questions_names_the_release_that_brought_them() {
+    let brought = include_str!("../../vendors/fixtures/omp_wire_frames.txt")
+        .lines()
+        .filter_map(|line| line.strip_prefix('#'))
+        .find_map(|line| {
+            let mut words = line.split_whitespace();
+            // A line of the header that names a release: `18.6.3  command abort_and_restore_queue, btw, btw_cancel, ...; notification btw_delta, btw_record`.
+            let release = words.next().filter(|word| word.starts_with(|first: char| first.is_ascii_digit()))?;
+            words.flat_map(|word| word.split([',', ';'])).any(|name| name == "btw").then_some(release)
+        })
+        .expect("the header of the list names the release whose schema first has `btw`");
+    assert_eq!(OLD_OMP, format!("This omp has no side questions. They came with omp {brought}."));
 }
 
 // ---- the whole way: engine, bridge, a stand-in omp, bridge, engine ----
@@ -345,7 +366,7 @@ fn a_question_goes_the_whole_way_and_comes_back_as_a_topic_that_is_gone_on_from_
 }
 
 #[test]
-fn an_omp_before_18_13_refuses_in_a_sentence_and_lists_nothing_without_an_error() {
+fn an_omp_before_18_6_3_refuses_in_a_sentence_and_lists_nothing_without_an_error() {
     let folder = work_folder("btw-old-omp");
     let mut wired = Wired::start_with(omp_rpc_options(&folder, None), Vec::new(), |omp: &mut FakeOmp| omp.btw.old = true);
     wired.heard();
@@ -394,12 +415,12 @@ fn an_old_session_refuses_for_good_and_a_new_session_on_the_current_omp_takes_th
 
 /// What the stand-in omp does when it is asked a side question (`rpc-mode.ts` of omp 19.1.0, read and not run): the question is a record that is told as `btw_record` when it
 /// begins, as `btw_delta` for each piece of the answer and as `btw_record` when it ends, and the reply to the command is the record; a question that names a record goes on from it
-/// (the record's `followUps`); `get_btw_history` lists the records newest first. An omp before 18.13.0 answers each of the three with an unknown command.
+/// (the record's `followUps`); `get_btw_history` lists the records newest first. An omp before 18.6.3 answers each of the three with an unknown command.
 #[derive(Default)]
 pub(super) struct SideQuestions {
     /// The pieces of an answer, as the frames of it come; when none is said, two.
     pub(super) words: Vec<String>,
-    /// An omp before 18.13.0.
+    /// An omp before 18.6.3.
     pub(super) old: bool,
     /// The records it keeps, in the order they were made.
     records: Vec<Value>,

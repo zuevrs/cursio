@@ -120,7 +120,7 @@ pub struct Told {
     pub why: Option<String>,
 }
 
-/// A question that omp did not take (`Event::BtwRefused`): an omp before 18.13 has no `btw`, a topic may be gone, and the model may be unreachable.
+/// A question that omp did not take (`Event::BtwRefused`): an omp before 18.6.3 has no `btw`, a topic may be gone, and the model may be unreachable.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refused {
     /// How many times a question was refused: a panel that waits for an answer reads it to know that none is coming.
@@ -145,9 +145,21 @@ pub struct Log {
     pub born: u64,
     /// How many times the log was told something (a question, words of an answer, a list or a refusal): a card that is drawn from it reads this to know that it changed.
     pub changes: u64,
+    /// How many times the session was told to the window again (`Event::Reset`): a card that is drawn from the log reads this to know that it may have missed what omp did meanwhile.
+    pub again: u64,
 }
 
 impl Log {
+    /// The log as a telling again of the session leaves it (`Event::Reset`). What the window holds stays, for a card that is open has it and nothing tells it again; but the link may
+    /// have been down while omp went on (an answer ended, a question was taken), so the topics here may be older than omp's. `again` moves, and a card that sees it asks omp for the
+    /// topics once more: omp lists a running record with its partial answer so that a host that reconnects can rebuild its view.
+    pub fn told_again(&mut self) -> Log {
+        let mut kept = std::mem::take(self);
+        kept.again += 1;
+        kept.changes += 1;
+        kept
+    }
+
     /// One question of a topic, told by omp's record: the topic is made when it is new, and the question takes its place in it (`Topic::put`).
     pub fn turn(&mut self, id: &str, turn: Turn, at: Option<u64>) {
         let place = match self.topics.iter().position(|topic| topic.id == id) {

@@ -12,10 +12,11 @@ use crate::chat::btw as side;
 /// What a Thread that has no side questions of omp says to the one that asks: one of another agent, and one of omp that was not started over omp's own protocol (it
 /// fell back to ACP), which has no `btw`.
 const NOT_OMP: &str = tr_const!("omp's side questions are not available in this Thread.");
-/// What an omp before 18.13.0 is said to have, in place of its own word for a command it does not know.
-const OLD_OMP: &str = tr_const!("This omp has no side questions. They came with omp 18.13.");
+/// What an omp before 18.6.3 is said to have, in place of its own word for a command it does not know. 18.6.3 is the first published release whose wire has `btw` (the header of
+/// `src/vendors/fixtures/omp_wire_frames.txt` names it by a bisection of the published schemas), and a test keeps the sentence and that header the same.
+const OLD_OMP: &str = tr_const!("This omp has no side questions. They came with omp 18.6.3.");
 
-/// Whether omp's refusal of a command is the one it gives for a command it has not got (`Unknown command: btw`): that is an omp before 18.13.0.
+/// Whether omp's refusal of a command is the one it gives for a command it has not got (`Unknown command: btw`): that is an omp before 18.6.3.
 fn is_unknown_command(error: &str) -> bool {
     error.to_ascii_lowercase().contains("unknown command")
 }
@@ -59,8 +60,9 @@ impl Engine {
         if question.is_empty() {
             return;
         }
+        // The way a Thread's omp was started never changes in the Thread (it falls back to ACP once, before the session begins), so asking again is refused the same way: the refusal lasts.
         if !self.opts.omp_rpc {
-            self.window(out, chat::Event::BtwRefused { topic, why: tr!(NOT_OMP).to_string(), lasting: false });
+            self.window(out, chat::Event::BtwRefused { topic, why: tr!(NOT_OMP).to_string(), lasting: true });
             return;
         }
         if topic.as_deref().is_some_and(|id| !side::is_id(id)) {
@@ -130,7 +132,7 @@ impl Engine {
         self.window(out, chat::Event::BtwHistory { order, why });
     }
 
-    /// `omp_btw_refused`: omp did not take the question. An omp before 18.13.0 has no `btw` and says so in a sentence of its own, and the refusal is told as one that LASTS: that program
+    /// `omp_btw_refused`: omp did not take the question. An omp before 18.6.3 has no `btw` and says so in a sentence of its own, and the refusal is told as one that LASTS: that program
     /// answered for itself (the word is the live process's, not a guess from the version of some copy on the disk, which may be another file than the one that was started), so the same
     /// question asked of it again is refused the same way, and only a program that begins anew can take it. Another reason is told as omp worded it, and may be asked again.
     pub(super) fn btw_refused_told(&mut self, update: &Value, out: &mut Vec<Out>) {

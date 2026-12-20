@@ -1,4 +1,4 @@
-//! The seven commands that omp 18.13.0 added to its RPC and the two frames of a side question, as `RpcCommand` and `RpcEvent` of omp's
+//! The seven commands that omp 18.13.0 has and 18.6.1 had not (they came in 18.6.3 and 18.7.0, by the header of `omp_wire_frames.txt`) and the two frames of a side question, as `RpcCommand` and `RpcEvent` of omp's
 //! `pi-coding-agent/src/modes/rpc/rpc-types.ts` word them (copies of that file were kept with the study `research18_tern_omp_surfaces`).
 //! Before them the bridge dropped a line of a window that named one of the commands, without a word, and did not read the frames.
 
@@ -6,7 +6,7 @@ use super::*;
 use crate::acp::omp_rpc::{OmpRpcBridge, RpcCommand, RpcEvent, RpcStdoutFrame, parse_command, parse_stdout_frame, translate_event_to_acp, translate_event_to_chat};
 use crate::acp::wire::Message;
 
-/// The commands of 18.13.0 that 18.6.1 did not have, each with the line that omp reads for it.
+/// The commands that 18.13.0 has and 18.6.1 did not have, each with the line that omp reads for it.
 fn added() -> Vec<(RpcCommand, Value)> {
     vec![
         (RpcCommand::Btw { question: "why is it slow?".into(), record_id: None }, json!({"type": "btw", "question": "why is it slow?"})),

@@ -18,8 +18,8 @@ pub(super) enum State {
     Failed(Option<String>),
     /// omp did not take the question; the sentence says why, in words of the window's own.
     Refused(String),
-    /// The program has no side questions at all (an omp before 18.13.0): asking it again is refused the same way, so the sentence stands with no `Try again` and the way that does
-    /// help is said under it (a new Thread, which begins the omp that is installed now).
+    /// The program has no side questions at all (an omp before 18.6.3): asking it again is refused the same way, so the sentence stands with no `Try again` and the way that does
+    /// help is said under it (an update of omp and a new Thread).
     Unavailable(String),
     /// The session ended while it was at work.
     Interrupted,

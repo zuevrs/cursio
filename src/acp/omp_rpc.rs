@@ -10,8 +10,8 @@
 //! (`bash`/`abort_bash`, `predict_word*`, `live_*` audio capture, unsafe host writes,
 //! TUI-only `ExtensionUIContext` hooks, and internal `_omp/*` ACP methods stay out).
 //!
-//! Omp 18.13.0 added seven commands (`btw`, `btw_cancel`, `get_btw_history`, `get_logout_accounts`, `logout`, `set_slow_mode`,
-//! `abort_and_restore_queue`) and the frames `btw_delta` and `btw_record`. The wire layer below knows them, so a line of a window that names
+//! Omp added seven commands after 18.6.1 (`btw`, `btw_cancel`, `get_btw_history`, `set_slow_mode` and `abort_and_restore_queue` in 18.6.3, `get_logout_accounts` and `logout` in 18.7.0:
+//! the header of `src/vendors/fixtures/omp_wire_frames.txt`) and the frames `btw_delta` and `btw_record` (18.6.3). The wire layer below knows them, so a line of a window that names
 //! one reaches omp, and a side question's frames are told to the window as updates of their own. The panel of a side question sends `btw`, `btw_cancel`
 //! and `get_btw_history` (`engine/btw.rs`: `Input::Btw`, `BtwCancel`, `ReadBtw`; their answers are `omp_btw_refused` and `omp_btw_history`, and the frames
 //! `btw_record` and `btw_delta` are told as `Event::BtwTurn` and `BtwDelta`). The window of `/logout` sends the other two, as told below.
@@ -387,7 +387,7 @@ pub enum RpcCommand {
     SetHostTools {
         tools: Vec<RpcHostToolDef>,
     },
-    // The commands that omp 18.13.0 added (`rpc-types.ts`), after the 18.6.1 that the audit above was made on. A window sends them as a
+    // The commands that omp added after the 18.6.1 that the audit above was made on (`rpc-types.ts`; 18.6.3 and 18.7.0). A window sends them as a
     // line of its own (`from_engine`), and what comes back is a `response` frame and, for a side question, the frames `btw_delta` and
     // `btw_record` (`RpcEvent`).
     /// `btw`: a side question, answered apart from the session's turns. `record_id` names the topic that it goes on, when it goes on one.
@@ -1176,7 +1176,7 @@ pub enum RpcEvent {
         #[serde(default)]
         source: Option<String>,
     },
-    /// Text that is added to the answer of the side question `record_id` (omp 18.13.0).
+    /// Text that is added to the answer of the side question `record_id` (omp 18.6.3).
     #[serde(rename = "btw_delta")]
     BtwDelta {
         #[serde(rename = "recordId", default)]
@@ -1184,7 +1184,7 @@ pub enum RpcEvent {
         #[serde(default)]
         delta: String,
     },
-    /// The side topic as it is, on every change of its life: begun, answered, cancelled, failed (omp 18.13.0).
+    /// The side topic as it is, on every change of its life: begun, answered, cancelled, failed (omp 18.6.3).
     #[serde(rename = "btw_record")]
     BtwRecord {
         #[serde(default)]

@@ -34,3 +34,16 @@ fn a_telling_again_leaves_the_side_questions_and_the_answer_that_is_being_writte
     let answer = log.btw.topic("t1").and_then(|topic| topic.latest()).map(|turn| turn.answer.clone());
     assert_eq!(answer.as_deref(), Some("Because of this"), "the words that are still being written are added to the answer that was there");
 }
+
+#[test]
+fn a_telling_again_is_counted_so_that_a_panel_that_is_open_asks_omp_for_the_topics_it_may_have_missed() {
+    let mut log = ChatLog::default();
+    log.apply(Event::BtwTurn { topic: "t1".into(), turn: 0, question: "why?".into(), answer: "Because".into(), status: btw::Status::Running, why: None, at: Some(1) });
+    let (again, changes) = (log.btw.again, log.btw.changes);
+    log.apply(Event::Reset);
+    assert_eq!(log.btw.again, again + 1, "a panel reads this to know that the window was told again, and that omp may have gone on meanwhile");
+    assert!(log.btw.changes > changes, "and the log says that it changed, which is what a panel looks at to take it in");
+    assert!(log.btw.topic("t1").is_some_and(|topic| topic.running()), "the telling again says nothing of omp's side questions: what the window had stays as it was, at work");
+    log.apply(Event::Reset);
+    assert_eq!(log.btw.again, again + 2, "each telling again is counted");
+}

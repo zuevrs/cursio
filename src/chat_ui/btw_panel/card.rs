@@ -35,8 +35,9 @@ const NO_COMMANDS: &str = tr_const!("Commands are not run on the side. Ask in wo
 const STOPPED: &str = tr_const!("Stopped.");
 const INTERRUPTED: &str = tr_const!("The session ended before the answer did.");
 /// What the card says under the refusal of a program that has no side questions at all, where asking again would be refused the same way: the one thing that does help. A Thread of omp begins its
-/// program once and cannot go back to its session in another process (`Restart agent` says so in words for it), so the way on is a Thread that begins now, with the omp that is installed now.
-const NEW_THREAD_WAY: &str = tr_const!("Start a new Thread to use the omp that is installed now.");
+/// program once and cannot go back to its session in another process (`Restart agent` says so in words for it), so the way on is a Thread that begins now. The line does not say which copy of
+/// omp that Thread will run: the window only knows the program answered `Unknown command`, never whether a newer file is installed or which of two copies on the disk the Thread was started with.
+const NEW_THREAD_WAY: &str = tr_const!("Update omp, then start a new Thread.");
 
 /// The most of a question that the line under the list says when it names one that was not sent: a long one is cut at a whole letter, with an ellipsis.
 const QUESTION_SHOWN: usize = 120;
@@ -78,6 +79,8 @@ pub(in crate::chat_ui) struct BtwCard {
     drawn: usize,
     /// What the log had been told when the card last took it in (`Log::changes`).
     seen: u64,
+    /// How many tellings again of the session (`Log::again`) the card has asked omp for the topics after.
+    again: u64,
     /// Whether a Stop was asked for the answer that is on its way: the square is the quieter one from the press until the answer is over.
     stopping: bool,
     copied: Option<Instant>,
@@ -130,17 +133,27 @@ impl BtwCard {
     ) -> Self {
         let field = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(1, FIELD_LINES).submit_on_enter(true).placeholder(tr!(ASK)));
         let field_focus = gpui_kit::Focusable::focus_handle(&field, cx);
+        let again = terminal.read(cx).chat().map_or(0, |log| log.btw.again);
         let listening = vec![
             // The Thread's program tells something: the card is taken away with a Thread that ended or went to the agent's own screen, and takes in what the log was told of
             // side questions, which is drawn again only when it changed (the Thread's own words come all the time).
             cx.observe_in(&terminal, window, |this, terminal, window, cx| {
-                let (gone, changes) = {
+                let (gone, changes, again) = {
                     let terminal = terminal.read(cx);
-                    (terminal.chat().is_none() || terminal.ended().is_some(), terminal.chat().map(|log| log.btw.changes))
+                    let log = terminal.chat();
+                    (log.is_none() || terminal.ended().is_some(), log.map(|log| log.btw.changes), log.map_or(0, |log| log.btw.again))
                 };
                 if gone {
                     cx.emit(Closed);
-                } else if let Some(changes) = changes.filter(|changes| *changes != this.seen) {
+                    return;
+                }
+                // The session was told to the window again (the link to its Computer was mended, or another window asked for it): omp went on while this card was not told, so an answer that
+                // ended meanwhile would stand here as one at work for good. omp lists the topics with the partial answer of one that still runs, and what it lists settles the card. A card
+                // that could not ask (the link is down) asks again at the next word that the Thread hears.
+                if again != this.again && this.tell(&chat::Input::ReadBtw, cx) {
+                    this.again = again;
+                }
+                if let Some(changes) = changes.filter(|changes| *changes != this.seen) {
                     this.seen = changes;
                     this.heard(window, cx);
                 }
@@ -169,6 +182,8 @@ impl BtwCard {
             scroll: ScrollHandle::new(),
             drawn: 0,
             seen: 0,
+            // The card asks for the topics when it opens, which is what a telling again before it would have made it do.
+            again,
             stopping: false,
             copied: None,
             // The card begins where the hand last put one in this window (none: where it comes).
@@ -476,7 +491,7 @@ enum Then {
     Nothing,
     /// `Try again`: the newest question may be asked once more.
     Retry,
-    /// The way that helps where asking again cannot: the program has no side questions at all, and a new Thread begins the program as it is installed now.
+    /// The way that helps where asking again cannot: the program has no side questions at all, so omp is to be updated and a new Thread begins it again.
     NewThread,
 }
 

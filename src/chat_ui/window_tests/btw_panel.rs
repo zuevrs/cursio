@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 const QUESTION: &str = "which file starts it?";
-const IS_OLD: &str = "This omp has no side questions. They came with omp 18.13.";
+const IS_OLD: &str = "This omp has no side questions. They came with omp 18.6.3.";
 
 /// A Thread of omp over its own protocol (`--omp-rpc`), asked something and answered, in a window that has a way to start the card of a side.
 fn omp_thread(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Rc<RefCell<Standing>>) {
@@ -507,4 +507,74 @@ fn a_held_question_that_did_not_go_with_other_words_in_the_field_is_named_under_
         Some("a different thing".to_string()),
         "the words that were typed meanwhile are the person's and stay"
     );
+}
+
+/// What the pane hears from its session server besides the Thread's own words: the link breaking and being mended.
+fn link(cx: &mut TestAppContext, terminal: &Entity<Terminal>, news: Vec<crate::session::Incoming>) {
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hear_server_in_test(news, cx)));
+    cx.run_until_parked();
+}
+
+/// What the program tells a window that asks for the Thread again (`window_resend`) before the Thread's rows: the log is made again and the agent says who it is. Nothing of omp's side questions is in it.
+fn told_again() -> Vec<Event> {
+    vec![Event::Reset, Event::Hello { who: "omp".into(), cwd: super::side::work_folder(), ready: true, session: Some("s1".into()) }]
+}
+
+/// How many times the card asked omp for the topics it keeps since the told inputs were last forgotten.
+fn topics_asked() -> usize {
+    said_so().iter().filter(|input| **input == Input::ReadBtw).count()
+}
+
+/// The link to the Thread's Computer breaks while an answer is being written, omp ends the answer while nobody hears it, and the link is mended. The program tells the Thread again (`Reset` and
+/// `Hello`) and says nothing of side questions, which omp keeps, so the card that is open asks omp for its topics once more, and what omp lists settles the answer that the card still showed as at
+/// work: the words are whole, the arrow is back in place of the square, and the Thread has no part of it.
+#[gpui_kit::test]
+fn an_answer_that_ended_while_the_link_was_down_is_settled_by_the_topics_omp_lists_when_the_thread_is_told_again(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts ", Status::Running)]);
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), "It starts ".to_string(), "writing")]);
+    link(cx, &terminal, vec![crate::session::Incoming::Reconnecting]);
+    // The rest of the answer and its end are told to nobody. The link is mended and the program tells the Thread again.
+    link(cx, &terminal, vec![crate::session::Incoming::Reconnected]);
+    forget_told();
+    hear(cx, &terminal, told_again());
+    assert_eq!(topics_asked(), 1, "the card asks omp for its topics, once: {:?}", said_so());
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), "It starts ".to_string(), "writing")], "until omp lists them the card shows what it had");
+    // omp lists the topic as it stands now: ended.
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in main.rs.", Status::Complete), Event::BtwHistory { order: vec!["t1".into()], why: None }]);
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), "It starts in main.rs.".to_string(), "done")]);
+    let boxes = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(boxes.contains_key("btw-send") && !boxes.contains_key("btw-stop"), "the answer is over: the arrow is back: {:?}", names(&boxes));
+    assert_eq!(topics_asked(), 1, "omp was not asked a second time for what it listed: {:?}", said_so());
+    assert!(said_so().iter().all(|input| !matches!(input, Input::Say { .. })), "and nothing was said to the model: {:?}", said_so());
+}
+
+/// A question that went and whose record the window never heard (the link broke before it) is found among the topics that omp lists when the Thread is told again: the card that waited for it shows
+/// the answer, and the question is not asked of omp a second time.
+#[gpui_kit::test]
+fn a_question_whose_record_was_not_heard_is_found_in_the_topics_omp_lists_when_the_thread_is_told_again(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "waiting")]);
+    link(cx, &terminal, vec![crate::session::Incoming::Reconnecting]);
+    link(cx, &terminal, vec![crate::session::Incoming::Reconnected]);
+    forget_told();
+    hear(cx, &terminal, told_again());
+    assert_eq!(topics_asked(), 1, "{:?}", said_so());
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in main.rs.", Status::Complete), Event::BtwHistory { order: vec!["t1".into()], why: None }]);
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), "It starts in main.rs.".to_string(), "done")], "the answer that omp kept is the one the card shows");
+    assert!(asked_of_omp().is_empty(), "the question was not sent again: {:?}", said_so());
+}
+
+/// A card that opens after the Thread was told again asks for the topics once, as it does when it opens at any time: the telling again that came before it is no reason to ask a second time.
+#[gpui_kit::test]
+fn a_card_that_opens_after_the_thread_was_told_again_asks_omp_for_its_topics_once(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
+    hear(cx, &terminal, told_again());
+    forget_told();
+    send(cx, handle, &view, "/btw");
+    assert!(is_open(cx, &view));
+    hear(cx, &terminal, vec![Event::BtwHistory { order: Vec::new(), why: None }]);
+    assert_eq!(topics_asked(), 1, "{:?}", said_so());
 }
