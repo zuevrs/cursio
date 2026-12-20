@@ -432,11 +432,8 @@ impl ChatView {
     /// why, nothing is changed (not the field, the files, the draft or the caret) and the answer is no. The caller keeps what it holds and the person presses again when the folder is back, or has
     /// made room. What attaching refuses for good (a file that is gone, one that is too large, a picture that the agent does not take) is not waited for: it is told as attaching tells it and the rest comes.
     pub(super) fn put_words_in_field(&mut self, words: &str, chips: &[SavedChip], files: &[String], window: &mut Window, cx: &mut Context<Self>) -> bool {
-        // A file that the field holds is the field's own, and attaching skips it; the card of a file that was not there is no file, and the file is attached over it.
-        let fresh: Vec<&String> = files.iter().filter(|path| !self.files.iter().any(|file| &file.path == *path && !self.is_missing(&file.path))).collect();
-        if let Some(said) = self.why_the_files_cannot_come(&fresh, cx) {
-            self.terminal.update(cx, |terminal, cx| terminal.note(&said, cx));
-            cx.notify();
+        let fresh = self.fresh_files(files);
+        if self.files_turned_away(&fresh, cx) {
             return false;
         }
         let (text, field_chips, selected) = {
@@ -466,6 +463,20 @@ impl ChatView {
         }
         self.draft_save_now(cx);
         self.focus.focus(window, cx);
+        cx.notify();
+        true
+    }
+
+    /// The paths among `files` that attaching would take: a file that the field holds is the field's own, and attaching skips it; the card of a file that was not there is no file, and the file is attached over it.
+    pub(super) fn fresh_files<'a>(&self, files: &'a [String]) -> Vec<&'a String> {
+        files.iter().filter(|path| !self.files.iter().any(|file| &file.path == *path && !self.is_missing(&file.path))).collect()
+    }
+
+    /// Whether a handoff of files (`fresh_files`) is turned away: one of them cannot come now (`why_the_files_cannot_come`), so the Thread says why and the answer is yes. The caller then changes nothing and
+    /// keeps what it holds, as `put_words_in_field` does; the lost answer that its line keeps (`lost_restore`) asks the same before it lets go of the files.
+    pub(super) fn files_turned_away(&mut self, fresh: &[&String], cx: &mut Context<Self>) -> bool {
+        let Some(said) = self.why_the_files_cannot_come(fresh, cx) else { return false };
+        self.terminal.update(cx, |terminal, cx| terminal.note(&said, cx));
         cx.notify();
         true
     }

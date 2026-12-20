@@ -2,7 +2,8 @@
 //! answered somewhere else while the person was still writing. The card goes, and the field that held the words is wiped for the next card;
 //! what was written is kept here and shown as ONE quiet line over the Thread's field, `Question gone, answer kept`,
 //! with `Restore answer` (the words go into the field, as a quote does, the files that were attached to the card go on the field's own, and nothing is sent) and `Dismiss`
-//! (they are let go).
+//! (they are let go). The line lets go of the answer only once the field holds it: a file whose folder does not answer, or more files than the field has room for, turn the press away
+//! with nothing changed, and the press after the folder is back (or room is made) brings the words once and every file.
 //!
 //! What is kept is only what a person wrote and attached and did not give: never a secret (it is not kept anywhere but the agent), never words that were sent
 //! as an answer, and never after the person's own Stop (they ended it: nothing went away from under them). The line is as old as the
@@ -13,6 +14,7 @@ use super::*;
 use crate::chat_ui::foot_card::{FootCard, Sign, Way};
 
 /// What the strip holds.
+#[derive(Clone)]
 pub(in crate::chat_ui) struct Lost {
     /// The words, as they were written: none where only files were attached.
     words: String,
@@ -20,6 +22,14 @@ pub(in crate::chat_ui) struct Lost {
     files: Vec<String>,
     /// How many messages the person had sent when the question went: a line is old once there are more.
     sent: usize,
+}
+
+#[cfg(test)]
+impl Lost {
+    /// What the line holds now: the words, and the files in the order they were attached.
+    pub(in crate::chat_ui) fn held(&self) -> (&str, &[String]) {
+        (&self.words, &self.files)
+    }
 }
 
 /// Whether the question that a card stood at (`was`) went from under the person's hands: the card is gone now, or it is the card of another ask, or of an ask that the program put
@@ -41,6 +51,11 @@ pub(super) fn to_keep(written: &str, files: &[String], secret: bool, answered: b
     }
     let words = written.trim();
     (!words.is_empty() || !files.is_empty()).then(|| (words.to_string(), files.to_vec()))
+}
+
+/// Whether the folder of a file does not answer now (`metadata_in_time`): the file is neither known to be there nor known to be gone, which is no reason to let go of it.
+fn is_silent(path: &str) -> bool {
+    crate::chat_ui::metadata_in_time(std::path::Path::new(path)).is_err_and(|error| error.kind() == std::io::ErrorKind::TimedOut)
 }
 
 impl ChatView {
@@ -84,16 +99,32 @@ impl ChatView {
 
     /// `Restore answer`: the words are put at the end of the field (a blank line stands between them and what is written there already) with the keyboard after
     /// them, and the files are attached to the field as a drop would attach them (a file that is gone since, or too big, is told in the Thread's own words). Nothing is sent,
-    /// and the line goes.
-    fn lost_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(lost) = self.ask.lost.take() else { return };
+    /// and the line goes once the field holds the answer, and not before: the line is the only place that still holds the files, and attaching leaves a file out where its folder does not
+    /// answer or the field has no room for it. So such a press is turned away before anything changes (`files_turned_away`): the Thread says which file, the field is as it was and the line
+    /// keeps the words and every file, to be pressed again when the folder is back or room is made. That press brings all of it, once; one that comes after finds no line.
+    pub(in crate::chat_ui) fn lost_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(lost) = self.ask.lost.clone() else { return };
+        let fresh = self.fresh_files(&lost.files);
+        if self.files_turned_away(&fresh, cx) {
+            return;
+        }
+        self.lost_hand_over(lost, window, cx);
+    }
+
+    /// The answer that the line holds, put in the field (`lost_restore` asks whether the files can come before it comes here): the words once, the files attached, and the line lets go of what
+    /// the field holds. A file that was left out because its folder stopped answering after it was asked about stays on the line, with no words, so that the press after the folder is back brings
+    /// that file alone: the words are in the field and are not put there again. A file that is gone, too large or not taken by the agent is told as attaching tells it, and is let go of.
+    pub(in crate::chat_ui) fn lost_hand_over(&mut self, lost: Lost, window: &mut Window, cx: &mut Context<Self>) {
         if !lost.words.is_empty() {
             self.add_text(&lost.words, window, cx);
         }
+        let mut left: Vec<String> = Vec::new();
         if !lost.files.is_empty() {
             let paths: Vec<std::path::PathBuf> = lost.files.iter().map(std::path::PathBuf::from).collect();
             self.attach(&paths, cx);
+            left = lost.files.iter().filter(|path| !self.files.iter().any(|file| &file.path == *path) && is_silent(path)).cloned().collect();
         }
+        self.ask.lost = (!left.is_empty()).then(|| Lost { words: String::new(), files: left, sent: lost.sent });
         self.focus.focus(window, cx);
         cx.notify();
     }

@@ -60,17 +60,17 @@ fn held(view: &Entity<ChatView>, cx: &App) -> Option<Held> {
 }
 
 /// How long the thread that draws has waited for folders in all (`stuck_disk::WAITED_HERE`).
-fn waited() -> Duration {
+pub(super) fn waited() -> Duration {
     WAITED_HERE.with(std::cell::Cell::get)
 }
 
 /// More than the looks of a test take at folders that answer, and never as much as a look would wait for a folder that is out (`PATIENCE`): what waited for such a folder is told from what did not.
-fn quick() -> Duration {
+pub(super) fn quick() -> Duration {
     crate::testkit::slack_below(Duration::from_secs(1), PATIENCE)
 }
 
 /// Two folders of this test's own, `away` (the one that will stop answering) and `here`: no other test asks under a place of theirs.
-fn two_folders(name: &str) -> (PathBuf, PathBuf) {
+pub(super) fn two_folders(name: &str) -> (PathBuf, PathBuf) {
     let outer = crate::testkit::scratch::fresh(name);
     let (away, here) = (outer.join("away"), outer.join("here"));
     std::fs::create_dir_all(&away).unwrap();
@@ -78,14 +78,14 @@ fn two_folders(name: &str) -> (PathBuf, PathBuf) {
     (away, here)
 }
 
-fn made(folder: &Path, name: &str) -> PathBuf {
+pub(super) fn made(folder: &Path, name: &str) -> PathBuf {
     let file = folder.join(name);
     std::fs::write(&file, format!("the words of {name}")).unwrap();
     file
 }
 
 /// What goes to the agent for a file: its path, as the message kept it.
-fn path_text(file: &Path) -> String {
+pub(super) fn path_text(file: &Path) -> String {
     file.to_str().unwrap().to_string()
 }
 
@@ -102,7 +102,7 @@ fn in_files(view: &Entity<ChatView>, state: &Path, cx: &App) -> Vec<Later> {
 }
 
 /// How many times the Thread has said that the file `name` is not answering.
-fn said_silent(terminal: &Entity<Terminal>, name: &str, cx: &App) -> usize {
+pub(super) fn said_silent(terminal: &Entity<Terminal>, name: &str, cx: &App) -> usize {
     all_notes(terminal, cx).iter().filter(|text| text.contains(name) && text.ends_with("is not answering.")).count()
 }
 
