@@ -125,7 +125,7 @@ fn thread_pane(cx: &mut TestAppContext, s: &Stand) -> (PaneId, usize, usize) {
 fn field_of(cx: &mut TestAppContext, s: &Stand, pane: PaneId) -> (String, Vec<String>, usize) {
     cx.update(|cx| {
         let chat = s.workspace.read(cx).panes[&pane].chat.clone().expect("the pane shows a Thread");
-        let (words, _, files, _, held) = chat.read(cx).carry_over(cx);
+        let (words, _, files, _, held, _) = chat.read(cx).carry_over(cx);
         (words, files.iter().filter_map(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned()).collect(), held.len())
     })
 }

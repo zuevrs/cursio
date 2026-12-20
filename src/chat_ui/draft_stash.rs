@@ -19,7 +19,7 @@ use crate::scrollsave::SavedChip;
 
 /// What is put aside: the words as they were in the field, the chips that stood in them (`prompt_chips::kept`), where the caret stood or what was selected, the files that went along and the
 /// pictures that were offered as their paths (`path_offers`).
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Stash {
     pub(super) text: String,
     pub(super) chips: Vec<SavedChip>,
@@ -28,6 +28,12 @@ pub(super) struct Stash {
     pub(super) selected: Range<usize>,
     pub(super) offers: Vec<String>,
 }
+
+/// What a Thread that is put back in its pane (a restart, a switch of agent, a new session that goes on from a summary) takes along of the draft that was put aside in it: the slot, as it is, or none.
+/// It is a copy, read before the pane is let go of (`ChatView::carry_over`), so that a start that does not come leaves the slot of the Thread that stays where it was, and it is put in the new Thread's
+/// slot as it is, whole (`ChatView::restore_after_restart`): the draft that a person put aside is not one of the messages that waited, and is not let go of with the Thread that held it.
+#[derive(Clone, Default)]
+pub(crate) struct PutAside(pub(super) Option<Stash>);
 
 /// What Control-S does in the field of a Thread, from what the field and the slot hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

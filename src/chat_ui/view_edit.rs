@@ -241,26 +241,33 @@ impl ChatView {
 
     /// What is carried over when the pane's chat session is replaced in-place (`switch_agent_in_pane` / `restart_pane_from`).
     /// What waits for the agent to come up (`held`) goes on too: a Thread that did not open and is tried again, or is switched, tells those
-    /// messages to the agent that does come up.
-    pub(crate) fn carry_over(&self, cx: &App) -> (String, Option<String>, Vec<PathBuf>, Recall, Vec<held::Held>) {
+    /// messages to the agent that does come up. So does the draft that was put aside with Control-S (`draft_stash`): a copy of the slot, which stays in this Thread
+    /// until it is let go of, so that a start that does not come loses nothing.
+    pub(crate) fn carry_over(&self, cx: &App) -> (String, Option<String>, Vec<PathBuf>, Recall, Vec<held::Held>, draft_stash::PutAside) {
         (
             self.draft(cx),
             self.prior_draft.clone(),
             self.files.iter().map(|f| PathBuf::from(&f.path)).collect(),
             self.recall.clone(),
             self.held.clone(),
+            draft_stash::PutAside(self.stash.clone()),
         )
     }
 
     pub(crate) fn restore_after_restart(
         &mut self,
-        carry: (String, Option<String>, Vec<PathBuf>, Recall, Vec<held::Held>),
+        carry: (String, Option<String>, Vec<PathBuf>, Recall, Vec<held::Held>, draft_stash::PutAside),
         prelude: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (draft, prior_draft, files, recall, held) = carry;
+        let (draft, prior_draft, files, recall, held, put_aside) = carry;
         self.held = held;
+        // The draft that was put aside in the Thread that went stays aside in this one, as it was: it is set, not joined, so that the Thread that is given its own copy back (`carry_over` read from itself) has it once.
+        // The messages that waited come after it (`take_back_waiting`), and what the field has no room for goes after those (`attach_what_fits`).
+        if put_aside.0.is_some() {
+            self.stash = put_aside.0;
+        }
         self.restarting = true;
         self.restart_prelude = prelude;
         self.prior_draft = prior_draft.clone();

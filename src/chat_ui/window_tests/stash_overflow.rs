@@ -8,7 +8,7 @@ use crate::chat::Input;
 use crate::chat_ui::draft_stash::Stash;
 
 /// The files `names` made in `dir`, as the paths that a message names them by.
-fn made(dir: &Path, names: &[String]) -> Vec<String> {
+pub(super) fn made(dir: &Path, names: &[String]) -> Vec<String> {
     names
         .iter()
         .map(|name| {
@@ -19,21 +19,21 @@ fn made(dir: &Path, names: &[String]) -> Vec<String> {
         .collect()
 }
 
-fn files_named(dir: &Path, prefix: &str, count: usize) -> Vec<String> {
+pub(super) fn files_named(dir: &Path, prefix: &str, count: usize) -> Vec<String> {
     made(dir, &(1..=count).map(|n| format!("{prefix}{n:02}.txt")).collect::<Vec<_>>())
 }
 
-fn attached_file(path: &str) -> Attached {
+pub(super) fn attached_file(path: &str) -> Attached {
     Attached { path: path.to_string(), size: 1, lines: Some(1), pill: None }
 }
 
 /// What the slot holds: its words and the paths of its files, in order; none where nothing is put aside.
-fn slot(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<(String, Vec<String>)> {
+pub(super) fn slot(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<(String, Vec<String>)> {
     cx.update(|cx| view.read(cx).stash.as_ref().map(|stash| (stash.text.clone(), stash.files.iter().map(|file| file.path.clone()).collect())))
 }
 
 /// The notes of the Thread that say a file was not attached, in order.
-fn not_attached(terminal: &Entity<Terminal>, cx: &mut TestAppContext) -> Vec<String> {
+pub(super) fn not_attached(terminal: &Entity<Terminal>, cx: &mut TestAppContext) -> Vec<String> {
     cx.update(|cx| {
         let log = terminal.read(cx).chat().expect("a conversation");
         log.items
@@ -47,11 +47,11 @@ fn not_attached(terminal: &Entity<Terminal>, cx: &mut TestAppContext) -> Vec<Str
 }
 
 /// A press on Send, and the messages that the Thread said to the agent since `forget_told`, each as its words and the files that went along.
-fn send(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
+pub(super) fn send(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.send(window, cx))).unwrap();
 }
 
-fn said() -> Vec<(String, Vec<String>)> {
+pub(super) fn said() -> Vec<(String, Vec<String>)> {
     said_so()
         .into_iter()
         .filter_map(|input| match input {

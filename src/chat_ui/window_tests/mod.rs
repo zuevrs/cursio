@@ -175,6 +175,8 @@ mod restart_pictures;
 mod restart_files;
 // The slot of the draft with more files than a message carries (the case above, seventeen files in three messages): the files past the most stay in it and come with the next messages, each once.
 mod stash_overflow;
+// The draft that was put aside goes on with the Thread that takes the place of one that is put back in its pane (a restart, a switch of agent), as a copy, once, and the files past the most with it.
+mod stash_carry;
 // The field of a Thread whose first message waits for a worktree: what was written in it after the press goes on with the Thread, and the words that were pressed do not.
 mod first_message_field;
 // The files of that first message: the ones that were pressed go with it, and one that was dropped on the field after the press is the person's still.

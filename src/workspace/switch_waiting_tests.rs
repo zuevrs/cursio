@@ -51,7 +51,7 @@ pub(super) fn field_and_files(cx: &mut TestAppContext, scene: &Scene) -> (String
     cx.update(|cx| {
         let ws = scene.ws.read(cx);
         let chat = ws.panes[&ws.tabs[0].focused].chat.clone().expect("the pane shows a Thread");
-        let (words, _, files, _, _) = chat.read(cx).carry_over(cx);
+        let (words, _, files, _, _, _) = chat.read(cx).carry_over(cx);
         (words, files)
     })
 }
