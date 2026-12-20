@@ -7,7 +7,9 @@
 //!   and counted (`ignored`);
 //! - what is in progress is never made final: a phrase that the recognizer did not finish is shown while it is being said and is not in what is said at the end;
 //! - the time that a recognizer is given to begin, to give its last words and to be at all is kept, and what runs out is a failure that says which, and not words that were not heard;
-//! - a microphone that goes away from under a talk that is still listened to is told once, as that (`take_lost`), and nothing of the talk is told after it: what was half heard is no message.
+//! - a microphone that goes away from under a talk that is still listened to is told once, as that (`take_lost`), and nothing of the talk is told after it: what was half heard is no message. The
+//!   phrases that were already final are the person's and are not lost with it: they go before it, once, as the last words of the talk (`take_said_before_loss`), and the phrase that was in
+//!   progress goes with nothing.
 //!
 //! The end of a talk is not the moment that it is asked for. The microphone stays open for a moment after (`Limits::tail`), and a little longer for as long as the levels say that a person is
 //! still speaking (`Limits::most_tail`), so that the end of a word, or of a second phrase that begins as the first is let go of, is not cut off; the recognizer is asked for its last words when
@@ -83,6 +85,8 @@ pub struct Capture {
     talking: Talking,
     /// Why the capture ended as a microphone that went from under it, until it is taken (`take_lost`).
     lost: Option<String>,
+    /// What the talk had said in full when its microphone went, until it is taken (`take_said_before_loss`).
+    said_before_loss: Option<String>,
     ignored: u32,
 }
 
@@ -107,6 +111,7 @@ impl Capture {
             last_level: None,
             talking: Talking::default(),
             lost: None,
+            said_before_loss: None,
             ignored: 0,
         }
     }
@@ -150,6 +155,12 @@ impl Capture {
     /// Why the capture is over as a microphone that went from under a talk that was still listened to: told once, and nothing is told by the capture after it.
     pub fn take_lost(&mut self) -> Option<String> {
         self.lost.take()
+    }
+
+    /// The phrases that were final when the microphone went from under a talk that was still listened to, as one text: they are the last words of the talk, told once before the loss, and the
+    /// phrase that was in progress is not in them. None where the talk was asked to end (it ends as it would have, `gone`), where nothing was final, and once it is taken.
+    pub fn take_said_before_loss(&mut self) -> Option<String> {
+        self.said_before_loss.take()
     }
 
     /// Takes what the recognizer told and the time, and says what the conversation is to be told.
@@ -265,10 +276,14 @@ impl Capture {
     /// The microphone went away from under the recognizer (unplugged, turned off, or the default input changed). It is not a failure of the recognizer and not a quiet room, and it is told once, as
     /// what it is (`take_lost`): what was half heard is dropped with the capture and never made a message. A talk that was asked to end, and whose every phrase was already final, was said in full
     /// before the microphone went, and ends as it would if the recognizer had: the end of a talk is no loss of what was said. One with a phrase still in progress, or none, is lost with it.
+    /// A talk that was not asked to end (the key is still down) keeps the phrases that were already final, whether or not one was in progress: the microphone going is no end of them, and they are
+    /// the talk's last words, told before the loss (`take_said_before_loss`) so that the conversation keeps them, once. What was in progress is never in them.
     fn gone(&mut self, out: &mut Vec<Heard>) {
         if self.phase == Phase::Finishing && self.live.is_empty() && !self.finals.is_empty() {
             return self.ended(out);
         }
+        let said = self.finals.join(" ");
+        self.said_before_loss = (self.phase == Phase::Listening && !said.is_empty()).then_some(said);
         self.phase = Phase::Done;
         self.lost = Some(Trouble::DeviceLost.say());
     }

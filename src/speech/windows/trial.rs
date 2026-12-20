@@ -34,7 +34,7 @@ impl Trial {
     /// Begins a capture in `language` (empty: Windows' own), staying on this PC where `on_device`, and has what it says come to `sink`: the words so far, the levels, and one last word that says
     /// the words (`Heard::Said`) or why not (`Heard::Failed`). It returns at once: the thread of the capture reads the PC, decides the way and opens the microphone.
     pub fn open(provider: Arc<dyn Provider>, language: &str, on_device: bool, sink: Sink) -> Result<Trial, String> {
-        let ask = Ask { language: Tag::parse(language), policy: Policy { local_only: on_device, consent: None } };
+        let ask = Ask { language: Tag::parse(language), policy: Policy { local_only: on_device, consent: None }, continues: false };
         let worker = Worker::spawn(provider, next_stamp(), ask, Limits::default())?;
         let (words, told) = channel();
         std::thread::Builder::new()
@@ -85,8 +85,8 @@ fn carry(worker: Worker, told: &Receiver<Word>, sink: &Sink) {
                         return;
                     }
                 }
-                // The page has no word for a microphone that went: it is told as the failure that it is, once, and the capture is over.
-                Ok(Told::Lost(why)) => {
+                // The page has no word for a microphone that went: it is told as the failure that it is, once, and the capture is over. What the talk had said is not a message of the page's.
+                Ok(Told::Lost { why, .. }) => {
                     let _ = sink.unbounded_send(Heard::Failed(why));
                     return;
                 }

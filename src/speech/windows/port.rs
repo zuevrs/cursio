@@ -6,6 +6,11 @@
 //!
 //! `stop` is the ask for the last words, as the Mac's adapter has it: the microphone stays open for the tail of the talk, and a little longer while a person is still speaking, and then the
 //! recognizer is asked (`capture`). A microphone that goes away from under a talk that is still listened to is told once as `MicEvent::Lost`, as the Mac's is, and the capture is let go of with it.
+//! What the talk had said in full by then is told first, once, as its last words (`MicEvent::Heard` with `Said`) and in the same beat, and what was in progress is told with nothing: the conversation
+//! keeps the words that were said and does not send them behind a person's back, which a loss alone cannot tell it to do.
+//!
+//! A conversation whose key is still down goes on over a capture that said its last words by itself: it lets that one go (`cancel`) and opens the next at once. A PC that has no microphone for that
+//! next capture has lost the one that the talk was listened to with, and the capture is told as that (`MicEvent::Lost`): it is not a PC that never had one, which is what a fresh press finds.
 //!
 //! Nothing is remembered here beyond the captures that are open: not the facts of the PC (they are read for each capture, and a device that comes or goes is seen by the next one), not the
 //! microphone, not a transcript. The person's yes to the online dictation (`allow_online`) is held for the life of this port and is never written anywhere.
@@ -37,12 +42,16 @@ pub struct WindowsMic {
     consent: Option<Consent>,
     limits: Limits,
     live: Vec<Live>,
+    /// The capture that ended last, until the conversation lets go of it (`cancel`): only its number.
+    ended: Option<CaptureId>,
+    /// The conversation let go of the capture that ended last, at this beat: a capture that is opened now goes on over it (`Ask::continues`). It is forgotten at the next `poll`.
+    going_on: bool,
 }
 
 impl WindowsMic {
     /// A port over `provider`: the system's (`system`), or a test's.
     pub fn with(provider: Arc<dyn Provider>) -> WindowsMic {
-        WindowsMic { provider, consent: None, limits: Limits::default(), live: Vec::new() }
+        WindowsMic { provider, consent: None, limits: Limits::default(), live: Vec::new(), ended: None, going_on: false }
     }
 
     /// The port over this PC's own Windows: its recognizers, its microphone and its settings. Nothing is read or opened until a capture is.
@@ -91,7 +100,7 @@ impl Microphone for WindowsMic {
         if self.live.iter().any(|live| live.id == id) {
             return Err(tr!("The microphone is already open for this talk").to_string());
         }
-        let ask = Ask { language: Tag::parse(language), policy: Policy { local_only: on_device, consent: self.consent } };
+        let ask = Ask { language: Tag::parse(language), policy: Policy { local_only: on_device, consent: self.consent }, continues: std::mem::take(&mut self.going_on) };
         let worker = Worker::spawn(self.provider.clone(), next_stamp(), ask, self.limits.clone())?;
         self.live.push(Live { id, worker });
         Ok(())
@@ -104,6 +113,11 @@ impl Microphone for WindowsMic {
     }
 
     fn cancel(&mut self, id: CaptureId) {
+        // A capture that ended is let go of by the conversation as every one is, and where it goes on over a new one it opens it at once: that one is the talk's, and what it finds is told as such.
+        if self.ended == Some(id) {
+            self.ended = None;
+            self.going_on = true;
+        }
         // What the recognizer says after this has nowhere to go: the capture's channel is dropped with it.
         if let Some(at) = self.live.iter().position(|live| live.id == id) {
             self.live.remove(at).worker.abort();
@@ -111,6 +125,8 @@ impl Microphone for WindowsMic {
     }
 
     fn poll(&mut self) -> Vec<MicEvent> {
+        // A capture that is let go of and one that goes on over it come in the same beat, or the second is no going on.
+        self.going_on = false;
         let mut events = Vec::new();
         let mut over = Vec::new();
         for (at, live) in self.live.iter().enumerate() {
@@ -125,8 +141,12 @@ impl Microphone for WindowsMic {
                         }
                     }
                     // The microphone went from under a talk that was listened to: told once, after what the recognizer said before it went, and the capture is let go of with it. It is not a failure of
-                    // the recognizer and not a quiet room, and nothing is opened in its place: the next press, or the resume of a call, opens one on the input that is there then.
-                    Ok(Told::Lost(why)) => {
+                    // the recognizer and not a quiet room, and nothing is opened in its place: the next press, or the resume of a call, opens one on the input that is there then. What the talk had
+                    // said in full is told before the loss, as its last words and in the same beat, so that it is kept and not lost with the rest: nothing that was in progress is.
+                    Ok(Told::Lost { said, why }) => {
+                        if let Some(text) = said {
+                            events.push(MicEvent::Heard(live.id, Heard::Said(text)));
+                        }
                         events.push(MicEvent::Lost(live.id, why));
                         over.push(at);
                         break;
@@ -142,8 +162,13 @@ impl Microphone for WindowsMic {
             }
         }
         // A capture that has said its last, or lost its microphone, is let go: its thread is already closing what it opened.
+        let mut gone = Vec::new();
         for at in over.into_iter().rev() {
-            self.live.remove(at);
+            gone.push(self.live.remove(at).id);
+        }
+        // The one that was opened last of them is the one that the conversation goes on from.
+        if let Some(id) = gone.first() {
+            self.ended = Some(*id);
         }
         events
     }

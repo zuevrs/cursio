@@ -346,4 +346,55 @@ fn a_microphone_that_goes_with_half_a_sentence_at_the_end_is_a_loss_and_the_half
     assert!(nothing.capture.finishing(nothing.at(500)));
     assert_eq!(nothing.tell(600, vec![Event::Trouble(Trouble::DeviceLost)]), vec![]);
     assert_eq!(nothing.capture.take_lost(), Some(Trouble::DeviceLost.say()));
+    assert_eq!(nothing.capture.take_said_before_loss(), None, "and there was nothing said in full to keep");
+}
+
+#[test]
+fn a_microphone_that_goes_under_a_talk_that_is_listened_to_keeps_what_was_said_in_full_for_the_loss_and_never_what_was_in_progress() {
+    let mut rig = Rig::new();
+    assert_eq!(rig.tell(10, vec![Event::Listening, Rig::phrase("run the tests", 1), Rig::phrase("and commit", 2), hypothesis("and pu")]), vec![words("run the tests"), words("run the tests and commit"), words("run the tests and commit and pu")]);
+    assert_eq!(rig.tell(100, vec![Event::Trouble(Trouble::DeviceLost)]), vec![], "a microphone that went is no word of the recognizer, and what was said in full is told with the loss and not as one");
+    assert_eq!(rig.capture.take_said_before_loss(), Some("run the tests and commit".to_string()), "the phrases that were final are the last words, and the one in progress is not in them");
+    assert_eq!(rig.capture.take_said_before_loss(), None, "once");
+    assert_eq!(rig.capture.take_lost(), Some(Trouble::DeviceLost.say()), "the loss is told with them");
+    assert!(rig.capture.is_done());
+    // Nothing that the recognizer says after it is the talk's: not a final that comes late, not the end, not a second loss.
+    let after = rig.tell(200, vec![Rig::phrase("late", 3), Event::Ended, Event::Trouble(Trouble::DeviceLost)]);
+    assert!(after.is_empty(), "{after:?}");
+    assert_eq!(rig.capture.take_said_before_loss(), None, "the words are not told again by a second loss");
+    assert_eq!(rig.capture.take_lost(), None);
+}
+
+#[test]
+fn a_microphone_that_goes_before_anything_was_said_in_full_has_no_last_words_to_keep() {
+    let mut half = Rig::new();
+    half.tell(10, vec![Event::Listening, hypothesis("run the")]);
+    half.tell(100, vec![Event::Trouble(Trouble::DeviceLost)]);
+    assert_eq!(half.capture.take_said_before_loss(), None, "half a phrase is no last words");
+    assert_eq!(half.capture.take_lost(), Some(Trouble::DeviceLost.say()));
+
+    let mut quiet = Rig::new();
+    quiet.tell(10, vec![Event::Listening]);
+    quiet.tell(100, vec![Event::Trouble(Trouble::DeviceLost)]);
+    assert_eq!(quiet.capture.take_said_before_loss(), None, "a talk of nothing has none either, and is no empty message");
+    assert_eq!(quiet.capture.take_lost(), Some(Trouble::DeviceLost.say()));
+}
+
+#[test]
+fn a_talk_that_was_asked_to_end_tells_no_words_with_its_loss_it_ends_as_said_or_is_lost_whole() {
+    // Every phrase was final: it is said in full as the recognizer would have said it, and there is no loss and no second telling.
+    let mut said = listening_rig();
+    said.tell(20, vec![Rig::phrase("run the tests", 1)]);
+    assert!(said.capture.finishing(said.at(500)));
+    assert_eq!(said.tell(600, vec![Event::Trouble(Trouble::DeviceLost)]), vec![Heard::Said("run the tests".into())]);
+    assert_eq!(said.capture.take_said_before_loss(), None, "what was said is told once, as said");
+    assert_eq!(said.capture.take_lost(), None);
+
+    // A phrase was in progress as it was asked to end: it is lost whole, as it was, and none of it is told as said.
+    let mut half = listening_rig();
+    half.tell(20, vec![Rig::phrase("run the tests", 1), hypothesis("and comm")]);
+    assert!(half.capture.finishing(half.at(500)));
+    assert_eq!(half.tell(600, vec![Event::Trouble(Trouble::DeviceLost)]), vec![]);
+    assert_eq!(half.capture.take_said_before_loss(), None);
+    assert_eq!(half.capture.take_lost(), Some(Trouble::DeviceLost.say()));
 }

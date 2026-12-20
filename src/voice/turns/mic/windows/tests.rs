@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::speech::windows::tests::fake::{Fake, capture_id, wait_until};
-use crate::speech::windows::{Event, Trouble, Way};
+use crate::speech::windows::{Event, Mic, Trouble, Way};
 use crate::speech::{held_by_calls, listening};
 use std::cell::Cell;
 use std::sync::Arc;
@@ -270,11 +270,88 @@ fn a_talk_that_fails_before_its_tail_is_over_says_why_once_and_is_not_asked_for_
     assert_eq!(mic.open(id, "en-US", true), Ok(()));
     wait_until("the recognizer is open", || pc.opened().len() == 1);
     mic.stop(id);
-    pc.tell(Event::Trouble(Trouble::DeviceLost));
+    pc.tell(Event::Trouble(Trouble::Network));
     let told = told_until(&mut mic, "the capture says its last", last_is_told);
-    assert_eq!(told.last(), Some(&MicEvent::Heard(id, Heard::Failed(Trouble::DeviceLost.say()))), "{told:?}");
+    assert_eq!(told.last(), Some(&MicEvent::Heard(id, Heard::Failed(Trouble::Network.say()))), "{told:?}");
     assert_eq!(mic.holds(), 0);
     set(1000);
     assert!(mic.poll().is_empty(), "the tail of a talk that is over asks nobody for anything");
     assert_eq!(pc.script().finish_asked, 0);
+}
+
+#[test]
+fn a_microphone_that_goes_before_the_tail_of_a_talk_is_over_is_told_once_as_lost_and_the_recognizer_is_not_asked_for_its_last_words_after_it() {
+    set(0);
+    let pc = Fake::english();
+    let mut mic = input(&pc).with_clock(room_clock);
+    let id = capture_id();
+    assert_eq!(mic.open(id, "en-US", true), Ok(()));
+    wait_until("the recognizer is open", || pc.opened().len() == 1);
+    mic.stop(id);
+    pc.tell(Event::Trouble(Trouble::DeviceLost));
+    let told = told_until(&mut mic, "the capture says its last", last_is_told);
+    assert_eq!(told, vec![MicEvent::Lost(id, Trouble::DeviceLost.say())], "nothing was said, so nothing is kept");
+    assert_eq!(mic.holds(), 0);
+    set(1000);
+    assert!(mic.poll().is_empty(), "the tail of a talk that is over asks nobody for anything");
+    assert_eq!(pc.script().finish_asked, 0);
+}
+
+#[test]
+fn a_microphone_that_goes_after_phrases_were_said_in_full_tells_them_once_before_the_loss_and_the_claim_on_the_microphone_goes_with_it() {
+    let pc = Fake::english();
+    let mut mic = input(&pc);
+    let id = capture_id();
+    assert_eq!(mic.open(id, "en-US", true), Ok(()));
+    assert_eq!(mic.holds(), 1);
+    wait_until("the recognizer is open", || pc.opened().len() == 1);
+    pc.tell(Event::Listening);
+    pc.phrase("run the tests", 1);
+    pc.tell(Event::Hypothesis("and comm".into()));
+    pc.tell(Event::Trouble(Trouble::DeviceLost));
+    let told = told_until(&mut mic, "the capture says its last", last_is_told);
+    assert_eq!(told.len(), 4, "{told:?}");
+    assert_eq!(told[2..], [MicEvent::Heard(id, Heard::Said("run the tests".into())), MicEvent::Lost(id, Trouble::DeviceLost.say())], "the words that were said in full, once, and then the loss: {told:?}");
+    assert_eq!(mic.holds(), 0, "the claim on the microphone goes with the capture, at the first of the two");
+    assert!(!mic.busy());
+    assert!(mic.poll().is_empty(), "nothing is told twice, and nothing listens in its place");
+    wait_until("the recognizer is dropped", || pc.released() == 1);
+    assert_eq!(pc.opened().len(), 1);
+    assert_eq!(pc.script().finish_asked, 0);
+}
+
+#[test]
+fn a_talk_that_goes_on_over_an_input_that_is_gone_is_told_as_the_loss_and_holds_nothing_but_a_press_that_finds_none_is_told_as_that() {
+    let pc = Fake::english();
+    let mut mic = input(&pc);
+    let first = capture_id();
+    assert_eq!(mic.open(first, "en-US", true), Ok(()));
+    wait_until("the recognizer is open", || pc.opened().len() == 1);
+    pc.tell(Event::Listening);
+    pc.phrase("run the tests", 1);
+    pc.tell(Event::Ended);
+    // The recognizer ended by itself, with the key still down.
+    let told = told_until(&mut mic, "the capture says its last", last_is_told);
+    assert_eq!(told.last(), Some(&MicEvent::Heard(first, Heard::Said("run the tests".into()))), "{told:?}");
+    assert_eq!(mic.holds(), 0);
+    wait_until("the recognizer is dropped", || pc.released() == 1);
+
+    // The input is gone when the conversation goes on over a recognizer of its own: it is the loss of the talk's microphone, once, and nothing is held for it.
+    pc.facts.lock().unwrap().microphone = Mic::NoDevice;
+    mic.cancel(first);
+    let second = capture_id();
+    assert_eq!(mic.open(second, "en-US", true), Ok(()));
+    let told = told_until(&mut mic, "the capture says its last", last_is_told);
+    assert_eq!(told, vec![MicEvent::Lost(second, Trouble::DeviceLost.say())]);
+    assert_eq!(mic.holds(), 0);
+    assert!(!mic.busy());
+    assert!(mic.poll().is_empty());
+    assert_eq!(pc.opened().len(), 1, "nothing was opened on an input that is not there");
+
+    // A press of the key that finds none, with no talk that went on before it, is a PC that has no microphone.
+    let press = capture_id();
+    assert_eq!(mic.open(press, "en-US", true), Ok(()));
+    let told = told_until(&mut mic, "the capture says its last", last_is_told);
+    assert_eq!(told, vec![MicEvent::Heard(press, Heard::Failed(Trouble::NoDevice.say()))]);
+    assert_eq!(mic.holds(), 0);
 }

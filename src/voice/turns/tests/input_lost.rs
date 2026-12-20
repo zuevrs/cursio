@@ -115,3 +115,43 @@ fn a_hands_free_call_that_loses_its_input_stands_still_says_so_once_and_listens_
     }
     assert_eq!(sent(&b), ["never mind"], "what is said is its own, and it goes once");
 }
+
+#[test]
+fn a_held_key_whose_input_is_lost_after_a_phrase_was_said_in_full_keeps_the_words_once_and_sends_nothing_at_the_release() {
+    // The port tells the words that were said in full, and in the same beat the loss of that capture. After a second the talk goes on over another recognizer, which finds no input and is told as
+    // the loss too: the words are kept, the loss is told once, and the key that is let go afterwards sends nothing and opens nothing.
+    let mut b = Bench::new(Config::default());
+    b.at(0, down());
+    let first = b.id();
+    b.at(300, words(first, "run the tests"));
+    let fx = b.at(1500, said(first, "run the tests"));
+    let second = opens(&fx)[0];
+    assert_ne!(second, first, "the talk goes on over another recognizer");
+    assert!(b.at(1500, Input::MicLost { capture: first, why: GONE.into() }).is_empty(), "the loss of a capture that ended is the loss of nothing that is open");
+    b.at(1510, Input::MicLost { capture: second, why: GONE.into() });
+    assert_eq!(b.snap(1510).notice, Some(Notice::Failed(GONE.into())), "one notice");
+    assert_eq!(b.snap(1510).kept.map(|kept| kept.text), Some("run the tests".to_string()), "the words that were said in full are kept");
+    b.at(2000, Input::KeyUp);
+    for ms in (2100..6000).step_by(100) {
+        assert!(b.at(ms, Input::Tick).is_empty());
+    }
+    assert!(sent(&b).is_empty(), "nothing is sent at the release, nor after it: {:?}", sent(&b));
+    assert_eq!(b.log.iter().filter(|effect| matches!(effect, Effect::Open { .. })).count(), 2, "nothing is opened again by itself");
+    assert_eq!(b.snap(6000).kept.map(|kept| kept.text), Some("run the tests".to_string()), "the words are kept, once");
+
+    // The same where the recognizer ended in less than a second: the talk does not go on, and the loss comes after its words in the same beat.
+    let mut b = Bench::new(Config::default());
+    b.at(0, down());
+    let only = b.id();
+    b.at(300, words(only, "run the tests"));
+    b.at(700, said(only, "run the tests"));
+    b.at(700, Input::MicLost { capture: only, why: GONE.into() });
+    assert_eq!(b.snap(700).notice, Some(Notice::Failed(GONE.into())), "one notice");
+    assert_eq!(b.snap(700).kept.map(|kept| kept.text), Some("run the tests".to_string()));
+    b.at(1500, Input::KeyUp);
+    for ms in (1600..5000).step_by(100) {
+        assert!(b.at(ms, Input::Tick).is_empty());
+    }
+    assert!(sent(&b).is_empty(), "nothing is sent: {:?}", sent(&b));
+    assert_eq!(b.log.iter().filter(|effect| matches!(effect, Effect::Open { .. })).count(), 1, "nothing is opened again by itself");
+}

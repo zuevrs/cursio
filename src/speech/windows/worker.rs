@@ -8,9 +8,10 @@
 //! of a word that was still being said is taken. A word to abort that comes in that time ends it, and the recognizer is never asked.
 
 use super::capture::{Capture, Limits};
-use super::facts::{Policy, decide};
+use super::facts::{Missing, Policy, decide};
 use super::provider::Provider;
 use super::tag::Tag;
+use super::trouble::Trouble;
 use crate::speech::Heard;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
@@ -29,14 +30,27 @@ pub struct Ask {
     /// The language, where one was asked for: none is Windows' own.
     pub language: Option<Tag>,
     pub policy: Policy,
+    /// The capture goes on a talk whose last words the capture before it said by itself, with the key still down. Where there is no microphone for it, it is the microphone that went from under that
+    /// talk, and it is told as that (`Told::Lost`), and not as one that was never there: a person who talked into it a moment ago has not found a PC without one.
+    pub continues: bool,
 }
 
 /// What a capture tells the window's thread, in the order that it happened.
 pub enum Told {
     /// What the recognizer heard, or said last.
     Heard(Heard),
-    /// The microphone went away from under a talk that was still listened to. It is the last thing that the capture tells: nothing is told after it, and the recognizer is let go of with it.
-    Lost(String),
+    /// The microphone went away from under a talk that was still listened to. It is the last thing that the capture tells: nothing is told after it, and the recognizer is let go of with it. `said`
+    /// is what the talk had said in full before it went, to be told as the last words of the talk and before the loss, once: what was in progress is not in it.
+    Lost { said: Option<String>, why: String },
+}
+
+/// What a capture that could not begin tells. One that goes on a talk (`Ask::continues`) finds the microphone gone where it finds none: that is the loss, and not a failure of its own.
+fn unable(continues: bool, trouble: &Trouble, why: String) -> Told {
+    if continues && *trouble == Trouble::NoDevice {
+        Told::Lost { said: None, why: Trouble::DeviceLost.say() }
+    } else {
+        Told::Heard(Heard::Failed(why))
+    }
 }
 
 /// The window's end of a capture's thread.
@@ -78,7 +92,11 @@ fn run(provider: &dyn Provider, id: u64, ask: &Ask, limits: Limits, commands: &R
     let way = match decide(&facts, ask.language.as_ref(), &ask.policy) {
         Ok(way) => way,
         Err(missing) => {
-            let _ = out.send(Told::Heard(Heard::Failed(missing.say())));
+            let told = match &missing {
+                Missing::Microphone(trouble) => unable(ask.continues, trouble, missing.say()),
+                _ => Told::Heard(Heard::Failed(missing.say())),
+            };
+            let _ = out.send(told);
             return;
         }
     };
@@ -94,7 +112,7 @@ fn run(provider: &dyn Provider, id: u64, ask: &Ask, limits: Limits, commands: &R
     let mut recognizer = match provider.open(id, &way) {
         Ok(recognizer) => recognizer,
         Err(trouble) => {
-            let _ = out.send(Told::Heard(Heard::Failed(trouble.say())));
+            let _ = out.send(unable(ask.continues, &trouble, trouble.say()));
             return;
         }
     };
@@ -123,9 +141,10 @@ fn run(provider: &dyn Provider, id: u64, ask: &Ask, limits: Limits, commands: &R
                 return;
             }
         }
-        // What the recognizer said before the microphone went is told first, and then that it went, once. The stream is closed with the loss, and is not left to the recognizer to find out.
+        // What the recognizer said before the microphone went is told first, and then that it went, once. The stream is closed with the loss, and is not left to the recognizer to find out. What was
+        // final is told with the loss, as the last words of the talk, and what was in progress is not told at all.
         if let Some(why) = capture.take_lost() {
-            let _ = out.send(Told::Lost(why));
+            let _ = out.send(Told::Lost { said: capture.take_said_before_loss(), why });
             recognizer.abort();
             return;
         }
