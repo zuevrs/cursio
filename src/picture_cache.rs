@@ -150,10 +150,10 @@ pub fn file_is_too_big(path: &Path) -> bool {
     says_too_big(|| claim_of(std::io::BufReader::new(file)))
 }
 
-/// `file_is_too_big` as the window asks it: on a thread of the disk's own and waited for a blink (`stuck_disk`), as it asks a folder. A file on a disk that does not answer is let be, for GPUI reads it on a thread of its own.
+/// `file_is_too_big` as the window asks it (`reads::looked_at`): on a thread of the disk's own and waited for a blink (`stuck_disk`), as it asks a folder. A file on a disk that does not answer is let be, for GPUI reads it on a thread of its own.
+#[cfg(test)]
 fn is_refused(path: &Path) -> bool {
-    let asked = path.to_path_buf();
-    crate::stuck_disk::looked_in("picture", path, move || file_is_too_big(&asked)).unwrap_or(false)
+    reads::looked_at(path, false).refused
 }
 
 /// How many times over the decoded pixels of a picture are held once it is drawn: the pixels themselves, and the texture that GPUI puts them in on the graphics card and gives back only
@@ -206,6 +206,31 @@ enum Fitting {
     Whole,
     /// The header of the file says a picture that is not decoded (`MOST_HEADER_SIDE`): GPUI is never given it, and the picture is an error that the box says in its own words.
     Refused,
+    /// The picture is read, decoded and shrunk to the size of its box in one step in the background (`reads`), a few at a time: GPUI was never given the file, and nothing of the picture of the whole file is held
+    /// or drawn, so there is nothing to draw until the copy at the size of its box has come.
+    Reading(Reading),
+}
+
+/// A read in one step that is running (`Pictures::running`).
+struct Running {
+    /// Which read this is (`Reading::token`).
+    token: u64,
+    /// What it holds while it runs (`reads::cost_of`).
+    cost: usize,
+    /// When it began: one that has run for `reads::LOST_AFTER` is taken for one that will not end, and keeps no other from beginning.
+    began: Instant,
+}
+
+/// A picture that is read in one step (`Fitting::Reading`).
+struct Reading {
+    /// Which read this is: one that ends with another number belongs to an entry that was let go of and made again since (`Pictures::read_came`).
+    token: u64,
+    /// What the read holds while it runs (`reads::cost_of`).
+    cost: usize,
+    /// Whether the read has begun: one that waits for room (`reads::may_begin`) holds nothing yet.
+    running: bool,
+    /// The views that drew the picture while it was read: they are drawn again when it is there.
+    views: Vec<EntityId>,
 }
 
 impl Held {
@@ -242,7 +267,7 @@ impl Held {
                     views.push(view);
                 }
             }
-            Fitting::Small(_) | Fitting::Whole | Fitting::Refused => {}
+            Fitting::Small(_) | Fitting::Whole | Fitting::Refused | Fitting::Reading(_) => {}
         }
     }
 
@@ -262,9 +287,17 @@ pub struct Pictures {
     held: Vec<Held>,
     /// The Threads that draw pictures, each with the moment its last frame began (`thread_framed`).
     threads: Vec<(EntityId, Instant)>,
+    /// The Threads that have made two frames, each with the moment the frame before its last one began: a picture of the Thread that was drawn before then was left out by the last frame that was made whole, and
+    /// is out of view (`ago`).
+    before: Vec<(EntityId, Instant)>,
     /// The mended copies that were made lately, each by a number made of the pixels of the picture it was made from (`fingerprint`), the oldest first: none where the picture had nothing to mend.
     /// A copy is remembered weakly, so it is only found while some entry of `held` still has it, and this keeps no pixels alive.
     made: Vec<(u64, Option<std::sync::Weak<RenderImage>>)>,
+    /// The reads in one step that are running now (`reads`). They are counted here and not in `held`: a picture that was let go of while its read ran is still being decoded, and holds the room that it took
+    /// until it is done.
+    running: Vec<Running>,
+    /// The number of the last read that was begun, to give the next one its own.
+    reads_made: u64,
 }
 
 impl Global for Pictures {}
@@ -296,6 +329,26 @@ pub(crate) fn how_many_go(held: &[(usize, Duration)], room: Room) -> usize {
     gone
 }
 
+/// Which of the pictures held go, by their place in the list: the ones that `how_many_go` lets go of, for a list in which the pictures that may not go (drawn within `recent`) are not all at its end. A Thread that has
+/// stopped drawing left its last pictures there, drawn lately by the clock and before every picture that another Thread has drawn since, and the pictures behind them that their own Thread has gone past would be
+/// held for as long as it takes those to be old. They go, the one drawn longest ago first; the pictures that may not go stay where they are.
+pub(crate) fn which_go(held: &[(usize, Duration)], room: Room) -> Vec<usize> {
+    let mut weight: usize = held.iter().map(|&(bytes, _)| bytes).sum();
+    let mut left = held.len();
+    let mut go = Vec::new();
+    for (at, &(bytes, ago)) in held.iter().enumerate().take(held.len().saturating_sub(room.safe)) {
+        if left <= room.most && weight <= room.most_bytes {
+            break;
+        }
+        if ago >= room.recent {
+            weight -= bytes;
+            left -= 1;
+            go.push(at);
+        }
+    }
+    go
+}
+
 /// What a picture whose decoded pixels are `pixels` bytes weighs in the bound: the pixels and the texture made of them (`COPIES`).
 pub(crate) const fn held_weight(pixels: usize) -> usize {
     pixels.saturating_mul(COPIES)
@@ -321,13 +374,20 @@ impl Pictures {
         let mut held = match self.held.iter().position(|held| held.path == path && held.fit == fit) {
             Some(at) => self.held.remove(at),
             None => {
-                // The header is read before GPUI is given the file: a picture that says it is more than any screen has is never decoded.
-                let refused = is_refused(path);
+                // The header is read before GPUI is given the file: a picture that says it is more than any screen has is never decoded. The same look says whether the picture is one that is read in one step.
+                let look = reads::looked_at(path, fit.is_some());
+                let refused = look.refused;
+                let cost = if refused { None } else { reads::read_cost(look.size, fit) };
+                self.reads_made += u64::from(cost.is_some());
                 Held {
                     path: path.to_path_buf(),
                     fit,
-                    item: (!refused).then(|| ImageCacheItem::new(resource, cx)),
-                    fitting: if refused { Fitting::Refused } else { Fitting::Untouched },
+                    item: (!refused && cost.is_none()).then(|| ImageCacheItem::new(resource, cx)),
+                    fitting: match cost {
+                        _ if refused => Fitting::Refused,
+                        Some(cost) => Fitting::Reading(Reading { token: self.reads_made, cost, running: false, views: Vec::new() }),
+                        None => Fitting::Untouched,
+                    },
                     drawn: now,
                     owner: Owner::Nobody,
                     mended: None,
@@ -340,6 +400,13 @@ impl Pictures {
             Some(Ok(small.clone()))
         } else if matches!(held.fitting, Fitting::Refused) {
             Some(Err(ImageCacheError::Asset("picture-too-large".into())))
+        } else if let Fitting::Reading(reading) = &mut held.fitting {
+            // Nothing is drawn until the copy at the size of the box has come, and the view that drew it is drawn again then.
+            let view = window.current_view();
+            if !reading.views.contains(&view) {
+                reading.views.push(view);
+            }
+            None
         } else {
             match held.item.as_ref().and_then(|item| item.use_image(window)) {
                 Some(Ok(image)) if layer => {
@@ -359,7 +426,66 @@ impl Pictures {
         self.held.push(held);
         self.shrink_the_unseen(cx);
         self.let_go(ROOM, window, cx);
+        self.begin_reads(cx);
         picture
+    }
+
+    /// Whether a picture that waits for its read is still wanted: the Thread whose frames draw it has not made a frame since that did not draw it (`thread_framed` and `held.drawn`), which is the reader going on
+    /// past a row that a read had not begun for; a picture that no Thread draws, or that more than one does, is wanted while a frame has drawn it lately (`RECENT`).
+    fn is_wanted(&self, held: &Held, now: Instant) -> bool {
+        match held.owner {
+            Owner::Thread(thread) => self.threads.iter().find(|(id, _)| *id == thread).is_none_or(|(_, began)| held.drawn >= *began),
+            Owner::Nobody | Owner::Shared => now.saturating_duration_since(held.drawn) < RECENT,
+        }
+    }
+
+    /// Begins the reads that wait while there is room for them (`reads::may_begin`), the picture that was drawn last first, and none for a picture that is no longer wanted (`is_wanted`): what the reader has
+    /// scrolled past while it waited is not decoded at all, and is read if he comes back to it. It is asked whenever a picture is drawn and whenever a read ends.
+    fn begin_reads(&mut self, cx: &mut App) {
+        let now = crate::widgets::now();
+        loop {
+            let waiting: Vec<(bool, bool)> =
+                self.held.iter().map(|held| (matches!(&held.fitting, Fitting::Reading(reading) if !reading.running), self.is_wanted(held, now))).collect();
+            let Some(at) = reads::next_to_begin(&waiting) else { return };
+            let costs: Vec<usize> = self.running.iter().filter(|run| now.saturating_duration_since(run.began) < reads::LOST_AFTER).map(|run| run.cost).collect();
+            let held = &mut self.held[at];
+            let (Fitting::Reading(reading), Some(room)) = (&mut held.fitting, held.fit) else { return };
+            if !reads::may_begin(&costs, reading.cost) {
+                return;
+            }
+            reading.running = true;
+            let (token, cost, path) = (reading.token, reading.cost, held.path.clone());
+            self.running.push(Running { token, cost, began: now });
+            let to_read = path.clone();
+            let reading = cx.background_executor().spawn(async move { reads::read_small(&to_read, room) });
+            cx.spawn(async move |cx| {
+                let small = reading.await;
+                cx.update(|cx| read_arrived(cx, &path, room, token, small));
+            })
+            .detach();
+        }
+    }
+
+    /// A read in one step has ended (`small`, or none where the picture is left to GPUI): the copy is held in the place of the read, and the views that drew the picture are drawn again. A read that was begun for an
+    /// entry that was let go of, or for one that was made again since (it has another number), is none of that entry's business.
+    fn read_came(&mut self, path: &Path, room: (u32, u32), token: u64, small: Option<RenderImage>, cx: &mut App) {
+        let Some(held) = self.held.iter_mut().find(|held| held.path == path && held.fit == Some(room)) else { return };
+        let Fitting::Reading(reading) = &mut held.fitting else { return };
+        if reading.token != token {
+            return;
+        }
+        let views = std::mem::take(&mut reading.views);
+        match small {
+            Some(small) => held.fitting = Fitting::Small(Arc::new(small)),
+            None => {
+                // GPUI loads it as it always did, and says what is the matter with a file that cannot be decoded.
+                held.item = Some(ImageCacheItem::new(&Resource::from(path.to_path_buf()), cx));
+                held.fitting = Fitting::Untouched;
+            }
+        }
+        for view in views {
+            cx.notify(view);
+        }
     }
 
     /// Begins to shrink every picture that was read after the frame that asked for it was over. A row that leaves the list's reach while its picture is being read is not drawn again to say that the
@@ -405,10 +531,21 @@ impl Pictures {
             return;
         }
         let now = crate::widgets::now();
-        let facts: Vec<(usize, Duration)> = self.held.iter().map(|held| (held.weight(), now.saturating_duration_since(held.drawn))).collect();
-        let gone = how_many_go(&facts, room);
-        for held in self.held.drain(..gone) {
-            drop_textures(held, Some(&mut *window), cx);
+        let facts: Vec<(usize, Duration)> = self.held.iter().map(|held| (held.weight(), self.ago(held, now))).collect();
+        for at in which_go(&facts, room).into_iter().rev() {
+            drop_textures(self.held.remove(at), Some(&mut *window), cx);
+        }
+    }
+
+    /// How long ago a picture was drawn, as the bound counts it. A picture that the last whole frame of its own Thread left out (it was drawn before that frame began) is out of view whatever the clock says: a list
+    /// that is moved fast draws a hundred pictures in the `RECENT` that none of them may be let go of in, and the bound would hold none of them back. It counts as idle for `RECENT` then, and goes where there are
+    /// too many pictures or too many bytes, the one that was drawn longest ago first. What the frame that is being made has drawn, and what the frame before it drew, stay: a row that the frame has not laid out yet
+    /// is not one that the list has left.
+    fn ago(&self, held: &Held, now: Instant) -> Duration {
+        let ago = now.saturating_duration_since(held.drawn);
+        match held.owner {
+            Owner::Thread(thread) if self.before.iter().any(|&(id, before)| id == thread && held.drawn < before) => ago.max(RECENT),
+            _ => ago,
         }
     }
 
@@ -482,10 +619,16 @@ pub fn thread_framed(view: EntityId, cx: &mut App) {
         cx.set_global(Pictures::default());
     }
     let now = crate::widgets::now();
-    let threads = &mut cx.global_mut::<Pictures>().threads;
-    match threads.iter_mut().find(|(id, _)| *id == view) {
-        Some((_, began)) => *began = now,
-        None => threads.push((view, now)),
+    let pictures = cx.global_mut::<Pictures>();
+    match pictures.threads.iter_mut().find(|(id, _)| *id == view) {
+        Some((_, began)) => {
+            let last = std::mem::replace(began, now);
+            match pictures.before.iter_mut().find(|(id, _)| *id == view) {
+                Some((_, before)) => *before = last,
+                None => pictures.before.push((view, last)),
+            }
+        }
+        None => pictures.threads.push((view, now)),
     }
     cx.update_global::<Pictures, _>(|pictures, cx| pictures.shrink_the_unseen(cx));
 }
@@ -497,6 +640,7 @@ pub fn thread_closed(view: EntityId, cx: &mut App) {
     }
     let pictures = cx.global_mut::<Pictures>();
     pictures.threads.retain(|(id, _)| *id != view);
+    pictures.before.retain(|(id, _)| *id != view);
     for held in &mut pictures.held {
         if held.owner == Owner::Thread(view) {
             held.owner = Owner::Nobody;
@@ -611,17 +755,35 @@ fn shrunk_size(image: &RenderImage, room: (u32, u32)) -> Option<(u32, u32)> {
         return None;
     }
     let size = image.size(0);
-    let have = (u32::try_from(size.width.0).ok()?, u32::try_from(size.height.0).ok()?);
+    shrunk_size_of((u32::try_from(size.width.0).ok()?, u32::try_from(size.height.0).ok()?), room)
+}
+
+/// What a picture of one frame that is `have` pixels is shrunk to for a room of `room` pixels (`shrunk_size`): none where the size that it would be held at has more than three fifths of its pixels.
+fn shrunk_size_of(have: (u32, u32), room: (u32, u32)) -> Option<(u32, u32)> {
     let to = fitted_size(have, room);
     let (kept, whole) = (u64::from(to.0) * u64::from(to.1), u64::from(have.0) * u64::from(have.1));
     (whole > 0 && kept * 5 <= whole * 3).then_some(to)
 }
 
-/// The decoded picture at `to`: its pixels shrunk by the mean of the texels that fall in each new one. Run in the background.
+/// The decoded picture at `to`: its pixels shrunk by the mean of the texels that fall in each new one, from the pixels where they lie (`lean::shrunk_from`) and not from a copy of them. Run in the background.
 fn shrink(image: &RenderImage, to: (u32, u32)) -> Option<RenderImage> {
+    #[cfg(test)]
+    if reads::is_as_it_was() {
+        return shrink_by_copy(image, to);
+    }
+    let size = image.size(0);
+    let size = (u32::try_from(size.width.0).ok()?, u32::try_from(size.height.0).ok()?);
+    // The pixels are blue, green, red and alpha: the order does not matter to a mean taken of each of them, only that the alpha is the last.
+    let small = lean::shrunk_from(image.as_bytes(0)?, lean::Layout::Bgra, size, to)?;
+    Some(RenderImage::new(vec![Frame::new(RgbaImage::from_raw(to.0, to.1, small)?)]))
+}
+
+/// `shrink` as it was made before the pixels were shrunk where they lie: on a copy of the whole picture, which `shrunk` then multiplied by its alpha in place and made a table of numbers of for. The tests that measure
+/// what a Thread holds make it with the load of GPUI (`reads::as_it_was`), to say what the way that it was held then came to.
+#[cfg(test)]
+fn shrink_by_copy(image: &RenderImage, to: (u32, u32)) -> Option<RenderImage> {
     let size = image.size(0);
     let picture = RgbaImage::from_raw(u32::try_from(size.width.0).ok()?, u32::try_from(size.height.0).ok()?, image.as_bytes(0)?.to_vec())?;
-    // The pixels are blue, green, red and alpha: the order does not matter to a mean taken of each of them, only that the alpha is the last.
     Some(RenderImage::new(vec![Frame::new(shrunk(picture, to))]))
 }
 
@@ -682,6 +844,18 @@ fn arrived(cx: &mut App, path: &Path, room: (u32, u32), small: Option<RenderImag
     });
 }
 
+/// A read in one step (`reads`) has ended, as the background says it: `small` is the picture at the size of its box, or none where the file is left to GPUI. The room that it took is free, and the next that waits begins.
+fn read_arrived(cx: &mut App, path: &Path, room: (u32, u32), token: u64, small: Option<RenderImage>) {
+    if !cx.has_global::<Pictures>() {
+        return;
+    }
+    cx.update_global::<Pictures, _>(|pictures, cx| {
+        pictures.running.retain(|run| run.token != token);
+        pictures.read_came(path, room, token, small, cx);
+        pictures.begin_reads(cx);
+    });
+}
+
 /// Whether the cache holds the picture of the file at `path` now: for the test that says which pictures a screen asked for.
 #[cfg(test)]
 pub(crate) fn holds(cx: &App, path: &Path) -> bool {
@@ -716,6 +890,7 @@ pub(crate) fn readout(cx: &App, all: bool) -> String {
             Fitting::Small(_) => 2,
             Fitting::Shrinking(_) => 1,
             Fitting::Refused => 4,
+            Fitting::Reading(_) => 0,
             Fitting::Whole => 3,
             Fitting::Untouched if decoded.is_some() => 3,
             Fitting::Untouched => 0,
@@ -892,6 +1067,10 @@ pub(crate) fn bled_bytes(pixels: &[u8], width: usize, height: usize) -> Option<V
 
 mod frames;
 
+mod lean;
+
+mod reads;
+
 mod bytes;
 pub use bytes::{let_go_of_bytes_after_the_frame, source_of_bytes};
 #[cfg(test)]
@@ -944,3 +1123,17 @@ mod retire_tests;
 
 #[cfg(test)]
 mod head_tests;
+
+// Which pictures go when the list holds one that may not (`which_go`).
+#[cfg(test)]
+mod go_tests;
+
+// A picture shrunk from the pixels where they lie is the picture that its copy shrunk, and a picture that a box shows smaller than its file is read, decoded and shrunk in one step (`lean`, `reads`).
+#[cfg(test)]
+mod lean_tests;
+
+#[cfg(test)]
+mod reads_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod reads_window_tests;
