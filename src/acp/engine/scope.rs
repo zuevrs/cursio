@@ -15,6 +15,12 @@
 //! what the Thread had is the person's word only where the agent has it: where the agent refuses it, does not answer it or says another, what the Thread had is what it is judged by (`Guard::picked_over`). An agent that is begun again while such a pick
 //! waits for its answer is not asked for it: the pick is taken back as one that no answer came for, and the person picks again in the session that is up (`scope_drops_unanswered_pick`). An agent whose
 //! card has no row for its modes is not touched: nothing is known of it here, and nothing is held for it.
+//!
+//! A fork goes on in a session of its own from a Thread whose agent kept what it last said its access was, under the session that the fork is made from. That record is the only word of what the access of
+//! the Thread was: the chip of the window also shows a pick that the agent never answered, or took back, or answered late, and the window gives a fork no more than the record says (`kept_access`). The
+//! fork is judged by it as a session that is made again is, when the person picks an access or the first message is about to begin and not before, for the window asks it for the options that it carries
+//! as soon as it is up (`Guard::deferred`): a fork that comes up wider than the Thread was, or in an access that is not known to be as narrow, holds that message until the person says so. The fork keeps
+//! what its Thread had under its own session from the start, so that a fork of it, or the fork opened again, is held to the same.
 
 use super::*;
 use crate::vendors::power::{Level, mode_row};
@@ -83,11 +89,39 @@ pub(super) struct Guard {
     /// What the Thread had before the person picked an access that is wider than it, until the agent says an access of its own: a pick is their word for what the Thread has only where the agent has
     /// it. An agent that refuses it, does not answer it, or takes it and says another does not give the Thread more than it had, and what is said of the Thread is what it had, not the pick.
     picked_over: Option<Scope>,
+    /// A fork that is not judged yet (`scope_begin`): it is judged by what the Thread it was made from had, when the person picks an access (`scope_chosen`) or the first message is about to begin
+    /// (`scope_holds_back`), and not when it comes up. The window asks a fork for the options that it carries as soon as it is up, and a comparison made before they were asked would find a fork that
+    /// has not got what it was given yet, and hold a message for an access that is on its way.
+    deferred: bool,
 }
 
 /// The words of a value that the person reads: its name, and its id where the agent gave none.
 fn words_of(choice: &chat::Choose) -> String {
     if choice.name.trim().is_empty() { choice.value.clone() } else { choice.name.clone() }
+}
+
+/// Where the record of the access of a session is kept in the state folder `home`: by the folder and the session.
+fn scope_file(home: &Path, cwd: &Path, session: &str) -> PathBuf {
+    let key = format!("scope-session:{}:{session}", cwd.display());
+    home.join("scopes").join(format!("{:016x}.scope.json", crate::scrollsave::checksum(key.as_bytes())))
+}
+
+/// The record in `path`, where `agent` said it: none where there is none, where it cannot be read, or where another agent said it.
+fn read_scope(path: &Path, agent: &str) -> Option<Scope> {
+    let bytes = std::fs::read(path).ok()?;
+    let record: Scope = serde_json::from_slice(&bytes).ok()?;
+    (record.agent == agent && !record.value.is_empty()).then_some(record)
+}
+
+/// What `agent` last said the access of the session `session` was, in the folder `cwd`: the id of the value of its `mode` setting, as the engine of that Thread kept it in the state folder `home`. It is
+/// what the Thread had, and the only word of it: the chip of a window shows also a pick that the agent never answered, or took back, or answered late. None where nothing was kept.
+pub(crate) fn kept_access_in(home: &Path, cwd: &Path, session: &str, agent: &str) -> Option<String> {
+    read_scope(&scope_file(home, cwd, session), agent).map(|record| record.value)
+}
+
+/// `kept_access_in` in the state folder of this computer: what a window asks before it gives a Thread that goes on from another the access that the other had.
+pub(crate) fn kept_access(cwd: &Path, session: &str, agent: &str) -> Option<String> {
+    kept_access_in(&crate::config::data_dir(), cwd, session, agent)
 }
 
 /// The records past `KEPT`, the oldest, are taken away.
@@ -159,6 +193,8 @@ impl Engine {
     /// open (`scope_gives_up`). A Thread that has none of either is a new one, and takes what it is given.
     pub(super) fn scope_begin(&mut self, carrying: bool) {
         let given_up = self.scope.given_up.take();
+        // A fork that was not judged yet (`Guard::deferred`) has what its Thread had to be judged by still: an agent that is begun again before the first message is not let off it.
+        let unjudged = if std::mem::take(&mut self.scope.deferred) { self.scope.restoring.clone() } else { None };
         self.scope.begun = true;
         self.scope.restoring = None;
         self.scope.ready = false;
@@ -175,14 +211,18 @@ impl Engine {
         self.scope.restoring = if carrying {
             // A Thread that is held has not said what it has: what the person last chose or the agent said while nobody compared is nothing yet, and what was kept for the session is what it had. That
             // is what the session that comes is judged by, so that the record is not written over with the access that holds the Thread, and the hold stands until the person says so.
-            self.scope.seen.clone().or_else(|| self.scope.held.as_ref().map(|held| held.was.clone()))
+            self.scope.seen.clone().or_else(|| self.scope.held.as_ref().map(|held| held.was.clone())).or(unjudged)
         } else if self.opts.fork.is_none() {
             self.opts.resume.clone().or_else(|| given_up.clone()).and_then(|session| self.scope_read(&session))
         } else {
-            None
+            // A fork has what the Thread it was made from last said: judged when the person says something of the access or a message is about to begin, not before (`Guard::deferred`).
+            let had = self.opts.fork.clone().and_then(|session| self.scope_read(&session));
+            self.scope.deferred = had.is_some();
+            had
         };
         // What the Thread had goes with it to the new session: one that is closed before the person has said anything is judged by it when it is opened again, and not by what the new session came up with.
-        if given_up.is_some() && !carrying && self.scope.restoring.is_some() {
+        // A fork has it under its own session from the start, so that a fork of it, or the fork itself opened again, is held to what the first Thread had and not to what the agent gave it.
+        if (given_up.is_some() || self.scope.deferred) && !carrying && self.scope.restoring.is_some() {
             self.scope.seen = self.scope.restoring.clone();
             self.scope_write();
         }
@@ -207,6 +247,9 @@ impl Engine {
 
     /// What was asked of the new session again has been asked: the access that it says is judged, as soon as no change of it waits for the agent.
     pub(super) fn scope_end(&mut self, out: &mut Vec<Out>) {
+        if self.scope.deferred {
+            return;
+        }
         self.scope.ready = true;
         self.scope_look(out);
     }
@@ -315,6 +358,8 @@ impl Engine {
             self.scope.restoring = Some(picked.clone());
             self.scope.ready = true;
         }
+        // A fork that is picked an access for is judged by that, as any Thread that is held to what it had is.
+        self.scope.deferred = false;
         self.scope.seen = Some(picked);
     }
 
@@ -375,8 +420,18 @@ impl Engine {
         }
     }
 
+    /// The first message of a fork that nobody has judged is about to begin, or was just said to a fork at rest: what the fork came up with is compared with what its Thread had, and held there if it
+    /// is wider or not known to be as narrow. It is asked before the window is told whether the message waits (`said_with`), so that a message that is held is shown waiting where it was said.
+    pub(super) fn scope_judges_first(&mut self, out: &mut Vec<Out>) {
+        if std::mem::take(&mut self.scope.deferred) {
+            self.scope.ready = true;
+            self.scope_look(out);
+        }
+    }
+
     /// A turn that would begin while the access waits for the person's word is put first in the queue, shown waiting, and begins when they have given it. None for the words that wait.
     pub(super) fn scope_holds_back(&mut self, prompt: Saying, announce: bool, out: &mut Vec<Out>) -> Option<Saying> {
+        self.scope_judges_first(out);
         if !self.scope_waits() {
             return Some(prompt);
         }
@@ -390,15 +445,12 @@ impl Engine {
 
     /// Where the record of the access of a session is kept: by the folder and the session, in the state folder (a test's own, for a test).
     fn scope_path(&self, session: &str) -> PathBuf {
-        let key = format!("scope-session:{}:{session}", self.opts.cwd.display());
-        self.queue_home().join("scopes").join(format!("{:016x}.scope.json", crate::scrollsave::checksum(key.as_bytes())))
+        scope_file(&self.queue_home(), &self.opts.cwd, session)
     }
 
     /// What the access of the session `session` was when it was last said, kept on disk: none where nothing was kept, where it cannot be read, or where another agent said it.
     fn scope_read(&self, session: &str) -> Option<Scope> {
-        let bytes = std::fs::read(self.scope_path(session)).ok()?;
-        let record: Scope = serde_json::from_slice(&bytes).ok()?;
-        (record.agent == self.who && !record.value.is_empty()).then_some(record)
+        read_scope(&self.scope_path(session), &self.who)
     }
 
     /// What the agent last said of the access is kept under the session, once for each value. A record that cannot be written is the Thread's loss only: what comes of it is that a Thread

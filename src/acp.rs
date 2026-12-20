@@ -151,6 +151,9 @@ pub(crate) use self::system_paragraph::first_turn_note_with;
 pub(crate) use self::engine::{FETCHING_START_WITHIN, folders_here, launcher_silent_words, lines_seen};
 // What an agent's commands run in, read and ended with a Thread by the server too (`close_pane`, `shutdown`), which does not know the engine.
 pub(crate) use self::engine::command_groups;
+// What the agent of a Thread last said its access was, which the window that gives a Thread that goes on from another no more than that asks for (`workspace::fork_carry`); the session server, which has no window, does not.
+#[allow(unused_imports)]
+pub(crate) use self::engine::kept_access;
 // What a failed load says when another program has the session open, which the words of a Thread's failure read too (`thread_states::is_in_use`); the session server, which has no window, does not.
 #[allow(unused_imports)]
 pub(crate) use self::engine::HELD_SESSION_PHRASES;

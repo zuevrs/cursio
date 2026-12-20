@@ -1364,6 +1364,10 @@ impl Engine {
             self.refuse_in_removed_folder(&shown, Saying { text: line, files, parts, ..Saying::default() }, out);
             return;
         }
+        // A fork at rest that nobody has judged yet is judged by what these words would begin, so that they are shown waiting where they were said if the fork holds them (`scope.rs`).
+        if self.phase == Phase::Idle {
+            self.scope_judges_first(out);
+        }
         // A window is told of it as it is said: what has to wait is shown waiting (and so does what is said to a side before it reads only). So are words that find the agent on another account than the
         // one in use: it is begun again first (`begin_turn`), and the note of the change is put above the words that wait for it (`ChatLog::tail`).
         let free = self.phase == Phase::Idle && self.queue.is_empty() && !self.waits_for_compaction() && !self.keep_waits() && !self.scope_waits();

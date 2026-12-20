@@ -24,6 +24,8 @@ mod refused_restore;
 mod access_evidence;
 // What waits with its files for the person's word on the access through a restart, and a return that the window holds the rows of, is in `access_scope/held_files.rs`.
 mod held_files;
+// What a fork of a Thread is judged by, whatever the window asked of it and whatever the agent answered, is in `access_scope/fork_access.rs`.
+mod fork_access;
 
 /// A permission profile of the person's config as the adapter lists it: the value that it is picked by, its name and its line.
 type Profile = (&'static str, &'static str, &'static str);

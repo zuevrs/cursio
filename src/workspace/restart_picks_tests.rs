@@ -22,16 +22,18 @@ const PANE: PaneId = 771;
 
 const MODELS: [&str; 2] = ["m1", "m2"];
 const EFFORTS: [&str; 3] = ["e1", "e2", "e3"];
-const MODES: [&str; 2] = ["default", "plan"];
+/// Codex's own words for its access: the step that a new session begins in, and the lowest step. Mended to the new fact: no engine runs here to keep what the agent confirmed of the access, and a Thread that
+/// no record says anything of goes into a new session only as the lowest step (`fork_carry::access_to_carry`), so the person's pick is that one and not `plan`, which no row of Codex's card names.
+const MODES: [&str; 2] = ["agent", "read-only"];
 
-/// What the person chose in the Thread: the second model, the second effort and the plan mode. The effort is listed first on purpose: the model is asked for first whatever the order.
+/// What the person chose in the Thread: the second model, the second effort and the lowest access. The effort is listed first on purpose: the model is asked for first whatever the order.
 fn chosen() -> Vec<Setting> {
-    vec![option("effort", "thought_level", "e2", &EFFORTS), option("model", "model", "m2", &MODELS), option("mode", "mode", "plan", &MODES)]
+    vec![option("effort", "thought_level", "e2", &EFFORTS), option("model", "model", "m2", &MODELS), option("mode", "mode", "read-only", &MODES)]
 }
 
 /// What a new session has: the agent's own first model, effort and mode.
 fn defaults() -> Vec<Setting> {
-    vec![option("effort", "thought_level", "e1", &EFFORTS), option("model", "model", "m1", &MODELS), option("mode", "mode", "default", &MODES)]
+    vec![option("effort", "thought_level", "e1", &EFFORTS), option("model", "model", "m1", &MODELS), option("mode", "mode", "agent", &MODES)]
 }
 
 /// 10 ms go by. The window looks at a new session each 50 ms and tries its first words each 50 ms, so one step never holds two of either: which step something happened in is its order.
@@ -99,11 +101,53 @@ fn a_thread_started_again_from_a_message_is_asked_for_what_its_person_chose_befo
     eprintln!("restart picks: the new session was asked {asked:?} in steps {asked_in:?}, the edited words went in step {said_in:?} (a step is 10 ms)");
     assert_eq!(
         asked,
-        [pair("model", "m2"), pair("effort", "e2"), pair("mode", "plan")],
+        [pair("model", "m2"), pair("effort", "e2"), pair("mode", "read-only")],
         "the new session is asked for what the person had chosen, the model first (asked in steps {asked_in:?}, the words went in step {said_in:?})"
     );
     let said_in = said_in.expect("the edited words went");
     assert!(asked_in.iter().all(|step| *step < said_in), "and the words went after the last of them: asked in steps {asked_in:?}, the words in step {said_in}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A Thread whose access is above the lowest step and that nothing here can confirm (no record says that the agent took it: this stand-in has no engine to keep one) is not started again at the first press. The
+/// new session would come up in the access of its own agent, whatever the person had narrowed the Thread to (`Workspace::may_go_on_from`): the Thread says so and goes on as it was, with its pane, and the same
+/// press again goes on. Nothing is asked of any agent before that.
+#[gpui_kit::test]
+fn a_thread_whose_access_nothing_confirms_is_told_before_it_is_started_again_and_the_same_press_goes_on(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let dir = folder("restart-picks-told");
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
+    let (root, session) = (dir.join("project"), session_of(Product::Codex));
+    let (_guard, handle, workspace) = scene(cx, PANE, Product::Codex, &session, &root);
+    let user = |text: &str| Event::User { text: text.into(), queued: false, files: Vec::new() };
+    let done = || Event::Done { how: How::Fine, words: "done".into(), secs: 1 };
+    let told = [
+        Event::Settings { items: vec![option("model", "model", "m2", &MODELS), option("mode", "mode", "agent", &MODES)] },
+        user("first"),
+        Event::Started,
+        Event::Said { text: "one".into(), fresh: true },
+        done(),
+        user("second"),
+        Event::Started,
+        Event::Said { text: "two".into(), fresh: true },
+        done(),
+    ];
+    with(cx, handle, &workspace, |ws, _, cx| ws.panes[&PANE].terminal.update(cx, |terminal, cx| terminal.hears(&told, cx)));
+    settle(cx, handle);
+    let keep = with(cx, handle, &workspace, |ws, _, cx| {
+        let log = ws.panes[&PANE].terminal.read(cx).chat().expect("a Thread");
+        log.items.iter().rposition(|item| matches!(item, Item::User { .. })).expect("the second message is a row")
+    });
+    asked_in_test();
+    with(cx, handle, &workspace, |ws, window, cx| ws.restart_pane_from(PANE, keep, Some(("second, edited".to_string(), Vec::new())), Vec::new(), window, cx));
+    assert_eq!(cx.update(|cx| workspace.read(cx).tabs[0].focused), PANE, "nothing was made: the Thread is still in the pane that it was in");
+    assert!(asked_in_test().is_empty(), "and no agent was asked for anything");
+    let note = cx.update(|cx| workspace.read(cx).panes[&PANE].note.as_ref().map(|note| note.text.clone())).expect("the Thread says why nothing was done");
+    assert!(note.starts_with("Nothing was done") && note.contains("Codex"), "{note}");
+    // The same press again is the person's word to go on.
+    with(cx, handle, &workspace, |ws, window, cx| ws.restart_pane_from(PANE, keep, Some(("second, edited".to_string(), Vec::new())), Vec::new(), window, cx));
+    let new_pane = cx.update(|cx| workspace.read(cx).tabs[0].focused);
+    assert_ne!(new_pane, PANE, "the Thread goes on in a new session, in a pane of its own");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -11,16 +11,16 @@ const OFFERS: [&str; 3] = ["default", "acceptEdits", "bypassPermissions"];
 
 /// The agents whose adapters say their permissions, as the stand-ins of this file say them.
 #[derive(Clone, Copy, Debug)]
-enum Agent {
+pub(super) enum Agent {
     Codex,
     Claude,
 }
 
-const AGENTS: [Agent; 2] = [Agent::Codex, Agent::Claude];
+pub(super) const AGENTS: [Agent; 2] = [Agent::Codex, Agent::Claude];
 
 impl Agent {
     /// The modes that matter here, narrowest first: what the Thread had, what a session that is made again comes up in (wider than that), and what the person picks (wider than both).
-    fn ids(self) -> [&'static str; 3] {
+    pub(super) fn ids(self) -> [&'static str; 3] {
         match self {
             Agent::Codex => ["read-only", "agent", "agent-full-access"],
             Agent::Claude => ["default", "acceptEdits", "bypassPermissions"],
@@ -28,7 +28,7 @@ impl Agent {
     }
 
     /// The words that the agent gives the first two of them, as the Thread says them.
-    fn names(self) -> [&'static str; 2] {
+    pub(super) fn names(self) -> [&'static str; 2] {
         match self {
             Agent::Codex => ["Read-only", "Auto review"],
             Agent::Claude => ["Default", "Accept Edits"],
@@ -42,7 +42,7 @@ impl Agent {
         }
     }
 
-    fn options(self) -> Options {
+    pub(super) fn options(self) -> Options {
         match self {
             Agent::Codex => thread_of(VendorId::Codex),
             Agent::Claude => claude(),
@@ -50,7 +50,7 @@ impl Agent {
     }
 
     /// What the stand-in says of its session in the mode `current`.
-    fn said(self, current: &str) -> Value {
+    pub(super) fn said(self, current: &str) -> Value {
         match self {
             Agent::Codex => said_in(current, &[]),
             Agent::Claude => claude_said(current, &OFFERS),
@@ -169,7 +169,7 @@ fn a_wider_access_picked_while_the_agent_is_let_go_of_is_not_what_the_thread_had
 }
 
 #[test]
-fn an_account_that_refuses_the_wider_access_that_was_picked_just_before_it_was_switched_to_holds_what_waited_for_the_account() {
+fn a_wider_access_that_nobody_answered_when_the_account_was_switched_is_not_asked_of_the_new_account_and_what_waited_is_held_where_it_refuses_what_the_thread_had() {
     for (n, agent) in AGENTS.into_iter().enumerate() {
         let [had, now, wider] = agent.ids();
         let [had_name, now_name] = agent.names();
@@ -186,10 +186,20 @@ fn an_account_that_refuses_the_wider_access_that_was_picked_just_before_it_was_s
         say(&mut talk, "and then this");
         assert_eq!(talk.restarts, 1, "{at}: the agent is begun again for the account that is in use");
         talk.ev(Ev::Restarted(Ok(Some(profiles.dir("work")))));
-        // The session of the other account comes up in a mode of its own, and what the chip showed is asked of it.
+        // Mended to the new fact: a wider access that nobody answered is taken back when the agent is begun again for the account, as when it is begun again for itself (`scope_drops_unanswered_pick`). The pick
+        // was carried and asked of the session of the other account, and an account that took it gave the Thread an access that no agent had confirmed; it is asked for what the Thread had now.
+        let told = talk.heard();
+        let unanswered = notes(&told).into_iter().filter(|(text, bad)| *bad && text.contains("did not change") && text.contains("no answer")).count();
+        assert_eq!(unanswered, 1, "{at}: the pick is said not to have changed, once: {told:?}");
+        // The session of the other account comes up in a mode of its own, and what the Thread had is asked of it.
         comes_up(&mut talk, "s2", agent.said(now));
-        let asked = mode_asked(&talk).expect("what the person picked is asked of the session of the other account");
-        assert_eq!(asked["params"]["value"], wider, "{at}: {asked}");
+        let asked = mode_asked(&talk).expect("what the Thread had is asked of the session of the other account");
+        assert_eq!(asked["params"]["value"], had, "{at}: {asked}");
+        assert!(
+            !talk.sent.iter().any(|sent| sent["method"] == "session/set_config_option" && sent["params"]["sessionId"] == "s2" && sent["params"]["value"] == wider),
+            "{at}: the pick that nobody answered is not asked of the session of the other account: {:?}",
+            talk.sent_methods()
+        );
         assert!(prompts_sent(&talk).is_empty(), "{at}: the turn that waited for the account does not begin before the agent has the access: {:?}", talk.sent_methods());
         agent_refuses(&mut talk, &asked);
         let told = talk.heard();

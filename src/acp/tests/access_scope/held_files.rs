@@ -251,6 +251,8 @@ fn a_restart_while_the_access_holds_what_waits_keeps_it_with_its_files_and_the_m
         let mut talk = thread_in(&who, &state, who.ids[0]);
         held_by_a_wake(&who, &mut talk, &[a.clone(), b.clone()]);
         say_with(&mut talk, "and this", &[c.clone()]);
+        // The row of that message is told when it is said, once, with its own file. What each begin again of the agent is held to below is that it tells no row of what waits a second time, and the first telling is not that.
+        assert_eq!(told_waiting(&talk.heard()), waiting(&[("and this", &[c.clone()])]), "{at}: it is shown waiting once, as it was said");
         let both = waiting(&[("again", &[a.clone(), b.clone()]), ("and this", &[c.clone()])]);
         // The agent is begun again twice while the access holds: the second press is the person's retry, and each brings the agent up in the wider access again, with the hold standing.
         for round in 1..=2usize {

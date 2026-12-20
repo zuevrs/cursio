@@ -264,6 +264,9 @@ impl Workspace {
             self.say_why(id, working_notice(source.product), true, cx);
             return;
         }
+        if !self.may_go_on_from(id, cx) {
+            return;
+        }
         let Some(route) = self.pane_fork_route_whole(id, &source, cx) else {
             self.fork_by_brief(id, source, window, cx);
             return;
@@ -294,6 +297,9 @@ impl Workspace {
         let Some(source) = self.source_of_pane(id, cx) else { return };
         if self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(chat_is_working) {
             self.say_why(id, working_notice(source.product), true, cx);
+            return;
+        }
+        if !self.may_go_on_from(id, cx) {
             return;
         }
         let (mode, extras) = self.handoff_choice(id, cx);
@@ -511,6 +517,11 @@ impl Workspace {
                 }
                 return;
             }
+        }
+        // A session of its own is made from here on, and nothing was made yet: where the access cannot be checked the Thread says so and goes on as it was, as it does where no new pane can be made.
+        if !self.may_go_on_from(id, cx) {
+            self.restart_failed(id, &say, &waiting, window, cx);
+            return;
         }
         if self.restart_by_fork(id, keep, &say, &waiting, window, cx) {
             return;

@@ -77,6 +77,9 @@ pub(super) struct Across {
     /// The options that the person changed in this Thread themselves, by the id the agent gives them (`picked_by_hand`): what the window carries into a Thread from the
     /// one before it (`fork_carry`) leaves these alone from then on, or it would ask the old value over the person's own.
     by_hand: Vec<String>,
+    /// The access of this Thread that the person was told a new session cannot be given on this window's word (`Workspace::may_go_on_from`): the same access asked about again is the person's word to go
+    /// on, and another one is told once more. Kept in memory only, with the pane.
+    access_told: Option<String>,
     /// What the head and the tab of the pane that this one took the place of said when the form of the session was switched (`wears`, build225 item 3):
     /// the session goes on wearing it, whichever form it is in, until a title comes that is a name (`worn_name`).
     worn: Option<String>,
@@ -596,6 +599,14 @@ impl Terminal {
     /// The options that the person changed in this Thread themselves (`picked_by_hand`).
     pub fn picks_by_hand(&self) -> &[String] {
         &self.across.by_hand
+    }
+
+    /// The person is told that the access `shown` of this Thread cannot be checked from this window, once for each access (`Workspace::may_go_on_from`): whether they were told of it already, and it
+    /// is noted now, so that doing the same again goes on.
+    pub fn access_told(&mut self, shown: &str) -> bool {
+        let told = self.across.access_told.as_deref() == Some(shown);
+        self.across.access_told = Some(shown.to_string());
+        told
     }
 
     // ---- what the tests of the window feed ------------------------------------------------------------------------------------------

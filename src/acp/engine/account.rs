@@ -136,10 +136,13 @@ impl Engine {
     /// (as for the omp that falls back: `fallback_to_omp_acp`), and what the Thread shows is kept: the rows, the queue of what waits and the
     /// draft are not touched, and the window is told nothing of it until the new session is up (a `Hello` that is not ready would take back
     /// the quiet notes of the rows above). The chips keep what they show, and what is chosen on them while the agent comes up: the new session is
-    /// asked for it when it is up (`session.rs`). The helpers that ran apart in the process that is left, and the questions that it asked and nobody has answered, are what is told at once: they ended with
-    /// it, and no frame will say so.
+    /// asked for it when it is up (`session.rs`), except a wider access that was picked and that nobody answered, which is not what the Thread had and is taken back (`scope_drops_unanswered_pick`). The helpers that ran apart
+    /// in the process that is left, and the questions that it asked and nobody has answered, are what is told at once: they ended with it, and no frame will say so.
     fn restart_for_account(&mut self, to: &Path, out: &mut Vec<Out>) {
         self.switching = Some(to.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
+        // A wider access that was picked and that the agent never answered goes back before the chips are kept, so that the session of the other account is not asked for it, and cannot grant it, any more than a
+        // session that the same agent is begun again in is (`wake`, `scope.rs`).
+        self.scope_drops_unanswered_pick(out);
         // What the chips show now is what the Thread had: the new session says its own options, and may say them before it answers (`carry_chips`).
         self.carry_chips();
         self.session = None;

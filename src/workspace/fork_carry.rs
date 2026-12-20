@@ -5,9 +5,18 @@
 //! (`You are continuing work that was started in Codex, i...`). The fork is the person's own Thread going on in another tab: it keeps the title the
 //! parent has (the tab keeps `(fork)` in its name, which says that it is one), and it is asked for the options that the person had chosen, once the
 //! agent is up. Nothing is asked for what the fork already has.
+//!
+//! The access is asked for only as far as the agent of the parent confirmed it. The chip of the parent also shows a pick that the agent never answered, took back after its time, or answered
+//! late, and a new session that is asked for it takes it for the person's own word and may grant it (`access_to_carry`). The record that the engine of the parent keeps of what its agent last said is
+//! the one word of what the parent has (`acp::kept_access`); a chip that is narrower than it is the person's word and goes along, so that a fork never comes up wider than the parent was. Where that
+//! record cannot be read (a Thread of another computer) or was never kept, the lowest step goes along and nothing wider does, and the new session comes up in the access of its own agent. That is no word of what
+//! the person narrowed the Thread to, which the record does not say while the agent has not answered (`access_unconfirmed`): a session is not made from such a Thread at the first try. The Thread says that this
+//! window cannot check the access, before anything is made, and the same try again goes on (`may_go_on_from`).
 
 use super::*;
 use crate::chat::{self, Setting};
+use crate::vendors::VendorSpec;
+use crate::vendors::power::{Level, mode_row};
 use crate::vendors::session_picks::{self, Kind, Look as ScreenLook, choice_for};
 
 /// How long a fork's agent is waited for, in looks (one look each `LOOK`): a minute and a half, as the first message of a hand-off is
@@ -81,6 +90,104 @@ pub(super) fn to_repeat(parent: &[Setting], fork: &[Setting], asked: &[String]) 
     })
 }
 
+/// The setting that is the access of a Thread, as the engine reads it (`acp::engine::scope`): the one called `mode`, and where the agent calls its mode by another id (Droid's `autonomy_level`),
+/// the one of the category `mode`.
+fn access_of_mut(settings: &mut [Setting]) -> Option<&mut Setting> {
+    let at = access_at(settings)?;
+    settings.get_mut(at)
+}
+
+/// Where the access stands among `settings` (`access_of_mut`).
+fn access_at(settings: &[Setting]) -> Option<usize> {
+    settings.iter().position(|setting| setting.id == "mode").or_else(|| settings.iter().position(|setting| setting.category == "mode"))
+}
+
+/// How the access that the chip of a Thread shows stands against the one that its agent last said it had, by the rows of the card of the agent (`vendors::power::mode_row`), the same ladder that the
+/// engine reads. The same id is the same, and so is another that the card puts at the same step. An id that no row names is not known to be narrower or wider.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Same,
+    Narrower,
+    Wider,
+    Unclear,
+}
+
+fn step_between(card: &VendorSpec, shown: &str, kept: &str) -> Step {
+    if shown == kept {
+        return Step::Same;
+    }
+    let level = |value: &str| mode_row(card, value).map_or(Level::Unknown, |row| row.level);
+    let (chip, said) = (level(shown), level(kept));
+    if chip.above(said) {
+        Step::Wider
+    } else if said.above(chip) {
+        Step::Narrower
+    } else if chip != Level::Unknown && said != Level::Unknown {
+        Step::Same
+    } else {
+        Step::Unclear
+    }
+}
+
+/// The access that a Thread that goes on from another is asked for, of what the chip of that one shows (`shown`) and what its agent last said it had (`kept`, the record that its engine keeps under
+/// its session: `acp::kept_access`). What the agent said is what the Thread has; the chip says more where a pick of the person's waits for an answer that never came, was refused, or came after the
+/// time that the engine gives it, and asked of a new session that pick would be taken for the person's word there and granted. A chip that is narrower is the person's word, and goes along, so that a new session
+/// is never wider than the Thread was. None where there is nothing to go by: a record that cannot be told wider or narrower than the chip, or none (a Thread of another computer, whose record this window
+/// cannot read, or one that was never kept), and then only the lowest step goes along, which no access that the Thread had is below. Nothing else is asked then, and a fork is judged by the record where
+/// its engine can read it (`acp::engine::scope`), which holds its first message if it came up wider.
+fn access_to_carry<'a>(card: &VendorSpec, shown: &'a str, kept: Option<&'a str>) -> Option<&'a str> {
+    let Some(kept) = kept else {
+        return (mode_row(card, shown).map(|row| row.level) == Some(Level::Safe)).then_some(shown);
+    };
+    match step_between(card, shown, kept) {
+        Step::Narrower => Some(shown),
+        Step::Same | Step::Wider => Some(kept),
+        Step::Unclear => None,
+    }
+}
+
+/// `settings` with the access held to what the agent last said (`access_to_carry`): what is not carried says no value, and a setting that says none is never asked for (`to_repeat`).
+fn held_to_kept(settings: &mut [Setting], card: &VendorSpec, kept: Option<&str>) {
+    let Some(access) = access_of_mut(settings) else { return };
+    match access_to_carry(card, &access.current, kept).map(str::to_string) {
+        Some(value) => access.current = value,
+        None => access.current.clear(),
+    }
+}
+
+/// What the agent of the Thread in `log` last said its access was, from the record that its engine keeps (`acp::kept_access`). The record is read where the agent runs on this computer (`here`); a Thread of
+/// another computer has no record that this window can read.
+fn kept_of(log: &chat::ChatLog, here: bool) -> Option<String> {
+    log.session.as_deref().filter(|_| here).zip(log.folder()).and_then(|(session, folder)| crate::acp::kept_access(&folder, session, &log.who))
+}
+
+/// The access that the chip of a Thread shows, where a session that goes on from the Thread cannot be told to have it: the window has no word of what the agent confirmed (`kept`: a Thread of another computer,
+/// whose record this window cannot read, or one that never kept it), and the chip is above the lowest step, which no access that the Thread had is below (`access_to_carry`). That is no matter where the person left
+/// the access alone (`by_hand`) on another computer, whose engine reads the record and holds a session that comes up wider than the Thread was: a chip that nobody touched is what the agent said. Where the person
+/// changed it, the chip may show a pick that the agent never answered, took back or answered late, and the record, which says what the agent confirmed and not the narrowing, finds nothing wider in a session that comes
+/// up in the access of its own agent. And on this computer (`here`) a Thread that kept no record has none for its engine to judge by either. None where the record is read, where it is the lowest step, and for
+/// an agent whose card rates none of its modes (nothing is looked after for it).
+fn access_unconfirmed<'a>(card: &VendorSpec, settings: &'a [Setting], kept: Option<&str>, by_hand: &[String], here: bool) -> Option<&'a Setting> {
+    if kept.is_some() || card.power.mode_power.is_empty() {
+        return None;
+    }
+    let access = settings.get(access_at(settings)?)?;
+    let lowest = mode_row(card, &access.current).map(|row| row.level) == Some(Level::Safe);
+    (!access.current.is_empty() && !lowest && (here || by_hand.contains(&access.id))).then_some(access)
+}
+
+/// The options of the Thread of `log` as a Thread that goes on from it is given them: what it shows, with the access that its agent confirmed (`held_to_kept`). The record is read where the agent runs
+/// on this computer (`here`); a Thread of another computer has no record that this window can read, and gives none of its access but the lowest step. An agent whose card rates none of its modes is left
+/// as it was, as the engine leaves it.
+fn confirmed_settings(log: &chat::ChatLog, here: bool) -> Vec<Setting> {
+    let mut settings = log.settings.clone();
+    let card = crate::sessions::Product::named(&log.who).map(|product| product.spec()).filter(|card| !card.power.mode_power.is_empty());
+    let Some(card) = card else { return settings };
+    let kept = kept_of(log, here);
+    held_to_kept(&mut settings, card, kept.as_deref());
+    settings
+}
+
 /// What a look at a Thread leaves alone: what was asked for already, what the person set in it themselves (`by_hand`: a value that differs from the one before it is then their
 /// pick and not the Thread's lag, and asking the old value over it undid the person's chip a moment after the press), and the level that the agent's own settings force
 /// (`chat_options::footer_in`, `build176_switch_keeps_the_picks` s3), which the agent would take no notice of. Those files are read only where the agent runs on this computer (`here`).
@@ -126,14 +233,41 @@ pub(super) fn asked_in_test() -> Vec<(PaneId, String, String)> {
 }
 
 impl Workspace {
-    /// What the Thread in `parent` gives a fork of it.
+    /// What the Thread in `parent` gives a fork of it: its title, and its options with the access that its agent confirmed (`confirmed_settings`), not the one that the chip shows.
     pub(super) fn inheritance_of(&self, parent: PaneId, cx: &gpui_kit::App) -> Inheritance {
         let Some(pane) = self.panes.get(&parent) else { return Inheritance::default() };
         let terminal = pane.terminal.read(cx);
         Inheritance {
             title: terminal.title.clone().filter(|title| !title.trim().is_empty()),
-            settings: terminal.chat().map(|log| log.settings.clone()).unwrap_or_default(),
+            settings: terminal.chat().map(|log| confirmed_settings(log, self.machine.is_none())).unwrap_or_default(),
         }
+    }
+
+    /// Whether a session of its own may be made from the Thread in `pane` now, as a fork of it or as its restart from a message: not where the access that its chip shows cannot be checked from this window
+    /// (`access_unconfirmed`) and the person has not been told so yet. The Thread then says that nothing was done and why, before anything is made (the one that asks puts back what it took, as it does where the
+    /// session cannot be made), and the same try again goes on; another access that the person picks is told once more.
+    pub(super) fn may_go_on_from(&mut self, pane: PaneId, cx: &mut Context<Self>) -> bool {
+        let here = self.machine.is_none();
+        let Some(terminal) = self.panes.get(&pane).map(|held| held.terminal.clone()) else { return true };
+        let unconfirmed = {
+            let thread = terminal.read(cx);
+            thread.chat().and_then(|log| {
+                let card = crate::sessions::Product::named(&log.who)?.spec();
+                let access = access_unconfirmed(card, &log.settings, kept_of(log, here).as_deref(), thread.picks_by_hand(), here)?;
+                Some((log.who.clone(), access.current.clone(), access.current_name().to_string()))
+            })
+        };
+        let Some((who, shown, name)) = unconfirmed else { return true };
+        if terminal.update(cx, |terminal, _| terminal.access_told(&shown)) {
+            return true;
+        }
+        self.say_why(
+            pane,
+            tr_f!("Nothing was done: this window cannot check that {who} took {access}, and a new Thread would start in the access of its own. Do it again to go on.", who = who, access = name),
+            true,
+            cx,
+        );
+        false
     }
 
     /// What the person has picked in the pane `id` that a switch to the other form of its agent is to keep (`build176_switch_keeps_the_picks`): what a Thread has now
@@ -395,5 +529,121 @@ mod tests {
         assert!(goes_on(5, SETTLED_AFTER - 1, Look::Nothing) && !goes_on(5, SETTLED_AFTER, Look::Nothing), "a while after the agent is up with nothing to ask");
         assert!(!goes_on(MOST_LOOKS, 0, Look::Waiting), "an agent that does not come up in a minute and a half is let go of");
         assert!(!goes_on(MOST_LOOKS, 0, Look::Asked), "so is an option that cannot be told");
+    }
+
+    fn codex() -> &'static VendorSpec {
+        crate::sessions::Product::Codex.spec()
+    }
+
+    fn claude() -> &'static VendorSpec {
+        crate::sessions::Product::Claude.spec()
+    }
+
+    /// A fork is asked for the access that the chip of its parent shows only as far as the agent of the parent said it: what the engine of the parent kept, in the order of the card's own rows. These are
+    /// Codex's rows (`read-only`, then `auto` and `workspace-write`, then `full-access`) and Claude Code's (`default` and `plan`, then `acceptEdits` and `auto`, then `bypassPermissions`).
+    #[test]
+    fn a_fork_is_given_no_more_access_than_its_parent_was_confirmed_in_and_a_narrower_chip_is_the_persons_word() {
+        let codex_cases: [(&str, Option<&str>, Option<&str>, &str); 11] = [
+            ("full-access", Some("read-only"), Some("read-only"), "a wider pick that the agent never answered (or took back, or answered late) is not what the parent has"),
+            ("auto", Some("read-only"), Some("read-only"), "a step wider is not the access either"),
+            ("read-only", Some("full-access"), Some("read-only"), "a narrowing that is not confirmed yet is the person's word, and the fork never comes up wider than the parent was"),
+            ("auto", Some("auto"), Some("auto"), "the same"),
+            ("workspace-write", Some("auto"), Some("auto"), "another value at the same step: the one that was confirmed"),
+            ("full-access", None, None, "nothing was confirmed: nothing is asked"),
+            ("auto", None, None, "nor is a step above the lowest one"),
+            ("read-only", None, Some("read-only"), "the person's narrowing to the lowest step is no more than any access that the parent had, and goes along where nothing says what it had"),
+            ("mystery", Some("read-only"), None, "a chip that the card does not name is not known to be narrower"),
+            ("read-only", Some("mystery"), None, "a record that the card does not name is not known to be wider"),
+            ("", Some("read-only"), None, "a chip that says no value says none"),
+        ];
+        for (shown, kept, carried, why) in codex_cases {
+            assert_eq!(access_to_carry(codex(), shown, kept), carried, "Codex, chip {shown:?}, kept {kept:?}: {why}");
+        }
+        let claude_cases: [(&str, Option<&str>, Option<&str>); 8] = [
+            ("plan", None, Some("plan")),
+            ("acceptEdits", None, None),
+            ("bypassPermissions", None, None),
+            ("bypassPermissions", Some("default"), Some("default")),
+            ("default", Some("bypassPermissions"), Some("default")),
+            ("acceptEdits", Some("auto"), Some("auto")),
+            ("plan", Some("default"), Some("default")),
+            ("acceptEdits", Some("default"), Some("default")),
+        ];
+        for (shown, kept, carried) in claude_cases {
+            assert_eq!(access_to_carry(claude(), shown, kept), carried, "Claude Code, chip {shown:?}, kept {kept:?}");
+        }
+    }
+
+    #[test]
+    fn a_fork_is_asked_for_the_model_of_its_parent_and_for_the_access_only_where_it_was_confirmed() {
+        let parent = vec![setting("model", "model", "sol", &["sol", "ultra"]), setting("mode", "mode", "full-access", &["read-only", "auto", "full-access"])];
+        let fork = vec![setting("model", "model", "ultra", &["sol", "ultra"]), setting("mode", "mode", "auto", &["read-only", "auto", "full-access"])];
+        let asked_of = |parent: &[Setting]| {
+            let mut asked = Vec::new();
+            let mut order = Vec::new();
+            while let Some((id, value)) = to_repeat(parent, &fork, &asked) {
+                order.push((id.clone(), value));
+                asked.push(id);
+            }
+            order
+        };
+        let words = |id: &str, value: &str| (id.to_string(), value.to_string());
+        // Nothing was confirmed: the access that the chip shows is not asked for, and the model is.
+        let mut unconfirmed = parent.clone();
+        held_to_kept(&mut unconfirmed, codex(), None);
+        assert_eq!(asked_of(&unconfirmed), [words("model", "sol")]);
+        // The chip shows a wider access than the one that was confirmed: the fork is asked for the one that was confirmed, in the place of the chip's.
+        let mut wider = parent.clone();
+        held_to_kept(&mut wider, codex(), Some("read-only"));
+        assert_eq!(asked_of(&wider), [words("model", "sol"), words("mode", "read-only")]);
+        // The chip shows a narrower one: that is the person's word, and it goes along.
+        let mut narrower = vec![parent[0].clone(), setting("mode", "mode", "read-only", &["read-only", "auto", "full-access"])];
+        held_to_kept(&mut narrower, codex(), Some("full-access"));
+        assert_eq!(asked_of(&narrower), [words("model", "sol"), words("mode", "read-only")]);
+        // The same access: nothing is asked for the fork that has it already, and what the parent has of its model is as it was.
+        let mut same = vec![parent[0].clone(), setting("mode", "mode", "auto", &["read-only", "auto", "full-access"])];
+        held_to_kept(&mut same, codex(), Some("auto"));
+        assert_eq!(asked_of(&same), [words("model", "sol")]);
+    }
+
+    /// The person narrows the access of a Thread of another computer to a step above the lowest and the agent never answers: this window reads no record there, and the chip is all it has to go by.
+    #[test]
+    fn an_access_that_nothing_here_can_confirm_is_told_before_a_session_goes_on_from_it() {
+        let by_hand = vec!["mode".to_string()];
+        let thread = |mode: &str| vec![setting("model", "model", "sol", &["sol"]), setting("mode", "mode", mode, &["read-only", "auto", "full-access"])];
+        let told = |card: &VendorSpec, settings: &[Setting], kept: Option<&str>, by_hand: &[String], here: bool| access_unconfirmed(card, settings, kept, by_hand, here).map(|access| access.current.clone());
+        let said = |value: &str| Some(value.to_string());
+        // Another computer, where no record can be read here and the person picked the access.
+        assert_eq!(told(codex(), &thread("auto"), None, &by_hand, false), said("auto"), "a step above the lowest that the person picked: told");
+        assert_eq!(told(codex(), &thread("full-access"), None, &by_hand, false), said("full-access"), "the top step too");
+        assert_eq!(told(codex(), &thread("mystery"), None, &by_hand, false), said("mystery"), "an access that the card does not name is not known to be the lowest step");
+        assert_eq!(told(codex(), &thread("read-only"), None, &by_hand, false), None, "the lowest step goes along (`access_to_carry`), and no access that the Thread had is below it");
+        assert_eq!(told(codex(), &thread("auto"), None, &[], false), None, "an access that nobody touched is what the agent said, and the engine there holds a session that comes up wider than the record says");
+        assert_eq!(told(codex(), &thread("auto"), None, &["model".to_string()], false), None, "so is one when the person changed another option");
+        assert_eq!(told(codex(), &thread(""), None, &by_hand, false), None, "a chip that says no value has nothing to tell");
+        assert_eq!(told(codex(), &[setting("model", "model", "sol", &["sol"])], None, &by_hand, false), None, "nor has a Thread that has no access");
+        // This computer: where the record is read the carry is judged by it, and where none was kept nothing says what the Thread had, whoever picked the access.
+        assert_eq!(told(codex(), &thread("auto"), Some("full-access"), &by_hand, true), None);
+        assert_eq!(told(codex(), &thread("auto"), Some("full-access"), &by_hand, false), None);
+        assert_eq!(told(codex(), &thread("auto"), None, &[], true), said("auto"), "no record on this computer: no engine can judge the new session either");
+        assert_eq!(told(codex(), &thread("read-only"), None, &[], true), None, "unless it is the lowest step");
+        // An agent that names its mode by an id of its own (Droid's `autonomy_level`): the person's pick is by that id, as the engine reads the access.
+        let droid = vec![setting("autonomy_level", "mode", "auto", &["read-only", "auto", "full-access"])];
+        assert_eq!(told(codex(), &droid, None, &["autonomy_level".to_string()], false), said("auto"));
+        assert_eq!(told(codex(), &droid, None, &by_hand, false), None);
+        let claude_thread = |mode: &str| vec![setting("mode", "mode", mode, &["default", "plan", "acceptEdits", "bypassPermissions"])];
+        assert_eq!(told(claude(), &claude_thread("acceptEdits"), None, &by_hand, false), said("acceptEdits"));
+        assert_eq!(told(claude(), &claude_thread("bypassPermissions"), None, &by_hand, true), said("bypassPermissions"));
+        assert_eq!(told(claude(), &claude_thread("plan"), None, &by_hand, false), None);
+        assert_eq!(told(claude(), &claude_thread("default"), None, &by_hand, true), None);
+    }
+
+    #[test]
+    fn an_access_that_an_agent_names_by_an_id_of_its_own_is_held_to_what_it_said_as_well() {
+        // Droid says its mode as the option `autonomy_level` of the category `mode`: the engine guards that one, and so does the window.
+        let mut settings = vec![setting("model", "model", "sol", &["sol"]), setting("autonomy_level", "mode", "full-access", &["read-only", "auto", "full-access"])];
+        held_to_kept(&mut settings, codex(), None);
+        assert_eq!(settings[0].current, "sol", "the model is as it was");
+        assert!(settings[1].current.is_empty(), "the access that nobody confirmed says no value");
     }
 }
