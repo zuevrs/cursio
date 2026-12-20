@@ -876,18 +876,25 @@ impl Workspace {
                     if need_branch {
                         brief.origin.branch = cwd.as_deref().and_then(handoff::branch_of);
                     }
-                    let markdown = handoff::payload::brief_without_a_card(&brief, mode, extras, &*keeper, &ask, handoff::DEFAULT_LIMIT)?;
+                    let made = handoff::payload::brief_without_a_card(&brief, mode, extras, &*keeper, &ask, handoff::DEFAULT_LIMIT)?;
                     let saved = if save_locally {
                         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_secs()).unwrap_or(0);
-                        handoff::save(&handoffs_dir, &from_name, &target_label, &markdown, now).ok()
+                        handoff::save(&handoffs_dir, &from_name, &target_label, &made.markdown, now).ok()
                     } else {
                         None
                     };
-                    Ok::<_, handoff::payload::Blocked>((markdown, saved))
+                    // The file is read by the new agent later, and what was written down for the work can be taken back before it is: it is kept with what it carried, for the one that gets the tab to hold it
+                    // (`handoff_waiting.rs`). Nothing was left out of it, so nothing is kept out of it later.
+                    let waiting = saved.as_deref().map(|path| {
+                        let mut waiting = handoff::waiting::Waiting::new(ask.clone(), std::collections::BTreeSet::new(), made.recall.clone());
+                        waiting.holds(path, &made.markdown);
+                        waiting
+                    });
+                    Ok::<_, handoff::payload::Blocked>((made.markdown, saved, waiting))
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match made {
-                Ok((markdown, saved)) => this.finish_hand_off(source, target, markdown, saved, window, cx),
+                Ok((markdown, saved, waiting)) => this.finish_hand_off(source, target, (markdown, saved, waiting), window, cx),
                 Err(held) => cx.emit(WorkspaceEvent::Tell(crate::chat_ui::handoff_preview::blocked_words(&held))),
             });
         })
@@ -898,12 +905,15 @@ impl Workspace {
         &mut self,
         source: Source,
         target: Target,
-        markdown: String,
-        saved: Option<PathBuf>,
+        (markdown, saved, mut waiting): (String, Option<PathBuf>, Option<handoff::waiting::Waiting>),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if !self.folder_is_there(source.cwd.as_deref(), cx) {
+            // No tab is opened, so nothing will read the brief that was just made for it, and nobody was told where it is: it is not left behind with what was written down in it.
+            if let Some(path) = &saved {
+                let _ = std::fs::remove_file(path);
+            }
             return;
         }
         let from = source.product.name();
@@ -930,10 +940,18 @@ impl Workspace {
                 }
             }
         };
+        // The brief is a file that the agent of the new tab reads later, and what was written down for the work may have been taken back while it was made: the file is brought to what is written down
+        // now, before there is an agent to read it, and held against what is written down after (`handoff_waiting.rs`).
+        if let Some(held) = waiting.as_mut() {
+            held.mend(self.assistants.keeper.as_ref());
+        }
         self.open_tab(source.cwd.clone(), Some(format!("{line}\r")), window, cx);
         let pane = self.tabs.get(self.active).map(|tab| tab.focused);
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.name = Some(if source.fork { handoff::forked_name(&source.name) } else { format!("{} \u{2190} {from}", target.label) });
+        }
+        if let (Some(pane), Some(waiting)) = (pane, waiting) {
+            self.hold_hand_off(pane, waiting);
         }
         if let (true, Some(pane)) = (target.chat, pane) {
             // The level picked last for the agent is asked before the brief is said: what is said waits for the options that are chosen (`Terminal::picks_wait`).

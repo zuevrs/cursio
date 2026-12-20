@@ -1483,6 +1483,7 @@ impl Workspace {
         }
         self.card_moved(id, new);
         self.isolation_moved(id, new);
+        self.hand_off_moved(id, new);
         self.close_peek(window, cx);
         self.focus_current(window, cx);
         self.touch(cx);

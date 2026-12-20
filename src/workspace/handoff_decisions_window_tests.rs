@@ -24,18 +24,18 @@ use gpui_kit::TestAppContext;
 use std::sync::{Arc, Mutex};
 
 /// The assistant of the Project that the Thread works in, and the file of what was decided for it: this test's own, and what the window's keeper reads.
-struct Mira {
-    store: Store,
-    memory: Memory,
-    owner: AssistantId,
-    project: ProjectId,
+pub(super) struct Mira {
+    pub(super) store: Store,
+    pub(super) memory: Memory,
+    pub(super) owner: AssistantId,
+    pub(super) project: ProjectId,
     /// The folder of the Project, as the disk names it: where a second assistant of the Project is made.
     root: String,
 }
 
 /// The window is told to answer a hand-off from the decisions of an assistant that is this Project's own, as a window is made to (`keep_decisions_for_hand_offs`). The Project is the one that the window
 /// asks a hand-off about: what was found for the Thread's pane, else the folder that the Thread works in.
-fn mira_of(cx: &mut TestAppContext, scene: &Scene, tag: &str) -> Mira {
+pub(super) fn mira_of(cx: &mut TestAppContext, scene: &Scene, tag: &str) -> Mira {
     let pane = thread_now(cx, scene).0;
     let root = cx
         .update(|cx| {
@@ -64,7 +64,7 @@ impl Mira {
     }
 
     /// A decision that the person said yes to.
-    fn keep(&self, words: &str) -> DecisionId {
+    pub(super) fn keep(&self, words: &str) -> DecisionId {
         let at = self.anchor();
         self.memory.change(|book, moment| book.save(&at, words, None, moment)).expect("kept")
     }
@@ -75,22 +75,22 @@ impl Mira {
         self.memory.change(|book, moment| book.put_forward(&at, words, None, moment)).expect("put forward");
     }
 
-    fn revision(&self, id: &DecisionId) -> u64 {
+    pub(super) fn revision(&self, id: &DecisionId) -> u64 {
         self.memory.read().get(id).map(|one| one.revision).expect("the decision is kept")
     }
 
-    fn require(&self, id: &DecisionId) {
+    pub(super) fn require(&self, id: &DecisionId) {
         let (at, seen) = (self.anchor(), self.revision(id));
         self.memory.change(|book, moment| book.require(&at, id, seen, true, moment)).expect("marked as a rule");
     }
 
-    fn narrow(&self, id: &DecisionId, agent: &str) {
+    pub(super) fn narrow(&self, id: &DecisionId, agent: &str) {
         let (at, seen) = (self.anchor(), self.revision(id));
         self.memory.change(|book, moment| book.narrow(&at, id, seen, Reach::Agent { agent: agent.to_string() }, moment)).expect("made narrower");
     }
 
     /// The decision is taken away, as the card of the assistant does.
-    fn remove(&self, id: &DecisionId) {
+    pub(super) fn remove(&self, id: &DecisionId) {
         let seen = self.revision(id);
         self.memory.change(|book, _| book.remove(id, seen)).expect("removed");
     }

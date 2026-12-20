@@ -2186,6 +2186,9 @@ mod cluster_cut_tests;
 mod recall_tests;
 
 #[cfg(test)]
+mod new_tab_waiting_tests;
+
+#[cfg(test)]
 mod carried_tests;
 #[cfg(test)]
 mod brief_session_tests;

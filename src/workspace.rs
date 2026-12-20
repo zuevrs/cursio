@@ -1476,6 +1476,9 @@ mod handoff_records_window_tests;
 // What the assistant of a Project decided, on that card and in the words of the switch, with the account that the next agent starts with and a decision that was taken back.
 #[cfg(all(test, feature = "offscreen"))]
 mod handoff_decisions_window_tests;
+// The brief that a new tab begins from, held against what the assistant decided until its agent reads it: a decision taken back, corrected or narrowed, two tabs at once, a closed or begun again tab, a folder that went.
+#[cfg(all(test, feature = "offscreen"))]
+mod handoff_new_tab_window_tests;
 // `Resume at 18:40` on the limit line goes on by itself at the reset (b2064): the window's side.
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_resume_hand_window_tests;

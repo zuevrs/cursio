@@ -423,7 +423,9 @@ fn a_hand_off_with_no_card_carries_every_record_that_applies_and_nothing_that_do
 
     for mode in HandoffMode::ALL {
         let extras = Extras { diff: Some(PATCH.into()), ..Extras::default() };
-        let words = brief_without_a_card(&brief(), mode, extras.clone(), &keeper, &here, DEFAULT_LIMIT).expect("a brief is made");
+        let told = brief_without_a_card(&brief(), mode, extras.clone(), &keeper, &here, DEFAULT_LIMIT).expect("a brief is made");
+        let words = told.markdown;
+        assert_eq!(told.recall, all, "{mode:?}: what the brief carried is what the file that holds it is kept against");
         assert!(words.contains("- Never touch the installer.") && words.contains("- Prefer small commits."), "{mode:?}: the rule and the note go along:\n{words}");
         assert!(!words.contains("Belongs to another"), "{mode:?}: nothing that is for another Project or account does:\n{words}");
         let card = made(&Extras { recall: all.clone(), ..extras }, mode, DEFAULT_LIMIT, &first());
@@ -432,7 +434,9 @@ fn a_hand_off_with_no_card_carries_every_record_that_applies_and_nothing_that_do
 
     // Where nobody wrote anything down the brief is what it always was.
     let plain = brief().to_markdown_for(HandoffMode::Full, &Extras::default(), DEFAULT_LIMIT);
-    assert_eq!(brief_without_a_card(&brief(), HandoffMode::Full, Extras::default(), &Silent, &here, DEFAULT_LIMIT), Ok(plain));
+    let nothing = brief_without_a_card(&brief(), HandoffMode::Full, Extras::default(), &Silent, &here, DEFAULT_LIMIT).expect("a brief is made");
+    assert_eq!(nothing.markdown, plain);
+    assert!(nothing.recall.section().is_none(), "nothing was written down, so nothing is kept against");
 }
 
 #[test]

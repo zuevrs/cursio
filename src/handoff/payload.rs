@@ -496,17 +496,25 @@ pub fn prepare(basis: &Basis) -> Payload {
     Payload { version: VERSION, route, mode, to: to.to_string(), limit, markdown: fitted.text, delta, rows, recall: extras.recall.clone(), estimate, cut: fitted.cut, blocked, fingerprint }
 }
 
+/// A brief that was made without a card, with what it carried of what was written down. The file that holds its words is kept against that (`waiting::Waiting`), so that a record that is taken back
+/// after the brief was written, and before the agent has read it, is not what the agent reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Made {
+    pub markdown: String,
+    pub recall: recall::Picked,
+}
+
 /// The brief of a hand-off that is made without a card, a new tab that begins from a session. What was written down for the work goes along as it does on a switch in place that nobody looked at first:
 /// every rule and every note that applies (`recall::everything`), for nobody is asked and nothing can be left out. The two things that hold a card back hold this back too, and nothing is made in
 /// their place: the records cannot be read (`RecordsUnread`), or do not fit whole (`RecordsCut`), for a rule that cannot be told, or is cut, is no rule. The words are the first try's of `prepare`.
-pub fn brief_without_a_card(brief: &Brief, mode: HandoffMode, extras: Extras, keeper: &dyn recall::Keeper, ask: &recall::Ask, limit: usize) -> Result<String, Blocked> {
+pub fn brief_without_a_card(brief: &Brief, mode: HandoffMode, extras: Extras, keeper: &dyn recall::Keeper, ask: &recall::Ask, limit: usize) -> Result<Made, Blocked> {
     let written = recall::everything(keeper, ask).map_err(|unread| Blocked::RecordsUnread { why: unread.why })?;
     let extras = Extras { recall: written, ..extras };
     let fitted = brief.fitted(mode, &extras, limit);
     if extras.recall.section().is_some_and(|section| !fitted.text.contains(&section)) {
         return Err(Blocked::RecordsCut);
     }
-    Ok(fitted.text)
+    Ok(Made { markdown: fitted.text, recall: extras.recall })
 }
 
 /// FNV-1a of the fields, each followed by a byte that no text of ours has, so that where one field ends and the next begins is part of what is hashed.
