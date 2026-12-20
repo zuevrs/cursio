@@ -426,3 +426,7 @@ fn a_pane_that_was_never_told_where_it_stands_is_told_for_each_look(cx: &mut Tes
 /// What a pane in front of a window that can be seen but has not the keyboard tells that window while its program prints (`Terminal::set_aside`).
 #[path = "terminal_aside_tests.rs"]
 mod aside_tests;
+
+/// What a pane out of sight tells its window and its program when the console of Windows paints its screen again in the middle of a command (`os_pty::advance`).
+#[path = "terminal_console_tests.rs"]
+mod console_tests;

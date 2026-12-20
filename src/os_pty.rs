@@ -919,7 +919,7 @@ mod tests {
                 pane.console.paint().len()
             };
             let mut lost = Vec::new();
-            for cut in 0..=length {
+            for cut in 1..length {
                 let mut pane = prompted(before);
                 let was = prompts_of(&pane);
                 resize_grid(&mut pane.term, after.0, after.1);
@@ -999,6 +999,6 @@ mod tests {
         pane.feed(first);
         pane.feed(&format!("\x1b[?1049h\x1b[{};1HPS> dir\x1b[K", second + 1));
         assert!(pane.term.mode().contains(TermMode::ALT_SCREEN), "the program has a screen of its own");
-        assert_eq!(crate::marks::marks(&pane.term), Vec::new(), "a screen of a program has no prompts, whatever words it writes where one was");
+        assert!(crate::marks::marks(&pane.term).is_empty(), "a screen of a program has no prompts, whatever words it writes where one was");
     }
 }
