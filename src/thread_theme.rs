@@ -19,3 +19,5 @@ pub(crate) mod refusal;
 mod strip;
 #[cfg(test)]
 pub(crate) mod support;
+#[cfg(test)]
+mod exchange_tests;
