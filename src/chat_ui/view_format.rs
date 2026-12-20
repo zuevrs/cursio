@@ -16,10 +16,12 @@ type Measured = (u64, Range<usize>, Option<Bounds<Pixels>>);
 const LINK_BOX: f32 = 280.0;
 const LINK_TEXT: f32 = 13.0;
 
-/// The box of a link that is open over the words, in the place of the bar: the words that it is for (where they stand in the field) and the line that the address is typed in.
+/// The box of a link that is open over the words, in the place of the bar: the words that it is for (where they stand in the field, and what they said when the box was opened, for
+/// words that come into the draft while it is open move them: `link_editor_apply` puts a link on those words and on no others) and the line that the address is typed in.
 /// It holds the subscriptions that keep the button that applies it in step with the line, and put the box away when the keyboard leaves the line.
 pub(super) struct LinkEditor {
     words: Range<usize>,
+    was: String,
     field: Entity<Field>,
     _watch: Vec<Subscription>,
 }
@@ -194,7 +196,8 @@ impl ChatView {
         let focus = field.read(cx).focus.clone();
         // The button that applies is lit while the line holds an address; and the keyboard that goes anywhere else (a press in the field, another tab) puts the box away.
         let watch = vec![cx.subscribe(&field, |_, _, _: &FieldEvent, cx| cx.notify()), cx.on_blur(&focus, window, |this, window, cx| _ = this.close_link_editor(false, window, cx))];
-        self.format.link = Some(LinkEditor { words, field, _watch: watch });
+        let was = self.composer.read(cx).value().to_string().get(words.clone()).unwrap_or_default().to_string();
+        self.format.link = Some(LinkEditor { words, was, field, _watch: watch });
         window.focus(&focus, cx);
         cx.notify();
     }
@@ -213,12 +216,13 @@ impl ChatView {
     }
 
     /// Enter in the box, or its button: the typed address goes behind the words as a link, as ONE step of undo, and the box is put away. A line with no address in it
-    /// leaves the box as it is.
+    /// leaves the box as it is. Where the words at the place that the box remembers are not the ones it was opened for (a dictation, or a message taken back, wrote into the draft
+    /// since), no link is made: the box is put away and the draft is as it is.
     fn link_editor_apply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(link) = self.format.link.as_ref() else { return };
         let Some(address) = prompt_marks::typed_address(link.field.read(cx).text()) else { return };
         let text = self.composer.read(cx).value().to_string();
-        let edit = prompt_marks::set_link(&text, link.words.clone(), &address);
+        let edit = (text.get(link.words.clone()) == Some(link.was.as_str())).then(|| prompt_marks::set_link(&text, link.words.clone(), &address)).flatten();
         self.close_link_editor(true, window, cx);
         if let Some(edit) = edit {
             self.write_edit(&edit, window, cx);
