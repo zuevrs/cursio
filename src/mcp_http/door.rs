@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use super::access::{Access, Key, Verdict};
 use super::wire::{self, Refused};
 use crate::mcp::ask::Asker;
-use crate::mcp::window::Lent;
+use crate::mcp::window::{Lent, held_until};
 use crate::mcp::{Cancel, Options, Runner, Server, Spawner};
 
 /// The path that the tools are served at.
@@ -156,7 +156,8 @@ struct Shared {
     /// Who may use the door: its name, and the key that was made for it.
     access: Access,
     limits: Limits,
-    closed: AtomicBool,
+    /// Whether the door is shut. The window of the door is asked of only while this is not set (`open_with_window`).
+    closed: Arc<AtomicBool>,
     /// How many connections are being served.
     live: AtomicUsize,
     /// The calls that are being worked on, by the id the client gave each, to take back one that the client cancels.
@@ -311,13 +312,17 @@ pub(crate) fn open_with_window(wish: Wish, runner: Box<dyn Runner>, limits: Limi
     let key = make_key().ok_or(NO_RANDOM_NUMBERS)?;
     let listener = listen_on_loopback().map_err(|error| crate::io_words::why(&error))?;
     let address = listener.local_addr().map_err(|error| crate::io_words::why(&error))?;
+    let closed = Arc::new(AtomicBool::new(false));
+    // The window's process knows the Thread by its pane and not by its session, so a connection that this door took and that speaks after the door was shut, and after the window was lent to the
+    // Thread's next session, would be given what was lent to that one: the door asks for the window only while it is open (`mcp::window::held_until`).
+    let window = window.map(|window| held_until(Arc::clone(&closed), window));
     let server = Server::new(&options, runner).in_pane(wish.pane).with_asker(wish.asker).with_hold(Some(limits.hold)).with_window(window);
     let shared = Arc::new(Shared {
         server,
         address,
         access: Access::new(key, address.port()),
         limits,
-        closed: AtomicBool::new(false),
+        closed,
         live: AtomicUsize::new(0),
         working: Mutex::new(HashMap::new()),
     });
@@ -433,6 +438,11 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
             return wire::respond(&mut stream, 400, Some("application/json"), &[], said.to_string().as_bytes());
         }
     };
+    // A door that was shut is the door of a session that is over. What a connection that it took before it was shut says now is not answered, and no tool of it is run: by now the window that the
+    // call would ask for may be lent to the Thread's next session.
+    if shared.is_closed() {
+        return wire::respond(&mut stream, 503, None, &[], b"");
+    }
     match answers(shared, &stream, &message) {
         Some(answer) => wire::respond(&mut stream, 200, Some("application/json"), &[], answer.to_string().as_bytes()),
         // What was only told to the server, or answered an answer of its own: accepted, with nothing to say.

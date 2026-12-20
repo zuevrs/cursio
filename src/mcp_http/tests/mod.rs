@@ -16,3 +16,5 @@ mod real_client;
 mod words;
 mod spec_shapes;
 mod kit_tests;
+/// What the door asks of the window that was lent to its Thread: while it is open, and not after.
+mod lent;

@@ -21,6 +21,15 @@ use std::time::{Duration, Instant};
 #[cfg(unix)]
 use crate::screen::attended_host::relay_system::{self, Spoke};
 
+mod held;
+pub use held::{Tenure, held_until};
+
+/// A window that a test lends and takes back, for the tests of what an endpoint may ask of it (`held`).
+#[cfg(test)]
+pub(crate) mod stand;
+#[cfg(test)]
+mod held_tests;
+
 /// The name of the tool, as the adapter has it.
 pub(crate) const NAME: &str = tool::TOOL;
 

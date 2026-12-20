@@ -4413,6 +4413,9 @@ pub struct OmpRpcBridge {
     /// What each of the backends listed when it was last asked, whole and in the order of the backends: the tools that omp was told are the first of each name among them (`registered`).
     host_tool_listed: Vec<Vec<RpcHostToolDef>>,
     host_tool_routes: HashMap<String, usize>,
+    /// How long the servers of Cursio's own that a session listed may ask for the window that the person lent to the Thread: until the next session is begun on this bridge, or the bridge
+    /// ends. A call of the session before that is still on its way is then refused, and is given nothing of what is lent to the session after (`configure_mcp_servers`).
+    window_tenure: Option<crate::mcp::window::Tenure>,
     in_flight_host_tools: HashMap<String, crate::mcp::Cancel>,
     /// What the helpers said, which is kept between their frames until a block of it ends (`omp_helper`).
     helper_words: super::omp_helper::Words,
@@ -4662,6 +4665,7 @@ impl OmpRpcBridge {
             host_tool_backends: Vec::new(),
             host_tool_listed: Vec::new(),
             host_tool_routes: HashMap::new(),
+            window_tenure: None,
             in_flight_host_tools: HashMap::new(),
             helper_words: super::omp_helper::Words::default(),
             helper_reads: HashMap::new(),
@@ -4728,6 +4732,14 @@ impl OmpRpcBridge {
     /// Starts the tool servers that a session lists, and gives what the Thread is to be told of them: one quiet line for each server that did not start, in words, and said once for the
     /// session (a load or a fork reads the same list again) (b2948).
     fn configure_mcp_servers(&mut self, params: &Value, to_rpc: &mut Vec<String>) -> Vec<Message> {
+        self.configure_mcp_servers_with(params, to_rpc, crate::mcp::window::relayed_for(crate::vendors::VendorId::Omp))
+    }
+
+    /// `configure_mcp_servers` with `window`, the one that the servers of Cursio's own are to ask for: the one this computer has for omp, or a test's own.
+    fn configure_mcp_servers_with(&mut self, params: &Value, to_rpc: &mut Vec<String>, window: Option<std::sync::Arc<dyn crate::mcp::window::Lent>>) -> Vec<Message> {
+        // A session that is begun replaces the one before it, whatever it lists: what the servers of that one may ask of the window ends here, and a call of one of them that is still on its way is
+        // refused. The window's process knows the Thread by its pane and not by its session, and would answer that call with what the person lent to this one (`mcp::window::Tenure`).
+        self.window_tenure = Some(crate::mcp::window::Tenure::begin());
         let Some(servers) = params.get("mcpServers").and_then(Value::as_array) else {
             return Vec::new();
         };
@@ -4780,10 +4792,10 @@ impl OmpRpcBridge {
                 };
                 let spawner = crate::mcp::Spawner::of(&exe);
                 // The window that the person may lend to this Thread's agent is the one tool that this server lists while it is lent (`mcp::window`): where it is the tool's own, the window's process says
-                // from the connection whether this program is in the pane of a Thread that was lent one, and a server that is asked again (`refresh_host_tools`) lists it only while that is so.
-                let server = crate::mcp::Server::new(&opts, Box::new(spawner))
-                    .in_pane(pane)
-                    .with_window(crate::mcp::window::relayed_for(crate::vendors::VendorId::Omp));
+                // from the connection whether this program is in the pane of a Thread that was lent one, and a server that is asked again (`refresh_host_tools`) lists it only while that is so, and
+                // only while this session lasts (`window_tenure`).
+                let held = self.window_tenure.as_ref().zip(window.clone()).map(|(tenure, window)| tenure.holds(window));
+                let server = crate::mcp::Server::new(&opts, Box::new(spawner)).in_pane(pane).with_window(held);
                 let cancel = crate::mcp::Cancel::new(std::sync::atomic::AtomicBool::new(false));
                 if let Some(reply) = server.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}), &cancel)
                     && let Some(result) = reply.get("result")
