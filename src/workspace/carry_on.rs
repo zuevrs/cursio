@@ -402,8 +402,9 @@ pub(super) fn seam_of_terminal(terminal: &Terminal) -> Option<String> {
 
 /// What a new pane is given to start again the agent of a Thread whose program ended, in the place of that Thread (`Resume thread`):
 /// the command the Thread was started with (its `--tools` and its `--name` stay), going back to `session` with `session/load`; a Thread
-/// that had no session yet (it ended before its first turn) starts a new one with the same command. A pane that was never given its
-/// command (one that was reattached after the window was closed) starts the agent as a carried-on pane does, by the name of the agent.
+/// that had no session yet (it ended before its first turn) starts a new one with the same command. A caller that has no command of the
+/// Thread and asks with none is given the agent's own line by its name, which is the line of another program: `Resume Thread` and
+/// `Continue in a copy` never ask so (`Workspace::resume_thread_here`), for a Thread whose command is not known is not begun by a guess.
 /// None where the agent is not known, or the session is not an id that can be typed.
 pub(crate) fn resume_in_place_line(chat_command: Option<&str>, who: &str, session: Option<&str>) -> Option<String> {
     let session = session.map(str::trim).filter(|id| !id.is_empty());
@@ -508,7 +509,9 @@ impl Workspace {
         // A fork at a message is told no history by its agent (the window put the rows up to that message in its Thread before it started): the Thread that asks again is put them again, or it would stand
         // empty over a session that holds them.
         let at_a_message = forked_again && started.as_deref().and_then(crate::agents::fork_asked_by).is_some_and(|(_, point)| point.is_some());
-        let said = match (refusal, again.or_else(|| resume_in_place_line(command.as_deref(), &who, session.as_deref()))) {
+        // Only the line that began the Thread begins it again, with its adapter, its words and its tools. A Thread whose line this window never had (one that a server began, which no window typed) is not
+        // begun by the name of its agent: that is the agent's own program, with the access it has by default, and may be no part of what was asked for. The Thread says so and keeps its band.
+        let said = match (refusal, again.or_else(|| command.as_deref().and_then(|line| resume_in_place_line(Some(line), &who, session.as_deref())))) {
             (Some(words), _) => Some(words),
             (None, Some(line)) => {
                 let new = if forked_again {
@@ -561,7 +564,8 @@ impl Workspace {
             )
         };
         let session = session.or(known);
-        let said = match (refusal, fork_in_place_line(command.as_deref(), &who, session.as_deref())) {
+        // A copy is begun by the line of the Thread it is a copy of, as `resume_thread_here` begins it again, and never by the name of its agent.
+        let said = match (refusal, command.as_deref().and_then(|line| fork_in_place_line(Some(line), &who, session.as_deref()))) {
             (Some(words), _) => Some(words),
             (None, Some(line)) => {
                 self.begin_again_keeping_held(id, window, cx, |this, window, cx| this.replace_pane(id, format!("{line}\r"), cwd, None, window, cx));

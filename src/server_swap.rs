@@ -45,6 +45,10 @@ mod real_tests;
 #[path = "server_swap_replaced_tests.rs"]
 mod replaced_tests;
 
+#[cfg(all(test, unix))]
+#[path = "server_swap_private_tests.rs"]
+mod private_tests;
+
 /// How long the windows have, after they are told, to keep what is typed and to say what they typed before they heard: the server goes on reading it and writing it into the panes.
 #[cfg(unix)]
 pub(super) const GRACE: Duration = Duration::from_millis(250);

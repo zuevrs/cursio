@@ -1066,10 +1066,22 @@ impl Workspace {
         self.replace_pane(id, format!("{command}\r"), cwd, None, window, cx)
     }
 
+    /// `new_chat_in_place` for `Resume Thread` on a Thread whose session was never written: a new Thread in the place, begun by the line that began the Thread that ended (`exact_chat_command`), and by none
+    /// that the window picks for the name of its agent. None where that line is not known.
+    fn begin_again_in_place(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
+        let switch = self.switch_of(id, cx)?;
+        let recorded = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat_command().map(str::to_string));
+        let command = exact_chat_command(switch.product, recorded.as_deref())?;
+        let cwd = self.begun_again_in(id, cx).or(switch.cwd);
+        self.replace_pane(id, format!("{command}\r"), cwd, None, window, cx)
+    }
+
     /// `Resume Thread` in the band of a Thread whose program ended: it goes on from the session that the Thread was in (`carry_on`'s
     /// `resume_thread_here`), unless the agent never wrote that session. A Thread that ended before anything was said in it has none to go
     /// on from, and an agent asked for it would say that it does not know it and stop, which is what the Thread ended of. The agent begins
     /// a new Thread in the place and the Thread says so (`Terminal::begins_anew`), as the switch to a Thread does for a session it cannot find.
+    /// Either way it is begun by the line that began the Thread, with its adapter, its words and its tools, and where the window does not have that line it
+    /// begins nothing and says so.
     fn resume_ended_thread(&mut self, id: PaneId, session: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.forget_adapter_failure(id, cx);
         if !self.ended_with_nothing_written(id, session.as_deref(), cx) {
@@ -1082,7 +1094,13 @@ impl Workspace {
         if let Some(words) = terminal.read(cx).resume_refusal() {
             return terminal.update(cx, |terminal, cx| terminal.note(words, cx));
         }
-        if let Some(new) = self.begin_again_keeping_held(id, window, cx, |this, window, cx| this.new_chat_in_place(id, window, cx))
+        // And the same line: the Thread begins again by the one it was begun with. Where the window has none that is this agent's (a Thread that a server began and that this window never typed, or a pane that went
+        // on with another agent) it begins nothing and says so, and never by the agent's configured line or its own program: that is another adapter, with other words and other tools (`exact_chat_command`).
+        let recorded = terminal.read(cx).chat_command().map(str::to_string);
+        if !self.switch_of(id, cx).is_some_and(|switch| exact_chat_command(switch.product, recorded.as_deref()).is_some()) {
+            return terminal.update(cx, |terminal, cx| terminal.note(tr!(crate::chat_states::NOT_RESUMED_UNKNOWN), cx));
+        }
+        if let Some(new) = self.begin_again_keeping_held(id, window, cx, |this, window, cx| this.begin_again_in_place(id, window, cx))
             && let Some(pane) = self.panes.get(&new)
         {
             pane.terminal.update(cx, |terminal, _| terminal.begins_anew());
@@ -1872,6 +1890,14 @@ pub(super) fn chat_command_for_product(
     }
 }
 
+/// The line that began the Thread of `product` in a pane, as it is begun again (`Resume Thread`): the line that the window has of the pane (`Terminal::chat_command`), where it is this agent's, and
+/// no other. `chat_command_for_product` is for the agent and not for its Thread: where the pane has no line, or holds the line of another agent, it falls back on the agent's configured line and on its
+/// own program, and a Thread that had another adapter, other words and fewer tools is not begun again by those, for a retry never gives a Thread more than it was given. None says that the line is not
+/// known, and the Thread says so (`NOT_RESUMED_UNKNOWN`) and begins nothing.
+pub(super) fn exact_chat_command(product: sessions::Product, recorded: Option<&str>) -> Option<String> {
+    recorded.filter(|line| product_of_line(line) == Some(product)).and_then(agents::fresh_chat_command)
+}
+
 /// The one button of the pane's head that switches between the thread and the screen. It shows the place it GOES TO, as a button does:
 /// the speech bubble in a terminal pane, the prompt in its box in a thread pane (both on the same grid: `assets::TERMINAL`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2113,6 +2139,10 @@ mod restart_drafts_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "adopted_line_tests.rs"]
 mod adopted_line_tests;
+// A Thread is begun again by the line that began it, with its custom adapter, its words and its tools, and where the window does not have that line (a server began the Thread) it begins nothing and says so, and never by the agent's configured line or its own program.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "resume_line_tests.rs"]
+mod resume_line_tests;
 // A Thread that comes back from the agent's own screen over a record that is not read shows the words it left as its rows, and not as old words (b2528).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "thread_at_once_whole_tests.rs"]

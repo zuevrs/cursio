@@ -10695,7 +10695,7 @@ sleep 6
 
     /// A pane in `server` that was prepared from `spec` without opening a pseudo-terminal, and the variables that its program
     /// would be given.
-    fn seated_without_pty(server: &Server, spec: &Spawn) -> (Arc<Pane>, Vec<(&'static str, String)>) {
+    pub(super) fn seated_without_pty(server: &Server, spec: &Spawn) -> (Arc<Pane>, Vec<(&'static str, String)>) {
         let (chat, extra) = pane_chat_and_env(spec, server.standalone);
         let size = Size { cols: spec.cols.max(2), rows: spec.rows.max(1), cell_w: spec.cell_w, cell_h: spec.cell_h };
         let events = Events::default();
