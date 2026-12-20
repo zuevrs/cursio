@@ -674,7 +674,7 @@ pub struct Wakes {
 }
 
 impl Wakes {
-    /// A look: `wall` is the wall clock, `kept` the clock that stops in sleep, and `returns` the number of the last return that was told. Whether the computer slept, or came back, since the look before:
+    /// A look: `wall` is the wall clock, `kept` the clock that stops in sleep, and `returns` the number of the last return that the Thread's own Computer heard (`returns::back_for`). Whether the computer slept, or came back, since the look before:
     /// the wall clock went on by more than `SLEPT` beyond the other, or a return was told in between. The first look has none before it and says no.
     pub fn look(&mut self, wall: SystemTime, kept: Instant, returns: u64) -> bool {
         let Some((was_wall, was_kept, was_returns)) = self.last.replace((wall, kept, returns)) else { return false };

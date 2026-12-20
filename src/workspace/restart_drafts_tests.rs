@@ -331,10 +331,21 @@ fn messages_under(drafts: &std::path::Path, key: String) -> Vec<String> {
     crate::later_kept::read_in(drafts, &[key]).into_iter().map(|later| later.id).collect()
 }
 
+/// What stands in the way of the file of the first Thread's new number when the restart carries the messages to the numbers that the panes have now.
+#[derive(Clone, Copy, PartialEq)]
+enum Fault {
+    /// Nothing: every file can be put where it goes.
+    No,
+    /// A folder stands where the file would be, and stays: the carry cannot be made whole, and no Thread is given a message by it.
+    Stays,
+    /// The same folder, gone by the time that the carry is asked again, before any Thread is up to look under a number.
+    Mended,
+}
+
 /// Two Threads whose numbers cross (`crossing`), each with a message that waits for its moment: the files that the window before left stand under the session of each and under the number that its pane had. They
-/// come up in the order that `b_first` says, with no conversation named yet, and then each names its own. Where `broken`, a folder stands where the file of the first Thread's new number would be written, so that the
-/// message of that Thread cannot be carried there.
-fn crossing_messages(cx: &mut TestAppContext, label: &str, b_first: bool, broken: bool) {
+/// come up in the order that `b_first` says, with no conversation named yet, and then each names its own. Where `fault` says so, a folder stands where the file of the first Thread's new number would be put, so that the
+/// carry cannot be made whole: the files stand as they stood, and the same carry asked again once the folder is gone (`Fault::Mended`) hands both on, once.
+fn crossing_messages(cx: &mut TestAppContext, label: &str, b_first: bool, fault: Fault) {
     let drafts = crate::testkit::scrollsave::use_test_draft_dir(label);
     let made = numbers_made(cx, 2);
     let (a_now, b_now) = (made[0], made[1]);
@@ -344,17 +355,37 @@ fn crossing_messages(cx: &mut TestAppContext, label: &str, b_first: bool, broken
         let later = waiting(session, id);
         crate::later_kept::write_in(drafts.path(), &[format!("chat-session::{session}"), format!("chat-pane::{number}")], Some(&later)).unwrap();
     }
-    if broken {
-        std::fs::create_dir_all(crate::later_kept::path(drafts.path(), &format!("chat-pane::{a_now}"))).unwrap();
+    let obstacle = crate::later_kept::path(drafts.path(), &format!("chat-pane::{a_now}"));
+    if fault != Fault::No {
+        std::fs::create_dir_all(&obstacle).unwrap();
     }
     let (_guard, _handle, workspace) = restored(cx, layout(&[a_before, b_before]));
     let ids: Vec<PaneId> = cx.update(|cx| workspace.read(cx).tabs.iter().map(|tab| tab.focused).collect());
     assert_eq!(ids, vec![a_now, b_now], "the restart made the two panes again, in the order of the tabs");
-    let when = format!("{}, {}", if b_first { "the second came up first" } else { "the first came up first" }, if broken { "a file could not be written" } else { "all could" });
-    assert_eq!(messages_under(drafts.path(), format!("chat-pane::{b_now}")), ["b-1"], "the number of the second Thread holds its own message, and not the one of the first that stood there ({when})");
-    assert!(messages_under(drafts.path(), format!("chat-pane::{b_before}")).is_empty(), "and the number that only the second had before holds nothing ({when})");
-    if !broken {
+    let when = format!(
+        "{}, {}",
+        if b_first { "the second came up first" } else { "the first came up first" },
+        match fault {
+            Fault::No => "all could",
+            Fault::Stays => "a file could not be put in its place",
+            Fault::Mended => "a file could not be put in its place and the carry was asked again",
+        }
+    );
+    if fault == Fault::No {
+        assert_eq!(messages_under(drafts.path(), format!("chat-pane::{b_now}")), ["b-1"], "the number of the second Thread holds its own message, and not the one of the first that stood there ({when})");
+        assert!(messages_under(drafts.path(), format!("chat-pane::{b_before}")).is_empty(), "and the number that only the second had before holds nothing ({when})");
         assert_eq!(messages_under(drafts.path(), format!("chat-pane::{a_now}")), ["a-1"], "the first Thread's message went to its new number ({when})");
+    } else {
+        // A carry that cannot be made whole changes nothing: no file went over another, and no number was let go of while its message is still to be moved.
+        assert_eq!(messages_under(drafts.path(), format!("chat-pane::{b_now}")), ["a-1"], "what the first Thread left stands where it stood, and is not written over ({when})");
+        assert_eq!(messages_under(drafts.path(), format!("chat-pane::{b_before}")), ["b-1"], "and so does what the second left ({when})");
+    }
+    if fault == Fault::Mended {
+        std::fs::remove_dir(&obstacle).unwrap();
+        ChatView::carry_drafts_of_a_restart("", &[(a_before, a_now), (b_before, b_now)]);
+        assert_eq!(messages_under(drafts.path(), format!("chat-pane::{a_now}")), ["a-1"], "asked again, the first Thread's message goes to its new number ({when})");
+        assert_eq!(messages_under(drafts.path(), format!("chat-pane::{b_now}")), ["b-1"], "and the second Thread's to its own, over the first's, once ({when})");
+        assert!(messages_under(drafts.path(), format!("chat-pane::{b_before}")).is_empty(), "and the number that only the second had before holds nothing ({when})");
     }
     assert_eq!(messages_under(drafts.path(), "chat-session::sess-a".to_string()), ["a-1"], "no number moves what the key of a session holds ({when})");
     assert_eq!(messages_under(drafts.path(), "chat-session::sess-b".to_string()), ["b-1"], "...({when})");
@@ -374,15 +405,22 @@ fn crossing_messages(cx: &mut TestAppContext, label: &str, b_first: bool, broken
 
 #[gpui_kit::test]
 fn two_threads_whose_numbers_cross_keep_their_own_waiting_messages_when_the_second_comes_up_first(cx: &mut TestAppContext) {
-    crossing_messages(cx, "crossing-later-b-first", true, false);
+    crossing_messages(cx, "crossing-later-b-first", true, Fault::No);
 }
 
 #[gpui_kit::test]
 fn two_threads_whose_numbers_cross_keep_their_own_waiting_messages_when_the_first_comes_up_first(cx: &mut TestAppContext) {
-    crossing_messages(cx, "crossing-later-a-first", false, false);
+    crossing_messages(cx, "crossing-later-a-first", false, Fault::No);
+}
+
+/// The pin of this test said that the second message was carried over the first one's file when the first could not be put in its place. That left the first Thread with its session's file alone, and a carry that was
+/// asked again then moved what was left the wrong way: the carry now changes nothing where it cannot be made whole, and the Threads take theirs by their conversations.
+#[gpui_kit::test]
+fn two_threads_whose_numbers_cross_keep_their_own_waiting_messages_when_the_carry_to_the_numbers_cannot_be_made(cx: &mut TestAppContext) {
+    crossing_messages(cx, "crossing-later-broken", true, Fault::Stays);
 }
 
 #[gpui_kit::test]
-fn two_threads_whose_numbers_cross_keep_their_own_waiting_messages_when_the_file_of_one_number_could_not_be_written(cx: &mut TestAppContext) {
-    crossing_messages(cx, "crossing-later-broken", true, true);
+fn two_threads_whose_numbers_cross_keep_their_own_waiting_messages_when_the_carry_is_asked_again_after_the_fault_is_gone(cx: &mut TestAppContext) {
+    crossing_messages(cx, "crossing-later-mended", false, Fault::Mended);
 }

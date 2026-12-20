@@ -166,7 +166,7 @@ impl ChatView {
 
     /// What the file of a window before this one left under this Thread's keys is taken into the book, once for each key: when the keys are first known and when the pane or the session changes
     /// (the session's key is known a little after the pane's). A Thread that does not know its conversation yet takes nothing and marks no key as read: a restart gives the panes their numbers again, so the key of
-    /// its pane may still hold what another Thread left (`carry_drafts_of_a_restart` moves the files, and a file that could not be written is where it was), and nothing yet says whose a message is. What is under its
+    /// its pane may still hold what another Thread left (`carry_drafts_of_a_restart` moves the files, whole or not at all, so where the system refused it they are where they were), and nothing yet says whose a message is. What is under its
     /// keys is looked at when the conversation is said, with the key of the session among them, and a message that was set in another conversation is not taken.
     pub(super) fn later_adopt(&mut self, cx: &mut Context<Self>) {
         let stale = {
@@ -392,12 +392,15 @@ impl ChatView {
     /// A look at the message that waits, from the window's tick. `now` is the clock of the limits (`limits::now`), which a script holds still. A message whose moment has not come is left alone (the look
     /// is remembered: the next one tells whether the window went quiet across the moment); one whose moment has come is asked again and goes, or is held. A computer that slept, or came back after its link
     /// was lost, between this look and the one before is told to the book at every look (`send_later::Wakes`): a sleep that was too short for the look to show it holds a message that came due across it too.
+    /// Only the returns of the Thread's own Computer count (`returns::back_for`): this Mac's wake and the coming back of that Computer's own link. Another Computer's link that came back was no sleep of this one, so
+    /// the message of a Thread that never lost its line goes once, on time, whoever rejoined around its moment, and the Thread of the Computer that did rejoin asks for the person's word first.
     pub(crate) fn later_look(&mut self, now: i64, cx: &mut Context<Self>) {
         self.later_adopt(cx);
         if self.at_time.book.is_empty() {
             return;
         }
-        let returns = crate::returns::back().map_or(0, |back| back.number);
+        let whose = self.draft_machine(cx);
+        let returns = crate::returns::back_for(&whose).map_or(0, |back| back.number);
         if self.at_time.wakes.look(std::time::SystemTime::now(), std::time::Instant::now(), returns) {
             self.at_time.book.woke();
         }

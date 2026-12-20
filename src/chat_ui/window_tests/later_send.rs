@@ -8,6 +8,7 @@ use super::composer_and_bar::setting;
 use super::send_recovery::{followed, line_says, said_count, send_with};
 use super::*;
 use crate::later_kept;
+use crate::returns::{self, Signal};
 use crate::send_later::{Held, State};
 use crate::session::Outcome;
 
@@ -550,4 +551,127 @@ fn a_write_that_failed_leaves_the_message_in_the_window_and_under_the_key_that_c
         assert!(kept_under(drafts.path(), &number).is_empty() && kept_under(drafts.path(), &session).is_empty());
     })
     .unwrap();
+}
+
+// ---- two Computers: a return is the return of one of them ------------------------------------------------------------------------------------
+
+/// A Thread of its own beside the window's, on the Computer `computer` (the line to it is a stand-in's): its agent is up and has said its conversation `session` and its settings. It is made as the window
+/// makes one (`returned::thread_at_work_on`) and is not drawn: what it does with its message is what the window's tick makes of it (`look`).
+fn thread_on(cx: &mut TestAppContext, handle: AnyWindowHandle, computer: &str, id: u32, session: &str) -> Entity<ChatView> {
+    let line = Session::connect(false).expect("a server inside the test");
+    line.close();
+    line.set_machine_for_test(computer);
+    let theme = Theme::new(Appearance::Dark);
+    cx.update_window(handle, |_, window, cx| {
+        let terminal = cx.new(|cx| {
+            let mut pane = Terminal::spawn(&line, id, Some(PathBuf::from("/w-later")), None, 100, theme.term, cx);
+            pane.set_size(80, 24, 8.0, 16.0);
+            pane.hears(&[Event::Reset, hello(Some(session)), settings("sonnet", "default")], cx);
+            pane
+        });
+        cx.new(|cx| ChatView::new(terminal, theme, "Menlo".into(), false, window, cx))
+    })
+    .unwrap()
+}
+
+/// What the Thread of the conversation `session` said to its agent, in order.
+fn said_in(session: &str) -> Vec<String> {
+    said_by_threads()
+        .into_iter()
+        .filter(|(by, _)| by.as_deref() == Some(session))
+        .filter_map(|(_, input)| match input {
+            chat::Input::Say { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A Thread on this Mac (the window's own, in the conversation `s1`) and one on the Computer minibox (in `s9`), each with a message that is set for half an hour from `NOW`, and looked at each minute until
+/// then. No computer has come back yet.
+fn two_computers(cx: &mut TestAppContext, label: &str) -> (impl Sized + use<>, WindowGuard, AnyWindowHandle, Entity<ChatView>, Entity<ChatView>) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir(label);
+    forget_told();
+    returns::start_over();
+    let (guard, handle, _terminal, here) = chat_window(cx, true, vec![settings("sonnet", "default")]);
+    let far = thread_on(cx, handle, "minibox", 9, "s9");
+    cx.update_window(handle, |_, window, cx| {
+        set_for(&here, "run the nightly build", "in 30m", NOW, window, cx).expect("it is set on this Mac");
+        set_for(&far, "restart the worker", "in 30m", NOW, window, cx).expect("it is set on minibox");
+        ticks(&here, NOW, NOW + 1800, cx);
+        ticks(&far, NOW, NOW + 1800, cx);
+    })
+    .unwrap();
+    (drafts, guard, handle, here, far)
+}
+
+#[gpui_kit::test]
+fn a_computer_that_rejoins_at_the_moment_holds_only_the_message_of_its_own_thread_and_the_other_goes_once_on_time(cx: &mut TestAppContext) {
+    let _line = crate::terminal::pretend_link_up();
+    let (_drafts, _guard, handle, here, far) = two_computers(cx, "later-rejoined");
+    cx.update_window(handle, |_, _, cx| {
+        // The line to minibox is lost and comes back in the minute that both moments lie in: the Thread on minibox was away, and the Thread on this Mac was not.
+        returns::link("minibox", false);
+        assert!(returns::link("minibox", true), "a return of minibox");
+        look(&here, NOW + 1800, cx);
+        assert_eq!(said_in("s1"), ["run the nightly build"], "the message of the Thread whose Computer never went is said once, at its moment");
+        assert!(here.read(cx).later_item().is_none(), "and it is the Thread's own message now");
+        look(&far, NOW + 1800, cx);
+        assert_eq!(held(&far, cx), Some(Held::Overdue), "the Thread on the Computer that came back asks for the person's word");
+        assert!(said_in("s9").is_empty(), "and nothing of it went by itself");
+        assert!(far.update(cx, |view, cx| view.later_strip(false, cx)).is_some(), "the card over its field says it was held");
+        assert!(here.update(cx, |view, cx| view.later_strip(false, cx)).is_none(), "and the other Thread has no card");
+        // Looks after that say nothing more, in either.
+        ticks(&here, NOW + 1860, NOW + 3000, cx);
+        ticks(&far, NOW + 1860, NOW + 3000, cx);
+        assert_eq!(said_by_threads().len(), 1, "nothing is said again, and nothing is said by itself for the Thread that was asked");
+        // The person's own press, on minibox, says it once.
+        let id = far.read(cx).later_item().map(|later| later.id.clone()).expect("it still waits for the person");
+        far.update(cx, |view, cx| view.later_say_now(&id, cx));
+        far.update(cx, |view, cx| view.later_say_now(&id, cx));
+        assert_eq!(said_in("s9"), ["restart the worker"], "said once, by the press");
+        assert_eq!(said_in("s1"), ["run the nightly build"], "and the message that went on time is not said again");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_wake_of_this_mac_across_the_moment_holds_the_message_of_the_thread_on_every_computer(cx: &mut TestAppContext) {
+    let _line = crate::terminal::pretend_link_up();
+    let (_drafts, _guard, handle, here, far) = two_computers(cx, "later-woke-both");
+    cx.update_window(handle, |_, _, cx| {
+        // The Mac slept across the moment and woke: every Thread was away with it, whichever Computer its agent runs on.
+        returns::make_one(Signal::Woke);
+        look(&here, NOW + 1800, cx);
+        look(&far, NOW + 1800, cx);
+        assert_eq!(held(&here, cx), Some(Held::Overdue));
+        assert_eq!(held(&far, cx), Some(Held::Overdue), "the Thread on minibox was not looked at while the Mac slept either");
+        assert!(said_by_threads().is_empty(), "no message is said late by itself");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_return_of_a_computer_that_came_before_the_message_was_set_holds_nothing_on_either(cx: &mut TestAppContext) {
+    let _line = crate::terminal::pretend_link_up();
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("later-rejoined-before");
+    forget_told();
+    returns::start_over();
+    let (_guard, handle, _terminal, here) = chat_window(cx, true, vec![settings("sonnet", "default")]);
+    let far = thread_on(cx, handle, "minibox", 9, "s9");
+    // The line to minibox came back before either message was set.
+    returns::link("minibox", false);
+    assert!(returns::link("minibox", true));
+    cx.update_window(handle, |_, window, cx| {
+        set_for(&here, "run the nightly build", "in 30m", NOW, window, cx).expect("it is set on this Mac");
+        set_for(&far, "restart the worker", "in 30m", NOW, window, cx).expect("it is set on minibox");
+        ticks(&here, NOW, NOW + 1800, cx);
+        ticks(&far, NOW, NOW + 1800, cx);
+        look(&here, NOW + 1800, cx);
+        look(&far, NOW + 1800, cx);
+        assert_eq!(said_in("s1"), ["run the nightly build"]);
+        assert_eq!(said_in("s9"), ["restart the worker"], "a return that was before the message is none of its business");
+        assert!(here.read(cx).later_item().is_none() && far.read(cx).later_item().is_none());
+    })
+    .unwrap();
+    assert!(kept_under(drafts.path(), "chat-session:minibox:s9").is_empty(), "nothing of a message that went is left for a window after to take for one that waits");
 }
