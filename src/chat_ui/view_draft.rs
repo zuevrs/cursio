@@ -903,6 +903,7 @@ impl ChatView {
         self.placing_follows(cx);
         // A picture that the x took off comes back with its chip, where the field's Undo gives the chip back (`pictures_return`).
         self.pictures_return(cx);
+        self.together_follows(cx);
         let empty = self.composer.read(cx).value().trim().is_empty();
         if empty != self.empty {
             // A first letter put away what the agent predicted (it is not shown again for the same prediction, though the field is emptied again), and the field says

@@ -33,6 +33,9 @@ pub(super) struct Placing {
     /// The files that the x took off the message that the box edits, with the words that stood before and after it: the box's own Undo gives the labels back and its Redo takes them out again, and
     /// the files go with them (`edit_files_follow`). Let go of with the box.
     edit_taken: Vec<EditTaken>,
+    /// The chips that were written over words that the field took as a step of its own, which took a step each after it (`chips_written`), while nothing else was done to the field: Undo and Redo
+    /// take or give all of them in one press (`undo_together`, `redo_together`).
+    together: Option<Together>,
 }
 
 /// Words that were cut with pictures in them: the words as the clipboard was given them, and where in them each picture stood.
@@ -40,6 +43,22 @@ pub(super) struct Placing {
 struct Cut {
     words: String,
     pictures: Vec<(Range<usize>, String)>,
+}
+
+/// The words of the field and where the chips stand in them.
+type Doc = (String, Vec<crate::scrollsave::SavedChip>);
+
+/// The steps of the field that a paragraph and its chips took (a paragraph that was pasted, a message that came back to the field): one for the words, and one for each chip that was written over
+/// them. The field's Undo takes one step, which would leave the words with the picture a word that says `[Attachment]`, so the press takes them all.
+struct Together {
+    /// How many steps the chips took, after the step of the words.
+    chips: usize,
+    /// The field as the last chip left it.
+    after: Doc,
+    /// The field as the Undo of all of them left it, once it did: the field that Redo gives them back to.
+    before: Option<Doc>,
+    /// Whether the presses of an Undo or a Redo of them are under way. The field changes while they are, and that is not an edit of anyone's.
+    going: bool,
 }
 
 /// A file that the x took off the message in the box, when its label went out of the words with it.
@@ -58,7 +77,18 @@ struct EditTaken {
 
 impl Placing {
     pub(super) fn new(window: gpui_kit::AnyWindowHandle) -> Placing {
-        Placing { window, anchors: Anchors::default(), words: None, held: HashMap::new(), waiting: HashSet::new(), drafts_gone: 0, taken_off: Vec::new(), cut: None, edit_taken: Vec::new() }
+        Placing {
+            window,
+            anchors: Anchors::default(),
+            words: None,
+            held: HashMap::new(),
+            waiting: HashSet::new(),
+            drafts_gone: 0,
+            taken_off: Vec::new(),
+            cut: None,
+            edit_taken: Vec::new(),
+            together: None,
+        }
     }
 
     /// The box that edits a message is gone: what its x took off is final.
@@ -93,6 +123,7 @@ impl Placing {
         self.drafts_gone += 1;
         self.taken_off.clear();
         self.cut = None;
+        self.together = None;
     }
 }
 
@@ -391,7 +422,7 @@ impl ChatView {
         if now.get(at..at + cut.words.len()) != Some(cut.words.as_str()) {
             return;
         }
-        let mut put = false;
+        let mut put = 0;
         // A chip is written with the caret after it, and the words were pasted with the caret at their end: it goes back there.
         let caret = self.composer.read(cx).selected_range();
         for (range, path) in &cut.pictures {
@@ -401,13 +432,83 @@ impl ChatView {
             }
             let token = InlineToken::new(inline_media::token_id(path), inline_media::CHIP_WORDS);
             let place = at + range.start..at + range.end;
-            put |= self.composer.update(cx, |composer, cx| composer.replace_range_with_token(place, token, window, cx)).is_ok();
+            put += usize::from(self.composer.update(cx, |composer, cx| composer.replace_range_with_token(place, token, window, cx)).is_ok());
         }
-        if put {
+        if put > 0 {
             self.composer.update(cx, |composer, cx| composer.set_selected_range(caret, cx));
+            self.chips_written(put, cx);
             self.draft_edited = true;
             self.draft_touch(cx);
             cx.notify();
+        }
+    }
+
+    /// `chips` chips were written over words that the field took as a step of its own, each a step of its own after it: the press that takes them back is to take the words with them
+    /// (`undo_together`), and the one that gives them back, all of them (`redo_together`), for as long as nothing else is done to the field.
+    fn chips_written(&mut self, chips: usize, cx: &App) {
+        self.picture_places.together = Some(Together { chips, after: self.doc_of(cx), before: None, going: false });
+    }
+
+    /// The words of the field and where its chips stand in them, as they are now.
+    fn doc_of(&self, cx: &App) -> Doc {
+        let field = self.composer.read(cx);
+        (field.value().to_string(), prompt_chips::kept(field.tokens(), 0))
+    }
+
+    /// The field changed, and the steps that were to be taken together are not the last ones unless it is they that changed it: the presses of their Undo or Redo are under way, or the field is as one of
+    /// them left it.
+    pub(super) fn together_follows(&mut self, cx: &App) {
+        let Some(together) = self.picture_places.together.as_ref().filter(|together| !together.going) else { return };
+        let now = self.doc_of(cx);
+        if now != together.after && Some(&now) != together.before.as_ref() {
+            self.picture_places.together = None;
+        }
+    }
+
+    /// Undo, where the last steps of the field are the ones that a paragraph and its chips took and the field is as they left it (`Together`): this press is the field's own and takes the last chip back,
+    /// and the presses that follow it take the other chips and the words, so that no word that says `[Attachment]` is left where a picture stood. Whether the field is as they left it is read when the
+    /// key is pressed, so that a paste that was followed by a letter, or by the words of a draft that came in, is the field's own Undo and nothing else.
+    pub(super) fn undo_together(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(together) = self.picture_places.together.as_ref().filter(|together| !together.going) else { return };
+        let chips = together.chips;
+        if together.after != self.doc_of(cx) {
+            return;
+        }
+        self.press_together(chips, true, window, cx);
+    }
+
+    /// Redo, where the field is as the Undo of such steps left it: the press is the field's own and gives back the words, and the presses that follow it give the chips, so that the paragraph is back
+    /// with its pictures in it in one press.
+    pub(super) fn redo_together(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(together) = self.picture_places.together.as_ref().filter(|together| !together.going) else { return };
+        let chips = together.chips;
+        if together.before.as_ref() != Some(&self.doc_of(cx)) {
+            return;
+        }
+        self.press_together(chips, false, window, cx);
+    }
+
+    /// `chips` more presses of the key that is down, after this one, each as its own (they come when this one is over, in the order that they were asked for), and then the field is read as they left it.
+    fn press_together(&mut self, chips: usize, undo: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(together) = self.picture_places.together.as_mut() {
+            together.going = true;
+        }
+        for _ in 0..chips {
+            let key: Box<dyn gpui_kit::Action> = if undo { Box::new(Undo) } else { Box::new(Redo) };
+            window.dispatch_action(key, cx);
+        }
+        cx.defer_in(window, move |this, _, cx| this.together_done(undo, cx));
+    }
+
+    /// The presses of an Undo (or a Redo) of steps that were taken together are over: the field as they left it is the one that the next press is read against.
+    fn together_done(&mut self, undone: bool, cx: &mut Context<Self>) {
+        let now = self.doc_of(cx);
+        let Some(together) = self.picture_places.together.as_mut() else { return };
+        together.going = false;
+        if undone {
+            together.before = Some(now);
+        } else if now != together.after {
+            self.picture_places.together = None;
         }
     }
 
@@ -422,17 +523,18 @@ impl ChatView {
             let field = self.composer.read(cx);
             (field.value().to_string(), field.selected_range())
         };
-        let mut put = false;
+        let mut put = 0;
         for chip in chips {
             let Some(words) = text.get(chip.start..chip.end).filter(|words| !words.is_empty()) else { continue };
             if inline_media::path_of(&chip.id).is_some_and(|path| !self.files.iter().any(|file| file.path == path)) {
                 continue;
             }
             let token = InlineToken::new(chip.id.clone(), words.to_string()).with_label(chip.label.clone());
-            put |= self.composer.update(cx, |composer, cx| composer.replace_range_with_token(chip.start..chip.end, token, window, cx)).is_ok();
+            put += usize::from(self.composer.update(cx, |composer, cx| composer.replace_range_with_token(chip.start..chip.end, token, window, cx)).is_ok());
         }
-        if put {
+        if put > 0 {
             self.composer.update(cx, |composer, cx| composer.set_selected_range(caret, cx));
+            self.chips_written(put, cx);
             self.draft_edited = true;
             self.draft_touch(cx);
             cx.notify();

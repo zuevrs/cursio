@@ -317,6 +317,51 @@ fn a_paragraph_that_is_moved_takes_its_picture_with_it_and_the_labels_count_the_
 }
 
 #[gpui_kit::test]
+fn a_paragraph_that_is_pasted_with_its_picture_goes_by_one_undo_and_comes_back_by_one_redo_and_the_next_undo_is_the_one_of_the_cut(cx: &mut TestAppContext) {
+    let s = scene(cx, "cited-pictures-move-undo");
+    let start = s.state(cx);
+    let words = field(cx, &s.view);
+    cx.update(|cx| select(&s.view, 0..words.find("then").unwrap(), cx));
+    dispatch_action(cx, s.handle, Box::new(Cut));
+    let cut = s.state(cx);
+    let last = field(cx, &s.view).find("and decide.").unwrap();
+    caret_to(cx, s.handle, &s.view, last);
+    dispatch_action(cx, s.handle, Box::new(Paste));
+    let pasted = s.state(cx);
+    assert_eq!(pasted.1.len(), 2, "the paragraph came with its picture, as a chip in it");
+    // One Undo takes the paragraph away with the chip in it, and no word that says `[Attachment]` is left: the field is as the cut left it, and the picture is in the row.
+    undo(cx, s.handle);
+    assert_eq!(s.state(cx), cut, "the paragraph and its chip are gone by one press");
+    assert_eq!(in_the_row(cx, &s.view), [0, 1, 2]);
+    // One Redo gives them back, and the chip is the picture again.
+    dispatch_action(cx, s.handle, Box::new(Redo));
+    assert_eq!(s.state(cx), pasted, "the paragraph is back with its picture by one press");
+    assert_eq!(in_the_row(cx, &s.view), [0, 1]);
+    // The Undo after that takes the paragraph again, and the one after it is the field's own: the cut is taken back, with its chip.
+    undo(cx, s.handle);
+    assert_eq!(s.state(cx), cut);
+    undo(cx, s.handle);
+    assert_eq!(s.state(cx), start, "the next Undo gives back what the cut took");
+}
+
+#[gpui_kit::test]
+fn a_letter_that_is_typed_after_a_paste_is_what_undo_takes_back_and_not_the_chips_of_the_paste(cx: &mut TestAppContext) {
+    let s = scene(cx, "cited-pictures-move-letter");
+    let words = field(cx, &s.view);
+    cx.update(|cx| select(&s.view, 0..words.find("then").unwrap(), cx));
+    dispatch_action(cx, s.handle, Box::new(Cut));
+    let last = field(cx, &s.view).find("and decide.").unwrap();
+    caret_to(cx, s.handle, &s.view, last);
+    dispatch_action(cx, s.handle, Box::new(Paste));
+    let pasted = s.state(cx);
+    cx.update_window(s.handle, |_, window, cx| s.view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.insert("x", window, cx)))).unwrap();
+    cx.run_until_parked();
+    assert!(field(cx, &s.view).contains('x'), "the letter is in the words");
+    undo(cx, s.handle);
+    assert_eq!(s.state(cx), pasted, "the letter is taken back, and the paragraph keeps its picture");
+}
+
+#[gpui_kit::test]
 fn words_with_no_picture_in_them_that_are_cut_and_pasted_are_words_and_so_are_other_words_than_the_ones_that_were_cut(cx: &mut TestAppContext) {
     let s = scene(cx, "cited-pictures-plain-paste");
     let chip = inline_media::CHIP_WORDS;
@@ -614,14 +659,12 @@ fn the_arrow_of_a_sent_message_over_a_draft_gives_its_chips_to_the_thread_that_t
     put_in_a_new_thread(cx, s.handle, &s.view);
     assert_eq!(s.state(cx), back, "the Thread that takes the place has the field as the arrow left it");
     assert_eq!(in_the_row(cx, &s.view), [2, 3], "and no picture is in the row");
-    // Undo takes the words of the message away and gives the draft back, whatever the number of steps that the chips took to be written.
-    for _ in 0..4 {
-        if field(cx, &s.view) == "my draft" {
-            break;
-        }
-        undo(cx, s.handle);
-    }
+    // One Undo takes the words of the message away, with the chips that took a step each to be written, and gives the draft back.
+    undo(cx, s.handle);
     assert_eq!(field(cx, &s.view), "my draft", "the draft that the arrow put aside is back");
+    // And one Redo gives the words back with both pictures in them.
+    dispatch_action(cx, s.handle, Box::new(Redo));
+    assert_eq!(s.state(cx), back, "the words of the message are back, each picture where it stood");
 }
 
 #[gpui_kit::test]

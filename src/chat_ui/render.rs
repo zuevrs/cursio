@@ -1240,16 +1240,20 @@ impl ChatView {
             // no letter has been typed since (`put_back_chip`); else it is the field's own.
             // The rewrite that a plugin made of the draft, which a yes put in, is the last thing that was done to it while no letter was typed since: Undo takes it back, once (`undo_plugin_change`).
             // A rewrite lets go of the steps of the chips that stood before it, so the steps that stand are later than it, and they come first: a quote taken off after a rewrite is put back by the next Undo,
-            // and the one after that takes the rewrite back.
+            // and the one after that takes the rewrite back. Where it is none of these it is the field's own, and takes with it the chips that a paragraph was given in steps of their own (`undo_together`).
             .capture_action(cx.listener(|this, _: &Undo, window, cx| {
                 if this.take_pasted_chip(cx) || this.put_back_chip(cx) || this.undo_plugin_change(window, cx) {
                     cx.stop_propagation();
+                } else {
+                    this.undo_together(window, cx);
                 }
             }))
-            // Redo, straight after the Undo that took such a chip away, brings it back; else it is the field's own (`put_pasted_chip_back`).
-            .capture_action(cx.listener(|this, _: &Redo, _, cx| {
+            // Redo, straight after the Undo that took such a chip away, brings it back; else it is the field's own (`put_pasted_chip_back`), and gives back with it the chips that Undo took (`redo_together`).
+            .capture_action(cx.listener(|this, _: &Redo, window, cx| {
                 if this.put_pasted_chip_back(cx) {
                     cx.stop_propagation();
+                } else {
+                    this.redo_together(window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &crate::actions::PasteAsText, window, cx| this.paste_as_text(window, cx)))
