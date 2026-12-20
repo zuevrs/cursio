@@ -224,6 +224,8 @@ mod twelve_failures_seven;
 mod devin_read_turn;
 // How many Threads may work at once: a turn past the limit waits for room, in its Thread's own queue, and begins when a Thread stops.
 mod room;
+// A Thread that is started with its first message holds its place from the moment its program begins, through a start that fails, a Stop, a turn sent again, a late agent, an input that ends and a program that is gone.
+mod launch_place;
 // How long a Thread waits for the session that it asks for, and the card that says its first start is longer (Hermes Agent: b2793).
 mod first_session_wait;
 // What a start that gave no session offers under its words: not a line of the agent's own log of what it was doing, and our own sentence where that was all it printed.

@@ -10,6 +10,7 @@ mod freed;
 mod helpers;
 mod hosts;
 mod judging;
+mod launching;
 mod manager_pane;
 mod models;
 mod one_assignment;

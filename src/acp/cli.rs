@@ -1823,10 +1823,24 @@ pub(super) fn without_flag(line: &[String], flag: &str) -> Vec<String> {
     line.iter().filter(|word| word.as_str() != flag).cloned().collect()
 }
 
+/// The place that a Thread holds from the moment its program begins, where the person limited how many Threads work at once and the Thread is started with its first message
+/// (`Places::for_a_launch`): the message is its work, and what comes before its first turn (the adapter put in place, the agent started, a session opened) takes seconds, and minutes
+/// where an adapter is fetched, in which a computer that is asked how many Threads work would otherwise not count it. A Thread with no words to say rests until a message is typed,
+/// and holds none. The engine is handed it (`Engine::begins_in`); it is let go of with the program, by whatever way this ends.
+pub(super) fn launch_place(options: &Options, places: &super::places::Places) -> Option<super::places::Place> {
+    engine::first_words(options.prompt.as_deref())?;
+    places.for_a_launch()
+}
+
 fn run(mut options: Options) -> i32 {
     // What this start notes for the clock of the window (`switch_timeline`): the time is counted from here.
     let begun = Instant::now();
     let mut stages = super::stages::Stages::here(crate::switch_timeline::unix_ms());
+    // A Thread that is started with its first message is at work from here, and takes its place now: its engine begins after the adapter is put in place and the agent is started, which
+    // takes seconds, and minutes where the adapter is fetched, and a computer that is asked meanwhile how many Threads work (`dispatch::real::fit_here`) would not count it. A start that
+    // ends before the engine is made drops the place with this function (`launch_place`).
+    let places = super::places::Places::of_this_computer();
+    let launch = launch_place(&options, &places);
     // How a Thread gets its conversation: the window starts a pane whose shell runs this program with a key of its own in `CURSIO_CHAT` (`chat::token_here`, made in
     // `server::pane_chat_and_env`); the program talks to the agent over pipes and writes what it hears on its own output as frames (`chat::event_command`), which the reader
     // of the pane turns into the conversation to draw; and the window answers into the input of the pane with frames of its own (`chat::input_command`, read here as
@@ -2040,7 +2054,8 @@ fn run(mut options: Options) -> i32 {
     // The agent is told where it runs, in the system prompt of its session, while the config's `client_prompt` is on (`system_paragraph`).
     engine.tells_where_by(super::system_paragraph::tells_where_by_config);
     // How many Threads of this computer may work at once, when the person set a limit (`engine/room.rs`): each turn that begins asks the settings file.
-    engine.limit_work_by(super::places::Places::of_this_computer());
+    engine.limit_work_by(places);
+    engine.begins_in(launch);
     // The person's own instructions (`custom_instructions`) go with it: in the same field for the agents that take it, in a note at the first turn for the rest.
     engine.custom_instructions_by(super::system_paragraph::custom_text_by_config);
     // The same paragraph says what a reply may draw while the config's `draw_visuals` is on.

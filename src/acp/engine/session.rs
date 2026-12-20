@@ -91,6 +91,12 @@ fn nested<'a>(params: &'a mut Value, path: &[&str]) -> Option<&'a mut serde_json
     Some(map)
 }
 
+/// The first message that a Thread was started with (`--prompt`, `--prompt-file`), when it has words to say: one of white space alone is none, as no turn begins with it. The program says it
+/// as its Thread begins (`cli::launch_place`, which takes a place for a Thread that has words), and the engine as it tells the pane that the Thread is at work (`first_prompt_task`).
+pub(crate) fn first_words(prompt: Option<&str>) -> Option<&str> {
+    prompt.filter(|prompt| !prompt.trim().is_empty())
+}
+
 /// The first line that a Thread of this program says to its agent: `initialize`, with the number of a request that begins the count (`next_id`). A Thread that
 /// is started with these words says exactly it, which is how an adapter that was started and asked ahead (`acp::warm`) can be handed to a Thread whose own first
 /// line would have been the same: the holder says it, and the Thread that takes the adapter does not say it again. A test starts a real engine and compares
@@ -144,7 +150,7 @@ impl Engine {
 
     /// The first message that this Thread holds and has not said yet, when it has words to say (`--prompt`, `--prompt-file`): what it is to do.
     pub(super) fn first_prompt_task(&self) -> Option<String> {
-        self.opts.prompt.as_deref().filter(|prompt| !prompt.trim().is_empty()).map(str::to_string)
+        first_words(self.opts.prompt.as_deref()).map(str::to_string)
     }
 
     /// A Thread that holds its first message is at work from its start: the message is the work, and only the turn that says it is still to come. Until

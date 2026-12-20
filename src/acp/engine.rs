@@ -140,6 +140,8 @@ pub(crate) use self::scope::carry_access;
 pub(super) use self::scope::{carry_access_in, kept_access_in};
 // The holder of an adapter that is held ahead of a Thread and the Thread that takes it (`acp::warm`) say the same first line, and read it by this name.
 pub(crate) use self::session::first_request;
+// The words that a Thread was started with, for the program that takes its place before its agent is started (`cli::launch_place`).
+pub(crate) use self::session::first_words;
 #[cfg(all(test, unix))]
 pub(super) use self::own_files::use_folder;
 
@@ -1802,6 +1804,9 @@ impl Engine {
         self.again.waiting = None;
         self.retry_at = None;
         self.silence_ends();
+        // Nothing works here any more: the place that the Thread held (for its first message, or for the turn that was at work) is free for the next that asks, and not only when the
+        // program is gone, which is later for the one that stays (see `fatal`) and for one whose agent is let go of first (`room.rs`).
+        self.lets_go_of_place();
         // Not for the one that stays (see `fatal`): it is let go of by the window, or by the keys.
         if !self.stays {
             out.push(Out::Exit(code));

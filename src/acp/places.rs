@@ -4,7 +4,8 @@
 //! window reaches by ssh (each counts for the computer it runs on, because each reads the folder of that computer). They share nothing but the disk, so the
 //! count is kept there: one file for each place, and a turn that begins takes the first place whose file it can lock (`os_socket::try_lock`, which belongs to
 //! the open file). The system lets go of the lock when the program ends, however it ends, so a Thread that was killed or a computer that was restarted leaves
-//! no place taken, and there is no number that a crash could leave wrong. The engine asks for a place when a turn is to begin (`engine/room.rs`).
+//! no place taken, and there is no number that a crash could leave wrong. The engine asks for a place when a turn is to begin (`engine/room.rs`), and a Thread that is started with its
+//! first message asks as its program begins (`Places::for_a_launch`), so that it is counted while its agent comes up and not only once its first turn is on its way.
 
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -150,6 +151,15 @@ impl Places {
             Asked::Full { working } => Err(Full { working, limit }),
         }
     }
+
+    /// The place of a Thread that is started with its first message, asked for as its program begins (`cli::launch_place`). The message is the work, so the Thread is at work from
+    /// then, though its first turn waits for the adapter to be put in place, the agent to start and a session to open, which takes seconds and where an adapter is fetched minutes: a
+    /// computer that is asked in that time how many Threads work counts it, as it counts a Thread that is in its turn (`held_in`), and a start that is judged against the limit meanwhile
+    /// finds the place held. The Thread takes no second one when its turn begins (`Engine::begins_in`). `None` is a Thread that holds nothing now: nothing is limited, the folder cannot keep
+    /// places, or every place is held, which is no reason to stop the Thread; its first turn asks again where the engine begins and waits for room as any other does.
+    pub(crate) fn for_a_launch(&self) -> Option<Place> {
+        self.ask(false).ok().flatten()
+    }
 }
 
 // A place that is let go of is free for the next turn at once, whoever forks meanwhile.
@@ -243,5 +253,39 @@ mod tests {
         let unkept = Places::new(file.join("places"), || Some(1));
         assert!(unkept.ask(false).unwrap().is_none());
         assert!(unkept.ask(false).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_launch_takes_one_place_that_the_others_count_and_none_where_every_place_is_held() {
+        let scratch = Scratch::new("places-launch");
+        let dir = scratch.create().to_path_buf();
+        let places = Places::new(dir.clone(), || Some(2));
+        let first = places.for_a_launch();
+        assert!(first.is_some());
+        assert_eq!(held_in(&dir), Some(1), "counted from the moment it is taken, as a turn is");
+        let second = places.for_a_launch();
+        assert!(second.is_some());
+        assert_eq!(held_in(&dir), Some(2));
+        // Every place is held: the launch takes none, which is no harm to the Thread, and it is not counted for one that it did not take.
+        assert!(places.for_a_launch().is_none());
+        assert_eq!(held_in(&dir), Some(2));
+        assert_eq!(places.ask(false).err(), Some(Full { working: 2, limit: 2 }));
+        // One of the two stops: the place is free for the next launch at once.
+        drop(first);
+        assert_eq!(held_in(&dir), Some(1));
+        assert!(places.for_a_launch().is_some());
+        drop(second);
+        assert_eq!(held_in(&dir), Some(0));
+    }
+
+    #[test]
+    fn a_launch_asks_nothing_of_a_disk_that_is_not_limited_or_cannot_keep_places() {
+        let scratch = Scratch::new("places-launch-off");
+        let dir = scratch.create().join("never-made");
+        assert!(Places::new(dir.clone(), || None).for_a_launch().is_none());
+        assert!(!dir.exists(), "a limit that is off writes nothing");
+        let file = scratch.create().join("a-file");
+        std::fs::write(&file, "x").unwrap();
+        assert!(Places::new(file.join("places"), || Some(1)).for_a_launch().is_none(), "a folder that cannot keep places holds no launch");
     }
 }

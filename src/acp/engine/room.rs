@@ -3,8 +3,9 @@
 //! The places are in `acp/places.rs`: files of this computer that the program of each working Thread holds a lock on. The rules, which `acp/tests/room.rs` pins:
 //! - nothing changes until a person turns the limit on: with no limit a turn begins as it always did, and nothing is asked of the disk;
 //! - a turn takes its place as it BEGINS (`start_turn`, which every turn goes through: a message, the first prompt, the report of a helper, a turn that was held
-//!   for an account) and gives it back when the Thread leaves the turn, by whatever way (`enter`); a Thread that holds its first message takes its place at its
-//!   start, as it is told to the pane as at work from then (`tell_first_prompt`);
+//!   for an account) and gives it back when the Thread leaves the turn, by whatever way (`enter`), or ends (`leave`); a Thread that holds its first message takes its place
+//!   as its program begins, before its agent is started (`Places::for_a_launch`, `begins_in`), and if every place was held then, at its start, as it is told to the pane as
+//!   at work from then (`tell_first_prompt`);
 //! - a turn that finds no place free waits at the FRONT of the Thread's own queue, where the window already shows a message that waits (a row `Queued` that a Stop
 //!   gives back, that can be taken back, moved by a drag and sent now, as any other). It is no turn, so the Thread is not working and not failed, and it tells the
 //!   pane no state; it looks again every half second and goes when a place is free;
@@ -55,6 +56,15 @@ impl Engine {
     /// engine that is not told has no limit.
     pub(crate) fn limit_work_by(&mut self, places: Places) {
         self.work.places = Some(places);
+    }
+
+    /// The program of a Thread that was started with its first message took a place as it began (`Places::for_a_launch`, which `cli::run` asks before the agent is started):
+    /// the Thread holds it from then, its first turn begins in it and takes no other, and the place is let go of where a turn is, or the Thread, ended. A program that took none
+    /// (nothing is limited, or every place was held) says `None`, and the engine asks for one at its start as it always did.
+    pub(crate) fn begins_in(&mut self, place: Option<Place>) {
+        if place.is_some() {
+            self.work.place = place;
+        }
     }
 
     /// Whether the turn that is to begin may: it holds a place already (a message that is said takes it before the window is told that it is sent, a first
