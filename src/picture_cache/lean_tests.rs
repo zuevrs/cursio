@@ -107,3 +107,55 @@ fn a_picture_is_shrunk_with_a_few_rows_beside_the_result_and_not_a_copy_of_the_w
     // The result is a fiftieth of the pixels, and a row is 3,200 bytes: the copy that was made before held all of the pixels again.
     assert!(peak < whole / 4, "{peak} bytes were held at the most where the pixels are {whole}");
 }
+
+/// The pixels of a picture of `width` by `height` that is seen whole all over (an alpha of 255 in every pixel), blue, green, red and alpha.
+fn seen_whole(width: u32, height: u32, seed: u32) -> Vec<u8> {
+    let mut bgra = pixels(width, height, seed);
+    bgra.chunks_exact_mut(4).for_each(|texel| texel[3] = 255);
+    bgra
+}
+
+/// A picture that is seen whole but at its edges, as the screenshot of a window with a shadow is: the first and the last pixels of a row are see-through or half seen, so that some runs of a row are seen whole and some are not.
+fn seen_whole_but_at_its_edges(width: u32, height: u32, seed: u32) -> Vec<u8> {
+    let mut bgra = seen_whole(width, height, seed);
+    let width = width as usize;
+    let rows = bgra.len() / (width * 4);
+    for (row, line) in bgra.chunks_exact_mut(width * 4).enumerate() {
+        let edge = if row < 3 || row + 3 >= rows { width } else { 21 };
+        for (column, texel) in line.chunks_exact_mut(4).enumerate() {
+            if column < edge || column + edge >= width {
+                texel[3] = ((column * 29 + row * 7) as u8) % 200;
+            }
+        }
+    }
+    bgra
+}
+
+/// The picture `bgra` in each layout that it can be handed over in (red first, and without alpha where it has none), shrunk: the bytes of each are the bytes that the copy of the picture, shrunk by `shrunk`, is.
+fn each_layout_is_shrunk_to_the_bytes_of_the_copy(bgra: &[u8], size: (u32, u32), to: (u32, u32), has_no_alpha: bool) {
+    let want = from_a_copy(bgra, size, to);
+    assert!(shrunk_from(bgra, Layout::Bgra, size, to).expect("shrinks") == want, "{size:?} to {to:?}: blue first");
+    let rgba: Vec<u8> = bgra.chunks_exact(4).flat_map(|texel| [texel[2], texel[1], texel[0], texel[3]]).collect();
+    assert!(shrunk_from(&rgba, Layout::Rgba, size, to).expect("shrinks") == want, "{size:?} to {to:?}: red first");
+    if has_no_alpha {
+        let rgb: Vec<u8> = bgra.chunks_exact(4).flat_map(|texel| [texel[2], texel[1], texel[0]]).collect();
+        assert!(shrunk_from(&rgb, Layout::Rgb, size, to).expect("shrinks") == want, "{size:?} to {to:?}: no alpha");
+    }
+}
+
+#[test]
+fn a_picture_that_is_seen_whole_all_over_is_shrunk_to_the_very_bytes_that_the_copy_of_it_was() {
+    // Rows that are and are not a whole number of the runs of pixels that are looked at together, shrunk and not.
+    let cases = [((64, 40), (21, 13)), ((70, 41), (23, 14)), ((33, 17), (33, 5)), ((16, 16), (8, 8)), ((47, 9), (31, 9)), ((517, 29), (190, 11)), ((5, 4), (9, 7)), ((1000, 6), (333, 3)), ((19, 19), (19, 19))];
+    for (n, (size, to)) in cases.into_iter().enumerate() {
+        each_layout_is_shrunk_to_the_bytes_of_the_copy(&seen_whole(size.0, size.1, n as u32), size, to, true);
+    }
+}
+
+#[test]
+fn a_picture_that_is_see_through_at_its_edges_only_is_shrunk_to_the_very_bytes_that_the_copy_of_it_was() {
+    let cases = [((100, 30), (31, 10)), ((75, 40), (75, 13)), ((131, 17), (40, 9)), ((64, 64), (16, 16)), ((200, 12), (99, 5))];
+    for (n, (size, to)) in cases.into_iter().enumerate() {
+        each_layout_is_shrunk_to_the_bytes_of_the_copy(&seen_whole_but_at_its_edges(size.0, size.1, n as u32), size, to, false);
+    }
+}

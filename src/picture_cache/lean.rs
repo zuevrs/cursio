@@ -51,6 +51,35 @@ impl Layout {
     }
 }
 
+/// One row of a picture, `from`, as blue, green, red and alpha with each colour multiplied by its alpha (`Layout::premultiplied`), into `into`, four bytes a pixel. A picture is nearly all seen whole, and a colour that
+/// is multiplied by an alpha of 255 is the colour it was, so sixteen pixels that all are seen whole are only turned about, a word at a time (the sum for each pixel took as long as the rest of the shrink); the pixels
+/// that are not are done one by one.
+fn premultiply_row(layout: Layout, from: &[u8], into: &mut [u8]) {
+    const AT_ONCE: usize = 16;
+    for (from, into) in from.chunks(AT_ONCE * layout.step()).zip(into.chunks_mut(AT_ONCE * 4)) {
+        match layout {
+            Layout::Rgb => {
+                for (pixel, texel) in from.chunks_exact(3).zip(into.chunks_exact_mut(4)) {
+                    texel.copy_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
+                }
+            }
+            Layout::Rgba | Layout::Bgra => {
+                let words = || from.chunks_exact(4).map(|pixel| u32::from_le_bytes([pixel[0], pixel[1], pixel[2], pixel[3]]));
+                if words().fold(u32::MAX, |all, word| all & word) >> 24 == 255 {
+                    for (word, texel) in words().zip(into.chunks_exact_mut(4)) {
+                        let turned = if layout == Layout::Rgba { (word & 0xFF00_FF00) | ((word & 0xFF) << 16) | ((word >> 16) & 0xFF) } else { word };
+                        texel.copy_from_slice(&turned.to_le_bytes());
+                    }
+                } else {
+                    for (pixel, texel) in from.chunks_exact(4).zip(into.chunks_exact_mut(4)) {
+                        texel.copy_from_slice(&layout.premultiplied(pixel));
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The texels of one side of the picture that one texel of the result takes its mean from, and how much of each: the weights of a triangle as wide as the step from one new texel to the next (or one old texel
 /// where the picture is made larger), which are the weights that `imageops::resize` takes for `FilterType::Triangle`, found by the same sums.
 struct Span {
@@ -130,10 +159,7 @@ pub(crate) fn shrunk_from(pixels: &[u8], layout: Layout, size: (u32, u32), to: (
         let mut next = near.back().map_or(row.left, |(at, _)| at + 1).max(row.left);
         while next < row.left + row.weights.len() {
             let mut held = spare.pop().unwrap_or_else(|| vec![0u8; width * 4]);
-            let from = &pixels[next * line..(next + 1) * line];
-            for (pixel, texel) in from.chunks_exact(step).zip(held.chunks_exact_mut(4)) {
-                texel.copy_from_slice(&layout.premultiplied(pixel));
-            }
+            premultiply_row(layout, &pixels[next * line..(next + 1) * line], &mut held);
             near.push_back((next, held));
             next += 1;
         }
@@ -147,20 +173,20 @@ pub(crate) fn shrunk_from(pixels: &[u8], layout: Layout, size: (u32, u32), to: (
         }
         for (right, column) in columns.iter().enumerate() {
             let mut sums = [0f32; 4];
-            for (n, weight) in column.weights.iter().enumerate() {
-                let at = (column.left + n) * 4;
-                sums[0] += across[at] * weight;
-                sums[1] += across[at + 1] * weight;
-                sums[2] += across[at + 2] * weight;
-                sums[3] += across[at + 3] * weight;
+            let cells = &across[column.left * 4..(column.left + column.weights.len()) * 4];
+            for (cell, weight) in cells.chunks_exact(4).zip(&column.weights) {
+                sums[0] += cell[0] * weight;
+                sums[1] += cell[1] * weight;
+                sums[2] += cell[2] * weight;
+                sums[3] += cell[3] * weight;
             }
             let [mut blue, mut green, mut red, alpha] = sums.map(nearest);
             if alpha == 0 {
                 blue = 0;
                 green = 0;
                 red = 0;
-            } else {
-                // The colours come back from what they were multiplied by.
+            } else if alpha != 255 {
+                // The colours come back from what they were multiplied by; a texel that is seen whole was not changed by it, and does not need the three divisions.
                 let seen = u32::from(alpha);
                 let back = |colour: u8| ((u32::from(colour) * 255 + seen / 2) / seen).min(255) as u8;
                 blue = back(blue);
