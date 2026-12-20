@@ -9,9 +9,9 @@
 //! while anything waits, for a window that was not saved since the change still names the old one: a Thread that goes back by that name finds them again. When nothing waits any more both are
 //! cleared together, so that what was sent or taken back is not given twice.
 //!
-//! A return to an agent that was in the Thread, of which the window holds every row (`--held`), is given nothing: what waited when the Thread was let go of was put back in the field of the
-//! Thread that took its place, and the list that the old agent kept for the session stays as it was. Given again it would be said twice, and the first words that the window then says to the
-//! new session, which tell it what was said before, would let the messages go before the person pressed anything.
+//! A return to an agent that was in the Thread, of which the window holds every row (`--held`), is given nothing, whether the agent opens the session or turns it down (`restore_queue`): what
+//! waited when the Thread was let go of was put back in the field of the Thread that took its place, and the list that the old agent kept for the session stays as it was. Given again it would
+//! be said twice, and the first words that the window then says to the new session, which tell it what was said before, would let the messages go before the person pressed anything.
 
 use super::*;
 use std::cell::Cell;

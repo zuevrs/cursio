@@ -167,6 +167,8 @@ mod more_folders_at;
 mod draft_carry;
 // A Thread that is started again from an earlier message keeps the messages that waited in its queue: what the restart tells, and how they come back in the field.
 mod restart_waiting;
+// The same, where the messages that waited had placed pictures in their words: each comes back as a chip in its place and the labels count on from the first to the last.
+mod restart_pictures;
 // The field of a Thread whose first message waits for a worktree: what was written in it after the press goes on with the Thread, and the words that were pressed do not.
 mod first_message_field;
 // The files of that first message: the ones that were pressed go with it, and one that was dropped on the field after the press is the person's still.

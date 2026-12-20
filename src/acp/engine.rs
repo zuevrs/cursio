@@ -2663,7 +2663,14 @@ impl Engine {
 
     /// The messages that waited in the session that the Thread went back to are shown waiting again, and wait for the person's word (`queue_paused`). A Thread that was given a new session in the place
     /// of one that the agent would not open reads, once, the list of that one: the exact session that it asked for, in its own folder, and no other (`refused.rs`).
+    ///
+    /// A return to an agent that was in the Thread, of which the window holds every row (`rows_held`), reads none, whether the agent opens the session or turns it down: what waited when the
+    /// Thread was let go of is in the field of the Thread that took its place, and the list on disk is the one that the old agent left, not what waits now. Read again it would show the messages
+    /// waiting a second time, and the first words that tell the agent what was said before would let them go before the person pressed anything. The list is left as it is.
     pub(super) fn restore_queue(&mut self, out: &mut Vec<Out>) {
+        if self.rows_held {
+            return;
+        }
         let refused = if self.opts.resume.is_none() { self.refused_unread_key() } else { None };
         if !self.chat.on || (self.opts.resume.is_none() && refused.is_none()) || !self.queue.is_empty() {
             return;

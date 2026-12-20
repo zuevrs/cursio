@@ -22,6 +22,8 @@ const RECORDED: &str = include_str!("real_asks/codex-2.13.0-guardian.json");
 mod refused_restore;
 // What a pick of the person's and what an agent says late, or not at all, are worth as evidence of what the Thread had, is in `access_scope/access_evidence.rs`.
 mod access_evidence;
+// What waits with its files for the person's word on the access through a restart, and a return that the window holds the rows of, is in `access_scope/held_files.rs`.
+mod held_files;
 
 /// A permission profile of the person's config as the adapter lists it: the value that it is picked by, its name and its line.
 type Profile = (&'static str, &'static str, &'static str);

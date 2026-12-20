@@ -34,6 +34,29 @@ pub(super) fn with_indent(value: &str) -> String {
     format!("{indent}{words}")
 }
 
+/// The messages that waited, told as one text of paragraphs in the order they were sent (`take_back_waiting`), and where the pictures that they placed in their words stand in it. A message comes
+/// back as `with_indent` has it; where its words name pictures (`[Attachment 1]`, each the file of its own message) they are chips (`inline_media::back_to_draft`) at the places that the
+/// words moved to. A message with no sensible labels has no chip, and its files go along after the words as they always did.
+pub(super) fn merged_waiting(waiting: &[(String, Vec<String>)]) -> (String, Vec<crate::inline_media::Place>) {
+    let mut text = String::new();
+    let mut places = Vec::new();
+    for (words, files) in waiting {
+        let back = crate::inline_media::back_to_draft(words, files);
+        let Some(first) = back.text.find(|ch: char| !ch.is_whitespace()) else { continue };
+        let shown = with_indent(&back.text);
+        if !text.is_empty() {
+            text.push_str("\n\n");
+        }
+        // `with_indent` takes the white space off the ends of the words and puts the indent of the first line back: a chip moves by as much as its words did.
+        let moved = text.len() + shown.len() - back.text.trim().len();
+        for place in back.places {
+            places.push(crate::inline_media::Place { range: place.range.start + moved - first..place.range.end + moved - first, path: place.path });
+        }
+        text.push_str(&shown);
+    }
+    (text, places)
+}
+
 /// What the files of a saved draft weigh now, by their paths: the size of each one that is still a file and, for a text that is not too long to count, its lines (`count_lines`). The files are asked together, in ONE question on a
 /// thread of the disk's own that is waited for a blink (`stuck_disk::among`): a draft is read when a Thread is made, so a window that opens many of them asked one file after another, and a file on a mount that does not
 /// answer held the opening of the Thread. A disk that does not answer in that time puts back no file, as one that has lost them does: none is known to be there.
@@ -419,17 +442,36 @@ impl ChatView {
     /// (`Workspace::replace_for_agent_switch`), nor with a Thread that is started again from an earlier message (`Workspace::restart_pane_from`). They stand IN FRONT of what is written, a paragraph
     /// for each, in the order they were sent (the other way of a switch does the same, `carry_waiting_messages`), and their files are added after the ones on the field, each once. A message
     /// comes back as the field held it when it was sent, with the indent of its first line (`with_indent`). The keyboard stays where it is.
+    ///
+    /// A message that placed pictures in its words (`[Attachment 1]`) comes back with each picture as a chip in its place (`inline_media::back_to_draft`), as one that is taken back alone does
+    /// (`queue_edit`): the labels count the files of their own message, so two messages that each name `[Attachment 1]` are two chips, and what the field says to the agent counts them from the
+    /// first to the last (`inline_media::said`) and does not have two files under one label.
     pub(crate) fn take_back_waiting(&mut self, waiting: &[(String, Vec<String>)], window: &mut Window, cx: &mut Context<Self>) {
-        let words: Vec<String> = waiting.iter().map(|(words, _)| with_indent(words)).filter(|words| !words.is_empty()).collect();
+        let (words, places) = merged_waiting(waiting);
         if !words.is_empty() {
-            let blank = self.composer.read(cx).value().trim().is_empty();
-            let front = if blank { words.join("\n\n") } else { format!("{}\n\n", words.join("\n\n")) };
-            self.composer.update(cx, |input, cx| {
-                input.set_selected_range(0..0, cx);
-                input.insert(front, window, cx);
-                let end = input.value().len();
-                input.set_selected_range(end..end, cx);
-            });
+            let (blank, current) = {
+                let value = self.composer.read(cx).value();
+                (value.trim().is_empty(), value.to_string())
+            };
+            let front = if blank { words } else { format!("{words}\n\n") };
+            if places.is_empty() {
+                self.composer.update(cx, |input, cx| {
+                    input.set_selected_range(0..0, cx);
+                    input.insert(front, window, cx);
+                    let end = input.value().len();
+                    input.set_selected_range(end..end, cx);
+                });
+            } else {
+                // The chips that the field had move on with its words, behind the ones that come back.
+                let mut chips = placing::chips_of(&places);
+                chips.extend(prompt_chips::kept(self.composer.read(cx).tokens(), front.len()));
+                let whole = format!("{front}{current}");
+                self.composer.update(cx, |input, cx| {
+                    input.set_value(prompt_chips::restored(&whole, &chips), window, cx);
+                    let end = input.value().len();
+                    input.set_selected_range(end..end, cx);
+                });
+            }
             self.empty = self.composer.read(cx).value().trim().is_empty();
         }
         let files: Vec<PathBuf> = waiting.iter().flat_map(|(_, files)| files.iter().map(PathBuf::from)).collect();
