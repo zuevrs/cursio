@@ -51,6 +51,19 @@ pub struct Entry {
 /// The Threads that are given, from what the sessions of this Mac list: the newest first, at most `MOST_THREADS`. One that the agent has put away, one with no name to find it by and one that no link can name
 /// (an agent that keeps no sessions, a session that is not a plain identifier) are left out, and a session that is listed twice is given once.
 pub fn entries(past: &[Past]) -> Vec<Entry> {
+    entries_in(past, &crate::assistants::store::Store::here())
+}
+
+/// `entries`, where the folder that Cursio made for one assistant alone is told by what that assistant is called now (`store` holds the assistants), as the Sessions tell it: the folder keeps on the disk the
+/// name the assistant had when it was made. The file is read once, and only when such a folder is among the Threads.
+pub(crate) fn entries_in(past: &[Past], store: &crate::assistants::store::Store) -> Vec<Entry> {
+    let assistants = std::cell::OnceCell::new();
+    let home_name = |folder: &std::path::Path| -> Option<String> {
+        if !folder.to_str().is_some_and(crate::assistants::store::is_home) {
+            return None;
+        }
+        assistants.get_or_init(|| store.read()).home_name(folder).map(str::to_string)
+    };
     let mut newest: Vec<&Past> = past.iter().filter(|past| !past.archived).collect();
     newest.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
     let mut seen = HashSet::new();
@@ -63,7 +76,7 @@ pub fn entries(past: &[Past]) -> Vec<Entry> {
             continue;
         }
         let agent = past.product.name().to_string();
-        let project = if past.cwd.as_os_str().is_empty() { String::new() } else { crate::projects::name_of(&past.cwd) };
+        let project = if past.cwd.as_os_str().is_empty() { String::new() } else { home_name(&past.cwd).unwrap_or_else(|| crate::projects::name_of(&past.cwd)) };
         let detail = if project.is_empty() { agent.clone() } else { format!("{agent} {DOT} {project}") };
         let mut keywords = vec![project, agent, PROGRAM.to_string(), tr!("Thread").to_string()];
         keywords.retain(|word| !word.is_empty());
@@ -148,3 +161,6 @@ pub fn keep(cx: &mut App) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod home_tests;

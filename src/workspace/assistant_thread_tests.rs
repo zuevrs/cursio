@@ -198,6 +198,12 @@ fn the_thread_of_a_helper_in_its_own_folder_says_the_name_it_has_now_and_what_th
     assert_eq!((told.name.as_str(), told.project.as_deref()), ("Robin", Some(tr!("Its own folder"))), "the name that it has now");
     assert_eq!(word(cx).as_deref(), Some("Robin"), "the tab says the name that the assistant has now, and not the last part of its folder");
     assert!(std::path::Path::new(&home).ends_with("Mira"), "the folder itself is as it was");
+    // Where no Project holds the Thread, the first line of a banner about it begins with its folder, and the quick-entry bar says where a new chat starts: both say the name it has now.
+    cx.update(|cx| ws.update(cx, |ws, _| ws.panes.get_mut(&HELD).expect("its pane").project = None));
+    let lead = ws.read_with(cx, |ws, cx| ws.banner_lead(HELD, cx));
+    assert!(lead.starts_with("Robin") && !lead.contains("Mira"), "the banner of the Thread begins with the name that the assistant has now: {lead}");
+    cx.update(|cx| ws.update(cx, |ws, _| ws.active = ws.tab_of_pane(HELD).expect("the tab of its Thread")));
+    assert_eq!(ws.read_with(cx, |ws, cx| ws.quick_project(cx)).as_deref(), Some("Robin"), "and the quick-entry bar says the same of the folder it starts in");
 
     // Any other folder is told by its last part, as it was; so is this one when its assistant is let go of.
     cx.update(|cx| ws.read(cx).panes[&HELD].terminal.clone().update(cx, |terminal, _| terminal.cwd = Some(std::path::PathBuf::from("/work/api"))));

@@ -221,7 +221,7 @@ impl Workspace {
             pane,
             who: view.reply_who(cx),
             tab,
-            folder: terminal.folder().unwrap_or_default(),
+            folder: self.folder_word_of(terminal).unwrap_or_default(),
             computer: self.machine.clone().unwrap_or_else(|| self.this_mac_label()),
             agent: view.reply_agent(cx),
             how: view.reply_settings(cx),

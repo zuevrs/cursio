@@ -75,7 +75,7 @@ impl Workspace {
         // A pane that is in no project is where its folder is, so that its banner still begins with a place.
         let project = match &root {
             Some(root) => Some(self.config.project_label(root)),
-            None => self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).folder()),
+            None => self.panes.get(&id).and_then(|pane| self.folder_word_of(pane.terminal.read(cx))),
         };
         let folders = root.as_deref().map(|root| self.apart_from_twins(root, others)).unwrap_or_default();
         let place = address::place_of(self.machine.as_deref(), &folders);

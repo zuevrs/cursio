@@ -84,11 +84,11 @@ impl Workspace {
     // ---- the quick-entry bar (`quick_entry_ui`): words sent without the window coming forward ------------------
 
     /// What the folder of the tab in front is called, where a new chat from the quick-entry bar starts: the project it is in, else the
-    /// folder itself. None where the tab has no folder.
+    /// folder itself (`folder_label`: for the folder that Cursio made for one assistant alone, what the assistant is called now). None where the tab has no folder.
     pub fn quick_project(&self, cx: &gpui_kit::App) -> Option<String> {
         let folder = self.current_directory(cx)?;
         let root = projects::find_in_time(&folder, None, crate::procinfo::home().as_deref()).map_or(folder, |found| found.root);
-        Some(self.config.project_label(&root))
+        Some(self.folder_label(&root))
     }
 
     /// Says words to the agent of a pane and brings nothing forward. A conversation takes them as a message of its own (an agent at work
