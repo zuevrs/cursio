@@ -27,6 +27,10 @@ mod slots;
 #[path = "plugin_list_return_window_tests.rs"]
 mod returned;
 
+// The plugin that goes while a line of it is out in two windows (its asking, its card), with its list at the side of one of them.
+#[path = "plugin_list_acts_window_tests.rs"]
+mod acted;
+
 // Numbers that no other test gives a pane.
 const ALPHA: PaneId = 9821;
 const BETA: PaneId = 9822;

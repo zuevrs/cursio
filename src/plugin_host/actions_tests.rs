@@ -2,7 +2,7 @@
 //! program or opens a window: manifests are read and lists of plugins are asked.
 
 use super::actions::{
-    Kind, MAX_ACTIONS, OnDraft, OnMessage, PERMISSION, Provider, Target, allowed_message, allowed_transform, is_action_id, message_offers, transform_offers,
+    Kind, MAX_ACTIONS, OnDraft, OnMessage, PERMISSION, Provider, Target, allowed_message, allowed_transform, is_action_id, message_offers, transform_offers, withdrawn,
 };
 use super::*;
 use crate::plugin_message::Role;
@@ -230,6 +230,64 @@ fn a_line_that_was_changed_since_the_menu_was_drawn_is_not_the_line_that_is_run(
     assert_eq!(allowed_message(&after, &line, OnMessage::Selection, Role::Agent).map(|offer| offer.target), Some(Target::Clipboard), "the place is what the manifest says now");
     let gone = vec![plugin("acme", vec![], vec![])];
     assert!(allowed_message(&gone, &line, OnMessage::Selection, Role::Agent).is_none());
+}
+
+/// `before` with its plugin at `at` changed as `change` says.
+fn with(before: &[PluginSummary], at: usize, change: impl FnOnce(&mut PluginSummary)) -> Vec<PluginSummary> {
+    let mut now = before.to_vec();
+    change(&mut now[at]);
+    now
+}
+
+#[test]
+fn a_plugin_that_stopped_being_what_was_asked_is_named_and_a_plugin_that_did_not_is_not() {
+    let lines = || vec![spec("task", "Task", &[], &[], "")];
+    let mut acme = plugin("acme", lines(), vec![rewrite("bug", "Bug", &[])]);
+    acme.pin = Some("m1:r1".into());
+    let before = vec![acme, plugin("other", lines(), vec![])];
+    assert!(withdrawn(&before, &before).is_empty(), "a list that is the same takes nothing away");
+
+    // It stopped: turned off, failed, written again and waiting to be approved, no longer code of this kind, no longer declaring the word, or taken away.
+    let stopped = vec![
+        ("turned off", with(&before, 0, |plugin| plugin.status = PluginStatus::Off)),
+        ("failed", with(&before, 0, |plugin| plugin.status = PluginStatus::Failed("it fell".into()))),
+        (
+            "written again and waiting to be approved",
+            with(&before, 0, |plugin| {
+                plugin.status = PluginStatus::NeedsApproval;
+                plugin.pin = Some("m2:r1".into());
+            }),
+        ),
+        ("in safe mode", with(&before, 0, |plugin| plugin.status = PluginStatus::SafeMode)),
+        ("no longer code of this kind", with(&before, 0, |plugin| plugin.kind = PluginKind::Process)),
+        ("no longer declaring the word", with(&before, 0, |plugin| plugin.capabilities = vec!["messages".into()])),
+        ("taken away", vec![before[1].clone()]),
+    ];
+    for (said, now) in stopped {
+        assert_eq!(withdrawn(&before, &now), vec!["acme".to_string()], "{said}: the plugin that stopped is named, and not the one beside it");
+    }
+    assert_eq!(withdrawn(&before, &[]), vec!["acme".to_string(), "other".to_string()], "no list at all takes every one of them away, in the order of the list");
+
+    // It runs on, but is not the plugin that was asked: its folder was read again as other code (approved again with no moment between), it says other lines, or it calls itself by another name.
+    let others = vec![
+        ("approved again as other code", with(&before, 0, |plugin| plugin.pin = Some("m2:r2".into()))),
+        ("another place for the words", with(&before, 0, |plugin| plugin.message_actions[0].to = "clipboard".into())),
+        ("another title", with(&before, 0, |plugin| plugin.message_actions[0].title = "Another".into())),
+        ("a rewrite less", with(&before, 0, |plugin| plugin.draft_transforms.clear())),
+        ("another name", with(&before, 0, |plugin| plugin.name = "Acme again".into())),
+    ];
+    for (said, now) in others {
+        assert_eq!(withdrawn(&before, &now), vec!["acme".to_string()], "{said}");
+    }
+
+    // What changes in a plugin that is not offered to anybody takes nothing away, and nor does a plugin that comes back: what was asked of it is already put away.
+    let mut quiet = before.clone();
+    quiet[0].status = PluginStatus::Off;
+    assert!(withdrawn(&quiet, &with(&quiet, 0, |plugin| plugin.pin = Some("m3:r3".into()))).is_empty(), "it was off, so nothing of it stood");
+    assert!(withdrawn(&quiet, &before).is_empty(), "turned on again, it is asked afresh and nothing of the old asking is named");
+    // A fact of the plugin that no line depends on is not another plugin.
+    let switched = with(&before, 0, |plugin| plugin.enabled = !plugin.enabled);
+    assert!(withdrawn(&before, &switched).is_empty());
 }
 
 #[test]

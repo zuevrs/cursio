@@ -552,6 +552,27 @@ impl ChatView {
         true
     }
 
+    /// Some plugins are not what they were (`plugin_host::actions::withdrawn`: turned off, taken away, written again and waiting to be approved, or approved again as other code): the asking that waits and the
+    /// card that stands are put away at once if they are of one of them, with one quiet line, so that no press is left on a card of a plugin that is not on and an answer that comes late finds nobody. The
+    /// draft, its chips, the words and where the keyboard is are the person's and stay as they are, and so does the one Undo of a rewrite that was made before. Whether anything was put away.
+    pub fn withdraw_plugin_acts(&mut self, plugins: &[String], cx: &mut Context<Self>) -> bool {
+        let gone = |offer: &ActOffer| plugins.iter().any(|plugin| *plugin == offer.provider.plugin);
+        let asking = self.acts.waiting.as_ref().is_some_and(|waiting| gone(&waiting.offer));
+        let card = self.acts.shown.as_ref().is_some_and(|standing| gone(standing.shown.offer()));
+        if !asking && !card {
+            return false;
+        }
+        if asking {
+            self.acts.waiting = None;
+        }
+        if card {
+            self.acts.shown = None;
+        }
+        self.quiet_once(&Stale::Plugin.words(), cx);
+        cx.notify();
+        true
+    }
+
     /// What a test reads of the state of the lines of plugins: one line each for the asking that waits, the card that stands and the rewrite that could be taken back.
     #[cfg(test)]
     pub(crate) fn plugin_act_describe(&self) -> Vec<String> {
@@ -574,6 +595,13 @@ impl ChatView {
             out.push(format!("plugin act changed: plugin={} undo=yes", changed.plugin));
         }
         out
+    }
+
+    /// What a test does where a hand picks `line` in the menu of the message at `ix` (or of the words `excerpt` that are selected in it), all of it: the plugin is asked as the menu asks it
+    /// (`begin_message_act`), and the window hears of it as `ChatEvent::PluginAct`.
+    #[cfg(test)]
+    pub(crate) fn plugin_act_pick(&mut self, line: &ActLine, ix: usize, excerpt: Option<String>, cx: &mut Context<Self>) {
+        self.begin_message_act(line, ix, excerpt, cx);
     }
 
     /// Whether the asking that waits or the card of what a plugin made stands over the field: the bar over selected words gives its place to it, for the card stands on the same edge of the field and is

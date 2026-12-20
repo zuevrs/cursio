@@ -147,6 +147,8 @@ mod plugin_line;
 mod plugin_acts;
 // The same when the answer is late: what goes along with the draft (quotes, files, pastes) through the yes, Cancel, a retry and Undo (`plugin_acts_late.rs`).
 mod plugin_acts_late;
+// A plugin that is turned off, taken away or changed while its line is out: the asking and the card are put away and the draft stays (`plugin_acts_withdrawn.rs`).
+mod plugin_acts_withdrawn;
 mod permit_card;
 mod always_says_what_it_covers;
 // The kinds of call that a Thread allowed for its session, as the page of its agent lists them and forgets one.

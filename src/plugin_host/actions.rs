@@ -346,3 +346,20 @@ pub fn allowed_message(plugins: &[PluginSummary], provider: &Provider, on: OnMes
 pub fn allowed_transform(plugins: &[PluginSummary], provider: &Provider, on: OnDraft) -> Option<Offer> {
     transform_matching(plugins, on).into_iter().find(|offer| &offer.provider == provider)
 }
+
+/// The plugins whose lines must not be acted on any more when the list goes from `before` to `now`: one that could be asked and is gone from the list, does not run, is no code of this kind or does not
+/// declare the word any more, or is not the plugin that was asked (its folder was read again as another, which its pin says, or it says other lines or another name). A plugin that offered nothing before is
+/// never named. What was asked of a plugin and what it made are of the plugin as it stood: one that is back, turned on or approved again, is asked afresh.
+pub fn withdrawn(before: &[PluginSummary], now: &[PluginSummary]) -> Vec<String> {
+    before
+        .iter()
+        .filter(|old| may_offer(old))
+        .filter(|old| now.iter().find(|new| new.id == old.id).is_none_or(|new| !may_offer(new) || stands_apart(old, new)))
+        .map(|old| old.id.clone())
+        .collect()
+}
+
+/// Whether two summaries of one plugin that may both be offered are not the same plugin: its folder was read again as another, its lines are other lines, or it calls itself by another name.
+fn stands_apart(old: &PluginSummary, new: &PluginSummary) -> bool {
+    old.pin != new.pin || old.name != new.name || old.message_actions != new.message_actions || old.draft_transforms != new.draft_transforms
+}

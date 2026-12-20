@@ -7,6 +7,7 @@ use super::*;
 use crate::chat_ui::{ActAsk, ActLine, ActWhat};
 use crate::plugin_action::bind::Stale;
 use crate::plugin_host::actions::{self, Offer};
+use crate::plugin_proto::PluginSummary;
 
 /// What a line says: the plugin's title for it, and the plugin's name after the title when two of the lines in one menu carry the same title, so that the lines can be told apart.
 fn act_label(offer: &Offer, offers: &[Offer]) -> String {
@@ -42,6 +43,20 @@ impl Workspace {
         }
         if let Some(chat) = self.panes.get(&from).and_then(|pane| pane.chat.clone()) {
             chat.update(cx, |chat, cx| chat.plugin_act_refused(ask.ticket, Stale::Plugin, cx));
+        }
+    }
+
+    /// The list of plugins changed under what the Threads of this window have out: an asking that waits for its answer and a card of what a plugin made are put away, in every Thread and at the very
+    /// change, where the plugin that they are of was turned off, taken away, written again or approved again as other code (`actions::withdrawn`). Nothing is left for a press or for an answer that
+    /// comes late to use, and the drafts are not touched. `before` is the list that the window held until now.
+    pub(super) fn plugin_acts_follow(&mut self, before: &[PluginSummary], cx: &mut Context<Self>) {
+        let gone = actions::withdrawn(before, &self.plugins);
+        if gone.is_empty() {
+            return;
+        }
+        let chats: Vec<Entity<ChatView>> = self.panes.values().filter_map(|pane| pane.chat.clone()).collect();
+        for chat in chats {
+            chat.update(cx, |chat, cx| chat.withdraw_plugin_acts(&gone, cx));
         }
     }
 

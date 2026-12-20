@@ -71,7 +71,7 @@ fn window_over(cx: &mut TestAppContext, on: &Rc<Cell<bool>>, target: Target, sai
     (guard, handle, view, heard)
 }
 
-fn message_line(on: OnMessage) -> ActLine {
+pub(super) fn message_line(on: OnMessage) -> ActLine {
     line("planner", "task", Kind::Message, Target::NewThread, ActWhat::Message(on, Role::Agent))
 }
 

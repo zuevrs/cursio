@@ -24,22 +24,27 @@ fn nothing_wanted() -> Wanted {
 }
 
 /// The window with the plugin running, a half that nothing serves (the inbox of its orders comes back) and no list chosen yet.
-fn plugin_runs(cx: &mut TestAppContext, (_, handle, view, _): &Opened) -> Receiver<Order> {
+pub(super) fn plugin_runs(cx: &mut TestAppContext, (_, handle, view, _): &Opened) -> Receiver<Order> {
+    plugin_runs_with(cx, *handle, view, vec![lister(PluginStatus::Running)])
+}
+
+/// `plugin_runs` for any window of the test, with the plugins that the server lists as `list`.
+pub(super) fn plugin_runs_with(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, list: Vec<PluginSummary>) -> Receiver<Order> {
     let (half, inbox) = Half::unserved();
-    cx.update_window(*handle, |_, _, cx| {
+    cx.update_window(handle, |_, _, cx| {
         view.update(cx, |ws, cx| {
             ws.plugin_state.luau.keep(half);
             ws.plugin_state.luau.here = Some(nothing_wanted());
-            ws.set_plugins(vec![lister(PluginStatus::Running)], cx);
+            ws.set_plugins(list, cx);
         })
     })
     .expect("the window is open");
-    frames(cx, *handle);
+    frames(cx, handle);
     inbox
 }
 
 /// The person chooses the list `mine` of the plugin, as Settings writes it, and the window looks again.
-fn choose(cx: &mut TestAppContext, (_, handle, view, _): &Opened) {
+pub(super) fn choose(cx: &mut TestAppContext, (_, handle, view, _): &Opened) {
     cx.update_window(*handle, |_, _, cx| {
         view.update(cx, |ws, cx| {
             ws.config.plugin.entry("lister".to_string()).or_default().settings.insert(sidebar_list::CHOICE_KEY.to_string(), serde_json::json!("mine"));
@@ -51,7 +56,7 @@ fn choose(cx: &mut TestAppContext, (_, handle, view, _): &Opened) {
 }
 
 /// The questions that the window asked of the plugin since the last look, each with the token that its answer must bear and the picture that it carried.
-fn questions(inbox: &Receiver<Order>) -> Vec<(u64, serde_json::Value)> {
+pub(super) fn questions(inbox: &Receiver<Order>) -> Vec<(u64, serde_json::Value)> {
     inbox
         .try_iter()
         .filter_map(|order| match order {
@@ -65,7 +70,7 @@ fn questions(inbox: &Receiver<Order>) -> Vec<(u64, serde_json::Value)> {
 }
 
 /// The one question there is.
-fn only(mut asked: Vec<(u64, serde_json::Value)>) -> (u64, serde_json::Value) {
+pub(super) fn only(mut asked: Vec<(u64, serde_json::Value)>) -> (u64, serde_json::Value) {
     assert_eq!(asked.len(), 1, "one question and not one for each frame: {} asked", asked.len());
     asked.remove(0)
 }
@@ -78,14 +83,14 @@ fn reversed(told: &serde_json::Value) -> serde_json::Value {
 }
 
 /// The answer to the question with `token` reaches the window, as the half hands it over, whether or not the window still holds that question.
-fn answer(cx: &mut TestAppContext, (_, handle, view, _): &Opened, token: u64, told: &serde_json::Value) {
+pub(super) fn answer(cx: &mut TestAppContext, (_, handle, view, _): &Opened, token: u64, told: &serde_json::Value) {
     let document = reversed(told);
     cx.update_window(*handle, |_, _, cx| view.update(cx, |ws, cx| ws.plugin_list_answered(token, "lister", Ok(document), cx))).expect("the window is open");
     frames(cx, *handle);
 }
 
 /// How the plugin stands now: the server's list of plugins, with what the half says of a plugin that the server counts running laid over it (`Said::Standing`; none when the half has nothing to say).
-fn stands(cx: &mut TestAppContext, (_, handle, view, _): &Opened, server: Vec<PluginSummary>, half: Option<PluginStatus>) {
+pub(super) fn stands(cx: &mut TestAppContext, (_, handle, view, _): &Opened, server: Vec<PluginSummary>, half: Option<PluginStatus>) {
     cx.update_window(*handle, |_, _, cx| {
         view.update(cx, |ws, cx| {
             let standing = &mut ws.plugin_state.luau.standing;
@@ -101,12 +106,12 @@ fn stands(cx: &mut TestAppContext, (_, handle, view, _): &Opened, server: Vec<Pl
 }
 
 /// What the window holds of the plugin's list: nothing, or the list with the token of the question that is out (none out).
-fn held(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Option<Option<u64>> {
+pub(super) fn held(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Option<Option<u64>> {
     cx.update(|cx| view.read(cx).plugin_state.lists.providers.get(&here()).map(|provider| provider.out()))
 }
 
 /// The lists that the file chooses.
-fn chosen(cx: &mut TestAppContext, view: &Entity<Workspace>) -> usize {
+pub(super) fn chosen(cx: &mut TestAppContext, view: &Entity<Workspace>) -> usize {
     cx.update(|cx| sidebar_list::chosen(&view.read(cx).config).len())
 }
 
@@ -119,7 +124,7 @@ fn strip(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
 }
 
 /// The window's own list, whole and alone, as the frame that is drawn now has it.
-fn windows_list_alone(cx: &mut TestAppContext, handle: AnyWindowHandle, when: &str) {
+pub(super) fn windows_list_alone(cx: &mut TestAppContext, handle: AnyWindowHandle, when: &str) {
     assert_eq!(stock_order(cx, handle), [0, 1, 2, 3], "{when}: the window's own rows are all there");
     assert!(plugin_order(cx, handle).is_empty(), "{when}: and none of the plugin's");
 }
@@ -213,6 +218,19 @@ fn a_plugin_turned_off_between_a_press_and_its_answer_gives_the_windows_list_bac
 fn a_plugin_taken_away_between_a_press_and_its_answer_gives_the_windows_list_back_and_a_plugin_that_returns_has_its_list_again(cx: &mut TestAppContext) {
     // The server lists no such plugin: the window has nothing to say of it, and the choice that stays in the file is honoured again when the plugin is listed.
     the_plugin_goes_between_a_press_and_its_answer(cx, |cx, opened| stands(cx, opened, Vec::new(), None), |cx, opened| stands(cx, opened, vec![lister(PluginStatus::Running)], None), &[]);
+}
+
+#[gpui_kit::test]
+fn a_plugin_whose_manifest_changed_between_a_press_and_its_answer_gives_the_windows_list_back_and_is_asked_afresh_once_it_is_approved(cx: &mut TestAppContext) {
+    // The folder changed under the plugin: the server lists it as waiting for a yes again, with the pin of what that yes would approve. It is not run, so it is not asked, and the side says nothing of it (it
+    // waits for the person and no code of it failed); the yes brings it back as it stands now, and its list is asked for afresh.
+    let changed = |status: PluginStatus| PluginSummary { approved: status == PluginStatus::Running, pin: Some("manifest-2:code-1".into()), ..lister(status) };
+    the_plugin_goes_between_a_press_and_its_answer(
+        cx,
+        move |cx, opened| stands(cx, opened, vec![changed(PluginStatus::NeedsApproval)], None),
+        move |cx, opened| stands(cx, opened, vec![changed(PluginStatus::Running)], None),
+        &[],
+    );
 }
 
 #[gpui_kit::test]

@@ -956,13 +956,14 @@ impl Workspace {
             }
             return;
         }
-        self.plugins = list;
+        let before = std::mem::replace(&mut self.plugins, list);
         if heard_afresh {
             self.luau_follow();
         }
         self.plugin_state.places.keep_only(&self.plugins);
         self.plugin_panels_follow(cx);
         self.plugin_composers_follow(cx);
+        self.plugin_acts_follow(&before, cx);
         self.plugin_lists_changed(cx);
         cx.emit(WorkspaceEvent::PluginsChanged);
         cx.notify();
