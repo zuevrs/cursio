@@ -487,7 +487,7 @@ impl Workspace {
                 .as_deref()
                 .filter(|process| terminal.exited.is_some() || !is_shell(process))
                 .map(|process| self.program_name(process))
-                .or_else(|| terminal.exited.map(|_| terminal.heading()))
+                .or_else(|| terminal.exited.map(|_| self.heading_of(terminal)))
         });
         let called = (!here)
             .then(|| self.tabs.iter().find(|tab| self.float.holds(tab, id)))

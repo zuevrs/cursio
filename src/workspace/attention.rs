@@ -191,7 +191,7 @@ impl Workspace {
         }
         match terminal.process.as_deref() {
             Some(process) if !is_shell(process) => self.program_name(process),
-            _ => terminal.heading(),
+            _ => self.heading_of(terminal),
         }
     }
 

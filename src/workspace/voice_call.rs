@@ -78,7 +78,7 @@ impl Workspace {
         let agent_name = crate::vendors::by_name(&log.who).map_or_else(|| log.who.clone(), |id| id.spec().display_name.to_string());
         // A Thread that nobody named is called by its agent, which says nothing that the head of the panel does not: its folder is what tells it from another.
         let named = self.pane_name(pane, cx);
-        let thread = if named == log.who { terminal.folder().unwrap_or(named) } else { named };
+        let thread = if named == log.who { self.folder_word_of(terminal).unwrap_or(named) } else { named };
         // The Thread of an assistant is talked to as the assistant (`addressee_of`): the conversation is with it by name, and the Thread has no name of its own beside that.
         let (agent_name, thread) = match self.addressee_of(pane, cx) {
             Some(assistant) => (assistant.name, String::new()),

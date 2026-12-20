@@ -151,7 +151,7 @@ impl Workspace {
                     }
                     None => family::Kin {
                         pane,
-                        name: self.name_of(pane, &shown.terminal.read(cx).heading()),
+                        name: self.name_of(pane, &self.heading_of(shown.terminal.read(cx))),
                         look: rail::Look::Idle,
                         said: None,
                         offers: None,
@@ -293,7 +293,7 @@ impl Workspace {
             let said = thread.and_then(|chat| chat.usage.as_ref()).and_then(|usage| usage.cost.clone());
             match agents.iter().find(|agent| agent.key.1 == pane) {
                 Some(agent) => Some((self.family_name(agent), said)),
-                None if thread.is_some() => Some((self.name_of(pane, &terminal.heading()), said)),
+                None if thread.is_some() => Some((self.name_of(pane, &self.heading_of(terminal)), said)),
                 None => None,
             }
         })
@@ -338,7 +338,7 @@ impl Workspace {
         let name_of = |pane: PaneId| {
             let shown = self.panes.get(&pane)?;
             let by_agent = agents.iter().find(|agent| agent.key.1 == pane).map(|agent| self.family_name(agent));
-            Some(by_agent.unwrap_or_else(|| self.name_of(pane, &shown.terminal.read(cx).heading())))
+            Some(by_agent.unwrap_or_else(|| self.name_of(pane, &self.heading_of(shown.terminal.read(cx)))))
         };
         let lines = crate::manager::lines(&told, std::time::Instant::now(), name_of, |pane| self.panes.contains_key(&pane));
         // A picture to keep says no time of the day (`widgets::deterministic_clock`): every line is `now`.

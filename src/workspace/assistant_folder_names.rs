@@ -37,6 +37,16 @@ impl Workspace {
         terminal.cwd.as_deref().and_then(|cwd| self.home_name_of(cwd)).or_else(|| terminal.folder())
     }
 
+    /// What a pane is called when it has no title of its own and runs no program that has a name, so that it is called by its folder (`Terminal::heading`): the folder's last part for any folder, and for
+    /// the folder that Cursio made for one assistant alone what that assistant is called now. Any other heading is as the pane says it.
+    pub(super) fn heading_of(&self, terminal: &crate::terminal::Terminal) -> String {
+        let heading = terminal.heading();
+        match self.folder_word_of(terminal) {
+            Some(word) if terminal.folder().as_deref() == Some(heading.as_str()) => word,
+            _ => heading,
+        }
+    }
+
     /// What a card of the agents calls the folder that a grant keeps as text (`folder`): the name the assistant has now for the folder that Cursio made for it alone, else the last part of the
     /// path, as the card always said it. None where the path has no last part.
     pub(super) fn folder_leaf_named(&self, folder: &str) -> Option<String> {

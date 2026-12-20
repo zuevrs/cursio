@@ -509,7 +509,7 @@ impl Workspace {
                 } else if self.is_new_tab(tab) {
                     tr!(crate::chat_ui::start_page::NEW_TAB).to_string()
                 } else {
-                    terminal.heading()
+                    self.heading_of(terminal)
                 }
             });
             // With projects to tell apart, a tab says which it is in, and where in it.

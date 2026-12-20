@@ -1041,7 +1041,7 @@ impl Workspace {
         let (heading, dir, exited, lost, reconnecting, status, process, asking) = {
             let terminal = pane.terminal.read(cx);
             (
-                terminal.heading(),
+                self.heading_of(terminal),
                 crate::given_folders::head_place(terminal.short_dir(), &terminal.also_in()),
                 terminal.exited,
                 terminal.lost,

@@ -360,7 +360,7 @@ impl Workspace {
             Some(pane) if pane.page => self.page_name(id).to_string(),
             // The Browser is called by its page (`browser_view::pane`).
             Some(pane) if pane.browser.is_some() => self.browser_name(),
-            Some(pane) => pane.held().map_or_else(|| pane.terminal.read(cx).heading(), |held| held.name.clone()),
+            Some(pane) => pane.held().map_or_else(|| self.heading_of(pane.terminal.read(cx)), |held| held.name.clone()),
             None => String::new(),
         }
     }
