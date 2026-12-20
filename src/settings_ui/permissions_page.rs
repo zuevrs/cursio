@@ -297,6 +297,13 @@ impl System for Mac {
         crate::screen::ask_for(need);
     }
     fn open(&mut self, address: &str, cx: &gpui_kit::App) -> bool {
+        // System Settings itself, which `open_pane` falls back to, is the one address of this page that the generic door (`links::open_told`) turns away, for `links::is_address` wants something
+        // after the colon of a scheme. The door's rule stays as it is for every other address; this one goes the way of `links::open`, which a script only notes and a test's platform only keeps.
+        // Whether the system took it is not asked: nothing follows it.
+        if address == SETTINGS_ROOT {
+            crate::links::open(SETTINGS_ROOT, cx);
+            return true;
+        }
         // A test never opens System Settings: the test that wants to know what would be opened puts `Fake` in the place of the Mac. A run that a script drives opens nothing either:
         // `links` only notes the address for the script.
         open_address(address, cx)

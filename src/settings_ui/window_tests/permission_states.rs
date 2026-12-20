@@ -6,7 +6,7 @@ use super::permissions::{NONE, comes_back, go, hear_allow_voice, page};
 use super::*;
 use crate::screen::{Access, MICROPHONE_PANE, Need, NOTIFICATIONS_PANE, SPEECH_PANE};
 use crate::settings_ui::calm;
-use crate::settings_ui::permissions_page::{Fake, Permission, SETTINGS_ROOT};
+use crate::settings_ui::permissions_page::{Fake, Mac, Permission, SETTINGS_ROOT, System};
 use crate::speech::{self, Grant};
 
 const FIVE: [&str; 5] = ["screen-recording", "accessibility", "microphone", "speech-recognition", "notifications"];
@@ -135,6 +135,28 @@ fn a_press_whose_pane_this_macos_does_not_have_opens_system_settings_itself(cx: 
     assert_eq!(fake.borrow().opened, [Need::Recording.pane_address(), SETTINGS_ROOT], "the pane that is not there, and then System Settings itself");
     click(cx, handle, "permission-accessibility-open");
     assert_eq!(fake.borrow().opened.len(), 3, "a pane that opens is not followed by anything: {:?}", fake.borrow().opened);
+}
+
+#[gpui_kit::test]
+fn a_press_that_neither_its_pane_nor_system_settings_itself_answers_ends_after_the_two_and_a_press_again_tries_the_same_two(cx: &mut TestAppContext) {
+    let fake = Fake::saying(NONE, speech::Access::Ready, Some(2));
+    let pane = Need::Recording.pane_address();
+    fake.borrow_mut().refuses = vec![pane.to_string(), SETTINGS_ROOT.to_string()];
+    let (_guard, handle, _view) = page(cx, &fake);
+    click(cx, handle, "permission-screen-recording-open");
+    assert_eq!(fake.borrow().opened, [pane, SETTINGS_ROOT], "the pane, then System Settings itself, and nothing after the two");
+    click(cx, handle, "permission-screen-recording-open");
+    assert_eq!(fake.borrow().opened, [pane, SETTINGS_ROOT, pane, SETTINGS_ROOT], "a press again is the same two and never a loop of its own");
+    assert_eq!(fake.borrow().asked, [Need::Recording], "macOS was asked once: the press again only opens");
+    assert!(drawn(cx, handle).has("permission-screen-recording-open"), "and the row keeps its button for the next press");
+}
+
+#[gpui_kit::test]
+fn the_macs_own_opener_hands_system_settings_itself_to_the_system_though_the_generic_door_turns_it_away(cx: &mut TestAppContext) {
+    // The last resort of a press is an address with a scheme and nothing after it, which `links::is_address` does not take and must not: only this opener lets it through.
+    assert!(!crate::links::is_address(SETTINGS_ROOT), "the generic door is not loosened for it");
+    assert!(cx.update(|cx| Mac.open(SETTINGS_ROOT, cx)));
+    assert_eq!(cx.opened_url().as_deref(), Some(SETTINGS_ROOT), "System Settings itself reached the system's hand");
 }
 
 #[gpui_kit::test]
