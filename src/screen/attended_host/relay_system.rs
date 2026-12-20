@@ -1,7 +1,8 @@
-//! The relay's door on this computer: a private socket in the window's process that the tool's program speaks to, one line in and one line out, and the system's two words that
-//! make the line's sender known (`peer::pid`, `procinfo::parent_of`). What is read of a call is what the tool sends; who sends it is read from the connection (`relay::sender_of`).
+//! The relay's door on this computer: a private socket in the window's process that the tool's program speaks to, one line in and one line out, and the system's words that
+//! make the line's sender known (`peer::pid`, `procinfo::parent_of`, and what `procinfo` says of the programs on the way up, to tell an agent's own from one that its engine has
+//! replaced). What is read of a call is what the tool sends; who sends it is read from the connection (`relay::sender_of`).
 
-use super::relay::{Answered, Kin, Relay};
+use super::relay::{Answered, Facts, Kin, Kind, Relay};
 use std::io::{self, BufRead as _, Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -32,6 +33,30 @@ impl Kin for System {
     fn parent(&self, pid: u32) -> Option<u32> {
         let parent = crate::procinfo::parent_of(i32::try_from(pid).ok()?)?;
         u32::try_from(parent).ok().filter(|parent| *parent > 0)
+    }
+
+    /// Nothing for a program that has ended (it is listed still and is nobody's), or that the system will not say the arguments and the name of. A program is Cursio's by its file, and
+    /// its engine is `cursio acp`; any other is known by the name that the system gives it, never by what it was typed with.
+    fn facts(&self, pid: u32) -> Option<Facts> {
+        let number = i32::try_from(pid).ok()?;
+        if crate::procinfo::is_zombie(number) {
+            return None;
+        }
+        let began = crate::procinfo::started_secs(number)?;
+        let leads_a_group = crate::procinfo::group_of(number) == Some(number);
+        let args = crate::procinfo::process_args(number)?;
+        let ours = args.first().is_some_and(|program| crate::remote_update::is_cursio_path(program.trim_start_matches('-').to_ascii_lowercase()));
+        let kind = match (ours, args.get(1).map(String::as_str)) {
+            (true, Some("acp")) => Kind::Engine,
+            (true, _) => Kind::Cursio,
+            (false, _) => Kind::Program(crate::procinfo::comm_of(number)?),
+        };
+        Some(Facts { began, leads_a_group, kind })
+    }
+
+    fn started_by(&self, pid: u32) -> Vec<u32> {
+        let Ok(number) = i32::try_from(pid) else { return Vec::new() };
+        crate::procinfo::children_of(number).into_iter().filter_map(|child| u32::try_from(child).ok()).collect()
     }
 }
 

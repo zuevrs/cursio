@@ -4,7 +4,8 @@
 //! (`relay_system`), and who asks is read from the one thing that cannot be said wrongly: the system's own word of which program is on the other end of that connection. That
 //! program is followed up through the programs that started it until one is the program of a pane that a Thread of this window runs in (`Seats`), and that Thread is the sender.
 //! Nothing that the call says is read for who sends it. A program that no such pane started has no sender, a connection that the system names nobody for has none, and a call with
-//! no sender is refused before its words are looked at.
+//! no sender is refused before its words are looked at. What else the walk refuses instead of guessing (a pane that two Threads claim, a program of an agent that its engine has
+//! replaced) is in `identity`.
 
 use super::station::Station;
 use crate::screen::attended::{self, Code};
@@ -13,36 +14,13 @@ use missed::Missed;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+mod identity;
 mod missed;
 mod offered;
 
 pub(crate) use offered::Noting;
 
-/// How far up the programs are followed: a tool of an agent is a handful of programs under the pane's own, and a chain longer than this is not one.
-const MOST_UP: usize = 64;
-
-/// What the system says of how programs came to run: the one that started `pid`. A test stands in for it.
-pub trait Kin: Send + Sync {
-    fn parent(&self, pid: u32) -> Option<u32>;
-}
-
-/// What the window knows of its Threads: the one whose pane has the program `pid`.
-pub trait Seats: Send + Sync {
-    fn thread_at(&self, pid: u32) -> Option<String>;
-}
-
-/// The Thread that the program on the other end of a connection belongs to: the nearest pane of a Thread above it, or the reason there is none. `peer` is what the system says of the
-/// connection and nothing else.
-pub fn sender_of(peer: Option<u32>, kin: &dyn Kin, seats: &dyn Seats) -> Result<String, &'static str> {
-    let mut pid = peer.filter(|pid| *pid > 1).ok_or("the system does not say who is on the other end of this connection")?;
-    for _ in 0..MOST_UP {
-        if let Some(thread) = seats.thread_at(pid) {
-            return Ok(thread);
-        }
-        pid = kin.parent(pid).filter(|parent| *parent > 1 && *parent != pid).ok_or("no pane of a Thread started the program that asks")?;
-    }
-    Err("no pane of a Thread started the program that asks")
-}
+pub use identity::{Facts, Kin, Kind, Seat, Seats, seat_among, sender_of};
 
 /// The Threads of the station found by the program of their pane, as the session says each pane's program is (`shell_pid`: none for a pane it has not been told of).
 pub struct Panes {
@@ -57,8 +35,16 @@ impl Panes {
 }
 
 impl Seats for Panes {
+    /// The one Thread whose pane has the program; none where there is none and where more than one claims it (a call from it has no sender).
     fn thread_at(&self, pid: u32) -> Option<String> {
-        self.station.panes().into_iter().find(|(_, pane)| (self.shell_pid)(*pane) == Some(pid)).map(|(thread, _)| thread)
+        match self.seat_at(pid) {
+            Seat::Thread(thread) => Some(thread),
+            Seat::Nobody | Seat::Several => None,
+        }
+    }
+
+    fn seat_at(&self, pid: u32) -> Seat {
+        seat_among(pid, &self.station.panes(), &*self.shell_pid)
     }
 }
 
@@ -173,6 +159,8 @@ impl Relay {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod identity_tests;
 #[cfg(test)]
 mod builds;
 #[cfg(test)]

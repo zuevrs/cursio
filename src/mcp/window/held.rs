@@ -8,7 +8,8 @@
 //!
 //! This is the lifetime that an endpoint has already (a door is shut, the list of a session's servers is replaced, a program's input ends): it adds no credential and nothing for the window's
 //! process to check. What it cannot tell apart is a program of its own that is still alive after its session is over, an agent that is ending and the server that it started: the window's process
-//! sees the same pane and the same chain of parents for it as for the session that came after, and there is nothing of ours in the connection that says which one it is.
+//! sees the same pane and the same chain of parents for it as for the session that came after, and there is nothing of ours in the connection that says which one it is. Where the Thread's engine
+//! has started a later agent beside it, the window's process refuses the earlier one for that reason (`relay::identity`); an agent with none beside it is the only one there is.
 
 use super::{Lent, Lost};
 use serde_json::Value;
