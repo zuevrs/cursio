@@ -394,3 +394,49 @@ fn a_phrase_whose_first_words_what_is_heard_again_at_the_stop_misses_is_kept_for
     assert_eq!(kept, Some((FIRST.to_string(), KeptWhy::Partial)), "the words as they were shown, with their beginning, are the person's to take in hand");
     assert_eq!(stage.requests(0).len(), 2, "they were heard once more, and never a third time");
 }
+
+// ---- a phrase that the recognizer shows late, and says none of as its last --------------------------------------------------------------------
+
+/// The call that a real Mac gave an empty last words on, in the stand-in's numbers: a phrase with a pause inside it said from ten seconds in, shown nine tenths of a second after the words were
+/// said, by a recognizer that never ends a request by itself and says none of its words as its last when what it is given ends in a quiet of a second or more. The conversation waits through
+/// more than three seconds of quiet before it asks the recognizer for its last words. The room, and where the phrase ends.
+fn slow_showing(timed_words: bool, shows_before_none: bool) -> (Stage, u64) {
+    let second_at = 10_000 + phrase_ms(FIRST) + 900;
+    let end = second_at + phrase_ms(SECOND);
+    let source = Source::saying(&[(10_000, FIRST), (second_at, SECOND)], end + 15_000);
+    let ways = Ways { pause: 600_000, patience: 600_000, partial: 900, unsaid_after: 1000, timed_words, shows_before_none, ..Ways::default() };
+    (hands_free_over(source, ways), end)
+}
+
+#[test]
+fn a_phrase_shown_late_with_the_times_of_its_words_goes_once_and_whole_when_the_recognizer_says_none_as_its_last() {
+    let (mut stage, end) = slow_showing(true, false);
+    stage.run_to(end + 12_000);
+    assert_eq!(stage.texts(), vec![both()], "every word of it goes, the first among them and the ones after the pause, and it goes once");
+    assert_eq!(stage.requests(0).len(), 2, "one request that showed the words as they were said, and one that heard them again, and never a third");
+    assert!(stage.all_shut(), "the microphone is not left open behind the call");
+}
+
+#[test]
+fn the_same_phrase_shown_late_with_no_times_is_kept_for_the_person_and_none_of_it_is_sent_where_the_quiet_is_too_long() {
+    let (mut stage, end) = slow_showing(false, false);
+    stage.run_to(end + 12_000);
+    assert!(stage.texts().is_empty(), "nothing is said in full, and words that were only shown are not sent: {:?}", stage.texts());
+    let kept = stage.snapshot().kept.map(|kept| (kept.text, kept.why));
+    assert_eq!(kept, Some((both(), KeptWhy::Partial)), "they are the person's to take in hand, with their beginning");
+    assert_eq!(stage.requests(0).len(), 2, "they were heard once more, and never a third time");
+}
+
+#[test]
+fn a_phrase_that_the_hearing_at_the_stop_showed_whole_and_said_none_as_its_last_is_kept_for_the_person_and_none_of_it_is_sent() {
+    // Mended to the new fact: the words that the hearing at the stop showed as results of its own, the very words that the live request showed, used to go as its last. Two results that agree are no
+    // last words: the call sends nothing of them by itself, they are kept whole for the person, who takes them in hand and sends them themselves.
+    let (mut stage, end) = slow_showing(false, true);
+    stage.run_to(end + 12_000);
+    assert!(stage.texts().is_empty(), "nothing is said in full, and no result that was only shown is sent: {:?}", stage.texts());
+    let snapshot = stage.snapshot();
+    assert_eq!(snapshot.kept.as_ref().map(|kept| (kept.text.clone(), kept.why.clone())), Some((both(), KeptWhy::Partial)), "all of the words, with their beginning, are the person's");
+    assert!(!snapshot.kept_ways.resend, "they are not offered to be sent as they are");
+    assert!(snapshot.can_edit(), "they are offered to be taken in hand");
+    assert_eq!(stage.requests(0).len(), 2, "heard once more, and never a third time");
+}

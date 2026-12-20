@@ -45,6 +45,7 @@ mod message;
 mod mic;
 mod news;
 mod onset;
+mod pace;
 mod ports;
 mod reply;
 mod route;

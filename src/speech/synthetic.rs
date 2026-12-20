@@ -7,7 +7,8 @@
 //! given to a request that has ended: that is how `restart` takes the system's recognizer to be, and whether the system's is so on a real Mac is the one thing that nothing here can say. It can also be
 //! one that, told that no more sound comes after a long quiet, says none of the words that it showed (`Ways::unsaid_after`): what a real Mac did in a call, and the stand-in for the cause of it that
 //! the talk is built against; and one that, given sound all at once, misses its first moments (`Ways::deaf_first`): the stand-in for the beginning of a phrase that a real Mac was seen to lose at the
-//! stop. Which cause the system has is not known from here either.
+//! stop; one that shows the words as it goes with the times that it places them at in what it was given (`Ways::timed_words`); and one that shows its words as a result of its own before it says none
+//! as its last (`Ways::shows_before_none`): each as the system may or may not be. Which cause the system has is not known from here either.
 //! Time is the test's: the room moves a block at a time when it is told to, and nothing here reads the program's clock or waits.
 
 use super::restart::{Answer, Recognizer, Shared, Told};
@@ -132,11 +133,17 @@ pub struct Ways {
     /// How much of the sound at the beginning of what a request that was begun closed (`Recognizer::begin_closed`) is given it makes nothing of: a recognizer that is given sound all at once and
     /// misses its first moments, which is how the first words of a phrase were seen to be lost at the stop. None for a recognizer that does not (0), which is how the others are.
     pub deaf_first: u64,
+    /// The words that a request shows as it goes come with where it places them in what it was given, the beginning of the first and the end of the last (`Answer::Timed`): a system that times its
+    /// words as it hears them. Not for a recognizer that does not (false), which is how the others are.
+    pub timed_words: bool,
+    /// A request that says none as its last for the quiet at the end of what it was given (`unsaid_after`) shows the words that it made out as a result of its own just before, closed or not: a
+    /// recognizer that finishes with an empty last after its words were results. Not for a recognizer that does not (false), which is how the others are.
+    pub shows_before_none: bool,
 }
 
 impl Default for Ways {
     fn default() -> Self {
-        Ways { pause: 700, lag: 400, partial: 150, end_lag: 500, patience: 5000, unsaid_after: 0, deaf_first: 0 }
+        Ways { pause: 700, lag: 400, partial: 150, end_lag: 500, patience: 5000, unsaid_after: 0, deaf_first: 0, timed_words: false, shows_before_none: false }
     }
 }
 
@@ -158,12 +165,16 @@ pub struct Seen {
 struct Hearing {
     steady: u32,
     crossings: u32,
+    /// Where the first block of it begins, in the sound that this request was given.
+    begins: u64,
 }
 
 struct Request {
     seen: Seen,
     /// The words that it made out, each with where it ends in the sound that this request was given.
     words: Vec<(&'static str, u64)>,
+    /// Where the first of them begins in that sound.
+    begins: Option<u64>,
     hearing: Option<Hearing>,
     /// How many blocks in a row had nobody in them.
     quiet: u32,
@@ -187,6 +198,14 @@ impl Request {
         self.words.last().map(|&(_, end)| Duration::from_millis(end))
     }
 
+    /// What it shows as it goes: its words, with where it places them where it times them.
+    fn shown(&self, timed: bool) -> Answer {
+        match (timed, self.begins, self.reach()) {
+            (true, Some(begins), Some(ends)) => Answer::Timed { text: self.said(), begins: Duration::from_millis(begins), ends },
+            _ => Answer::Words(self.said()),
+        }
+    }
+
     /// The word that was being heard is over. It is a word if enough of it was steady, and the pitch that it crossed zero at says which; where it is one this says so.
     fn finish_word(&mut self) -> bool {
         let Some(hearing) = self.hearing.take() else { return false };
@@ -195,6 +214,7 @@ impl Request {
         }
         let pitch = hearing.crossings as f32 / (2.0 * hearing.steady as f32 * BLOCK_MS as f32 / 1000.0);
         let (text, _) = WORDS.iter().copied().min_by(|a, b| (a.1 - pitch).abs().total_cmp(&(b.1 - pitch).abs())).expect("the room has words");
+        self.begins.get_or_insert(hearing.begins);
         self.words.push((text, self.loud_until));
         true
     }
@@ -219,7 +239,7 @@ impl Inner {
             return Err(why.clone());
         }
         let seen = Seen { epoch, given: Vec::new(), dropped: 0, cancelled: false, ended_audio: false };
-        self.requests.push(Request { seen, words: Vec::new(), hearing: None, quiet: 0, loud_until: 0, closed: false, partials: true, deaf_until: 0 });
+        self.requests.push(Request { seen, words: Vec::new(), begins: None, hearing: None, quiet: 0, loud_until: 0, closed: false, partials: true, deaf_until: 0 });
         Ok(self.requests.len() - 1)
     }
 
@@ -249,7 +269,7 @@ impl Inner {
         if level >= LOUD {
             request.quiet = 0;
             request.loud_until = end;
-            let hearing = request.hearing.get_or_insert(Hearing { steady: 0, crossings: 0 });
+            let hearing = request.hearing.get_or_insert(Hearing { steady: 0, crossings: 0, begins: end - BLOCK_MS });
             if level >= STEADY {
                 hearing.steady += 1;
                 hearing.crossings += crossings(block);
@@ -261,7 +281,7 @@ impl Inner {
             }
         }
         if made_out && request.partials {
-            self.due.push((now + ways.partial, request.seen.epoch, Answer::Words(request.said())));
+            self.due.push((now + ways.partial, request.seen.epoch, request.shown(ways.timed_words)));
         }
         if request.hearing.is_some() {
             return;
@@ -289,6 +309,9 @@ impl Inner {
         let answer = if request.words.is_empty() {
             Answer::Failed { why: NO_SPEECH.to_string(), again: true }
         } else if ways.unsaid_after > 0 && quiet_at_the_end >= ways.unsaid_after {
+            if ways.shows_before_none {
+                self.due.push((now + ways.end_lag, request.seen.epoch, request.shown(false)));
+            }
             Answer::Final { text: String::new(), covered: None }
         } else {
             Answer::Final { text: request.said(), covered: request.reach() }
@@ -794,5 +817,92 @@ mod tests {
         bench.run.stop();
         bench.to(end + 8000);
         assert_eq!(bench.told().last(), Some(&Told::Said(FIRST.to_string())));
+    }
+
+    /// The call that a real Mac gave an empty last words on, in the stand-in's numbers: both phrases of the room said from ten seconds in, with the pause of 800 ms between them, and shown `lag`
+    /// milliseconds after the words were said, by a recognizer that never ends a request by itself and says none of its words as its last when what it was given ends in a quiet of a second or more
+    /// (`shows_before_none`: after it showed them as a result of its own). Where the phrases end, and the talk.
+    fn a_slow_showing(lag: u64, timed: bool, shows_before_none: bool) -> (Bench, u64) {
+        let second_at = 10_000 + phrase_ms(FIRST) + 800;
+        let end = second_at + phrase_ms(SECOND);
+        let source = Source::saying(&[(10_000, FIRST), (second_at, SECOND)], end + 12_000);
+        let ways = Ways { pause: 600_000, patience: 600_000, partial: lag, unsaid_after: 1000, timed_words: timed, shows_before_none, ..Ways::default() };
+        (Bench::open(source, ways), end)
+    }
+
+    /// How much quiet the request that heard again at the stop was given after the last word, and before the first, in milliseconds.
+    fn quiet_around(bench: &Bench, end: u64, begins: u64) -> (u64, u64) {
+        let places = bench.places();
+        let (first, last) = (places[1][0] as u64 * BLOCK_MS, (*places[1].last().expect("it was given sound") as u64 + 1) * BLOCK_MS);
+        (begins.saturating_sub(first), last.saturating_sub(end))
+    }
+
+    #[test]
+    fn words_shown_nine_tenths_of_a_second_late_with_times_are_said_whole_at_the_stop_over_a_quiet_that_is_less_than_a_second() {
+        let (mut bench, end) = a_slow_showing(900, true, false);
+        // The call waits three and a half seconds after the last word before it asks for the last words.
+        bench.to(end + 3500);
+        assert_eq!(bench.told().last(), Some(&Told::Words(both())), "the words were shown as they were said, and are not the last words");
+        bench.run.stop();
+        bench.to(end + 9000);
+        let told = bench.told();
+        assert_eq!(told.last(), Some(&Told::Said(both())), "every word of it, the first among them, and the ones after the pause: {told:?}");
+        assert_eq!(told.iter().filter(|said| matches!(said, Told::Said(_) | Told::Failed(_))).count(), 1, "told once");
+        assert_eq!(bench.run.callbacks.requests().len(), 2, "heard once more, and never a third time");
+        let (before, after) = quiet_around(&bench, end, 10_000);
+        assert!(after < 1000, "the quiet after the last word that it was given is less than what the recognizer takes for the end of everything: {after} ms");
+        assert!(before <= 2200, "and the quiet before the first is the one that the times tell, not the four seconds that the showing of the first would: {before} ms");
+        let places = bench.places();
+        for at in loud_places(&bench.source) {
+            assert!(places[1].contains(&at), "block {at} of a person's sound was not given to the request that heard it again, the pause among them");
+        }
+    }
+
+    #[test]
+    fn the_same_words_shown_with_no_times_are_kept_for_the_person_and_none_of_them_is_sent_where_the_quiet_is_too_long() {
+        let (mut bench, end) = a_slow_showing(900, false, false);
+        bench.to(end + 3500);
+        bench.run.stop();
+        bench.to(end + 9000);
+        let told = bench.told();
+        assert_eq!(told.last(), Some(&Told::Said(String::new())), "nothing is said in full: the talk ends with none, and what was shown is the person's: {told:?}");
+        assert!(told.contains(&Told::Words(both())), "the words that were shown are still the ones that were told as they came");
+        assert!(told.iter().all(|said| !matches!(said, Told::Said(words) if !words.is_empty())), "and no part of the phrase is sent");
+        assert_eq!(bench.run.callbacks.requests().len(), 2, "it was heard once more, and never a third time");
+        let (_, after) = quiet_around(&bench, end, 10_000);
+        assert!(after >= 1000, "that is the quiet that the stand-in makes nothing of: {after} ms");
+    }
+
+    #[test]
+    fn a_hearing_at_the_stop_that_showed_all_the_words_and_says_none_as_its_last_says_none_and_the_words_are_the_persons() {
+        // Mended to the new fact: the words that a hearing showed as results of its own, all of them the words that the live request showed, were its last where it said none. Two results that agree are
+        // two results, and neither is a last: the talk ends with none, and not one word of the phrase is sent.
+        let (mut bench, end) = a_slow_showing(900, false, true);
+        bench.to(end + 3500);
+        bench.run.stop();
+        bench.to(end + 9000);
+        let told = bench.told();
+        assert_eq!(told.last(), Some(&Told::Said(String::new())), "what it showed as results is no last words: {told:?}");
+        assert!(told.contains(&Told::Words(both())), "and the words as the live request showed them are the ones that were told, the person's to take in hand");
+        assert!(told.iter().all(|said| !matches!(said, Told::Said(words) if !words.is_empty())), "no part of the phrase is sent");
+        assert_eq!(told.iter().filter(|said| matches!(said, Told::Said(_) | Told::Failed(_))).count(), 1, "told once");
+        assert_eq!(bench.run.callbacks.requests().len(), 2, "heard once more, and never a third time");
+    }
+
+    #[test]
+    fn a_hearing_at_the_stop_that_showed_less_than_the_words_and_says_none_as_its_last_gives_none_of_them() {
+        // The words begin at 300 ms, so what is heard again is given them from the first block of the talk, and the recognizer makes nothing of its first second: it shows the end of the phrase as a result
+        // of its own and says none as its last.
+        let end = FIRST_AT + phrase_ms(FIRST);
+        let source = Source::saying(&[(FIRST_AT, FIRST)], end + 14_000);
+        let ways = Ways { pause: 600_000, patience: 600_000, unsaid_after: 100, deaf_first: 1000, shows_before_none: true, ..Ways::default() };
+        let mut bench = Bench::open(source, ways);
+        bench.to(end + 4000);
+        assert_eq!(bench.told().last(), Some(&Told::Words(FIRST.to_string())), "the words were shown, with their beginning");
+        bench.run.stop();
+        bench.to(end + 8000);
+        let told = bench.told();
+        assert_eq!(told.last(), Some(&Told::Said(String::new())), "what it showed lacks the first words: nothing is said in full: {told:?}");
+        assert!(told.iter().all(|said| !matches!(said, Told::Said(words) if !words.is_empty())), "and no part of the phrase is sent");
     }
 }

@@ -18,9 +18,10 @@
 use super::barge::Sound;
 use super::ids::{Binding, CaptureId, Call, TurnId};
 use super::machine::{Effect, Input, Machine};
+use super::pace::Pace;
 use super::ports::{MicEvent, Microphone, Mute, Overhear, Routes, Speaker};
 use super::route::{NoRoutes, SystemRoutes};
-use super::reply::ReplyTap;
+use super::reply::{ReplyTap, Seen};
 use super::state::{Config, Delivery, Look, Snapshot, Spoke, Submitted};
 use crate::chat::Event;
 use crate::speech::{Access, Heard};
@@ -61,11 +62,14 @@ pub struct Turns {
     parked: Vec<(CaptureId, Instant)>,
     /// What hears the person's words before the conversation takes them, for as long as this conversation is (`overhear`).
     ears: Option<Box<dyn Overhear>>,
+    /// How long the turn that went last took, in numbers (`pace`), and the last words of the person that it is counted from, as they were last seen of the open talk.
+    pace: Pace,
+    spoke: Option<Instant>,
 }
 
 impl Turns {
     pub fn new(mic: Box<dyn Microphone>, speaker: Box<dyn Speaker>) -> Turns {
-        Turns { mic, speaker, routes: Box::new(NoRoutes), tap: ReplyTap::new(), machine: None, language: String::new(), on_device: true, parked: Vec::new(), ears: None }
+        Turns { mic, speaker, routes: Box::new(NoRoutes), tap: ReplyTap::new(), machine: None, language: String::new(), on_device: true, parked: Vec::new(), ears: None, pace: Pace::default(), spoke: None }
     }
 
     /// A conversation by the system's own microphone and recognizer, and, where the build has one, its voice.
@@ -113,6 +117,8 @@ impl Turns {
         }
         self.end(now);
         self.parked.clear();
+        self.pace = Pace::default();
+        self.spoke = None;
         let call = Call::next();
         self.language = config.language.clone();
         self.on_device = config.on_device;
@@ -320,6 +326,12 @@ impl Turns {
             return None;
         }
         let seen = self.tap.observe(event);
+        if matches!(event, Event::Said { .. }) {
+            self.pace.told(now);
+        }
+        if seen.iter().any(|seen| matches!(seen, Seen::Replied { .. })) {
+            self.pace.ready(now);
+        }
         self.run(seen.into_iter().map(Input::Saw), now)
     }
 
@@ -355,6 +367,9 @@ impl Turns {
                 MicEvent::Access(answer) => Input::Access(answer),
                 MicEvent::Lost(capture, why) => Input::MicLost { capture, why },
             });
+        }
+        for (speech, at) in self.speaker.began() {
+            self.pace.began(speech, at);
         }
         for (speech, how) in self.speaker.poll() {
             inputs.push(Input::Spoke { speech, how });
@@ -411,7 +426,14 @@ impl Turns {
         let mut voiceless = false;
         while let Some(input) = queue.pop_front() {
             let Some(machine) = self.machine.as_mut() else { break };
-            for effect in machine.step(input, now) {
+            let effects = machine.step(input, now);
+            // The end of what the person said is read while the talk is open: the effects below may be its end, and it is gone by then. A talk that ended without sending leaves nothing to count from.
+            match machine.spoke_until() {
+                Some(at) => self.spoke = Some(at),
+                None if !machine.has_a_talk() && !effects.iter().any(|effect| matches!(effect, Effect::Submit { .. })) => self.spoke = None,
+                None => {}
+            }
+            for effect in effects {
                 match effect {
                     Effect::Open { id } => {
                         // The microphone is never opened while the voice can be heard: on a system that cannot take its own voice out of what the microphone hears, that would be the voice being
@@ -437,6 +459,7 @@ impl Turns {
                     Effect::Submit { turn, text } => {
                         // Armed before the words leave, so that nothing the Thread says of them can come first.
                         self.tap.arm(turn, &text);
+                        self.pace.sent(self.spoke.take(), now);
                         out = Some(Submission { turn, text, delivery: Delivery::Turn });
                     }
                     Effect::HandOver { turn, text, delivery, tracked } => {
@@ -452,6 +475,9 @@ impl Turns {
                         // heard, not what the Mac would pick for the sentence. It is so for its own speech alone and the process is put back as it was at once: a sentence that cannot be said
                         // is followed in this very run by the reply that was put aside for it, and that reply is read by the language that it is in.
                         let chosen = self.machine.as_ref().is_some_and(|machine| machine.says_a_sample(id)).then(super::speak::preferences);
+                        if self.machine.as_ref().is_some_and(|machine| machine.says_a_reply(id)) {
+                            self.pace.queued(id, now);
+                        }
                         if let Some(chosen) = &chosen {
                             super::speak::set_preferences(super::speak::Prefs { anywhere: true, ..chosen.clone() });
                         }
@@ -491,6 +517,12 @@ impl Turns {
             }
         }
         out
+    }
+
+    /// What was counted of the turn that went last (`pace`).
+    #[cfg(test)]
+    pub(super) fn pace(&self) -> super::pace::Gaps {
+        self.pace.gaps()
     }
 }
 

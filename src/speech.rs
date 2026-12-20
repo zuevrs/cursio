@@ -1111,12 +1111,13 @@ mod system {
         epoch: u64,
     }
 
-    /// What the system calls when a request answers: the answer goes back to the talk by the epoch that the request was begun with.
-    fn handler_of(talk: Weak<Talking>, epoch: u64) -> RcBlock<dyn Fn(*mut SFSpeechRecognitionResult, *mut NSError)> {
+    /// What the system calls when a request answers: the answer goes back to the talk by the epoch that the request was begun with. `closed` is for the one hearing at the stop, whose every result is
+    /// traced by its numbers.
+    fn handler_of(talk: Weak<Talking>, epoch: u64, closed: bool) -> RcBlock<dyn Fn(*mut SFSpeechRecognitionResult, *mut NSError)> {
         RcBlock::new(move |result: *mut SFSpeechRecognitionResult, error: *mut NSError| {
             // SAFETY: the system hands over objects that are live for the call, or null for the one that is not there.
             let (result, error) = unsafe { (result.as_ref(), error.as_ref()) };
-            let Some(answer) = answer_of(result, error) else { return };
+            let Some(answer) = answer_of(epoch, closed, result, error) else { return };
             if let Some(talk) = talk.upgrade() {
                 talk.answer(epoch, answer);
             }
@@ -1151,7 +1152,7 @@ mod system {
             };
             info!("voice recognizer: request {epoch} begun with words as it goes, on device {on_device}");
 
-            let handler = handler_of(self.talk.clone(), epoch);
+            let handler = handler_of(self.talk.clone(), epoch, false);
             // SAFETY: the request and the block are live; the task holds the block.
             let task = unsafe { self.recognizer.recognitionTaskWithRequest_resultHandler(&request, &handler) };
             Ok(Asked { request, task, _handler: handler, epoch })
@@ -1206,36 +1207,73 @@ mod system {
             }
             // SAFETY: the request is live.
             unsafe { request.endAudio() };
-            info!("voice recognizer: request {epoch} begun over {} pieces of sound with no words as it goes, on device {on_device}, no more sound comes", sounds.len());
+            // What it was given, by numbers alone: how many pieces, how long they are all together, and the rate and the channels of the first (the tap gives them all alike).
+            let total: Duration = sounds.iter().map(|sound| length_of(sound)).sum();
+            // SAFETY: reads the format of a buffer that is live for the call.
+            let (rate, channels) = sounds.first().map_or((0.0, 0), |sound| unsafe { (sound.format().sampleRate(), sound.format().channelCount()) });
+            info!(
+                "voice recognizer: request {epoch} begun over {} pieces of sound, {} ms of it, at {rate} Hz in {channels} channels, with no words as it goes, on device {on_device}, no more sound comes",
+                sounds.len(),
+                total.as_millis()
+            );
 
-            let handler = handler_of(self.talk.clone(), epoch);
+            let handler = handler_of(self.talk.clone(), epoch, true);
             // SAFETY: the request and the block are live; the task holds the block.
             let task = unsafe { self.recognizer.recognitionTaskWithRequest_resultHandler(&request, &handler) };
             Ok(Asked { request, task, _handler: handler, epoch })
         }
+
+        /// What the system says of a request whose last it has just given, by numbers and kinds alone, as `name=value` pairs: the state of its task (0 starting, 1 running, 2 finishing, 3 cancelling, 4
+        /// completed), whether it is finishing or was let go of, and the kind and the code of the error that the task holds, if it holds one. Never the words, nor the system's own account of a failure.
+        fn facts(&self, request: &Asked) -> Option<String> {
+            // SAFETY: the task is live, and these only read it.
+            let (state, finishing, cancelled, error) = unsafe { (request.task.state().0, request.task.isFinishing(), request.task.isCancelled(), request.task.error()) };
+            let held = error.map_or_else(|| "none".to_string(), |error| format!("{}:{}", family_of(&error.domain().to_string()), error.code()));
+            let pairs = [("state", state.to_string()), ("finishing", finishing.to_string()), ("cancelled", cancelled.to_string()), ("error", held)];
+            Some(pairs.iter().map(|(name, value)| format!("{name}={value}")).collect::<Vec<_>>().join(" "))
+        }
+    }
+
+    /// The kind of an error by its domain, for a trace: its code is what says which.
+    fn family_of(domain: &str) -> &'static str {
+        match domain {
+            super::ASSISTANT => "assistant",
+            super::LANGUAGE => "language",
+            _ => "other",
+        }
     }
 
     /// What the system's answer to a request comes to: its words so far, its words in full and how far into its sound they reach, or its failure and whether that is the recognizer's own end.
-    fn answer_of(result: Option<&SFSpeechRecognitionResult>, error: Option<&NSError>) -> Option<Answer> {
+    ///
+    /// The words that are not the last come with where the system places them in what the request was given, where it times every word of them (`restart::span`): the stretch that is heard again at the
+    /// stop is told by that, and not by when the words were shown, which is later than they were said by as long as a recognizer takes to show them. `closed` is for the one hearing at the stop: every
+    /// result of it is traced, and so is each last, by numbers alone.
+    fn answer_of(epoch: u64, closed: bool, result: Option<&SFSpeechRecognitionResult>, error: Option<&NSError>) -> Option<Answer> {
         if let Some(result) = result {
             // SAFETY: the result is live for the call, and read only.
             let (transcription, last) = unsafe { (result.bestTranscription(), result.isFinal()) };
             // SAFETY: as above.
             let text = unsafe { transcription.formattedString() }.to_string();
-            if last {
+            let times = timing_of(&transcription);
+            if last || closed {
                 let (segments, sure) = facts_of(&transcription);
-                info!("voice recognizer: a final of {segments} segments, sure of them {sure} in a thousand");
+                let (begins, ends) = times.map_or((0, 0), |(begins, ends)| (begins.as_millis(), ends.as_millis()));
+                info!(
+                    "voice recognizer: request {epoch} a result, last {last}, {segments} segments, {} characters, sure of them {sure} in a thousand, timed {}, from {begins} to {ends} ms",
+                    text.chars().count(),
+                    times.is_some()
+                );
             }
-            return Some(if last { Answer::Final { text, covered: covered_by(&transcription) } } else { Answer::Words(text) });
+            return Some(match (last, times) {
+                (true, _) => Answer::Final { text, covered: covered_by(&transcription) },
+                (false, Some((begins, ends))) if !text.trim().is_empty() => Answer::Timed { text, begins, ends },
+                (false, _) => Answer::Words(text),
+            });
         }
         let error = error?;
         let domain = error.domain().to_string();
-        let family = match domain.as_str() {
-            super::ASSISTANT => "assistant",
-            super::LANGUAGE => "language",
-            _ => "other",
-        };
-        info!("voice recognizer: a failure of the {family} kind, code {}", error.code());
+        let family = family_of(&domain);
+        info!("voice recognizer: request {epoch} a failure of the {family} kind, code {}", error.code());
         let again = matches!(Trouble::of(&domain, error.code() as i64), Trouble::NoSpeech | Trouble::Interrupted);
         Some(Answer::Failed { why: describe(error), again })
     }
@@ -1253,6 +1291,14 @@ mod system {
         // SAFETY: the segments are live for the call, and read only.
         let words: Vec<(f64, f64)> = unsafe { transcription.segments().iter().map(|segment| (segment.timestamp(), segment.duration())).collect() };
         restart::reach(words)
+    }
+
+    /// Where the system places the words of a transcription in the sound that its request was given: the beginning of the first and the end of the last, from the beginning of that sound. None where
+    /// it does not time every word of them (a result that is not the last may not).
+    fn timing_of(transcription: &SFTranscription) -> Option<(Duration, Duration)> {
+        // SAFETY: the segments are live for the call, and read only.
+        let words: Vec<(f64, f64)> = unsafe { transcription.segments().iter().map(|segment| (segment.timestamp(), segment.duration())).collect() };
+        restart::span(words)
     }
 
     /// The recognizer for `settings` and the talk that it hears for: its words and failures come on `sink`. No request is begun yet.

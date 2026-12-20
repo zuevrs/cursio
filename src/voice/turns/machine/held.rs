@@ -23,15 +23,20 @@ pub(super) fn joined(before: &str, now: &str) -> String {
 
 impl Machine {
     /// Whether the key is down on a talk whose recognizer has listened long enough for its end to be the end of what it was asked to hear.
-    fn held_through(&self, now: Instant) -> bool {
+    pub(super) fn held_through(&self, now: Instant) -> bool {
         self.mode == Mode::PushToTalk && self.phase == Phase::Listening && self.cap.as_ref().is_some_and(|cap| cap.held && now.saturating_duration_since(cap.since) >= WELL_BEGUN)
     }
 
     /// The recognizer of the talk that the key holds said its last words by itself: the person goes on, and the words go when the key is let go.
     pub(super) fn said_under_the_key(&mut self, now: Instant, fx: &mut Vec<Effect>) {
-        if self.held_through(now) {
-            self.go_on(now, fx);
+        if !self.held_through(now) {
+            return;
         }
+        // A recognizer that showed words and says none leaves no phrase to go on from: what it showed, and what was said in full before it, are the person's to write over, and nothing is sent (`finished`).
+        if self.cap.as_ref().is_some_and(|cap| cap.last.is_none() && !cap.words.is_empty()) {
+            return self.finished(now, fx);
+        }
+        self.go_on(now, fx);
     }
 
     /// The talk goes on over a recognizer of its own, from where the last one ended.
@@ -49,11 +54,16 @@ impl Machine {
     }
 
     /// The recognizer failed. A recognizer that gave up on a room where nothing was said, under a key that is still down, is no fault: the person goes on. Where the talk has words that an earlier
-    /// recognizer said in full, a failure of a later one does not take them with it: they are the talk's last words, and go when the key is let go (at once where it is). Whether the failure was met
-    /// here, so that nothing else is done of it.
-    pub(super) fn failed_under_the_key(&mut self, nothing_said: bool, now: Instant, fx: &mut Vec<Effect>) -> bool {
+    /// recognizer said in full, a failure of a later one does not take them with it: they are the talk's last words, and go when the key is let go (at once where it is), unless that recognizer showed
+    /// words after them (`part_only`), which are then no part to go alone. Whether the failure was met here, so that nothing else is done of it.
+    pub(super) fn failed_under_the_key(&mut self, nothing_said: bool, why: &str, now: Instant, fx: &mut Vec<Effect>) -> bool {
         if nothing_said && self.held_through(now) {
             self.go_on(now, fx);
+            return true;
+        }
+        // A recognizer that showed words after them and failed is not the end of a talk that ends with the part alone (`keep_the_part_and_what_followed`).
+        if self.part_only() {
+            self.keep_the_part_and_what_followed(Notice::Failed(why.to_string()), now, fx);
             return true;
         }
         let Some(cap) = self.cap.as_mut().filter(|cap| !cap.before.is_empty()) else { return false };
@@ -81,8 +91,30 @@ impl Machine {
         });
     }
 
-    /// The last words of the talk did not come in time: the words of the recognizers before it are the talk, and go. Whether there were any.
+    /// Whether the open recognizer showed words after what an earlier one said in full: what was said in full is then only a part of what the person said, and the words after it were never said in full.
+    fn part_only(&self) -> bool {
+        self.cap.as_ref().is_some_and(|cap| !cap.before.is_empty() && !cap.words.is_empty())
+    }
+
+    /// The talk ends with a part that was said in full and words that came after it and never were: the part is not sent as the whole, since what a person said after it may take it back (a negation that
+    /// is not finished is no phrase). All that was heard, the part and what followed it, is kept as text to write over by hand (`keep_as_heard`), and nothing is sent.
+    fn keep_the_part_and_what_followed(&mut self, notice: Notice, now: Instant, fx: &mut Vec<Effect>) {
+        let heard = self.cap.as_ref().map(|cap| joined(&cap.before, &cap.words));
+        if let Some(heard) = heard {
+            self.keep_as_heard(&heard);
+        }
+        self.drop_capture(fx);
+        self.tell(notice, now);
+        self.armed = false;
+        self.rest(now, Duration::ZERO);
+    }
+
+    /// The last words of the talk did not come in time: the words of the recognizers before it are the talk, and go, unless the open recognizer showed words after them (`part_only`). Whether there were any.
     pub(super) fn timed_out_with_words_before(&mut self, now: Instant, fx: &mut Vec<Effect>) -> bool {
+        if self.part_only() {
+            self.keep_the_part_and_what_followed(Notice::DidNotFinish, now, fx);
+            return true;
+        }
         let Some(cap) = self.cap.as_mut().filter(|cap| !cap.before.is_empty()) else { return false };
         cap.last = Some(cap.before.clone());
         cap.over = true;

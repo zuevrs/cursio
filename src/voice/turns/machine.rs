@@ -952,6 +952,7 @@ impl Machine {
     }
 
     fn said(&mut self, text: String, now: Instant, fx: &mut Vec<Effect>) {
+        let held = self.held_through(now);
         let Some(cap) = self.cap.as_mut() else { return };
         // The recognizer says its last words once. A second final of the same talk is a repeat and is dropped.
         if cap.over {
@@ -962,6 +963,13 @@ impl Machine {
         let own = squeezed(&text);
         let text = joined(&cap.before, &own);
         cap.last = Some(text).filter(|text| !text.is_empty());
+        // A last that comes empty after words that the recognizer showed, behind a part that was said in full, does not make the part the whole: it is not sent alone, and all that was heard is kept (`finished`).
+        // It ends the talk where it was asked for, and where a recognizer ends by itself hands-free or under the key, which leave nothing for a grace period or a next recognizer to go on over.
+        let ends = self.phase == Phase::Finalizing || (self.phase == Phase::Listening && (self.mode == Mode::HandsFree || held));
+        if ends && own.is_empty() && !cap.words.is_empty() {
+            cap.words = joined(&cap.before, &cap.words);
+            cap.last = None;
+        }
         match self.phase {
             // The person asked for them, or the grace period is over: they go.
             Phase::Finalizing => self.finished(now, fx),
@@ -1008,7 +1016,7 @@ impl Machine {
         // A recognizer that gave up on silence, or whose service was interrupted, says so as a failure. Hands-free, with nothing heard in a stretch that was long enough to be a wait and not a fault,
         // that is only the quiet that it listens through: it begins again. Any other failure is told: the call is not made to listen again behind the person's back.
         let quiet = self.mode == Mode::HandsFree && words_empty && matches!(kind, Trouble::NoSpeech | Trouble::Interrupted) && open >= Duration::from_secs(2);
-        if self.failed_under_the_key(nothing_said, now, fx) {
+        if self.failed_under_the_key(nothing_said, &why, now, fx) {
             return;
         }
         let Some(cap) = self.cap.as_ref() else { return };
@@ -1406,6 +1414,25 @@ impl Machine {
     /// Whether `id` is that sentence: the one speech that is said by the chosen voice whatever its language, and no other that is asked for in the same breath (a reply that is read again).
     pub fn says_a_sample(&self, id: SpeechId) -> bool {
         self.talk.as_ref().is_some_and(|talk| talk.id == id && talk.kind == Saying::Sample)
+    }
+
+    /// Whether `id` is the reply of the agent that is said.
+    pub fn says_a_reply(&self, id: SpeechId) -> bool {
+        self.talk.as_ref().is_some_and(|talk| talk.id == id && talk.kind == Saying::Reply)
+    }
+
+    /// Whether a talk is open: a microphone listens, or its last words are waited for.
+    pub fn has_a_talk(&self) -> bool {
+        self.cap.is_some()
+    }
+
+    /// When the last words of the open talk were told, where it has any: the end of what the person said, for the numbers of a turn (`pace`). Under a key it is the moment that the key was let go.
+    pub fn spoke_until(&self) -> Option<Instant> {
+        let cap = self.cap.as_ref().filter(|cap| !cap.words.is_empty())?;
+        Some(match cap.stopped {
+            Some(at) if self.mode == Mode::PushToTalk => at,
+            _ => cap.words_at,
+        })
     }
 
     /// One sentence is said as a reply is, so that the microphone is shut while it is said and its echo is not taken for the person. It is no reply: nothing is sent, nothing waits for

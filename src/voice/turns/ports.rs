@@ -100,6 +100,11 @@ pub trait Speaker {
     fn stop(&mut self, id: SpeechId);
     /// What ended since it was last asked, oldest first.
     fn poll(&mut self) -> Vec<(SpeechId, Spoke)>;
+    /// What began to sound since it was last asked, oldest first, with the moment that the system said so. The sound comes after the ask (a voice is chosen and made first), and the conversation does not
+    /// wait for it: it is only counted (`pace`). A voice that cannot tell says nothing.
+    fn began(&mut self) -> Vec<(SpeechId, std::time::Instant)> {
+        Vec::new()
+    }
     fn busy(&self) -> bool;
     /// Whether what this voice says can still be heard: it is saying a text, or has been told to stop and the system has not yet stopped. A system with no echo cancellation has its microphone
     /// held back while this is true (`Turns`), so that the voice is never what the recognizer hears. A voice that stops at once, or says nothing aloud, is never audible.

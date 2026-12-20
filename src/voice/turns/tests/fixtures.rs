@@ -206,6 +206,8 @@ pub struct VoiceState {
     pub anywhere: Vec<bool>,
     pub stopped: Vec<SpeechId>,
     pub ended: Vec<(SpeechId, Spoke)>,
+    /// What began to sound, with the moment that the system said so, not yet asked for.
+    pub began: Vec<(SpeechId, Instant)>,
     /// How many times the voice was told that a conversation begins.
     pub prepared: u32,
     /// Whether the voice can be heard right now, as the speaker of a PC without echo cancellation can: a test says so, and the conversation then keeps the microphone shut.
@@ -247,6 +249,10 @@ impl Speaker for FakeVoice {
 
     fn poll(&mut self) -> Vec<(SpeechId, Spoke)> {
         std::mem::take(&mut self.0.borrow_mut().ended)
+    }
+
+    fn began(&mut self) -> Vec<(SpeechId, Instant)> {
+        std::mem::take(&mut self.0.borrow_mut().began)
     }
 
     fn busy(&self) -> bool {

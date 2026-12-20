@@ -406,6 +406,9 @@ fn locked<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 struct Relay {
     live: Mutex<Option<(usize, SpeechId)>>,
     ended: Mutex<VecDeque<(SpeechId, Spoke)>>,
+    /// What began to sound and was not yet taken, with the moment that the system said so (the Mac's synthesizer tells it).
+    #[cfg(target_os = "macos")]
+    began: Mutex<VecDeque<(SpeechId, std::time::Instant)>>,
 }
 
 impl Relay {
@@ -417,6 +420,24 @@ impl Relay {
     /// What is being said is let go of: what is told of it from now on is nothing.
     fn forget(&self) {
         *locked(&self.live) = None;
+        #[cfg(target_os = "macos")]
+        locked(&self.began).clear();
+    }
+
+    /// The system says that the utterance at `key` began to sound, at `at`. One that is not the live one (it was let go of, or is an old one) is nothing.
+    #[cfg(target_os = "macos")]
+    fn sounding(&self, key: usize, at: std::time::Instant) {
+        if let Some((live, id)) = *locked(&self.live)
+            && live == key
+        {
+            locked(&self.began).push_back((id, at));
+        }
+    }
+
+    /// What began to sound since it was last taken, oldest first.
+    #[cfg(target_os = "macos")]
+    fn started(&self) -> Vec<(SpeechId, std::time::Instant)> {
+        locked(&self.began).drain(..).collect()
     }
 
     fn is_live(&self, id: SpeechId) -> bool {
@@ -556,6 +577,11 @@ mod mac {
         unsafe impl NSObjectProtocol for Chorus {}
 
         unsafe impl AVSpeechSynthesizerDelegate for Chorus {
+            #[unsafe(method(speechSynthesizer:didStartSpeechUtterance:))]
+            fn started(&self, _synthesizer: &AVSpeechSynthesizer, utterance: &AVSpeechUtterance) {
+                self.ivars().relay.sounding(std::ptr::from_ref(utterance) as usize, std::time::Instant::now());
+            }
+
             #[unsafe(method(speechSynthesizer:didFinishSpeechUtterance:))]
             fn finished(&self, _synthesizer: &AVSpeechSynthesizer, utterance: &AVSpeechUtterance) {
                 self.ivars().relay.end(std::ptr::from_ref(utterance) as usize, Spoke::Finished);
@@ -747,6 +773,10 @@ mod mac {
             ended
         }
 
+        fn began(&mut self) -> Vec<(SpeechId, std::time::Instant)> {
+            self.relay.started()
+        }
+
         fn busy(&self) -> bool {
             self.relay.busy()
         }
@@ -870,6 +900,22 @@ mod tests {
         relay.end(20, Spoke::Cut);
         assert_eq!(relay.take(), vec![(said(1), Spoke::Finished), (said(2), Spoke::Cut)]);
         assert!(!relay.busy());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_sound_that_began_is_told_once_with_its_own_moment_and_only_for_the_utterance_that_is_live() {
+        let relay = Relay::default();
+        let at = std::time::Instant::now();
+        relay.begin(10, said(1));
+        relay.sounding(99, at);
+        assert!(relay.started().is_empty(), "an utterance that is not the live one began nothing");
+        relay.sounding(10, at);
+        assert_eq!(relay.started(), vec![(said(1), at)]);
+        assert!(relay.started().is_empty(), "what began is told once");
+        relay.sounding(10, at);
+        relay.forget();
+        assert!(relay.started().is_empty(), "what is let go of is told of no more");
     }
 
     #[test]

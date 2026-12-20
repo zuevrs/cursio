@@ -146,6 +146,84 @@ fn last_words_that_do_not_come_leave_the_words_before_them_as_the_talk() {
 }
 
 #[test]
+fn last_words_that_do_not_come_after_words_that_were_shown_keep_all_of_them_for_the_person_and_send_none() {
+    let (mut b, _, second) = gone_on();
+    b.at(3500, words(second, "and do not"));
+    assert_eq!(b.at(4000, Input::KeyUp), vec![Effect::Stop(second)]);
+    assert!(b.at(8900, Input::Tick).is_empty(), "the last words are waited for");
+    let fx = b.at(9100, Input::Tick);
+    assert_eq!(fx, vec![Effect::Cancel(second)], "the recognizer that did not answer is let go of, and nothing is sent: {fx:?}");
+    assert!(b.submitted().is_empty(), "what was said in full is only a part of what was said, and a negation that is not finished takes it back");
+    let shown = b.snap(9100);
+    assert_eq!(shown.kept, Some(Kept { text: "Run the tests. and do not".into(), why: KeptWhy::Partial }), "the part and what followed it are the person's, to write over");
+    assert_eq!(shown.notice, Some(Notice::DidNotFinish));
+}
+
+#[test]
+fn an_empty_last_after_words_that_were_shown_behind_a_part_that_was_said_in_full_sends_none_of_it() {
+    let (mut b, _, second) = gone_on();
+    b.at(3500, words(second, "and do not"));
+    assert_eq!(b.at(4000, Input::KeyUp), vec![Effect::Stop(second)]);
+    let fx = b.at(4300, said(second, ""));
+    assert!(!fx.iter().any(|effect| matches!(effect, Effect::Submit { .. })), "{fx:?}");
+    assert!(b.submitted().is_empty(), "the part that was said in full is not the whole of what was said");
+    assert_eq!(b.snap(4300).kept, Some(Kept { text: "Run the tests. and do not".into(), why: KeptWhy::Partial }), "all that was heard is the person's, to write over");
+}
+
+#[test]
+fn a_hands_free_recognizer_that_ends_empty_after_showing_words_behind_a_phrase_does_not_let_the_phrase_go_alone() {
+    let (mut b, _, second) = super::next_phrase::waiting();
+    b.at(2500, words(second, "and do not"));
+    let fx = b.at(3000, said(second, ""));
+    assert!(!fx.iter().any(|effect| matches!(effect, Effect::Submit { .. })), "{fx:?}");
+    for at in (4000..12_000).step_by(1000) {
+        let fx = b.at(at, Input::Tick);
+        assert!(!fx.iter().any(|effect| matches!(effect, Effect::Submit { .. })), "at {at}: {fx:?}");
+    }
+    assert!(b.submitted().is_empty(), "the phrase is only a part of what was said, and the words after it were never said in full");
+    let shown = b.snap(12_000);
+    assert_eq!(shown.kept, Some(Kept { text: "Open the settings. and do not".into(), why: KeptWhy::Partial }), "all that was heard is the person's, to write over");
+}
+
+#[test]
+fn a_recognizer_that_ends_by_itself_under_the_key_with_an_empty_last_after_showing_words_keeps_them_with_the_part_before_and_sends_none() {
+    let (mut b, _, second) = gone_on();
+    b.at(3500, words(second, "and do not"));
+    let fx = b.at(4000, said(second, ""));
+    assert_eq!(fx, vec![Effect::Cancel(second)], "no recognizer is begun to go on over what was never said: {fx:?}");
+    let shown = b.snap(4000);
+    assert_eq!(shown.kept, Some(Kept { text: "Run the tests. and do not".into(), why: KeptWhy::Partial }), "the part and the words after it are the person's, to write over");
+    assert!(b.at(5000, Input::KeyUp).is_empty());
+    assert!(b.submitted().is_empty(), "what was said in full is only a part of what was said");
+}
+
+#[test]
+fn a_first_recognizer_that_ends_by_itself_under_the_key_with_an_empty_last_after_showing_words_keeps_them_and_sends_none() {
+    let mut b = Bench::new(Config::default());
+    b.at(0, down());
+    let first = b.id();
+    b.at(300, words(first, "run the tests"));
+    let fx = b.at(2000, said(first, ""));
+    assert_eq!(fx, vec![Effect::Cancel(first)], "{fx:?}");
+    assert_eq!(b.snap(2000).kept, Some(Kept { text: "run the tests".into(), why: KeptWhy::Partial }), "the words that were shown are the person's, to write over");
+    assert!(b.at(3000, Input::KeyUp).is_empty());
+    assert!(b.submitted().is_empty());
+}
+
+#[test]
+fn a_later_recognizer_that_fails_after_it_showed_words_does_not_send_the_part_that_was_said_in_full() {
+    let (mut b, _, second) = gone_on();
+    b.at(3000, words(second, "and do not"));
+    let fx = b.at(3200, failed(second, "Speech recognition was interrupted"));
+    assert_eq!(fx, vec![Effect::Cancel(second)], "{fx:?}");
+    let shown = b.snap(3200);
+    assert_eq!(shown.kept, Some(Kept { text: "Run the tests. and do not".into(), why: KeptWhy::Partial }));
+    assert_eq!(shown.notice, Some(Notice::Failed("Speech recognition was interrupted".into())));
+    b.at(3500, Input::KeyUp);
+    assert!(b.submitted().is_empty(), "the key that is let go after it sends nothing");
+}
+
+#[test]
 fn the_words_of_a_talk_that_was_dropped_do_not_come_back_with_the_next() {
     let (mut b, _, second) = gone_on();
     assert_eq!(b.at(3000, Input::Focus(false)), vec![Effect::Cancel(second)]);

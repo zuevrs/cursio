@@ -12,6 +12,7 @@
 //! never put beside words that were said in full) is `heard_in_a_loss`.
 //! What reaches the Thread when a recognizer ends a request by itself at a pause and the talk goes on over the next, with two phrases made in memory for a voice, is `synthetic_talk`.
 //! What the conversation keeps in sight of the turn that the Thread took last, for the strip to show beside what is being said now, is `last_turn`.
+//! How long a spoken turn takes, counted from the person's last words to the message, the reply, the ask for the voice and its first sound, with numbers and no words, is `pace`.
 
 mod acoustic;
 mod adapters;
@@ -40,6 +41,7 @@ mod next_phrase;
 mod local_choice;
 mod machine;
 mod overhear;
+mod pace;
 mod playback;
 mod reply;
 mod sample;

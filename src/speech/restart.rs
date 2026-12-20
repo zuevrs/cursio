@@ -6,13 +6,17 @@
 //! in full is held, in memory and for no longer than the talk needs it, and the next request begins with the part of it that the one before did not cover.
 //!
 //! A request may also show words as it goes and then say none as its last: it ends empty, or it fails, at the pause or when the last words were asked for. Those words were never said in full and
-//! are never taken for the talk's, but the sound they were made of is held, so the request that follows hears it once more. Where that sound lies is told by when the words were shown and never by
-//! how loud it is: a voice may be softer than a click or a cough that came before it, and a quiet that is cut away must never be a word that is lost. In the middle of a talk that request begins a
-//! few seconds before the moment of the first words and goes on listening. At the stop it is a request of another kind: it is given only the stretch from there to a moment after the last words, all
-//! at once, and is told that no more comes; it shows no words as it goes. So it has none of the long quiet that the talk waited through before the first word or after the last, which a recognizer
-//! may take for the end of everything. What a request that hears again says in full is the talk's, unless it is the hearing at the stop and says less than was shown of the same sound (the end of the
-//! words, or the beginning, or a few of them): that is no last words, and the talk ends with none, so that the words that were shown are the person's to take in hand and nothing that is less than
-//! they said is sent. Where it says none either, the talk ends with what was said in full before, and the words that were only shown are never the talk's. At the stop the one hearing is made once.
+//! are never taken for the talk's, but the sound they were made of is held, so the request that follows hears it once more. Where that sound lies is told by the times that the system gave the words
+//! in the sound it was given, where it gave any (`Answer::Timed`), and by when the words were shown where it gave none; never by how loud the sound is: a voice may be softer than a click or a cough
+//! that came before it, and a quiet that is cut away must never be a word that is lost. In the middle of a talk that request begins a little before the first of the words and goes on listening. At the
+//! stop it is a request of another kind: it is given only the stretch from a little before the first words to a little after the last, all at once, and is told that no more comes; it shows no words
+//! as it goes. So it has none of the long quiet that the talk waited through before the first word or after the last, which a recognizer may take for the end of everything. Where the system gave no
+//! times, the stretch is told by when the words were shown, and its end has the lag of their showing as quiet. What a request that hears again says in full is the talk's, unless it is the hearing at
+//! the stop and says less than was shown of the same sound (the end of the words, or the beginning, or a few of them): that is no last words, and the talk ends with none, so that the words that were
+//! shown are the person's to take in hand and nothing that is less than they said is sent. Only a request's own last words are ever the talk's. Words that a request shows as results and then says
+//! none as its last are not, whatever it is, and however much they are like the words that the live requests showed: two results that agree are two results, and neither is a last. So where the
+//! hearing at the stop says none as well, the talk ends with none, and that holds where an earlier request said its words in full too: that is a part of what the person said, and words were shown
+//! after it that nobody said in full, so the part is not sent alone. Every word that was shown is the person's to take in hand, and to send themselves. At the stop the one hearing is made once.
 //!
 //! What the system's recognizer is, how its answers are read and where the sound comes from are the other side's (`Recognizer`): this is only the order of things, and it is the same for a stand-in.
 
@@ -30,11 +34,23 @@ const WELL_BEGUN: Duration = Duration::from_secs(1);
 /// where it held ten, the first words of a long phrase were let go of before the request that hears them again was begun.
 const MOST_HELD: Duration = Duration::from_secs(30);
 
-/// How much sound is given to a request that hears again, before the moment that the first words were shown and after the moment of the last. A recognizer shows words a moment after they are said,
-/// so what they were made of lies before that moment: the reach is longer than the slowest to show them is, and only the quiet that came before it is let go of, since a recognizer that is given
-/// seconds of nothing before the first word or after the last may say none of the words between. The stretch is told by when the words were shown and never by how loud the sound is.
+/// How much sound is given to a request that hears again where the system gave no times for the words, before the moment that the first words were shown and after the moment of the last. A
+/// recognizer shows words a moment after they are said, so what they were made of lies before that moment: the reach is longer than the slowest to show them is, and only the quiet that came before
+/// it is let go of, since a recognizer that is given seconds of nothing before the first word or after the last may say none of the words between. The tail is short because the last words were shown a
+/// moment after they ended, and all of that moment is quiet at the end of what the recognizer is then told is all. The stretch is told by when the words were shown and never by how loud the sound is.
 const ONSET_REACH: Duration = Duration::from_millis(4000);
-const TAIL: Duration = Duration::from_millis(600);
+const TAIL: Duration = Duration::from_millis(300);
+
+/// The same where the system timed the words: a little before the beginning of the first and a little after the end of the last, since that is where the words lie and not where they were shown. A
+/// long quiet at the end of what a request is given is what a recognizer was seen to say none of its words after, so the tail is no longer than the ending of a word needs.
+const LEAD_TIMED: Duration = Duration::from_millis(2000);
+const TAIL_TIMED: Duration = Duration::from_millis(600);
+
+/// How far apart two times of the same sound may be and still be one moment: the system's times are of its own, rounded and made of what it heard.
+const SLACK: Duration = Duration::from_millis(250);
+
+/// How many answers that came after their request was over are traced in one talk.
+const LATE_TRACED: u32 = 3;
 
 /// How much of the newest sound the next request is given when the one before it ended without saying how far it heard (it said nothing, or said its words with no time on them): the moments
 /// before it said that it was over, which it may not have heard, and no more, so that what it did hear is not heard twice.
@@ -59,6 +75,10 @@ pub trait Recognizer {
     /// Begins a request that is given all of `sounds` at once and is told that no more comes, and that shows no words as it goes: what it says is its last, and nothing else. It is the one that hears
     /// again at the stop what an earlier request showed and said none of as its last, and it is a request of its own on purpose: none of the words, hints or marks of the live ones.
     fn begin_closed(&mut self, epoch: u64, sounds: &[Self::Sound]) -> Result<Self::Request, String>;
+    /// What the system says of a request right now, as `name=value` pairs of numbers and kinds and never of words, for the trace of how it ended: where the system says nothing, none.
+    fn facts(&self, _request: &Self::Request) -> Option<String> {
+        None
+    }
 }
 
 /// What a request says, as the other side reads it from the system.
@@ -70,6 +90,9 @@ pub enum Answer {
     Final { text: String, covered: Option<Duration> },
     /// The request failed. `again` is whether that is the recognizer's own end (it heard nothing, or its service went) and not a fault in what it was asked to do.
     Failed { why: String, again: bool },
+    /// The words so far, as `Words`, with where the system places them in the sound that the request was given: the beginning of the first and the end of the last, from the beginning of that sound.
+    /// A system that times none of them says `Words`.
+    Timed { text: String, begins: Duration, ends: Duration },
 }
 
 /// What a talk has to tell, in the order that it happens: the words of the talk as a whole, and not of one request.
@@ -168,7 +191,8 @@ struct Running<Q> {
     /// It was begun over sound that an earlier request had shown words of and never said in full (`Talk::ended`). That is the one more hearing that those words have: a request like it that ends
     /// the same way is not followed by another, so that it is never a loop.
     retry: bool,
-    /// It is the one hearing at the stop (`Talk::hear_again`): it was given all of its sound at once and shows no words as it goes, so none that it shows are taken.
+    /// It is the one hearing at the stop (`Talk::hear_again`): it was given all of its sound at once and shows no words as it goes, so none that it shows are told. Its `text` is the last that it showed,
+    /// which is only counted for the trace: it is never its last words, which are what it says as its last.
     closed: bool,
 }
 
@@ -210,6 +234,26 @@ pub fn reach(words: impl IntoIterator<Item = (f64, f64)>) -> Option<Duration> {
     Duration::try_from_secs_f64(end).ok().filter(|reach| !reach.is_zero())
 }
 
+/// Where the system places the words of a transcription in the sound that its request was given: the beginning of the first and the end of the last, from the beginning of that sound, out of the same
+/// numbers as `reach` (for each word, where it begins and how long it lasts). None where it timed none of them, and where it timed only some: a word that has no time (both numbers nothing) is the
+/// sign of a system that times its words only when it says them in full, and the times of the rest are then not where the words lie. None too for numbers that are no time.
+pub fn span(words: impl IntoIterator<Item = (f64, f64)>) -> Option<(Duration, Duration)> {
+    let (mut begins, mut ends) = (f64::MAX, 0.0f64);
+    let mut counted = false;
+    for (at, lasts) in words {
+        if !at.is_finite() || !lasts.is_finite() || at < 0.0 || lasts < 0.0 || (at == 0.0 && lasts == 0.0) {
+            return None;
+        }
+        begins = begins.min(at);
+        ends = ends.max(at + lasts);
+        counted = true;
+    }
+    if !counted {
+        return None;
+    }
+    Some((Duration::try_from_secs_f64(begins).ok()?, Duration::try_from_secs_f64(ends).ok()?))
+}
+
 /// One talk, from the moment the microphone opens until its last words are told or it is let go of: the requests that it takes one after the other, and the sound that is held between them.
 pub struct Talk<R: Recognizer> {
     rec: R,
@@ -229,6 +273,14 @@ pub struct Talk<R: Recognizer> {
     /// Where in the talk's sound the first words were shown that no request has said in full yet, and the last (`stretch_from`). The sound that they were made of lies before these moments.
     shown_first: Option<Duration>,
     shown_last: Option<Duration>,
+    /// Where in the talk's sound the system placed those words, where it timed them (`Answer::Timed`): the beginning of the first and the end of the last. That is where they lie; the moments that they
+    /// were shown at come later than they were said by as long as the system takes to show a word.
+    spoken: Option<(Duration, Duration)>,
+    /// How many answers came after their request was over (`LATE_TRACED` of them are traced), and how many words of the hearing at the stop, which is asked for none, were.
+    late: u32,
+    shown_closed: u32,
+    /// When the last words were asked for, for the trace of how long a request that says none as its last took to say so.
+    asked_stop: Option<Instant>,
 }
 
 impl<R: Recognizer> Talk<R> {
@@ -245,6 +297,10 @@ impl<R: Recognizer> Talk<R> {
             at_stop: false,
             shown_first: None,
             shown_last: None,
+            spoken: None,
+            late: 0,
+            shown_closed: 0,
+            asked_stop: None,
         }
     }
 
@@ -279,24 +335,59 @@ impl<R: Recognizer> Talk<R> {
     pub fn heard(&mut self, at: Instant, epoch: u64, answer: Answer) -> Vec<Told> {
         let mut told = Vec::new();
         if self.stage == Stage::Over || self.now.as_ref().is_none_or(|now| now.epoch != epoch) {
+            // What comes after its request is over changes nothing, but that it comes is what a look at the end of a talk needs to know: the first few are traced, by kind and by length.
+            self.late += 1;
+            if self.late <= LATE_TRACED {
+                let (kind, characters, reach) = trace_of(&answer);
+                info!("voice talk: an answer of request {epoch} came after it was over: {kind}, {characters} characters, reaching {reach} ms, {} requests so far", self.began);
+            }
             return told;
         }
-        // Words as they come are many: the first of a request is traced, and so is every end of one.
-        let first_words = matches!(&answer, Answer::Words(text) if !text.trim().is_empty()) && self.now.as_ref().is_some_and(|now| now.text.trim().is_empty());
-        if first_words || !matches!(answer, Answer::Words(_)) {
+        // The times of the words are told apart from the words: they are the talk's to note, and the rest is as `Words` always was.
+        let (answer, timed) = match answer {
+            Answer::Timed { text, begins, ends } => (Answer::Words(text), Some((begins, ends))),
+            other => (other, None),
+        };
+        let closed = self.now.as_ref().is_some_and(|now| now.closed);
+        // Words as they come are many: the first of a request is traced, and so is every end of one. The hearing at the stop is asked for none, so what it shows is traced as that.
+        let first_words = matches!(&answer, Answer::Words(text) if !text.trim().is_empty()) && !closed && self.now.as_ref().is_some_and(|now| now.text.trim().is_empty());
+        if first_words {
+            let (_, characters, _) = trace_of(&answer);
+            let (begins, ends) = timed.map_or((0, 0), |(begins, ends)| (begins.as_millis(), ends.as_millis()));
+            info!(
+                "voice talk: request {epoch} showed_words, {characters} characters, {} ms into the talk, timed {}, from {begins} to {ends} ms",
+                self.held.end.as_millis(),
+                timed.is_some()
+            );
+        } else if !matches!(answer, Answer::Words(_)) {
             let (kind, characters, reach) = trace_of(&answer);
             info!("voice talk: request {epoch} {kind}, {characters} characters, reaching {reach} ms");
         }
         match answer {
             Answer::Words(text) => {
-                // The one hearing at the stop shows no words as it goes; any that a system gives it anyway are not the talk's.
-                if self.now.as_ref().is_some_and(|now| now.closed) {
+                // The one hearing at the stop is asked for no words as it goes, and none that it shows are told: they are not the talk's words while it hears, and they are never its last words, whatever they
+                // are like. A system may show its words so anyway and then say none as its last, so that it showed words, and how many characters, is kept for the trace of that (`Answer::Final`).
+                if closed {
+                    if !text.trim().is_empty() {
+                        if self.shown_closed < LATE_TRACED {
+                            self.shown_closed += 1;
+                            info!("voice talk: request {epoch}, the hearing at the stop, showed {} characters, {} ms into the talk, though it was asked for none: not told, and not its last words", text.chars().count(), self.held.end.as_millis());
+                        }
+                        if let Some(now) = self.now.as_mut() {
+                            now.text = text;
+                        }
+                    }
                     return told;
+                }
+                let origin = self.now.as_ref().map_or(Duration::ZERO, |now| now.origin);
+                if let Some((begins, ends)) = timed {
+                    self.spoke(origin, begins, ends);
                 }
                 if let Some(now) = self.now.as_mut() {
                     if text != now.text && !text.trim().is_empty() {
-                        // Where in the talk's sound these words were shown tells where the sound that they were made of lies (`stretch_from`). A request that hears sound again is given it all at once and
-                        // shows its words as it hears them, not as they were said: only a request that listened as the sound came tells where the first of them lies. The last of them it may.
+                        // Where in the talk's sound these words were shown tells where the sound that they were made of lies (`stretch_from`), where the system gave no times for them. A request that hears sound
+                        // again is given it all at once and shows its words as it hears them, not as they were said: only a request that listened as the sound came tells where the first of them lies. The
+                        // last of them it may.
                         self.shown_last = Some(self.held.end);
                         if !now.retry {
                             self.shown_first.get_or_insert(self.held.end);
@@ -308,6 +399,18 @@ impl<R: Recognizer> Talk<R> {
             }
             Answer::Final { text, covered } => {
                 let Some(was) = self.now.take() else { return told };
+                if text.trim().is_empty() {
+                    // How long after the last words were asked for it said so, in milliseconds, and -1 where they were not asked for yet. What it showed of its own before is only counted: a system may finish
+                    // a request with an empty last after words that were results, and those results are no last words, however much they are like what the live requests showed. Only a request's own last
+                    // words are ever the talk's.
+                    let after = self.asked_stop.map_or(-1, |asked| asked.elapsed().as_millis() as i128);
+                    let facts = self.rec.facts(&was.request).map(|facts| format!(", {facts}")).unwrap_or_default();
+                    info!(
+                        "voice talk: request {epoch} said no words as its last, {after} ms after the last words were asked for, hearing at the stop {}, {} characters of results before it{facts}",
+                        was.closed,
+                        was.text.chars().count()
+                    );
+                }
                 // The hearing at the stop that says less than was shown of the same sound was given less of it than the words were made of: it says the end of them and not the beginning, or the
                 // beginning and not the end. That is not what the person said. It is not the talk's words, and it is not sent: the talk ends with none, and what was shown is theirs to take in hand.
                 let shown = self.shown_since_said();
@@ -330,7 +433,7 @@ impl<R: Recognizer> Talk<R> {
                     if !text.trim().is_empty() {
                         self.said.push(text);
                         // What was shown is said in full: the words that follow are shown by the requests that follow, and are timed by them.
-                        (self.shown_first, self.shown_last) = (None, None);
+                        (self.shown_first, self.shown_last, self.spoken) = (None, None, None);
                     }
                     Ending::Said { covered }
                 };
@@ -338,10 +441,35 @@ impl<R: Recognizer> Talk<R> {
             }
             Answer::Failed { why, again } => {
                 let Some(was) = self.now.take() else { return told };
+                if let Some(facts) = self.rec.facts(&was.request) {
+                    info!("voice talk: request {epoch} failed, {facts}");
+                }
                 self.ended(at, was, Ending::Failed { why, again }, &mut told);
             }
+            // Turned into `Words` above, with its times.
+            Answer::Timed { .. } => {}
         }
         told
+    }
+
+    /// Notes where in the talk's sound the system placed words that a request showed: `begins` and `ends` are from the beginning of what that request was given, which began at `origin`. Times that
+    /// put the words past the end of all the sound that there is are no times of this sound (a system cannot have heard what was not given to it), and are not noted.
+    fn spoke(&mut self, origin: Duration, begins: Duration, ends: Duration) {
+        let (first, last) = (origin.saturating_add(begins), origin.saturating_add(ends));
+        if begins > ends || last > self.held.end + SLACK {
+            return;
+        }
+        let (from, to) = self.spoken.unwrap_or((first, last));
+        self.spoken = Some((from.min(first), to.max(last)));
+    }
+
+    /// Where the words that no request has said in full yet lie in the talk's sound, as the system timed them, where those times agree with when the words were shown: words are shown after they were
+    /// said, and by no more than the reach, so times that put them later than the moment that they were shown at, or earlier by more than that, are no times of this sound.
+    fn spoken_span(&self) -> Option<(Duration, Duration)> {
+        let (first, last) = self.spoken?;
+        let near = |shown: Duration, said: Duration| said <= shown + SLACK && shown.saturating_sub(said) <= ONSET_REACH;
+        let agrees = self.shown_first.is_none_or(|shown| near(shown, first)) && self.shown_last.is_none_or(|shown| near(shown, last));
+        agrees.then_some((first, last))
     }
 
     /// The person asked for the last words: the request that is running is told that no more sound comes, and no request is begun again after it, except the one hearing of sound that it showed words
@@ -352,6 +480,7 @@ impl<R: Recognizer> Talk<R> {
             return;
         }
         self.stage = Stage::Stopping;
+        self.asked_stop = Some(Instant::now());
         match &self.now {
             Some(now) => {
                 info!("voice talk: stop asked, request {} is told that no more sound comes, {} ms of sound held", now.epoch, self.held.kept.as_millis());
@@ -430,16 +559,20 @@ impl<R: Recognizer> Talk<R> {
                 Err(why) => fault = Some(why),
             }
         }
-        // Where words that were shown were never said in full and the talk ends with others, the shown ones are taken back: the phrase that waits to go is the one that goes.
-        if unsaid && was.retry && !self.said.is_empty() {
-            self.tell_words(told);
-        }
+        // Words that were shown and never said in full are not taken back where the talk ends with others that were (`end`): they stay as they were last told, for the person.
         self.end(fault, cut, told);
     }
 
-    /// Where the sound from `from` on that is worth hearing again begins and ends, by when the words that were shown of it were shown: `ONSET_REACH` before the moment of the first of them, and a
-    /// moment after the last. Never by how loud it is, so that nothing that a recognizer made words of is cut away for being soft. Where no words were shown, all of it from `from` on.
+    /// Where the sound from `from` on that is worth hearing again begins and ends. Where the system timed the words that were shown of it, that is `LEAD_TIMED` before where the first of them lies and
+    /// `TAIL_TIMED` after where the last does (`spoken_span`), so that the quiet at either end is a moment and not as long as the words took to be shown. Where it did not, it is told by when the words
+    /// were shown: `ONSET_REACH` before the moment of the first of them, and a moment after the last. Never by how loud it is, so that nothing that a recognizer made words of is cut away for being
+    /// soft. Where no words were shown, all of it from `from` on.
     fn stretch_from(&self, from: Duration) -> (Duration, Duration) {
+        if let Some((first, last)) = self.spoken_span() {
+            let begins = from.max(first.saturating_sub(LEAD_TIMED));
+            let until = last.saturating_add(TAIL_TIMED).min(self.held.end);
+            return (begins, until.max(begins));
+        }
         let begins = self.shown_first.map_or(from, |first| from.max(first.saturating_sub(ONSET_REACH)));
         let until = self.shown_last.map_or(self.held.end, |last| (last + TAIL).min(self.held.end));
         (begins, until.max(begins))
@@ -477,8 +610,15 @@ impl<R: Recognizer> Talk<R> {
         let count = replay.len();
         let sounds: Vec<R::Sound> = replay.into_iter().map(|(sound, _)| sound).collect();
         let request = self.rec.begin_closed(epoch, &sounds)?;
+        // How much sound it is given before the words and after them, and by what that was told: the numbers that a look at a trace needs to tell a quiet that is too long from words that were cut.
+        let (marks, by) = match (self.spoken_span(), self.shown_first.zip(self.shown_last)) {
+            (Some(marks), _) => (Some(marks), "the times that the system gave the words"),
+            (None, Some(marks)) => (Some(marks), "when the words were shown"),
+            (None, None) => (None, "no words shown"),
+        };
+        let (before, after) = marks.map_or((0, 0), |(first, last)| (first.saturating_sub(origin).as_millis(), until.saturating_sub(last).as_millis()));
         info!(
-            "voice talk: request {epoch} begun at the stop from {} ms over {count} pieces, {} ms of sound out of {} ms held, words shown from {} ms to {} ms, it shows no words",
+            "voice talk: request {epoch} begun at the stop from {} ms over {count} pieces, {} ms of sound out of {} ms held, words shown from {} ms to {} ms, told by {by}: {before} ms of it before the first words and {after} ms after the last, it shows no words",
             origin.as_millis(),
             until.saturating_sub(origin).as_millis(),
             self.held.end.saturating_sub(from).as_millis(),
@@ -490,13 +630,15 @@ impl<R: Recognizer> Talk<R> {
         Ok(true)
     }
 
-    /// The talk cannot go on, so what it said in full is its last words; where it said none, the fault is what it tells. Where the hearing at the stop said less than was shown (`cut`), it ends with
-    /// none: what was said in full before is a part of what the person said, and a part is not sent as if it were the whole.
+    /// The talk cannot go on, so what it said in full is its last words; where it said none, the fault is what it tells. Where the hearing at the stop said less than was shown (`cut`), or words were
+    /// shown after what was said in full and no request said them (`shown_first`), it ends with none: what was said in full before is a part of what the person said, and a part is not sent as if it
+    /// were the whole. The words as they were last told, all of them, are the person's to take in hand, and the fault, where there is one, is what is told.
     fn end(&mut self, fault: Option<String>, cut: bool, told: &mut Vec<Told>) {
         self.stage = Stage::Over;
         self.held.clear();
-        let words = if cut { String::new() } else { joined(self.said.iter().map(String::as_str)) };
-        info!("voice talk: over, {} characters said in full, cut {cut}, failed {}", words.chars().count(), fault.is_some() && words.is_empty());
+        let part = !self.said.is_empty() && self.shown_first.is_some();
+        let words = if cut || part { String::new() } else { joined(self.said.iter().map(String::as_str)) };
+        info!("voice talk: over, {} characters said in full, cut {cut}, part {part}, failed {}", words.chars().count(), fault.is_some() && words.is_empty());
         told.push(match fault {
             Some(why) if words.is_empty() => Told::Failed(why),
             _ => Told::Said(words),
@@ -530,6 +672,7 @@ impl<R: Recognizer> Talk<R> {
 fn trace_of(answer: &Answer) -> (&'static str, usize, u128) {
     match answer {
         Answer::Words(text) => ("showed_words", text.chars().count(), 0),
+        Answer::Timed { text, ends, .. } => ("showed_words", text.chars().count(), ends.as_millis()),
         Answer::Final { text, covered } => ("said_in_full", text.chars().count(), covered.map_or(0, |covered| covered.as_millis())),
         Answer::Failed { again: true, .. } => ("failed_as_its_own_end", 0, 0),
         Answer::Failed { .. } => ("failed", 0, 0),
@@ -897,6 +1040,28 @@ mod tests {
             self.hear(until.saturating_sub(self.next));
         }
 
+        /// The microphone gives sound up to block `until`, and request `epoch` shows each word `lag` blocks after it was said, as a recognizer that is slow to show them does: with where it heard the
+        /// words in what it was given where `timed` (`Answer::Timed`), and with none where it was not.
+        fn hear_and_show_late(&mut self, epoch: u64, until: u32, lag: u32, timed: bool) {
+            let room = self.talk.rec.room;
+            let first = self.given(epoch).blocks.first().copied().unwrap_or(0);
+            for (k, (start, _)) in SAID.iter().enumerate() {
+                let (end, shown_at) = (start + room + WORD, start + room + WORD + lag);
+                if shown_at > until {
+                    break;
+                }
+                self.hear(shown_at.saturating_sub(self.next));
+                let text = joined(SAID[..=k].iter().map(|(_, word)| *word));
+                let answer = if timed {
+                    Answer::Timed { text, begins: BLOCK * (SAID[0].0 + room - first), ends: BLOCK * (end - first) }
+                } else {
+                    Answer::Words(text)
+                };
+                self.answer(epoch, answer);
+            }
+            self.hear(until.saturating_sub(self.next));
+        }
+
         /// The talk's last words, if it has told them.
         fn last_words(&self) -> Option<&str> {
             self.told.iter().rev().find_map(|told| match told {
@@ -1141,6 +1306,137 @@ mod tests {
     }
 
     #[test]
+    fn where_the_system_places_words_is_the_beginning_of_the_first_and_the_end_of_the_last_and_none_where_it_gave_no_times() {
+        let ms = Duration::from_millis;
+        assert_eq!(span([(10.5, 0.4), (11.0, 0.5), (12.25, 0.75)]), Some((ms(10_500), ms(13_000))));
+        assert_eq!(span([(0.0, 0.5)]), Some((ms(0), ms(500))), "a first word at the very beginning of the sound is a time");
+        assert_eq!(span([]), None, "no words, no place");
+        assert_eq!(span([(10.5, 0.4), (0.0, 0.0)]), None, "a word with no time is the sign of a system that times only what it says in full, and the times of the others are not where they lie");
+        for bad in [f64::NAN, f64::INFINITY, -1.0] {
+            assert_eq!(span([(bad, 0.5)]), None, "{bad}");
+            assert_eq!(span([(1.0, bad)]), None, "{bad}");
+        }
+        assert_eq!(span([(1e300, 1.0)]), None, "a number that is too long for a duration is no time, and brings no panic");
+    }
+
+    /// The blocks that the quiet before the first words and the quiet after the last make where the system timed the words.
+    fn lead_and_tail_timed() -> (u32, u32) {
+        ((LEAD_TIMED.as_millis() / BLOCK.as_millis()) as u32, (TAIL_TIMED.as_millis() / BLOCK.as_millis()) as u32)
+    }
+
+    #[test]
+    fn a_hearing_at_the_stop_is_given_the_quiet_around_the_words_that_the_system_timed_and_not_as_long_as_they_took_to_be_shown() {
+        // The three phrases lie in blocks 100 to 280, and the system shows each word forty blocks (800 ms) after it was said, which is how a recognizer that is slow to show its words is: it says where
+        // it heard them, and then the quiet after the last of them is a moment, and not the forty blocks that the last words took to come.
+        let mut scene = Scene::after_room(100);
+        scene.hear_and_show_late(1, 320, 40, true);
+        scene.hear(160);
+        scene.talk.stop();
+        says_nothing_as_its_last(&mut scene, 1);
+        let (lead, tail) = lead_and_tail_timed();
+        assert_eq!(scene.given(2).blocks, (100 - lead..280 + tail).collect::<Vec<_>>(), "from a moment before where the first word lies to a moment after where the last does");
+        assert!(scene.told.contains(&Told::Words(format!("{FIRST} {SECOND} {THIRD}"))), "the words that were timed are shown as any are");
+        scene.says_its_last(2);
+        assert_eq!(scene.last_words(), Some(format!("{FIRST} {SECOND} {THIRD}").as_str()));
+    }
+
+    #[test]
+    fn the_same_words_shown_with_no_times_are_heard_again_over_the_stretch_that_their_showing_tells() {
+        let mut scene = Scene::after_room(100);
+        scene.hear_and_show_late(1, 320, 40, false);
+        scene.hear(160);
+        scene.talk.stop();
+        says_nothing_as_its_last(&mut scene, 1);
+        let (reach, tail) = reach_and_tail();
+        // The first word was shown at block 150 and the last at 320.
+        assert_eq!(scene.given(2).blocks, (0..320 + tail).collect::<Vec<_>>(), "the reach before the moment of the first, and a moment after the last: {reach} blocks before");
+        scene.says_its_last(2);
+        assert_eq!(scene.last_words(), Some(format!("{FIRST} {SECOND} {THIRD}").as_str()));
+    }
+
+    #[test]
+    fn times_that_are_not_of_the_sound_that_there_is_are_not_the_stretch_and_the_showing_is() {
+        let (reach, tail) = reach_and_tail();
+        // A system that places its words twenty seconds into sound of which there are three has said where it heard nothing of this sound.
+        let mut scene = Scene::after_room(100);
+        scene.hear(150);
+        scene.answer(1, Answer::Timed { text: FIRST.to_string(), begins: BLOCK * 1000, ends: BLOCK * 1010 });
+        scene.hear(170);
+        scene.talk.stop();
+        says_nothing_as_its_last(&mut scene, 1);
+        assert_eq!(scene.given(2).blocks, (0..150 + tail).collect::<Vec<_>>(), "the stretch is told by when the words were shown");
+
+        // So has one that times only some of what it shows: the first words were shown at block 110 with no times, and the next are placed later than they were shown.
+        let mut scene = Scene::after_room(100);
+        scene.hear(110);
+        scene.answer(1, Answer::Words(FIRST.to_string()));
+        scene.hear(40);
+        scene.answer(1, Answer::Timed { text: format!("{FIRST} and"), begins: BLOCK * 140, ends: BLOCK * 148 });
+        scene.hear(170);
+        scene.talk.stop();
+        says_nothing_as_its_last(&mut scene, 1);
+        assert_eq!(scene.given(2).blocks, (0..150 + tail).collect::<Vec<_>>(), "and so is the stretch of words whose times were no earlier than the first showing of them");
+
+        // And one whose times put the words far before the moment that they were shown at, which is no lag of a recognizer that shows its words as it goes.
+        let mut scene = Scene::after_room(100);
+        scene.hear(400);
+        scene.answer(1, Answer::Timed { text: FIRST.to_string(), begins: Duration::ZERO, ends: BLOCK * 10 });
+        scene.hear(100);
+        scene.talk.stop();
+        says_nothing_as_its_last(&mut scene, 1);
+        assert_eq!(scene.given(2).blocks, (400 - reach..400 + tail).collect::<Vec<_>>(), "words that were shown eight seconds after the times that were put on them are told by when they were shown");
+    }
+
+    #[test]
+    fn a_hearing_at_the_stop_that_shows_words_and_says_none_as_its_last_says_none_whatever_it_showed() {
+        // Mended to the new fact: the last that a hearing showed used to be its last words where it left out none of the words that were shown. Two results that agree are two results, and neither is
+        // a last: only what a request says as its last is the talk's, and the talk that has none ends with none.
+        let all = format!("{FIRST} {SECOND} {THIRD}");
+        for shown in [all.clone(), format!("{SECOND} {THIRD}"), format!("{FIRST} {SECOND}"), THIRD.to_string(), format!("{all} please")] {
+            let mut scene = at_the_stop_with_all_shown();
+            let told = scene.told.len();
+            // Its words come as results of their own: a first that is less, and then the ones that this case shows.
+            scene.answer(2, Answer::Words(FIRST.to_string()));
+            scene.answer(2, Answer::Words(shown.clone()));
+            assert_eq!(scene.told.len(), told, "none that it shows are told while it hears");
+            says_nothing_as_its_last(&mut scene, 2);
+            assert_eq!(scene.told.last(), Some(&Told::Said(String::new())), "what it showed, `{shown}`, is no last words, and the talk ends with none");
+            assert_eq!(scene.told.iter().rev().nth(1), Some(&Told::Words(all.clone())), "and the words that the live request showed are the person's, with their beginning");
+            assert!(scene.told.iter().all(|told| !matches!(told, Told::Said(words) if !words.is_empty())), "no part of the phrase is sent, and none of it twice");
+            assert_eq!(scene.requests(), 2, "and nothing is heard a third time");
+            assert_eq!(scene.held(), 0);
+        }
+    }
+
+    #[test]
+    fn two_results_that_agree_on_a_cut_beginning_and_a_negation_that_is_not_finished_are_no_last_words_and_nothing_is_sent() {
+        // The live request showed words that lack the beginning of the phrase and end on a negation that was never finished, it says none as its last, and the hearing at the stop shows the very same
+        // words and says none as well: nothing says what the person meant by it, so nothing is sent, and the words are theirs to take in hand.
+        let shown = "the lights and do not";
+        let mut scene = Scene::after_room(100);
+        scene.hear(200);
+        scene.answer(1, Answer::Words(shown.to_string()));
+        scene.hear(160);
+        scene.talk.stop();
+        says_nothing_as_its_last(&mut scene, 1);
+        assert_eq!(scene.talk.rec.closed, vec![2], "the hearing at the stop is begun");
+        scene.answer(2, Answer::Words(shown.to_string()));
+        says_nothing_as_its_last(&mut scene, 2);
+        assert_eq!(scene.told, vec![Told::Words(shown.to_string()), Told::Said(String::new())], "the words as they were shown are the person's, and none is the talk's");
+        assert_eq!(scene.requests(), 2);
+        assert_eq!(scene.held(), 0);
+    }
+
+    #[test]
+    fn a_request_that_is_not_the_hearing_at_the_stop_never_has_its_shown_words_taken_for_its_last() {
+        // The live request showed all of them and says none: nothing is said by it, and the one hearing says what it hears.
+        let mut scene = at_the_stop_with_all_shown();
+        assert!(scene.last_words().is_none(), "the words that the live request showed are not told as the last");
+        says_nothing_as_its_last(&mut scene, 2);
+        assert_eq!(scene.told.last(), Some(&Told::Said(String::new())), "and a hearing that shows none and says none says none");
+    }
+
+    #[test]
     fn the_first_words_of_a_recognizer_that_is_slow_to_show_them_are_heard_again_while_it_shows_them_within_the_reach() {
         // Its first words come three seconds after they were said, which is 150 blocks: all that was said by then is in the first words that it shows.
         let mut scene = Scene::after_room(1350);
@@ -1270,13 +1566,14 @@ mod tests {
         scene.hear_and_show(1, 340);
         scene.hear(260);
         scene.fails(1, "No speech detected", true);
-        let (reach, _) = reach_and_tail();
+        let (reach, tail) = reach_and_tail();
         assert_eq!(scene.given(2).blocks.first(), Some(&(310 - reach)), "it hears from the reach before the first words were shown");
         scene.says_so_far(2);
         scene.hear(40);
         scene.talk.stop();
         says_nothing_as_its_last(&mut scene, 2);
-        assert_eq!(scene.given(3).blocks, (310 - reach..630).collect::<Vec<_>>(), "and the hearing at the stop is begun from there too, and not from the moment that the words came again");
+        // Mended to the new fact: it ends a moment after the last words were shown (block 600) as the tail is now, which is shorter than the 600 milliseconds that this line ended it at.
+        assert_eq!(scene.given(3).blocks, (310 - reach..600 + tail).collect::<Vec<_>>(), "and the hearing at the stop is begun from there too, and not from the moment that the words came again");
         scene.says_its_last(3);
         assert_eq!(scene.last_words(), Some(format!("{FIRST} {SECOND} {THIRD}").as_str()));
     }
@@ -1541,7 +1838,7 @@ mod tests {
     }
 
     #[test]
-    fn what_was_said_in_full_is_told_when_the_words_after_it_were_shown_and_never_said_twice() {
+    fn what_was_said_in_full_is_not_sent_alone_when_the_words_after_it_were_shown_and_never_said() {
         let mut scene = at_the_pause();
         scene.hear(8);
         scene.says_its_last(1);
@@ -1551,9 +1848,31 @@ mod tests {
         scene.talk.stop();
         says_nothing_as_its_last(&mut scene, 2);
         says_nothing_as_its_last(&mut scene, 3);
-        // The words after the first phrase are not said in full, so they are taken back from what is shown before the talk ends with the phrase that was.
-        assert_eq!(&scene.told[scene.told.len() - 2..], [Told::Words(FIRST.to_string()), Told::Said(FIRST.to_string())]);
+        // Mended to the new fact: the words after the first phrase were taken back from what was shown, and the talk ended with the phrase that was said in full, which sent a part of what the person
+        // said as if it were the whole. Now the words stay as they were shown, and the talk ends with none.
+        assert_eq!(&scene.told[scene.told.len() - 2..], [Told::Words(format!("{FIRST} {SECOND}")), Told::Said(String::new())]);
+        assert!(scene.told.iter().all(|told| !matches!(told, Told::Said(words) if !words.is_empty())), "no part of the phrase is sent");
         assert_eq!(scene.requests(), 3);
+    }
+
+    #[test]
+    fn words_shown_after_a_phrase_that_was_said_in_full_are_not_said_by_a_hearing_that_shows_the_same_words_and_says_none() {
+        // The phrase before the pause was said in full; the words after it, which the person said, were shown by the request that followed and it says none as its last, and the hearing at the stop
+        // shows the very same words and says none too. The first phrase is a part of what was said and is not sent alone, and the two results that agree do not make the rest a last.
+        let mut scene = at_the_pause();
+        scene.hear(8);
+        scene.says_its_last(1);
+        scene.hear(42);
+        scene.says_so_far(2);
+        scene.talk.stop();
+        says_nothing_as_its_last(&mut scene, 2);
+        assert_eq!(scene.talk.rec.closed, vec![3], "the hearing at the stop is begun over what was shown and not said");
+        scene.answer(3, Answer::Words(SECOND.to_string()));
+        says_nothing_as_its_last(&mut scene, 3);
+        assert_eq!(&scene.told[scene.told.len() - 2..], [Told::Words(format!("{FIRST} {SECOND}")), Told::Said(String::new())], "both phrases, as they were shown, are the person's");
+        assert!(scene.told.iter().all(|told| !matches!(told, Told::Said(words) if !words.is_empty())), "and no part of them is sent");
+        assert_eq!(scene.requests(), 3, "and nothing is heard a fourth time");
+        assert_eq!(scene.held(), 0);
     }
 
     #[test]
