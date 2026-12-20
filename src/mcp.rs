@@ -26,6 +26,7 @@ pub mod cost;
 pub mod hold;
 mod tool_names;
 pub mod secret;
+pub mod window;
 mod ending;
 
 /// The usage text with `{agents}` where the cards name the agents (`usage` says it whole).
@@ -3452,6 +3453,11 @@ pub struct Server {
     /// How long a call may take before it ends with a result that says it is still going (`hold.rs`): the door's (`mcp_http::HOLD`), for a client
     /// that gives a call up after a time of its own. None for `cursio mcp` over stdio, where a call takes what it takes.
     hold: Option<Duration>,
+    /// The window that the person may lend to the Thread that this server serves (`window.rs`): the tool `screen_attended` is listed while one is lent and is no tool of this server at any other
+    /// time. None where there is no window to lend or no Thread to lend it to (the tool is then not one of this server's).
+    window: Option<Arc<dyn window::Lent>>,
+    /// Whether the tool of the window was in the last list that a client was sent, so that a change of it is told once (`check_window_changed`). None until a list was sent.
+    last_window: Mutex<Option<bool>>,
 }
 
 /// The pane the environment says this program runs in.
@@ -3566,6 +3572,8 @@ impl Server {
             last_plugin_tools: Mutex::new(None),
             asker: None,
             hold: None,
+            window: None,
+            last_window: Mutex::new(None),
         }
     }
 
@@ -3580,6 +3588,38 @@ impl Server {
     pub fn with_hold(mut self, hold: Option<Duration>) -> Server {
         self.hold = hold;
         self
+    }
+
+    /// The same, with the tool of a lent window (`screen_attended`) put to `window`: it is listed while a window is lent to the Thread, and refused at every other time (`window.rs`). None leaves the
+    /// server as it was, and the tool is then not one of its own.
+    pub fn with_window(mut self, window: Option<Arc<dyn window::Lent>>) -> Server {
+        self.window = window;
+        self
+    }
+
+    /// Whether the tool of a lent window is the server's to give at all (`with_window`), whether a window is lent now or not.
+    pub fn has_window(&self) -> bool {
+        self.window.is_some()
+    }
+
+    /// Whether the tool of the window is to be listed now: a window is lent to the Thread, and the server was not started to look and not to touch (the tool works the window).
+    fn window_listed(&self) -> bool {
+        !self.read_only && self.window.as_ref().is_some_and(|lent| lent.is_lent())
+    }
+
+    /// Whether what a client was last told of the tool of the window is no longer so: it was listed and a window is not lent now, or the other way round. False until a list was sent. It says it once,
+    /// and the client is to ask for the list again (`notifications/tools/list_changed`).
+    pub fn check_window_changed(&self) -> bool {
+        if self.window.is_none() {
+            return false;
+        }
+        let Some(told) = *locked(&self.last_window) else { return false };
+        let now = self.window_listed();
+        if now == told {
+            return false;
+        }
+        *locked(&self.last_window) = Some(now);
+        true
     }
 
     /// The same, as if it were run in this pane (none: in no pane), whatever the environment says.
@@ -3787,7 +3827,7 @@ impl Server {
 
     /// The names of the server's own tools, which no plugin tool's listed name may take.
     fn own_tool_names(&self) -> Vec<&'static str> {
-        self.tools.iter().map(|tool| tool.name).chain([ask::NAME, secret::NAME]).collect()
+        self.tools.iter().map(|tool| tool.name).chain([ask::NAME, secret::NAME, window::NAME]).collect()
     }
 
     /// The active plugin tools, each with the name that it is listed under (a long name is listed short: `tool_names.rs`).
@@ -3885,6 +3925,14 @@ impl Server {
                             list.push(secret::listed());
                         }
                     }
+                    // The tool of a window is listed while one is lent to the Thread, asked of the window now; what a client is told is kept to tell it when that changes.
+                    if self.window.is_some() {
+                        let lent = self.window_listed();
+                        *locked(&self.last_window) = Some(lent);
+                        if lent {
+                            list.push(window::listed());
+                        }
+                    }
                     reply(id, json!({ "tools": list }))
                 }
                 "tools/call" => match self.call(&params, cancel) {
@@ -3951,6 +3999,14 @@ impl Server {
             && asker.takes_secrets()
         {
             return Ok(Some(secret::call(asker.as_ref(), params.get("arguments").unwrap_or(&Value::Null), cancel, self.hold)));
+        }
+        if name == window::NAME
+            && let Some(lent) = &self.window
+        {
+            if self.read_only {
+                return Err(format!("{name} is not one of this server's tools: it was started to look and not to touch (read-only)"));
+            }
+            return Ok(Some(window::call(lent, params.get("arguments").unwrap_or(&Value::Null), cancel, self.hold)));
         }
         if name.starts_with("plugin_") {
             let given = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
@@ -4277,6 +4333,12 @@ const MOST_CALLS: usize = 32;
 pub fn serve(server: &Arc<Server>, mut input: impl BufRead, output: Box<dyn Write + Send>, grace: Duration) {
     let out = Arc::new(Out { to: Mutex::new(output), log: Log::from_env() });
     let working = Arc::new(Working::default());
+    let stop = Arc::new(AtomicBool::new(false));
+    // A client is told when a window is lent to the Thread and when it is taken back, as soon as that is so and not at its next call: a window is lent while an agent waits for its person.
+    if server.has_window() {
+        let (server, out, stop) = (Arc::clone(server), Arc::clone(&out), Arc::clone(&stop));
+        std::thread::spawn(move || watch_window(&server, &out, &stop));
+    }
     let mut bytes = Vec::new();
     loop {
         if server.check_plugin_tools_changed() {
@@ -4353,7 +4415,32 @@ pub fn serve(server: &Arc<Server>, mut input: impl BufRead, output: Box<dyn Writ
             }
         }
     }
+    stop.store(true, Ordering::SeqCst);
     working.finish(grace);
+}
+
+/// How often the tool of a window is looked at while a server waits for the next line: often enough that a client has the tool soon after the person said Go in the Thread, and seldom enough that
+/// the window's process, which is asked nothing else, is not kept busy by every server that runs.
+const WINDOW_LOOK_EVERY: Duration = Duration::from_secs(2);
+
+/// Looks at the tool of the window every `WINDOW_LOOK_EVERY` until `stop`, and tells the client when it changed.
+fn watch_window(server: &Server, out: &Out, stop: &AtomicBool) {
+    loop {
+        for _ in 0..(WINDOW_LOOK_EVERY.as_millis() / 100) {
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        announce_window(server, out);
+    }
+}
+
+/// Tells the client that its list of tools changed, if what it was last told of the tool of the window is not so now.
+fn announce_window(server: &Server, out: &Out) {
+    if server.check_window_changed() {
+        out.say(&json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" }));
+    }
 }
 
 // ---- the command ---------------------------------------------------------------------------------
@@ -4406,7 +4493,8 @@ pub fn command(args: &[String]) -> i32 {
             Ok(options) => match Spawner::new() {
                 Ok(spawner) => {
                     note_unserved(&options);
-                    let server = Arc::new(Server::new(&options, Box::new(spawner)));
+                    // A program that an agent started: the window's process says from the connection whether it is in the pane of a Thread that was lent a window, and where it says no the tool is not listed.
+                    let server = Arc::new(Server::new(&options, Box::new(spawner)).with_window(window::relayed_here()));
                     serve(&server, std::io::stdin().lock(), Box::new(std::io::stdout()), Duration::from_millis(300));
                     0
                 }
@@ -4473,6 +4561,9 @@ mod windows_screen_tests;
 /// What `pane_close` and `tab_close` refuse: a program or an agent at work in a pane that the caller did not start.
 #[cfg(test)]
 mod ending_tests;
+/// The tool of a window that the person lent to the Thread: when a server lists it, when it runs a call, and what it hands over. Its stand-in for a server's runner is the other tests' too.
+#[cfg(test)]
+pub(crate) mod window_tests;
 
 /// What the Model Context Protocol requires of the words of a server, as a table that the tests run over every answer (fix135 s5).
 #[cfg(test)]

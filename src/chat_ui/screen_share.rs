@@ -98,6 +98,15 @@ impl ChatView {
         Some(crate::vendors::by_name(&log.who)?.spec().key)
     }
 
+    /// What the agent of this Thread said at its start, in the form of the answer to `initialize` that window control reads (`attended_agent::capabilities::initialize_of`), so that what the agent takes
+    /// (a picture, a word in the middle of a turn) is what it said and not what a missing word is read as. Nothing where the program has told nothing of it.
+    pub(crate) fn attended_initialize(&self, cx: &App) -> serde_json::Value {
+        match self.terminal.read(cx).chat() {
+            Some(log) => crate::screen::attended_agent::capabilities::initialize_of(&log.said_now()),
+            None => serde_json::json!({}),
+        }
+    }
+
     /// The control of the bar: a round button, a quiet one like the microphone beside it, whose press opens the list of what to show, and the rows that the overflow lists for it where it
     /// did not fit. While this Thread holds a share the button is lit and a press takes the share back (asking is ended, a share is stopped); while another Thread holds one its list says so.
     /// Its place is kept while the agent is on its way (`coming`), so that the words of the field are as wide when it is up as before. None where this Thread is not on this computer (it

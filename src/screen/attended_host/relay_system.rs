@@ -6,7 +6,8 @@ use std::io::{self, BufRead as _, Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 /// The most that a call may be, in bytes: the arguments of the tool are a few words and a selector.
 pub const MOST_CALL: u64 = 256 * 1024;
@@ -15,11 +16,14 @@ pub const MOST_CALL: u64 = 256 * 1024;
 const MOST_ANSWER: u64 = 8 * 1024 * 1024;
 
 /// How long a program waits for the answer: the window may ask the person, and the person takes the time that it takes.
-const WAIT_FOR_THE_ANSWER: Duration = Duration::from_secs(120);
+pub const WAIT_FOR_THE_ANSWER: Duration = Duration::from_secs(120);
 
 /// How long a program that connected has to say its call, and how long its answer may take to be taken.
 const SAY_WITHIN: Duration = Duration::from_secs(10);
 const TAKE_WITHIN: Duration = Duration::from_secs(30);
+
+/// How often a wait for an answer that may be ended (`speak_until`) looks whether it was.
+const LOOK_EVERY: Duration = Duration::from_millis(100);
 
 /// How the programs of this computer came to run, as the system says it now.
 pub struct System;
@@ -85,6 +89,40 @@ pub fn speak_for(path: &Path, call: &str) -> Result<String, Spoke> {
     if !answer.ends_with('\n') {
         return Err(Spoke::Unanswered(io::Error::new(io::ErrorKind::UnexpectedEof, "the door hung up without an answer")));
     }
+    Ok(answer.trim_end().to_string())
+}
+
+/// What a server of tools says to window control for an agent: `speak_for`, with a bound of its own on the wait for the answer and a way to end the wait. It looks every `LOOK_EVERY` whether
+/// `give_up` is set, and when it is, or when `wait` is over, it returns and the connection is closed: the window's process carries the call out all the same, finds nobody to tell, and keeps what
+/// it came to for the Thread (`Relay::undelivered`), as it does for a program that was stopped.
+pub fn speak_until(path: &Path, call: &str, wait: Duration, give_up: &AtomicBool) -> Result<String, Spoke> {
+    let mut stream = UnixStream::connect(path).map_err(Spoke::NotSent)?;
+    stream.set_write_timeout(Some(SAY_WITHIN)).map_err(Spoke::NotSent)?;
+    stream.set_read_timeout(Some(LOOK_EVERY.min(wait).max(Duration::from_millis(1)))).map_err(Spoke::NotSent)?;
+    stream.write_all(call.trim().as_bytes()).map_err(Spoke::NotSent)?;
+    stream.write_all(b"\n").map_err(Spoke::NotSent)?;
+    let began = Instant::now();
+    let mut answer = Vec::new();
+    let mut reader = io::BufReader::new((&stream).take(MOST_ANSWER));
+    // What was read before a look stays in `answer`: the line may come in pieces.
+    loop {
+        match reader.read_until(b'\n', &mut answer) {
+            Ok(_) => break,
+            Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
+                if give_up.load(Ordering::SeqCst) {
+                    return Err(Spoke::Unanswered(io::Error::new(io::ErrorKind::Interrupted, "the wait for the answer was ended")));
+                }
+                if began.elapsed() >= wait {
+                    return Err(Spoke::Unanswered(io::Error::new(io::ErrorKind::TimedOut, "no answer came in time")));
+                }
+            }
+            Err(error) => return Err(Spoke::Unanswered(error)),
+        }
+    }
+    if answer.last() != Some(&b'\n') {
+        return Err(Spoke::Unanswered(io::Error::new(io::ErrorKind::UnexpectedEof, "window control hung up without an answer")));
+    }
+    let answer = String::from_utf8(answer).map_err(|_| Spoke::Unanswered(io::Error::new(io::ErrorKind::InvalidData, "the answer is not text")))?;
     Ok(answer.trim_end().to_string())
 }
 

@@ -143,6 +143,24 @@ fn what_one_thread_missed_is_not_told_to_another_nor_spent_by_it() {
     assert_eq!(calls_told(&mine).len(), 1, "the Thread's own step was waiting for it all the same: {mine}");
 }
 
+#[test]
+fn a_question_whether_a_window_is_lent_and_a_call_that_says_a_word_of_the_hosts_take_nothing_that_was_kept_for_the_agents_next_call() {
+    use crate::screen::attended_agent::mcp::{PROBE, says_lent};
+    let (_scene, relay) = working(&[]);
+    let (looked, _) = told(&relay.answer(Some(5003), &preview()));
+    relay.undelivered(relay.answer_for(Some(5003), &press_in(&looked)));
+    // A server of tools asks before it lists its tool and around each call, and the answer is a refusal that no agent reads.
+    for _ in 0..3 {
+        let answer = relay.answer(Some(5003), PROBE);
+        assert!(says_lent(&answer), "{answer}");
+        assert!(told(&answer).0["evidence"]["earlier"].is_null(), "{answer}");
+    }
+    let (refused, was_error) = told(&relay.answer(Some(5003), &json!({ "op": "preview", "lease": "mine" }).to_string()));
+    assert!(was_error && refused["evidence"]["earlier"].is_null(), "{refused}");
+    let (next, _) = told(&relay.answer(Some(5003), &preview()));
+    assert_eq!(calls_told(&next).len(), 1, "the agent's own next call is the one that is told: {next}");
+}
+
 fn act_call() -> Value {
     json!({ "op": "act", "frame": "f1", "selector": { "id": "b1", "role": "button", "name": "Save" }, "action": { "kind": "press" } })
 }

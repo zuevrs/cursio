@@ -22,7 +22,7 @@ fn picture(frame: &str, ask: Value) -> Value {
 }
 
 /// A Thread of `id`, with what that agent said at its recorded start of what it takes, a person at it, and a desk that says yes.
-fn rig_of(id: VendorId) -> Rig {
+pub(super) fn rig_of(id: VendorId) -> Rig {
     let desk = Desk::new();
     let attended = Attended::new();
     attended.connect(desk.core());
@@ -32,20 +32,20 @@ fn rig_of(id: VendorId) -> Rig {
 }
 
 /// A result as a client reads it: written out, and read again.
-fn on_the_wire(result: &Value) -> (String, Value) {
+pub(super) fn on_the_wire(result: &Value) -> (String, Value) {
     let wire = serde_json::to_string(result).expect("a result is JSON");
     let read = serde_json::from_str(&wire).expect("what was written is read");
     (wire, read)
 }
 
 /// The text of a result, as the answer of boundary v1 that it holds.
-fn answer_of(result: &Value) -> Value {
+pub(super) fn answer_of(result: &Value) -> Value {
     serde_json::from_str(result["content"][0]["text"].as_str().unwrap_or("null")).unwrap_or(Value::Null)
 }
 
 /// The agents whose way of taking a result is read here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Client {
+pub(super) enum Client {
     Codex,
     ClaudeCode,
     Omp,
@@ -53,7 +53,7 @@ enum Client {
 
 /// What the model of an agent is given of one part of a result.
 #[derive(Debug, PartialEq, Eq)]
-enum Given {
+pub(super) enum Given {
     Text(String),
     Image { kind: String, data: String },
     /// A file that the client wrote and told the model of by its path.
@@ -67,7 +67,7 @@ enum Given {
 ///   of audio or of an embedded resource is written to a file that the model is told the path of.
 /// - Claude Code: only the form of the result can be read, from its adapter for ACP (agentclientprotocol/claude-agent-acp at 37be4f3713, `src/tool-calls/content.ts`,
 ///   `toAcpContentBlock`), which takes an image in base64 for an image. What Claude Code itself does with a result of an MCP server is in no source that was read.
-fn given_to(client: Client, result: &Value) -> Vec<Given> {
+pub(super) fn given_to(client: Client, result: &Value) -> Vec<Given> {
     let structured = result.get("structuredContent").filter(|value| !value.is_null());
     if let (Client::Codex, Some(structured)) = (client, structured) {
         return vec![Given::Text(structured.to_string())];

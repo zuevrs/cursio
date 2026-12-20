@@ -25,6 +25,35 @@ pub(crate) struct Host {
 /// The keys of a request that are the host's.
 const HOST_KEYS: [&str; 5] = ["v", "thread", "lease", "window", "generation"];
 
+/// The code of the refusal that a call is given when it says a key of the host's.
+const HOST_KEY: &str = "host_key";
+
+/// What a server of tools sends to the window's process to learn whether a window is lent to the Thread that it serves, and nothing else. A call that says a key of the host's is refused whole
+/// (`compose`) before the adapter or the core is asked anything, and it comes to that refusal only past every question of who may ask: the program is one that a pane of a Thread started,
+/// the person said Go in that Thread, the Thread is bound to the agent that it was at the Go, and a window is lent to it. So this looks at nothing, does nothing and is counted nowhere, and
+/// what comes back is `says_lent`'s to read. It is no op of boundary v1: an agent has no use for it, and nothing it says is believed more for saying it.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) const PROBE: &str = "{\"v\":1}";
+
+/// Whether `answer`, the line that the window's process gave to `PROBE`, says that a window is lent: the refusal that `compose` makes of a host's key and no other word. Anything else is
+/// not lent, whatever it is: the program is no pane's, there was no Go, no window is lent, the process did not answer, or what it said is not a tool's answer.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) fn says_lent(answer: &str) -> bool {
+    let Ok(told) = serde_json::from_str::<Value>(answer.trim()) else { return false };
+    if told.get("isError").and_then(Value::as_bool) != Some(true) {
+        return false;
+    }
+    let Some(text) = told.pointer("/content/0/text").and_then(Value::as_str) else { return false };
+    let Ok(refusal) = serde_json::from_str::<Value>(text) else { return false };
+    refusal.pointer("/evidence/code").and_then(Value::as_str) == Some(HOST_KEY)
+}
+
+/// Whether a call says a key of the host's, which `compose` refuses whole. Such a call is no step of the agent's (the question of `PROBE` is one), so what the window's process kept for the agent's
+/// next answer is not given to it (`relay::answer_for`).
+pub(crate) fn says_a_host_key(arguments: &Value) -> bool {
+    arguments.as_object().is_some_and(|said| said.keys().any(|key| HOST_KEYS.contains(&key.as_str())))
+}
+
 /// The tool as an MCP server lists it. Its input holds only what the agent may say.
 pub(crate) fn tool() -> Value {
     json!({
@@ -97,7 +126,7 @@ pub(super) fn compose(host: &Host, arguments: &Value) -> Result<Value, Refused> 
         return Err(Refused::new("malformed", "the arguments are an object"));
     };
     if let Some(key) = said.keys().find(|key| HOST_KEYS.contains(&key.as_str())) {
-        return Err(Refused::new("host_key", format!("`{key}` is not yours to say: Cursio knows it, and who allowed you is the person's to say, on their screen")));
+        return Err(Refused::new(HOST_KEY, format!("`{key}` is not yours to say: Cursio knows it, and who allowed you is the person's to say, on their screen")));
     }
     // A lease is of a window or of the display, as the host says, and an agent cannot widen it by asking for the other.
     if host.window.is_some() && said.get("scope").and_then(Value::as_str) == Some("display") {

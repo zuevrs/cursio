@@ -8,7 +8,6 @@
 use super::*;
 use crate::screen::attended;
 use crate::screen::attended_host::station::{self, Station, ThreadFacts};
-use serde_json::json;
 
 /// How the pane of a Thread began, as far as the window can tell. Window control is for a Thread that a person began and for no other: where the window cannot tell, it is not a person's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,10 +45,15 @@ impl Workspace {
             let Some(chat) = pane.chat.as_ref() else { continue };
             let name = attended::thread_name(chat.entity_id().as_u64());
             match chat.read(cx).attended_agent(cx) {
-                // The window cannot say more of the agent than its card does: what it said at its start stays in the pane's own program.
+                // The window says of the agent what the program of its pane told it (`ChatLog::said_now`): whether it takes a picture, and a word in the middle of a turn. The answer itself stays in that program.
                 Some(agent) => station.thread_began(
                     &name,
-                    ThreadFacts { agent: agent.to_string(), initialize: json!({}), a_person_is_at_it: began == Began::Person, pane: Some(id) },
+                    ThreadFacts {
+                        agent: agent.to_string(),
+                        initialize: chat.read(cx).attended_initialize(cx),
+                        a_person_is_at_it: began == Began::Person,
+                        pane: Some(id),
+                    },
                 ),
                 None => station.thread_ended(&name),
             }

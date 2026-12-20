@@ -22,6 +22,8 @@ mod wire;
 #[cfg(test)]
 mod tests;
 
-pub use door::{Door, Wish, open};
+pub use door::{Door, Wish, open_lent};
+#[cfg(test)]
+pub use door::open;
 #[cfg(test)]
 pub(crate) use door::{Limits, Refusal, lowered_for_this_test, open_with, refused_for_this_test};

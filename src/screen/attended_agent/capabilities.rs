@@ -19,6 +19,19 @@ pub(crate) fn offered_here(agent: VendorId) -> bool {
     cfg!(target_os = "macos") && OFFERED_TO.contains(&agent)
 }
 
+/// What the agent of a Thread said at its start, as the answer to `initialize` that `discover` reads, made from what a window is told of it (`session_actions::Said`: the agent's own program keeps the
+/// answer itself). A window that passed no word at all would have the agent read as one that takes no picture, for `discover` takes a word that is not there for a no: so the window says what it was told,
+/// and an agent that has not said yet says nothing, which is the same thing.
+pub(crate) fn initialize_of(said: &crate::vendors::session_actions::Said) -> Value {
+    if !said.spoke {
+        return json!({});
+    }
+    json!({
+        "agentCapabilities": { "promptCapabilities": { "image": said.image } },
+        "_meta": { "steering": { "supported": said.steering } },
+    })
+}
+
 /// What one agent can take, for the things an attended action asks of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Capabilities {

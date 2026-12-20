@@ -178,7 +178,7 @@ impl Engine {
             // What `cursio mcp` is given after its own name says which tools; the pane is the one the Thread is in.
             let args = own.args.split_first().map(|(_, flags)| flags.to_vec()).unwrap_or_default();
             let pane = own.env.iter().find(|(name, _)| name == "CURSIO_PANE").and_then(|(_, value)| value.parse().ok());
-            match crate::mcp_http::open(crate::mcp_http::Wish { args, pane, asker: self.thread_asker() }) {
+            match crate::mcp_http::open_lent(crate::mcp_http::Wish { args, pane, asker: self.thread_asker() }, self.thread_window()) {
                 Ok(door) => {
                     self.doorway.door = Some(door);
                     self.doorway.could_not = None;
@@ -201,6 +201,12 @@ impl Engine {
             }
             None => json!([]),
         }
+    }
+
+    /// The tool of a lent window for this Thread's address, where the person may lend a window to its agent here (`attended_agent::capabilities::offered_here`: Codex, on a Mac). It is listed only while a
+    /// window is lent to this Thread, and each call is asked of the window's own process, which tells who calls from the connection and not from anything said (`mcp::window`). None for every other agent.
+    fn thread_window(&self) -> Option<std::sync::Arc<dyn crate::mcp::window::Lent>> {
+        crate::mcp::window::relayed_for(self.vendor()?.id)
     }
 
     /// Says, once, what an agent that takes an address only is not given: the programs of the person's library. They are programs, and it

@@ -4779,7 +4779,11 @@ impl OmpRpcBridge {
                     continue;
                 };
                 let spawner = crate::mcp::Spawner::of(&exe);
-                let server = crate::mcp::Server::new(&opts, Box::new(spawner)).in_pane(pane);
+                // The window that the person may lend to this Thread's agent is the one tool that this server lists while it is lent (`mcp::window`): where it is the tool's own, the window's process says
+                // from the connection whether this program is in the pane of a Thread that was lent one, and a server that is asked again (`refresh_host_tools`) lists it only while that is so.
+                let server = crate::mcp::Server::new(&opts, Box::new(spawner))
+                    .in_pane(pane)
+                    .with_window(crate::mcp::window::relayed_for(crate::vendors::VendorId::Omp));
                 let cancel = crate::mcp::Cancel::new(std::sync::atomic::AtomicBool::new(false));
                 if let Some(reply) = server.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}), &cancel)
                     && let Some(result) = reply.get("result")

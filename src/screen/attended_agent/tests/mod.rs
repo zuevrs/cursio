@@ -5,6 +5,7 @@ mod count_tests;
 mod global_tests;
 mod image_tests;
 mod kit;
+mod lent_tests;
 mod mcp_tests;
 mod receipt_tests;
 mod recipe_tests;

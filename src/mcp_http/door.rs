@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use super::access::{Access, Key, Verdict};
 use super::wire::{self, Refused};
 use crate::mcp::ask::Asker;
+use crate::mcp::window::Lent;
 use crate::mcp::{Cancel, Options, Runner, Server, Spawner};
 
 /// The path that the tools are served at.
@@ -256,11 +257,18 @@ impl Drop for Door {
     }
 }
 
-/// Opens a door for a Thread, with the tools of `cursio mcp` as this program runs them. The failure is a clause for after a colon in the
-/// footer's card (`io_words`: lower case, no full stop, never the system's own text with its number).
-pub fn open(wish: Wish) -> Result<Door, String> {
+/// Opens a door for a Thread, with the tools of `cursio mcp` as this program runs them, and with the tool of a window that the person may lend to the Thread's agent (`mcp::window`) put to `window`: the door
+/// lists it while a window is lent to the Thread that it is the door of, and never at another time. None gives the tools alone. The failure is a clause for after a colon in the footer's card (`io_words`:
+/// lower case, no full stop, never the system's own text with its number).
+pub fn open_lent(wish: Wish, window: Option<Arc<dyn Lent>>) -> Result<Door, String> {
     let exe = own_program().map_err(|error| crate::io_words::cannot("find", "its own program file", &error))?;
-    open_with(wish, Box::new(Spawner::of(&exe)), Limits::default())
+    open_with_window(wish, Box::new(Spawner::of(&exe)), Limits::default(), window)
+}
+
+/// `open_lent` for a Thread that is lent no window: where the tests of the door begin.
+#[cfg(test)]
+pub fn open(wish: Wish) -> Result<Door, String> {
+    open_lent(wish, None)
 }
 
 /// Where this program is, which is what runs a tool.
@@ -291,13 +299,19 @@ fn listen_on_loopback() -> std::io::Result<TcpListener> {
     TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
 }
 
-/// The same with a runner of the caller's and bounds of its own.
+/// The same with a runner of the caller's and bounds of its own, for a Thread that is lent no window.
+#[cfg(test)]
 pub(crate) fn open_with(wish: Wish, runner: Box<dyn Runner>, limits: Limits) -> Result<Door, String> {
+    open_with_window(wish, runner, limits, None)
+}
+
+/// The same, with the tool of a lent window put to `window`.
+pub(crate) fn open_with_window(wish: Wish, runner: Box<dyn Runner>, limits: Limits, window: Option<Arc<dyn Lent>>) -> Result<Door, String> {
     let options = Options::parse(&wish.args)?;
     let key = make_key().ok_or(NO_RANDOM_NUMBERS)?;
     let listener = listen_on_loopback().map_err(|error| crate::io_words::why(&error))?;
     let address = listener.local_addr().map_err(|error| crate::io_words::why(&error))?;
-    let server = Server::new(&options, runner).in_pane(wish.pane).with_asker(wish.asker).with_hold(Some(limits.hold));
+    let server = Server::new(&options, runner).in_pane(wish.pane).with_asker(wish.asker).with_hold(Some(limits.hold)).with_window(window);
     let shared = Arc::new(Shared {
         server,
         address,

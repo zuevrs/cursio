@@ -184,10 +184,11 @@ fn the_engine_opens_a_door_only_for_a_thread_that_has_tools_and_an_agent_that_ta
     for (name, why) in TCP_DOOR_ENGINE {
         assert!(text.contains(&format!("fn {name}(")), "tools_door.rs has no test `{name}`: the way it held is gone, and this is why it was there: {why}");
     }
-    // The door is opened in ONE place of the engine, and nowhere else in the program but the test kit of the door itself.
+    // The door is opened in ONE place of the engine, and nowhere else in the program but the test kit of the door itself. MENDED to the new fact: the engine opens it with `open_lent`, the same door
+    // given the tool of a window that the person may lend to the Thread's agent (`mcp::window`), so that is the call that is looked for; `open` and `open_with` are the test kit's now. It is still ONE place.
     let mut opened = Vec::new();
     for (rel, lines) in code() {
-        if lines.iter().any(|line| line.contains("mcp_http::open(") || line.contains("mcp_http::open_with(")) {
+        if lines.iter().any(|line| line.contains("mcp_http::open(") || line.contains("mcp_http::open_with(") || line.contains("mcp_http::open_lent(")) {
             opened.push(rel);
         }
     }

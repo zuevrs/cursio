@@ -84,6 +84,10 @@ impl AgentPort for AgentAdapter {
 #[cfg(test)]
 mod tests;
 
+/// The one question that a server of tools asks to learn whether a window is lent to its Thread.
+#[cfg(test)]
+mod probe_tests;
+
 #[cfg(all(test, target_os = "macos"))]
 mod pending_tests;
 #[cfg(test)]

@@ -8,6 +8,7 @@
 
 use super::station::Station;
 use crate::screen::attended::Code;
+use crate::screen::attended_agent::mcp::says_a_host_key;
 use missed::Missed;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -113,7 +114,9 @@ impl Relay {
             return Answered::refusal(refused(Code::BadRequest, "a call is one JSON object: the arguments of the tool"));
         };
         let mut envelope = self.station.relay(&thread, &arguments);
-        let mut carried = self.missed.take(&thread);
+        // A server of tools asks whether a window is lent before it lists its tool and around each call (`attended_agent::mcp::PROBE`), and a call that says a word of the host's is refused whole:
+        // neither is a call of the agent's, and what was missed waits for the agent's own next call, which would otherwise find it spent on an answer that nobody reads it from.
+        let mut carried = if says_a_host_key(&arguments) { Vec::new() } else { self.missed.take(&thread) };
         if !carried.is_empty() && !missed::carry(&mut envelope, &carried) {
             // An answer that cannot take them is not the one to be told in: they wait for the next.
             self.missed.put_back(&thread, std::mem::take(&mut carried));
