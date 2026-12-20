@@ -688,3 +688,7 @@ mod held_undo_tests;
 // ---- an import that is ended in the middle, and what the person does after it ----------------------------------------------------
 
 mod interrupted_tests;
+
+// ---- an undo that the disk stops, and what the settings transfer has kept beside it -------------------------------------------------
+
+mod failed_undo_tests;

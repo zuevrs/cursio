@@ -1631,7 +1631,8 @@ fn settle_cut_off(undo_dir: &Path, config_asked: Option<&Path>) -> Result<Option
 }
 
 /// Puts the config back as it was before the last import, and takes the look that came with it away (or puts back the look of the same name that it wrote over). A config that was
-/// changed since is kept first, in a copy of its own. A look that cannot be read or taken away, or a record of the undo that cannot be taken away, is told after what was done, as the error.
+/// changed since is kept first, in a copy of its own. A look that cannot be read or taken away, or a record of the undo that cannot be taken away, is told after what was done, as the error. Where the
+/// colours that the look had cannot be put back the record stays, and the undo said again puts them back.
 /// An import that was cut off after the last one that was kept is put right first (`settle_cut_off`), and told.
 pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
     let settled = settle_cut_off(undo_dir, None)?;
@@ -1664,6 +1665,8 @@ fn undo_recorded(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
     let mut said = Vec::new();
     // What could not be taken away after the settings file was put back.
     let mut left = Vec::new();
+    // Whether the colours that the look had before the import could not be put back: they are in this record alone.
+    let mut colours_stuck = false;
     // Whether the settings file that is put back chooses the look of this import: the same file imported twice is one look (its id is the same), and what was there before the second import already named it.
     let mut still_chosen = false;
     match path_of("backup") {
@@ -1674,6 +1677,10 @@ fn undo_recorded(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
             // the write if it moves again. A look that was made before the copy was read could be older than the file by as long as that read took (b4550).
             let mut kept = None;
             let put_back = crate::install::rewrite(&config, |current| {
+                // A config that is as it was already (an undo that could not be finished put it back, and is said again) has nothing to put back and nothing of anybody's to keep a copy of.
+                if current.is_some_and(|current| current.trim_start_matches('\u{feff}') == text.trim_start_matches('\u{feff}')) {
+                    return Ok(None);
+                }
                 if let Some(current) = current
                     && !is_what_the_import_left(current, after.as_deref())
                 {
@@ -1729,7 +1736,10 @@ fn undo_recorded(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
             // The look was there before the import, and the config that is back may choose it, or may not: either way the person had it, and has it back as it was.
             match crate::atomic_file::write(&file, old.as_bytes(), crate::atomic_file::Mode::Usual) {
                 Ok(()) => said.push(format!("The look {} is as it was before the import.", crate::install::shown(&file))),
-                Err(error) => left.push(format!("The look {} could not be put back: {}.", crate::install::shown(&file), crate::io_words::why_at(&file, &error))),
+                Err(error) => {
+                    left.push(format!("The look {} could not be put back: {}.", crate::install::shown(&file), crate::io_words::why_at(&file, &error)));
+                    colours_stuck = true;
+                }
             }
         } else if still_chosen {
             said.push(format!("The look {} is left as it is: the settings file that is back chooses it.", crate::install::shown(&file)));
@@ -1744,8 +1754,11 @@ fn undo_recorded(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
             }
         }
     }
-    // What was kept for the undo goes with it: one that stays would run the undo again, and say that it had put the settings file back once more.
-    if let Err(error) = std::fs::remove_file(&record_path)
+    // What was kept for the undo goes with it: one that stays would run the undo again, and say that it had put the settings file back once more. It stays, on purpose, where the colours that the look
+    // had cannot be put back: they are in it and nowhere else, and the undo said again finds the settings file back and writes them.
+    if colours_stuck {
+        left.push("What was kept for the undo stays, so that the undo said again puts the look back.".to_string());
+    } else if let Err(error) = std::fs::remove_file(&record_path)
         && error.kind() != std::io::ErrorKind::NotFound
     {
         left.push(format!("What was kept for the undo is still there ({}), so the undo would run again.", crate::io_words::why_at(&record_path, &error)));
