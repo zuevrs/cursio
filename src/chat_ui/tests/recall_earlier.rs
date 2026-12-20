@@ -93,3 +93,51 @@ fn a_thread_that_has_only_the_earlier_words_has_said_nothing_itself_and_the_firs
     }
     assert!(full.said_here() && !kept(&full).contains(&"x"), "the earlier word left first");
 }
+
+/// Two chips as the window keeps them, in a folder of this test's own that is the person's alone, and the block of words that the agent was given for them, written down as sent.
+#[cfg(unix)]
+fn sent_chips() -> (std::path::PathBuf, Vec<String>, String) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = crate::testkit::scratch::fresh("recall-cited");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut paths = Vec::new();
+    for (name, text) in [("rc01", "Move the tables first."), ("rc02", "Step 3: drop the old views.")] {
+        let path = dir.join(format!("citation-{name}.json"));
+        let cited = crate::cited::Cited { whose: crate::cited::Whose::Reply, text: text.to_string(), comment: "why?".to_string() };
+        std::fs::write(&path, cited.file_text(serde_json::json!({"v": 1, "session": "s1"}))).unwrap();
+        paths.push(path.to_string_lossy().into_owned());
+    }
+    let block = crate::cited::block_of(&paths.iter().map(|path| crate::cited::read_file(path).expect("a chip")).collect::<Vec<_>>());
+    crate::cited::sent::remember(&paths.iter().map(String::as_str).collect::<Vec<_>>(), &block, &dir);
+    (dir, paths, block)
+}
+
+#[cfg(unix)]
+#[test]
+fn an_earlier_prompt_that_cited_passages_comes_back_as_its_words_and_its_chips_and_its_own_copy_is_not_listed_twice() {
+    let (dir, paths, block) = sent_chips();
+    // The record of the session says the words and the block of words that the agent was given; the words that were typed are the message, and the chips are its files.
+    let (words, files) = crate::chat_ui::recall_earlier::brought_back(format!("look at these\n\n{block}"), &dir);
+    assert_eq!((words.as_str(), &files), ("look at these", &paths));
+    assert_eq!(crate::chat_ui::recall_earlier::brought_back("fix the build".into(), &dir), ("fix the build".to_string(), Vec::new()), "what was typed with no passages is as it was");
+    let mut recall = Recall::default();
+    recall.seed_older_with(&[("old".to_string(), Vec::new()), (words.clone(), files.clone())]);
+    assert_eq!(kept(&recall), ["old", "look at these"]);
+    assert_eq!(recall.older("", 0).as_deref(), Some("look at these"));
+    assert_eq!(recall.files(), paths, "the arrow brings the chips with the words");
+    // The Thread said it itself: its copy is the newer and the one that the record tells again is not put below it.
+    let mut own = Recall::default();
+    own.push("look at these", &paths);
+    own.seed_older_with(&[(words, files)]);
+    assert_eq!(kept(&own), ["look at these"], "it is one message");
+}
+
+#[test]
+fn chips_with_no_words_are_one_message_by_their_files_and_none_at_all_is_none() {
+    let mut recall = Recall::default();
+    let one = vec!["citation-aa.json".to_string()];
+    let two = vec!["citation-bb.json".to_string()];
+    recall.seed_older_with(&[(String::new(), one.clone()), (String::new(), one.clone()), (String::new(), two.clone()), ("  ".to_string(), Vec::new())]);
+    assert_eq!(recall.said.len(), 2, "the same chips are one message, others are another, and nothing is none");
+    assert_eq!((recall.said[0].files.clone(), recall.said[1].files.clone()), (one, two));
+}

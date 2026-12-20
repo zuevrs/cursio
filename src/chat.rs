@@ -2456,6 +2456,15 @@ const MOST_FILED_CALLS: usize = 400;
 /// The most calls that update the to-do list that a log tells apart (`ChatLog::hushes`): a Thread of more of them shows the rest as the calls they are.
 const MOST_HUSHED: usize = 4096;
 
+/// A message of the person that a preview says: where the passages that this computer sent are the block of words that the agent was given, they stand as the chips of the message and the words
+/// are the person's own, as the replay that takes the row's place tells them (`cited::sent`), so that the row is the same one when the agent is up.
+fn preview_user(text: String, context: &std::path::Path) -> Item {
+    match crate::cited::sent::restore(&text, context) {
+        Some(back) => Item::User { text: back.words, queued: false, files: back.files },
+        None => Item::User { text, queued: false, files: Vec::new() },
+    }
+}
+
 /// Where each of the rows `shown` stands among the rows `now`, by what it says (the words of a message of the person, the words of the agent),
 /// found from the END: the nearest row of `now` before the place of the row that follows it that says the same. A row that says what no row of
 /// `now` does, and a row that is no words, has none.
@@ -3770,10 +3779,8 @@ impl ChatLog {
             return;
         }
         let told_at = rows.iter().enumerate().filter_map(|(ix, row)| row.at.map(|at| (ix, at))).collect();
-        self.items = rows
-            .into_iter()
-            .map(|row| if row.user { Item::User { text: row.text, queued: false, files: Vec::new() } } else { Item::Said(row.text) })
-            .collect();
+        let context = context_dir();
+        self.items = rows.into_iter().map(|row| if row.user { preview_user(row.text, &context) } else { Item::Said(row.text) }).collect();
         self.told_at = told_at;
         // What was said before is the session's own history, and a turn that stands open at its end is not the one that goes on.
         self.history = self.items.len();

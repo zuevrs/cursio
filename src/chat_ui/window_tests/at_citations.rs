@@ -293,3 +293,20 @@ fn a_chip_whose_passage_is_not_in_the_thread_says_so_and_shows_nothing_in_its_pl
     });
     assert_eq!(made_of(&path).cited.text, "forty-two", "the chip still holds the words as they were picked");
 }
+
+#[gpui_kit::test]
+fn a_comment_written_while_the_list_is_at_the_passage_leaves_back_with_the_keyboard_on_the_chip_as_it_is_now(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = opened(cx);
+    quote(cx, handle, &view, "forty-two", 0.1);
+    let before = chips(cx, &view)[0].clone();
+    cx.update(|cx| view.update(cx, |view, cx| view.jump_to_cite(&before, cx)));
+    cx.update(|cx| assert!(view.read(cx).cite_returns(), "the list was taken to the passage"));
+    // The comment is written with the list still there: a chip with another comment is another file.
+    comment(cx, handle, 0, "written while away");
+    let after = chips(cx, &view)[0].clone();
+    assert_ne!(after, before, "the chip is another file now");
+    assert_eq!(made_of(&after).cited.comment, "written while away");
+    let back = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.cite_back(window, cx))).unwrap();
+    assert!(back, "Back was this one's");
+    cx.update_window(handle, |_, window, _| assert_eq!(crate::controls::stop_here(window).as_deref(), Some("chat-cite-0"), "the keyboard is on the chip that was pressed, as it stands now")).unwrap();
+}

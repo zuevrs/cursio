@@ -267,7 +267,9 @@ impl ChatView {
             self.files.remove(at);
             self.draft_edited = true;
             self.draft_save_now(cx);
-            return Some(self.files[if twin > at { twin - 1 } else { twin }].path.clone());
+            let merged = self.files[if twin > at { twin - 1 } else { twin }].path.clone();
+            self.cite_from_follows(path, &merged);
+            return Some(merged);
         }
         let tip = with.words().tip;
         let file = &mut self.files[at];
@@ -277,9 +279,20 @@ impl ChatView {
         if let Some(pill) = file.pill.as_mut() {
             pill.tip = Some(tip);
         }
+        self.cite_from_follows(path, &text);
         self.draft_edited = true;
         self.draft_save_now(cx);
         Some(text)
+    }
+
+    /// The chip that Back gives the keyboard to is the chip that was pressed, and a comment written while the list is away from the field makes that chip another file: Back goes to the chip as it
+    /// stands now (`from` is the file that it was, `to` the one it is).
+    fn cite_from_follows(&mut self, from: &str, to: &str) {
+        if let Some(back) = self.cite_from.as_mut()
+            && back.chip.as_deref() == Some(from)
+        {
+            back.chip = Some(to.to_string());
+        }
     }
 
     /// A press on a chip of a citation, in the field or in a message that was sent: the passage is shown where it was said. In this Thread the list goes to it and it is lit, and where the list stood

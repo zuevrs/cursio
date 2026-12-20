@@ -893,6 +893,15 @@ fn images_dir() -> std::path::PathBuf {
     crate::kept_pictures::images_dir()
 }
 
+/// `more` put after the files of a message that was told again, each of them once: the same chips are not a second set of chips however often their block is told.
+fn add_files(files: &mut Vec<String>, more: Vec<String>) {
+    for file in more {
+        if !files.contains(&file) {
+            files.push(file);
+        }
+    }
+}
+
 /// The file that the picture of an `image` block is kept in. A picture is kept only if it says that it is a kind that is shown as it is
 /// (a drawing can ask for more files, and so is not), is base64, is not empty and weighs no more than `MOST_IMAGE`.
 fn kept_picture(content: &Value) -> Option<std::path::PathBuf> {
@@ -1769,6 +1778,19 @@ impl Transcript {
             return draws;
         }
         let words = matches!(content.and_then(|content| text(content, "type")), Some("text") | None);
+        // The passages that this computer sent as the chips of the message come back as the block of words that the agent was given, and are the chips again, not words (`cited::sent`: only a block that
+        // was written down as sent, from files that make it still). A chunk that is nothing but the block is the rest of the message that stands before it, as a picture is (the engine sends it right
+        // after the person's words, in the same prompt), whether or not the chunks name their message; one that has words with it goes on as those words, and the files are put on the message below.
+        let mut piece = piece;
+        let mut chips = Vec::new();
+        if words && let Some(back) = crate::cited::sent::restore(&piece, &crate::chat::context_dir()) {
+            if back.words.trim().is_empty() {
+                add_files(&mut self.asked.get_or_insert((id, String::new(), Vec::new())).2, back.files);
+                return draws;
+            }
+            piece = back.words;
+            chips = back.files;
+        }
         // The context that an agent writes at the head of its own sessions, where its card says so (`VendorAcpQuirks::is_replay_preamble`: Gemini CLI's), is no message of the person, and with no id on
         // its chunks it would be glued to the words of the first message that is. Seeing it says whose replay this is.
         if words && self.quirks.is_some_and(|card| card.is_replay_preamble(&piece)) {
@@ -1794,15 +1816,21 @@ impl Transcript {
         // The standing instructions that went before the person's words, as a block of their own (`system_paragraph::first_turn_note`), are no message of the person: the block that
         // begins a message and begins with the note is left out, and the words that follow it are the message. A later block that says the same words is part of what was said. An agent that tells the two
         // blocks of the first prompt as ONE chunk (pi's adapter, with no separator at all: b4360) is cut at the last line of the note, and what follows that line is the message.
-        let mut piece = piece;
         if words && super::system_paragraph::begins_with_the_note(&piece) && self.asked.as_ref().is_none_or(|(_, said, files)| said.is_empty() && files.is_empty()) {
             let after = super::system_paragraph::after_the_note(&piece).filter(|rest| !rest.trim().is_empty()).map(str::to_string);
             match after {
                 Some(rest) => piece = rest,
-                None => return draws,
+                None => {
+                    // The note stood alone with the block that went after it: what is left of the message is its chips.
+                    if !chips.is_empty() {
+                        add_files(&mut self.asked.get_or_insert((id, String::new(), Vec::new())).2, chips);
+                    }
+                    return draws;
+                }
             }
         }
-        let (_, said, _) = self.asked.get_or_insert((id, String::new(), Vec::new()));
+        let (_, said, files) = self.asked.get_or_insert((id, String::new(), Vec::new()));
+        add_files(files, chips);
         // What is not words (a picture, a file) is on a line of its own.
         if !said.is_empty() && !words {
             said.push('\n');
@@ -1819,7 +1847,15 @@ impl Transcript {
     /// What the user said, as far as it was told, as one message.
     pub fn whole_asked(&mut self) -> Vec<Draw> {
         match self.asked.take() {
-            Some((_, said, files)) if !said.trim().is_empty() || !files.is_empty() => {
+            Some((_, said, mut files)) if !said.trim().is_empty() || !files.is_empty() => {
+                // A block that was told in pieces, so that no one chunk held all of it, is the chips again as well (`user_chunk`): the files that a chunk gave already are not given twice.
+                let said = match crate::cited::sent::restore(&said, &crate::chat::context_dir()) {
+                    Some(back) => {
+                        add_files(&mut files, back.files);
+                        back.words
+                    }
+                    None => said,
+                };
                 // A new turn begins: drop ended tools from prior turns so a long session replay
                 // does not hit the per-turn MOST_TOOLS cap across the whole conversation.
                 self.tools.retain(|_, tool| !tool.ended);

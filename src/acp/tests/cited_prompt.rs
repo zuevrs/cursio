@@ -180,3 +180,29 @@ fn a_file_that_is_no_citation_or_has_grown_is_not_told_as_one() {
         let _ = std::fs::remove_file(file);
     }
 }
+
+#[test]
+#[cfg(unix)]
+fn the_block_that_goes_is_written_down_and_the_session_told_again_has_its_chips_back() {
+    let first = chip(&passage(Whose::Reply, "Words that the agent tells again.", "why?"));
+    let second = chip(&passage(Whose::Plan, "Step 2 of the plan that the agent tells again.", ""));
+    let mut talk = up_idle();
+    talk.says(chat::Input::Say { text: "look at these".into(), files: vec![first.clone(), second.clone()] });
+    let sent = prompts(&talk);
+    let blocks = sent[0].as_array().expect("blocks");
+    assert_eq!(blocks.len(), 2, "{sent:?}");
+    // The agent keeps what it was given and tells it again, a chunk for each block of the prompt, as the agents do.
+    let mut transcript = Transcript::default();
+    let mut draws: Vec<Draw> = blocks.iter().flat_map(|block| transcript.update(&json!({"sessionUpdate": "user_message_chunk", "messageId": "m1", "content": block}))).collect();
+    draws.extend(transcript.whole_asked());
+    assert!(matches!(draws.as_slice(), [Draw::Asked(words, files)] if words == "look at these" && files == &vec![first.clone(), second.clone()]), "{draws:?}");
+    // The same words that a person typed, with the files of no chip, are not turned into any.
+    let typed = text_of(&blocks[1]);
+    let mut transcript = Transcript::default();
+    let mut draws: Vec<Draw> = transcript.update(&json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": typed.replace("Words that", "Words which")}}));
+    draws.extend(transcript.whole_asked());
+    assert!(matches!(draws.as_slice(), [Draw::Asked(words, files)] if words.contains("Words which") && files.is_empty()), "{draws:?}");
+    for file in [&first, &second] {
+        let _ = std::fs::remove_file(file);
+    }
+}

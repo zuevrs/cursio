@@ -223,3 +223,40 @@ fn a_step_that_the_thread_does_not_say_any_more_shows_nothing_arms_no_back_and_l
 fn draft_of(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (String, std::ops::Range<usize>, Vec<String>) {
     cx.update(|cx| (view.read(cx).draft(cx), view.read(cx).composer.read(cx).selected_range(), view.read(cx).attached()))
 }
+
+#[gpui_kit::test]
+fn a_message_that_the_agent_tells_again_with_its_chips_has_each_go_to_its_step_and_back_leaves_the_field_with_the_keyboard(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = plan_thread(cx);
+    write(cx, handle, &view, "I agree but for two steps");
+    let files = two_commented_steps(cx, handle, &view);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.send(window, cx))).unwrap();
+    cx.run_until_parked();
+    // The agent is started again and tells the session from its beginning: the plan, then the message with the chips that were put back where its block of words stood (`cited::sent`), then what the agent
+    // said to it. The rows are made again, and every chip is the file that it was.
+    let mut again = vec![Event::Reset];
+    again.extend(plan_events());
+    again.push(Event::User { text: "I agree but for two steps".into(), queued: false, files: files.clone() });
+    again.push(Event::Said { text: "Understood.".into(), fresh: true });
+    again.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&again, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+    });
+    cx.run_until_parked();
+    let ix = cx.update(|cx| terminal.read(cx).chat().expect("a Thread").items.iter().rposition(|item| matches!(item, Item::User { .. }))).expect("the message is there");
+    let told = cx.update(|cx| terminal.read(cx).chat().and_then(|log| log.items.get(ix).cloned()));
+    assert!(matches!(&told, Some(Item::User { files: held, .. }) if *held == files), "the message stands with both chips and no block of words: {told:?}");
+    forget_told();
+    for (at, number) in [(1, 8), (0, 2)] {
+        assert!(!cx.update(|cx| view.read(cx).cite_returns()), "nothing took the list anywhere yet");
+        press_sent_chip(cx, handle, ix, at);
+        cx.update(|cx| {
+            let view = view.read(cx);
+            assert_eq!((view.lit_item(), view.hit_word(), view.hit_nth()), (Some(1), lead(number).as_str(), 0), "chip {at} goes to step {number} of the plan that was told again");
+            assert!(view.cite_returns(), "Back has somewhere to put the list");
+        });
+        assert!(cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.cite_back(window, cx))).unwrap(), "Back was this one's");
+        cx.update_window(handle, |_, window, cx| assert!(view.read(cx).focus.is_focused(window), "the keyboard is in the field again")).unwrap();
+    }
+    assert!(said_so().is_empty(), "nothing of this was said to the agent");
+}

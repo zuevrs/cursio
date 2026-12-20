@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use std::io::Read as _;
 use std::path::Path;
 
+pub mod sent;
+
 /// The first word of the name of a chip's file (`citation-3fa2.json`): `Kind::word` says the same.
 pub const WORD: &str = "citation";
 /// How many letters of a passage go along. A passage that is longer is for the person to cut, and the window says so.

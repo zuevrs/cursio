@@ -1484,7 +1484,11 @@ impl Engine {
             message.files.iter().filter(|path| crate::cited::is_file(path, &context)).filter_map(|path| crate::cited::read_file(path).map(|one| (path, one))).collect();
         if !cites.is_empty() {
             let all: Vec<crate::cited::Cited> = cites.iter().map(|(_, one)| one.clone()).collect();
-            blocks.push(json!({"type": "text", "text": crate::cited::block_of(&all)}));
+            let block = crate::cited::block_of(&all);
+            // Where it was sent from is written down with the block, so that the session told again from the agent's own record puts the chips back where the block stands (`cited::sent`).
+            let made_of: Vec<&str> = cites.iter().take(crate::cited::MOST_BLOCK).map(|(path, _)| path.as_str()).collect();
+            crate::cited::sent::remember(&made_of, &block, &context);
+            blocks.push(json!({"type": "text", "text": block}));
         }
         // The pictures of one message share what a message holds of them (`dialect::MOST_PICTURES`): the first that fit go inside, the rest as links.
         for (at, path) in message.files.iter().enumerate().filter(|(_, path)| !annotate::is_file(path, &context) && !reviews.iter().any(|(told, _)| told == path) && !cites.iter().any(|(told, _)| told == path)) {

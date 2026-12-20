@@ -56,6 +56,8 @@ mod picture_sent_smaller;
 mod annotations;
 // The passages of the Thread that the person picked and wrote something about go to the agent as ONE block of words after their own.
 mod cited_prompt;
+// A session that an agent tells again puts the chips back where the block of passages stands, for a block that this computer sent and for no other text.
+mod replay_citations;
 mod send_now_compact;
 mod folder_removed;
 // The folders that a Project keeps beside its own, given to a Thread by the ids on its line and told back by what the engine did (`project_folders`).

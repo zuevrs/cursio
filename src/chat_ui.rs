@@ -995,17 +995,26 @@ impl Recall {
         self.chips.iter().rev().find(|(kept, _)| kept == words).map_or(&[][..], |(_, chips)| chips.as_slice())
     }
 
+    /// `seed_older_with` for words alone, which is how the tests of the list put them.
+    #[cfg(test)]
+    fn seed_older(&mut self, older: &[String]) {
+        let older: Vec<(String, Vec<String>)> = older.iter().map(|text| (text.clone(), Vec::new())).collect();
+        self.seed_older_with(&older);
+    }
+
     /// What was typed in the project's earlier sessions (`sessions::earlier_prompts`, `older` is OLDEST first) goes below what this Thread said: at the old end of the
     /// list, each once, and none that this Thread said itself (that one is the newer, and stays where it is). The list keeps to `MOST_RECALLED`: the old ones give way
-    /// first, and what the Thread said is never pushed out by them. Where the arrows stand is the same message after it as before.
-    fn seed_older(&mut self, older: &[String]) {
+    /// first, and what the Thread said is never pushed out by them. Where the arrows stand is the same message after it as before. A message that cited passages comes with its chips as
+    /// its files, as the session's own record holds them (`cited::sent`); one with the same words as a message that stands in the list is not put twice, and of one with no words the files say which it is.
+    fn seed_older_with(&mut self, older: &[(String, Vec<String>)]) {
         let mut put: Vec<chat::Message> = Vec::new();
-        for text in older {
+        for (text, files) in older {
             let text = text.trim();
-            if text.is_empty() || self.said.iter().chain(put.iter()).any(|said| said.text == text) {
+            let same = |said: &chat::Message| said.text == text && (!text.is_empty() || said.files == *files);
+            if (text.is_empty() && files.is_empty()) || self.said.iter().chain(put.iter()).any(same) {
                 continue;
             }
-            put.push(chat::Message { text: text.to_string(), files: Vec::new() });
+            put.push(chat::Message { text: text.to_string(), files: files.clone() });
         }
         let room = MOST_RECALLED.saturating_sub(self.said.len());
         if put.len() > room {

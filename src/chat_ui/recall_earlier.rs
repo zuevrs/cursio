@@ -52,13 +52,30 @@ impl ChatView {
         let Some((product, folder)) = self.earlier_source(cx) else { return };
         let Some(homes) = homes_for(&folder) else { return };
         cx.spawn(async move |this, cx| {
-            let found = cx.background_executor().spawn(async move { sessions::earlier_prompts(product, &folder, &homes, MOST_RECALLED) }).await;
+            let found = cx
+                .background_executor()
+                .spawn(async move {
+                    let context = crate::chat::context_dir();
+                    let prompts = sessions::earlier_prompts(product, &folder, &homes, MOST_RECALLED);
+                    prompts.into_iter().map(|prompt| brought_back(prompt.text, &context)).collect::<Vec<_>>()
+                })
+                .await;
             let _ = this.update(cx, |this, _| {
                 // They came newest first; the list is oldest first.
-                let oldest_first: Vec<String> = found.into_iter().rev().map(|prompt| prompt.text).collect();
-                this.recall.seed_older(&oldest_first);
+                let oldest_first: Vec<(String, Vec<String>)> = found.into_iter().rev().collect();
+                this.recall.seed_older_with(&oldest_first);
             });
         })
         .detach();
+    }
+}
+
+/// What an earlier prompt brings back to the draft: its words and no files. Where the record of the session also holds the block that told the
+/// agent of passages cited on this computer (`cited::sent`), the person's own words come back with the chips of those passages as files, as the
+/// message was before it was sent, and so match the Thread's own copy of it, which is then not listed twice.
+pub(in crate::chat_ui) fn brought_back(text: String, context: &Path) -> (String, Vec<String>) {
+    match crate::cited::sent::restore(&text, context) {
+        Some(back) => (back.words, back.files),
+        None => (text, Vec::new()),
     }
 }
