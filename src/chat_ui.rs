@@ -2131,6 +2131,9 @@ pub struct ChatView {
     link_ears: late_links::Ears,
     pub(crate) draft_task: Option<gpui_kit::Task<()>>,
     draft_keys: Vec<String>,
+    /// The draft of this Thread was written whole, with the messages that wait in its queue in front, for the form switch that is about to let it go (`keep_waiting_for_switch`): what the Thread saves of its
+    /// own field is not written over it, until the switch is over (`let_go_of_kept_waiting` where it was not made).
+    draft_kept_for_switch: bool,
     /// What the pane's book of sent messages keeps in its file, and what was looked at of it (`unsent.rs`).
     unsent: unsent::Unsent,
     /// The one message of this Thread that waits for a moment the person chose, and what was looked at of its file (`later_send.rs`).
@@ -3015,6 +3018,7 @@ impl ChatView {
             link_ears: late_links::Ears::default(),
             draft_task: None,
             draft_keys: Vec::new(),
+            draft_kept_for_switch: false,
             unsent: unsent::Unsent::default(),
             at_time: later_send::Kept::default(),
             draft_edited: false,

@@ -19,6 +19,8 @@ mod draft_front_paths;
 mod waiting_carry_order;
 // The same, for what the draft held: its words to the byte, its chips on the same letters, the pictures that a message placed in its words as chips at their places, and every file.
 mod waiting_carry_exact;
+// The same, whole or not at all: more than a draft holds, or a folder that cannot be written, is a refusal that leaves every file as it was, and the same press goes through once the cause is gone.
+mod waiting_carry_whole;
 mod prompt_walk;
 // The Thread's words in the language of the window: the text that a const holds, a sentence with holes, a counted noun, and the names that never stand behind the language.
 mod language_thread_words;

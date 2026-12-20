@@ -10,6 +10,16 @@ fn pane_draft_key(machine: &str, pane: u32) -> String {
     format!("chat-pane:{machine}:{pane}")
 }
 
+/// The keys that the messages that waited are written under: the session's where it is known, and the number of the pane `pane` (`ChatView::carry_waiting_messages`).
+fn keys_for_waiting(machine: &str, pane: u32, session: Option<&str>) -> Vec<String> {
+    let mut keys: Vec<String> = Vec::new();
+    if let Some(session) = session.filter(|session| !session.is_empty()) {
+        keys.push(format!("chat-session:{machine}:{session}"));
+    }
+    keys.push(pane_draft_key(machine, pane));
+    keys
+}
+
 /// The keys that the draft of a Thread is read by, in the order that they are read: the one that carries the number of its pane first, then the session's. Two Threads that went back to the same session
 /// write the key of the session as well as their own, and the one that wrote it last had it: read first, it gave the words and the files of that Thread to both. What stands under the number of a pane is what that
 /// pane wrote; a pane that has nothing under its number (a pane that is new, where a session is taken up) finds what the session was left with, as it did.
@@ -811,32 +821,66 @@ impl ChatView {
         let _ = crate::scrollsave::write_chat_draft_in(&state_dir, &keys, &draft);
     }
 
-    /// The messages that the agent of the Thread in a pane held in its own queue when a switch broke its turn off (`waiting`: the words and the files of each, in the order they were
-    /// sent) go into the draft of the pane `to`, which takes the place of the Thread, IN FRONT of what the draft holds, a paragraph for each: the queue ended with the adapter that the pane
-    /// ran, and a stop gives the same words back in the field (`dropped_queue`), so what a person sent while the agent was busy is not lost with the switch. A file is attached once. The
-    /// draft is written under the keys that the Thread reads it by, the session's as well where the session is known (`carry_screen_words`), and the Thread that comes back finds the words
-    /// in its field where it finds any draft. What the draft holds is read the way a Thread reads its own (`own_first`): the number of the pane, which `carry_draft` has just put this Thread's words under,
-    /// before the session's key, which a Thread of the same session that wrote it later holds the words of.
+    /// The messages that the agent of the Thread in a pane held in its own queue when a switch breaks its turn off (`waiting`: the words and the files of each, in the order they were
+    /// sent) go into the draft of the pane `to`, IN FRONT of what the draft holds, a paragraph for each: the queue ends with the adapter that the pane ran, and a stop gives the same words back
+    /// in the field (`dropped_queue`), so what a person sent while the agent was busy is not lost with the switch. A file is attached once. The draft is written under the keys that the Thread
+    /// reads it by, the session's as well where the session is known (`carry_screen_words`), and the Thread that comes back finds the words in its field where it finds any draft. What the draft holds
+    /// is read the way a Thread reads its own (`own_first`): the number of the pane before the session's key, which a Thread of the same session that wrote it later holds the words of.
     ///
     /// The messages come back as `take_back_waiting` has them (`merged_waiting`): the indent of the first line of a message is kept, and a picture that a message placed in its words is a chip at its place. What
-    /// the draft holds stays as it was, to the byte, and its chips and the places of its words move on with what came in front of them (`draft_waiting::put_first`). Nothing is written where nothing came,
-    /// and a draft that cannot be written is left as it was.
-    pub(crate) fn carry_waiting_messages(machine: &str, to: u32, session: Option<&str>, waiting: &[(String, Vec<String>)]) {
+    /// the draft holds stays as it was, to the byte, and its chips and the places of its words move on with what came in front of them (`draft_waiting::put_first`).
+    ///
+    /// These words are the one copy of the messages that outlives the Thread, so they are written whole or not at all (`write_chat_draft_whole_in`): where the words and the messages together are more than a draft
+    /// holds, or a folder cannot be written, nothing is cut and nothing is left half done (`NotKept`), and the draft that was there is as it was. `Ok(true)` is that they were written, `Ok(false)` that
+    /// nothing came to be put in front (every message blank, with no file) and nothing was.
+    pub(crate) fn carry_waiting_messages(machine: &str, to: u32, session: Option<&str>, waiting: &[(String, Vec<String>)]) -> Result<bool, crate::scrollsave::NotKept> {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
-            return;
+            return Ok(false);
         };
-        let mut keys: Vec<String> = Vec::new();
-        if let Some(session) = session.filter(|session| !session.is_empty()) {
-            keys.push(format!("chat-session:{machine}:{session}"));
-        }
-        keys.push(pane_draft_key(machine, to));
+        let keys = keys_for_waiting(machine, to, session);
         let saved = crate::scrollsave::read_chat_draft_in(&state_dir, &own_first(&keys)).unwrap_or_default();
+        Self::keep_waiting_in(&state_dir, &keys, saved, waiting)
+    }
+
+    /// `carry_waiting_messages` for the draft that this Thread holds in its field, before the Thread is let go of: the messages that wait are put in front of it and written under every key the Thread
+    /// saves its words by (and the session's and the pane `pane`'s), so that a form switch can be refused while nothing is lost (`Workspace::switch_form_with`). What the Thread saves of its own field as it
+    /// goes is the same words without the messages, and does not take the place of these (`draft_kept_for_switch`). The edits of the messages of the conversation that is left are not carried, as `carry_draft`
+    /// has them. Where the draft is not written (`NotKept`) nothing was changed, the Thread included.
+    pub(crate) fn keep_waiting_for_switch(&mut self, machine: &str, pane: u32, session: Option<&str>, waiting: &[(String, Vec<String>)], cx: &App) -> Result<(), crate::scrollsave::NotKept> {
+        let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
+            return Ok(());
+        };
+        let mut keys = keys_for_waiting(machine, pane, session);
+        for key in self.draft_keys_all(cx) {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        let mut live = self.draft_now(cx);
+        live.edits.clear();
+        live.open_edit = None;
+        if Self::keep_waiting_in(&state_dir, &keys, live, waiting)? {
+            self.draft_kept_for_switch = true;
+        }
+        Ok(())
+    }
+
+    /// The switch that `keep_waiting_for_switch` was made for did not let go of the Thread: it goes on with its own words again, written as they stand in its field now.
+    pub(crate) fn let_go_of_kept_waiting(&mut self, cx: &App) {
+        if std::mem::take(&mut self.draft_kept_for_switch) {
+            self.draft_save_now(cx);
+        }
+    }
+
+    /// `waiting` put in front of `saved` and written whole under `keys` (`carry_waiting_messages`).
+    fn keep_waiting_in(state_dir: &std::path::Path, keys: &[String], saved: crate::scrollsave::ChatDraft, waiting: &[(String, Vec<String>)]) -> Result<bool, crate::scrollsave::NotKept> {
         let (words, places) = merged_waiting(waiting);
         let files: Vec<String> = waiting.iter().flat_map(|(_, files)| files.iter().cloned()).collect();
         let Some(draft) = draft_waiting::put_first(saved, &words, placing::chips_of(&places), &files) else {
-            return;
+            return Ok(false);
         };
-        let _ = crate::scrollsave::write_chat_draft_in(&state_dir, &keys, &draft);
+        crate::scrollsave::write_chat_draft_whole_in(state_dir, keys, &draft)?;
+        Ok(true)
     }
 
     /// What the field tells of a change, and what is read again where the library told nobody (`composer_settle`, `composer_let_go`): the field is empty or not, the draft is to be
@@ -934,6 +978,9 @@ impl ChatView {
     }
 
     pub(crate) fn draft_save_now(&self, cx: &App) {
+        if self.draft_kept_for_switch {
+            return;
+        }
         let keys = self.draft_keys_all(cx);
         let draft = self.draft_now(cx);
         if let Some(state_dir) = crate::scrollsave::draft_state_dir() {
@@ -944,6 +991,9 @@ impl ChatView {
     /// The same words saved at a pause in the typing: taken here, written by the thread of the drafts (`scrollsave::later`), so that a disk that is busy with something else does not
     /// hold the next key up. Whatever reads or takes away a draft waits for it first, and `draft_save_now` (the field is let go of, the tab is closed, the window ends) has it on the disk when it returns.
     fn draft_save_later(&self, cx: &App) {
+        if self.draft_kept_for_switch {
+            return;
+        }
         let keys = self.draft_keys_all(cx);
         let draft = self.draft_now(cx);
         if let Some(state_dir) = crate::scrollsave::draft_state_dir() {

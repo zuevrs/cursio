@@ -30,7 +30,7 @@ fn carried(label: &str, saved: &ChatDraft, waiting: &[(&str, &[&str])]) -> ChatD
     let dir: &Path = drafts.path();
     write_chat_draft_in(dir, &[SESSION.to_string(), pane(61)], saved).unwrap();
     ChatView::carry_draft("", 61, 71);
-    ChatView::carry_waiting_messages("", 71, Some("exact"), &waited(waiting));
+    ChatView::carry_waiting_messages("", 71, Some("exact"), &waited(waiting)).expect("the messages are kept");
     read_chat_draft_in(dir, &[pane(71)]).expect("a draft is under the pane")
 }
 
@@ -105,7 +105,7 @@ fn messages_that_bring_nothing_write_nothing_under_any_key() {
     let (own, other) = (words("words of the pane", &["/w/a.txt"]), words("words of another thread of the session", &["/w/b.txt"]));
     write_chat_draft_in(dir, &[SESSION.to_string()], &other).unwrap();
     write_chat_draft_in(dir, &[pane(71)], &own).unwrap();
-    ChatView::carry_waiting_messages("", 71, Some("exact"), &waited(&[("", &[]), ("   ", &[])]));
+    ChatView::carry_waiting_messages("", 71, Some("exact"), &waited(&[("", &[]), ("   ", &[])])).expect("the messages are kept");
     assert_eq!(read_chat_draft_in(dir, &[pane(71)]), Some(own));
     assert_eq!(read_chat_draft_in(dir, &[SESSION.to_string()]), Some(other), "the key of the session is another thread's and is not written for nothing");
 }

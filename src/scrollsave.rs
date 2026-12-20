@@ -620,6 +620,62 @@ fn write_chat_draft_now(state: &Path, keys: &[String], draft: &ChatDraft) -> std
     Ok(())
 }
 
+/// Why a draft was not kept whole (`write_chat_draft_whole_in`). Nothing was written, or what was written is put back as it was.
+#[derive(Debug)]
+pub enum NotKept {
+    /// What the draft holds is more than a draft file takes (`DRAFT_MAX_BYTES` of words, `DRAFT_FILE_MAX_BYTES` for the file). The other writers cut what does not fit; this one does not.
+    TooMuch,
+    /// A file could not be read to be kept as it was, or could not be written: what the disk said.
+    Failed(std::io::Error),
+}
+
+/// Whether `write_chat_draft_in` writes `draft` as it is, with none of its words, chips, files or edits cut to fit (`fitted_draft`). The mark of what stood in front (`Front`) is a help to a reader and is
+/// not counted: a draft that has lost only that has lost nothing.
+pub fn is_kept_whole(draft: &ChatDraft) -> bool {
+    fitted_draft(draft).is_ok_and(|fit| fit.text == draft.text && fit.files == draft.files && fit.chips == draft.chips && fit.edits == draft.edits && fit.open_edit == draft.open_edit)
+}
+
+/// `write_chat_draft_in` for a draft whose words are the only copy of messages that were sent (the ones that waited in the queue of a Thread that is let go of, `ChatView::carry_waiting_messages`):
+/// it is written whole under every key or not at all, and what a key held is never given up before the draft is whole in all of them. A draft that is more than a file takes is refused as it is, where the
+/// other writers cut it (`NotKept::TooMuch`; the limits stay as they are). A key that cannot be written puts the keys that were written before it back as they were (a file that was not there is not there),
+/// so that no key holds the messages while the Thread that has them goes on. A file that is there and cannot be read is not written over: what it holds could not be put back. A draft with nothing in
+/// it writes nothing and takes nothing away.
+pub fn write_chat_draft_whole_in(state: &Path, keys: &[String], draft: &ChatDraft) -> Result<(), NotKept> {
+    later::settle();
+    if draft.is_empty() {
+        return Ok(());
+    }
+    if !is_kept_whole(draft) {
+        return Err(NotKept::TooMuch);
+    }
+    let keys: Vec<&String> = keys.iter().filter(|key| !key.is_empty()).collect();
+    let mut held: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::with_capacity(keys.len());
+    for key in &keys {
+        let target = draft_path(state, key);
+        match fs::read(&target) {
+            Ok(bytes) => held.push((target, Some(bytes))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => held.push((target, None)),
+            Err(error) => return Err(NotKept::Failed(error)),
+        }
+    }
+    for (at, key) in keys.iter().enumerate() {
+        if let Err(error) = write_chat_draft_now(state, std::slice::from_ref(*key), draft) {
+            for (target, bytes) in &held[..at] {
+                match bytes {
+                    Some(bytes) => {
+                        let _ = crate::atomic_file::write_quick(target, bytes, crate::atomic_file::PRIVATE);
+                    }
+                    None => {
+                        let _ = fs::remove_file(target);
+                    }
+                }
+            }
+            return Err(NotKept::Failed(error));
+        }
+    }
+    Ok(())
+}
+
 /// Reads the first available `ChatDraft` for `keys`.
 pub fn read_chat_draft_in(state: &Path, keys: &[String]) -> Option<ChatDraft> {
     later::settle();
@@ -1152,3 +1208,5 @@ mod close_save_order_tests;
 mod front_tests;
 #[cfg(test)]
 mod front_paths_tests;
+#[cfg(test)]
+mod kept_whole_tests;

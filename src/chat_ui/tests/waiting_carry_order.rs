@@ -37,7 +37,7 @@ fn said(text: &str, files: &[&str]) -> Option<(String, Vec<String>)> {
 fn switch(dir: &Path, keys: &[String], kept: &ChatDraft, from: u32, to: u32, waiting: &[(&str, &[&str])]) {
     write_chat_draft_in(dir, keys, kept).unwrap();
     ChatView::carry_draft("", from, to);
-    ChatView::carry_waiting_messages("", to, Some("shared"), &waited(waiting));
+    ChatView::carry_waiting_messages("", to, Some("shared"), &waited(waiting)).expect("the messages are kept");
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn a_thread_with_no_session_known_has_the_messages_that_waited_under_its_number_
     let dir = drafts.path();
     write_chat_draft_in(dir, &[pane(61)], &words("typed", &[])).unwrap();
     ChatView::carry_draft("", 61, 71);
-    ChatView::carry_waiting_messages("", 71, None, &waited(&[("first", &["/w/first.png"])]));
+    ChatView::carry_waiting_messages("", 71, None, &waited(&[("first", &["/w/first.png"])])).expect("the messages are kept");
     assert_eq!(under(dir, &pane(71)), said("first\n\ntyped", &["/w/first.png"]));
     assert_eq!(under(dir, SESSION), None, "no session was named, and none is written");
 }

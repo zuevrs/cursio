@@ -5783,6 +5783,8 @@ Tab {n}	Вкладка {n}
 Cursio opens only the Thread of {name} on another Computer.	Cursio открывает на другом Компьютере только Тред {name}.
 Still opening. Give it a moment.	Ещё открывается. Подождите немного.
 Still opening	Ещё открывается
+The messages that wait could not be kept ({why}), so the Thread stays as it is.	Сообщения, которые ждут, не удалось сохранить ({why}), поэтому Тред остаётся как есть.
+The messages that wait and what is written are more than a draft holds, so the Thread stays as it is.	Сообщения, которые ждут, вместе с тем, что вы написали, не помещаются в черновик, поэтому Тред остаётся как есть.
 # src/workspace/git_asks.rs
 Commit and push	Закоммитить и отправить
 Update PR #{number}	Обновить PR #{number}
