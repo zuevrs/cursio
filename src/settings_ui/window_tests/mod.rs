@@ -42,8 +42,7 @@ mod computers_calm;
 mod computers_form;
 mod computers_idle;
 mod computers_upload;
-#[cfg(unix)]
-mod computers_move_target;
+#[cfg(unix)] mod computers_move_target;
 mod folds_open;
 mod general_setup;
 mod keyboard;

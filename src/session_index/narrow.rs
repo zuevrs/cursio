@@ -6,6 +6,7 @@
 //! the Thread's own time decides whether the message can be inside the period at all, and a hit says its time is not known (`Hit::said_at`).
 
 use super::{Hit, Record, Who};
+use crate::os_fs::{is_within, same_place};
 use crate::sessions::Product;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -132,13 +133,14 @@ impl std::fmt::Debug for Scope {
 }
 
 impl Scope {
-    /// The project that holds the folder, as the folder of the project: the project whose deepest place holds it, else the folder itself.
+    /// The project that holds the folder, as the folder of the project: the project whose deepest place holds it, else the folder itself. A place holds a folder by the words of the system
+    /// (`os_fs::is_within`), as the lists took the Thread in (`sessions::scope::Wanted`): on Windows `C:\Work\App`, `c:/work/app\` and `\\?\C:\Work\App` are one place, and on a Unix it is `starts_with`.
     pub fn project_of(&self, cwd: &str) -> PathBuf {
         let folder = Path::new(cwd);
         let mut best: Option<(usize, &Path)> = None;
         for (root, places) in &self.projects {
             for place in places {
-                if folder.starts_with(place) {
+                if is_within(folder, place) {
                     let depth = place.components().count();
                     if best.is_none_or(|(deepest, _)| depth > deepest) {
                         best = Some((depth, root));
@@ -151,14 +153,16 @@ impl Scope {
 
     fn in_a_place(&self, cwd: &str) -> bool {
         let folder = Path::new(cwd);
-        self.projects.iter().any(|(_, places)| places.iter().any(|place| folder.starts_with(place)))
+        let mut places = self.projects.iter().flat_map(|(_, places)| places.iter());
+        places.clone().any(|place| folder.starts_with(place)) || (cfg!(windows) && places.any(|place| is_within(folder, place)))
     }
 
     /// Whether the Thread may be looked through here: its file is kept where the account in use keeps its own, and, where the lists are fenced, its folder is a place of a project or
-    /// Cursio began it.
+    /// Cursio began it. A place is asked as it was written first (`Path::starts_with`, which is quick) and by the words of the system (`os_fs::is_within`, which writes both paths out in small
+    /// letters and costs far more) only where none holds the folder as it was written: the Threads that the lists took in lie where the lists wrote them, and are the most of what is asked.
     pub fn allows(&self, record: &Record) -> bool {
         if !self.accounts.is_empty() {
-            let kept_here = self.accounts.iter().any(|(product, home)| *product == record.product && record.file.starts_with(home));
+            let kept_here = self.accounts.iter().any(|(product, home)| *product == record.product && kept_in(&record.file, home));
             if !kept_here {
                 return false;
             }
@@ -173,7 +177,7 @@ impl Scope {
 
     /// Whether a hit that was found earlier is still one that this scope lets through (the account may have changed, or the project been taken out of the lists, since).
     pub fn lets(&self, hit: &Hit) -> bool {
-        let at_home = self.accounts.is_empty() || self.accounts.iter().any(|(product, home)| *product == hit.product && hit.file.starts_with(home));
+        let at_home = self.accounts.is_empty() || self.accounts.iter().any(|(product, home)| *product == hit.product && kept_in(&hit.file, home));
         at_home && self.lets_apart_from_the_account(hit)
     }
 
@@ -182,6 +186,12 @@ impl Scope {
     pub fn lets_apart_from_the_account(&self, hit: &Hit) -> bool {
         !self.fenced || self.in_a_place(&hit.cwd) || self.begun.contains(&(hit.product.key().to_string(), hit.id.clone()))
     }
+}
+
+/// Whether `file` lies in the folder `home` of an account, as written, or by the words of the system (`os_fs::is_within`: on Windows the case of the letters, `/` for `\` and the `\\?\` in front are no
+/// other place). The quick test comes first, for it is asked of every Thread that says the words.
+fn kept_in(file: &Path, home: &Path) -> bool {
+    file.starts_with(home) || (cfg!(windows) && is_within(file, home))
 }
 
 /// What the Threads that say the words are filed under, for the chips that offer the values: each value that some Thread has, with how many Threads have it, the most first.
@@ -193,12 +203,20 @@ pub struct Facets {
     pub agents: Vec<(Product, usize)>,
 }
 
+/// Which of `keys` is the project that the person chose: none where nothing was chosen, and `Some(None)` where what was chosen is no project that any Thread says the words in. A project is
+/// told by its place (`os_fs::same_place`), and not by how the Thread that came first wrote it: on Windows the folder that one agent wrote as `C:\Work\App` another wrote as `c:\work\app`, and
+/// the chip that was chosen on the one is the project of the other. The keys were filed by the same words (`session_index::search_asked_counted`), so at most one is the place.
+pub(super) fn chosen_at(keys: &[PathBuf], narrowing: &Narrowing) -> Option<Option<usize>> {
+    narrowing.project.as_ref().map(|chosen| keys.iter().position(|key| same_place(chosen, key)))
+}
+
 /// The counts of the Threads of the list, by project and by agent, each without the narrowing on its own: `candidates` are (project, agent) of every Thread that passed the rest.
 pub(super) fn facets_of(candidates: &[(usize, Product)], keys: &[PathBuf], narrowing: &Narrowing) -> Facets {
     let mut by_project: HashMap<usize, usize> = HashMap::new();
     let mut by_agent: HashMap<&'static str, (Product, usize)> = HashMap::new();
+    let chosen = chosen_at(keys, narrowing);
     for (project, product) in candidates {
-        let project_ok = narrowing.project.as_ref().is_none_or(|chosen| *chosen == keys[*project]);
+        let project_ok = chosen.is_none_or(|chosen| chosen == Some(*project));
         let agent_ok = narrowing.agent.is_none_or(|chosen| chosen == *product);
         if agent_ok {
             *by_project.entry(*project).or_default() += 1;

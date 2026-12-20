@@ -411,3 +411,6 @@ mod text_folding_tests;
 
 #[cfg(test)]
 mod find_tests;
+
+#[cfg(test)]
+mod find_windows_tests;

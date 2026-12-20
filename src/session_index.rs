@@ -748,10 +748,16 @@ impl Index {
                 Some(project) => *project,
                 None => {
                     let key = scope.map_or_else(|| PathBuf::from(&record.cwd), |scope| scope.project_of(&record.cwd));
-                    let project = keys.iter().position(|known| *known == key).unwrap_or_else(|| {
-                        keys.push(key);
-                        keys.len() - 1
-                    });
+                    // One project for one place: the folder that a Thread says it was in is spelled as its agent wrote it, so a key that is not one of those as it stands is asked by the words of the
+                    // system (`os_fs::same_place`), which costs more and is no other than `==` on a Unix.
+                    let project = keys
+                        .iter()
+                        .position(|known| *known == key)
+                        .or_else(|| if cfg!(windows) { keys.iter().position(|known| crate::os_fs::same_place(known, &key)) } else { None })
+                        .unwrap_or_else(|| {
+                            keys.push(key);
+                            keys.len() - 1
+                        });
                     filed.insert(record.cwd.as_str(), project);
                     project
                 }
@@ -761,9 +767,8 @@ impl Index {
         // What can be chosen from is counted before the project and the agent that were chosen are asked: the chip of each offers the others as well.
         let candidates: Vec<(usize, Product)> = found.iter().map(|(_, at, _, project)| (*project, self.records[*at].product)).collect();
         let facets = narrow::facets_of(&candidates, &keys, narrowing);
-        found.retain(|(_, at, _, project)| {
-            narrowing.project.as_ref().is_none_or(|chosen| *chosen == keys[*project]) && narrowing.agent.is_none_or(|chosen| chosen == self.records[*at].product)
-        });
+        let chosen = narrow::chosen_at(&keys, narrowing);
+        found.retain(|(_, at, _, project)| chosen.is_none_or(|chosen| chosen == Some(*project)) && narrowing.agent.is_none_or(|chosen| chosen == self.records[*at].product));
         found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         let mut hits = Vec::new();
         let mut more = 0;
@@ -1288,6 +1293,8 @@ mod bounded_tests;
 mod times_tests;
 #[cfg(test)]
 mod narrow_tests;
+#[cfg(test)]
+mod windows_places_tests;
 #[cfg(test)]
 mod around_tests;
 #[cfg(test)]

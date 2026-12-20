@@ -525,3 +525,50 @@ fn a_retry_that_is_asked_for_while_a_read_is_out_lets_that_read_go_and_a_late_an
     assert_eq!(listed(cx, &scene.view), ["sub/later.rs"]);
     let _ = std::fs::remove_dir_all(&scene.dir);
 }
+
+/// The names that a Windows person's folders have: spaces, an ampersand, brackets, a hash and Cyrillic letters.
+const ODD_NAME: &str = "Тест проект с пробелом & Co (draft) #1";
+
+#[gpui_kit::test]
+fn a_late_list_of_a_project_that_was_left_lands_in_no_search_and_the_projects_with_odd_names_are_read_each_for_itself(cx: &mut TestAppContext) {
+    let pair = pair(cx, ODD_NAME, false);
+    let open = |cx: &mut TestAppContext, query: &str| {
+        cx.update_window(pair.handle, |_, window, cx| pair.view.update(cx, |ws, cx| ws.open_one(query, window, cx))).expect("the window is open");
+        cx.executor().run_until_parked();
+    };
+    let told = |cx: &mut TestAppContext| cx.update(|cx| pair.view.read(cx).palette.clone().expect("the one search is open").read(cx).said_when_empty(cx));
+    for dir in [&pair.first, &pair.second] {
+        assert!(dir.to_string_lossy().contains(ODD_NAME), "the folders of the projects have the odd name in them: {}", dir.display());
+    }
+    open(cx, "/later");
+    assert_eq!((pair.reads.asked(), pair.reads.root_of(0)), (1, pair.first.clone()));
+    // The search is put away with the read of the first project out, and the second project is in front when the search is opened again: one read at a time, and the first is let go of.
+    press(cx, pair.handle, "escape");
+    go_to_tab(cx, &pair, 1);
+    open(cx, "/later");
+    assert_eq!((pair.reads.asked(), pair.reads.root_of(1)), (2, pair.second.clone()));
+    assert_eq!(pair.reads.waited_for(), 1, "only the second project's read is waited for");
+    // The list of the first project comes in late: nobody hears it, and the search of the second project still reads and lists no file of the first.
+    assert!(!pair.reads.answer(0, Ok(whole())), "the first project's list has nobody to hear it");
+    cx.executor().run_until_parked();
+    let late = said(cx, &pair.view);
+    assert_eq!(late.rows, 0, "no file of the first project is listed in the second: {}", late.told);
+    assert_eq!(told(cx).0, reading(), "the second project's files are still read");
+    // The list of the second project comes: its file is the one that is listed.
+    assert!(pair.reads.answer(1, Ok(whole())));
+    cx.executor().run_until_parked();
+    let own = said(cx, &pair.view);
+    assert_eq!(own.rows, 1, "the list of the project in front is looked through with no key: {}", own.told);
+    // Back in the first project, whose read was let go of: it is read afresh, and what the second was told is not told of it.
+    press(cx, pair.handle, "escape");
+    go_to_tab(cx, &pair, 0);
+    open(cx, "/later");
+    assert_eq!((pair.reads.asked(), pair.reads.root_of(2)), (3, pair.first.clone()));
+    assert_eq!(told(cx).0, reading(), "this project's files are read; they did not fail");
+    assert!(pair.reads.answer(2, Ok(whole())));
+    cx.executor().run_until_parked();
+    assert_eq!(said(cx, &pair.view).rows, 1, "the list that comes is the list of this project");
+    for dir in [&pair.first, &pair.second] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

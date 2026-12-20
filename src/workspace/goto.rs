@@ -1238,6 +1238,10 @@ mod goto_search_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "goto_turned_tests.rs"]
 mod goto_turned_tests;
+// The same search on Windows: a message goes back to its Thread whichever way the system spells the folder (the agent's or the window's), no field or attached file is touched, and a read that comes after the search was closed is held for the next.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "goto_windows_tests.rs"]
+mod goto_windows_tests;
 // A session of any project that the window lists is found, and its row says which project it is of.
 #[cfg(test)]
 #[path = "goto_everywhere_tests.rs"]
