@@ -2846,6 +2846,8 @@ impl ChatView {
                     this.update(cx, |this, cx| this.window_seen(visibility.is_visible(), cx)).ok();
                 })
             },
+            // The keyboard that was on a stop of a row of files that a frame does not draw (the chip `More` of a pane that was made wide, a thumbnail that a narrow pane leaves out) is given to the row's own place.
+            cx.on_focus_lost(window, |this, window, cx| this.keyboard_lost_in_a_row(window, cx)),
         ];
         let spans = cursor::Seen::default();
         let rail = history_rail::HistoryRail::entity(&terminal, &spans, &list, cx.weak_entity(), theme, cx);

@@ -93,6 +93,37 @@ impl Strip {
             Kind::Edit => format!("msg-edit-file-list-{}", self.ix),
         }
     }
+
+    /// The row that the stop called `name` is in, where the stop is one that a row can stop drawing: the chip `More`, and the x and the pencil of a thumbnail. The stops of the list that the chip
+    /// opens are the list's own, and the line to write in is no stop of a row.
+    pub(super) fn of_stop(name: &str) -> Option<Strip> {
+        let place = |text: &str| text.parse::<usize>().ok();
+        let (kind, ix) = if name == "chat-file-more" {
+            (Kind::Draft, 0)
+        } else if let Some(rest) = name.strip_prefix("user-file-more-") {
+            (Kind::SentPictures, place(rest)?)
+        } else if let Some(rest) = name.strip_prefix("user-card-more-") {
+            (Kind::SentCards, place(rest)?)
+        } else if let Some(rest) = name.strip_prefix("msg-edit-file-more-") {
+            (Kind::Edit, place(rest)?)
+        } else if let Some(rest) = name.strip_prefix("msg-edit-file-") {
+            // The x of a thumbnail in the box that edits a message: `msg-edit-file-{ix}-{at}-remove`.
+            let mut parts = rest.split('-');
+            let ix = place(parts.next()?)?;
+            place(parts.next()?)?;
+            (parts.next() == Some("remove") && parts.next().is_none()).then_some(())?;
+            (Kind::Edit, ix)
+        } else if let Some(rest) = name.strip_prefix("chat-file-") {
+            // The x and the pencil of a thumbnail in the field: `chat-file-{at}-remove` and `chat-file-{at}-mark`.
+            let (at, button) = rest.split_once('-')?;
+            place(at)?;
+            matches!(button, "remove" | "mark").then_some(())?;
+            (Kind::Draft, 0)
+        } else {
+            return None;
+        };
+        Some(Strip { kind, ix })
+    }
 }
 
 // ---- the plan -----------------------------------------------------------------------------------------------------------
@@ -513,6 +544,17 @@ impl ChatView {
             Some(edit) if strip.kind == Kind::Edit && edit.ix == strip.ix => gpui_kit::Focusable::focus_handle(&edit.field, cx),
             _ => self.focus.clone(),
         }
+    }
+
+    /// The keyboard was on a stop of a row of files and the frame that was just drawn has none of it: a pane that was made wide has room for every file and no chip `More`, a narrower one leaves a
+    /// thumbnail out of its row, and one under 200 points draws no row at all. A window whose focus is in no frame sends every key to its root, and what is typed goes nowhere, so the keyboard goes
+    /// to the place of the row's own (`attach_home`), where it can be heard. GPUI says it once, at the end of the frame that has not the stop (`Context::on_focus_lost`).
+    pub(super) fn keyboard_lost_in_a_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let lost = self.stops.borrow().iter().find(|(_, stop)| stop.is_focused(window)).and_then(|(name, _)| Strip::of_stop(name));
+        let Some(strip) = lost else { return };
+        let home = self.attach_home(strip, cx);
+        window.focus(&home, cx);
+        cx.notify();
     }
 
     /// Takes the file of a line off, where the row can: the file that is at `at` and is called `path` (a place that names another file is not the one that was meant, and the file is

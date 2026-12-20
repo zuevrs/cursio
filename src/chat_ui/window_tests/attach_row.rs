@@ -8,6 +8,9 @@ use super::*;
 use crate::chat_ui::attach_row::{Kind, Strip, more_width};
 use gpui_kit::MouseButton;
 
+// Where the keyboard is when the row changes under it, and after a picture of the list is chosen.
+mod keys;
+
 fn a_picture(name: &str) -> PathBuf {
     let path = a_file(name);
     std::fs::write(&path, TINY_PNG).unwrap();

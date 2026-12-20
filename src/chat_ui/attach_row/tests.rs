@@ -166,3 +166,41 @@ fn the_names_of_a_row_and_its_list_are_the_ones_a_script_knows() {
     assert_eq!(strip(Kind::SentPictures, 4).list_prefix(), strip(Kind::SentCards, 4).list_prefix());
     assert!(Kind::Draft.changes() && Kind::Edit.changes() && !Kind::SentPictures.changes() && !Kind::SentCards.changes());
 }
+
+#[test]
+fn a_stop_that_a_row_can_stop_drawing_says_which_row_it_is_in_and_the_stops_of_the_list_say_none() {
+    let strip = |kind, ix| Some(Strip { kind, ix });
+    // The chip and the buttons of a thumbnail, in each row.
+    assert_eq!(Strip::of_stop("chat-file-more"), strip(Kind::Draft, 0));
+    assert_eq!(Strip::of_stop("chat-file-0-remove"), strip(Kind::Draft, 0));
+    assert_eq!(Strip::of_stop("chat-file-12-mark"), strip(Kind::Draft, 0));
+    assert_eq!(Strip::of_stop("user-file-more-3"), strip(Kind::SentPictures, 3));
+    assert_eq!(Strip::of_stop("user-card-more-3"), strip(Kind::SentCards, 3));
+    assert_eq!(Strip::of_stop("msg-edit-file-more-5"), strip(Kind::Edit, 5));
+    assert_eq!(Strip::of_stop("msg-edit-file-5-2-remove"), strip(Kind::Edit, 5));
+    // Every chip is known by the name that it is called, and the names agree.
+    for each in [Strip::draft(), Strip { kind: Kind::SentPictures, ix: 7 }, Strip { kind: Kind::SentCards, ix: 7 }, Strip { kind: Kind::Edit, ix: 7 }] {
+        assert_eq!(Strip::of_stop(&each.chip_name()), Some(each), "{}", each.chip_name());
+    }
+    // What the list draws, what only a script names, the files themselves and the stops of other places are no stop of a row.
+    for name in [
+        "chat-file-list-2",
+        "chat-file-list-2-remove",
+        "chat-file-list-2-mark",
+        "chat-file-row",
+        "chat-file-3",
+        "chat-file-x-remove",
+        "chat-file-3-drop",
+        "user-file-more-x",
+        "user-file-list-3-1",
+        "msg-edit-file-row-5",
+        "msg-edit-file-5-2",
+        "msg-edit-file-5-2-mark",
+        "msg-edit-file-list-5-1",
+        "peek-user-1-login.png-20",
+        "chat-picture-4-remove",
+        "",
+    ] {
+        assert_eq!(Strip::of_stop(name), None, "{name:?}");
+    }
+}

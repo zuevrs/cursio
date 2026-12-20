@@ -14,6 +14,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+// A hand that changes from the pointer to the keyboard, and a picture that is not there.
+mod hands;
+
 /// A Thread whose folder has `shots/login.png` (and `a.png`, `b.png`, `c.png`, as small), and in which the agent said `answer`.
 fn thread_saying(cx: &mut TestAppContext, name: &str, answer: &str) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, PathBuf) {
     let (guard, handle, terminal, view) = chat_window(cx, true, Vec::new());

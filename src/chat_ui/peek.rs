@@ -384,11 +384,18 @@ impl ChatView {
         self.peek_ask(target, By::Pointer, cx);
     }
 
-    /// The keyboard came to the chip of `target`.
+    /// The keyboard came to the chip of `target`. A card that the pointer asked for on the same chip is the keyboard's from here: it stays where the pointer leaves and goes where the keyboard does, and
+    /// a pointer that is still waiting to rest on the chip does not bring the card later by its own hand.
     fn peek_keys_came(&mut self, target: &Target, cx: &mut Context<Self>) {
-        if !self.peek.is_for(target) {
-            self.peek_ask(target.clone(), By::Keys, cx);
+        if let Stage::Asked(asked) = &mut self.peek.stage
+            && asked.target == *target
+        {
+            // The layer listens for the pointer leaving the chip only for a card that the pointer asked for, and it is drawn again to stop.
+            asked.how = By::Keys;
+            cx.notify();
+            return;
         }
+        self.peek_ask(target.clone(), By::Keys, cx);
     }
 
     /// The keyboard left the chip of `target`.
