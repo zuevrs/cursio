@@ -109,6 +109,12 @@ impl Workspace {
     pub(super) fn kept_words_hold_the_start(&self, cx: &App) -> bool {
         !self.kept_words_everywhere(cx).is_empty()
     }
+
+    /// The question that is put for `count` panes, as a test asks for it: a test names the question by the sentence the window builds and never by its words, so rewording it breaks nothing.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn kept_words_question_for_test(count: usize) -> String {
+        kept_words_asks(count)
+    }
 }
 
 #[cfg(test)]

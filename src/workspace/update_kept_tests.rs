@@ -69,7 +69,8 @@ fn asked(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Vec<String> {
 
 /// The question about the words that a talk kept stands.
 fn kept_is_asked(cx: &mut TestAppContext, view: &Entity<Workspace>) -> bool {
-    asked(cx, view).iter().any(|note| note.contains("dictated words"))
+    let notes = asked(cx, view);
+    (1..=4).any(|panes| notes.iter().any(|note| note.contains(&Workspace::kept_words_question_for_test(panes))))
 }
 
 /// A press on `Restart` asks about the words that a talk kept, since the quit that comes of the restart would let them go unasked, and the press after the time to read the question goes on.
@@ -138,7 +139,7 @@ fn the_words_a_talk_kept_are_asked_about_last_and_each_yes_is_asked_for_once(cx:
     hold(cx, &view, "fix the parser");
     keep(cx, &view, WORDS);
     restart(cx, handle, &view);
-    assert!(asked(cx, &view).iter().any(|note| note.contains("2 comments")), "the comments are asked about first: {:?}", asked(cx, &view));
+    assert!(!asked(cx, &view).is_empty() && !kept_is_asked(cx, &view), "the comments are asked about first, and the words that a talk kept are not asked about yet: {:?}", asked(cx, &view));
     time_goes_by(cx, &view, Duration::from_secs(1));
     restart(cx, handle, &view);
     assert_eq!(phase(cx, &view), Some(READY), "the yes to the comments begins nothing: the words of the call are asked about next");

@@ -6,6 +6,7 @@
 //! put in a field, typed in a program or sent. The microphone is a stand-in and no agent runs.
 
 use super::*;
+use crate::workspace::Workspace;
 use std::time::Duration;
 
 /// What Quit asks before it ends anything, once: whether a question was put and the end waits for the press that answers it.
@@ -54,7 +55,8 @@ fn asked(cx: &mut TestAppContext, o: &Opened) -> Vec<String> {
 
 /// The question about the words that a talk kept stands.
 fn kept_is_asked(cx: &mut TestAppContext, o: &Opened) -> bool {
-    asked(cx, o).iter().any(|note| note.contains("dictated words"))
+    let notes = asked(cx, o);
+    (1..=4).any(|panes| notes.iter().any(|note| note.contains(&Workspace::kept_words_question_for_test(panes))))
 }
 
 /// `Insert` of the Thread `THREAD`, as its button does it.
@@ -169,7 +171,8 @@ fn the_words_of_two_panes_are_one_question_and_one_press_after_the_reading_answe
     a_late_talk(cx, &o, THREAD, SHELL, "fix the login");
     a_late_talk(cx, &o, SHELL, THREAD, "git status");
     assert!(!closes(cx, &o), "the first press asks");
-    assert!(asked(cx, &o).iter().any(|note| note.contains("dictated words") && note.contains("2 panes")), "one question says how many panes keep words: {:?}", asked(cx, &o));
+    let two = Workspace::kept_words_question_for_test(2);
+    assert!(asked(cx, &o).iter().any(|note| note.contains(&two)), "one question says how many panes keep words: {:?}", asked(cx, &o));
     time_goes_by(cx, &o, Duration::from_secs(1));
     assert!(closes(cx, &o), "and one press after the reading answers it");
 }

@@ -89,11 +89,13 @@ fn asked(cx: &mut TestAppContext, s: &Scene) -> Vec<String> {
 
 /// The question about the words that a talk kept stands, and says how many panes keep some.
 fn kept_is_asked(cx: &mut TestAppContext, s: &Scene, panes: usize) -> bool {
-    asked(cx, s).iter().any(|note| note.contains("dictated words") && note.contains(&format!("{panes} pane")))
+    let question = Workspace::kept_words_question_for_test(panes);
+    asked(cx, s).iter().any(|note| note.contains(&question))
 }
 
+/// No question about the words that a talk kept stands, whichever the count of panes that it names.
 fn nothing_is_asked(cx: &mut TestAppContext, s: &Scene) -> bool {
-    asked(cx, s).iter().all(|note| !note.contains("dictated words"))
+    (1..=4).all(|panes| !kept_is_asked(cx, s, panes))
 }
 
 fn holds_pane(cx: &mut TestAppContext, s: &Scene, pane: PaneId) -> bool {
