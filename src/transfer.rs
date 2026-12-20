@@ -16,7 +16,8 @@
 //! meantime, and one that was is replaced by one rename. A cancel, a connection that broke, a file that came short or
 //! different and a place that changed leave nothing behind, and what was there is as it was. One thing a broken connection
 //! hides is the end: it may break after the far end has put the file in place and before it could say so. A send whose whole
-//! file had gone then looks at the place once (`after_lost_answer`): a file there with the size and the sum that were sent is
+//! file had gone then looks at the place (`after_lost_answer`), and again for as long as a part of the file is beside it, for the
+//! far end goes on with what it was given after the connection is lost: a file there with the size and the sum that were sent is
 //! the answer and a success, anything else is said as it stands, and nothing is sent again or written over by itself.
 
 use crate::remote::{Executed, Ssh, quote};
@@ -26,6 +27,7 @@ use std::io::{self, Read, Seek, Write};
 use crate::os_fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 /// A file larger than this is not moved without a yes.
 pub const BIG: u64 = 200 << 20;
@@ -425,6 +427,12 @@ fn stat_of(ssh: &dyn Ssh, host: &str, path: &str) -> Result<Stat, String> {
     Stat::parse(&done.stdout).ok_or_else(|| tr_f!("{host} did not answer as it should.", host = host))
 }
 
+/// What a receive that was given less than it was told to expect said of it: the line that the far script prints (`receive_script`), and not what ssh or a login said round it (a warning about its key, a banner), which is
+/// no word of why the file came short. What was said whole when that line is not there.
+fn short_words(stderr: &str) -> &str {
+    stderr.lines().map(str::trim).find(|line| line.starts_with("only ") && line.ends_with(" bytes came")).unwrap_or_else(|| stderr.trim())
+}
+
 fn failed(host: &str, done: &Executed) -> String {
     let said = done.stderr.trim();
     if said.is_empty() { tr_f!("{host} could not do it (it said {code})", host = host, code = done.code) } else { tr_f!("{host} could not do it: {said}", host = host, said = said) }
@@ -666,9 +674,15 @@ fn sum_of(file: &mut File, cancel: &AtomicBool) -> Result<String, Failure> {
 }
 
 /// Sends the file of `plan`. `tell` is given how many bytes have gone, now and then; `cancel` set ends it, and nothing is put in place after it, even when it comes with the last of the file
-/// (`Watching`). The file is summed first, and the sum goes before it: the far end sums what it receives and puts it in place only when the two are the same, so that a file that changed
-/// while it was read, or bytes that were damaged on the way, are not put in place. A file that is not the size it had when the person looked is not sent.
+/// (`Watching`). A cancel that comes once the far end has been given all of the file and its end is too late to stop it: what is at the place decides what the person is told. The file is summed
+/// first, and the sum goes before it: the far end sums what it receives and puts it in place only when the two are the same, so that a file that changed while it was read, or bytes that were
+/// damaged on the way, are not put in place. A file that is not the size it had when the person looked is not sent.
 pub fn send(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &mut dyn FnMut(u64)) -> Result<(), Failure> {
+    send_patiently(ssh, host, plan, cancel, tell, far_patience(plan.size))
+}
+
+/// `send`, with how long to wait for a far end that is still at the file once the connection to it has failed (`after_lost_answer`).
+fn send_patiently(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &mut dyn FnMut(u64), patience: Duration) -> Result<(), Failure> {
     let mut file = File::open(&plan.from).map_err(|error| Failure::Said(crate::io_words::cannot("read", &plan.from, &error)))?;
     let meta = file.metadata().map_err(|error| Failure::Said(crate::io_words::cannot("read", &plan.from, &error)))?;
     if !meta.is_file() {
@@ -687,17 +701,22 @@ pub fn send(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &
     file.rewind().map_err(|error| Failure::Said(crate::io_words::cannot("read", &plan.from, &error)))?;
     let mut body = io::Cursor::new(format!("{sum}\n").into_bytes()).chain(Watching::new(file, cancel, tell).with_size(size));
     let done = ssh.put(&receive_script(&plan.to, size, &plan.guard), &mut body);
+    let reader = body.into_inner().1;
     // The far end can have put the file in place without a word of it coming back only when all of the file was read for it: less than that came short there, and nothing was put in place.
-    let whole_gone = body.into_inner().1.done >= size;
+    let whole_gone = reader.done >= size;
+    // A cancel that ended the reader is the person's: the far end was made to refuse what came. One that came after the far end had been given all of the file and its end is too late for that, and what is at
+    // the place says what became of the file.
+    let cancelled = cancel.load(Ordering::SeqCst);
+    let ended = cancelled && (!whole_gone || reader.spoiled);
     match done {
-        Err(_) if cancel.load(Ordering::SeqCst) => Err(Failure::Cancelled),
-        Err(said) if whole_gone => after_lost_answer(ssh, host, plan, &sum, said),
+        Err(_) if ended => Err(Failure::Cancelled),
+        Err(said) if whole_gone => after_lost_answer(ssh, host, plan, &sum, said, cancel, patience),
         Err(said) => Err(Failure::Said(said)),
         Ok(done) if done.code == 0 => Ok(()),
         Ok(done) if done.code == SHORT => Err(Failure::Said(tr_f!(
             "The file came short to {host} ({said}): it was not put in place, and nothing was left there. The file may have changed while it was sent.",
             host = host,
-            said = done.stderr.trim()
+            said = short_words(&done.stderr)
         ))),
         Ok(done) if done.code == DIFFERS => Err(Failure::Said(tr_f!(
             "What came to {host} is not what was sent (the sums differ): it was not put in place, and nothing was left there. The file may have changed while it was sent.",
@@ -708,16 +727,21 @@ pub fn send(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &
             host = host
         ))),
         Ok(done) if done.code == ELSEWHERE => Err(Failure::Said(tr_f!("{host} is not the computer that was asked about any more: nothing was sent.", host = host))),
+        // The far script was ended from outside (a hangup, as the far system gives to what a login left behind) with a status of its own, and a hangup that comes once the file is put in place ends it as
+        // it ends one that comes before: the place is looked at, and a file there that is the one that was sent is a success.
+        Ok(_) if whole_gone && landed(ssh, host, plan, &sum) == Landed::Same => Ok(()),
         Ok(done) => Err(Failure::Said(failed(host, &done))),
     }
 }
 
-/// Looks at the place that a send went to once the answer to it was lost with the whole file on its way: what `stat_script` says of the place, and the sum of what is there when it is a file of the
-/// size that was sent. It changes nothing.
+/// Looks at the place that a send went to once the answer to it was lost with the whole file on its way: what `stat_script` says of the place, the sum of what is there when it is a file of the
+/// size that was sent, and `busy` when the part of a file that goes there (`receive_script`) is in the folder still: a receiving script that is at work has it, and removes it or puts it in place. It
+/// changes nothing.
 fn landed_script(plan: &Plan) -> String {
     let sum = plan.guard.sum.command("\"$p\"");
     format!(
-        "{}; if [ -f \"$p\" ] && [ ! -L \"$p\" ] && [ \"$(wc -c < \"$p\" | tr -d ' ')\" = '{}' ]; then printf 'sum %s\\n' \"$({sum})\"; fi",
+        "{}; if [ -f \"$p\" ] && [ ! -L \"$p\" ] && [ \"$(wc -c < \"$p\" | tr -d ' ')\" = '{}' ]; then printf 'sum %s\\n' \"$({sum})\"; fi; \
+         b=$(basename -- \"$p\"); for f in \"$d\"/.\"$b\".cursio-part-*; do if [ -e \"$f\" ]; then echo busy; break; fi; done",
         stat_script(&plan.to),
         plan.size
     )
@@ -736,32 +760,71 @@ enum Landed {
     Other,
     /// The place could not be looked at (why).
     Unknown(String),
+    /// Neither the file that was sent nor anything else is there, and the far end was still at work on it when the look ended (`settled`).
+    Busy,
 }
 
-/// Looks at the place that `plan` sent to and says what is there, held to the sum that was sent. What answers must be the computer that the plan was made with.
-fn landed(ssh: &dyn Ssh, host: &str, plan: &Plan, sum: &str) -> Landed {
+/// Looks once at the place that `plan` sent to and says what is there, held to the sum that was sent, and whether a receiving script of the far end was at work beside it (`landed_script`). What answers must be
+/// the computer that the plan was made with.
+fn look(ssh: &dyn Ssh, host: &str, plan: &Plan, sum: &str) -> (Landed, bool) {
     let done = match ssh.run(&landed_script(plan)) {
         Ok(done) if done.code == 0 => done,
-        Ok(done) => return Landed::Unknown(failed(host, &done)),
-        Err(why) => return Landed::Unknown(why),
+        Ok(done) => return (Landed::Unknown(failed(host, &done)), false),
+        Err(why) => return (Landed::Unknown(why), false),
     };
+    let busy = done.stdout.lines().any(|line| line.trim() == "busy");
     let looked = Stat::parse(&done.stdout).filter(|stat| stat.who.as_deref() == Some(plan.guard.who.as_str()));
-    let Some(stat) = looked else { return Landed::Unknown(tr_f!("{host} did not answer as it should.", host = host)) };
-    match stat.kind {
+    let Some(stat) = looked else { return (Landed::Unknown(tr_f!("{host} did not answer as it should.", host = host)), false) };
+    let found = match stat.kind {
         Kind::Nothing if !stat.link => Landed::Nothing,
         Kind::File(there) if !stat.link && there == plan.size && sum_said(&done.stdout).as_deref() == Some(sum) => Landed::Same,
         Kind::File(_) if !stat.link && matches!(&plan.guard.place, Place::File { ident } if !ident.is_empty() && stat.ident.as_deref() == Some(ident.as_str())) => Landed::Kept,
         _ => Landed::Other,
+    };
+    (found, busy)
+}
+
+/// What is at the place of a send once, as it is when the far script that ended with a status of its own has ended (`send`).
+fn landed(ssh: &dyn Ssh, host: &str, plan: &Plan, sum: &str) -> Landed {
+    look(ssh, host, plan, sum).0
+}
+
+/// What is at the place of a send when the far end is no longer at work on it. A receiving script does not end with the connection that fed it: a login that is cut off leaves what it ran behind, and the rename
+/// of a long file comes after the sum of it was taken, which can be after the look. So a place that has nothing, or the file that was there, while the part of a file is beside it is looked at again, a little
+/// later each time, until the part is gone: what it became is then the answer. When `patience` is used up or the person ends the wait (`cancel`) it is `Landed::Busy`. What else is found (the file that
+/// was sent, something else, no answer at all) is the answer at once.
+fn settled(ssh: &dyn Ssh, host: &str, plan: &Plan, sum: &str, cancel: &AtomicBool, patience: Duration) -> Landed {
+    let began = std::time::Instant::now();
+    let mut looks = 0_u64;
+    loop {
+        let (found, busy) = look(ssh, host, plan, sum);
+        if !busy || !matches!(found, Landed::Nothing | Landed::Kept) {
+            return found;
+        }
+        let left = patience.saturating_sub(began.elapsed());
+        if cancel.load(Ordering::SeqCst) || left.is_zero() {
+            return Landed::Busy;
+        }
+        looks += 1;
+        std::thread::sleep(Duration::from_secs(looks.min(5)).min(left));
     }
 }
 
-/// A send that failed once all of the file had been read for ssh (`lost` is what ssh said). The far end may have put the file in place and been cut off before it could say so, so the place is looked at once:
-/// a file there that has the size and the sum that were sent is a success, and anything else is said as it stands. Nothing is sent again here and nothing is written over: sending it again is the person's, and
-/// asks first where a file is. A small file is read whole before a connection that never came up has failed, so the words say that the connection broke while the file was sent and never when.
-fn after_lost_answer(ssh: &dyn Ssh, host: &str, plan: &Plan, sum: &str, lost: String) -> Result<(), Failure> {
+/// How long a send waits for a far end that is still at its file once the connection to it has failed: what the sum of a file there takes to be told, with room to spare, and no more than ten minutes.
+fn far_patience(size: u64) -> Duration {
+    Duration::from_secs((10 + size / (20 << 20)).min(600))
+}
+
+/// A send that failed once all of the file had been read for ssh (`lost` is what ssh said). The far end may have put the file in place and been cut off before it could say so, or may be putting it there still, so the
+/// place is looked at (`settled`, which waits up to `patience` for a far end that is at work): a file there that has the size and the sum that were sent is a success, and anything else is said as it stands.
+/// Nothing is sent again here and nothing is written over: sending it again is the person's, and asks first where a file is. A small file is read whole before a connection that never came up has failed, so the words
+/// say that the connection broke while the file was sent and never when. A person who ended the send (`cancel`) after all of the file had gone is told that it was ended when nothing was put in place, and what is
+/// put there is a success all the same.
+fn after_lost_answer(ssh: &dyn Ssh, host: &str, plan: &Plan, sum: &str, lost: String, cancel: &AtomicBool, patience: Duration) -> Result<(), Failure> {
     let to = &plan.to;
-    let stands = match landed(ssh, host, plan, sum) {
+    let stands = match settled(ssh, host, plan, sum, cancel, patience) {
         Landed::Same => return Ok(()),
+        Landed::Nothing | Landed::Kept if cancel.load(Ordering::SeqCst) => return Err(Failure::Cancelled),
         Landed::Nothing => tr_f!(
             "The connection to {host} broke while the file was being sent. The place was looked at: nothing is at {to}, so the file was not put in place. Send it again.",
             host = host,
@@ -782,6 +845,11 @@ fn after_lost_answer(ssh: &dyn Ssh, host: &str, plan: &Plan, sum: &str, lost: St
             host = host,
             to = to,
             why = why.lines().next().unwrap_or_default()
+        ),
+        Landed::Busy => tr_f!(
+            "The connection to {host} broke while the file was being sent, and {host} was still checking it when the place was looked at: it may be put in place at {to} in a moment. Look at it there before you send it again. A send asks first where a file is.",
+            host = host,
+            to = to
         ),
     };
     Err(Failure::Said(format!("{stands}\n\n{lost}")))
@@ -935,6 +1003,9 @@ fn fetch_onto(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell:
     drop(sink);
     let said = match done {
         Err(_) if cancel.load(Ordering::SeqCst) => return Err(gone(Failure::Cancelled)),
+        // All of the file came and it is the sum that the far end said before it sent it: a connection that failed only where the status of the far end was to come lost nothing that the file needs, and the
+        // person is not made to fetch it again. What is said of how it ended is read as the words of a fetch that ended well, and the checks below hold it to the same sum and size.
+        Err(said) if refused.is_none() && written == plan.size && sum_said(&said).as_deref() == Some(sum_here.as_str()) => said,
         Err(said) => {
             let said = without_sum_line(&said);
             // A connection that ended with nothing else said is told as every other is.
@@ -1095,6 +1166,11 @@ mod lost_answer_tests;
 #[cfg(all(test, unix))]
 #[path = "transfer_cut_tests.rs"]
 mod cut_tests;
+
+/// The last answer of a move, lost, late, hung up or wrapped in text of ssh's: what is at the place decides what is said of a send once the far end is done with it, a download that came whole is kept, and the person's next try is a new look.
+#[cfg(all(test, unix))]
+#[path = "transfer_final_answer_tests.rs"]
+mod final_answer_tests;
 
 /// A fetch that fails while a program holds the part that it wrote or the file that it was to replace: what it tells, what is left in the folder, and what goes once the program lets go.
 #[cfg(all(test, windows))]

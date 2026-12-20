@@ -20,7 +20,8 @@ enum Ends {
     ForGood,
 }
 
-/// An ssh that runs what it is told in the far home of `world`, and ends a receive as `ends` says. Every call, and every receive, is written down in a file of the world (`counted`).
+/// An ssh that runs what it is told in the far home of `world`, and ends a receive as `ends` says. Every call, and every receive, is written down in a file of the world (`counted`). A receive is told from
+/// the other calls by its own `cat`: the look at the place names the parts of a file that is received as well, so the name of a part tells nothing.
 fn far(world: &World, ends: Ends) -> crate::remote::Over {
     let root = world.root.display();
     let lost = "echo 'client_loop: send disconnect: Broken pipe' >&2; exit 255";
@@ -32,7 +33,7 @@ fn far(world: &World, ends: Ends) -> crate::remote::Over {
     };
     let script = format!(
         "#!/bin/sh\nfor last; do :; done\necho call >> '{root}/calls'\n\
-         case \"$last\" in\n*cursio-part*)\necho receive >> '{root}/receives'\n{receive}\n;;\n\
+         case \"$last\" in\n*'cat > \"$tmp\"'*)\necho receive >> '{root}/receives'\n{receive}\n;;\n\
          *)\nif [ -e '{root}/down' ]; then echo 'ssh: connect to host devbox port 22: Connection timed out' >&2; exit 255; fi\nHOME='{root}/home' exec sh -c \"$last\"\n;;\nesac\n"
     );
     let program = crate::testkit::stage::executable(&world.root.join("ssh-lossy"), script);
