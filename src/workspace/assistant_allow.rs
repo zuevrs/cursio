@@ -13,6 +13,10 @@
 //! A folder that the window does not list is one more row, `Choose another folder…`, which asks the system's own dialog for it as the sheet does (`assistant_sheet_choose_folder`). What the dialog
 //! answers is only a row of this card that is picked: it allows nothing, a dialog that is closed with no folder changes nothing, and the answer of a dialog that was asked for another card is dropped.
 //! A folder of the dialog that cannot be allowed any more (it is gone) goes from the card with the line that says why, and another is asked for.
+//!
+//! The keys walk the rows as they stand, and that row is the last stop: Down from the last Project rests on it, and Return there asks the dialog where Return anywhere else is `Allow & open`. The pick that
+//! there was stays ticked while the keys rest on it, so that the dialog being closed (Esc or Cancel of the system's own) gives the keys back to that pick and the card has the keyboard again; only the button, or
+//! Return on a pick, allows anything.
 
 use super::*;
 use crate::assistants::id::AssistantId;
@@ -74,6 +78,11 @@ pub(super) struct Card {
     pub(super) own_picked: bool,
     /// The folder that the system's dialog gave, where it is none of the listed Projects: the last of `folders`, a row of this card alone that goes with it. At most one stands there.
     asked: Option<PathBuf>,
+    /// Whether the keys rest on `Choose another folder…`, the last stop of the walk, and not on a pick. The pick that there was is kept while they do: Up, a pick, a folder from the dialog and a dialog that
+    /// was closed with none all take the keys off that row.
+    on_another: bool,
+    /// Whether the system's dialog is open for this card: a key that is held down asks it once.
+    asking: bool,
 }
 
 impl Card {
@@ -86,6 +95,18 @@ impl Card {
     /// The Project that is picked, as a folder.
     pub(super) fn picked_folder(&self) -> Option<&PathBuf> {
         self.picked.and_then(|at| self.folders.get(at))
+    }
+
+    /// Whether the keys rest on the way to another folder.
+    #[cfg(test)]
+    pub(super) fn rests_on_another(&self) -> bool {
+        self.on_another
+    }
+
+    /// Whether the card has the keyboard.
+    #[cfg(test)]
+    pub(super) fn has_the_keys(&self, window: &Window) -> bool {
+        self.focus.is_focused(window)
     }
 
     /// Where the card begins: the Project of the folder that the person is in where the window lists it, else the only one that there is, else none: a Project that the person did not name
@@ -115,7 +136,7 @@ impl Workspace {
         let picked = Card::begin_at(&folders, here.as_ref());
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.assistants.allow = Some(Card { id, name, folders, picked, anchor, fault: None, focus, own, own_picked: false, asked: None });
+        self.assistants.allow = Some(Card { id, name, folders, picked, anchor, fault: None, focus, own, own_picked: false, asked: None, on_another: false, asking: false });
         cx.notify();
         true
     }
@@ -136,6 +157,7 @@ impl Workspace {
         {
             card.picked = Some(at);
             card.own_picked = false;
+            card.on_another = false;
             card.fault = None;
             cx.notify();
         }
@@ -148,37 +170,63 @@ impl Workspace {
         {
             card.picked = None;
             card.own_picked = true;
+            card.on_another = false;
             card.fault = None;
             cx.notify();
         }
     }
 
-    /// `Choose another folder…`: the system's own dialog asks for one folder, as the one of the sheet does (`assistant_sheet_choose_folder`), for a Project that the window does not list. A dialog
-    /// that is closed with no folder changes nothing; what it answers goes to `assistant_allow_take_folder` and allows nothing by itself.
+    /// `Choose another folder…`, by a press or by Return where the keys rest on it: the system's own dialog asks for one folder, as the one of the sheet does (`assistant_sheet_choose_folder`), for a
+    /// Project that the window does not list. The pick that there was is left as it is. What the dialog answers goes to `assistant_allow_take_folder` and allows nothing by itself; a dialog that is closed
+    /// with no folder goes to `assistant_allow_dialog_closed`, and changes nothing.
     fn assistant_allow_choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.machine.is_some() {
             return;
         }
-        let Some(id) = self.assistants.allow.as_ref().map(|card| card.id.clone()) else { return };
+        let Some(card) = self.assistants.allow.as_mut() else { return };
+        if card.asking {
+            return;
+        }
+        card.asking = true;
+        card.on_another = true;
+        let id = card.id.clone();
         let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(tr!("Choose").into()) });
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = asked.await
-                && let Some(folder) = paths.into_iter().next()
-            {
-                let _ = this.update_in(cx, |this, _, cx| this.assistant_allow_take_folder(&id, folder, cx));
-            }
+            let folder = match asked.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                _ => None,
+            };
+            let _ = this.update_in(cx, |this, window, cx| match folder {
+                Some(folder) => this.assistant_allow_take_folder(&id, folder, window, cx),
+                None => this.assistant_allow_dialog_closed(&id, window, cx),
+            });
         })
         .detach();
+        cx.notify();
+    }
+
+    /// The dialog was closed with no folder (Esc or Cancel of the system's own, or it could not be shown): nothing is picked, allowed or said, the keys go back to the pick that there was, and the card has
+    /// the keyboard again. An answer for a card that is gone, or for another assistant's, changes nothing.
+    pub(super) fn assistant_allow_dialog_closed(&mut self, id: &AssistantId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.allow.as_mut() else { return };
+        if card.id != *id {
+            return;
+        }
+        card.asking = false;
+        card.on_another = false;
+        window.focus(&card.focus, cx);
+        cx.notify();
     }
 
     /// The folder that the dialog gave: a row of the card from now on (the one that the listed Projects already have where it is one of them), and the pick. Nothing is allowed by it: the button is the
     /// approval. The one place that the answer of the dialog goes to, and where the tests of the window come. An answer for a card that is gone, or for another assistant's, changes nothing: what was
     /// chosen for one assistant is never allowed to another.
-    pub(super) fn assistant_allow_take_folder(&mut self, id: &AssistantId, folder: PathBuf, cx: &mut Context<Self>) {
+    pub(super) fn assistant_allow_take_folder(&mut self, id: &AssistantId, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.allow.as_mut() else { return };
         if card.id != *id {
             return;
         }
+        card.asking = false;
         let at = match card.folders.iter().position(|have| *have == folder) {
             Some(at) => at,
             None => {
@@ -193,7 +241,9 @@ impl Workspace {
         };
         card.picked = Some(at);
         card.own_picked = false;
+        card.on_another = false;
         card.fault = None;
+        window.focus(&card.focus, cx);
         cx.notify();
     }
 
@@ -239,6 +289,8 @@ impl Workspace {
     }
 
     fn assistant_allow_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A window of another Computer has no system dialog for that Computer's folders, so the walk has no last stop there.
+        let another = self.machine.is_none();
         let Some(card) = self.assistants.allow.as_mut() else { return };
         match event.keystroke.key.as_str() {
             "escape" => {
@@ -247,22 +299,40 @@ impl Workspace {
             }
             "enter" => {
                 cx.stop_propagation();
-                self.assistant_allow_confirm(window, cx);
+                // Where the keys rest on the way to another folder Return asks the dialog, and allows nothing: the button, or Return on a pick, is the approval.
+                if card.on_another {
+                    self.assistant_allow_choose_folder(window, cx);
+                } else {
+                    self.assistant_allow_confirm(window, cx);
+                }
             }
             key @ ("up" | "down") => {
                 cx.stop_propagation();
-                // The rows as they stand: the folder of its own first where it is offered, then the Projects.
+                // The stops as they stand: the folder of its own first where it is offered, then the Projects, and last the way to another folder where there is one. The first two are picks. The last is none:
+                // the pick that there was stays what it is while the keys rest on it, and Up goes back to the Project above it.
                 let lead = usize::from(card.own);
-                let last = (lead + card.folders.len()).saturating_sub(1);
-                let at = if card.own_picked { Some(0) } else { card.picked.map(|at| at + lead) };
+                let picks = lead + card.folders.len();
+                let Some(end) = (picks + usize::from(another)).checked_sub(1) else { return };
+                let at = if card.on_another {
+                    Some(picks)
+                } else if card.own_picked {
+                    Some(0)
+                } else {
+                    card.picked.map(|at| at + lead)
+                };
                 let to = match (at, key) {
                     (None, "down") => 0,
-                    (None, _) => last,
-                    (Some(at), "down") => (at + 1).min(last),
+                    (None, _) => end,
+                    (Some(at), "down") => (at + 1).min(end),
                     (Some(at), _) => at.saturating_sub(1),
                 };
-                card.own_picked = to < lead;
-                card.picked = to.checked_sub(lead);
+                if to >= picks {
+                    card.on_another = true;
+                } else {
+                    card.on_another = false;
+                    card.own_picked = to < lead;
+                    card.picked = to.checked_sub(lead);
+                }
                 card.fault = None;
                 cx.notify();
             }
@@ -270,8 +340,9 @@ impl Workspace {
         }
     }
 
-    /// One row of the card, drawn the same for a Project and for the folder of its own: the glyph of a folder, a name with a line under it, and the tick of the one that is picked.
-    fn assistant_allow_row(&self, which: Chosen, words: (String, String), picked: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// One row of the card, drawn the same for a Project and for the folder of its own: the glyph of a folder, a name with a line under it, and the tick of the one that is picked. `lit` is the row that
+    /// the keys rest on: the pick, or the way to another folder, which is never ticked.
+    fn assistant_allow_row(&self, which: Chosen, words: (String, String), (picked, lit): (bool, bool), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (id, ink) = match which {
             Chosen::Own => ("assistant-allow-own".to_string(), theme.text_faint),
@@ -291,7 +362,7 @@ impl Workspace {
             .shaped(design::Form::Control)
             .cursor_pointer()
             .map(|row| controls::fade_fill(row, design::hover(&theme, Tone::Floating)))
-            .when(picked, |row| row.bg(design::hover(&theme, Tone::Floating)))
+            .when(lit, |row| row.bg(design::hover(&theme, Tone::Floating)))
             .child(glyph(glyph_of, controls::ICON, ink))
             .child(
                 div()
@@ -328,15 +399,20 @@ impl Workspace {
         // The folder of its own stands first where it is offered, as `No Project` does in the sheet; the Projects follow in the order the window lists them.
         let own = card.own.then(|| {
             let words = (tr!("No Project").to_string(), tr!("It works in a folder of its own").to_string());
-            self.assistant_allow_row(Chosen::Own, words, card.own_picked, cx)
+            self.assistant_allow_row(Chosen::Own, words, (card.own_picked, card.own_picked && !card.on_another), cx)
         });
-        // The system's own dialog for a folder that none of the rows is stands last, as it does in the sheet; a window of another Computer has no such dialog for that Computer's folders.
-        let another = self.machine.is_none().then(|| self.assistant_allow_row(Chosen::Another, (tr!("Choose another folder\u{2026}").to_string(), String::new()), false, cx));
+        // The system's own dialog for a folder that none of the rows is stands last, as it does in the sheet; a window of another Computer has no such dialog for that Computer's folders. It is lit where the keys
+        // rest on it, and the pick that there was keeps its tick.
+        let another = self
+            .machine
+            .is_none()
+            .then(|| self.assistant_allow_row(Chosen::Another, (tr!("Choose another folder\u{2026}").to_string(), String::new()), (false, card.on_another), cx));
         let rows: Vec<gpui_kit::AnyElement> = own
             .into_iter()
             .chain(card.folders.iter().enumerate().map(|(at, folder)| {
                 let words = (self.config.project_label(folder), place_of(folder, home.as_deref(), PLACE_MOST));
-                self.assistant_allow_row(Chosen::Project(at), words, card.picked == Some(at), cx)
+                let picked = card.picked == Some(at);
+                self.assistant_allow_row(Chosen::Project(at), words, (picked, picked && !card.on_another), cx)
             }))
             .chain(another)
             .collect();

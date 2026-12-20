@@ -162,6 +162,11 @@ fn picks(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Option<(bool, bool,
     ws.read_with(cx, |ws, _| ws.assistants.allow.as_ref().map(|card| (card.own, card.own_picked, card.picked_at())))
 }
 
+/// Whether the keys rest on the way to another folder, and whether the card has the keyboard.
+fn keys(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>) -> Option<(bool, bool)> {
+    with(cx, handle, ws, |ws, window, _| ws.assistants.allow.as_ref().map(|card| (card.rests_on_another(), card.has_the_keys(window))))
+}
+
 /// The Project at `folder` was allowed to the assistant once, a conversation was tied to it, and the Project was taken back since: the assistant is allowed nowhere and the conversation is no tie of
 /// it any more, as an older assistant is that its person took its Project from. Says that Project.
 fn taken_back_once(store: &Store, id: &AssistantId, folder: &Path) -> ProjectId {
@@ -284,7 +289,9 @@ fn the_folder_of_its_own_is_made_only_by_allow_and_open_and_one_that_cannot_be_m
     assert_eq!(counts(cx, &ws), (before.0 + 1, before.1 + 1), "and its Thread is opened");
 }
 
-// The keys walk the rows as they stand: the folder of its own, then the Projects as the window lists them, and Return is the button.
+// The keys walk the rows as they stand: the folder of its own, then the Projects as the window lists them, then the way to another folder, and Return is the button.
+// MENDED TO THE NEW FACT: the walk used to stop at the last Project. The way to another folder is the last stop now: Down from the last Project rests the keys on it, with the Project that was picked still
+// picked, and Up goes back to that Project. What comes before it is as it was.
 #[gpui_kit::test]
 fn the_arrows_walk_the_folder_of_its_own_first_and_then_the_projects_and_return_allows_the_pick(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
@@ -300,17 +307,20 @@ fn the_arrows_walk_the_folder_of_its_own_first_and_then_the_projects_and_return_
     assert_eq!(picks(cx, &ws), Some((true, false, None)), "none is picked for the person");
 
     let walk = [
-        ("down", (true, None), "the first Down is the first row there is: the folder of its own"),
-        ("down", (false, Some(0)), "then the first Project"),
-        ("down", (false, Some(1)), "then the second"),
-        ("down", (false, Some(1)), "and it stops at the last"),
-        ("up", (false, Some(0)), "Up goes back to the first Project"),
-        ("up", (true, None), "and to the folder of its own"),
-        ("up", (true, None), "where it stops"),
+        ("down", (true, None, false), "the first Down is the first row there is: the folder of its own"),
+        ("down", (false, Some(0), false), "then the first Project"),
+        ("down", (false, Some(1), false), "then the second"),
+        ("down", (false, Some(1), true), "then the way to another folder, and the Project that was picked is still the pick"),
+        ("down", (false, Some(1), true), "and it stops at the last stop"),
+        ("up", (false, Some(1), false), "Up goes back to the last Project"),
+        ("up", (false, Some(0), false), "to the first Project"),
+        ("up", (true, None, false), "and to the folder of its own"),
+        ("up", (true, None, false), "where it stops"),
     ];
-    for (key, (own, project), why) in walk {
+    for (key, (own, project, on_another), why) in walk {
         press_key(cx, handle, key);
         assert_eq!(picks(cx, &ws), Some((true, own, project)), "{key}: {why}");
+        assert_eq!(keys(cx, handle, &ws).map(|(on, _)| on), Some(on_another), "{key}: {why}");
     }
     assert!(allowed_in(&store, &wren).is_empty() && counts(cx, &ws) == before, "walking allows and opens nothing");
 

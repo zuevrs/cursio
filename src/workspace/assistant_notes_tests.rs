@@ -39,6 +39,7 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::cell::{Cell, RefCell};
 
 mod drafts;
+mod personal_words;
 mod unsent;
 
 // Numbers that no other test gives a pane: what the window knows of what an agent does is kept for each pane number for the whole run.
