@@ -75,6 +75,8 @@ impl ChatView {
 
     /// `reveal_inset`, and the list goes to the row as a move when `gliding`.
     fn reveal_how(&mut self, ix: usize, inset: f32, gliding: bool, cx: &mut Context<Self>) {
+        // A place in the conversation is asked for: the page of an assistant that stands over the list gives way to it (`assistant_space.rs`).
+        self.leave_space(cx);
         if ix < self.from {
             self.widen_to(ix.saturating_sub(chat_msgs::STEP), cx);
         }

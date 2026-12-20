@@ -540,6 +540,9 @@ pub struct Terminal {
     /// The session that the agent in the pane was started to go back to: known before the agent has said anything (its
     /// hooks speak with the first thing that is asked). Gone with the program.
     resumed_from: Option<String>,
+    /// Whose work the pane is, where the window knows it before the Thread is made (an assistant and the Project it works in): the Thread keeps its words under keys that carry it
+    /// (`ChatView::current_draft_keys`), so that a pane that is given the number of this one after a restart does not find them.
+    draft_scope: Option<String>,
     /// The command that starts a fresh conversation of the agent in this pane, when the pane was started as a chat.
     chat_command: Option<String>,
     /// The command line that was given to `spawn` when the pane was made, before it is sent to the server.
@@ -930,6 +933,7 @@ impl Terminal {
             agent_name: None,
             ran: None,
             resumed_from: None,
+            draft_scope: None,
             chat_command: None,
             initial_command: None,
             hold_launch: false,
@@ -1876,6 +1880,16 @@ impl Terminal {
     /// The session that the pane was started to go back to (`--resume`).
     pub fn resumed_from(&self) -> Option<&str> {
         self.resumed_from.as_deref()
+    }
+
+    /// Whose work the pane is, as the window said it when the Thread was made: none for every pane that is no assistant's.
+    pub fn draft_scope(&self) -> Option<&str> {
+        self.draft_scope.as_deref()
+    }
+
+    /// The window says whose work the pane is (`Workspace::chat_changed_with`), before the Thread that is made over it reads its words.
+    pub fn set_draft_scope(&mut self, scope: Option<String>) {
+        self.draft_scope = scope;
     }
 
     /// The command line that the pane was started with, if any.

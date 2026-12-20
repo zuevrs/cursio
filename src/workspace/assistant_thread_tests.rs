@@ -6,6 +6,7 @@ use super::assistants_tests::{changed, counts, found_agents, pane_says, project_
 use super::profile_tab::NoProgramsOnPath;
 use super::*;
 use crate::assistants::record::Draft;
+use crate::open_door::Said;
 use crate::projects::Recents;
 use crate::testkit::assistants::{of_project, personal, seat};
 use crate::wire::AgentState;
@@ -114,8 +115,10 @@ fn an_assistant_made_from_the_only_empty_tab_takes_its_place_and_a_tab_with_a_dr
     assert!(store.read().active().any(|one| one.name == "Mira"), "Mira is made");
     assert_eq!(counts(cx, &ws), (1, 1), "its Thread opened in the place of the empty tab: no second tab is left beside it");
     let (named, in_front) = ws.read_with(cx, |ws, cx| (ws.tabs.first().and_then(|tab| tab.name.clone()), ws.assistant_in_front(cx)));
-    assert_eq!(named.as_deref(), Some("Mira"), "the tab that is left is hers");
-    assert!(in_front.is_some(), "and its Thread has the keyboard");
+    // MENDED TO THE NEW FACT: the tab was called `Mira`, which said the assistant twice (her row above the list and the tab under it). It is called as any Thread is, and what says that it is hers is
+    // that the Thread in front is hers.
+    assert_eq!(named, None, "the tab that is left has no name of its own");
+    assert!(in_front.is_some(), "and its Thread, which is hers, has the keyboard");
 
     // The Thread of an assistant was opened on purpose, even before a word is said in it: the next assistant's Thread opens beside it.
     let before = counts(cx, &ws);
@@ -137,6 +140,29 @@ fn an_assistant_made_from_the_only_empty_tab_takes_its_place_and_a_tab_with_a_dr
     let before = counts(cx, &ws);
     make(cx, "Lee");
     assert_eq!(counts(cx, &ws), (before.0 + 1, before.1 + 1), "a tab with words in it is not taken: the new Thread has a tab of its own");
+}
+
+#[gpui_kit::test]
+fn the_page_of_a_thread_that_has_not_said_its_conversation_lists_that_thread_and_a_press_on_the_row_goes_on_into_it(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "open-row", &[(BLANK, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude"]);
+    let mira = store.create(personal("Mira")).expect("made");
+    changed(cx, &ws);
+    let said = with(cx, handle, &ws, |ws, window, cx| ws.talk_to_assistant(mira.as_str(), window, cx));
+    assert!(matches!(said, Said::Opened), "its Thread opens: {said:?}");
+    let pane = ws.read_with(cx, |ws, _| ws.front_pane_for_test()).expect("its Thread is in front");
+
+    // Its agent has said nothing, so no tie names its conversation: the Thread that is open is the one row of the page, and the page does not say that there is none.
+    let space = ws.read_with(cx, |ws, cx| ws.space_of(pane, true, cx)).and_then(|given| given.space).expect("the Thread of an assistant has a page");
+    assert_eq!(space.chats.len(), 1, "{:?}", space.chats);
+    assert!(space.chats[0].here && space.chats[0].binding.is_empty() && !space.chats[0].retired, "it is this Thread, and it has no tie yet: {:?}", space.chats[0]);
+
+    // A press on that row is the way into the Thread, where the person was on the page.
+    with(cx, handle, &ws, |ws, window, cx| ws.assistant_space_acted(pane, crate::chat_ui::SpaceAct::Open(crate::assistant_space::Go::Conversation(String::new())), window, cx));
+    let kept = ws.read_with(cx, |ws, _| ws.assistants.views.borrow().get(&mira));
+    assert!(kept.is_some_and(|view| view.away), "the person went on into the Thread: {kept:?}");
 }
 
 #[gpui_kit::test]
@@ -167,6 +193,70 @@ fn a_conversation_with_the_thread_of_an_assistant_is_with_the_assistant_by_name(
     let plain = ws.read_with(cx, |ws, cx| ws.voice_target(PLAIN, cx)).expect("and with the Thread that is nobody's");
     assert_eq!(plain.agent, "Claude Code", "a Thread that is no assistant's is the agent's, as it always was");
     assert!(!plain.thread.is_empty(), "and has the name that tells it from another");
+}
+
+#[gpui_kit::test]
+fn the_thread_of_an_assistant_is_told_whose_work_it_is_before_it_reads_its_words_and_no_other_thread_is(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "draft-scope", &[(BLANK, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude"]);
+    let root = project_folder("draft-scope");
+    let root_text = root.to_string_lossy().to_string();
+    let id = store.create(Draft { talks: seat("claude"), ..of_project("Mira", &root_text) }).expect("made");
+    tie(&store, &id, &root, "claude", "conv-scope");
+    changed(cx, &ws);
+    let hello = |session: &str| {
+        [
+            crate::chat::Event::Reset,
+            crate::chat::Event::Hello { who: "Claude Code".into(), cwd: root_text.clone(), ready: true, session: Some(session.to_string()) },
+        ]
+    };
+    let (hers, nobodys) = (hello("conv-scope"), hello("conv-plain"));
+    with(cx, handle, &ws, |ws, window, cx| ws.thread_for_test(TALKED, &hers, window, cx));
+    with(cx, handle, &ws, |ws, window, cx| ws.thread_for_test(PLAIN, &nobodys, window, cx));
+    cx.run_until_parked();
+    // The window makes each Thread over its pane, and says whose work the pane is as it does.
+    with(cx, handle, &ws, |ws, window, cx| {
+        ws.chat_told(TALKED, window, cx);
+        ws.chat_told(PLAIN, window, cx);
+    });
+    let scope = |cx: &mut TestAppContext, pane: PaneId| ws.read_with(cx, |ws, cx| ws.panes[&pane].terminal.read(cx).draft_scope().map(str::to_string));
+    let hers = scope(cx, TALKED).expect("the Thread of an assistant is told whose work it is");
+    assert!(hers.starts_with(id.as_str()), "it names the assistant: {hers}");
+    assert!(hers.len() > id.as_str().len() + 1, "and the Project it works in: {hers}");
+    assert_eq!(scope(cx, PLAIN), None, "a Thread that is nobody's is told nothing, and keeps its words as it always did");
+}
+
+#[gpui_kit::test]
+fn the_thread_that_is_begun_for_an_assistant_never_looks_or_writes_under_the_bare_number_of_its_pane(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "begin-scope", &[(BLANK, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude"]);
+    let root = project_folder("assistants-begin-scope");
+    cx.update(|cx| ws.update(cx, |ws, _| ws.projects.recents = Recents::new(std::slice::from_ref(&root))));
+    begin_blank_thread(cx, &ws, BLANK, &root);
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(None, window, cx));
+    with(cx, handle, &ws, |ws, window, cx| {
+        let field = ws.assistants.sheet.as_ref().expect("the sheet is open").name.clone();
+        field.update(cx, |field, cx| field.type_text("Mira", window, cx));
+    });
+    cx.run_until_parked();
+    with(cx, handle, &ws, |ws, window, cx| ws.save_assistant_sheet(window, cx));
+    let id = store.read().active().find(|one| one.name == "Mira").map(|one| one.id.clone()).expect("Mira is made");
+    let pane = ws.read_with(cx, |ws, _| ws.front_pane_for_test()).expect("her Thread has the keyboard");
+
+    // The Thread is made as its pane is started, before any tie says whose it is: the pane was told whose work it is by then, and every key that the Thread has looked under or writes by names her and
+    // the Project. The bare number of the pane is none of them: the next Thread that a restart gives the same number would read it.
+    let (scope, keys) = ws.read_with(cx, |ws, cx| {
+        let held = &ws.panes[&pane];
+        let keys = held.chat.as_ref().map(|chat| chat.read(cx).draft_keys_all(cx)).unwrap_or_default();
+        (held.terminal.read(cx).draft_scope().map(str::to_string), keys)
+    });
+    let scope = scope.expect("the pane was told whose work it is");
+    assert!(scope.starts_with(id.as_str()), "it names the assistant: {scope}");
+    assert!(!keys.is_empty() && keys.iter().all(|key| key.contains(&scope)), "every key that holds its words names the assistant and the Project: {keys:?}");
 }
 
 #[gpui_kit::test]

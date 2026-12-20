@@ -2830,7 +2830,7 @@ impl Workspace {
         let limit_rows = self.list_limit_rows(&limit_lines, width, window);
         // The standing agents stand over the limits, a line `Talk to NAME` for each (`standing_strip.rs`), and take no room where the person has none.
         let standing_lines = self.standing_lines();
-        // The assistants stand over them, a line for each (`assistant_strip.rs`), and take no room where the person has none.
+        // The assistants stand once, above the rows of the tabs: a heading with a plus and a row for each (`assistant_strip.rs`); where the person has none it is the heading alone, the way to make the first.
         let assistant_lines = self.assistant_lines(cx);
         // Where the window conceals the list's title row until the pointer reaches the top (`chrome` is `hover` or `hidden`, `top_room.rs`), the stack of the list begins at the window's top, with the row
         // away AND with it in: the row comes over the stack and nothing under it moves (his A1234c: a stack that went down with the row took the project's chip away from the pointer that came for it).
@@ -2838,7 +2838,7 @@ impl Workspace {
         // The rule is the window's (`chrome.applies`) and not the list's own place, so that a list that is going (drawn in the frames of its fold, when the window is already one row) keeps the stack that it had.
         let head_shown = (!in_drawer && !at_right && self.sidebar.chrome.applies() && !crate::caption::windows_window()).then(|| self.sidebar.chrome.shown());
         let head_h = head_shown.map_or(bar_row(), |_| design::list_rest().min(bar_row()));
-        let column = (f32::from(viewport.height) - head_h - FOOT - list_limits::height(limit_rows.len()) - standing_strip::height(standing_lines.len()) - assistant_strip::height(assistant_lines.len()) - if apart && head_shown.is_none() { CHIP_ROW } else { 0.0 }).max(0.0);
+        let column = (f32::from(viewport.height) - head_h - FOOT - list_limits::height(limit_rows.len()) - standing_strip::height(standing_lines.len()) - assistant_strip::height(assistant_lines.len(), self.assistants_can_be_made()) - if apart && head_shown.is_none() { CHIP_ROW } else { 0.0 }).max(0.0);
         // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
         let hook = self.hook_now(cx);
         let mut says = tab_hook::Says::of(hook.as_ref());
@@ -3638,9 +3638,9 @@ impl Workspace {
                 // list's colour and there is no band of the raw glass, nor a second hairline, between the list and the first card.
                 .child(first)
                 .children(chip_row)
+                .children(assistants)
                 .child(scrolling)
                 .children(plugin_note)
-                .children(assistants)
                 .children(standing)
                 .children(limits)
                 .child(foot)

@@ -152,16 +152,19 @@ pub(super) fn tie(store: &Store, id: &crate::assistants::id::AssistantId, root: 
     opening::remember(store, id, &cleared, &who, conversation).expect("the tie is kept");
 }
 
+// MENDED TO THE NEW FACT: a person with no assistant used to have no section at all. The window of this Mac keeps the heading with its plus now, the way to make the first, and no room for rows that are
+// not there; still no row, no list in the palette and no agent started.
 #[gpui_kit::test]
-fn a_person_with_no_assistant_has_no_row_no_list_and_no_agent_started(cx: &mut TestAppContext) {
+fn a_person_with_no_assistant_has_only_the_heading_to_make_one_and_no_agent_started(cx: &mut TestAppContext) {
     let (opened, _store) = scene(cx, "none", &[(TAB, "one")]);
     let (_guard, handle, ws, _clock) = opened;
     let before = counts(cx, &ws);
     let seen = boxes(cx, handle, &ws);
-    assert!(seen.keys().all(|name| !name.starts_with("side-assistant")), "no strip, no row, no section for what nobody made: {:?}", rows_of(&seen));
+    assert!(rows_of(&seen).is_empty(), "no row for what nobody made: {:?}", rows_of(&seen));
+    assert!(seen.contains_key("side-assistants") && seen.contains_key("side-assistants-new"), "the heading and the plus that makes the first are there: {:?}", seen.keys().collect::<Vec<_>>());
+    assert!(near(seen["side-assistants"][3], super::assistant_strip::height(0, true)), "and the section is the heading and no more: {:?}", seen["side-assistants"]);
     let (in_use, lines) = ws.read_with(cx, |ws, cx| (ws.assistants_are_in_use(), ws.assistant_lines(cx).len()));
     assert!(!in_use && lines == 0, "no assistant is in use: the list of the palette is not offered");
-    assert!(near(super::assistant_strip::height(0), 0.0), "and the strip takes no room");
     assert_eq!(counts(cx, &ws), before, "looking opened no tab and started no agent");
 }
 
@@ -239,7 +242,7 @@ fn the_rows_stand_between_the_tabs_and_the_foot_and_say_how_each_thread_stands(c
     let (_guard, handle, ws, _clock) = opened;
     found_agents(cx, &ws, &["claude", "codex"]);
     let before = boxes(cx, handle, &ws);
-    assert!(rows_of(&before).is_empty(), "none made: no row");
+    assert!(rows_of(&before).is_empty(), "none made: no row, the heading alone");
 
     let root = project_folder("assistants-rows");
     let root_text = root.to_string_lossy().to_string();
@@ -253,10 +256,11 @@ fn the_rows_stand_between_the_tabs_and_the_foot_and_say_how_each_thread_stands(c
     let after = boxes(cx, handle, &ws);
     let names = rows_of(&after);
     assert!(after.contains_key("side-assistants") && names.contains(&"side-assistant-mira") && names.contains(&"side-assistant-kit"), "a row for each: {names:?}");
-    // The rows give the strip their room: the list is as much shorter as the strip is tall, and the foot stays where it was.
+    // The rows give the strip their room: the list is as much shorter as the strip is taller than the heading that stood alone, and the foot stays where it was (mended: the strip used to be none before).
     let (strip, list_before, list, foot_before, foot) = (after["side-assistants"], before["side-list"], after["side-list"], before["side-eye"], after["side-eye"]);
-    assert!(near(list_before[3] - list[3], super::assistant_strip::height(2)), "the list gave back what the strip is tall: {list_before:?} {list:?}");
-    assert!(near(strip[3], super::assistant_strip::height(2)), "the strip is as tall as the rule says: {strip:?}");
+    let (alone, with_two) = (super::assistant_strip::height(0, true), super::assistant_strip::height(2, true));
+    assert!(near(list_before[3] - list[3], with_two - alone), "the list gave back what the strip grew by: {list_before:?} {list:?}");
+    assert!(near(strip[3], with_two), "the strip is as tall as the rule says: {strip:?}");
     assert!(strip[1] >= list[1] + list[3] - 0.5 && strip[1] + strip[3] <= foot[1] + 0.5, "between the rows of the tabs and the foot: {list:?} {strip:?} {foot:?}");
     assert!(near(foot_before[1], foot[1]) && near(foot_before[0], foot[0]), "the foot stays where it was: {foot_before:?} {foot:?}");
     let (mira_row, kit_row) = (after["side-assistant-mira"], after["side-assistant-kit"]);
@@ -538,6 +542,7 @@ fn the_window_of_another_computer_has_no_assistants_to_make_or_to_talk_to(cx: &m
     changed(cx, &ws);
     let seen = boxes(cx, handle, &ws);
     assert!(rows_of(&seen).is_empty(), "the assistants are this Mac's: no row in another Computer's window");
+    assert!(!seen.contains_key("side-assistants"), "and no heading that would make one there: {:?}", seen.keys().collect::<Vec<_>>());
     assert_eq!(decided(cx, &ws, id.as_str()), "refuse", "and a press that reaches one is refused in words");
     assert!(!ws.read_with(cx, |ws, _| ws.assistants_are_in_use()), "the list is not offered there");
 }

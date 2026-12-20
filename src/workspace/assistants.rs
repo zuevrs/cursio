@@ -119,6 +119,9 @@ pub(super) struct Here {
     pub(super) notes: super::assistant_notes::Notes,
     /// The Threads that were begun for an assistant and are not tied yet.
     pending: Vec<Pending>,
+    /// Whose work the Thread is that is being started for an assistant, for as long as it is being started: the Thread reads its saved words as it is made, which is before the tie that says whose it
+    /// is, so the pane is told as it is made (`Terminal::draft_scope`).
+    pub(super) scope_next: Option<String>,
     /// The stops of the Tab key that the rows of the sidebar have, by the id of the assistant (and `more` for the last row): a row keeps its handle from one frame to the next, so the keyboard stays on it.
     stops: RefCell<HashMap<String, FocusHandle>>,
     /// Whoever keeps what was written down for the work, which a hand-off asks for what applies to it (`handoff::recall`). The window keeps nothing of its own: a build whose keeper says nothing hands off as it always did.
@@ -127,6 +130,12 @@ pub(super) struct Here {
     pub(super) waiting: Vec<(PaneId, crate::handoff::waiting::Waiting)>,
     /// The decisions as this window last read them, for what an assistant's Thread is told with its first words (`assistant_told.rs`).
     pub(super) told: RefCell<super::assistant_told::Seen>,
+    /// How the page of each assistant was left, so that it comes back as it was (`assistant_space.rs`).
+    pub(super) views: RefCell<super::assistant_space::Views>,
+    /// What was read for the pages that are drawn, good for a second.
+    pub(super) pages: RefCell<super::assistant_space::Pages>,
+    /// The panes whose page was asked for by a press on the row of the assistant before their Thread was up: the page is what they show first, whatever way the person left it before.
+    pub(super) asked: RefCell<HashSet<PaneId>>,
 }
 
 impl Here {
@@ -140,10 +149,14 @@ impl Here {
             handing: None,
             notes: super::assistant_notes::Notes::new(),
             pending: Vec::new(),
+            scope_next: None,
             stops: RefCell::default(),
             keeper: std::sync::Arc::new(crate::handoff::recall::Silent),
             waiting: Vec::new(),
             told: RefCell::default(),
+            views: RefCell::new(super::assistant_space::Views::here()),
+            pages: RefCell::default(),
+            asked: RefCell::default(),
         }
     }
 
@@ -155,11 +168,13 @@ impl Here {
     /// The next look reads the file again: this window changed it.
     pub(super) fn forget(&self) {
         *self.seen.borrow_mut() = Seen::default();
+        self.pages.borrow_mut().clear();
     }
 
     /// The next look reads the decisions again: this window changed them.
     pub(super) fn forget_decisions(&self) {
         *self.told.borrow_mut() = super::assistant_told::Seen::default();
+        self.pages.borrow_mut().clear();
     }
 }
 
@@ -369,6 +384,12 @@ impl Workspace {
         look.lines.iter().cloned().map(|line| Line { pulse: pulses.get(&line.id).copied().unwrap_or(Pulse::Quiet), ..line }).collect()
     }
 
+    /// Whether this window offers to make an assistant: every window of this Mac does, the new tab's page and the palette with it, and the window of another Computer does not (`begin_assistant_sheet`
+    /// refuses there). The sidebar keeps its heading with the plus for it where nobody has made one yet.
+    pub(super) fn assistants_can_be_made(&self) -> bool {
+        self.machine.is_none()
+    }
+
     /// Whether the person has any assistant, one that was put away included (what lists `Talk to assistant...`, where the ones that were put away are brought back).
     pub(super) fn assistants_are_in_use(&self) -> bool {
         if self.machine.is_some() {
@@ -432,13 +453,28 @@ impl Workspace {
         let name = one.name.clone();
         // What it is for is the few words that its person gave it, if they gave any: a role of nothing but space is none.
         let role = Some(one.role.trim().to_string()).filter(|role| !role.is_empty());
-        let project = self.panes.get(&pane)?.terminal.read(cx).cwd.as_deref().map(|cwd| {
-            let root = self.memory_key_of(Some(cwd)).unwrap_or_else(|| cwd.to_path_buf());
-            // The folder that Cursio made for this assistant alone keeps on the disk the name the assistant had when it was made, which is not the name it has now once it was renamed, and it is no Project that
-            // anyone named: the line says what the folder is, in the words that the chip over the Thread says it in (`chat_ui::newroom::folder_of`).
-            if root.to_str().is_some_and(crate::assistants::store::is_home) { super::assistant_notes::own_folder_words() } else { self.config.project_label(&root) }
-        });
-        Some(crate::chat_ui::Addressee { name, role, project })
+        let project = self.assistant_project_words(pane, cx);
+        Some(crate::chat_ui::Addressee { name, role, project, avatar: crate::assistant_space::avatar_of(&id) })
+    }
+
+    /// What the words that the Thread of `pane` leaves on the disk are kept for, where it is an assistant's: the assistant and the Project it works in, by their ids. The Thread reads and writes under keys
+    /// that carry it (`chat_ui::view_draft::scoped_pane_draft_key`), so that the Thread of another assistant, given the number of this pane after a restart, never finds them. None for every other Thread.
+    pub(super) fn draft_scope_of(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<String> {
+        if self.machine.is_some() {
+            return None;
+        }
+        let look = self.assistants_seen();
+        let of = self.tie_of_pane(pane, &look.snapshot, cx)?;
+        Some(format!("{}:{}", of.assistant.as_str(), of.project.as_str()))
+    }
+
+    /// The Project that the Thread of `pane` works in, in the words that the line over the Thread and the page of the assistant say it in.
+    pub(super) fn assistant_project_words(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<String> {
+        let cwd = self.panes.get(&pane)?.terminal.read(cx).cwd.as_deref().map(Path::to_path_buf)?;
+        let root = self.memory_key_of(Some(cwd.as_path())).unwrap_or(cwd);
+        // The folder that Cursio made for this assistant alone keeps on the disk the name the assistant had when it was made, which is not the name it has now once it was renamed, and it is no Project that
+        // anyone named: the line says what the folder is, in the words that the chip over the Thread says it in (`chat_ui::newroom::folder_of`).
+        Some(if root.to_str().is_some_and(crate::assistants::store::is_home) { super::assistant_notes::own_folder_words() } else { self.config.project_label(&root) })
     }
 
     /// The list of the palette: the assistants that are in use, in the order of the sidebar, to open the Thread of the one that is picked.
@@ -570,7 +606,10 @@ impl Workspace {
     pub(super) fn assistant_do(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) -> Said {
         match act {
             Act::Back => {
-                self.nav_go(false, window, cx);
+                // Where the person had gone on into the conversation, the press brings the page back, which is where they began: the press is spent. Where the page is up it goes back to the place before it.
+                if !self.space_brought_back(cx) {
+                    self.nav_go(false, window, cx);
+                }
                 Said::Went
             }
             Act::Front(pane) => {
@@ -582,6 +621,8 @@ impl Workspace {
                     } else if let Some(Of { assistant, binding: Some(binding), .. }) = self.tie_of_pane(pane, &self.assistants.store.read(), cx) {
                         self.assistant_visited(&assistant, &binding, cx);
                     }
+                    // A press on the row of an assistant opens its page, not the conversation (`assistant_space.rs`).
+                    self.space_show(pane, cx);
                 }
                 said
             }
@@ -624,9 +665,9 @@ impl Workspace {
             Act::Resume { id, binding, name, past, line } => {
                 let blank = self.blank_tab_in_front(cx);
                 match self.resume_found_with(&past, line, true, false, window, cx) {
-                    Some(_) => {
+                    Some(pane) => {
                         self.assistant_visited(&id, &binding, cx);
-                        self.name_front_tab(&name);
+                        self.space_show(pane, cx);
                         self.let_blank_tab_go(blank, window, cx);
                         Said::Opened
                     }
@@ -635,11 +676,16 @@ impl Workspace {
             }
             Act::Begin { name, id, entry, line, cleared, talks } => {
                 let blank = self.blank_tab_in_front(cx);
-                match self.start_thread_tab(Some(cleared.folder.clone()), &entry, line, window, cx) {
+                // The Thread reads its saved words as it is made, which is before the tie below says whose it is: the pane is told whose work it is as it is started, so that it never reads or writes
+                // under the bare number of its pane (`Terminal::draft_scope`).
+                self.assistants.scope_next = Some(format!("{}:{}", id.as_str(), cleared.project.as_str()));
+                let started = self.start_thread_tab(Some(cleared.folder.clone()), &entry, line, window, cx);
+                self.assistants.scope_next = None;
+                match started {
                     Some(pane) => {
-                        self.name_front_tab(&name);
                         let who = Identity { host: String::new(), agent: talks.agent.clone(), account: String::new() };
                         self.assistants.pending.push(Pending { retry: false, pane, id, cleared, who });
+                        self.space_show(pane, cx);
                         self.let_blank_tab_go(blank, window, cx);
                         Said::Opened
                     }
@@ -684,32 +730,6 @@ impl Workspace {
         }
         if let Some(ix) = self.tabs.iter().position(|tab| tab.id == id) {
             self.close_tab_for_good(ix, window, cx);
-        }
-    }
-
-    /// The tab in front is called by the assistant's name, as a tab of a hand-off is called by where it went.
-    fn name_front_tab(&mut self, name: &str) {
-        if let Some(tab) = self.tabs.get_mut(self.active) {
-            tab.name = Some(name.to_string());
-        }
-    }
-
-    /// An assistant was renamed: the tabs of its open Threads, which `name_front_tab` called by the name it had, are called by the new one. A tab that the person called something else, or that holds a
-    /// Thread that is not the assistant's, is left as it is.
-    pub(super) fn rename_assistant_tabs(&mut self, id: &AssistantId, from: &str, to: &str, cx: &gpui_kit::App) {
-        if from == to {
-            return;
-        }
-        let snapshot = self.assistants.store.read();
-        let tabs: Vec<usize> = self
-            .panes
-            .keys()
-            .filter(|pane| self.assistant_of_pane(**pane, &snapshot, cx).as_ref() == Some(id))
-            .filter_map(|pane| self.tab_of_pane(*pane))
-            .filter(|ix| self.tabs[*ix].name.as_deref() == Some(from))
-            .collect();
-        for ix in tabs {
-            self.tabs[ix].name = Some(to.to_string());
         }
     }
 

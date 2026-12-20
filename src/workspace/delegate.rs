@@ -434,6 +434,7 @@ pub(super) struct Delegate {
     run: String,
     extras: HashMap<String, Extra>,
     seen: RefCell<Seen>,
+    pub(super) task_revision: std::cell::Cell<u64>,
     /// A yes that was given by a person just now and could become a rule, by the Thread of the assistant.
     keeps: Vec<(PaneId, GrantId)>,
     /// The tasks that a start is being made for, so that a card that was pressed does not stand again while it is made.
@@ -476,6 +477,7 @@ impl Delegate {
             run: crate::assistant_tasks::id::run_token(),
             extras: HashMap::new(),
             seen: RefCell::default(),
+            task_revision: std::cell::Cell::new(0),
             keeps: Vec::new(),
             beginning: Vec::new(),
             starting: Vec::new(),
@@ -501,6 +503,7 @@ impl Delegate {
     /// The next look reads the records again: this window changed them.
     pub(super) fn forget(&self) {
         *self.seen.borrow_mut() = Seen::default();
+        self.task_revision.set(self.task_revision.get().wrapping_add(1));
     }
 }
 
@@ -600,7 +603,7 @@ impl Workspace {
     }
 
     /// The pane that holds the conversation `thread` of an assistant, if one is here.
-    fn delegate_pane_of(&self, thread: &str, cx: &gpui_kit::App) -> Option<PaneId> {
+    pub(super) fn delegate_pane_of(&self, thread: &str, cx: &gpui_kit::App) -> Option<PaneId> {
         self.panes.iter().find(|(_, pane)| pane.terminal.read(cx).session() == Some(thread)).map(|(id, _)| *id)
     }
 

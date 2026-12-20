@@ -44,6 +44,9 @@ mod assistant_tasks;
 // The local assistant card and the session server share the decision and trigger records.
 mod assistant_memory;
 mod assistant_triggers;
+// What the page of an assistant shows (Today, Tasks, Memory, History, its conversations), made as plain data from the records of that one assistant in that one Project (`assistant_space.rs`).
+#[cfg(feature = "gui")]
+mod assistant_space;
 // The assistants a person keeps, and the file they are kept in (`assistants.rs`): the window's sheet, the sidebar lines and the `@` of a Thread read them, and the session server builds them too.
 mod assistants;
 mod browser;

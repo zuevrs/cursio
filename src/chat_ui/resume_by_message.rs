@@ -44,6 +44,11 @@ impl ChatView {
     /// other empty field), so that they never run under the send buttons: in a pane of 300 points the long ones did, in English too.
     pub(super) fn resume_field_words(&self, window: &Window, cx: &App) -> String {
         let again = self.terminal.read(cx).ended().is_some_and(|ended| ended.why.is_a_start());
+        // The Thread of an assistant asks for it by name here as everywhere (`addressee.rs`): a message that resumes the Thread is still a message to her.
+        if let Some(one) = self.addressee(cx) {
+            let words = |class| addressee::resume_words(&one.name, again, class);
+            return words(self.hint_class(window, words));
+        }
         let words = |class| resume_words(again, class);
         words(self.hint_class(window, words))
     }

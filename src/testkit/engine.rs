@@ -38,7 +38,7 @@ pub(crate) mod agents {
     }
 }
 pub(crate) mod assistants {
-    pub(crate) use crate::assistants::fixtures::{health, of_project, personal, place, seat, signed_in, store_at};
+    pub(crate) use crate::assistants::fixtures::{empty, health, of_project, personal, place, seat, signed_in, store_at};
 }
 pub(crate) mod atomic_file {
     pub(crate) use crate::atomic_file::kit;

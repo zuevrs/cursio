@@ -1,0 +1,447 @@
+//! The page of an assistant, which stands where the list of its Thread is until the person goes on into a conversation: who it is (its picture, its name, what it is for and the Project it works in), four
+//! tabs (Overview, Tasks, Memory, History) and, under them, what the records say. The field stays where it is at the foot, so that what is written in it, and the wave beside it, go to THIS conversation:
+//! the page is a front for the Thread, not another Thread, and a message that is sent from the field takes the page away and shows the conversation.
+//!
+//! The window knows what the records say (`Workspace::space_of`) and gives it as plain data each frame (`Source`); a press on a line is only an event for the window (`ChatEvent::AssistantSpace`), which reads
+//! the records again before it goes where the line says. What this view keeps is which tab is open and whether the person has gone on into the conversation, and it tells the window when that changes
+//! (`Act::Viewed`), so that the page comes back as it was left, after another tab was in front and after Cursio was started again.
+
+use super::*;
+use crate::assistant_space::{Chat, Event as Happened, Go, Ink, Item as Task, Note, Space, Stand, Tab as PageTab, View};
+use std::rc::Rc;
+
+/// The size of the picture in the head of the page.
+const PICTURE: f32 = 56.0;
+/// The size of the name in the head of the page.
+const NAME: f32 = 22.0;
+/// The size of the title of a part of a tab.
+const PART: f32 = 15.0;
+/// The size of the words of a line.
+const WORDS: f32 = 14.0;
+/// The least height of a line.
+const LINE_LEAST: f32 = 40.0;
+/// How wide the box of the mark in front of a line is, where the rings, the spinner and the picture of a conversation stand in one box.
+const MARK: f32 = 18.0;
+
+/// What the window says of the page, for one Thread.
+#[derive(Clone)]
+pub struct Given {
+    /// What the page shows: none where the Thread did not ask for it, because the person is in the conversation and the page is not drawn (what it shows is read from the disk, and not for nothing).
+    pub space: Option<Rc<Space>>,
+    /// How the person left the page of this assistant the last time (kept by the window): taken once, when the Thread is first drawn.
+    pub saved: View,
+}
+
+/// How the Thread asks the window for its page, and whether it wants what the page shows now: none for a Thread that is no assistant's.
+pub type Source = Rc<dyn Fn(&App, bool) -> Option<Given>>;
+
+/// What a press on the page asks of the window.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    /// The tab, or the way (page or conversation), changed: the window keeps it for this assistant.
+    Viewed(View),
+    /// A line was pressed: the window reads the records again and goes where the line leads.
+    Open(Go),
+    /// The `...` of the head: the menu of the assistant, at the press.
+    Menu(gpui_kit::Point<gpui_kit::Pixels>),
+}
+
+/// What this Thread keeps of its page.
+#[derive(Default)]
+pub(super) struct Shown {
+    tab: PageTab,
+    away: bool,
+    /// The saved view was taken (once, when a page is first given).
+    restored: bool,
+    /// The page was asked for before it was first given (the row of the assistant was pressed): the way that the person left it is not taken then, and the page is what shows.
+    asked: bool,
+    /// The last frame was given a page: the Thread has one. Only the frame asks the window; a press or a send never does, for they may come while the window itself is being changed.
+    given: bool,
+}
+
+/// How an ink of the page is a colour of the theme: the quiet words, and the warm, cold and good ones that say how something stands.
+fn colour(ink: Ink, theme: Theme) -> gpui_kit::Hsla {
+    match ink {
+        Ink::Quiet => dim(theme),
+        Ink::Good => theme.ok,
+        Ink::Warn => theme.warn,
+        Ink::Bad => theme.danger,
+    }
+}
+
+/// When it was, as the rows of the Thread say it.
+fn when(at: u64) -> String {
+    crate::elapsed::ago_at(SystemTime::now(), UNIX_EPOCH + Duration::from_secs(at))
+}
+
+/// The lines of a part, one over the other with a hairline between them.
+fn lines(theme: Theme, rows: Vec<AnyElement>) -> Div {
+    let last = rows.len().saturating_sub(1);
+    let mut column = div().w_full().flex().flex_col();
+    for (at, row) in rows.into_iter().enumerate() {
+        column = column.child(row);
+        if at != last {
+            column = column.child(design::divider(&theme, Tone::Raised));
+        }
+    }
+    column
+}
+
+/// The title of a part of a tab.
+fn part_title(theme: Theme, words: &'static str) -> Div {
+    div().min_w_0().truncate().text_size(px(PART)).font_weight(crate::theme::medium()).text_color(theme.text).child(words)
+}
+
+/// What stands in front of a task: a ring that asks, one that turns, a ring with a check where it is done, and the colours of the rest.
+fn stand_mark(stand: Stand, key: &str, theme: Theme) -> AnyElement {
+    let ring = |ink: gpui_kit::Hsla| div().size(px(MARK - 2.0)).flex_none().rounded_full().border_2().border_color(ink);
+    let inside = match stand {
+        Stand::NeedsYou(_) => ring(theme.waiting).into_any_element(),
+        Stand::Working => widgets::spinner(MARK - 4.0, theme.working(), SharedString::from(format!("assistant-space-working-{key}"))),
+        Stand::Done => ring(theme.done).flex().items_center().justify_center().child(glyph(assets::CHECK, 9.0, theme.done)).into_any_element(),
+        Stand::Blocked => ring(theme.waiting).into_any_element(),
+        Stand::Failed => ring(theme.danger).into_any_element(),
+        Stand::Stopped => ring(theme.text_faint).into_any_element(),
+    };
+    div().flex_none().w(px(MARK)).h(px(MARK)).flex().items_center().justify_center().child(inside).into_any_element()
+}
+
+impl ChatView {
+    /// Gives the Thread the window's answer to what its page shows. A Thread with none has no page.
+    pub fn set_space_source(&mut self, source: Source) {
+        self.space_source = Some(source);
+    }
+
+    /// What the window says of the page now, with what it shows only where the page is the one that is drawn.
+    fn space_given(&self, wanted: bool, cx: &App) -> Option<Given> {
+        self.space_source.as_ref().and_then(|source| source(cx, wanted))
+    }
+
+    /// What the window says, with the saved view taken the first time that there is something to take it for. Only the frame asks (`space_up`).
+    fn page_now(&mut self, cx: &App) -> Option<Given> {
+        let wanted = !self.assistant_page.restored || !self.assistant_page.away;
+        let given = self.space_given(wanted, cx);
+        self.assistant_page.given = given.is_some();
+        let given = given?;
+        if !self.assistant_page.restored {
+            let page = &mut self.assistant_page;
+            (page.tab, page.away, page.restored) = (given.saved.tab, given.saved.away && !page.asked, true);
+        }
+        Some(given)
+    }
+
+    /// The page to draw in this frame: none for a Thread that is no assistant's, and none while the person is in the conversation.
+    pub(super) fn space_up(&mut self, cx: &App) -> Option<Rc<Space>> {
+        let given = self.page_now(cx)?;
+        if self.assistant_page.away { None } else { given.space }
+    }
+
+    /// Which tab is open and whether the person has gone on into the conversation, as this Thread has it now.
+    pub fn space_view(&self) -> View {
+        View { tab: self.assistant_page.tab, away: self.assistant_page.away }
+    }
+
+    /// What changed in the page is told to the window, which keeps it, and the Thread is drawn again.
+    fn page_moved(&mut self, cx: &mut Context<Self>) {
+        cx.emit(ChatEvent::AssistantSpace(Act::Viewed(self.space_view())));
+        cx.notify();
+    }
+
+    /// The page is what this Thread shows: the press on the row of the assistant, and the press on its name over the conversation. The tab that was open is the one that is shown. Asked before the
+    /// first frame, it is taken when the page is first given. It asks the window nothing, so it may be called from inside the window's own change.
+    pub fn show_space(&mut self, cx: &mut Context<Self>) {
+        if !self.assistant_page.restored {
+            self.assistant_page.asked = true;
+            cx.notify();
+            return;
+        }
+        if !self.assistant_page.away {
+            return;
+        }
+        self.assistant_page.away = false;
+        self.page_moved(cx);
+    }
+
+    /// The conversation is what this Thread shows: a message was sent from the field, or a line of the page led to it. The page is only a front, so the conversation is this Thread's own. It asks the
+    /// window nothing: a Thread that has no page has none to leave.
+    pub fn leave_space(&mut self, cx: &mut Context<Self>) {
+        if !self.assistant_page.given || self.assistant_page.away {
+            return;
+        }
+        self.assistant_page.away = true;
+        self.page_moved(cx);
+    }
+
+    /// Whether the page stands in front of the conversation now: the last frame was given one and the person has not gone on into the conversation.
+    pub fn space_is_up(&self) -> bool {
+        self.assistant_page.given && self.assistant_page.restored && !self.assistant_page.away
+    }
+
+    /// The line that told what became of the task `title` is brought into view in the conversation, and the conversation is what the Thread shows: the way from `Done` on the page to the result as it was told.
+    /// The newest line of that name is the one, for a task that went on after it was told has the last. False where the Thread holds no such line (it was told in another Thread, or not yet), and then
+    /// nothing is moved.
+    pub fn show_report(&mut self, title: &str, cx: &mut Context<Self>) -> bool {
+        let told = self.terminal.read(cx).chat().and_then(|log| log.items.iter().rposition(|item| matches!(item, Item::Report { name, .. } if name == title)));
+        let Some(at) = told else { return false };
+        self.leave_space(cx);
+        self.reveal(at, cx);
+        true
+    }
+
+    fn set_space_tab(&mut self, tab: PageTab, cx: &mut Context<Self>) {
+        if self.assistant_page.tab == tab {
+            return;
+        }
+        self.assistant_page.tab = tab;
+        self.page_moved(cx);
+    }
+
+    /// One line of a part: a mark, the words, what it says at the right and, where it leads somewhere, the arrow. A press is only asked of the window.
+    #[allow(clippy::too_many_arguments)]
+    fn page_line(&self, name: String, mark: Option<AnyElement>, words: String, right: Option<(String, gpui_kit::Hsla)>, go: Option<Go>, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let leads = go.is_some();
+        let row = div()
+            .id(SharedString::from(name.clone()))
+            .w_full()
+            .min_h(px(LINE_LEAST))
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .px(px(S2))
+            .py(px(S1))
+            .when(leads, |row| row.cursor_pointer().shaped(Form::Control).map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Raised))))
+            .children(mark)
+            .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text).child(SharedString::from(words)))
+            .children(right.map(|(said, ink)| div().flex_none().text_size(px(THREAD_META)).text_color(ink).child(SharedString::from(said))))
+            .children(leads.then(|| glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, dim(theme))));
+        let row = match go {
+            Some(go) => row.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                cx.emit(ChatEvent::AssistantSpace(Act::Open(go.clone())));
+            })),
+            None => row,
+        };
+        named(row, move || name).into_any_element()
+    }
+
+    /// A task, as a line.
+    fn task_line(&self, name: String, task: &Task, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let mark = stand_mark(task.stand, &task.key, theme);
+        self.page_line(name, Some(mark), task.title.clone(), Some((task.stand.words().to_string(), colour(task.ink(), theme))), Some(task.go.clone()), cx)
+    }
+
+    /// A decision, as a line: the pin, and what it says. Where it was only put forward it says so, in the colour of what asks.
+    fn note_line(&self, name: String, note: &Note, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let pin = glyph(assets::PIN, crate::controls::ICON_SMALL, dim(theme)).into_any_element();
+        let right = note.waits.then(|| (tr!("Suggested").to_string(), theme.warn));
+        self.page_line(name, Some(pin), note.words.clone(), right, Some(Go::Decisions), cx)
+    }
+
+    /// A conversation, as a line: when it was last written to, and the arrow to it.
+    fn chat_line(&self, name: String, chat: &Chat, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let mark = glyph(assets::BOT, crate::controls::ICON_SMALL, dim(theme)).into_any_element();
+        let said = if chat.here { tr!("This one").to_string() } else { chat.at.map_or_else(String::new, when) };
+        let right = (!said.is_empty()).then(|| (said, dim(theme)));
+        self.page_line(name, Some(mark), chat.title.clone(), right, Some(Go::Conversation(chat.binding.clone())), cx)
+    }
+
+    /// One thing that happened, as a line: what it was about, how it came out and when. It leads where the record says it does, and nowhere where it only tells.
+    fn event_line(&self, name: String, event: &Happened, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let said = if event.at > 0 { format!("{} \u{b7} {}", event.how, when(event.at)) } else { event.how.clone() };
+        let go = (!matches!(event.go, Go::Nowhere)).then(|| event.go.clone());
+        self.page_line(name, None, event.what.clone(), Some((said, colour(event.ink, theme))), go, cx)
+    }
+
+    /// The words of a part that has nothing in it, quietly: no line is made up to fill it.
+    fn nothing_words(&self, words: &'static str) -> AnyElement {
+        div().w_full().px(px(S2)).py(px(S2)).text_size(px(WORDS)).text_color(dim(self.theme)).child(words).into_any_element()
+    }
+
+    /// The head of the page: the picture, the name, what it is for with the Project it works in, and the `...` of its menu.
+    fn space_head(&self, space: &Space, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let picture = widgets::tile_painted(PICTURE, widgets::Painted { on: theme.text, ..widgets::Painted::muted(theme) }, widgets::Face::Glyph(space.avatar), None);
+        let role = (!space.role.is_empty()).then(|| div().min_w_0().truncate().child(SharedString::from(space.role.clone())));
+        let apart = (!space.role.is_empty() && !space.project.is_empty()).then(|| div().flex_none().child("\u{b7}"));
+        let project = (!space.project.is_empty()).then(|| {
+            div()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .child(glyph(assets::FOLDER, crate::controls::ICON_SMALL, dim(theme)))
+                .child(div().min_w_0().truncate().child(SharedString::from(space.project.clone())))
+        });
+        let sub = div().min_w_0().flex().items_center().gap(px(8.0)).text_size(px(THREAD_ROW)).text_color(dim(theme)).children(role).children(apart).children(project);
+        let more = crate::controls::small_button("assistant-space-more", assets::MORE, theme).on(Tone::Raised).tip_said(tr!("More"), None).on_click(cx.listener(
+            |_, event: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                cx.emit(ChatEvent::AssistantSpace(Act::Menu(event.position())));
+            },
+        ));
+        div()
+            .w_full()
+            .pt(px(28.0))
+            .pb(px(14.0))
+            .flex()
+            .items_center()
+            .gap(px(16.0))
+            .child(named(picture, || "assistant-space-picture".to_string()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(named(
+                        div().min_w_0().truncate().text_size(px(NAME)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(space.name.clone())),
+                        || "assistant-space-name".to_string(),
+                    ))
+                    .child(sub),
+            )
+            .child(named(div().flex_none().child(more), || "assistant-space-more".to_string()))
+            .into_any_element()
+    }
+
+    /// The four tabs under the head, the one that is open underlined; Tasks says how many tasks the tab lists.
+    fn space_tabs(&self, space: &Space, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let open = self.assistant_page.tab;
+        let tabs = PageTab::ALL.into_iter().map(|tab| {
+            let on = tab == open;
+            let count = (tab == PageTab::Tasks && space.task_count() > 0).then(|| space.task_count());
+            let button = div()
+                .id(SharedString::from(format!("assistant-space-tab-{}", tab.key())))
+                .h(px(36.0))
+                .px(px(S3))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .cursor_pointer()
+                .text_size(px(THREAD_META))
+                .text_color(if on { theme.text } else { dim(theme) })
+                .when(on, |button| button.border_b_2().border_color(theme.text))
+                .when(!on, |button| button.pb(px(2.0)))
+                .child(tab.words())
+                .children(count.map(|count| {
+                    div()
+                        .h(px(16.0))
+                        .px(px(6.0))
+                        .flex()
+                        .items_center()
+                        .rounded_full()
+                        .bg(mix(theme.chip, theme.text, 0.07))
+                        .text_size(px(11.0))
+                        .text_color(dim(theme))
+                        .child(SharedString::from(count.to_string()))
+                }))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.set_space_tab(tab, cx);
+                }));
+            named(button, move || format!("assistant-space-tab-{}", tab.key()))
+        });
+        div().w_full().flex().flex_col().child(div().w_full().flex().items_end().children(tabs)).child(design::divider(&theme, Tone::Raised)).into_any_element()
+    }
+
+    /// Today, the memory that the Overview pins and the conversations: each of them from the records, and in words of its own where there is nothing.
+    fn space_overview(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = self.theme;
+        let today_rows: Vec<AnyElement> = space.today.items.iter().enumerate().map(|(at, task)| self.task_line(format!("assistant-space-today-{at}"), task, cx)).collect();
+        let today = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(part_title(theme, tr!("Today")))
+            .child(named(
+                div().w_full().px(px(S2)).text_size(px(WORDS)).text_color(theme.text).child(SharedString::from(space.today.line.clone())),
+                || "assistant-space-today-line".to_string(),
+            ))
+            .child(lines(theme, today_rows));
+        let memory_rows: Vec<AnyElement> = space.pinned().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-pinned-{at}"), note, cx)).collect();
+        let all = div()
+            .id("assistant-space-memory-all")
+            .flex_none()
+            .px(px(S2))
+            .h(px(24.0))
+            .flex()
+            .items_center()
+            .cursor_pointer()
+            .shaped(Form::Control)
+            .text_size(px(THREAD_META))
+            .text_color(dim(theme))
+            .map(|all| crate::controls::fade_fill(all, design::hover(&theme, Tone::Raised)))
+            .child(tr!("View all"))
+            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                cx.emit(ChatEvent::AssistantSpace(Act::Open(Go::Decisions)));
+            }));
+        let memory = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(div().w_full().flex().items_center().justify_between().child(part_title(theme, tr!("Memory"))).child(named(all, || "assistant-space-memory-all".to_string())))
+            .child(if memory_rows.is_empty() { self.nothing_words(crate::assistant_space::empty_words(PageTab::Memory)) } else { lines(theme, memory_rows).into_any_element() });
+        let chat_rows: Vec<AnyElement> =
+            space.chats.iter().take(crate::assistant_space::MOST_CHATS).enumerate().map(|(at, chat)| self.chat_line(format!("assistant-space-chat-{at}"), chat, cx)).collect();
+        let chats = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(part_title(theme, tr!("Recent Threads")))
+            .child(if chat_rows.is_empty() { self.nothing_words(tr!("No Thread yet. What you write below begins one.")) } else { lines(theme, chat_rows).into_any_element() });
+        vec![today.into_any_element(), memory.into_any_element(), chats.into_any_element()]
+    }
+
+    /// The tasks of the assistant in the Project, as many as the tab says.
+    fn space_tasks(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = self.theme;
+        let rows: Vec<AnyElement> = space.tasks.iter().enumerate().map(|(at, task)| self.task_line(format!("assistant-space-task-{at}"), task, cx)).collect();
+        let body = if rows.is_empty() { self.nothing_words(crate::assistant_space::empty_words(PageTab::Tasks)) } else { lines(theme, rows).into_any_element() };
+        vec![div().w_full().flex().flex_col().gap(px(8.0)).child(part_title(theme, tr!("Tasks"))).child(body).into_any_element()]
+    }
+
+    /// The decisions of the assistant in the Project, the ones that wait for a yes first; the card that changes them is one press away.
+    fn space_memory(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = self.theme;
+        let rows: Vec<AnyElement> = space.notes.iter().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-note-{at}"), note, cx)).collect();
+        let body = if rows.is_empty() { self.nothing_words(crate::assistant_space::empty_words(PageTab::Memory)) } else { lines(theme, rows).into_any_element() };
+        vec![div().w_full().flex().flex_col().gap(px(8.0)).child(part_title(theme, tr!("Memory"))).child(body).into_any_element()]
+    }
+
+    /// What happened, the newest first: the background work, the tasks, the decisions and the conversations, and not the journal of the automations alone.
+    fn space_history(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = self.theme;
+        let rows: Vec<AnyElement> = space.events.iter().enumerate().map(|(at, event)| self.event_line(format!("assistant-space-event-{at}"), event, cx)).collect();
+        let body = if rows.is_empty() { self.nothing_words(crate::assistant_space::empty_words(PageTab::History)) } else { lines(theme, rows).into_any_element() };
+        vec![div().w_full().flex().flex_col().gap(px(8.0)).child(part_title(theme, tr!("History"))).child(body).into_any_element()]
+    }
+
+    /// The page, in the column of the Thread: the head and the tabs stay where they are and the tab's own lines scroll under them.
+    pub(super) fn space_page(&self, space: &Space, margin: f32, cx: &mut Context<Self>) -> AnyElement {
+        let tab = self.assistant_page.tab;
+        let top = in_column(div().w_full().px(px(margin)).flex().flex_col().child(self.space_head(space, cx)).child(self.space_tabs(space, cx)));
+        let body = match tab {
+            PageTab::Overview => self.space_overview(space, cx),
+            PageTab::Tasks => self.space_tasks(space, cx),
+            PageTab::Memory => self.space_memory(space, cx),
+            PageTab::History => self.space_history(space, cx),
+        };
+        let scrolling = div()
+            .id(SharedString::from(format!("assistant-space-body-{}", tab.key())))
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(in_column(div().w_full().px(px(margin)).pt(px(20.0)).pb(px(28.0)).flex().flex_col().gap(px(28.0)).children(body)));
+        named(div().flex_1().min_h_0().flex().flex_col().child(top).child(scrolling), || "assistant-space".to_string()).into_any_element()
+    }
+}

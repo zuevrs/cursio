@@ -10,6 +10,13 @@ fn pane_draft_key(machine: &str, pane: u32) -> String {
     format!("chat-pane:{machine}:{pane}")
 }
 
+/// The key that the draft of the Thread in the pane `pane` of `machine` is kept under where the Thread is an assistant's, `scope` being the assistant and the Project it works in (`Terminal::draft_scope`).
+/// The new server gives the numbers out again from the start, so the pane that has this number in the next window may be the Thread of another assistant: it looks under its own scope, and the words
+/// that stand under this one are found by none but a Thread of this assistant in this Project, in a pane of this number.
+fn scoped_pane_draft_key(machine: &str, pane: u32, scope: &str) -> String {
+    format!("chat-pane:{machine}:{pane}:{scope}")
+}
+
 /// The keys that the messages that waited are written under: the session's where it is known, and the number of the pane `pane` (`ChatView::carry_waiting_messages`).
 fn keys_for_waiting(machine: &str, pane: u32, session: Option<&str>) -> Vec<String> {
     let mut keys: Vec<String> = Vec::new();
@@ -698,8 +705,26 @@ impl ChatView {
                 keys.push(session_key);
             }
         }
-        keys.push(pane_draft_key(machine, term.pane_id()));
+        keys.push(match term.draft_scope() {
+            Some(scope) => scoped_pane_draft_key(machine, term.pane_id(), scope),
+            None => pane_draft_key(machine, term.pane_id()),
+        });
         keys
+    }
+
+    /// Whose work the Thread is, as the window said it before the Thread was made: an assistant and the Project it works in, none for a Thread that is no assistant's.
+    fn draft_scope(&self, cx: &App) -> Option<String> {
+        self.terminal.read(cx).draft_scope().map(str::to_string)
+    }
+
+    /// The keys that a draft is read by (`own_first` for a Thread that is no assistant's). The Thread of an assistant that has its session reads that key alone: the number of a pane
+    /// is no name for a conversation, and a pane that was given the number of another conversation's pane after a restart must not show the words that were left under it, whoever's they were.
+    /// Without a session (the agent has not said which conversation it is) the Thread reads the key of its pane, which carries the assistant and the Project (`scoped_pane_draft_key`).
+    fn draft_read_keys(&self, keys: &[String], cx: &App) -> Vec<String> {
+        if self.draft_scope(cx).is_some() && keys.iter().any(|key| key.starts_with("chat-session:")) {
+            return keys.iter().filter(|key| !key.starts_with("chat-pane:")).cloned().collect();
+        }
+        own_first(keys)
     }
 
     /// The words that the Threads of the window before left under the numbers their panes had go to the numbers the panes have now, ALL AT ONCE (`Workspace::restore`,
@@ -860,6 +885,12 @@ impl ChatView {
             return Ok(());
         };
         let mut keys = keys_for_waiting(machine, pane, session);
+        // The Thread of an assistant keeps nothing under the bare number of its pane: what it holds, and the messages that wait, are under the key that carries the assistant (`scoped_pane_draft_key`), and the
+        // Thread of another assistant, or of none, that is given the number after a restart would find them under the bare one.
+        if self.draft_scope(cx).is_some() {
+            let bare = pane_draft_key(machine, pane);
+            keys.retain(|key| *key != bare);
+        }
         for key in self.draft_keys_all(cx) {
             if !keys.contains(&key) {
                 keys.push(key);
@@ -1180,7 +1211,7 @@ impl ChatView {
         // Only this pane's own keys are read. The words that a window before left under the number the pane had then were moved to the number it has now before any Thread
         // was up (`carry_drafts_of_a_restart`), so there is no old number to look under here, and none that another pane's words could be found under. The number of the pane is read
         // before the session (`own_first`): another Thread of the session may have written the session's key after this one did.
-        let Some(saved) = crate::scrollsave::read_chat_draft_in(&state_dir, &own_first(&keys)) else {
+        let Some(saved) = crate::scrollsave::read_chat_draft_in(&state_dir, &self.draft_read_keys(&keys, cx)) else {
             return;
         };
         // What the files weigh is asked of the disk for all of them at once, away from the thread that draws (`draft_weights`).
@@ -1663,6 +1694,10 @@ impl ChatView {
         // words and the other files stay as they are. The person takes the card off or attaches the file again (`draft_missing`).
         if self.refuses_missing(cx) {
             return;
+        }
+        // What is written on the page of an assistant goes on into its conversation, which is this Thread's own: the page gives way to the list, and no other Thread is begun (`assistant_space.rs`).
+        if self.space_is_up() && (!self.composer.read(cx).value().trim().is_empty() || !self.files.is_empty()) {
+            self.leave_space(cx);
         }
         let (ready, over) = self.terminal.read(cx).chat().map_or((false, true), |log| (log.ready, log.over));
         // A message typed in a Thread whose agent ended is the way back (b2415): the Thread begins again in this place, going back to its session, and the words go the moment

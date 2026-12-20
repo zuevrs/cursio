@@ -527,6 +527,10 @@ impl ChatView {
         let begun = |model: Option<&Model>| matches!(model.map(|model| &model.what), Some(What::Call { .. }));
         let begins = begun(model.as_ref()) && !begun(self.call.as_ref());
         self.call = model;
+        // A conversation that begins from the field under the page of an assistant is this Thread's own: what is said in it is rows of the Thread, so the page gives way to them (`assistant_space.rs`).
+        if begins {
+            self.leave_space(cx);
+        }
         // What is said into a conversation stands after the last row that the Thread has as it begins, and the text of the conversation begins at the first of what it said itself (`call_text_row`):
         // the rows are not enough, for the agent may tell the words of a conversation before it after this one began.
         if begins {

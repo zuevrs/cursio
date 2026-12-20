@@ -239,8 +239,10 @@ fn a_helper_whose_project_was_taken_back_is_called_its_own_folder_and_its_card_n
     is_called_its_own_folder(cx, handle, &ws, &wren, pane, "after the Project was taken back");
 }
 
+// MENDED TO THE NEW FACT: the tab of an assistant's Thread was called by the assistant's name, which put a second `Mira` in the list under the assistant's own row. It is called as any Thread is (by what its
+// agent says it is, with the folder's name under it), so a rename of the helper has no tab name to follow, and a name that the person gave a tab is still theirs.
 #[gpui_kit::test]
-fn the_tab_of_an_open_thread_of_a_renamed_helper_is_called_by_the_new_name_and_a_tab_that_the_person_called_something_else_is_left_alone(cx: &mut TestAppContext) {
+fn the_tab_of_an_open_thread_of_a_helper_is_called_as_any_thread_is_and_a_rename_of_the_helper_leaves_every_tab_alone(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
     let (opened, store) = scene(cx, "own-tab", &[(TAB, "one")]);
     let (_guard, handle, ws, _clock) = opened;
@@ -254,10 +256,12 @@ fn the_tab_of_an_open_thread_of_a_renamed_helper_is_called_by_the_new_name_and_a
     let pane = ws.read_with(cx, |ws, _| ws.front_pane_for_test()).expect("its Thread is in front");
     let tab_of_thread = |cx: &mut TestAppContext| ws.read_with(cx, |ws, _| ws.tab_of_pane(pane).and_then(|ix| ws.tabs[ix].name.clone()));
     let other_tab = ws.read_with(cx, |ws, _| ws.tabs[0].name.clone());
-    assert_eq!(tab_of_thread(cx).as_deref(), Some("Mira"), "the premise: its tab is called by its name");
+    assert_eq!(tab_of_thread(cx), None, "its tab has no name of its own: it is not called `Mira`, which is the name of the row above the list");
+    let label = |cx: &mut TestAppContext| ws.read_with(cx, |ws, cx| ws.tab_of_pane(pane).map(|ix| ws.tab_label_plain(ix, cx)));
+    assert_ne!(label(cx).map(|(name, _)| name).as_deref(), Some("Mira"), "and the list does not say the assistant twice");
 
     rename(cx, handle, &ws, &mira, "Robin");
-    assert_eq!(tab_of_thread(cx).as_deref(), Some("Robin"), "the tab says the name that it has now");
+    assert_eq!(tab_of_thread(cx), None, "a rename of the helper gives the tab no name");
     assert_eq!(ws.read_with(cx, |ws, _| ws.tabs[0].name.clone()), other_tab, "and no other tab is touched");
 
     // The person called the tab something else: a rename of the helper is not theirs to undo.

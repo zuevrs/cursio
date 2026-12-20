@@ -222,7 +222,10 @@ fn a_chip_that_has_its_name_has_it_in_the_same_row_in_a_wide_column_and_the_head
     let usual = head(cx, handle);
     assert!(wide.chip[2] > usual.chip[2], "the chip of the wide column has its name and is wider than the usual one: {wide:?} {usual:?}");
     assert_eq!(wide.list[1], usual.list[1], "and the rows of the list begin at the same place in both: the chip takes no row of its own");
-    assert!(usual.list[1] < bar_row() + super::sidebar::CHIP_ROW, "the rows begin under the one title row, with none of the older head's second row between: {usual:?}");
+    // MENDED to the new fact: the heading of the assistants (the way to make the first, `assistant_strip.rs`) stands between the title row and the rows of the list now, in a window of this Mac that has
+    // none; the head's own cost is what is left when it is taken away.
+    let heading = super::assistant_strip::height(0, true);
+    assert!(usual.list[1] - heading < bar_row() + super::sidebar::CHIP_ROW, "the rows begin under the one title row, with none of the older head's second row between: {usual:?}");
 }
 
 /// MENDED to the new fact (`chrome`, rule 8): with `always` the row is drawn all the time and nothing of it moves or goes wherever the pointer is, as before; with `hover` it is concealed at rest (the

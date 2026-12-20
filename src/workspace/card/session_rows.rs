@@ -631,6 +631,12 @@ impl Workspace {
         let past = self.files.card.earlier.as_ref()?.list.iter().find(|past| past.id == session)?;
         crate::chat_states::cold::age_of(sessions::wall_now(), past.at)
     }
+
+    /// What the Sessions list calls the session `session`, as it already holds it: no file is read for it. None where the list has not been read, has no such session or it has no title yet.
+    pub(in crate::workspace) fn session_title_of(&self, session: &str) -> Option<String> {
+        let past = self.files.card.earlier.as_ref()?.list.iter().find(|past| past.id == session)?;
+        Some(past.title.trim().to_string()).filter(|title| !title.is_empty())
+    }
 }
 
 /// What the tip of the row `No title (N)` says: they are all there, only not named.

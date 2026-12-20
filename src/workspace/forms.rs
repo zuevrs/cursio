@@ -31,6 +31,11 @@ impl Workspace {
             // it, and the screen that the person goes through it on stays the one that is shown, as it does for a Thread that was here when the sign-in began (the branch below).
             let signing_in = terminal.read(cx).signing_in();
             let local = self.machine.is_none();
+            // Whose work the pane is, where it is an assistant's, is said before the Thread is made: the Thread reads its saved words as it is made, and the number of a pane is no name for one assistant's
+            // words once the new server gives the numbers out again (`Terminal::draft_scope`).
+            if let Some(scope) = self.draft_scope_of(id, cx) {
+                terminal.update(cx, |terminal, _| terminal.set_draft_scope(Some(scope)));
+            }
             let chat = cx.new(|cx| ChatView::new(terminal, theme, mono, local, window, cx));
             // What `@terminal` in this chat reads: the terminal beside it (the window knows the panes; the chat does not).
             let workspace = cx.entity().downgrade();
@@ -95,6 +100,8 @@ impl Workspace {
             let evidence_here = workspace.clone();
             // Whose Thread this is, where it is an assistant's: its name over the Thread and in the words of the empty field (`chat_ui::addressee`).
             let addressed = workspace.clone();
+            // What the page of the assistant of this Thread shows, in place of the list until the person goes on into the conversation (`chat_ui::assistant_space`).
+            let paged = workspace.clone();
             // What the assistant of this Thread is told of who it is and of what its person decided for it, with the first message that is said in it (`chat_ui::standing`).
             let standing_here = workspace.clone();
             // How many Threads a restart cut and that are offered to go on: with two or more the strip of each says `Continue all 3` (`chat_ui::continue_where`).
@@ -126,6 +133,7 @@ impl Workspace {
                     assistants_here.upgrade().map(|workspace| workspace.read(cx).assistant_mentions(id, typed, cx)).unwrap_or_default()
                 }));
                 chat.set_addressee_source(std::rc::Rc::new(move |cx: &gpui_kit::App| addressed.upgrade()?.read(cx).addressee_of(id, cx)));
+                chat.set_space_source(std::rc::Rc::new(move |cx: &gpui_kit::App, wanted: bool| paged.upgrade()?.read(cx).space_of(id, wanted, cx)));
                 chat.set_standing_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
                     let made = standing_here.upgrade()?.read(cx).standing_of(id, cx)?;
                     // Once a message has taken the note, the window marks what it told of the decisions as told (`Workspace::standing_sent`).
@@ -434,6 +442,8 @@ impl Workspace {
                 ChatEvent::PluginAct(ask) => this.plugin_act_asked(id, ask, cx),
                 // A press on the line under the result of a task that a helper did: its details were opened, or a file or a command of them was pressed (`workspace/delegate/evidence.rs`).
                 ChatEvent::Evidence(act) => this.delegate_evidence_act(id, act.clone(), window, cx),
+                // The page of the assistant of this Thread: how it was left, a line of it pressed, or the `...` of its head (`workspace/assistant_space.rs`).
+                ChatEvent::AssistantSpace(act) => this.assistant_space_acted(id, act.clone(), window, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

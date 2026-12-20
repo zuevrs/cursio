@@ -525,6 +525,9 @@ pub use hand_over::Handing;
 // Whom a Thread is with, where it is an assistant's: its name and Project over the Thread and in the words of the empty field.
 mod addressee;
 pub use addressee::Addressee;
+// The page of an assistant, in the place of the list of its Thread until the person goes on into the conversation: its head, four tabs and what the records say (`assistant_space.rs`).
+mod assistant_space;
+pub use assistant_space::{Act as SpaceAct, Given as SpaceGiven};
 // What an assistant's agent is told of who it is and of what its person decided for it, once, in front of the person's first message in the Thread.
 mod standing;
 mod standing_latch;
@@ -1734,6 +1737,9 @@ pub enum ChatEvent {
     /// `Open macOS permissions` in the list of the screen button, where macOS has not let Cursio record the screen (`screen_offer`): the window opens Settings on the page of what macOS lets Cursio
     /// do, as the palette's row of the same name does (`WorkspaceEvent::OpenPermissions`), and the person comes back to the list and opens it again.
     OpenPermissions,
+    /// Something was done on the page of the assistant of this Thread, or on the `...` of its head (`assistant_space.rs`): the tab or the way changed, a line was pressed, or the menu was asked for.
+    /// The window checks the tie of this Thread again and reads the records again before it keeps or opens anything.
+    AssistantSpace(SpaceAct),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1874,6 +1880,10 @@ pub struct ChatView {
     assistants_source: Option<hand_over::Source>,
     /// Whose Thread this is, where it is an assistant's (`addressee.rs`): none where nothing gave it, which is no assistant's.
     addressee_source: Option<addressee::Source>,
+    /// What the page of this Thread's assistant shows, where it is an assistant's (`assistant_space.rs`): none where nothing gave it, which is a Thread with no page.
+    space_source: Option<assistant_space::Source>,
+    /// Which tab of that page is open, and whether the person has gone on into the conversation.
+    assistant_page: assistant_space::Shown,
     /// What the window says the assistant of this Thread is told of who it is (`standing.rs`): none where nothing gave it, which is no assistant's.
     standing_source: Option<standing::Source>,
     /// The note as it was asked at the last frame, and where it is on its way to the agent: it goes in front of one message and is not told again while this Thread stays open (`standing_latch.rs`).
@@ -2900,6 +2910,8 @@ impl ChatView {
             started_source: None,
             assistants_source: None,
             addressee_source: None,
+            space_source: None,
+            assistant_page: assistant_space::Shown::default(),
             standing_source: None,
             standing: standing_latch::Latch::default(),
             delegate: delegate::State::default(),

@@ -535,6 +535,12 @@ impl ChatView {
         // How the Thread is coming up in this frame, read once: the room, the list, the field and the animation behind the room all follow this one value (`Start::of`).
         let start = self.states.read(cx).start(cx);
         let (covered, hides) = (start.covers, start.hides_the_list());
+        // The page of an assistant stands in the place of the list while the person has not gone on into the conversation (`assistant_space.rs`). What covers the Thread (a start that failed, a session that
+        // loads) is what the person has to see and is let through; the field stays where it is at the foot, with the words and the wave of THIS conversation. The plain empty room that offers a start covers
+        // nothing the person has to see: a Thread that has said nothing yet has the page as well, so that its assistant's memory and tasks can be looked at before the first word.
+        let voiced = self.voice_middle_state(cx).is_some();
+        let space = if voiced || (covered && !start.plain_fresh) { None } else { self.space_up(cx) };
+        let spaced = space.is_some();
         // A saved Thread whose session has just loaded comes in over 150 ms, the WHOLE list at once and never a row at a time (F05, `quiet_start::ListFade`): a list that was in
         // sight, a turn that is alive and a row that is added fade nothing. A frame is asked for while it goes, unless the clock is stepped by hand.
         let list_in = {
@@ -585,9 +591,8 @@ impl ChatView {
         let fetching = terminal.read(cx).chat().and_then(|log| log.fetching);
         // The field stands in the middle of the pane while the Thread has nothing said in it or its agent is starting (see `newroom`), unless the middle of the Voice screen is up: it fills the
         // pane over the field, which then stands at the foot, under the strip of the conversation.
-        let plain_fresh = start.plain_fresh;
-        let voiced = self.voice_middle_state(cx).is_some();
-        let wants_middle = start.field_in_middle && !voiced;
+        let plain_fresh = start.plain_fresh && !spaced;
+        let wants_middle = start.field_in_middle && !voiced && !spaced;
 
         // The answer that is being written comes into view by whole words, at a pace that follows the stream (see `reveal`).
         self.reveal_frame(cx);
@@ -1560,7 +1565,7 @@ impl ChatView {
         // In a pane that is too low for the making line (it is not drawn there) nothing hangs in its place, not even the empty view of the states: the first message is said already.
         let making = if middle { self.isolation_line(window, cx) } else { None };
         let hanging = plain_fresh && middle && self.offering.is_none() && making.is_none() && !self.isolation_busy(cx);
-        let states_in_list = !plain_fresh && !room_under_offers;
+        let states_in_list = !plain_fresh && !room_under_offers && !spaced;
         if !hanging && !states_in_list {
             forget_named("chat-state-");
         }
@@ -1632,7 +1637,7 @@ impl ChatView {
         // in the plain empty room, and from the first frame of a start, while the agent is still on its way (`chat_states::room_is_alive`; a start that is covered
         // by a state, or that is a Thread that began anew, has none until the agent is up, as it never had).
         // His word of 2026-11-17 (A949h): the creature that stood in the lower right corner of this room is out; the room has the field and nothing else.
-        let alive = start.room_is_alive;
+        let alive = start.room_is_alive && !spaced;
         // The field of glyphs behind the room: in an empty Thread, wherever the field stands (a list of offers that puts it at the
         // foot does not take the background away: it would dissolve and begin again each time a slash is typed). A sheet over the pane does: it covers the
         // room, and the field would be painted under it for nothing. A picture of the list or a scene stands behind a conversation too (`backdrops::calm_of`): the Thread
@@ -1646,7 +1651,7 @@ impl ChatView {
             Some((head, middle)) => (Some(head), middle),
             None => (None, None),
         };
-        let head = voice_head.or_else(|| self.addressee_head(margin, cx));
+        let head = voice_head.or_else(|| if spaced { None } else { self.addressee_head(margin, cx) });
         named(
             div()
                 .size_full()
@@ -1896,7 +1901,7 @@ impl ChatView {
                         // its field (the element that has the keyboard is gone from the frame), so what was typed there when the agent woke went nowhere.
                         .children(finding)
                         // The pinned chip has a line above the list (see `pins_chip`), so that it covers none of it.
-                        .when(!hides && voice_middle.is_none(), |this| {
+                        .when(!hides && !spaced && voice_middle.is_none(), |this| {
                             this.child(
                                 // The whole of it, the rows with the rail and the sticky stand, is faded as ONE thing while a loaded Thread comes in (`list_in`; never a row at a time).
                                 named(div().flex_1().min_h_0().relative().when(list_in < 1.0, |this| this.opacity(list_in)), || "chat-transcript".to_string())
@@ -1945,7 +1950,8 @@ impl ChatView {
                             )
                         })
                         .children(voice_middle)
-                        .when(nothing && !covered && !voiced, |this| this.child(greeting(&who, &cwd, hints, theme)))
+                        .children(space.map(|space| self.space_page(&space, margin, cx)))
+                        .when(nothing && !covered && !voiced && !spaced, |this| this.child(greeting(&who, &cwd, hints, theme)))
                         .when(states_in_list, |this| this.child(self.states.clone()))
                         .when(middle, |this| this.child(self.top_mark())),
                 )

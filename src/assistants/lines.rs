@@ -31,6 +31,8 @@ pub enum Pulse {
 pub struct Line {
     pub id: AssistantId,
     pub name: String,
+    /// What it is for, in the few words that its person gave it; empty where they gave none.
+    pub role: String,
     /// The agent that it talks with, by the name of its card (the key as it was kept for an agent that this build has no card for).
     pub agent: String,
     pub reach: Reach,
@@ -78,6 +80,7 @@ pub fn lines(snapshot: &Snapshot, standing: impl Fn(&Assistant) -> Standing, pul
         .map(|one| Line {
             id: one.id.clone(),
             name: one.name.clone(),
+            role: one.role.trim().to_string(),
             agent: agent_name(&one.seat_for(Part::Talks).agent),
             reach: Reach::of(&one.scope),
             place: place_of(one),

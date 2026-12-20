@@ -1,0 +1,142 @@
+//! The page of an assistant (`workspace/assistant_space.rs`) as the window gives it from the records that the hand-over keeps, and where a press on a line of it leads: a question to the Thread of the task, a
+//! result to the line that told it in the Thread that handed the task out, and nowhere where the record is no longer this assistant's. A real window of GPUI's test platform; the agents are stand-ins
+//! (`Wires`), so that no agent is started, no account is read and nothing is sent anywhere.
+
+use super::*;
+use crate::assistant_space::{Go, Need, Space, Stand, Tab, View};
+use crate::assistants::id::AssistantId;
+use crate::chat_ui::SpaceAct;
+
+/// What the window gives the Thread in `pane` for its page, with the page asked for: none for a Thread that has none.
+fn page(cx: &mut TestAppContext, world: &World, pane: PaneId) -> Option<Rc<Space>> {
+    cx.update(|cx| world.ws.read(cx).space_of(pane, true, cx)).and_then(|given| given.space)
+}
+
+/// A press on a line of the page of Mira's Thread, as the Thread tells the window.
+fn pressed(cx: &mut TestAppContext, world: &World, go: Go) {
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.assistant_space_acted(MINE, SpaceAct::Open(go), window, cx));
+    settle(cx, world.handle);
+}
+
+/// The pane that has the keyboard in the tab in front.
+fn in_front(cx: &mut TestAppContext, world: &World) -> PaneId {
+    cx.update(|cx| {
+        let ws = world.ws.read(cx);
+        ws.tabs[ws.active].focused
+    })
+}
+
+/// Which tab of the page Mira's Thread shows, and whether the person is in the Thread instead.
+fn view_of(cx: &mut TestAppContext, world: &World) -> View {
+    let chat = chat_of(cx, world, MINE);
+    cx.update(|cx| chat.read(cx).space_view())
+}
+
+fn looks(cx: &mut TestAppContext, world: &World) {
+    for _ in 0..4 {
+        settle(cx, world.handle);
+    }
+}
+
+#[gpui_kit::test]
+fn the_page_of_an_assistant_lists_the_tasks_it_handed_out_in_its_project_and_a_thread_that_is_no_assistants_has_none(cx: &mut TestAppContext) {
+    let world = world(cx, "space-lists");
+    // The first frame can already have cached an empty page before the handoff.
+    assert!(page(cx, &world, MINE).expect("a page").tasks.is_empty());
+    let op = begin_by_press(cx, &world, "Check the parser");
+    let space = page(cx, &world, MINE).expect("the Thread of Mira has a page");
+    assert_eq!(space.name, "Mira", "it is Mira's page");
+    assert_eq!(space.tasks.iter().map(|task| task.key.clone()).collect::<Vec<_>>(), vec![op.clone()], "the task that it handed out, and no other");
+    assert_eq!(space.task_count(), 1, "the count that the Tasks tab says is the count of the tasks that it lists");
+    assert!(page(cx, &world, OTHER).is_none(), "a Thread that is no assistant's has no page");
+    let not_asked = cx.update(|cx| world.ws.read(cx).space_of(MINE, false, cx)).expect("it is Mira's Thread still");
+    assert!(not_asked.space.is_none(), "what the page shows is not read while the Thread is not drawing it");
+}
+
+#[gpui_kit::test]
+fn a_question_that_a_task_asks_stands_on_the_page_as_needing_the_person_and_leads_to_the_thread_that_asks_it(cx: &mut TestAppContext) {
+    let world = world(cx, "space-question");
+    let op = begin_by_press(cx, &world, "Check the parser");
+    let ask = Event::Ask {
+        id: 1,
+        what: crate::chat::AskKind::Question,
+        title: "Which parser?".into(),
+        details: Vec::new(),
+        offers: vec!["The first".into(), "The second".into()],
+        shape: crate::chat::Shape::default(),
+    };
+    hears(cx, &world, CHILD, &[Event::User { text: "go".into(), queued: false, files: Vec::new() }, Event::Started, ask]);
+    looks(cx, &world);
+    let space = page(cx, &world, MINE).expect("a page");
+    let line = space.tasks.iter().find(|task| task.key == op).expect("the task is on the page").clone();
+    assert_eq!(line.stand, Stand::NeedsYou(Need::Answer), "the question waits for the person");
+    assert_eq!(space.today.items.first().map(|item| item.key.clone()), Some(op.clone()), "and it is the first thing that Today says");
+    assert_eq!(in_front(cx, &world), MINE);
+    pressed(cx, &world, line.go.clone());
+    assert_eq!(in_front(cx, &world), CHILD, "the press goes to the Thread that asks, which is where the question is answered");
+}
+
+#[gpui_kit::test]
+fn a_result_that_was_told_in_the_thread_is_what_the_done_line_of_the_page_leads_to(cx: &mut TestAppContext) {
+    let world = world(cx, "space-result");
+    let op = begin_by_press(cx, &world, "Check the parser");
+    hears(cx, &world, CHILD, &[Event::User { text: "go".into(), queued: false, files: Vec::new() }, Event::Started]);
+    looks(cx, &world);
+    hears(cx, &world, CHILD, &[Event::Said { text: "Three inputs fail.".into(), fresh: true }, Event::Done { how: How::Fine, words: String::new(), secs: 2 }]);
+    looks(cx, &world);
+    // The door of the stand-ins only writes the result down, so the line is put in the Thread where the window's own door puts it.
+    let told = with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_row_for_test(&op, cx));
+    assert!(told.is_ok(), "the result is told in the Thread that handed the task out");
+    looks(cx, &world);
+    let space = page(cx, &world, MINE).expect("a page");
+    let line = space.tasks.iter().find(|task| task.key == op).expect("the task is on the page").clone();
+    assert_eq!(line.stand, Stand::Done, "the work ended well");
+    assert!(!view_of(cx, &world).away, "the page is what the Thread shows");
+    pressed(cx, &world, line.go.clone());
+    assert!(view_of(cx, &world).away, "the page gave way to the Thread, at the line that told the result");
+    assert_eq!(in_front(cx, &world), MINE);
+}
+
+#[gpui_kit::test]
+fn a_line_whose_task_is_gone_leads_nowhere_and_the_page_stays(cx: &mut TestAppContext) {
+    let world = world(cx, "space-gone");
+    begin_by_press(cx, &world, "Check the parser");
+    looks(cx, &world);
+    pressed(cx, &world, Go::Task(format!("task-{:032x}", 99)));
+    assert_eq!(in_front(cx, &world), MINE, "nothing opened");
+    assert!(!view_of(cx, &world).away, "and the person is where they were: on the page");
+}
+
+#[gpui_kit::test]
+fn a_line_of_the_threads_leads_to_the_thread_that_it_names_and_to_no_other(cx: &mut TestAppContext) {
+    let world = world(cx, "space-threads");
+    looks(cx, &world);
+    let space = page(cx, &world, MINE).expect("a page");
+    assert_eq!(space.chats.len(), 1, "Mira has one conversation in this Project: the one that this Thread is in");
+    assert!(space.chats[0].here, "and it is marked as this one");
+    let own = space.chats[0].binding.clone();
+    pressed(cx, &world, Go::Conversation(format!("bind-{:032x}", 5)));
+    assert!(!view_of(cx, &world).away, "a Thread that is not one of Mira's in this Project is not opened: the page stays");
+    pressed(cx, &world, Go::Conversation(own));
+    assert!(view_of(cx, &world).away, "the Thread that the line names is the one that this Thread is in: it is shown");
+}
+
+#[gpui_kit::test]
+fn the_page_stays_on_the_tab_it_was_left_on_and_the_row_of_the_assistant_brings_it_back_from_the_thread(cx: &mut TestAppContext) {
+    let world = world(cx, "space-back");
+    let chat = chat_of(cx, &world, MINE);
+    let mira = world.stores.people.read().active().next().map(|one| one.id.clone()).expect("Mira is kept");
+    looks(cx, &world);
+    click(cx, world.handle, "assistant-space-tab-", "assistant-space-tab-memory");
+    assert_eq!(view_of(cx, &world), View { tab: Tab::Memory, away: false }, "the Memory tab is open");
+    cx.update(|cx| chat.update(cx, |chat, cx| chat.leave_space(cx)));
+    looks(cx, &world);
+    assert_eq!(view_of(cx, &world), View { tab: Tab::Memory, away: true }, "the person went on into the Thread");
+    let kept = cx.update(|cx| world.ws.read(cx).assistants.views.borrow().get(&mira));
+    assert_eq!(kept, Some(View { tab: Tab::Memory, away: true }), "the window keeps how it was left, for the next time and the next run");
+    let said = with(cx, world.handle, &world.ws, |ws, window, cx| ws.talk_to_assistant(mira.as_str(), window, cx));
+    assert!(matches!(said, Said::Went), "the press on the row of the assistant whose Thread is in front is spent on the page: {said:?}");
+    assert_eq!(view_of(cx, &world), View { tab: Tab::Memory, away: false }, "the page is back, on the tab it was left on");
+    let again = AssistantId::parse(mira.as_str()).expect("an id");
+    assert_eq!(cx.update(|cx| world.ws.read(cx).assistants.views.borrow().get(&again)), Some(View { tab: Tab::Memory, away: false }));
+}

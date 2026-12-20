@@ -1,0 +1,393 @@
+//! The page of an assistant, as the window gives it to the Thread (`chat_ui::assistant_space`): what the records of that one assistant in that one Project say, and where a press on a line of it leads.
+//!
+//! WHAT IT IS MADE FROM: the tie of the pane (`tie_of_pane`: the assistant, the Project, the binding and who it is for), the tasks (`assistant_tasks`), the decisions (`assistant_memory`), the background
+//! runs (`assistant_triggers::history`) and the conversations that the assistant is tied to in that Project, with the title and the time that the list of Sessions already holds. Nothing is asked of a model,
+//! no agent is started and nothing is written to read it. The records are read from the disk, so what a frame is given is at most a second old (`FRESH`).
+//!
+//! WHERE A PRESS LEADS: every line says only what it is (`Go`); the window reads the tie of the pane and the record again at the press, and goes only where they still agree: a task that the assistant no longer
+//! owns in that Project, a conversation that is not one of its bindings there and a pane that is no longer the assistant's lead nowhere, and the corner of the window says so. A question goes to the Thread of the
+//! task, which is where it is asked; a result goes to the line in the conversation that handed the task over, where it was told (`delegate_thread_told`, `delegate_held`); a yes goes to the card over the field
+//! of that conversation; the decisions go to the card that already holds them.
+//!
+//! WHAT IS KEPT: how each assistant's page was left (the tab, and whether the person had gone on into a conversation), in a small file of Cursio's own, so that the page comes back as it was after another tab
+//! was in front and after Cursio was started again. A draft in the field is the Thread's own and is kept the way every draft is.
+
+use super::*;
+use crate::assistant_space::{self as page, Chat, Facts, Go, Ink, Need, Ran, Stand, View};
+use crate::assistant_tasks::id::OperationId;
+use crate::assistants::agent::Part;
+use crate::assistants::id::AssistantId;
+use crate::assistants::record::Assistant;
+use crate::chat_ui::{SpaceAct, SpaceGiven};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// How long what was read for a page is good for: the records are read from the disk, and a frame is not the time to read them.
+const FRESH: Duration = Duration::from_secs(1);
+/// The most pages that are held at once, and the most assistants whose way is kept in the file.
+const MOST: usize = 64;
+/// The name of the file, in the folder of Cursio's own data.
+const FILE: &str = "assistant-pages.tsv";
+
+/// How each assistant's page was left: in the window, and in the file where there is one (a test has none).
+pub(super) struct Views {
+    by: HashMap<String, View>,
+    file: Option<PathBuf>,
+}
+
+impl Views {
+    /// The way this window keeps it: in the file, which is read once now. A test keeps it in memory.
+    pub(super) fn here() -> Views {
+        if cfg!(test) { Views::in_memory() } else { Views::in_file(crate::config::data_dir().join(FILE)) }
+    }
+
+    pub(super) fn in_memory() -> Views {
+        Views { by: HashMap::new(), file: None }
+    }
+
+    /// Reads `file`: a row that is not an assistant's, and a file that is not there, say nothing.
+    pub(super) fn in_file(file: PathBuf) -> Views {
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        let by = text
+            .lines()
+            .filter_map(|line| {
+                let (id, view) = line.split_once('\t')?;
+                AssistantId::parse(id)?;
+                Some((id.to_string(), View::read(view)))
+            })
+            .take(MOST)
+            .collect();
+        Views { by, file: Some(file) }
+    }
+
+    pub(super) fn get(&self, id: &AssistantId) -> Option<View> {
+        self.by.get(id.as_str()).copied()
+    }
+
+    /// Keeps how `id`'s page was left, and writes the file where one changed. A file that cannot be written leaves the way kept for this run only, which is all that was lost.
+    pub(super) fn set(&mut self, id: &AssistantId, view: View) {
+        if self.by.get(id.as_str()) == Some(&view) {
+            return;
+        }
+        if self.by.len() >= MOST && !self.by.contains_key(id.as_str()) {
+            return;
+        }
+        self.by.insert(id.as_str().to_string(), view);
+        let Some(file) = &self.file else { return };
+        let mut rows: Vec<String> = self.by.iter().map(|(id, view)| format!("{id}\t{}", view.kept())).collect();
+        rows.sort();
+        let _ = crate::atomic_file::write_quick(file, rows.join("\n").as_bytes(), crate::atomic_file::PRIVATE);
+    }
+}
+
+/// What was read for the pages, by assistant, Project and conversation, and when.
+#[derive(Default)]
+pub(super) struct Pages {
+    by: HashMap<String, (Instant, Rc<page::Space>)>,
+}
+
+impl Pages {
+    pub(super) fn clear(&mut self) {
+        self.by.clear();
+    }
+
+    fn fresh(&self, key: &str) -> Option<Rc<page::Space>> {
+        self.by.get(key).filter(|(at, _)| at.elapsed() < FRESH).map(|(_, space)| space.clone())
+    }
+
+    fn keep(&mut self, key: String, space: Rc<page::Space>) {
+        if self.by.len() >= MOST {
+            self.by.clear();
+        }
+        self.by.insert(key, (Instant::now(), space));
+    }
+}
+
+impl Workspace {
+    /// The assistant that the Thread of `pane` is, with the Project, the binding and who it is for, as the one place that says it (`tie_of_pane`). None in a window of another Computer, which has no assistants.
+    fn space_tie(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<super::assistants::Of> {
+        if self.machine.is_some() {
+            return None;
+        }
+        self.tie_of_pane(pane, &self.assistants_seen().snapshot, cx)
+    }
+
+    /// What the Thread of `pane` is given for its page in each frame: none where it is no assistant's Thread. What the page shows is given only where the Thread asks for it (`wanted`: the person is not in the
+    /// conversation), and is read from the records again when what was read is older than a second.
+    pub(super) fn space_of(&self, pane: PaneId, wanted: bool, cx: &gpui_kit::App) -> Option<SpaceGiven> {
+        let tie = self.space_tie(pane, cx)?;
+        let look = self.assistants_seen();
+        let one = look.snapshot.get(&tie.assistant).filter(|one| one.is_active())?;
+        let saved = self.assistants.views.borrow().get(&tie.assistant).unwrap_or_default();
+        // A press on the row of the assistant asked for the page before this Thread was up: that, and not the way it was left, is the first thing it shows.
+        let saved = if self.assistants.asked.borrow_mut().remove(&pane) { View { away: false, ..saved } } else { saved };
+        let space = wanted.then(|| {
+            // Keep unnamed panes separate and refresh the page after each handoff, question or result.
+            let binding = tie.binding.as_ref().map_or_else(|| format!("pane-{pane}"), |binding| binding.as_str().to_string());
+            let key = format!("{}/{}/{}/{}", tie.assistant, tie.project, binding, self.delegate.task_revision.get());
+            let held = self.assistants.pages.borrow().fresh(&key);
+            held.unwrap_or_else(|| {
+                let made = Rc::new(self.space_built(pane, &tie, one, cx));
+                self.assistants.pages.borrow_mut().keep(key, made.clone());
+                made
+            })
+        });
+        Some(SpaceGiven { space, saved })
+    }
+
+    /// The page of `one` in the Project of `tie`, made now from the records.
+    fn space_built(&self, pane: PaneId, tie: &super::assistants::Of, one: &Assistant, cx: &gpui_kit::App) -> page::Space {
+        let tasks = self.delegate.stores.tasks.read();
+        let decisions = self.assistants.notes.memory.read();
+        // The background runs: what the journal of the assistant says of the triggers. The rows of its tasks are the page's own (made from the tasks), and a run that made a task is that task's line, so that
+        // nothing is told twice.
+        let runs: Vec<Ran> = self
+            .assistants
+            .notes
+            .wake
+            .rows(&one.id)
+            .into_iter()
+            .filter(|row| !row.id.starts_with("task:") && row.source.as_ref().is_none_or(|source| source.task.is_none()))
+            .map(|row| {
+                let ink = match row.outcome.kind() {
+                    crate::assistant_memory::history::Kind::Worked => Ink::Good,
+                    crate::assistant_memory::history::Kind::WaitingForYou => Ink::Warn,
+                    crate::assistant_memory::history::Kind::Failed => Ink::Bad,
+                    _ => Ink::Quiet,
+                };
+                Ran { key: row.id, at: row.at, what: row.what, how: super::assistant_notes::outcome_words(row.outcome), ink }
+            })
+            .collect();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
+        let zone = crate::zone::Zone::local();
+        page::build(&Facts {
+            assistant: one,
+            project: &tie.project,
+            project_label: self.assistant_project_words(pane, cx).unwrap_or_default(),
+            tasks: tasks.all(),
+            decisions: decisions.all(),
+            runs,
+            chats: self.space_chats(pane, tie, one, now, cx),
+            now,
+            zone: &zone,
+        })
+    }
+
+    /// The conversations that `one` is tied to in the Project of `tie`, the one this Thread is in among them. A conversation that its binding has not named yet has not begun, and is none.
+    fn space_chats(&self, pane: PaneId, tie: &super::assistants::Of, one: &Assistant, now: u64, cx: &gpui_kit::App) -> Vec<Chat> {
+        let here = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).session().map(str::to_string));
+        let project = self.assistant_project_words(pane, cx).unwrap_or_default();
+        let mut chats: Vec<Chat> = one
+            .bindings
+            .iter()
+            .filter(|binding| matches!(binding.part, Part::Talks) && binding.project == tie.project)
+            .filter_map(|binding| {
+                let conversation = binding.conversation.clone()?;
+                let age = self.session_age_of(&conversation);
+                Some(Chat {
+                    binding: binding.id.as_str().to_string(),
+                    title: self.session_title_of(&conversation).unwrap_or_else(|| tr!("Thread").to_string()),
+                    project: project.clone(),
+                    agent: crate::assistants::lines::agent_name(&binding.who.agent),
+                    at: age.map(|age| now.saturating_sub(age.as_secs())),
+                    here: here.as_deref() == Some(conversation.as_str()),
+                    retired: !binding.is_active(),
+                })
+            })
+            .collect();
+        // The Thread that the page stands in is a row as soon as it is open. Where its agent has not said which conversation it is (it is starting, or it stopped before it could) no tie names it, and
+        // a page that said there was no Thread over a Thread that is open would be wrong. Its row has no binding: a press goes on into this very Thread (`space_open_conversation`).
+        if !chats.iter().any(|chat| chat.here) {
+            let title = here.as_deref().and_then(|session| self.session_title_of(session)).unwrap_or_else(|| tr!("Thread").to_string());
+            chats.push(Chat { binding: String::new(), title, project, agent: crate::assistants::lines::agent_name(&tie.agent), at: Some(now), here: true, retired: false });
+        }
+        chats
+    }
+
+    /// The page is what the Thread of `pane` shows: a press on the row of its assistant. A Thread that is not up yet (the agent is still starting) is remembered, and shows its page in its first frame.
+    pub(super) fn space_show(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        match self.panes.get(&pane).and_then(|held| held.chat.clone()) {
+            Some(chat) => chat.update(cx, |chat, cx| chat.show_space(cx)),
+            None => {
+                self.assistants.asked.borrow_mut().insert(pane);
+            }
+        }
+    }
+
+    /// The conversation is what the Thread of `pane` shows.
+    fn space_leave(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        if let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone()) {
+            chat.update(cx, |chat, cx| chat.leave_space(cx));
+        }
+    }
+
+    /// The press on the row of an assistant whose conversation is in front, where the person had gone on into the conversation: the page comes back, and the press is spent. Where the page is up already it
+    /// is not spent, and goes back to the place before it, as it always did.
+    pub(super) fn space_brought_back(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) else { return false };
+        let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone()) else { return false };
+        if !chat.read(cx).space_view().away {
+            return false;
+        }
+        chat.update(cx, |chat, cx| chat.show_space(cx));
+        true
+    }
+
+    /// The pane is in front, with the keyboard.
+    fn space_go_to(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.go_to_pane(pane, window, cx);
+        self.focus_pane(pane, window, cx);
+    }
+
+    fn space_says(&mut self, words: String, cx: &mut Context<Self>) {
+        self.say_here(words, true, cx);
+    }
+
+    /// What the page of the Thread in `pane` asked: to keep how it was left, to open the menu of its assistant, or to go where a line leads.
+    pub(super) fn assistant_space_acted(&mut self, pane: PaneId, act: SpaceAct, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tie) = self.space_tie(pane, cx) else {
+            if !matches!(act, SpaceAct::Viewed(_)) {
+                self.space_says(tr!("That assistant is not there any more").to_string(), cx);
+            }
+            return;
+        };
+        match act {
+            SpaceAct::Viewed(view) => self.assistants.views.borrow_mut().set(&tie.assistant, view),
+            SpaceAct::Menu(at) => {
+                let revision = self.assistants_seen().snapshot.get(&tie.assistant).map_or(0, |one| one.revision);
+                self.open_assistant_menu(tie.assistant.clone(), revision, at, window, cx);
+            }
+            SpaceAct::Open(Go::Decisions) => self.open_assistant_notes(tie.assistant.clone(), super::assistant_notes::View::Decisions, window, cx),
+            SpaceAct::Open(Go::Task(key)) => self.space_open_task(&tie, &key, window, cx),
+            SpaceAct::Open(Go::Conversation(binding)) => self.space_open_conversation(pane, &tie, &binding, window, cx),
+            SpaceAct::Open(Go::Nowhere) => {}
+        }
+    }
+
+    /// A line of a task was pressed: the record is read again, and only a task that this assistant still owns in this Project is gone to. A question is asked in the Thread of the task. A yes, or what became of a
+    /// start that cannot be proven, stands as a card over the field of the conversation that handed the task over. A result, or how the work stands, is the line that the conversation told it by, where
+    /// that conversation is open here, and else the Thread of the task.
+    fn space_open_task(&mut self, tie: &super::assistants::Of, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let task = OperationId::parse(key).and_then(|id| self.delegate.stores.tasks.read().get(&id).cloned());
+        let Some(task) = task else {
+            return self.space_says(tr!("That task is not there any more").to_string(), cx);
+        };
+        if task.owner != tie.assistant || task.project != tie.project {
+            return self.space_says(tr!("That task is not this assistant's in this Project").to_string(), cx);
+        }
+        // The conversation that handed it over, where this Computer holds it open, and the Thread of the work, where there is one.
+        let caller = if task.caller.host.is_empty() && !task.caller.thread.is_empty() { self.delegate_pane_of(&task.caller.thread, cx) } else { None };
+        let helper = task.child.as_ref().filter(|_| task.host.is_empty()).and_then(|child| self.delegate_pane_of(&child.native, cx));
+        match Stand::of(&task) {
+            Stand::NeedsYou(Need::Answer) => match helper {
+                Some(helper) => self.space_go_to(helper, window, cx),
+                None => self.space_says(tr!("The Thread that asked is not open here").to_string(), cx),
+            },
+            Stand::NeedsYou(_) => match caller {
+                Some(caller) => {
+                    self.space_go_to(caller, window, cx);
+                    self.space_leave(caller, cx);
+                }
+                None => self.space_says(tr!("The Thread that wrote it is not open here").to_string(), cx),
+            },
+            _ => {
+                let told = caller.filter(|caller| self.panes.get(caller).and_then(|held| held.chat.clone()).is_some_and(|chat| chat.update(cx, |chat, cx| chat.show_report(&task.title, cx))));
+                match (told, helper) {
+                    (Some(caller), _) => self.space_go_to(caller, window, cx),
+                    (None, Some(helper)) => self.space_go_to(helper, window, cx),
+                    (None, None) => self.space_says(tr!("There is nothing to open for this task").to_string(), cx),
+                }
+            }
+        }
+    }
+
+    /// A line of a conversation was pressed: the assistant's own records are read again, and only a conversation that is one of its bindings in this Project is opened, as that very conversation. The one this
+    /// Thread is in is shown. Another that is open in a pane is gone to; one that is not is gone back to by its session, as the row of the assistant does it. How the person left the page is kept as "gone on
+    /// into the conversation" first, so that the Thread that opens shows the conversation and not the page.
+    fn space_open_conversation(&mut self, pane: PaneId, tie: &super::assistants::Of, binding_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // The row of the Thread that this page stands in, before its agent has said which conversation it is, names no tie: it can only mean going on into this Thread.
+        if binding_id.is_empty() {
+            let tab = self.assistants.views.borrow().get(&tie.assistant).unwrap_or_default().tab;
+            self.assistants.views.borrow_mut().set(&tie.assistant, View { tab, away: true });
+            return self.space_leave(pane, cx);
+        }
+        let snapshot = self.assistants.store.read();
+        let found = snapshot.get(&tie.assistant).filter(|one| one.is_active()).and_then(|one| {
+            let binding = one.bindings.iter().find(|binding| binding.id.as_str() == binding_id && matches!(binding.part, Part::Talks) && binding.project == tie.project)?;
+            Some((one.clone(), binding.clone()))
+        });
+        let Some((one, binding)) = found else {
+            return self.space_says(tr!("That Thread is not this assistant's in this Project").to_string(), cx);
+        };
+        let Some(conversation) = binding.conversation.clone() else {
+            return self.space_says(tr!("That Thread has not begun").to_string(), cx);
+        };
+        let tab = self.assistants.views.borrow().get(&tie.assistant).unwrap_or_default().tab;
+        self.assistants.views.borrow_mut().set(&tie.assistant, View { tab, away: true });
+        if tie.binding.as_ref() == Some(&binding.id) {
+            return self.space_leave(pane, cx);
+        }
+        if let Some(holder) = self.holder_of_session(pane, &conversation, cx) {
+            self.space_go_to(holder.pane, window, cx);
+            self.space_leave(holder.pane, cx);
+            return;
+        }
+        let product = crate::vendors::by_key(&binding.who.agent).and_then(|vendor| crate::sessions::Product::try_from(vendor).ok());
+        let folder = one.allowed.iter().find(|allowed| allowed.project == binding.project).map(|allowed| PathBuf::from(&allowed.root));
+        let (Some(product), Some(cwd)) = (product, folder) else {
+            return self.space_says(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name), cx);
+        };
+        let past = crate::sessions::Past { product, id: conversation, title: one.name.clone(), cwd, at: SystemTime::now(), file: None, archived: false, named: true };
+        let line = match self.assistant_entry(&binding.who.agent).filter(|entry| entry.own) {
+            Some(entry) => match entry.resume_line(&past.id) {
+                Some(line) => Some(line),
+                None => return self.space_says(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name), cx),
+            },
+            None => None,
+        };
+        if self.resume_found_with(&past, line, true, false, window, cx).is_none() {
+            self.space_says(tr_f!("{name} could not be opened", name = one.name), cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id() -> AssistantId {
+        AssistantId::parse(&format!("asst-{:032x}", 7)).expect("an id")
+    }
+
+    #[test]
+    fn a_view_that_is_kept_in_a_file_comes_back_in_the_next_run_and_a_damaged_row_is_nothing() {
+        let moment = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_nanos());
+        let folder = std::env::temp_dir().join(format!("cursio-pages-{}-{moment}", std::process::id()));
+        let file = folder.join("pages.tsv");
+        let mut first = Views::in_file(file.clone());
+        assert_eq!(first.get(&id()), None, "nothing is kept before anything is said");
+        first.set(&id(), View { tab: page::Tab::Memory, away: false });
+        first.set(&id(), View { tab: page::Tab::Tasks, away: true });
+        let second = Views::in_file(file.clone());
+        assert_eq!(second.get(&id()), Some(View { tab: page::Tab::Tasks, away: true }), "the last way is the one that is kept");
+        std::fs::write(&file, format!("not an id\tmemory\n{}\tno such tab\n\n", id())).expect("a file");
+        let damaged = Views::in_file(file.clone());
+        assert_eq!(damaged.get(&id()), Some(View::default()), "a tab that this build does not know is the first tab");
+        assert_eq!(damaged.by.len(), 1, "a row that is no assistant's is nothing");
+        std::fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn a_view_is_kept_in_memory_where_there_is_no_file_and_what_is_held_stays_few() {
+        let mut views = Views::in_memory();
+        views.set(&id(), View { tab: page::Tab::History, away: false });
+        assert_eq!(views.get(&id()).map(|view| view.tab), Some(page::Tab::History));
+        let mut pages = Pages::default();
+        for at in 0..(MOST + 5) {
+            pages.keep(format!("page-{at}"), Rc::new(page::Space::default()));
+        }
+        assert!(pages.by.len() <= MOST, "what is held does not grow with the assistants and the Projects that were looked at: {}", pages.by.len());
+        assert!(pages.by.contains_key(&format!("page-{}", MOST + 4)), "the page that was read last is the one that is held");
+        pages.clear();
+        assert!(pages.by.is_empty(), "a change that this window made is read again");
+    }
+}

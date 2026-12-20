@@ -518,9 +518,14 @@ impl Workspace {
             Some(axis) => self.split_into(axis, cwd, Some(format!("{line}\r")), window, cx)?,
         };
         // The conversation is there before the first frame: the pane shows a Thread that is starting its agent (the row over the field, the
-        // line of the start), and not the shell that the line is typed into.
+        // line of the start), and not the shell that the line is typed into. Where the Thread is an assistant's, the pane is told whose work it is first: the Thread that is made over it reads its
+        // saved words as it is made, and the number of a pane is no name for one assistant's words (`Terminal::draft_scope`).
+        let scope = self.assistants.scope_next.take();
         if let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) {
-            terminal.update(cx, |terminal, cx| terminal.seed_chat_meta(entry.name.clone(), folder, cx));
+            terminal.update(cx, |terminal, cx| {
+                terminal.set_draft_scope(scope);
+                terminal.seed_chat_meta(entry.name.clone(), folder, cx);
+            });
         }
         self.chat_changed(pane, window, cx);
         self.ask_the_last_level(pane, &entry.name, &line, window, cx);

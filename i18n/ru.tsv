@@ -7186,7 +7186,7 @@ Ask anything	Спросите что угодно
 Ask anything, @ for files	Спросите что угодно, @ — файлы
 Ask anything, / for commands	Спросите что угодно, / — команды
 Ask anything, @ for files, / for commands	Спросите что угодно, @ — файлы, / — команды
-Ask {name}…	Спросите {name}…
+Message {name}…	Сообщение для {name}…
 Steer without interrupting	Направить, не прерывая
 Follow up	Уточнение
 Send follow-up	Отправить уточнение
@@ -12649,3 +12649,35 @@ Speech recognition for {language} is not available just now. Turn on Dictation i
 {language} is not installed on this Mac, and your voice is set to stay on it. Add the language in System Settings, Keyboard, Dictation, or choose another one in Cursio Settings, Dictation, then try again. Turning off On this Mac there lets Apple's servers hear you instead.	Язык «{language}» не установлен на этом Mac, а ваш голос должен оставаться на нём. Добавьте язык в системных настройках, Клавиатура, Диктовка, или выберите другой в настройках Cursio, Диктовка, и повторите. Если выключить «На этом Mac» там же, вас будут слышать серверы Apple.
 Checked again. {words}	Проверено ещё раз. {words}
 Show a window	Показать окно
+
+# src/assistant_space.rs, src/chat_ui/assistant_space.rs, src/workspace/assistant_space.rs, src/workspace/assistant_strip.rs (the page of an assistant and its place at the side)
+Assistants	Ассистенты
+Overview	Обзор
+Recent Threads	Недавние Треды
+View all	Смотреть все
+This one	Текущий
+Proposed	Предложено
+Suggested	Предложено
+Began	Начат
+Made	Создан
+Blocked	Заблокировано
+A task without a name	Задача без названия
+Nothing yet. What it does for you will show here.	Пока ничего. Здесь появится то, что он делает для вас.
+No tasks yet. Work that it hands to another agent shows here.	Задач пока нет. Работа, которую он передаёт другому агенту, появится здесь.
+It remembers nothing yet. The rules you approve show here.	Пока ничего не помнит. Правила, которые вы одобрите, появятся здесь.
+Nothing has happened yet.	Пока ничего не происходило.
+Nothing has happened today.	Сегодня ничего не происходило.
+No Thread yet. What you write below begins one.	Треда пока нет. Он начнётся с того, что вы напишете ниже.
+{n} done today	{n} готово сегодня	{n} готово сегодня	{n} готово сегодня
+{n} at work	{n} в работе	{n} в работе	{n} в работе
+{n} could not go on	{n} не удалось продолжить	{n} не удалось продолжить	{n} не удалось продолжить
+That task is not there any more	Этой задачи больше нет
+That task is not this assistant's in this Project	Эта задача не принадлежит этому ассистенту в этом проекте
+That Thread has not begun	Этот Тред ещё не начался
+That Thread is not this assistant's in this Project	Этот Тред не принадлежит этому ассистенту в этом проекте
+The Thread that asked is not open here	Тред, который спросил, здесь не открыт
+The Thread that wrote it is not open here	Тред, который это написал, здесь не открыт
+There is nothing to open for this task	Для этой задачи нечего открывать
+Message {name} to resume this Thread	Сообщение для {name} возобновит этот Тред
+Message {name} to resume	Сообщение для {name} возобновит
+Message {name} to try again	Сообщение для {name} повторит попытку
