@@ -129,6 +129,12 @@ impl Workspace {
         crate::project_folders::for_the_agent::with_origin(words, self.panel_is_turned().then_some(folder))
     }
 
+    /// `told_where_it_is` for lines of what separates two commits (`from`, then `to`, whole, as the words name them): where the panel shows another repository than the Thread's own, the words end with the folder and
+    /// with the two commits to be named by their hashes there (`for_the_agent::with_pair_origin`), so that the way back to both versions is in the words and does not go by HEAD or a branch.
+    pub(super) fn told_where_the_pair_is(&self, words: String, folder: &Path, from: &str, to: &str) -> String {
+        crate::project_folders::for_the_agent::with_pair_origin(words, self.panel_is_turned().then_some(folder), from, to)
+    }
+
     /// The row of plain words over the files and the changes that names the repositories of the Thread in front and lights the one that is shown, with its branch where that is known. Its words are the folders'
     /// own names; a tip says where each is. None unless the Thread works in more than one repository.
     pub(super) fn repo_bar(&self, view: card::View, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {

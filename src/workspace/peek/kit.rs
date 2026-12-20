@@ -340,10 +340,9 @@ impl Workspace {
             return;
         }
         let text = match peek.compare.as_ref() {
-            Some((from, to)) => selection_between(&peek.path, peek.from.as_deref(), shown, &lines, from, to),
-            None => selection_for_agent(&peek.path, shown, &lines),
+            Some((from, to)) => self.told_where_the_pair_is(selection_between(&peek.path, peek.from.as_deref(), shown, &lines, from, to), peek.root.as_path(), from, to),
+            None => self.told_where_it_is(selection_for_agent(&peek.path, shown, &lines), peek.root.as_path()),
         };
-        let text = self.told_where_it_is(text, peek.root.as_path());
         if target == Target::Agent {
             self.send_to_agent(Send::Hunk(text), window, cx);
         } else if self.paste_into_focused_or_chat(&text, window, cx) {

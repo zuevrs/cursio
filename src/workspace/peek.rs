@@ -1929,6 +1929,9 @@ mod near_tests;
 mod long_change_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod compare_add_tests;
+// Lines of a comparison where the Thread works in more than one repository, a late answer, and the way back to both versions.
+#[cfg(all(test, feature = "offscreen"))]
+mod compare_pair_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
