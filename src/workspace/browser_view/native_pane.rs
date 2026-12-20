@@ -125,6 +125,9 @@ mod width_note_tests;
 mod record;
 #[cfg(all(test, feature = "offscreen"))]
 mod record_tests;
+// One attempt of that record through another tab's page, a reload, a wider page, a redirect and a stop: the row that was chosen is all that goes to the prompt, and the width stays the tab's own.
+#[cfg(all(test, feature = "offscreen"))]
+mod record_scope_tests;
 // A tab of a phone's width, the failed requests of its page and the question about a page that did not load, on the prompt of the Thread beside it, through a web view that is let go of, ends or is made again.
 #[cfg(all(test, feature = "offscreen"))]
 mod recovery_prompt_tests;

@@ -42,6 +42,9 @@ mod suggest_tests;
 mod text_folding_tests;
 #[cfg(test)]
 mod challenge_tests;
+// What the failed-request record and the note of a picked element take out of a page's words, on either system's web view.
+#[cfg(test)]
+mod capture_scope_tests;
 
 use futures::channel::mpsc::UnboundedSender;
 use gpui_kit::{Bounds, Pixels, Window};
