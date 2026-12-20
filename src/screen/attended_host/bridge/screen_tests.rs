@@ -1,6 +1,7 @@
 //! A whole screen of the Mac, lent through the app's own wiring with the Mac's own adapter at the bottom: the strip's model, the bridge, the assembly, the Mac's platform and the adapter over made-up
 //! screens. The list is what the adapter reads of the screens, the pick and the lease are the adapter's own, and what ends the share when a screen is unplugged, swapped, set up another way or may not
-//! be recorded any more is the adapter's own word, heard at the poll and handed to the strip as it was said. No screen, window, key, permission or picture of this Mac is touched, and nothing is drawn.
+//! be recorded any more is the adapter's own word, heard at the poll and handed to the strip as it was said. A screen is lent for the picture that the person was shown of it (`peek_display`) and said yes to
+//! (`confirm_screen`), by the agent that the host seated at the Thread, and a look at it is served only so. No screen, window, key, permission or picture of this Mac is touched, and nothing is drawn.
 
 use super::*;
 use crate::screen::attended::{Adapter, Response, uninstall};
@@ -66,14 +67,28 @@ impl Over {
         self.strip.0.locked().step().clone()
     }
 
-    /// The person chooses what to show and presses Show: what the strip asks, handed to the bridge.
+    /// The person chooses what to show and presses Show: what the strip asks, handed to the bridge. A whole screen takes two presses, as the window makes them: the first asks for the picture of the
+    /// screen, which the station makes for the person (here by the adapter's own `peek_display`, after the card warned them) and hands to the card, and the second is the yes that names that picture.
     fn show(&self, scope: ui::Scope) {
-        let request = {
+        let display = if let ui::Scope::Display { id, .. } = &scope { Some(*id) } else { None };
+        let mut request = {
             let mut strip = self.strip.0.locked();
             strip.choose(THREAD, recipient(), scope, ui::Asked::Person).expect("something may be chosen");
             strip.intend(ui::Intent::Share).expect("the share asks")
         };
+        if let Some(display) = display {
+            assert!(matches!(request, ui::Request::Grant { picture: None, .. }), "the first press names no picture: {request:?}");
+            request = self.shown(display);
+        }
         self.bridge.request(request);
+    }
+
+    /// The picture of the screen `display` is made for the person, the card shows it, and the person presses again: the yes that names it.
+    fn shown(&self, display: u32) -> ui::Request {
+        let peek = self.stage.peek(display, true).expect("the person was warned and the screen is there");
+        let mut strip = self.strip.0.locked();
+        strip.apply(ui::Event::Pictured(ui::Picture { id: peek.id, width: peek.width, height: peek.height, png: Arc::new(peek.png) }));
+        strip.intend(ui::Intent::Share).expect("the yes asks")
     }
 
     /// Why the share is over, in the strip's words, if it is.
@@ -175,4 +190,77 @@ fn a_share_of_a_window_is_not_ended_by_the_screens_that_change_around_it() {
     over.live.poll();
     assert!(matches!(over.step(), ui::Step::Live(_)), "only a screen that was lent is watched for: {:?}", over.step());
     assert!(over.lent().is_some());
+}
+
+/// What the agent asks to look at the screen that is lent, as it asks: the first look of a screen, which names no picture.
+fn looks_at_the_screen(over: &Over) -> (Value, bool) {
+    said(&over.live.call(THREAD, &json!({ "op": "preview", "scope": "display" })))
+}
+
+#[test]
+fn the_agent_that_the_card_named_looks_at_the_screen_that_was_shown_and_the_look_stops_when_the_yes_is_taken_back() {
+    let over = looking_at_the_main_screen();
+    let (seen, was_error) = looks_at_the_screen(&over);
+    assert!(!was_error, "the agent that the host seated at the Thread is the one that the person said yes for, so the look is served: {seen}");
+
+    // The person takes the yes back, and the lease is still there: nothing more is served.
+    over.stage.withdraw();
+    let (after, was_error) = looks_at_the_screen(&over);
+    assert!(was_error, "a look is served only while the person's yes holds: {after}");
+}
+
+#[test]
+fn a_screen_is_lent_for_no_press_that_names_no_picture_and_for_none_that_was_not_shown() {
+    // A press that names no picture, in place of the yes.
+    {
+        let over = over();
+        let request = {
+            let mut strip = over.strip.0.locked();
+            strip.choose(THREAD, recipient(), screen(1), ui::Asked::Person).expect("something may be chosen");
+            strip.intend(ui::Intent::Share).expect("the share asks")
+        };
+        over.bridge.request(request);
+        assert!(matches!(over.ended(), Some(ui::EndWhy::Refused(_))), "told in words: {:?}", over.step());
+        assert!(over.lent().is_none(), "nothing is lent");
+    }
+
+    // A press that names a picture that the platform never made: the adapter has none to match, and nothing is lent.
+    {
+        let over = over();
+        let request = {
+            let mut strip = over.strip.0.locked();
+            strip.choose(THREAD, recipient(), screen(1), ui::Asked::Person).expect("something may be chosen");
+            strip.intend(ui::Intent::Share).expect("the share asks");
+            strip.apply(ui::Event::Pictured(ui::Picture { id: "p9.never".to_string(), width: 2, height: 1, png: Arc::new(vec![0x89, b'P', b'N', b'G']) }));
+            strip.intend(ui::Intent::Share).expect("the yes asks")
+        };
+        over.bridge.request(request);
+        assert!(matches!(over.ended(), Some(ui::EndWhy::Refused(_))), "told in words: {:?}", over.step());
+        assert!(over.lent().is_none(), "nothing is lent");
+        let (late, was_error) = looks_at_the_screen(&over);
+        assert!(was_error, "and nothing of the screen is served: {late}");
+    }
+}
+
+#[test]
+fn a_stop_takes_the_screen_and_the_yes_to_it_back_and_the_person_is_asked_again_for_the_next() {
+    let over = looking_at_the_main_screen();
+    let stop = over.strip.0.locked().intend(ui::Intent::Stop).expect("the stop asks");
+    over.bridge.request(stop);
+    assert!(over.lent().is_none(), "the lease is over");
+    let (late, was_error) = looks_at_the_screen(&over);
+    assert!(was_error, "nothing of the screen is served: {late}");
+
+    // A yes that names the picture that was shown before is no yes to another share: the adapter kept nothing of it.
+    let strip = over.strip.clone();
+    strip.0.locked().dismiss();
+    let again = {
+        let mut strip = strip.0.locked();
+        strip.choose(THREAD, recipient(), screen(1), ui::Asked::Person).expect("something may be chosen");
+        strip.intend(ui::Intent::Share).expect("the share asks");
+        strip.apply(ui::Event::Pictured(ui::Picture { id: "p1.0000".to_string(), width: 2, height: 1, png: Arc::new(vec![0x89, b'P', b'N', b'G']) }));
+        strip.intend(ui::Intent::Share).expect("the yes asks")
+    };
+    over.bridge.request(again);
+    assert!(over.lent().is_none(), "what was shown is not good for a yes that comes after it was taken back");
 }

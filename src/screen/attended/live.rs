@@ -8,37 +8,43 @@
 //!
 //! The order of things that the pieces cannot do for themselves is kept here, and nowhere else:
 //! - a yes is a pick, then a lease, then the platform armed with the lease's id: the controller looks at the window before it lends it, and the platform looks only
-//!   at a lease that is armed, which needs the controller's id (`share`);
+//!   at a lease that is armed, which needs the controller's id (`share_chosen`); the agent that is at the Thread is seated at the Mac's link with the pick, and for no other
+//!   Thread and no other agent (`Mac::seat`), and is let go of with it;
+//! - a whole screen is lent only after the person was shown a picture of it and said yes to that picture, and the yes is made to the platform once the lease is armed, for that
+//!   Thread, that lease and that agent and no other (`share_display`, `Platform::confirm_screen`); the picture is the station's (`Platform::peek_display`), made before anything is lent,
+//!   and whatever takes the lease back takes the yes back with it (`Platform::withdraw_screen`);
 //! - the platform's word that the person's hands or another window took the lease back goes into the controller as a signal (`poll`), and the controller's word
 //!   that it holds back or lets go goes to the platform as a call, so that neither believes the lease is live when the other does not; a lease that the platform
-//!   holds back for a pause that was asked of the lease it took the place of is held back by the controller too, as the person's own, when it is made (`share`) or when
+//!   holds back for a pause that was asked of the lease it took the place of is held back by the controller too, as the person's own, when it is made (`share_chosen`) or when
 //!   it is seen (`poll`);
 //! - the person's go-on, by the strip's button (`go_on`) or by a word that the voice or the keyboard gave the controller, lets one resume through the platform as the controller
 //!   asks for it (`open`), and a stop lets go of the platform at once, before the controller tells it (`take_back`);
 //! - a Thread's tool is offered only where the Thread is bound and the lease's own facts are put into every call (`call`): the agent says what to do and never which
 //!   Thread, lease, window or generation it is.
 //!
-//! Some of these wait for a request that is being served on the platform (`share`, `take_back`, `thread_ended`, `go_on`, and `poll` when it ends or holds a lease): a host calls
+//! Some of these wait for a request that is being served on the platform (`share_chosen`, `take_back`, `thread_ended`, `go_on`, and `poll` when it ends or holds a lease): a host calls
 //! them off its interface thread.
 //!
 //! What a host still joins, so that nothing here runs until it does: the platform and the agent's adapter of the system it runs on; `open` once the setting is read and a policy
-//! that was checked is at hand; `thread_began` and `thread_ended` as Threads come and go; `share`, `take_back` and `go_on` from the person's presses and `poll` from a tick; the
+//! that was checked is at hand; `thread_began` and `thread_ended` as Threads come and go; `share_chosen`, `take_back` and `go_on` from the person's presses and `poll` from a tick; the
 //! mark over the element that is meant, which the platform draws from its own word of where it is; and the tool, listed with `tool` for a Thread that is offered it (`offers`) and answered with `call`.
 //! Once it is open, `live()` hands it to code that has no handle of its own.
 //!
-//! What the person's presses on the Thread's strip are here: a yes to a look is `share` with `Authority::View`; the right to work the same window is `share` again with
+//! What the person's presses on the Thread's strip are here: a yes to a look is `share_chosen` with `Authority::View`; the right to work the same window is `share_chosen` again with
 //! `Authority::Do` (a second yes of a Thread ends its first lease before another window is bound); Pause is `hold`, the person's own word, which only the person lets go
 //! on from; Resume is `go_on`; Stop is `take_back`; an answer to a question that the controller put is `controller().approve` or
-//! `decline`, with the id of the approval. A whole screen is lent by `share_display`, to be looked at and never worked, and is over when the platform says it is not the one that was
-//! picked (`poll`); a window is over as well when the platform says the leave that reads it was taken back, and what the person says after they allow it again is a new yes. What the strip
-//! shows comes from the controller's events (`subscribe`): `Lent`
+//! `decline`, with the id of the approval. A window is lent as the person chose it, by its number and its app, so that another window that has come to have the number is not lent in its
+//! place; a window that is gone, has lost Accessibility, or whose number is another process's, is over at the next tick (`poll`), and is not lent again until the person chooses and says yes again. A whole
+//! screen is lent by `share_display`, for the picture that the person was shown of it, to be looked at and never worked, and is over when the platform says it is not the one that was
+//! picked (`poll`). What the strip shows comes from the controller's events (`subscribe`): `Lent`
 //! begins a share, `Held` and `Resumed` hold it back and let it go on, `Pointed` and `Worked` mark an element, `Approval` asks and `Approved`, `Declined` or `Withdrawn`
 //! closes the question, and `Ended` ends it (an end by `Replaced` is followed at once by the `Lent` that replaced it). `close` is the person's switch turned off again.
 
 use super::{Adapter, Asker, Authority, Caller, Code, Controller, Door, Grant, Mac, Op, Picked, Refusal, Scope, Signal, install, uninstall};
+use crate::screen::Program;
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -80,6 +86,18 @@ pub enum PausedBy {
     Focus,
 }
 
+/// A picture of a whole screen that the person is shown before they are asked whether to show it, made for them alone: nothing of it goes to an agent, and the platform keeps nothing of it
+/// but the word that names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Peek {
+    /// The word for this very picture: the person's yes names it, so that it is a yes to what they were shown and to nothing else.
+    pub id: String,
+    pub width: u32,
+    pub height: u32,
+    /// The bytes of a PNG.
+    pub png: Vec<u8>,
+}
+
 /// The platform's adapter as the host drives it: its door, and the host's side of it that nothing in a request can reach.
 pub trait Platform: Send + Sync {
     /// The adapter's door: one request of boundary version 1 in, one answer out.
@@ -87,6 +105,13 @@ pub trait Platform: Send + Sync {
 
     /// Binds the window that the person picked, by the system's number for it, and says what it is.
     fn pick(&self, window: u32) -> Result<Picked, String>;
+
+    /// The person pressed the window numbered `window` in the list of what to show, and nothing is lent yet: a platform that can tell who a window is (its number, the process behind it and when
+    /// that process began) keeps who it is now, so that `pick` after the person's yes refuses a window that has the number and is not that one. `listed` is the program that the list showed behind
+    /// the window, with when it began, as the list noted them when it was made, where the host has it: a window whose program is another by now, even one that has come to have the same number, is not
+    /// the one that the list showed. It is called as the person presses, on the interface thread, so it never waits for a request that is being served. A platform that cannot tell leaves `pick` to what
+    /// it checks itself.
+    fn window_chosen(&self, _window: u32, _listed: Option<Program>) {}
 
     /// The person's yes, for this lease and this window: nothing is served before it, and only a lease that was told it may act acts.
     fn arm(&self, thread: &str, lease: &str, picked: &Picked, acts: bool, seconds: u64) -> Result<(), String>;
@@ -124,6 +149,29 @@ pub trait Platform: Send + Sync {
     fn access_lost(&self) -> Option<String> {
         None
     }
+
+    /// Why the window that is lent is not the window that was picked any more (its number is another process's now, or it has been off the screen for longer than a moment), or none while it is,
+    /// and for a lease that is not of a window. What the window is titled now is no word of this: a title changes while a person works. It never waits for a request that is being served: it
+    /// is asked again at the next tick.
+    fn window_lost(&self) -> Option<String> {
+        None
+    }
+
+    /// A picture of the screen numbered `display`, for the person alone, once they have been warned that everything on the screen goes to the agent (`warned`): what they are shown before
+    /// they are asked whether to show it. Nothing in a request does this and no agent is given the picture. A platform that lends no screen refuses. It waits for a request that is being
+    /// served, so it is called off the interface thread.
+    fn peek_display(&self, _display: u32, _warned: bool) -> Result<Peek, String> {
+        Err("this computer does not lend a screen".to_string())
+    }
+
+    /// The person's yes to showing the screen that `peek` is the picture of to `recipient`, in `thread`, under the lease that was armed for it: a look at a screen is served only after it,
+    /// and only for that lease, that Thread and that agent. `recipient` is the agent's key, as the Mac's link was told it. It waits for a request that is being served.
+    fn confirm_screen(&self, _peek: &str, _thread: &str, _lease: &str, _recipient: &str) -> Result<(), String> {
+        Err("this computer does not lend a screen".to_string())
+    }
+
+    /// The person takes the yes back, or closes the picture that they were shown: nothing that was shown or said yes to is good any more. It never waits for a request that is being served.
+    fn withdraw_screen(&self) {}
 }
 
 /// The agent's adapter as the host drives it.
@@ -165,6 +213,8 @@ pub struct Live {
     agent: Arc<dyn AgentPort>,
     /// The Threads that this bound, and so the ones that are offered the tool.
     bound: Mutex<HashSet<String>>,
+    /// The agent of each Thread that this bound, by the key of its card: who the Mac's link is told is at a Thread with the pick, and who the yes to a screen is made for.
+    agents: Mutex<HashMap<String, String>>,
     /// A yes in the making: the controller has the lease and the platform is not yet armed, which a look at the platform's word must not take for a lease that ended.
     making: Mutex<()>,
     /// The person's switch was turned off (`close`): nothing is lent or bound again by this assembly.
@@ -223,6 +273,7 @@ impl Live {
             platform,
             agent,
             bound: Mutex::new(HashSet::new()),
+            agents: Mutex::new(HashMap::new()),
             making: Mutex::new(()),
             closed: AtomicBool::new(false),
             lost: Mutex::new(None),
@@ -261,6 +312,7 @@ impl Live {
             return Err(Refusal::new(Code::Failed, why));
         }
         self.door.bind(thread, a_person_is_at_it);
+        self.agents.locked().insert(thread.to_string(), agent.to_string());
         self.bound.locked().insert(thread.to_string());
         Ok(())
     }
@@ -268,10 +320,12 @@ impl Live {
     /// A Thread ends, or its agent is switched: nothing is offered to it, its lease ends with it, and the platform is let go of.
     pub fn thread_ended(&self, thread: &str) {
         self.bound.locked().remove(thread);
+        self.agents.locked().remove(thread);
         self.door.unbind(thread);
         self.agent.unbind(thread);
         if self.controller.lease_of(thread).is_some() {
             self.platform.disarm();
+            self.platform.withdraw_screen();
             self.mac.forget();
         }
         self.controller.thread_ended(thread);
@@ -279,21 +333,34 @@ impl Live {
 
     // ---- the person ---------------------------------------------------------------------------------------------------------
 
-    /// The person's yes: `thread` may look at the window numbered `window`, and work it with `Authority::Do`, for `ttl_ms`. A yes of a Thread that holds a lease takes
-    /// its place: the platform lets go of the old window before it binds another, and the controller ends the old lease as replaced when it makes the new. If the new yes
-    /// does not come to be, nothing is left lent.
+    /// The person's yes to the window as they chose it: `thread` may look at the window numbered `window`, and work it with `Authority::Do`, for `ttl_ms`; `app` is the app that the window
+    /// belonged to in the list they chose from. The window that has that number when the yes comes has to be of that app too: a window that was closed after the list was drawn may have had
+    /// its number taken by another, and that one is not lent. Nothing else of the choice decides it: the title of a window changes while a person works, so it is no word of which window it
+    /// is, and no other window is lent in the place of the one that was chosen. A yes of a Thread that holds a lease takes its place: the platform lets go of the old window before it binds
+    /// another, and the controller ends the old lease as replaced when it makes the new. If the new yes does not come to be, nothing is left lent.
+    pub fn share_chosen(&self, thread: &str, window: u32, app: &str, authority: Authority, ttl_ms: u64) -> Result<Grant, Refusal> {
+        self.share_of(thread, Pick::Window(window), Some(app), authority, ttl_ms, None)
+    }
+
+    /// The same yes for a window that was named by its number alone: nothing is said of its app, so none is held against it. A host's yes comes from a list that names the app
+    /// (`share_chosen`); this is for a test that has no list.
+    #[cfg(test)]
     pub fn share(&self, thread: &str, window: u32, authority: Authority, ttl_ms: u64) -> Result<Grant, Refusal> {
-        self.share_of(thread, Pick::Window(window), authority, ttl_ms)
+        self.share_of(thread, Pick::Window(window), None, authority, ttl_ms, None)
     }
 
-    /// The person's yes to a whole screen, numbered `display` by the system: `thread` may look at it for `ttl_ms`, and never work it. It is the same yes as `share` in every step (a yes of
-    /// a Thread that holds a lease takes its place, a yes that does not come to be leaves nothing lent), and a screen that is lent to another Thread is refused the same way. The platform is
-    /// asked to bind that screen and no other: where it lends none, or the screen is not there, nothing is lent.
-    pub fn share_display(&self, thread: &str, display: u32, ttl_ms: u64) -> Result<Grant, Refusal> {
-        self.share_of(thread, Pick::Display(display), Authority::View, ttl_ms)
+    /// The person's yes to a whole screen, numbered `display` by the system, after the picture that they were shown of it (`picture`, the word that `Platform::peek_display` gave it): `thread`
+    /// may look at the screen for `ttl_ms`, and never work it. It is the same yes as `share_chosen` in every step but one: a yes of a Thread that holds a lease does not take its place, for what the
+    /// person was shown goes with the lease that it was shown beside, so they stop what is shown first and are shown the screen again. A yes that does not come to be leaves nothing lent, and a
+    /// screen that is lent to another Thread is refused the same way. The platform is asked to bind that screen and no other: where it lends none, or the screen is not there, nothing is lent.
+    /// Once the lease is armed the platform is told the person's yes, for this picture, this Thread, this lease and the agent of this Thread, and a look at the screen is served only after it.
+    pub fn share_display(&self, thread: &str, display: u32, picture: &str, ttl_ms: u64) -> Result<Grant, Refusal> {
+        self.share_of(thread, Pick::Display(display), None, Authority::View, ttl_ms, Some(picture))
     }
 
-    fn share_of(&self, thread: &str, pick: Pick, authority: Authority, ttl_ms: u64) -> Result<Grant, Refusal> {
+    /// `chosen` is the app of the window as the person chose it, where the yes says which it was (`share_chosen`); `picture` is the word of the picture of a screen that the person was shown,
+    /// which the yes to a screen names and the yes to a window does not (`share_display`).
+    fn share_of(&self, thread: &str, pick: Pick, chosen: Option<&str>, authority: Authority, ttl_ms: u64, picture: Option<&str>) -> Result<Grant, Refusal> {
         let _making = self.making.locked();
         if self.is_closed() {
             return Err(switched_off());
@@ -304,11 +371,16 @@ impl Live {
         *self.lost.locked() = None;
         *self.refused_why.locked() = None;
         let replacing = self.controller.lease_of(thread).is_some();
+        // What the person was shown is forgotten when the lease that it was shown beside is let go of (`disarm`), so a yes to a picture cannot take the place of a lease: nothing is lent.
+        if replacing && picture.is_some() {
+            return Err(Refusal::new(Code::Busy, "stop what is shown first, then choose the screen again to be shown it"));
+        }
         if replacing {
             self.platform.disarm();
+            self.platform.withdraw_screen();
             self.mac.forget();
         }
-        let lent = self.lend(thread, pick, authority, ttl_ms);
+        let lent = self.lend(thread, pick, chosen, authority, ttl_ms, picture);
         if let Err(refusal) = &lent
             && replacing
         {
@@ -316,17 +388,37 @@ impl Live {
             *self.refused_why.locked() = Some(refusal.reason.clone());
             self.controller.signal(Signal::Stop);
         }
+        // What the person was shown of a screen goes with a yes that did not come to be: nothing that was kept is left for another yes to name.
+        if lent.is_err() && picture.is_some() {
+            self.platform.withdraw_screen();
+        }
         lent
     }
 
-    /// A yes, step by step: a pick, then a lease, then the platform armed with the lease's own id.
-    fn lend(&self, thread: &str, pick: Pick, authority: Authority, ttl_ms: u64) -> Result<Grant, Refusal> {
+    /// A yes, step by step: a pick, the agent seated with it, then a lease, then the platform armed with the lease's own id, and for a screen the person's yes to the picture that they were shown.
+    fn lend(&self, thread: &str, pick: Pick, chosen: Option<&str>, authority: Authority, ttl_ms: u64, picture: Option<&str>) -> Result<Grant, Refusal> {
+        // The agent that is at this Thread, by the key of its card: the one that the Mac's link is told is at it, and that a yes to a screen is made for. A Thread that this has not bound has none.
+        let Some(agent) = self.agents.locked().get(thread).cloned() else {
+            return Err(Refusal::new(Code::NotConnected, "no agent is bound to this Thread"));
+        };
+        // A whole screen is lent for the picture that the person was shown of it, and a window for none: a yes that is not made so is refused before anything is bound.
+        if matches!(pick, Pick::Display(_)) != picture.is_some() {
+            return Err(Refusal::new(Code::Failed, "a whole screen is lent for the picture that the person was shown of it, and a window for none"));
+        }
         let (picked, scope) = match pick {
             Pick::Window(window) => (self.platform.pick(window), Scope::Window),
             Pick::Display(display) => (self.platform.pick_display(display), Scope::Display),
         };
         let picked = picked.map_err(|why| Refusal::new(Code::Failed, why))?;
+        // What has the number now is of another app than the one that was chosen: the chosen window is gone and another has come to have its number, so nothing is lent, and no step
+        // after the pick is taken.
+        if let Some(app) = chosen
+            && !is_the_app(app, &picked.app)
+        {
+            return Err(Refusal::new(Code::WindowGone, "the window that you chose was replaced by another one: choose it again"));
+        }
         self.mac.pick(picked.clone());
+        self.mac.seat(thread, &agent);
         let lent = self
             .controller
             .grant(thread, &picked.window, scope, authority, ttl_ms)
@@ -344,6 +436,17 @@ impl Live {
             // did not come to be and not that the person stopped it.
             *self.refused_why.locked() = Some(why.clone());
             self.controller.signal(Signal::Stop);
+            self.mac.forget();
+            return Err(Refusal::new(Code::Failed, why));
+        }
+        // The person's yes to the picture they were shown, made once there is a lease armed for it to be bound to. A yes that the platform does not take (the picture is old, the screens are not as they
+        // were, the permission is gone) leaves nothing lent: the lease is ended and let go of, and what was shown is taken back.
+        if let Some(picture) = picture
+            && let Err(why) = self.platform.confirm_screen(picture, thread, &grant.lease, &agent)
+        {
+            self.controller.signal(Signal::Stop);
+            self.platform.disarm();
+            self.platform.withdraw_screen();
             self.mac.forget();
             return Err(Refusal::new(Code::Failed, why));
         }
@@ -367,10 +470,13 @@ impl Live {
         held
     }
 
-    /// The person's stop: the platform lets go at once, then the controller ends the lease and the platform is told.
+    /// The person's stop: the platform lets go at once and takes back what was shown and said yes to, then the controller ends the lease and the platform is told, and the Mac's link lets go
+    /// of the pick and of the agent that was seated with it.
     pub fn take_back(&self) {
         self.platform.revoke();
+        self.platform.withdraw_screen();
         self.controller.signal(Signal::Stop);
+        self.mac.forget();
     }
 
     /// The person's Pause: the lease of `thread` is held back as the person's own word, and only the person lets it go on (`go_on`). It is the controller's own `pause`, asked as
@@ -429,7 +535,21 @@ impl Live {
         if let Some(why) = self.platform.display_lost().or_else(|| self.platform.access_lost()) {
             *self.lost.locked() = Some(why);
             self.controller.signal(Signal::WindowGone);
+            self.let_go_of_what_was_shown();
         }
+        // A window that was lent and is not the one the person picked any more (its number is another process's, or it has been off the screen for longer than a moment) is over as a window that
+        // went is, at the tick and not when the agent next asks or an action that was queued is made; nothing is lent in its place, and the person chooses and says yes again.
+        if self.platform.window_lost().is_some() {
+            self.controller.signal(Signal::WindowGone);
+            self.let_go_of_what_was_shown();
+        }
+    }
+
+    /// A lease that the platform found over is over for what went with it too: the picture that the person was shown and said yes to is taken back, and the Mac's link lets go of the pick and
+    /// of the agent that was seated with it, as it does at a stop, so that nothing of the window or the screen that went is left to be asked about.
+    fn let_go_of_what_was_shown(&self) {
+        self.platform.withdraw_screen();
+        self.mac.forget();
     }
 
     /// The screens that the platform lends to be looked at, for the list the person chooses from: each by the system's number and a name, the main one first, and none where it lends none.
@@ -488,4 +608,12 @@ fn switched_off() -> Refusal {
 fn refused(code: Code, reason: &str) -> Value {
     let answer = json!({ "ok": false, "reason": reason, "evidence": { "code": code.word() } });
     json!({ "content": [{ "type": "text", "text": answer.to_string() }], "isError": true })
+}
+
+/// Whether the app that a window belongs to now is the one that the person saw it belong to: the names are read as a person reads them (its blanks single, any case). A list that gave no app
+/// says nothing against any, and a window that has none now is not the one that had one.
+fn is_the_app(chosen: &str, now: &str) -> bool {
+    let words = |name: &str| name.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let chosen = words(chosen);
+    chosen.is_empty() || chosen == words(now)
 }

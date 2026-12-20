@@ -1491,7 +1491,7 @@ impl ChatView {
         self.call_field_follow(window, cx);
         let calling = self.call_strip(window, cx).map(clear);
         // The question that a window or a screen shown to this Thread's agent asks before anything is given, and the line that holds its place while the share starts (`screen_card.rs`): the person's own yes.
-        let sharing = self.screen_strip(cx).map(clear);
+        let sharing = self.screen_strip(window, cx).map(clear);
         // What stands over the field takes its room from the list over it and none from the field. Where the field stands in the middle of the pane (an empty Thread) there is no list over it
         // that could give the room, and a card in the flow would move the field by half its height: the cards hang over the field's top edge instead, out of the flow, so that the field
         // stays where it is whether a card stands or not.

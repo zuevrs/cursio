@@ -3,12 +3,16 @@
 //! person says yes: nothing reaches the controller before `Start showing` is pressed here.
 //!
 //! Each thing the person must know is a `Note` of the share's preview (`attended_ui::Preview::notes`); this file only says each in words. A whole screen is a warning and says so first: it is not
-//! one window, and everything open on it is shown. What the card does not say is whether the agent really sees: that is the controller's, and the card is only the person's side of it.
+//! one window, and everything open on it is shown. After that first press the same card shows the picture of the screen that the station made for the person alone, and the press that follows
+//! is the yes to that picture. What the card does not say is whether the agent really sees: that is the controller's, and the card is only the person's side of it.
 
 use super::foot_card::{FootCard, Sign, Way};
 use super::*;
 use crate::glimpse::Glimpse;
 use crate::screen::attended_ui as share;
+use gpui_kit::{Image, ImageFormat};
+use std::cell::RefCell;
+use std::sync::Arc;
 
 /// What a window or a screen is called to the person: the app and the title of a window (the chip's label), the name of the screen for a whole screen.
 pub(super) fn scope_words(scope: &share::Scope) -> String {
@@ -47,6 +51,59 @@ pub(super) fn note_words(note: share::Note, agent: &str) -> String {
     }
 }
 
+/// The most that the picture of a screen takes of its card, in points: wide enough to tell what is on it, low enough to leave the Thread its room.
+const PICTURE_WIDE: f32 = 240.0;
+const PICTURE_HIGH: f32 = 150.0;
+
+/// The width of the picture of a screen on its card, in points, and its proportions: as large as `PICTURE_WIDE` by `PICTURE_HIGH` has room for. The column cuts the width where it is narrower, and the
+/// proportions bring the height with it.
+fn picture_box(width: u32, height: u32) -> (f32, f32) {
+    let (width, height) = (width.max(1) as f32, height.max(1) as f32);
+    let scale = (PICTURE_WIDE / width).min(PICTURE_HIGH / height);
+    ((width * scale).max(1.0), width / height)
+}
+
+thread_local! {
+    /// The picture that the card shows, made into an image once, for the word that names it: a card is drawn at every frame, and its bytes are decoded once and not at each.
+    static SHOWN: RefCell<Option<(String, Arc<Image>)>> = const { RefCell::new(None) };
+}
+
+/// What the card kept of the picture is let go of: no card shows it any more, and the bytes of a screen are kept no longer than the person is asked about them. What was made of them (the note
+/// of the picture, its decoded pixels, its texture and the entry that GPUI holds them by) is given back once the frame that no longer draws it is done, and not whenever the room of pictures
+/// runs short some day.
+fn let_go_of_the_picture(window: &Window, cx: &mut App) {
+    let held = SHOWN.with(|shown| shown.borrow_mut().take());
+    if let Some((_, image)) = held {
+        window.defer(cx, move |window, cx| crate::picture_cache::let_go_of_this(&image, window, cx));
+    }
+}
+
+/// The image of the picture that the card shows, made once for each picture.
+fn image_of(picture: &share::Picture) -> Arc<Image> {
+    SHOWN.with(|shown| {
+        let mut shown = shown.borrow_mut();
+        if let Some((id, image)) = shown.as_ref()
+            && *id == picture.id
+        {
+            return image.clone();
+        }
+        let image = Arc::new(Image::from_bytes(ImageFormat::Png, picture.png.to_vec()));
+        *shown = Some((picture.id.clone(), image.clone()));
+        image
+    })
+}
+
+/// The picture of the screen that the card asks about: what the agent would be shown, for the person's eyes alone, in a box of its own proportions and fitted into it. Where it turns out not to be a
+/// picture the box says so in words.
+fn picture_view(picture: &share::Picture, theme: Theme) -> AnyElement {
+    let (width, ratio) = picture_box(picture.width, picture.height);
+    let dim = dim(theme);
+    let words = move || div().size_full().flex().items_center().justify_center().text_size(px(THREAD_META)).text_color(dim).child(tr!("The picture could not be drawn")).into_any_element();
+    let source = crate::picture_cache::source_of_bytes(&image_of(picture));
+    let frame = div().w(px(width)).max_w(relative(1.0)).aspect_ratio(ratio).flex_none().child(super::pictures::laid_over(source, words));
+    named(frame, || "chat-screen-picture".to_string()).into_any_element()
+}
+
 /// What this Thread's card is about: a share that is asked about, one that starts, a question that a share that goes on puts to the person, or a share that is over.
 enum Shown {
     Preview(share::Preview),
@@ -56,31 +113,42 @@ enum Shown {
 }
 
 impl ChatView {
-    /// The card of this Thread's share over the field: the preview that says who gets what (`Start showing` or `Cancel`), the start (`Cancel` only: the controller has not answered), a question
+    /// The card of this Thread's share over the field: the preview that says who gets what (`Start showing` or `Cancel`; once a whole screen's picture is on it, `Show this screen` or `Cancel`), the start (`Cancel` only: the controller has not answered), a question
     /// about the agent's next step, and the plain statement that a share is over (`Dismiss`). Nothing where this Thread holds no share, and nothing before a controller is connected.
-    pub(super) fn screen_strip(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn screen_strip(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !share::connected() {
+            let_go_of_the_picture(window, cx);
             return None;
         }
         let owner = self.share_owner(cx);
-        let shown = share::with(|ui| {
+        let (shown, let_go) = share::with(|ui| {
             if !ui.is_of(&owner) {
-                return None;
+                // No Thread holds a share: nothing is shown of a screen any more. Where another Thread holds it, its card may be drawn in another pane of this very frame, and is left to it.
+                return (None, ui.owner().is_none());
             }
-            match ui.step() {
+            let shown = match ui.step() {
                 share::Step::Preview(preview) => Some(Shown::Preview(preview.clone())),
                 share::Step::Starting(preview) => Some(Shown::Starting(preview.clone())),
                 share::Step::Live(live) => live.asking.clone().map(|ask| Shown::Asking(ask, live.agent.clone())),
                 share::Step::Ended(ended) => Some(Shown::Over(ended.clone())),
                 share::Step::Idle => None,
-            }
-        })?;
+            };
+            // The picture is kept only while this card is the one that shows it: a share that starts, goes on without a question or is over holds none.
+            let let_go = !matches!(&shown, Some(Shown::Preview(preview)) if preview.picture.is_some());
+            (shown, let_go)
+        });
+        if let_go {
+            let_go_of_the_picture(window, cx);
+        }
+        let shown = shown?;
         let theme = self.theme;
         let card = match shown {
             Shown::Preview(preview) => {
                 let agent = preview.recipient.agent.clone();
                 let cancel = Way::new("chat-screen-cancel", tr!("Cancel"), cx.listener(|this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Cancel, window, cx)));
-                let go = Way::new("chat-screen-go", tr!("Start showing"), cx.listener(|this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Share, window, cx))).main();
+                // The press that follows the picture is the yes to it, and says so: the first press only asked for the picture.
+                let go_words = if preview.picture.is_some() { tr!("Show this screen") } else { tr!("Start showing") };
+                let go = Way::new("chat-screen-go", go_words, cx.listener(|this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Share, window, cx))).main();
                 let said = preview.notes.iter().map(|note| note_words(*note, &agent)).collect::<Vec<_>>().join(" ");
                 let warning = warns(&preview);
                 let sign = if warning { Sign::Warn } else { Sign::Info };
@@ -89,6 +157,10 @@ impl ChatView {
                     if !name.trim().is_empty() {
                         card = card.note(name.clone());
                     }
+                }
+                // The picture of the screen, once the station has made it for the person: the press that follows it is the yes to it.
+                if let Some(picture) = &preview.picture {
+                    card = card.field(picture_view(picture, theme));
                 }
                 card
             }

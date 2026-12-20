@@ -202,7 +202,11 @@ mod late_words_tests;
 #[cfg(test)]
 mod lifetime_tests;
 #[cfg(test)]
+mod live_screen_tests;
+#[cfg(test)]
 mod live_tests;
+#[cfg(test)]
+mod live_window_tests;
 #[cfg(test)]
 mod picture_receipt_tests;
 #[cfg(test)]
@@ -228,7 +232,7 @@ pub use control::{Controller, DOUBLE_ESC_MS, Grant, Heard, Mic, Signal};
 pub use ears::{Ears, Hearing, Told, thread_name};
 pub use lease::{Ended, Pause};
 pub use link::{Door, Mac, Picked};
-pub use live::{AgentPort, Consent, Live, PausedBy, Platform, Standing, live};
+pub use live::{AgentPort, Consent, Live, PausedBy, Peek, Platform, Standing, live};
 pub use route::{Event, Rect, Target};
 pub use state::{Asking, Doing, Lent, State};
 

@@ -157,6 +157,27 @@ fn a_go_opens_for_the_one_thread_in_front_and_the_end_of_the_lease_closes_it_aga
 }
 
 #[test]
+fn closing_the_previous_share_does_not_dismiss_the_new_display_preview() {
+    let scene = scene();
+    scene.thread(THREAD);
+    scene.station.select(Some(THREAD));
+    scene.machine.lends(&[(1, "Main")]);
+    scene.go(THREAD);
+    assert!(matches!(scene.step(), ui::Step::Live(_)));
+
+    // A replacement strip can ask for a screen while the station still holds the previous window.
+    *scene.strip.0.locked() = ui::Ui::new();
+    let display = ui::Scope::Display { id: 1, name: "Main".to_string() };
+    scene.station.request(scene.card_of(THREAD, "Claude", display.clone()));
+    scene.settle();
+    assert!(scene.machine.said().contains(&"disarm".to_string()));
+    assert!(!scene.station.is_open(), "a preview is not permission to share");
+    assert!(matches!(scene.step(), ui::Step::Preview(card) if card.scope == display && card.picture.is_some()));
+    scene.press(ui::Intent::Share);
+    assert!(matches!(scene.step(), ui::Step::Live(live) if live.scope == display));
+}
+
+#[test]
 fn a_yes_is_not_kept_the_next_share_opens_a_new_assembly_and_a_press_with_nothing_open_is_nothing() {
     let scene = scene();
     scene.thread(THREAD);

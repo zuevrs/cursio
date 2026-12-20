@@ -85,7 +85,8 @@ fn nothing_is_asked_of_the_controller_until_the_person_says_yes() {
     assert_eq!(ui.intend(Intent::Pause), None, "a preview has nothing to pause");
     assert_eq!(ui.intend(Intent::Stop), None);
     let request = ui.intend(Intent::Share).expect("a yes is a grant to ask for");
-    assert_eq!(request, Request::Grant { owner: "pane-1".to_string(), recipient: agent(), scope: window() });
+    // MENDED to the new fact: a yes carries the word of the picture that the person was shown, and a window is shown none.
+    assert_eq!(request, Request::Grant { owner: "pane-1".to_string(), recipient: agent(), scope: window(), picture: None });
     assert!(matches!(ui.step(), Step::Starting(_)), "and it waits for the controller's word");
     assert_eq!(ui.live(), None);
 }

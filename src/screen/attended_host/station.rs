@@ -10,9 +10,17 @@
 //! is opened. A call of the tool is answered only while the window still says of its Thread what it said at the Go: a Thread that is another agent, in another pane or no person's any more is
 //! not served in the time that the end of its task waits to run.
 //! What the window tells the station (`thread_began`, `thread_ended`, `select`) only says what is open and in front; it lends nothing.
+//! A window is lent as the person chose it: their press on the list is told to the platform (`Controller::chosen`), which notes who the window is then, and a Go, or the right to work after it, for a
+//! window that has that number and is not that one is refused before any lease is made.
+//!
+//! A whole screen is not lent by the Go. The Go on the card that warns that everything on the screen is shown asks for a picture of it (`Platform::peek_display`, after that warning), made for the
+//! person alone, and opens nothing; the card shows it, and the press that follows is the yes, to that picture, for that Thread and for the agent that the card named. It is verified again as the Go
+//! is, against the picture that was kept and the Thread as it was, and a picture that is not the one kept, or is of a Thread that changed, is no yes: it is taken back (`withdraw_screen`), as it is
+//! when the card is cancelled, the Thread is closed or its agent is switched, and another press ends it.
 
 use super::bridge::{Bridge, Face, Runner, Talks};
 use super::policy::{GuardPolicy, Sight};
+use crate::screen::Program;
 use crate::screen::attended::{AgentPort, Code, Consent, Live, Platform, Standing};
 use crate::screen::attended_ui as ui;
 use crate::screen::attended_ui::Controller as _;
@@ -49,6 +57,15 @@ struct Task {
     facts: ThreadFacts,
 }
 
+/// The picture of a whole screen that the person was shown and has not yet said yes to: whose card it is on, which screen it is of, the word that names it, and what the window said of the Thread
+/// when it was shown. The yes is to that picture of that screen in that Thread, and no other.
+struct Previewed {
+    owner: String,
+    display: u32,
+    picture: String,
+    facts: ThreadFacts,
+}
+
 pub struct Station {
     me: Weak<Station>,
     platform: Arc<dyn Platform>,
@@ -57,6 +74,8 @@ pub struct Station {
     run: Runner,
     seen: Mutex<Seen>,
     task: Mutex<Option<Task>>,
+    /// The picture of a whole screen that was shown and is waiting for the person's yes: one at a time.
+    previewed: Mutex<Option<Previewed>>,
     serials: AtomicU64,
     /// Counts the person's stops: a Go that was pressed before the latest stop is not carried out, for the person has taken it back.
     stops: AtomicU64,
@@ -91,6 +110,7 @@ impl Station {
             run,
             seen: Mutex::new(Seen::default()),
             task: Mutex::new(None),
+            previewed: Mutex::new(None),
             serials: AtomicU64::new(0),
             stops: AtomicU64::new(0),
             talks: Mutex::new(None),
@@ -127,6 +147,9 @@ impl Station {
             seen.threads.insert(thread.to_string(), facts);
             switched
         };
+        if switched {
+            self.forget_preview_of(thread);
+        }
         if switched && self.task.locked().as_ref().is_some_and(|task| task.thread == thread) {
             self.finish_later(None);
         }
@@ -135,6 +158,7 @@ impl Station {
     /// A Thread is closed, or its agent was switched: what was lent to it ends, and nothing is lent to it again until its next Go.
     pub fn thread_ended(&self, thread: &str) {
         self.seen.locked().threads.remove(thread);
+        self.forget_preview_of(thread);
         if self.task.locked().as_ref().is_some_and(|task| task.thread == thread) {
             self.finish_later(None);
         }
@@ -208,6 +232,18 @@ impl Station {
         {
             return self.refused(owner, "the agent of that Thread was switched since you were asked: choose the window again to see who gets it");
         }
+        // Whatever is pressed ends a picture that was shown, but the yes that names it: any other press is not a yes to that picture, and it is not kept for one that comes later.
+        if !matches!(&request, ui::Request::Grant { scope: ui::Scope::Display { .. }, picture: Some(_), .. }) {
+            self.forget_preview();
+        }
+        // A whole screen is shown to the person before it is lent: the Go on the card that warned them asks for the picture of it, and the press that follows the picture is the yes to that picture.
+        if let ui::Request::Grant { scope: ui::Scope::Display { id, .. }, picture, .. } = &request {
+            let Some(picture) = picture else { return self.preview(owner, *id, facts, pressed_at) };
+            if !self.is_the_picture_shown(owner, *id, picture, &facts) {
+                return self.refused(owner, "what you were shown is not there any more: choose the screen again to be shown it");
+            }
+        }
+        let is_a_screen = matches!(&request, ui::Request::Grant { scope: ui::Scope::Display { .. }, .. });
         let mut task = self.task.locked();
         // One task at a time: what the last Go made is over when the next one is pressed. The strip shows what this Go begins, so the end of the share that it replaces is no word for it.
         if let Some(old) = task.take() {
@@ -223,8 +259,73 @@ impl Station {
             }
             Err(why) => {
                 drop(task);
+                if is_a_screen {
+                    // The yes was not made, and the picture that was shown for it is not left for another.
+                    self.platform.withdraw_screen();
+                }
                 self.refused(owner, &why);
             }
+        }
+    }
+
+    /// The Go on the card of a whole screen, which said that everything on it is shown: the picture of the screen that the person is to be asked about is made for them alone
+    /// (`Platform::peek_display`: they were warned by the card, which a preview of a whole screen always is), and their card is given it. Nothing is opened, bound or lent, and the picture is kept
+    /// for the yes that follows it. One that cannot be made is told in words, and the person is not asked.
+    fn preview(&self, owner: &str, display: u32, facts: ThreadFacts, pressed_at: u64) {
+        // One share at a time: what an earlier Go made is over when the next one is pressed.
+        let old = self.task.locked().take();
+        if let Some(old) = old {
+            old.bridge.leave_the_strip();
+            old.live.close();
+        }
+        let peek = match self.platform.peek_display(display, true) {
+            Ok(peek) => peek,
+            Err(why) => return self.refused(owner, &why),
+        };
+        if self.stops.load(Ordering::SeqCst) != pressed_at {
+            // The person stopped while it was being made: what they were shown is not kept.
+            return self.platform.withdraw_screen();
+        }
+        let id = peek.id.clone();
+        *self.previewed.locked() = Some(Previewed { owner: owner.to_string(), display, picture: id.clone(), facts });
+        let picture = ui::Picture { id: id.clone(), width: peek.width, height: peek.height, png: Arc::new(peek.png) };
+        let mut shown = false;
+        self.face.with(&mut |strip| {
+            if strip.is_of(owner) {
+                strip.apply(ui::Event::Pictured(picture.clone()));
+                shown = matches!(strip.step(), ui::Step::Preview(card) if card.picture.as_ref().is_some_and(|held| held.id == id));
+            }
+        });
+        if !shown {
+            // The card is gone (the person cancelled or stopped while the picture was being made, or the Thread closed): what they were shown is not kept.
+            self.forget_preview();
+        }
+    }
+
+    /// Whether `picture` is the one that was shown to `owner`, of the screen `display`, in the Thread as it is now (`facts`). What was kept is used up by the yes, and by what refuses it: a picture that
+    /// is not the one kept is no yes, and the adapter is told to forget what it holds, so that nothing else can use it.
+    fn is_the_picture_shown(&self, owner: &str, display: u32, picture: &str, facts: &ThreadFacts) -> bool {
+        let held = self.previewed.locked().take();
+        let same = held.is_some_and(|held| held.owner == owner && held.display == display && held.picture == picture && held.facts == *facts);
+        if !same {
+            self.platform.withdraw_screen();
+        }
+        same
+    }
+
+    /// What the person was shown of a screen is taken back: the card that showed it is cancelled, another press replaces it, or the Thread it was for changed. It never waits.
+    fn forget_preview(&self) {
+        let held = self.previewed.locked().take();
+        if held.is_some() {
+            self.platform.withdraw_screen();
+        }
+    }
+
+    /// The same, if what was shown is on the card of `thread`.
+    fn forget_preview_of(&self, thread: &str) {
+        let held = self.previewed.locked().as_ref().is_some_and(|held| held.owner == thread);
+        if held {
+            self.forget_preview();
         }
     }
 
@@ -288,6 +389,8 @@ impl ui::Controller for Station {
         }
         if matches!(request, ui::Request::Stop(_)) {
             self.stops.fetch_add(1, Ordering::SeqCst);
+            // What the person was shown of a screen goes with the card that showed it, and a stop is the card cancelled.
+            self.forget_preview();
         }
         // Everything else is about a share that is open. What is pressed when none is open is not a yes to anything.
         let bridge = self.task.locked().as_ref().map(|task| task.bridge.clone());
@@ -302,6 +405,14 @@ impl ui::Controller for Station {
     // is open for it, and what is asked is only which screens are there.
     fn displays(&self) -> Vec<ui::Scope> {
         self.platform.displays().into_iter().map(|(id, name)| ui::Scope::Display { id, name }).collect()
+    }
+
+    // The person pressed a window in the list. Who it is now is noted by the platform and kept until they choose again: the yes that follows (the Go, and the right to work after it) is to that window
+    // and to none that has come to have its number by then. It is asked on the person's press, on the interface thread, so the platform only reads and notes, and nothing is opened or lent for it.
+    fn chosen(&self, _owner: &str, scope: &ui::Scope, listed: Option<Program>) {
+        if let ui::Scope::Window { id, .. } = scope {
+            self.platform.window_chosen(*id, listed);
+        }
     }
 }
 
@@ -383,6 +494,8 @@ pub fn start() -> Option<Arc<Station>> {
 
 #[cfg(test)]
 pub(in crate::screen::attended_host) mod tests;
+#[cfg(all(test, target_os = "macos"))]
+mod identity_tests;
 #[cfg(test)]
 mod refusal_tests;
 #[cfg(test)]
@@ -391,3 +504,5 @@ mod screen_tests;
 mod target_tests;
 #[cfg(test)]
 mod windows_tests;
+#[cfg(test)]
+mod window_tests;

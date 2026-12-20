@@ -1072,7 +1072,7 @@ mod lean;
 mod reads;
 
 mod bytes;
-pub use bytes::{let_go_of_bytes_after_the_frame, source_of_bytes};
+pub use bytes::{let_go_of_bytes_after_the_frame, let_go_of_this, source_of_bytes};
 #[cfg(test)]
 pub(crate) use bytes::{ROOM_OF_BYTES, let_go_of_bytes, noted, start_over};
 

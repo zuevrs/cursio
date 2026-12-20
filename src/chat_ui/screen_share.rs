@@ -232,14 +232,17 @@ impl ChatView {
         }
     }
 
-    /// The person chose what to show: the card that says who gets what comes next, and nothing is given until they say yes there. Where the share cannot begin the Thread says why in a line.
-    pub(super) fn pick_to_show(&mut self, scope: share::Scope, cx: &mut Context<Self>) {
+    /// The person chose what to show: the card that says who gets what comes next, and nothing is given until they say yes there. Where the share cannot begin the Thread says why in a line. A window
+    /// that is chosen is told to the controller as it is at that moment, with the program that the list showed behind it and when it began, as the list noted them when it was made (`listed`),
+    /// so that the yes is to that window and to none that has come to have its number, or its pid, by then.
+    pub(super) fn pick_to_show(&mut self, scope: share::Scope, listed: Option<crate::screen::Program>, cx: &mut Context<Self>) {
         let Some(agent) = self.share_agent(cx) else { return };
         super::screen_strip::follow(self.theme, cx);
         let owner = self.share_owner(cx);
-        let chosen = share::with(|ui| ui.choose(&owner, share::Recipient { agent, computer: None }, scope, share::Asked::Person));
-        if let Err(why) = chosen {
-            self.terminal.update(cx, |terminal, cx| terminal.note(&cannot_words(&why), cx));
+        let chosen = share::with(|ui| ui.choose(&owner, share::Recipient { agent, computer: None }, scope.clone(), share::Asked::Person));
+        match chosen {
+            Ok(()) => share::chosen(&owner, &scope, listed),
+            Err(why) => self.terminal.update(cx, |terminal, cx| terminal.note(&cannot_words(&why), cx)),
         }
         changed(cx);
         cx.notify();

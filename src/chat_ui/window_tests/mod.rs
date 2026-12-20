@@ -219,6 +219,9 @@ mod voice_wave_way;
 // The list behind the overflow in a window that is short of room: its rows stand inside the window, and the keys, a press at the end of a row, Escape and a press away all reach it and leave it whole.
 mod overflow_reach;
 mod screen_share;
+// What a press on a window of the screen button's list tells the controller of the desktop, so that the yes that follows is to that window.
+mod screen_chosen;
+mod screen_picture;
 mod screen_preview;
 mod screen_station;
 mod screen_strip;

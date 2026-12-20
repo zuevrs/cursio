@@ -685,7 +685,9 @@ fn a_picture_asked_for_through_the_command_is_refused_in_words_and_nothing_a_car
     assert!(looked["evidence"].as_object().is_none_or(|evidence| evidence.keys().all(|key| !key.starts_with("image"))), "{looked}");
     let frame = looked["tree"]["frame"].clone();
 
-    // The picture of that frame, within a bound, and again: the Mac gives none yet, which is said in words as often as it is asked, and the platform is asked nothing.
+    // The picture of that frame, within a bound, and again. MENDED to the new fact: the host seats the agent of the Thread at the Mac's link with the pick, so the Mac is asked for the picture each
+    // time, within the bound that the agent named (before the seat, none was asked of the Mac at all). This platform does not say that nothing protected was in view, so what it made is refused in
+    // words as often as it is asked, and none of it, nor where it kept it, is given on.
     let asked = fx.screen.asked.locked().len();
     for _ in 0..5 {
         let (said, was_error) = fx.say(IN_THREAD, picture_of(&frame));
@@ -694,10 +696,15 @@ fn a_picture_asked_for_through_the_command_is_refused_in_words_and_nothing_a_car
         assert!(said.get("tree").is_none(), "{said}");
         has_no_pixels(&said);
     }
-    assert_eq!(fx.screen.asked.locked().len(), asked, "nothing was captured for an answer that cannot be given");
-    assert!(fx.screen.asked.locked().iter().all(|request| request.get("image").is_none()));
+    let all = fx.screen.asked.locked().clone();
+    assert!(all[..asked].iter().all(|request| request.get("image").is_none()), "a look asks for no picture");
+    let pictured = &all[asked..];
+    assert!(
+        pictured.len() == 5 && pictured.iter().all(|request| request["image"]["max_side"] == 64 && request["image"]["max_bytes"] == 1_000),
+        "the Mac was asked for the picture each time, within the bound that the agent named: {pictured:?}"
+    );
 
-    // What was refused used nothing of the screen: it is looked at as before, and it is the same frame.
+    // What was refused gave nothing: the screen is looked at as before, and it is the same frame.
     let (again, was_error) = fx.say(IN_THREAD, preview());
     assert!(!was_error, "{again}");
     assert_eq!(again["tree"]["frame"], frame);

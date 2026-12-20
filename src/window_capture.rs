@@ -107,6 +107,12 @@ pub trait Eyes: Send + Sync {
     fn text(&self, _window: &Window) -> Option<String> {
         None
     }
+    /// When the program `pid` began, in microseconds since 1970, as the system keeps it: none for a program that is gone or that the system will not say. A number is given to another program when
+    /// one ends, so a list of windows notes it beside each program that it shows (`screen::Program`), and the press that chooses a window holds the list to it. It reads one row of the system's
+    /// table and waits for nothing.
+    fn began(&self, _pid: i32) -> Option<u64> {
+        None
+    }
 }
 
 /// The Mac's own eyes: what `cursio screen` reads, the same calls.
@@ -148,6 +154,18 @@ impl Eyes for Mac {
     fn text(&self, window: &Window) -> Option<String> {
         screen::words_of_window(window, crate::glimpse::MOST_TEXT)
     }
+
+    fn began(&self, pid: i32) -> Option<u64> {
+        #[cfg(target_os = "macos")]
+        {
+            screen::attended_mac::process_started(pid)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = pid;
+            None
+        }
+    }
 }
 
 /// Eyes for a screen that is not there: a test, and a scripted run (which has no screen to take a picture of). The windows and the app in front are what the
@@ -169,6 +187,9 @@ pub struct StandIn {
 }
 
 impl StandIn {
+    /// When every program of a screen that is not there began (the 14th of November 2023), in microseconds since 1970: made up, as its windows are.
+    pub const BEGAN: u64 = 1_700_000_000_000_000;
+
     /// A screen with Cursio's own window on top and two windows of other apps below it; the app in front is the first of those.
     pub fn sample() -> StandIn {
         let window = |id: u32, pid: i32, app: &str, title: &str, y: f64| Window {
@@ -229,6 +250,10 @@ impl Eyes for StandIn {
         self.told.fetch_add(1, Ordering::SeqCst);
         self.words.clone()
     }
+
+    fn began(&self, pid: i32) -> Option<u64> {
+        (pid > 0).then_some(StandIn::BEGAN)
+    }
 }
 
 /// Other eyes with the standing of the leave that is said: a test shows each reason that stands behind a no without a Mac to put in that state (`StandIn` has no more than a yes
@@ -268,6 +293,10 @@ impl<E: Eyes> Eyes for WithLeave<E> {
 
     fn text(&self, window: &Window) -> Option<String> {
         self.0.text(window)
+    }
+
+    fn began(&self, pid: i32) -> Option<u64> {
+        self.0.began(pid)
     }
 }
 
@@ -458,3 +487,5 @@ pub fn text_note(shot: &Shot) -> Option<String> {
 mod tests;
 #[cfg(test)]
 mod leave_tests;
+#[cfg(test)]
+mod began_tests;

@@ -21,7 +21,7 @@
 
 #[cfg(any(not(windows), test))]
 use super::*;
-use crate::screen::Window as Seen;
+use crate::screen::{Program, Window as Seen};
 #[cfg(any(not(windows), test))]
 use crate::screen::Front;
 #[cfg(any(not(windows), test))]
@@ -100,13 +100,22 @@ fn why_of(leave: &Leave) -> Why {
     }
 }
 
+/// A window that the list offers, with the program that stood behind it when the list was made and when that program began: what a press on its row tells the controller. It is noted with the
+/// list and never when the row is pressed, so that a row of a list that is older than the program behind the window by then is held to the program that the list showed. A PC lists no windows.
+#[derive(Clone, Debug)]
+#[cfg_attr(all(windows, not(test)), allow(dead_code))]
+pub(super) struct Offered {
+    pub(super) window: Seen,
+    pub(super) program: Program,
+}
+
 /// What the system said when the list was asked for.
 #[derive(Clone)]
 pub(super) struct Here {
     /// What macOS answered when it was asked whether Cursio may record the screen, without waiting for it.
     pub(super) permit: Permit,
-    /// The windows that a person may pick from, front to back.
-    pub(super) windows: Vec<Seen>,
+    /// The windows that a person may pick from, front to back, each with the program that stood behind it when they were listed.
+    pub(super) windows: Vec<Offered>,
     /// What the system said where it gave no list of windows at all: none where it gave one, even an empty one.
     pub(super) unlisted: Option<String>,
     /// Where the copy that asks runs from, where that is no Applications folder (`place_outside`): read only where macOS said no, and none where the program cannot say where it is.
@@ -123,6 +132,8 @@ pub(super) fn here() -> Here {
     let permit = permit_of(crate::screen::recording(), asked_the_system());
     let eyes = attach_window::eyes();
     let (windows, unlisted) = listed(&*eyes, attach_window::MOST_OFFERED);
+    // Who is behind each window is asked now, with the list: a row that is pressed later is held to what the list showed, and not to what stands there by then.
+    let windows = windows.into_iter().map(|window| Offered { program: Program { pid: window.pid, started: eyes.began(window.pid) }, window }).collect();
     let outside = if permit == Permit::Denied { outside_applications() } else { None };
     let why = (permit == Permit::Denied).then(|| crate::screen::no_kept().map_or(Why::Looking, |leave| why_of(&leave)));
     Here { permit, windows, unlisted, outside, why }
@@ -134,7 +145,9 @@ pub(super) fn here() -> Here {
 #[cfg(all(windows, not(test)))]
 pub(super) fn here() -> Here {
     let offer = crate::screen::attended_win::offered(MOST_OFFERED);
-    Here { permit: permit_of(true, false), windows: offer.windows, unlisted: offer.unlisted, outside: None, why: None }
+    // On Windows the ticket in the window id already holds the process creation time. The platform checks it again at pick.
+    let windows = offer.windows.into_iter().map(|window| Offered { program: Program { pid: window.pid, started: None }, window }).collect();
+    Here { permit: permit_of(true, false), windows, unlisted: offer.unlisted, outside: None, why: None }
 }
 
 /// What stands behind the no of macOS, told by a new program that is started for the purpose and waited for: for a thread that is not the window's (`screen_choose` asks it off the window's thread, where
@@ -301,6 +314,10 @@ impl Eyes for Counting {
     fn picture(&self, window: &Seen, out: &Path) -> Result<(), String> {
         self.pictures.fetch_add(1, Ordering::SeqCst);
         self.inside.picture(window, out)
+    }
+
+    fn began(&self, pid: i32) -> Option<u64> {
+        self.inside.began(pid)
     }
 }
 
@@ -651,6 +668,23 @@ mod tests {
                 assert_eq!(screen.asked(), Asked { windows: 1, probes: 0, pictures: 0 }, "macOS says {recording}");
             }
         }
+    }
+
+    #[test]
+    fn each_window_is_listed_with_the_program_behind_it_and_when_it_began_as_the_list_is_made_and_a_system_that_cannot_say_leaves_it_unsaid() {
+        let _reset = Reset;
+        macos_says(true);
+        eyes_in_test(Some(Arc::new(StandIn::sample())));
+        let made = here();
+        assert_eq!(made.windows.len(), 2, "the two windows of other apps: {:?}", made.windows);
+        for offered in &made.windows {
+            assert_eq!(offered.program, Program { pid: offered.window.pid, started: Some(StandIn::BEGAN) }, "{:?}", offered.window);
+        }
+        // Eyes that cannot say when a program began leave it unsaid, and the list is made all the same.
+        eyes_in_test(Some(Arc::new(Listed(StandIn::sample().windows))));
+        let unsaid = here();
+        assert_eq!(unsaid.windows.len(), 2, "{:?}", unsaid.windows);
+        assert!(unsaid.windows.iter().all(|offered| offered.program.started.is_none()), "nothing is made up: {:?}", unsaid.windows);
     }
 
     #[test]

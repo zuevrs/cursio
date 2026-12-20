@@ -142,6 +142,15 @@ impl Window {
     }
 }
 
+/// A program as a list of windows knew it when the list was made: its number and when it began, in microseconds since 1970 (none where the system would not say). A number is given to another
+/// program when one ends, so the number alone does not name a program, and a list that is older than the program behind a window by the time a person presses it would show the wrong one.
+/// A list keeps this beside each window and never in `Window`, which is what `cursio screen windows` prints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Program {
+    pub pid: i32,
+    pub started: Option<u64>,
+}
+
 /// The window that is at a point, in front: the first of the list (which is
 /// front to back) that has it.
 fn at(windows: &[Window], x: f64, y: f64) -> Option<&Window> {

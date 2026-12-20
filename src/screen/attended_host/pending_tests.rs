@@ -1,6 +1,8 @@
 //! An action that is prepared and not yet made, when the person takes over: the Mac's adapter over a made-up window, under the controller and the guard that the app puts over it, with the
 //! calls that the strip, the voice and the keys make. A press that waits for a yes, one that is on its way to the element, one that is queued behind it: none of them is made after the
-//! person's hands, their voice, Esc twice, the stop button or a new yes have come in, and nothing that was said yes to is carried over to what comes after.
+//! person's hands, their voice, Esc twice, the stop button or a new yes have come in, and nothing that was said yes to is carried over to what comes after. The same holds for a window that
+//! is closed, or whose number is another process's, while it is lent: the lease is over at the next tick, with or without an action waiting, and nothing is lent again until the person chooses
+//! the window and says yes again.
 //!
 //! No window, key, screen, microphone or permission of this Mac is touched: what is not tried here is the real operating system (the tap that hears the keys, the accessibility call that
 //! presses, the microphone and a real Esc on a real window).
@@ -8,8 +10,8 @@
 use super::mac::Staged;
 use super::policy::{GuardPolicy, Sight};
 use super::tests::{THREAD, initialize, opened_over, said};
-use crate::screen::attended::{Authority, Event, Heard, Live, Pause, uninstall};
-use crate::screen::attended_mac::State;
+use crate::screen::attended::{Authority, Code, Event, Heard, Live, Pause, uninstall};
+use crate::screen::attended_mac::{OFF_SCREEN_MS, State};
 use crate::screen::attended_mac::tests::{Hands, STAGE_WINDOW, Stage};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
@@ -388,4 +390,125 @@ fn what_an_agent_holds_of_a_window_is_nothing_to_a_window_that_came_to_have_its_
     assert!(day.pressed().is_empty(), "a press that was prepared for the first window was made in the second");
     assert_eq!(day.press(&second, &same)["ok"], true);
     assert_eq!(day.pressed(), vec![(STAGE_WINDOW + 1, "AXButton".to_string(), "Save".to_string())]);
+}
+
+#[test]
+fn a_window_that_was_closed_ends_its_lease_at_the_tick_with_nothing_asked_of_it_and_nothing_pending() {
+    let day = wired("Save");
+    day.share();
+    let (frame, save) = day.look("Save");
+    assert!(day.lease().is_some());
+
+    // The window is closed. The system lists what is on the screen, so a window that is missing is given a moment to come back before it is taken for closed.
+    day.stage.close_the_window();
+    day.live.poll();
+    assert!(day.lease().is_some(), "a window that was missed once is not told closed at the first tick");
+
+    day.stage.wait(OFF_SCREEN_MS);
+    day.live.poll();
+    assert_eq!(day.lease(), None, "the lease of a window that is closed is over at the tick: no request found it out and no action was waiting");
+    assert_eq!(day.stage.state_and_cause().0, State::Idle, "and the adapter holds nothing for it");
+    let late = day.press(&frame, &save);
+    assert_eq!((late["ok"].clone(), code(&late)), (json!(false), "no_lease"), "{late}");
+    assert!(day.pressed().is_empty());
+}
+
+#[test]
+fn a_window_that_is_off_the_screen_for_a_moment_keeps_its_lease_and_one_that_is_called_something_else_is_the_same_window() {
+    let day = wired("Save");
+    day.share();
+
+    // Hidden, or in another Space, and back before the moment is over; the count begins anew each time the window is missed.
+    for _ in 0..3 {
+        day.stage.put_the_window_away(true);
+        day.live.poll();
+        day.stage.wait(OFF_SCREEN_MS - 1);
+        day.live.poll();
+        day.stage.put_the_window_away(false);
+        day.live.poll();
+        day.stage.wait(OFF_SCREEN_MS);
+    }
+    assert!(day.lease().is_some(), "a window that comes back is not lost");
+
+    // Its title is no word of which window it is: a page that was loaded, a document that was saved.
+    day.stage.retitle_the_window("Saved just now");
+    day.stage.wait(OFF_SCREEN_MS * 5);
+    day.live.poll();
+    assert!(day.lease().is_some(), "a window that is called something else is the one that was lent");
+    let (frame, save) = day.look("Save");
+    assert_eq!(day.press(&frame, &save)["ok"], true);
+    assert_eq!(day.pressed(), vec![(STAGE_WINDOW, "AXButton".to_string(), "Save".to_string())]);
+}
+
+#[test]
+fn a_press_that_waits_for_a_yes_is_not_made_when_its_window_was_closed_before_the_yes_came() {
+    let day = wired("Delete");
+    day.share();
+    let (frame, delete) = day.look("Delete");
+    assert_eq!(code(&day.press(&frame, &delete)), "needs_approval");
+    let question = day.question().expect("the person is asked");
+
+    day.stage.close_the_window();
+    day.stage.wait(OFF_SCREEN_MS);
+    day.live.poll();
+    assert_eq!(day.lease(), None, "the lease is over, with a question still open for it");
+
+    // The yes comes after: the question went with the lease, and the agent that asks again is not given what was not said.
+    assert!(day.live.controller().approve(THREAD, &question).is_err(), "a yes came to a question about a window that is closed");
+    assert_eq!(day.press(&frame, &delete)["ok"], false);
+    assert!(day.pressed().is_empty(), "a press was made in a window that is closed");
+}
+
+#[test]
+fn a_number_that_another_process_came_to_have_ends_the_lease_at_once_and_what_the_agent_held_is_good_for_nothing() {
+    let day = wired("Save");
+    day.share();
+    let (frame, save) = day.look("Save");
+    day.stage.give_the_window_number_to_another_process();
+
+    // No moment is given to a window that is another process's: the window that was lent is not there, whatever else is.
+    day.live.poll();
+    assert_eq!(day.lease(), None, "the lease of a window whose number is another process's is over at the first tick");
+    let late = day.press(&frame, &save);
+    assert_eq!((late["ok"].clone(), code(&late)), (json!(false), "no_lease"), "{late}");
+    assert!(day.pressed().is_empty(), "a press was made in the window that has the number now");
+}
+
+#[test]
+fn after_a_loss_nothing_is_lent_again_until_the_person_chooses_and_says_yes_and_then_it_is_the_window_that_they_chose() {
+    let day = wired("Save");
+    day.share();
+    let (frame, save) = day.look("Save");
+
+    // The window is closed, and another window of the same app is there in its place.
+    day.stage.open_another_window(STAGE_WINDOW + 1, "Second Window");
+    day.stage.close_the_window();
+    day.stage.wait(OFF_SCREEN_MS);
+    day.live.poll();
+    day.live.poll();
+    assert_eq!(day.lease(), None, "the lease is over, and no lease was made for the window that is there now");
+    assert_eq!(day.press(&frame, &save)["ok"], false);
+    assert!(day.pressed().is_empty(), "what the agent held of the window that is closed was used in the one that is open");
+
+    // The person chooses the window and says yes: that window is lent, and no other.
+    day.live.share_chosen(THREAD, STAGE_WINDOW + 1, "Fixture App", Authority::Do, 600_000).expect("a fresh choice and a fresh yes are taken");
+    let (second, same) = day.look("Save");
+    assert_eq!(day.press(&second, &same)["ok"], true);
+    assert_eq!(day.pressed(), vec![(STAGE_WINDOW + 1, "AXButton".to_string(), "Save".to_string())]);
+}
+
+#[test]
+fn a_window_whose_number_another_app_has_now_is_not_lent_for_a_choice_that_was_made_before() {
+    let day = wired("Save");
+    day.stage.give_the_window_number_to_another_app("Another App");
+
+    // The list showed the window of the first app at that number; what has the number now is another app's, and a yes to it is for a window that is not what was shown.
+    let refused = day.live.share_chosen(THREAD, STAGE_WINDOW, "Fixture App", Authority::Do, 600_000).expect_err("the window that was chosen is not there");
+    assert_eq!(refused.code, Code::WindowGone);
+    assert_eq!(day.lease(), None);
+    assert_eq!(day.stage.state_and_cause().0, State::Idle, "and the adapter was not armed on it");
+
+    // Chosen again as what it is now, it is lent.
+    day.live.share_chosen(THREAD, STAGE_WINDOW, "Another App", Authority::Do, 600_000).expect("the window that is there is lent when it is the one that was chosen");
+    assert!(day.lease().is_some());
 }

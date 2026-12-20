@@ -1,6 +1,7 @@
 //! The Mac's adapter as the platform of an assembly: its door, and the host's side of it that no request can reach.
 
-use crate::screen::attended::{PausedBy, Picked, Platform, Standing};
+use crate::screen::Program;
+use crate::screen::attended::{PausedBy, Peek, Picked, Platform, Standing};
 use crate::screen::attended_mac::{self, Grant, State, Target, Why};
 use serde_json::Value;
 #[cfg(test)]
@@ -17,6 +18,10 @@ impl Platform for MacPlatform {
     fn pick(&self, window: u32) -> Result<Picked, String> {
         let bound = attended_mac::bind(window)?;
         Ok(Picked { window: bound.window, generation: bound.generation, app: bound.app, title: bound.title })
+    }
+
+    fn window_chosen(&self, window: u32, listed: Option<Program>) {
+        attended_mac::choose_window(window, listed);
     }
 
     fn arm(&self, thread: &str, lease: &str, picked: &Picked, acts: bool, seconds: u64) -> Result<(), String> {
@@ -56,6 +61,33 @@ impl Platform for MacPlatform {
     fn access_lost(&self) -> Option<String> {
         attended_mac::access_lost()
     }
+
+    fn window_lost(&self) -> Option<String> {
+        attended_mac::window_lost()
+    }
+
+    fn peek_display(&self, display: u32, warned: bool) -> Result<Peek, String> {
+        Ok(peek_of(attended_mac::peek_display(display, warned)?))
+    }
+
+    fn confirm_screen(&self, peek: &str, thread: &str, lease: &str, recipient: &str) -> Result<(), String> {
+        attended_mac::confirm_screen(yes_of(peek, thread, lease, recipient))
+    }
+
+    fn withdraw_screen(&self) {
+        attended_mac::withdraw_screen();
+    }
+}
+
+/// What the person is shown of a screen, as the host is given it: the word for the picture and the picture. Which screen it is of, and how the screens were set up, stay with the adapter, which
+/// compares them with the lease at the yes.
+fn peek_of(peek: attended_mac::Peek) -> Peek {
+    Peek { id: peek.id, width: peek.width, height: peek.height, png: peek.png }
+}
+
+/// The person's yes to the picture they were shown, as the adapter is given it: for this Thread, this lease and this agent, and no other.
+fn yes_of(peek: &str, thread: &str, lease: &str, recipient: &str) -> attended_mac::ScreenYes {
+    attended_mac::ScreenYes { peek: peek.to_string(), thread: thread.to_string(), lease: lease.to_string(), recipient: recipient.to_string() }
 }
 
 /// What the person said yes to, as the adapter is given it: the lease the controller made, and the window or the screen and the generation that were picked. A screen is told from a window
@@ -96,6 +128,10 @@ impl Platform for Staged {
         Ok(Picked { window: bound.window, generation: bound.generation, app: bound.app, title: bound.title })
     }
 
+    fn window_chosen(&self, window: u32, listed: Option<Program>) {
+        self.0.choose(window, listed);
+    }
+
     fn arm(&self, thread: &str, lease: &str, picked: &Picked, acts: bool, seconds: u64) -> Result<(), String> {
         self.0.arm(grant_of(thread, lease, picked, acts, seconds))
     }
@@ -132,6 +168,22 @@ impl Platform for Staged {
 
     fn access_lost(&self) -> Option<String> {
         self.0.access_lost()
+    }
+
+    fn window_lost(&self) -> Option<String> {
+        self.0.window_lost()
+    }
+
+    fn peek_display(&self, display: u32, warned: bool) -> Result<Peek, String> {
+        Ok(peek_of(self.0.peek(display, warned)?))
+    }
+
+    fn confirm_screen(&self, peek: &str, thread: &str, lease: &str, recipient: &str) -> Result<(), String> {
+        self.0.confirm(yes_of(peek, thread, lease, recipient))
+    }
+
+    fn withdraw_screen(&self) {
+        self.0.withdraw();
     }
 }
 
@@ -232,5 +284,72 @@ mod tests {
 
         assert_eq!(swapped, set_up_another_way, "another monitor on the cable is a screen that is not set up as it was");
         assert!(unplugged != set_up_another_way && unplugged != not_recorded && set_up_another_way != not_recorded, "{unplugged:?}, {set_up_another_way:?}, {not_recorded:?}");
+    }
+
+    /// The made-up Mac, with a look at its window armed.
+    fn looking_at_the_window() -> (Arc<attended_mac::tests::Stage>, Staged) {
+        let stage = Arc::new(attended_mac::tests::Stage::new());
+        let platform = Staged(stage.clone());
+        let picked = platform.pick(attended_mac::tests::STAGE_WINDOW).expect("the window is there");
+        platform.arm("thread-1", "lease-1", &picked, false, 60).expect("a look at a window is armed");
+        (stage, platform)
+    }
+
+    #[test]
+    fn a_window_that_is_gone_is_lost_once_it_has_been_missed_for_longer_than_a_moment_and_one_that_comes_back_is_not() {
+        let (stage, platform) = looking_at_the_window();
+        assert_eq!(platform.window_lost(), None, "a window that is there is not lost");
+
+        // Off the screen for a moment, as when the person goes to another Space and back: the count begins when it is first missed and begins anew when it is seen again.
+        stage.put_the_window_away(true);
+        assert_eq!(platform.window_lost(), None, "the first time that it is missed");
+        stage.wait(attended_mac::OFF_SCREEN_MS - 1);
+        assert_eq!(platform.window_lost(), None, "and not yet for long enough");
+        stage.put_the_window_away(false);
+        assert_eq!(platform.window_lost(), None, "it is back");
+        stage.wait(attended_mac::OFF_SCREEN_MS * 5);
+        assert_eq!(platform.window_lost(), None, "a window that is on the screen is not lost however long ago it was missed");
+        stage.put_the_window_away(true);
+        assert_eq!(platform.window_lost(), None, "the count began anew");
+
+        // Closed: it is not listed, and it stays so for longer than a moment.
+        stage.close_the_window();
+        stage.wait(attended_mac::OFF_SCREEN_MS);
+        let closed = platform.window_lost().expect("a window that is missing for longer than a moment was closed");
+        platform.disarm();
+        assert_eq!(platform.window_lost(), None, "a lease that ended is not lost");
+
+        // Another process has the number: told at once, and in other words, for it is another thing that has happened.
+        let (stage, platform) = looking_at_the_window();
+        stage.give_the_window_number_to_another_process();
+        let taken = platform.window_lost().expect("a number that is another process's is a window that is not the one that was lent, and it is told at the first look");
+        assert_ne!(taken, closed, "a window that was replaced is not told as one that was closed");
+    }
+
+    #[test]
+    fn a_window_that_is_called_something_else_is_not_lost_and_a_number_that_is_another_apps_is() {
+        let (stage, platform) = looking_at_the_window();
+        stage.retitle_the_window("Another page, saved a moment ago");
+        stage.wait(attended_mac::OFF_SCREEN_MS * 5);
+        assert_eq!(platform.window_lost(), None, "its title is no word of which window it is");
+
+        let (stage, platform) = looking_at_the_window();
+        stage.give_the_window_number_to_another_app("Another App");
+        assert!(platform.window_lost().is_some(), "and the app that has the number now is another one");
+    }
+
+    #[test]
+    fn only_a_lease_of_a_window_is_lost_this_way_and_nothing_is_lost_when_nothing_is_lent() {
+        let stage = Arc::new(attended_mac::tests::Stage::new());
+        let platform = Staged(stage.clone());
+        stage.close_the_window();
+        stage.wait(attended_mac::OFF_SCREEN_MS * 5);
+        assert_eq!(platform.window_lost(), None, "nothing is lent");
+
+        let (stage, platform) = looking_at_the_main_screen();
+        stage.close_the_window();
+        stage.wait(attended_mac::OFF_SCREEN_MS * 5);
+        assert_eq!(platform.window_lost(), None, "a lease for a screen has no window to lose");
+        assert_eq!(platform.display_lost(), None, "and the screen is as it was");
     }
 }

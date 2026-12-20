@@ -10,8 +10,8 @@ use super::screen_offer::{self, Here, Line};
 use super::screen_share::Stand;
 use super::*;
 use crate::glimpse::Glimpse;
-use crate::screen::Window as Seen;
 use crate::screen::attended_ui as share;
+use crate::screen::{Program, Window as Seen};
 
 /// How wide the list is at the least: its rows are short, and a list that is no wider than they are looks cut.
 const LIST_LEAST: f32 = 220.0;
@@ -41,8 +41,10 @@ fn scope_of(seen: &Seen) -> share::Scope {
     share::Scope::Window { id: seen.id, app: seen.app.clone(), title: seen.title.clone() }
 }
 
-/// One row of the list: the words, the name that a script presses it by, what it chooses (nothing for a row that is only there, dimmed) and what it says when it is pointed at.
-fn row(view: &WeakEntity<ChatView>, words: String, name: String, pick: Option<share::Scope>, tip: Option<(String, Theme)>) -> PopupMenuItem {
+/// One row of the list: the words, the name that a script presses it by, what it chooses (nothing for a row that is only there, dimmed; for a window, the program that the list showed behind it and
+/// when it began, as the list noted them when it was made, so that the choice is of that window and of none that has the number, or the same pid, by the time it is pressed) and what it says when
+/// it is pointed at.
+fn row(view: &WeakEntity<ChatView>, words: String, name: String, pick: Option<(share::Scope, Option<Program>)>, tip: Option<(String, Theme)>) -> PopupMenuItem {
     let (shown, view) = (SharedString::from(words), view.clone());
     crate::controls::menu_item(move |_, _| {
         let name = name.clone();
@@ -53,8 +55,8 @@ fn row(view: &WeakEntity<ChatView>, words: String, name: String, pick: Option<sh
         named(words, move || name)
     })
     .on_click(move |_, _, cx| {
-        if let Some(scope) = pick.clone() {
-            view.update(cx, |this, cx| this.pick_to_show(scope, cx)).ok();
+        if let Some((scope, listed)) = pick.clone() {
+            view.update(cx, |this, cx| this.pick_to_show(scope, listed, cx)).ok();
         }
     })
 }
@@ -124,11 +126,15 @@ fn filled(menu: PopupMenu, view: &WeakEntity<ChatView>, agent: &str, theme: Them
         return if unlisted { menu } else { menu.item(row(view, tr!("No window to show").to_string(), "chat-screen-none".to_string(), None, None).disabled(true)) };
     }
     if let Some((first, rest)) = windows.split_first() {
-        menu = menu.item(row(view, show_words(first, agent), "chat-screen-window".to_string(), Some(scope_of(first)), None));
+        let words = show_words(&first.window, agent);
+        menu = menu.item(row(view, words, "chat-screen-window".to_string(), Some((scope_of(&first.window), Some(first.program))), None));
         if !rest.is_empty() {
             let (rest, view) = (rest.to_vec(), view.clone());
             menu = menu.submenu(tr!("Choose another window"), window, cx, move |sub, _, _| {
-                rest.iter().fold(sub, |sub, seen| sub.item(row(&view, choice_words(seen), format!("chat-screen-window-{}", seen.id), Some(scope_of(seen)), None)))
+                rest.iter().fold(sub, |sub, offered| {
+                    let (seen, name) = (&offered.window, format!("chat-screen-window-{}", offered.window.id));
+                    sub.item(row(&view, choice_words(seen), name, Some((scope_of(seen), Some(offered.program))), None))
+                })
             });
         }
     }
@@ -142,7 +148,7 @@ fn filled(menu: PopupMenu, view: &WeakEntity<ChatView>, agent: &str, theme: Them
             share::Scope::Window { .. } => continue,
         };
         let warning = (tr!("Shows everything on that screen, not one window").to_string(), theme);
-        menu = menu.item(row(view, display_words(&display, several, agent), name, Some(display), Some(warning)));
+        menu = menu.item(row(view, display_words(&display, several, agent), name, Some((display, None)), Some(warning)));
     }
     menu
 }

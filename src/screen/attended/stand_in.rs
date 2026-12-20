@@ -1,7 +1,7 @@
 //! What stands on either side of the controller, as stand-ins that touch no window: the Mac's adapter as one window with a Save button, the platform around it that keeps
 //! what the host did to it, and the agent's adapter that puts what the agent said together with what the host knows, as the real one does.
 
-use super::{AgentPort, Door, Picked, Platform, Standing};
+use super::{AgentPort, Door, Peek, Picked, Platform, Standing};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -15,6 +15,9 @@ pub const OUTLINE: &str = "\
 
 /// A picture as the Mac's adapter gives one of a screen, as the smallest thing that says what it is: a tiny synthetic stand-in, never anyone's screen.
 pub const SCREEN_PICTURE: &str = "iVBORw0KGgo=";
+
+/// The bytes of the picture that the platform shows the person of a screen, as the stand-in makes it: the signature of a PNG and nothing else, never anyone's screen.
+pub const PEEK_PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 
 /// The Mac's adapter as a stand-in with the part of it that matters here: one window, one frame that holds until the person is heard. It keeps what it was asked,
 /// and it names the file of a picture in every look, asked for or not, so that what must never leave the link is seen not to. A screen it knows by name, with one
@@ -78,6 +81,19 @@ pub struct Machine {
     pub screen_lost: Mutex<Option<String>>,
     /// What `access_lost` says: why a window that is lent cannot be read or worked any more, once a test says it cannot.
     pub access_lost: Mutex<Option<String>>,
+
+    /// What `window_lost` says: why the window that is lent is gone, once a test says it is.
+    pub window_lost: Mutex<Option<String>>,
+    /// What `peek_display` says to a person who was warned: a refusal, as on a computer that lends no screen, until a test says that it lends some (`lends`).
+    pub peeks: Mutex<Result<Peek, String>>,
+    /// What `confirm_screen` says before it looks at what the yes is for.
+    pub confirms: Mutex<Result<(), String>>,
+    /// The word of the picture that the person was shown and has not said yes to or taken back: the adapter keeps one at a time.
+    pub shown: Mutex<Option<String>>,
+    /// The lease that was armed and not let go of: its Thread and its id.
+    pub armed: Mutex<Option<(String, String)>>,
+    /// The person's yes as the adapter keeps it once `confirm_screen` took it: the picture, the Thread, the lease and the agent that it is for. A lease that is armed has none until a yes is made for it.
+    pub yes: Mutex<Option<(String, String, String, String)>>,
     mac: Box<dyn Fn(&Value) -> Value + Send + Sync>,
 }
 
@@ -97,6 +113,13 @@ impl Machine {
             screen_picks: Mutex::new(Err("this computer does not lend a screen".to_string())),
             screen_lost: Mutex::new(None),
             access_lost: Mutex::new(None),
+
+            window_lost: Mutex::new(None),
+            peeks: Mutex::new(Err("this computer does not lend a screen".to_string())),
+            confirms: Mutex::new(Ok(())),
+            shown: Mutex::new(None),
+            armed: Mutex::new(None),
+            yes: Mutex::new(None),
         }
     }
 
@@ -118,6 +141,7 @@ impl Machine {
         *self.screens.locked() = screens.iter().map(|(id, name)| (*id, name.to_string())).collect();
         *self.screen_picks.locked() =
             Ok(Picked { window: "d1.1".to_string(), generation: "c1.0000".to_string(), app: "Screen 1".to_string(), title: "1440 x 900 points".to_string() });
+        *self.peeks.locked() = Ok(Peek { id: "p1.0000".to_string(), width: 2, height: 1, png: PEEK_PNG.to_vec() });
     }
 }
 
@@ -138,11 +162,20 @@ impl Platform for Machine {
         if let Some(hook) = hook {
             hook();
         }
-        self.arms.locked().clone()
+        let armed = self.arms.locked().clone();
+        if armed.is_ok() {
+            // A lease is armed with no yes to showing a screen, whatever there was before: the yes comes after it, from the person, for this lease. What the person was shown stays.
+            *self.armed.locked() = Some((thread.to_string(), lease.to_string()));
+            *self.yes.locked() = None;
+        }
+        armed
     }
 
     fn disarm(&self) {
         self.log.locked().push("disarm".to_string());
+        *self.armed.locked() = None;
+        *self.shown.locked() = None;
+        *self.yes.locked() = None;
     }
 
     fn revoke(&self) {
@@ -172,6 +205,45 @@ impl Platform for Machine {
 
     fn access_lost(&self) -> Option<String> {
         self.access_lost.locked().clone()
+    }
+
+    fn window_lost(&self) -> Option<String> {
+        self.window_lost.locked().clone()
+    }
+
+    fn peek_display(&self, display: u32, warned: bool) -> Result<Peek, String> {
+        self.log.locked().push(format!("peek_display {display} warned={warned}"));
+        if !warned {
+            return Err("the person was not told first that a screen shows everything on it".to_string());
+        }
+        let peek = self.peeks.locked().clone()?;
+        *self.shown.locked() = Some(peek.id.clone());
+        Ok(peek)
+    }
+
+    /// The yes is taken for the lease that is armed, for the Thread that it was armed for and for the picture that the person was shown, as the adapter takes it, and for none else.
+    fn confirm_screen(&self, peek: &str, thread: &str, lease: &str, recipient: &str) -> Result<(), String> {
+        self.log.locked().push(format!("confirm_screen {peek} {thread} {lease} {recipient}"));
+        self.confirms.locked().clone()?;
+        match self.armed.locked().as_ref() {
+            Some((armed_thread, armed_lease)) if armed_thread == thread && armed_lease == lease => {}
+            Some(_) => return Err("the yes is not for the lease that is armed".to_string()),
+            None => return Err("no lease is armed".to_string()),
+        }
+        let mut shown = self.shown.locked();
+        if shown.as_deref() != Some(peek) {
+            return Err("the person was not shown that picture just now".to_string());
+        }
+        // One picture is one yes.
+        *shown = None;
+        *self.yes.locked() = Some((peek.to_string(), thread.to_string(), lease.to_string(), recipient.to_string()));
+        Ok(())
+    }
+
+    fn withdraw_screen(&self) {
+        self.log.locked().push("withdraw_screen".to_string());
+        *self.shown.locked() = None;
+        *self.yes.locked() = None;
     }
 }
 

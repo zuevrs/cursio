@@ -87,6 +87,16 @@ pub fn let_go_of_bytes(window: &mut Window, cx: &mut App) {
     }
 }
 
+/// Gives back one picture at once, whatever room is left and however lately it was drawn: its note, its decoded pixels, its texture and the entry that GPUI holds them by. For a picture that nobody
+/// is to keep for a later day, such as the one of a person's whole screen that they were shown to be asked about it. It is not drawn again after this, or it is decoded again.
+pub fn let_go_of_this(image: &Arc<Image>, window: &mut Window, cx: &mut App) {
+    HANDED.with(|all| all.borrow_mut().retain(|held| held.image.id != image.id));
+    if let Some(decoded) = image.clone().get_render_image(window, cx) {
+        cx.drop_image(decoded, Some(&mut *window));
+    }
+    image.clone().remove_asset(cx);
+}
+
 /// The numbers of the pictures drawn from bytes that are noted as held now, the one drawn longest ago first: for the test that says what a screen asked for.
 #[cfg(test)]
 pub(crate) fn noted() -> Vec<u64> {

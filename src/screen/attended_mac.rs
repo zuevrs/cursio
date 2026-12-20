@@ -22,6 +22,13 @@
 //! of no use for it. A replay is for the window of a rebuilt app: its elements are named by what they are, the same Thread must have
 //! acted before, and the window must not be the one those steps were done on.
 //!
+//! The person's choice is held to who the window was when they made it. The host says which window they pressed in the list (`choose_window`),
+//! and the adapter keeps who it was then, by number, process and start. The pick that follows their yes (`bind`) is refused for a window that has
+//! that number and is not that one, whatever app it is of and however it is called, and for a window that could not be told when it was chosen:
+//! nothing is lent that the person did not choose, and choosing again is the way back. The host also says which program the list showed behind
+//! the window and when it began, as the list noted them when it was made: a list that is older than the program that has the window by the press
+//! (even one that has the same pid, handed out again) is no choice of that window, and a new list is.
+//!
 //! An action is sent only after one more look, at the screen as it is at that moment: the window has the keyboard (one that lost it
 //! pauses the lease), is on the screen and has not moved; the screens are those of the look, each with a scale that is known; and what a
 //! person would look at to see the element shows this window and no other. The press itself then finds the window and the element again and
@@ -66,12 +73,13 @@
 //! has stopped.
 //!
 //! For the host: `state`, `revoke`, `highlight`, `allow_resume` and `permissions` never wait for a request that is being served, so an
-//! interface thread may call them on every frame; `bind`, `arm` and `disarm` do wait, so they are called off it. A `pause` or a `stop` that comes through `handle` takes its effect before it
+//! interface thread may call them on every frame, and `choose_window` as the person presses a window; `bind`, `arm` and `disarm` do wait, so
+//! they are called off it. A `pause` or a `stop` that comes through `handle` takes its effect before it
 //! waits, too: what is being served is made old at that moment, and the press that it is about to make is not made.
 
 use super::tree::mac::{Found, Pressed};
 use super::tree::{AxNode, MOST_ELEMENT_TEXT, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS, TreeRef, TreeSnapshot, build_outline};
-use super::{Front, OWN_WINDOW_REFUSAL, Window, is_cursio_window, one_line, platform};
+use super::{Front, OWN_WINDOW_REFUSAL, Program, Window, is_cursio_window, one_line, platform};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -271,6 +279,8 @@ enum Refusal {
     Typing,
     /// The person has not been told that a screen shows everything on it.
     NoWarning,
+    /// The number of the window that the person chose is another process's now (or the window could not be told when it was chosen): it is not the window that they said yes to.
+    Replaced,
 }
 
 impl Refusal {
@@ -311,6 +321,7 @@ impl Refusal {
             Refusal::NoWatch(_) => "no_input_watch",
             Refusal::SecretInView | Refusal::Typing => "secret_in_view",
             Refusal::NoScreenYes | Refusal::NoPeek | Refusal::NoWarning => "needs_approval",
+            Refusal::Replaced => "window_gone",
         }
     }
 
@@ -360,6 +371,7 @@ impl Refusal {
             Refusal::NoPeek => "the person was not shown a picture of this screen just now to say yes to: it is shown again first".to_string(),
             Refusal::Typing => "secure keyboard input is on, so a password may be being typed: no picture is made".to_string(),
             Refusal::NoWarning => "the person was not told first that a screen shows everything on it: nothing was captured".to_string(),
+            Refusal::Replaced => "the window that you chose was replaced by another one: choose it again".to_string(),
         }
     }
 }
@@ -970,11 +982,27 @@ struct Session {
     shown: Mark,
     pictures: Pictures,
     consent: Consent,
+    /// The window that the person chose last, and who it was when they chose it (`choose_window`).
+    choice: Choice,
+    /// The lease whose window was found off the screen, and when it was first found so, until it is found on it again (`window_lost_in`).
+    missing: Option<(String, u64)>,
 }
 
 /// What the person was shown of a screen and said yes to, kept apart from the session like the interlock and the mark: the host takes a yes
 /// back without waiting for a request that is being served, and that request looks again before it gives anything.
 type Consent = Arc<Mutex<Screen>>;
+
+/// The window that the person chose to show, and who it was then, kept apart from the session as well: the host notes it as the person presses a row of the list, on its interface thread,
+/// and must not wait for a request that is being served. The pick that follows the person's yes is held to it (`bind_in`).
+type Choice = Arc<Mutex<Option<Chosen>>>;
+
+/// A window as the person chose it. It is replaced whole by the next choice and is not given up by a yes, so that the yes to work, which comes after the yes to look, is to the same window.
+struct Chosen {
+    window: u32,
+    /// Who the window was when it was chosen: its number, the process behind it and when that process began. None where that could not be told (the window was not on the screen, its
+    /// process could not be asked when it began, it is Cursio's own or has a twin, or the list that the person chose from showed another process behind it): no yes is to such a choice.
+    identity: Option<Identity>,
+}
 
 #[derive(Default)]
 struct Screen {
@@ -1079,8 +1107,11 @@ static MARK: LazyLock<Mark> = LazyLock::new(|| Arc::new(Mutex::new(None)));
 
 static CONSENT: LazyLock<Consent> = LazyLock::new(|| Arc::new(Mutex::new(Screen::default())));
 
-static SESSION: LazyLock<Mutex<Session>> =
-    LazyLock::new(|| Mutex::new(Session { shown: MARK.clone(), consent: CONSENT.clone(), ..Session::new(INTERLOCK.clone()) }));
+static CHOICE: LazyLock<Choice> = LazyLock::new(|| Arc::new(Mutex::new(None)));
+
+static SESSION: LazyLock<Mutex<Session>> = LazyLock::new(|| {
+    Mutex::new(Session { shown: MARK.clone(), consent: CONSENT.clone(), choice: CHOICE.clone(), ..Session::new(INTERLOCK.clone()) })
+});
 
 /// The session of the app. One that a panic left half written is believed in nothing: it is cleared, and the lease with it.
 fn lock_session() -> MutexGuard<'static, Session> {
@@ -1106,6 +1137,8 @@ impl Session {
             shown: Arc::new(Mutex::new(None)),
             pictures: Pictures::new(),
             consent: Arc::new(Mutex::new(Screen::default())),
+            choice: Arc::new(Mutex::new(None)),
+            missing: None,
         }
     }
 
@@ -1119,12 +1152,18 @@ impl Session {
         self.consent.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn choice(&self) -> MutexGuard<'_, Option<Chosen>> {
+        // A choice is replaced whole, in one assignment: a panic cannot leave it half written.
+        self.choice.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn state(&self) -> State {
         self.interlock.read().0
     }
 
     fn clear(&mut self) {
         self.armed = None;
+        self.missing = None;
         *self.mark() = None;
         self.consent().forget();
         self.pictures.forget_all();
@@ -1168,6 +1207,14 @@ fn take_power_away(interlock: &Interlock, request: &Value) -> bool {
 pub(crate) fn bind(window: u32) -> Result<Bound, String> {
     let mut session = lock_session();
     bind_in(&mut session, &RealMac, window).map_err(|why| why.words())
+}
+
+/// The host's side of the door: the person pressed this window in the list of what to show, and who it is now is kept for the yes that follows (`bind` is refused for a window that has this number
+/// and is not that one, and for a choice that could not tell who the window was). `listed` is the program that the list showed behind the window and when it began, as the list noted them when it was
+/// made, where the host has it: another that has the number by the time of the press is not the window that the person pressed, and neither is a program that has come to have the same pid since the
+/// list was made. It reads the system's list and the start of one process and waits for nothing, so a host calls it on its interface thread, as the person presses; it touches no lease.
+pub(crate) fn choose_window(window: u32, listed: Option<Program>) {
+    choose_in(&CHOICE, &RealMac, window, listed);
 }
 
 /// The host's side of the door: the screen that the person picked to be looked at, for the grant.
@@ -1245,6 +1292,13 @@ pub(crate) fn withdraw_screen() {
 pub(crate) fn access_lost() -> Option<String> {
     let session = SESSION.try_lock().ok()?;
     access_lost_in(&session, &RealMac)
+}
+
+/// The host's side of the door: why the window that is lent is not the one that was approved any more, or none while it is. A lease that is not of a window, and none, are never lost here.
+/// It never waits for a request that is being served: a session that is busy is asked again at the next tick.
+pub(crate) fn window_lost() -> Option<String> {
+    let mut session = SESSION.try_lock().ok()?;
+    window_lost_in(&mut session, &RealMac)
 }
 
 /// The host's side of the door: the person said yes. Nothing in a request does this. It waits for a request that is being served (and
@@ -1356,16 +1410,14 @@ fn bind_in(session: &mut Session, mac: &impl Mac, window: u32) -> Result<Bound, 
         return Err(Refusal::NoWindow);
     }
     let windows = mac.windows().map_err(Refusal::Platform)?;
-    let found = windows.iter().find(|one| one.id == window && one.visible()).ok_or(Refusal::NoWindow)?;
-    if is_cursio_window(found, mac.own_pid()) {
-        return Err(Refusal::OwnWindow);
+    let (identity, found) = the_window(mac, &windows, window)?;
+    // The yes is to the window that the person chose. A number that is another process's by now, of whatever app, is not that window, and a choice that could not tell who the window was is
+    // no choice to say yes to: nothing is registered or bound for it, and the person chooses again. A number that nothing was chosen for is bound as it always was.
+    if let Some(chosen) = session.choice().as_ref().filter(|chosen| chosen.window == window)
+        && chosen.identity != Some(identity)
+    {
+        return Err(Refusal::Replaced);
     }
-    // A process that cannot be asked when it began cannot be told from another one that came to have its pid.
-    let started = mac.started(found.pid).ok_or(Refusal::NoWindow)?;
-    if has_a_twin(found, &windows) {
-        return Err(Refusal::TwinWindow);
-    }
-    let identity = Identity { window: found.id, pid: found.pid, started };
     let working_on = session.armed.as_ref().map(|armed| armed.identity.window);
     let creation = session.registry.creation(identity, working_on);
     Ok(Bound {
@@ -1374,6 +1426,32 @@ fn bind_in(session: &mut Session, mac: &impl Mac, window: u32) -> Result<Bound, 
         app: one_line(&found.app, MOST_ELEMENT_TEXT),
         title: one_line(&found.title, MOST_ELEMENT_TEXT),
     })
+}
+
+/// The window that has this number as the system lists it, and who it is: the number, the process behind it and when that process began. Not one that is off the screen, one that is Cursio's own,
+/// one that has a twin (the system could not tell which of the two is meant), or one whose process cannot be asked when it began (it could not be told from another that came to have its pid).
+fn the_window<'a>(mac: &impl Mac, windows: &'a [Window], window: u32) -> Result<(Identity, &'a Window), Refusal> {
+    let found = windows.iter().find(|one| one.id == window && one.visible()).ok_or(Refusal::NoWindow)?;
+    if is_cursio_window(found, mac.own_pid()) {
+        return Err(Refusal::OwnWindow);
+    }
+    // A process that cannot be asked when it began cannot be told from another one that came to have its pid.
+    let started = mac.started(found.pid).ok_or(Refusal::NoWindow)?;
+    if has_a_twin(found, windows) {
+        return Err(Refusal::TwinWindow);
+    }
+    Ok((Identity { window: found.id, pid: found.pid, started }, found))
+}
+
+/// The person chose this window to show: who it is now is kept, whole, in the place of the choice before it. The yes that follows is to this window and to none that comes to have its number before then.
+fn choose_in(choice: &Choice, mac: &impl Mac, window: u32, listed: Option<Program>) {
+    let identity = mac.windows().ok().and_then(|windows| {
+        let (identity, _) = the_window(mac, &windows, window).ok()?;
+        // The list that the person pressed showed the program that had the number when it was drawn, and when that program began: another that has the number now is not the window that they pressed,
+        // and neither is a program that has the same pid and began later (the pid was handed out again after the list was drawn). A list that could not tell when its program began cannot be held to it.
+        listed.is_none_or(|program| program.pid == identity.pid && program.started == Some(identity.started)).then_some(identity)
+    });
+    *choice.lock().unwrap_or_else(PoisonError::into_inner) = Some(Chosen { window, identity });
 }
 
 fn bind_display_in(mac: &impl Mac, id: u32) -> Result<Bound, Refusal> {
@@ -1435,6 +1513,47 @@ fn access_lost_in(session: &Session, mac: &impl Mac) -> Option<String> {
             .to_string(),
     )
 }
+
+
+/// How long the window of a lease may be missing from the system's list before it is taken for closed. The list is of the windows that are on the screen, so a window is off it for a moment
+/// when its app is hidden or the person goes to another Space, and is back on it; one that was closed is not.
+pub(crate) const OFF_SCREEN_MS: u64 = 2_000;
+
+/// Why the window of the lease is not the one that was approved any more, so that the lease is over before anything is asked of it: the number is another process's now (the window was
+/// closed and another app opened one that came to have it), which is told at once, or the window is not listed at all and has not been for `OFF_SCREEN_MS` (it was closed), and a window that is
+/// listed again starts that count anew. The title of a window is no part of this: it changes while a person works, and the window that has the approved number, process and start is the one,
+/// whatever it is called. None for a lease that is of a screen (`display_lost_in`) and for none, and while the system cannot be asked, which is not a window that is gone.
+fn window_lost_in(session: &mut Session, mac: &impl Mac) -> Option<String> {
+    let Some(armed) = session.armed.as_ref().filter(|armed| armed.display.is_none()) else {
+        session.missing = None;
+        return None;
+    };
+    let (identity, lease) = (armed.identity, armed.grant.lease.clone());
+    match live_window(armed, mac, &session.registry) {
+        Ok(_) | Err(Refusal::TwinWindow) => {
+            session.missing = None;
+            None
+        }
+        Err(Refusal::Mismatch(_)) => Some(REPLACED_WORDS.to_string()),
+        Err(Refusal::NoWindow) => {
+            let taken = mac.windows().is_ok_and(|windows| windows.iter().any(|one| one.id == identity.window && one.pid != identity.pid));
+            if taken {
+                return Some(REPLACED_WORDS.to_string());
+            }
+            let now = mac.now_ms();
+            let since = match &session.missing {
+                Some((known, since)) if *known == lease => *since,
+                _ => now,
+            };
+            session.missing = Some((lease, since));
+            (now.saturating_sub(since) >= OFF_SCREEN_MS).then(|| Refusal::NoWindow.words())
+        }
+        Err(_) => None,
+    }
+}
+
+/// What a lease that ended because another window had the number of the approved one is told.
+const REPLACED_WORDS: &str = "the approved window was closed, and the number it had is another window's now";
 
 /// The lease for a screen: looked at, never worked on.
 fn arm_display(session: &mut Session, mac: &mut impl Mac, grant: Grant) -> Result<(), Refusal> {
@@ -2942,8 +3061,9 @@ fn read_displays() -> Result<Vec<Display>, String> {
         .collect())
 }
 
-/// When a process began, in microseconds since 1970, as the kernel keeps it: what tells a pid from the process that had it before.
-fn process_started(pid: i32) -> Option<u64> {
+/// When a process began, in microseconds since 1970, as the kernel keeps it: what tells a pid from the process that had it before. The list of windows that the person chooses in asks it too
+/// (`window_capture::Mac`), so that what a list noted and what is read here at the press are one measure.
+pub(crate) fn process_started(pid: i32) -> Option<u64> {
     if pid <= 0 {
         return None;
     }
@@ -2962,6 +3082,7 @@ fn process_started(pid: i32) -> Option<u64> {
 pub(crate) mod tests {
     use super::*;
 
+    mod chosen;
     mod display;
     mod window;
 
@@ -3578,6 +3699,8 @@ pub(crate) mod tests {
         asked: Mutex<Vec<Value>>,
         /// The person's yes, which the host takes back without waiting for a request that is being served.
         consent: Consent,
+        /// The window that the person chose, which the host notes without waiting for a request that is being served.
+        choice: Choice,
     }
 
     /// What a person's hands do at the moment that a test chooses, heard by the takeover as the tap hears them.
@@ -3612,6 +3735,12 @@ pub(crate) mod tests {
     /// The window of the made-up app, by the number that the host picks it with.
     pub(crate) const STAGE_WINDOW: u32 = FIXTURE_WINDOW;
 
+    /// The process behind it, as a list of windows shows it.
+    pub(crate) const STAGE_PID: i32 = FIXTURE_PID;
+
+    /// When that process began, as the made-up Mac keeps it (microseconds since 1970).
+    pub(crate) const STAGE_STARTED: u64 = FIXTURE_STARTED;
+
     impl Stage {
         pub(crate) fn new() -> Stage {
             let interlock = Arc::new(Interlock::new());
@@ -3619,12 +3748,14 @@ pub(crate) mod tests {
             let takeover = Takeover::new(i64::from(fixture.own_pid));
             let session = Session::new(interlock.clone());
             let consent = session.consent.clone();
+            let choice = session.choice.clone();
             Stage {
                 run: Mutex::new((session, fixture)),
                 interlock,
                 takeover: Arc::new(Mutex::new(takeover)),
                 asked: Mutex::new(Vec::new()),
                 consent,
+                choice,
             }
         }
 
@@ -3697,6 +3828,23 @@ pub(crate) mod tests {
             bind_in(session, fixture, window).map_err(|why| why.words())
         }
 
+        /// The person presses the window in the list, as the host notes it (`choose_window`): who it is now is kept for the pick that follows their yes. `listed` is the program that the
+        /// list showed behind it, and when it began, as the list noted them when it was made.
+        pub(crate) fn choose(&self, window: u32, listed: Option<Program>) {
+            choose_in(&self.choice, &self.run().1, window, listed);
+        }
+
+        /// What a list of windows that is made now knows of the program with this pid, as the made-up Mac keeps it: the pid, and when its process began (none where the made-up Mac has no
+        /// such process).
+        pub(crate) fn program_now(&self, pid: i32) -> Program {
+            Program { pid, started: self.run().1.started.get(&pid).copied() }
+        }
+
+        /// How many windows the host has been given words for (the number of the last creation): none for a window that was refused before anything was made for it.
+        pub(crate) fn creations(&self) -> u64 {
+            self.run().0.registry.last
+        }
+
         /// The screens of the made-up Mac, as the host offers them to be lent.
         pub(crate) fn displays(&self) -> Vec<(u32, String)> {
             displays_in(&self.run().1)
@@ -3711,6 +3859,37 @@ pub(crate) mod tests {
         pub(crate) fn display_lost(&self) -> Option<String> {
             let run = self.run.try_lock().ok()?;
             display_lost_in(&run.0, &run.1)
+        }
+
+        /// Why the window that is lent is lost, as the host's poll asks it: it never waits for a request that is being served, and is asked again at the next tick.
+        pub(crate) fn window_lost(&self) -> Option<String> {
+            let mut run = self.run.try_lock().ok()?;
+            let (session, fixture) = &mut *run;
+            window_lost_in(session, &*fixture)
+        }
+
+        /// The window is closed: its app put it away, and the system lists it no more.
+        pub(crate) fn close_the_window(&self) {
+            self.run().1.windows.retain(|window| window.id != FIXTURE_WINDOW);
+        }
+
+        /// The window is off the screen for a while (its app is hidden, or the person is in another Space) when `away`, and on it again when not: it is the same window, listed only while it is on the screen.
+        pub(crate) fn put_the_window_away(&self, away: bool) {
+            let mut run = self.run();
+            run.1.windows.iter_mut().filter(|window| window.id == FIXTURE_WINDOW).for_each(|window| window.alpha = if away { 0.0 } else { 1.0 });
+        }
+
+        /// The window is called something else: a document was saved, a page was loaded. It is the same window, and the app that has it is the same.
+        pub(crate) fn retitle_the_window(&self, title: &str) {
+            let mut run = self.run();
+            run.1.windows.iter_mut().filter(|window| window.id == FIXTURE_WINDOW).for_each(|window| window.title = title.into());
+        }
+
+        /// The number of the window is another process's now, and the app that has it is not the one that had it: what a list showed at that number is not what is there.
+        pub(crate) fn give_the_window_number_to_another_app(&self, app: &str) {
+            self.give_the_window_number_to_another_process();
+            let mut run = self.run();
+            run.1.windows.iter_mut().filter(|window| window.id == FIXTURE_WINDOW).for_each(|window| window.app = app.into());
         }
 
         /// Another screen is plugged in, with its left edge `x` points from the main one's (the main one is at 0, and a screen to its left is at less).

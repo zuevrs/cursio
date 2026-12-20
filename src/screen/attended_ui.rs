@@ -7,6 +7,8 @@
 //!
 //! - a press becomes a [`Request`], and what the controller answers comes back as an [`Event`];
 //! - a display is only ever looked at: no request can give one more (`Preview::new`, `Ui::apply`);
+//! - a whole screen is lent only for a picture of it that the person was shown, and a yes that names it: the first press of Start showing on its card asks for the picture, the card then shows
+//!   it, and the press that follows is the yes, which carries the picture's word (`Request::Grant::picture`, `Event::Pictured`);
 //! - what an agent writes in a request is never consent: the only consent is a press of the person, kept as an approval that is used once
 //!   (`Ui::take_approval`);
 //! - until a host is installed ([`install`]) every request that reaches [`handle`] is refused, and until a controller is connected ([`connect`]) a press
@@ -21,6 +23,7 @@
 // its tests alone.
 #![allow(dead_code)]
 
+use super::Program;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -137,6 +140,17 @@ pub enum Note {
     PasswordsManual,
 }
 
+/// A picture of a whole screen that the person is shown before they are asked whether to show it, made for them alone: nothing of it goes to an agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picture {
+    /// The word for this very picture: the person's yes names it, so that it is a yes to what they were shown and to nothing else.
+    pub id: String,
+    pub width: u32,
+    pub height: u32,
+    /// The bytes of a PNG.
+    pub png: Arc<Vec<u8>>,
+}
+
 /// What the person is shown before a share begins: who gets it, what of the screen, how far it reaches, and the things to know. New kinds of note are added at the end.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preview {
@@ -145,6 +159,9 @@ pub struct Preview {
     pub reach: Reach,
     pub by: Asked,
     pub notes: Vec<Note>,
+    /// The picture of a whole screen that the person was shown after they pressed Start showing on the card that warned them, and before they are asked again: none for a window, and none until the
+    /// controller has made it. The press that follows it is the yes to this picture.
+    pub picture: Option<Picture>,
 }
 
 impl Preview {
@@ -160,7 +177,7 @@ impl Preview {
         if reach == Reach::Work {
             notes.push(Note::PasswordsManual);
         }
-        Preview { recipient, scope, reach, by, notes }
+        Preview { recipient, scope, reach, by, notes, picture: None }
     }
 }
 
@@ -300,7 +317,9 @@ pub enum Step {
 /// What a press asks of the controller. Nothing here is done by the press itself.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
-    Grant { owner: String, recipient: Recipient, scope: Scope },
+    /// The person's press of Start showing. For a window it is the yes. For a whole screen the first press (`picture` none) asks to be shown a picture of it, and the press that follows the picture is the
+    /// yes, which names it.
+    Grant { owner: String, recipient: Recipient, scope: Scope, picture: Option<String> },
     Pause,
     Resume,
     Stop(EndWhy),
@@ -329,6 +348,8 @@ pub enum Event {
     Listening(bool),
     /// The question with this number is not asked any more: it ran out, or the controller took it back. Added at the end.
     Unasked(u64),
+    /// The picture of the whole screen that the person asked to be shown before they say yes to it: the card that asked shows it, and nothing starts. Added at the end.
+    Pictured(Picture),
 }
 
 /// What a press of the person can mean, before it is a request.
@@ -535,14 +556,18 @@ impl Ui {
                     owner: self.owner.clone().unwrap_or_default(),
                     recipient: preview.recipient.clone(),
                     scope: preview.scope.clone(),
+                    // The yes to a whole screen names the picture that the person was shown of it: nothing else is that yes.
+                    picture: preview.picture.as_ref().map(|picture| picture.id.clone()),
                 };
                 self.set(Step::Starting(preview));
                 Some(request)
             }
-            (Intent::Cancel, Step::Preview(_)) => {
+            (Intent::Cancel, Step::Preview(preview)) => {
+                // A picture that was shown goes with the card that showed it: the controller is told, so that it takes the picture back.
+                let shown = preview.picture.is_some();
                 self.owner = None;
                 self.set(Step::Idle);
-                None
+                shown.then_some(Request::Stop(EndWhy::Person))
             }
             (Intent::Stop, Step::Live(_) | Step::Starting(_)) => Some(self.end(EndWhy::Person)),
             (Intent::DoubleEscape, Step::Live(_) | Step::Starting(_)) => Some(self.end(EndWhy::DoubleEscape)),
@@ -641,6 +666,11 @@ impl Ui {
                 let agent = preview.recipient.agent.clone();
                 let live = Live { agent, scope: preview.scope.clone(), reach: preview.reach, frame, paused: None, listening: false, marking: None, asking: None };
                 self.set(Step::Live(live));
+            }
+            // The picture of a whole screen that the first press asked for comes back to the card that asked: it is shown there, and the share does not start with it.
+            (Event::Pictured(picture), Step::Starting(preview)) if preview.scope.is_display() && preview.picture.is_none() => {
+                let shown = Preview { picture: Some(picture), ..preview.clone() };
+                self.set(Step::Preview(shown));
             }
             (Event::Moved(frame), Step::Live(_)) => self.with_live(|live| {
                 if live.marking.as_ref().is_some_and(|mark| ring_is_left_behind(&mark.rect, live.frame, frame)) {
@@ -763,6 +793,11 @@ pub trait Controller: Send + Sync {
     fn displays(&self) -> Vec<Scope> {
         Vec::new()
     }
+
+    /// The person pressed what to show in the list (`Ui::choose` took it) and nothing is given yet: a controller that can tell who a window is notes it now, so that the yes that follows is to
+    /// that window and to none that has come to have its number by then. `listed` is the program that the list showed behind the window, with when it began, as the list noted them when it was
+    /// made (not when the row was pressed), where the list has it. It is called as the person presses, on the interface thread, and must not wait for anything that is being served.
+    fn chosen(&self, _owner: &str, _scope: &Scope, _listed: Option<Program>) {}
 }
 
 /// What the windows hand over to be told that the share changed (`on_change`).
@@ -862,6 +897,15 @@ pub fn connected() -> bool {
 pub fn displays() -> Vec<Scope> {
     let controller = locked(|shared| shared.controller.clone());
     controller.map(|controller| controller.displays().into_iter().filter(Scope::is_display).collect()).unwrap_or_default()
+}
+
+/// What the person chose in the list, which `Ui::choose` took, is told to the connected controller, so that it keeps who the window is as they chose it (`Controller::chosen`). Nothing is given by
+/// it and nothing is asked of the controller that begins a share; with none connected it is nothing. Never with the state held, for a controller that answers at once would wait for itself.
+pub fn chosen(owner: &str, scope: &Scope, listed: Option<Program>) {
+    let controller = locked(|shared| shared.controller.clone());
+    if let Some(controller) = controller {
+        controller.chosen(owner, scope, listed);
+    }
 }
 
 /// Hands what the person asked for to the controller. With none connected a grant is refused at once, so that the person is told and nothing begins; any other
@@ -1025,5 +1069,9 @@ fn refuse(reason: &str) -> Value {
 
 #[cfg(test)]
 mod moved_tests;
+#[cfg(test)]
+mod chosen_tests;
+#[cfg(test)]
+mod picture_tests;
 #[cfg(test)]
 mod tests;

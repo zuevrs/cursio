@@ -7894,6 +7894,7 @@ Pictures go to {agent}, and through it to the company that runs its model, for a
 Passwords are always typed by you.	Пароли вы всегда вводите сами.
 Starting to show {what} to {agent}	Начинаем показывать {what} агенту {agent}
 Start showing	Начать показ
+Show this screen	Показать этот экран
 # src/chat_ui/screen_choose.rs
 Show {app} to {agent}	Показать {app} агенту {agent}
 Show a window to {agent}	Показать окно агенту {agent}

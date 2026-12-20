@@ -2,8 +2,9 @@
 //! reaches of the window's side is only what `chat_ui/screen_script.rs` lets it: the strip's press, a redraw and the two panels.
 //!
 //! The app that a person runs connects the station of window control and nothing else, and a scripted run never starts it, so no controller is there and the screen's button is not drawn. The
-//! step `share on` connects a controller of the run's own in its place. It answers a press as the station's bridge does and says nothing of its own: a Go is granted, a Resume is resumed, the
-//! right to work the window is given, the microphone is told shut, and a Pause, a Stop and an answer ask nothing back, since the strip took them at once. What the lease would say (a pause for the
+//! step `share on` connects a controller of the run's own in its place. It answers a press as the station's bridge does and says nothing of its own: a Go is granted (a whole screen is first
+//! answered with a made-up picture of it, as the station answers, and the press that names that picture is granted), a Resume is resumed, the right to work the window is given, the microphone is
+//! told shut, and a Pause, a Stop and an answer ask nothing back, since the strip took them at once. What the lease would say (a pause for the
 //! person's hands, a mark, a question, a window that is gone) is said by the script, one event to a line, and the strip's own presses are made by the script as the strip makes them. The button,
 //! the list, the card, the strip and the marks are the app's own and are pressed and drawn through its window and panels: nothing here goes round them, and none of it is in the app that ships.
 //!
@@ -20,6 +21,13 @@ use std::sync::{Arc, Mutex};
 /// What the person's presses asked of the controller, oldest first.
 static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// A made-up picture of a screen: a PNG of 16 by 10 pixels with a band along its top, and nobody's screen.
+const MADE_UP: [u8; 84] = [
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x0a, 0x08, 0x02, 0x00, 0x00, 0x00, 0x32, 0xdc, 0x49, 0xcb,
+    0x00, 0x00, 0x00, 0x1b, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xd0, 0x88, 0x5a, 0x40, 0x12, 0x62, 0x20, 0x59, 0xc3, 0xb3, 0x67, 0xaf, 0x49, 0x42, 0xa3, 0x1a, 0x68, 0xa2, 0x01, 0x00, 0x83, 0xe2,
+    0x7f, 0xd0, 0x21, 0x9c, 0xa1, 0x26, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
 /// The controller of the run: the station's answers to a press, and no more.
 struct Desk;
 
@@ -29,6 +37,9 @@ impl share::Controller for Desk {
             asked.push(describe(&request));
         }
         let said = match request {
+            share::Request::Grant { scope: share::Scope::Display { .. }, picture: None, .. } => {
+                Some(share::Event::Pictured(share::Picture { id: "p1.0000".to_string(), width: 16, height: 10, png: Arc::new(MADE_UP.to_vec()) }))
+            }
             share::Request::Grant { .. } => Some(share::Event::Granted { frame: None }),
             share::Request::Work { .. } => Some(share::Event::Reach(share::Reach::Work)),
             share::Request::Resume => Some(share::Event::Resumed),
@@ -43,7 +54,10 @@ impl share::Controller for Desk {
 
 fn describe(request: &share::Request) -> String {
     match request {
-        share::Request::Grant { recipient, scope, .. } => format!("grant {} to {}", scope_words(scope), recipient.agent),
+        share::Request::Grant { recipient, scope, picture, .. } => {
+            let shown = picture.as_ref().map(|id| format!(" for picture {id}")).unwrap_or_default();
+            format!("grant {} to {}{shown}", scope_words(scope), recipient.agent)
+        }
         share::Request::Work { scope } => format!("work {}", scope_words(scope)),
         share::Request::Pause => "pause".to_string(),
         share::Request::Resume => "resume".to_string(),

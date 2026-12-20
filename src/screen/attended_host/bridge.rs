@@ -421,20 +421,27 @@ impl Bridge {
     }
 
     /// The person's yes to a window, for a look or for work, or to a whole screen, for a look: the one lease of the desktop is made for it, a stop that came while it was being made undoes it,
-    /// and a pause that came while it was being made is kept (`keep_the_pause`). A screen is looked at and never worked: a yes to work one is not taken, and what is shown goes on as it was.
-    fn lend(&self, owner: String, scope: ui::Scope, authority: Authority) {
-        let (screen, id) = match scope {
-            ui::Scope::Window { id, .. } => (false, id),
+    /// and a pause that came while it was being made is kept (`keep_the_pause`). A screen is looked at and never worked: a yes to work one is not taken, and what is shown goes on as it was. A
+    /// screen is lent for the picture that the person was shown of it (`picture`, which the yes names) and for no press that names none: the picture is the station's, made before anything is lent.
+    fn lend(&self, owner: String, scope: ui::Scope, authority: Authority, picture: Option<String>) {
+        // A window is lent as it was chosen: its number and its app, so that another window that has come to have the number is not lent in its place. Its title is not kept for that: it changes
+        // while a person works, and is no word of which window it is.
+        let (screen, id, app) = match scope {
+            ui::Scope::Window { id, app, .. } => (false, id, app),
             ui::Scope::Display { .. } if authority == Authority::Do => {
                 crate::window_log::note("window control: a whole screen is looked at and never worked");
                 return;
             }
-            ui::Scope::Display { id, .. } => (true, id),
+            ui::Scope::Display { id, .. } => (true, id, String::new()),
         };
         self.screen.store(screen, Ordering::SeqCst);
         let began = self.stops.load(Ordering::SeqCst);
         self.job(move |bridge| {
-            let shared = if screen { bridge.live.share_display(&owner, id, LEASE_MS) } else { bridge.live.share(&owner, id, authority, LEASE_MS) };
+            let shared = match (screen, picture) {
+                (true, Some(picture)) => bridge.live.share_display(&owner, id, &picture, LEASE_MS),
+                (true, None) => Err(attended::Refusal::new(Code::Failed, "a whole screen is lent only after you were shown it and said yes to what you were shown: choose it again")),
+                (false, _) => bridge.live.share_chosen(&owner, id, &app, authority, LEASE_MS),
+            };
             match shared {
                 Ok(_) => {
                     if bridge.stops.load(Ordering::SeqCst) != began {
@@ -482,10 +489,10 @@ impl ui::Controller for Bridge {
             self.mic.end(None, Ending::Cancel);
         }
         match request {
-            ui::Request::Grant { owner, scope, .. } => self.lend(owner, scope, Authority::View),
+            ui::Request::Grant { owner, scope, picture, .. } => self.lend(owner, scope, Authority::View, picture),
             ui::Request::Work { scope } => {
                 let Some(owner) = self.owner() else { return };
-                self.lend(owner, scope, Authority::Do);
+                self.lend(owner, scope, Authority::Do, None);
             }
             ui::Request::Pause => {
                 let Some(owner) = self.owner() else { return };
@@ -533,3 +540,5 @@ mod pause_tests;
 mod screen_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod window_tests;

@@ -221,3 +221,27 @@ fn a_picture_that_two_panes_draw_stays_while_one_of_them_draws_it_and_the_pictur
     assert_eq!(bytes_in_memory(held), ROOM_OF_BYTES.most - 1, "the ones that were shown last are held with it");
     assert_eq!(noted().len(), ROOM_OF_BYTES.most);
 }
+
+/// The picture of a person's whole screen, shown to ask them about it, is not one that the room keeps for a later day: let go of by itself, it is gone at once from the note and from GPUI's table,
+/// however few pictures were drawn after it and however lately it was drawn, and its bytes are freed with it, while the picture drawn beside it is held as it was.
+#[gpui_kit::test]
+fn a_picture_that_is_let_go_of_by_itself_is_gone_at_once_whatever_room_the_others_leave(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let (handle, view) = window(cx, true);
+    let (screen, beside) = (picture(1), picture(2));
+    let weak = Arc::downgrade(&screen);
+    look_at(cx, handle, &view, &[screen.clone(), beside.clone()]);
+    assert_eq!(kept_by_gpui(cx, &[screen.clone(), beside.clone()]), 2, "both are drawn and held");
+    assert_eq!(noted(), vec![screen.id, beside.id], "and both are noted");
+
+    cx.update_window(handle, |_, window, cx| let_go_of_this(&screen, window, cx)).expect("the window is open");
+    assert_eq!(noted(), vec![beside.id], "the one that was let go of is not noted any more");
+    assert_eq!(kept_by_gpui(cx, &[screen.clone()]), 0, "GPUI holds nothing of it");
+    assert_eq!(kept_by_gpui(cx, &[beside.clone()]), 1, "and the one beside it is held as it was");
+
+    // The window draws only the other one from now on, and of the picture that was let go of nothing is left in memory once the handle of this test is gone.
+    look_at(cx, handle, &view, &[beside.clone()]);
+    look_at(cx, handle, &view, &[beside]);
+    drop(screen);
+    assert_eq!(bytes_in_memory(&[weak]), 0, "its bytes are freed with it");
+}
