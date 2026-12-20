@@ -2421,6 +2421,11 @@ pub struct ChatLog {
     /// its place: the preview's by what they say, found from the end (`align_rows`), the rest where they went. The window keeps the rows that
     /// both lists have as they are (`ChatView::rebuild_after_swap`), so that a person who had scrolled up is shown the same place after it.
     pub swapped: Vec<Option<usize>>,
+    /// The same for the rows that a `Reset` took away with a preview, when the session took the place of the preview that came after it before a window looked again: that window drew the rows
+    /// that went with the reset, and `swapped` is of the ones that came after it (`swapped_since`). Empty where no reset took a preview away.
+    pub swapped_older: Vec<Option<usize>>,
+    /// The rows that a `Reset` took away with a preview, until the session takes the place of the preview that comes after it (`end_preview`) or that one is kept: what `swapped_older` is found from.
+    gone: Rows,
     /// What `tool_mut` has looked through (see `Scans`).
     pub(crate) scans: Scans,
     /// The numbers of the asks that were among the items when the program began again (an `Event::Hello` that is not ready: what a program says first): it counts its asks from 1 on, so an
@@ -2492,6 +2497,12 @@ fn align_rows(shown: &[Item], now: &[Item]) -> Vec<Option<usize>> {
         }
     }
     found
+}
+
+/// Where a reader who was at the row `at` of the rows that `map` is of is shown among the new ones: where the row has its place, or else the next row after it that has one (the nearest before it
+/// where none after has).
+fn place_after(map: &[Option<usize>], at: usize) -> Option<usize> {
+    map.iter().skip(at).find_map(|row| *row).or_else(|| map.iter().take(at).rev().find_map(|row| *row))
 }
 
 /// A preview that stands as the first rows of a log (`ChatLog::preview`). What the agent tells of the session while it stands is kept here,
@@ -2847,9 +2858,13 @@ impl ChatLog {
                 });
                 // The rows are made again, and the ones that were said into a call are named again where the session has told its rows (`spoken_rows.rs`).
                 let spoken_again = self.spoken_through_reset();
+                // The rows of a preview that this takes away may stand in a window that has not looked since: they are kept, to find a reader's place among the rows of the session that takes the place of the
+                // preview that comes after this. Where this takes no preview away, the rows that an earlier reset took away stay.
+                let gone = if self.preview.is_some() { std::mem::take(&mut self.items) } else { std::mem::take(&mut self.gone) };
                 *self = ChatLog {
                     carried,
                     spoken_again,
+                    gone,
                     told: self.told,
                     news: self.news,
                     replays: self.replays.wrapping_add(1),
@@ -3822,8 +3837,9 @@ impl ChatLog {
         if self.preview.as_ref().is_some_and(|preview| !preview.behind.items.is_empty()) {
             self.end_preview();
         } else if let Some(Preview { behind, .. }) = self.preview.take() {
-            // Nothing was told of the session: the notes that waited for its messages wait on, for the `Hello` that comes (`carried_notes`).
+            // Nothing was told of the session: the notes that waited for its messages wait on, for the `Hello` that comes (`carried_notes`). The rows stay, so no replacement is coming for a window to find a place in.
             self.carried = behind.carried;
+            self.gone = Default::default();
         }
     }
 
@@ -3838,6 +3854,8 @@ impl ChatLog {
         let after = self.items.split_off(shown_rows);
         let shown = std::mem::take(&mut self.items);
         self.swapped = align_rows(&shown, &behind.items);
+        // The rows that a reset took away before this are found among the new ones too: a window that drew them and has not looked since has no other place to put a reader at.
+        self.swapped_older = align_rows(&std::mem::take(&mut self.gone), &behind.items);
         // What stood after the rows (the window's own notes) stands after the new ones, each where it was.
         let told = behind.items.len();
         self.swapped.extend((0..after.len()).map(|at| Some(told + at)));
@@ -3871,9 +3889,26 @@ impl ChatLog {
     }
 
     /// Where the row `at` of the rows that the last replacement took away stands now: the row of the new list that says the same, or, where
-    /// none does, the next one after it that has its place (the nearest before it when none after has).
+    /// none does, the next one after it that has its place (the nearest before it when none after has). Of the last replacement alone: a window asks `after_swap_since`.
+    #[cfg(test)]
     pub fn after_swap(&self, at: usize) -> Option<usize> {
-        self.swapped.iter().skip(at).find_map(|row| *row).or_else(|| self.swapped.iter().take(at).rev().find_map(|row| *row))
+        place_after(&self.swapped, at)
+    }
+
+    /// Where each row that a window drew when it last looked stands now, `seen` being what `swaps` was then. The map of the last replacement is the one for a window that is behind by that one alone
+    /// (and for one that is not behind: what it asks is what it always was). A window that is behind by two, a reset that took the preview away and the session that took the place of the one that came
+    /// after it, drew the rows that went with the reset. For any other number there is no map, and the reader is shown the end.
+    pub fn swapped_since(&self, seen: u64) -> &[Option<usize>] {
+        match self.swaps.saturating_sub(seen) {
+            0 | 1 => self.swapped.as_slice(),
+            2 => self.swapped_older.as_slice(),
+            _ => &[],
+        }
+    }
+
+    /// `after_swap` for a window that last looked when `swaps` was `seen`: the place of the row `at` of the rows that it drew.
+    pub fn after_swap_since(&self, seen: u64, at: usize) -> Option<usize> {
+        place_after(self.swapped_since(seen), at)
     }
 
     /// A row that the window makes itself (what an undo did), which the program that tells the conversation knows nothing of: it goes

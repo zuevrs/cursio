@@ -355,9 +355,9 @@ fn words_of(terminal: &Entity<Terminal>, cx: &mut TestAppContext) -> Vec<String>
     })
 }
 
-/// The words of the twenty exchanges that `replay_of(0..20)` tells, as a Thread that has the session holds them: each said once, in the order they were said.
-fn the_session_once() -> Vec<String> {
-    (0..20).flat_map(|n| [asked(n), answered(n)]).collect()
+/// The words of the exchanges that `replay_of(0..exchanges)` tells, as a Thread that has the session holds them: each said once, in the order they were said.
+fn the_session_of(exchanges: usize) -> Vec<String> {
+    (0..exchanges).flat_map(|n| [asked(n), answered(n)]).collect()
 }
 
 /// The Thread is read away from the end of the rows of its preview, as a reader who went up by hand into them is.
@@ -369,9 +369,14 @@ fn read_away(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 
 /// What a Thread that has the session shows, once the program has told it: the rows of the session and no others, as the list is made of them, with the field that asks for a follow-up.
 fn the_session_is_the_thread(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>) {
-    assert_eq!(words_of(terminal, cx), the_session_once(), "the session is the Thread: each message and answer once, in the order they were said");
-    assert_eq!(cx.update(|cx| view.read(cx).rows.len()), 40, "the list is made of the rows that the agent told");
-    assert_eq!(cx.update(|cx| view.read(cx).list.read(cx).item_count()), 40, "with a row of the list for each");
+    the_session_of_is_the_thread(20, cx, handle, terminal, view);
+}
+
+/// The same for a session of `exchanges` exchanges.
+fn the_session_of_is_the_thread(exchanges: usize, cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>) {
+    assert_eq!(words_of(terminal, cx), the_session_of(exchanges), "the session is the Thread: each message and answer once, in the order they were said");
+    assert_eq!(cx.update(|cx| view.read(cx).rows.len()), 2 * exchanges, "the list is made of the rows that the agent told");
+    assert_eq!(cx.update(|cx| view.read(cx).list.read(cx).item_count()), 2 * exchanges, "with a row of the list for each");
     assert_eq!(says(view, cx), "Send follow-up");
     assert!(!a_state_is_drawn(&boxes(cx, handle)));
 }
@@ -432,6 +437,50 @@ fn a_session_told_whole_in_one_batch_while_its_rows_stand_is_the_thread_once_and
     settle(cx, handle);
     settle(cx, handle);
     the_session_is_the_thread(cx, handle, &terminal, &view);
+}
+
+// A new beginning with a read of the file, the session and the agent's coming up are told in one batch to a Thread that stands on the rows of an earlier read: the Thread is told of two replacements of
+// its rows before it draws either. A reader who had gone up into the rows that stood is at the message they were at, whether the file is read again as it was or has grown meanwhile.
+#[gpui_kit::test]
+fn two_replacements_of_the_rows_in_one_look_keep_the_reader_at_their_message_when_the_file_is_read_again_as_it_was(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20)]);
+    size_to(cx, handle, 1000.0, 560.0);
+    read_away(cx, handle);
+    let was = place_of(&view, cx).expect("away from the end the Thread says where it is read");
+    let words = said_in(&terminal, was, cx);
+    let mut whole = vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20), Event::Loading { total: 40 }];
+    whole.extend(replay_of(0..20));
+    whole.extend(up());
+    hear(cx, &terminal, &view, whole);
+    settle(cx, handle);
+    settle(cx, handle);
+    the_session_is_the_thread(cx, handle, &terminal, &view);
+    let now = place_of(&view, cx).expect("the reader is still away from the end");
+    assert_eq!(said_in(&terminal, now, cx), words, "the same message is at the top of the list: item {was} is now item {now}");
+}
+
+#[gpui_kit::test]
+fn two_replacements_of_the_rows_in_one_look_keep_the_reader_at_their_message_when_the_file_grew_between_the_reads(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20)]);
+    size_to(cx, handle, 1000.0, 560.0);
+    read_away(cx, handle);
+    let was = place_of(&view, cx).expect("away from the end the Thread says where it is read");
+    let words = said_in(&terminal, was, cx);
+    // Two exchanges were said between the two reads, so the last eight that the second read gives are not the last eight that the first gave.
+    let mut whole = vec![Event::Reset, hello(false, Some("s-1")), preview_of(14..22), Event::Loading { total: 44 }];
+    whole.extend(replay_of(0..22));
+    whole.extend(up());
+    hear(cx, &terminal, &view, whole);
+    settle(cx, handle);
+    settle(cx, handle);
+    the_session_of_is_the_thread(22, cx, handle, &terminal, &view);
+    let now = place_of(&view, cx).expect("the reader is still away from the end");
+    assert_eq!(said_in(&terminal, now, cx), words, "the same message is at the top of the list: item {was} is now item {now}");
+    // The map of the last replacement alone is of the rows that the second read gave, which are not the rows that the reader had: it would have put them at another message.
+    let last_only = cx.update(|cx| terminal.read(cx).chat().and_then(|log| log.after_swap(was)));
+    assert_ne!(last_only, Some(now), "the rows of the second read stand two exchanges away from the rows of the first");
 }
 
 // The Thread is put beside another to be compared, which gives it half its width, and the session takes the place of the rows while it is there; the width is given back when the comparison ends.

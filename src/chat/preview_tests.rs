@@ -98,6 +98,36 @@ fn each_row_that_went_is_found_among_the_new_ones_from_the_end() {
 }
 
 #[test]
+fn rows_that_a_window_drew_before_two_replacements_are_found_among_the_new_ones_by_what_they_say() {
+    // A window drew the rows of a preview. A reset takes them away, the file is read again (it has grown, so the preview begins two rows later) and the session takes the place of that one: all of it
+    // before the window looks again.
+    let mut log = log_of(vec![hello(false), preview(&[(true, "b"), (false, "c"), (true, "d"), (false, "e")])]);
+    let seen = log.swaps;
+    for event in [
+        Event::Reset,
+        hello(false),
+        preview(&[(true, "d"), (false, "e"), (true, "f"), (false, "g")]),
+        user("a"),
+        said("a1"),
+        user("b"),
+        said("c"),
+        user("d"),
+        said("e"),
+        user("f"),
+        said("g"),
+        hello(true),
+    ] {
+        log.apply(event);
+    }
+    assert_eq!(log.swaps, seen + 2, "the window is told of two replacements at once");
+    assert_eq!(log.swapped, [Some(4), Some(5), Some(6), Some(7)], "the last of them is of the rows that the second read gave");
+    assert_eq!(log.swapped_since(seen), [Some(2), Some(3), Some(4), Some(5)], "the rows that the window drew are found by what they say");
+    assert_eq!(log.after_swap_since(seen, 2), Some(4), "a reader at the third of them is shown the message that it says");
+    assert_ne!(log.after_swap(2), log.after_swap_since(seen, 2), "which the map of the last replacement alone does not give");
+    assert_eq!(log.swapped_since(seen + 1), log.swapped, "a window that looked between the two is behind by the last one alone");
+}
+
+#[test]
 fn a_row_that_the_session_does_not_say_has_the_next_one_after_it_for_its_place() {
     let mut log = log_of(vec![
         hello(false),

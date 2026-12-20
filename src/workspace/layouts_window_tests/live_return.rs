@@ -8,7 +8,7 @@
 use super::rejoin::{each_pane_in_one_tab, no_session_twice, words_in};
 use super::screens::{reach_past, window_size};
 use super::*;
-use crate::chat::{Event, How, Item, PreviewRow};
+use crate::chat::{AskKind, Event, How, Item, PreviewRow};
 
 /// How many turns each Thread of the scene has said: three items each, so that a reader can stand well away from both ends of it.
 const TURNS: usize = 20;
@@ -115,17 +115,28 @@ struct Stage {
     /// The tabs as the layout `desk` keeps them (the Threads in a stack each), which is how they stand when the scene is made, and as `travel` keeps them (the Threads side by side in the first tab).
     desk: Vec<(Option<String>, Vec<PaneId>)>,
     travel: Vec<(Option<String>, Vec<PaneId>)>,
+    /// The numbers of the tabs in the order of the row, as the tabs stand when the scene is made, which is the order that the end of a comparison gives them back in.
     ids: Vec<u64>,
     panes: Vec<(PaneId, u64)>,
-    /// How far up the two shells, the third pane of each stack, are read.
+    /// How far up the two shells, the third pane of each stack, are read, and how many lines tall each was then: a shell is read up from its foot, so that a place is only the same where the height is.
     shells: [usize; 2],
+    grids: [usize; 2],
     /// Where the Threads of panes 2 and 5 are read, as their frames have it: the first in the tab in front, the second once its tab was shown.
     reads: [Option<usize>; 2],
 }
 
+/// Whether the tabs numbered `now` are the tabs numbered `then`, in whatever order: a layout that is picked makes each of its tabs in the open tab that holds most of its panes (the tab keeps its number, and what
+/// hangs on it), which can give the numbers another order in the row and never other numbers. No tab is made or lost for it.
+fn same_tabs(now: &[u64], then: &[u64]) -> bool {
+    let (mut now, mut then) = (now.to_vec(), then.to_vec());
+    now.sort_unstable();
+    then.sort_unstable();
+    now == then
+}
+
 /// Two stacks of three panes and a tab of one pane. The second pane of each stack is a Thread that has said twenty turns and has words in its field, and the third is a shell that is read a few lines
 /// up. Two layouts are kept on two screens: `desk` on the screen of a monitor that is plugged in beside the one that is built in, with a Thread in each stack, and `travel` on the built-in screen, with the two Threads
-/// side by side in the first tab. The tabs stand as `desk` has them, with the keyboard in the first Thread, and each Thread is read away from its end.
+/// side by side in the first tab. The tabs stand as `desk` has them, with the keyboard in the first Thread, and each Thread and each shell is read away from its end where its stack shows it.
 fn stage(cx: &mut TestAppContext) -> Stage {
     let (guard, handle, view) = scene(cx, &[("solo", &[1, 2, 3], None), ("pair", &[4, 5, 6], None), ("docs", &[7], None)], 0, false);
     for pane in [2, 5] {
@@ -133,11 +144,9 @@ fn stage(cx: &mut TestAppContext) -> Stage {
         tell(cx, &view, pane, &turns(0, TURNS));
         type_in(cx, handle, &view, pane, &format!("words in {pane}"));
     }
-    let shells = [read_up(cx, &view, 3), read_up(cx, &view, 6)];
-    assert!(shells.iter().all(|read| *read > 0), "the shells are read a few lines up: {shells:?}");
     let items = cx.update(|cx| view.read(cx).panes[&2].terminal.read(cx).chat().map_or(0, |log| log.items.len()));
     assert!(items >= 3 * TURNS, "the Thread has said what it was told: {items} items");
-    let (ids, panes) = (tab_ids(cx, &view), identity(cx, &view));
+    let panes = identity(cx, &view);
 
     cx.simulate_display_added(gpui_kit::DisplayId::new(2), None);
     act(cx, handle, &view, |ws, window, cx| {
@@ -172,18 +181,25 @@ fn stage(cx: &mut TestAppContext) -> Stage {
     assert_eq!(front(cx, &view), (0, 2), "with the keyboard in the pane that had it");
     assert_eq!(identity(cx, &view), panes, "and no pane was started, closed or made again");
 
-    // Each Thread is read away from its end where its stack shows it: the first in the tab in front, the second once its tab was shown.
+    // Each Thread and each shell is read away from its end where its stack shows it: the first stack in the tab in front, the second once its tab was shown. A shell that was read before its tab was drawn would
+    // be given the height of its pane by the first frame, and no longer be read where it was.
     read_at(cx, handle, &view, 2, FIRST_READ);
     let first = at_top(cx, &view, 2);
+    let first_shell = read_up(cx, &view, 3);
     act(cx, handle, &view, |ws, window, cx| ws.select_tab_at(1, window, cx));
     settle(cx, handle);
     read_at(cx, handle, &view, 5, SECOND_READ);
     let second = at_top(cx, &view, 5);
+    let second_shell = read_up(cx, &view, 6);
     act(cx, handle, &view, |ws, window, cx| ws.select_tab_at(0, window, cx));
     settle(cx, handle);
     assert!(first.is_some() && second.is_some(), "each Thread is read away from its end, and says where: {first:?} {second:?}");
+    let shells = [first_shell, second_shell];
+    assert!(shells.iter().all(|read| *read > 0), "the shells are read a few lines up: {shells:?}");
     assert_eq!(front(cx, &view), (0, 2), "the tab that was in front is in front again, with the keyboard in the Thread of its stack");
-    Stage { _guard: guard, handle, view, desk, travel, ids, panes, shells, reads: [first, second] }
+    let grids = [shell_rows(cx, &view, 3), shell_rows(cx, &view, 6)];
+    let ids = tab_ids(cx, &view);
+    Stage { _guard: guard, handle, view, desk, travel, ids, panes, shells, grids, reads: [first, second] }
 }
 
 /// What no layout, no comparison and no screen may change, asked at `step`; what does not hold is put in `gaps`. `drawn` are the Threads that stand in the window now, each with its place in `stage.reads`:
@@ -195,7 +211,10 @@ fn as_it_was(gaps: &mut Gaps, step: &str, cx: &mut TestAppContext, stage: &Stage
     let words = words_in(cx, view, &[2, 5]);
     gaps.that(words == ["words in 2", "words in 5"], step, || format!("the words in the fields are {words:?}"));
     let shells = [place_read(cx, view, 3), place_read(cx, view, 6)];
-    gaps.that(shells == stage.shells, step, || format!("the shells are read at {shells:?} lines up, and were read at {:?}", stage.shells));
+    gaps.that(shells == stage.shells, step, || {
+        let grids = [shell_rows(cx, view, 3), shell_rows(cx, view, 6)];
+        format!("the shells are read at {shells:?} lines up of {grids:?} lines, and were read at {:?} lines up of {:?}", stage.shells, stage.grids)
+    });
     gaps.that(no_session_twice(cx, view), step, || "a session is in two panes".to_string());
     gaps.that(each_pane_in_one_tab(cx, view), step, || "a pane is in no tab, or in two".to_string());
     for (pane, which) in drawn {
@@ -253,7 +272,7 @@ fn two_layouts_picked_one_after_the_other_in_a_comparison_whose_screen_went_put_
     let now = tabs(cx, &view);
     gaps.that(now == stage.travel, "travel", || format!("the tabs are {now:?}, and the layout kept {:?}", stage.travel));
     let ids = tab_ids(cx, &view);
-    gaps.that(ids == stage.ids, "travel", || format!("a tab was made or lost: {ids:?} for {:?}", stage.ids));
+    gaps.that(same_tabs(&ids, &stage.ids), "travel", || format!("a tab was made or lost: {ids:?} for {:?}", stage.ids));
     let held = front(cx, &view);
     gaps.that(held == (0, 5), "travel", || format!("the keyboard is in {held:?}, and the layout kept it in pane 5 of the first tab"));
     gaps.that(keyboard_in(cx, handle, &view, 5), "travel", || "the keyboard is not in the field of the Thread that had it".to_string());
@@ -265,7 +284,7 @@ fn two_layouts_picked_one_after_the_other_in_a_comparison_whose_screen_went_put_
     let now = tabs(cx, &view);
     gaps.that(now == stage.desk, "the desk", || format!("the tabs are {now:?}, and the layout kept {:?}", stage.desk));
     let ids = tab_ids(cx, &view);
-    gaps.that(ids == stage.ids, "the desk", || format!("a tab was made or lost: {ids:?} for {:?}", stage.ids));
+    gaps.that(same_tabs(&ids, &stage.ids), "the desk", || format!("a tab was made or lost: {ids:?} for {:?}", stage.ids));
     let held = front(cx, &view);
     gaps.that(held == (0, 2), "the desk", || format!("the keyboard is in {held:?}, and the layout kept it in pane 2 of the first tab"));
     gaps.that(keyboard_in(cx, handle, &view, 2), "the desk", || "the keyboard is not in the field of the Thread that had it".to_string());
@@ -499,5 +518,91 @@ fn two_sessions_that_come_in_the_other_order_while_the_stacks_are_compared_leave
     act(cx, handle, &view, |ws, window, cx| ws.select_tab_at(1, window, cx));
     settle(cx, handle);
     is_the_session(&mut gaps, "home, the second stack shown", cx, &view, 5, &at);
+    gaps.end();
+}
+
+/// The numbers of the questions that the agents of panes 2 and 5 ask: unusual ones, for the stores that every test of the binary shares.
+const ASKED_FIRST: u64 = 8201;
+const ASKED_SECOND: u64 = 8202;
+
+/// A question of an agent that waits for the person: a card with two ways to answer.
+fn a_question(id: u64) -> Event {
+    Event::Ask { id, what: AskKind::Question, title: "Which parser?".into(), details: Vec::new(), offers: vec!["Hand-written".into(), "nom".into()], shape: crate::chat::Shape::default() }
+}
+
+/// The numbers of the questions that wait in the Thread in `pane` for an answer, in the order they were asked.
+fn questions_waiting(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) -> Vec<u64> {
+    cx.update(|cx| {
+        let Some(log) = view.read(cx).panes[&pane].terminal.read(cx).chat() else { return Vec::new() };
+        log.items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Ask(ask) if ask.answer.is_none() => Some(ask.id),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
+/// Whether the card of the question `id` is drawn in the window.
+fn card_is_up(cx: &mut TestAppContext, handle: AnyWindowHandle, id: u64) -> bool {
+    !spots(cx, handle, &format!("chat-ask-{id}")).is_empty()
+}
+
+// A question waits in the first of two Threads that are side by side, and the second is asked one in the very frame that the person puts the two back. Both fields hold words that were never sent and both Threads
+// are read away from their ends: the questions do not take the keyboard from the words (a card never takes it from half a message), each stays in its own Thread once and unanswered, and the words and the places are
+// the ones they were, in the tab that is in front and in the one that is shown after it.
+#[gpui_kit::test]
+fn a_question_that_waits_and_one_that_comes_as_the_comparison_ends_leave_both_fields_places_and_the_keyboard_as_they_were(cx: &mut TestAppContext) {
+    let stage = stage(cx);
+    let (handle, view) = (stage.handle, stage.view.clone());
+    let mut gaps = Gaps::default();
+
+    act(cx, handle, &view, |ws, window, cx| ws.begin_compare(2, 5, window, cx));
+    settle(cx, handle);
+    gaps.that(compare_on(cx, &view), "side by side", || "the two Threads are not compared".to_string());
+
+    // The agent of the first asks while the two are side by side: the card is up in it, the words in its field and the place it is read at are where they were, and the keyboard stays in its field.
+    tell(cx, &view, 2, &[a_question(ASKED_FIRST)]);
+    settle(cx, handle);
+    gaps.that(card_is_up(cx, handle, ASKED_FIRST), "a question waits", || "the card of the question is not drawn".to_string());
+    as_it_was(&mut gaps, "a question waits", cx, &stage, &[(2, 0), (5, 1)]);
+    gaps.that(keyboard_in(cx, handle, &view, 2), "a question waits", || "the keyboard left the first Thread".to_string());
+
+    // The agent of the second asks as the two are put back: nothing is drawn between the question and the move.
+    act(cx, handle, &view, |ws, window, cx| {
+        ws.panes[&5].terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[a_question(ASKED_SECOND)], cx);
+            cx.notify();
+        });
+        assert!(ws.end_compare(window, cx), "a comparison was on");
+    });
+    settle(cx, handle);
+    gaps.that(!compare_on(cx, &view), "home", || "the comparison is still on".to_string());
+    let now = tabs(cx, &view);
+    gaps.that(now == stage.desk, "home", || format!("the tabs are {now:?}, and they stood as {:?}", stage.desk));
+    let ids = tab_ids(cx, &view);
+    gaps.that(ids == stage.ids, "home", || format!("a tab was made or lost: {ids:?} for {:?}", stage.ids));
+    let held = front(cx, &view);
+    gaps.that(held == (0, 2), "home", || format!("the keyboard is in {held:?}, and it was in pane 2 of the first tab"));
+    gaps.that(keyboard_in(cx, handle, &view, 2) && !keyboard_in(cx, handle, &view, 5), "home", || "the keyboard is not in the Thread that had it, and only there".to_string());
+    as_it_was(&mut gaps, "home", cx, &stage, &[(2, 0)]);
+    gaps.that(card_is_up(cx, handle, ASKED_FIRST), "home", || "the question of the first Thread no longer waits in its card".to_string());
+    gaps.that(!card_is_up(cx, handle, ASKED_SECOND), "home", || "the card of the second Thread is drawn, and its tab is not in front".to_string());
+    let waiting = (questions_waiting(cx, &view, 2), questions_waiting(cx, &view, 5));
+    gaps.that(waiting == (vec![ASKED_FIRST], vec![ASKED_SECOND]), "home", || format!("the questions that wait are {waiting:?}: one in each Thread, each asked once"));
+
+    // The second stack is shown: its question waits in its card, and its words, its place and the keyboard are the Thread's own.
+    act(cx, handle, &view, |ws, window, cx| ws.select_tab_at(1, window, cx));
+    settle(cx, handle);
+    as_it_was(&mut gaps, "home, the second stack shown", cx, &stage, &[(5, 1)]);
+    gaps.that(card_is_up(cx, handle, ASKED_SECOND) && !card_is_up(cx, handle, ASKED_FIRST), "home, the second stack shown", || "the card of the second question is not the only one drawn".to_string());
+    gaps.that(keyboard_in(cx, handle, &view, 5), "home, the second stack shown", || "the keyboard is not in the Thread of the tab that was shown".to_string());
+
+    // The first stack is shown again: the question still waits, and the words and the place are as they were.
+    act(cx, handle, &view, |ws, window, cx| ws.select_tab_at(0, window, cx));
+    settle(cx, handle);
+    as_it_was(&mut gaps, "home again", cx, &stage, &[(2, 0)]);
+    gaps.that(card_is_up(cx, handle, ASKED_FIRST) && !card_is_up(cx, handle, ASKED_SECOND), "home again", || "the card of the first question is not the only one drawn".to_string());
     gaps.end();
 }

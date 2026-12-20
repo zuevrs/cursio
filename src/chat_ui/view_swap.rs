@@ -79,16 +79,18 @@ impl ChatView {
     pub(super) fn rebuild_after_swap(&mut self, cx: &mut Context<Self>) {
         // Where the rows that the old list has and the new one will have stand in the old one: looked at before anything is replaced.
         let old_count = self.list.read(cx).item_count();
+        // The rows the list has were drawn when the log had `seen` replacements: more than one may have come since, if the Thread was told of them before it was drawn.
+        let seen = self.swaps;
         let kept: Vec<(usize, Range<usize>)> = self
             .terminal
             .read(cx)
             .chat()
-            .map(|log| log.swapped.iter().enumerate().filter_map(|(old, new)| Some((new.to_owned()?, self.list_rows_of(old)?))).collect())
+            .map(|log| log.swapped_since(seen).iter().enumerate().filter_map(|(old, new)| Some((new.to_owned()?, self.list_rows_of(old)?))).collect())
             .unwrap_or_default();
         // The message the reader was at, if they had gone up from the end, for a list that has to be made again: it is looked for among the rows
         // that came, and gone to by `come_back_now` once the agent is up (it is, when the rows are replaced for good). A place that the window
         // kept for this session is the older wish.
-        let place = self.reading_place(cx).and_then(|at| self.terminal.read(cx).chat().and_then(|log| log.after_swap(at)));
+        let place = self.reading_place(cx).and_then(|at| self.terminal.read(cx).chat().and_then(|log| log.after_swap_since(seen, at)));
         let Some(log) = self.terminal.read(cx).chat() else { return };
         let from = built_from(&log.items);
         let heads = heads::of(log);

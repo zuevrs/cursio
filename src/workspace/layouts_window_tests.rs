@@ -12,7 +12,7 @@ use crate::config::{TabsLayout, WindowState};
 use crate::named_layouts as named;
 use crate::palette::Command;
 use crate::testkit::steps::settle;
-use alacritty_terminal::grid::Scroll;
+use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
@@ -178,6 +178,15 @@ fn place_read(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) -
     cx.update(|cx| {
         let terminal = view.read(cx).panes[&pane].terminal.clone();
         terminal.read(cx).term.lock().grid().display_offset()
+    })
+}
+
+/// How many lines tall the shell of `pane` is. A shell takes the size of its pane when the pane is first drawn, and how far up it is read is counted from its foot, so that a place is only the same where
+/// the height is.
+fn shell_rows(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) -> usize {
+    cx.update(|cx| {
+        let terminal = view.read(cx).panes[&pane].terminal.clone();
+        terminal.read(cx).term.lock().screen_lines()
     })
 }
 
