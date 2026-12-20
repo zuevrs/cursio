@@ -1,6 +1,6 @@
 //! Settings, Dictation: the block `Corrected words` (the `[[voice_term]]` tables): one line for each entry, a line that opens to change the words or take the entry out, what the file would refuse said
 //! and not written, `Undo` for the last change, a search over the list, and the block where the page has its other rows and nowhere else. The window is told of the choices as it always is (a
-//! `Pick`); no file is written here and no Thread is open.
+//! `Pick`); no Thread is open, and no file is written but by the tests that say they ask the real writer, which write a scratch folder's own.
 
 use super::keyboard_page::touch;
 use super::*;
@@ -49,6 +49,101 @@ fn opened(cx: &mut TestAppContext, config: &Config) -> (WindowGuard, AnyWindowHa
 fn is_set(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, config: &Config) {
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(config, ThemeChoice::Auto, cx))).expect("the window is open");
     drawn(cx, handle);
+}
+
+/// The writer takes `edit`, and the window is told so before it is told the file's words, as the shell tells it after a save that went through: the line and the `Undo` of the block are as the press
+/// said they would be only from then on.
+fn taken(cx: &mut TestAppContext, view: &Entity<SettingsView>, edit: TermEdit) {
+    let changes = Pick::VoiceTerm(edit).changes();
+    cx.update(|cx| view.update(cx, |view, cx| view.saved("", "", &changes, cx)));
+}
+
+/// The writer refuses what the window asked, and the window is told why, as the shell tells it.
+fn refused(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, why: &str) {
+    cx.update(|cx| view.update(cx, |view, cx| view.fail(why.to_string(), cx)));
+    drawn(cx, handle);
+}
+
+/// The settings file of a test that uses the real writer: a scratch folder's own, for as long as this is held, so that nothing of a person's is written. Only a test that holds the lock of the windows
+/// (`opened` takes it, and this is made after it) holds this, so that no other window test reads where the file is while it is this one's.
+#[cfg(unix)]
+struct Disk {
+    place: crate::testkit::scratch::Scratch,
+    before: Option<std::ffi::OsString>,
+}
+
+#[cfg(unix)]
+impl Disk {
+    fn held(label: &str, text: &str) -> Disk {
+        let place = crate::testkit::scratch::Scratch::new(label);
+        place.create();
+        std::fs::write(place.path().join("config.toml"), text).expect("the settings file of the test");
+        let before = std::env::var_os("CURSIO_CONFIG");
+        // SAFETY: it is given back when this is dropped, before the lock of the windows is, and the only readers of the name in a window test are the window's own, which ask under the lock.
+        unsafe { std::env::set_var("CURSIO_CONFIG", place.path().join("config.toml")) };
+        Disk { place, before }
+    }
+
+    /// What the settings file says now.
+    fn text(&self) -> String {
+        std::fs::read_to_string(self.place.path().join("config.toml")).unwrap_or_default()
+    }
+
+    /// The folder lets nobody make a file in it, as a folder that another account owns does, and the writer is refused. Whether it does: a person that nothing refuses (an administrator) cannot be shown
+    /// the failure, and the test leaves it.
+    fn shut(&self) -> bool {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(self.place.path(), std::fs::Permissions::from_mode(0o500)).expect("the folder of the test");
+        let probe = self.place.path().join("probe");
+        let writable = std::fs::File::create(&probe).is_ok();
+        let _ = std::fs::remove_file(&probe);
+        !writable
+    }
+
+    /// The right to make a file in the folder is given back.
+    fn open_again(&self) {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(self.place.path(), std::fs::Permissions::from_mode(0o700)).expect("the folder of the test");
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Disk {
+    fn drop(&mut self) {
+        match self.before.take() {
+            // SAFETY: as in `held`.
+            Some(path) => unsafe { std::env::set_var("CURSIO_CONFIG", path) },
+            // SAFETY: as in `held`.
+            None => unsafe { std::env::remove_var("CURSIO_CONFIG") },
+        }
+    }
+}
+
+/// What the shell does with the choice that the window sent last: the real writer is asked for it, and the window is told how it went, as `Shell::write_changes_said` tells it: the reason where it was
+/// refused, and where it went through the text of the file around it and then the file's words.
+#[cfg(unix)]
+fn shell_writes(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, disk: &Disk, picks: &Rc<RefCell<Vec<Pick>>>) -> Result<(), String> {
+    let pick = picks.borrow().last().cloned().expect("the window sent a choice");
+    let changes = pick.changes();
+    let before = disk.text();
+    match crate::config_edit::save_telling(&changes) {
+        Err(refusal) => {
+            refused(cx, handle, view, &refusal.words);
+            Err(refusal.words)
+        }
+        Ok(_) => {
+            let after = disk.text();
+            cx.update(|cx| view.update(cx, |view, cx| view.saved(&before, &after, &changes, cx)));
+            is_set(cx, handle, view, &Config::parse(&after).expect("the file that the writer left reads"));
+            Ok(())
+        }
+    }
+}
+
+/// What the text of a settings file keeps for the words heard, in the order it keeps them: the writer's way of writing an entry is no concern of a test that asks what the file says.
+#[cfg(unix)]
+fn kept_for(text: &str, heard: &str) -> Vec<String> {
+    Config::parse(text).expect("the file reads").voice_terms.iter().filter(|term| term.heard == heard).map(|term| term.text.clone()).collect()
 }
 
 #[gpui_kit::test]
@@ -107,18 +202,26 @@ fn use_picks_the_change_of_that_entry_and_undo_picks_it_back(cx: &mut TestAppCon
     type_in(cx, handle, &view, None, None, Some("  CURSIO  "));
     touch(cx, handle, &view, "voice-term-use");
     let now = entry("курсио", "CURSIO", None, None);
-    assert_eq!(*picks.borrow(), [Pick::VoiceTerm(TermEdit::Replace { was: first(), now: now.clone() })], "the words are kept as the file would keep them, and nothing else is picked");
-    // The file is told back: the line says what was done and has Undo, which picks the way back.
+    let change = TermEdit::Replace { was: first(), now: now.clone() };
+    assert_eq!(*picks.borrow(), [Pick::VoiceTerm(change.clone())], "the words are kept as the file would keep them, and nothing else is picked");
+    // Mended to the new fact: nothing of the change is said until the file has taken it, so that a write that is refused offers no way back from a change that was not made.
+    assert!(!drawn(cx, handle).has("voice-term-undo"), "no Undo while the change is not written");
+    // The file takes it and is told back: the line says what was done and has Undo, which picks the way back.
+    taken(cx, &view, change);
     let mut config = Config::parse(FILE).unwrap();
     config.voice_terms[0] = now.clone();
     is_set(cx, handle, &view, &config);
     assert!(drawn(cx, handle).has("voice-term-undo"));
     assert!(said(cx, &view).contains("    undo: Changed to CURSIO for курсио\n"), "{}", said(cx, &view));
     touch(cx, handle, &view, "voice-term-undo");
-    assert_eq!(picks.borrow().last(), Some(&Pick::VoiceTerm(TermEdit::Replace { was: now, now: first() })));
+    let back = TermEdit::Replace { was: now, now: first() };
+    assert_eq!(picks.borrow().last(), Some(&Pick::VoiceTerm(back.clone())));
     assert_eq!(picks.borrow().len(), 2);
+    // Mended to the new fact: the way back is used up once the file has taken it, and not by the press.
+    assert!(drawn(cx, handle).has("voice-term-undo"), "Undo stands while the way back is not written");
+    taken(cx, &view, back);
     is_set(cx, handle, &view, &Config::parse(FILE).unwrap());
-    assert!(!drawn(cx, handle).has("voice-term-undo"), "Undo goes with the press");
+    assert!(!drawn(cx, handle).has("voice-term-undo"), "Undo goes once the file has taken it");
 }
 
 #[gpui_kit::test]
@@ -145,11 +248,15 @@ fn remove_takes_that_entry_out_and_undo_puts_it_back_where_the_file_has_it(cx: &
     touch(cx, handle, &view, "voice-term-remove");
     let gone = entry("аппа", "App", Some("/w/app"), None);
     assert_eq!(*picks.borrow(), [Pick::VoiceTerm(TermEdit::Remove(gone.clone()))]);
-    assert!(!drawn(cx, handle).has("voice-term-heard"), "the line is shut with the entry gone");
+    // Mended to the new fact: the line is shut when the entry is gone from the file, and not by the press.
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("voice-term-heard") && !boxes.has("voice-term-undo"), "the line stays open and there is no Undo while the entry is not taken out: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    taken(cx, &view, TermEdit::Remove(gone.clone()));
     let mut config = Config::parse(FILE).unwrap();
     config.voice_terms.remove(1);
     is_set(cx, handle, &view, &config);
     let boxes = drawn(cx, handle);
+    assert!(!boxes.has("voice-term-heard"), "the line is shut with the entry gone");
     assert!(boxes.has("voice-term-line-1") && !boxes.has("voice-term-line-2") && boxes.has("voice-term-undo"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     touch(cx, handle, &view, "voice-term-undo");
     assert_eq!(picks.borrow().last(), Some(&Pick::VoiceTerm(TermEdit::Add(gone))));
@@ -210,4 +317,174 @@ fn the_page_search_finds_the_block_by_its_name(cx: &mut TestAppContext) {
         let found = cx.update(|cx| view.read(cx).results_shown.clone());
         assert!(found.iter().any(|(page, title, ..)| *page == Page::Dictation && *title == "Corrected words"), "{query:?}: {found:?}");
     }
+}
+
+#[gpui_kit::test]
+fn a_change_that_the_writer_refused_leaves_the_line_the_typed_words_and_the_way_back_from_the_change_before(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = opened(cx, &Config::parse(FILE).unwrap());
+    let (picks, _listening) = listen(cx, &view);
+    // A change that was written, so that the block has a way back from it.
+    touch(cx, handle, &view, "voice-term-line-0");
+    type_in(cx, handle, &view, None, None, Some("CURSIO"));
+    touch(cx, handle, &view, "voice-term-use");
+    let one = entry("курсио", "CURSIO", None, None);
+    taken(cx, &view, TermEdit::Replace { was: first(), now: one.clone() });
+    let mut config = Config::parse(FILE).unwrap();
+    config.voice_terms[0] = one;
+    is_set(cx, handle, &view, &config);
+    let undo = "    undo: Changed to CURSIO for курсио\n";
+    assert!(said(cx, &view).contains(undo), "{}", said(cx, &view));
+    // Another entry is changed, and the writer refuses.
+    touch(cx, handle, &view, "voice-term-line-1");
+    type_in(cx, handle, &view, None, None, Some("APP"));
+    touch(cx, handle, &view, "voice-term-use");
+    let was = entry("аппа", "App", Some("/w/app"), None);
+    let now = entry("аппа", "APP", Some("/w/app"), None);
+    let asked = Pick::VoiceTerm(TermEdit::Replace { was: was.clone(), now: now.clone() });
+    assert_eq!(picks.borrow().last(), Some(&asked));
+    refused(cx, handle, &view, "the file cannot be written");
+    let seen = said(cx, &view);
+    assert!(seen.contains("    open: \"аппа\" -> \"App\""), "the line is open on the entry that the file has: {seen}");
+    assert!(seen.contains(undo), "the way back from the change before is offered still: {seen}");
+    assert!(seen.contains("  problem: the file cannot be written\n"), "{seen}");
+    let typed = cx.update(|cx| (view.read(cx).voice_terms.heard.read(cx).text().to_string(), view.read(cx).voice_terms.text.read(cx).text().to_string()));
+    assert_eq!(typed, ("аппа".to_string(), "APP".to_string()), "what was typed is in the fields still");
+    // The same press asks for the same change, and once that is written the line and Undo are those of it.
+    touch(cx, handle, &view, "voice-term-use");
+    assert_eq!(picks.borrow().len(), 3);
+    assert_eq!(picks.borrow().last(), Some(&asked), "the same change is asked for again, once");
+    assert!(!said(cx, &view).contains("  problem: "), "the press takes the old problem away");
+    taken(cx, &view, TermEdit::Replace { was, now: now.clone() });
+    config.voice_terms[1] = now;
+    is_set(cx, handle, &view, &config);
+    let seen = said(cx, &view);
+    assert!(seen.contains("    open: \"аппа\" -> \"APP\"") && seen.contains("    undo: Changed to APP for аппа\n"), "{seen}");
+}
+
+#[gpui_kit::test]
+fn a_removal_that_the_writer_refused_leaves_the_entry_and_the_line_and_the_press_asks_again(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = opened(cx, &Config::parse(FILE).unwrap());
+    let (picks, _listening) = listen(cx, &view);
+    touch(cx, handle, &view, "voice-term-line-1");
+    touch(cx, handle, &view, "voice-term-remove");
+    let gone = Pick::VoiceTerm(TermEdit::Remove(entry("аппа", "App", Some("/w/app"), None)));
+    assert_eq!(picks.borrow().last(), Some(&gone));
+    refused(cx, handle, &view, "the file cannot be written");
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("voice-term-heard") && boxes.has("voice-term-line-2") && !boxes.has("voice-term-undo"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    let seen = said(cx, &view);
+    assert!(seen.contains("    open: \"аппа\" -> \"App\"") && seen.contains("  problem: the file cannot be written\n") && !seen.contains("    undo: "), "{seen}");
+    touch(cx, handle, &view, "voice-term-remove");
+    assert_eq!(picks.borrow().len(), 2);
+    assert_eq!(picks.borrow().last(), Some(&gone), "the same removal is asked for again, once");
+}
+
+#[gpui_kit::test]
+fn an_undo_that_the_writer_refused_is_not_used_up_and_the_press_asks_for_the_same_way_back_again(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = opened(cx, &Config::parse(FILE).unwrap());
+    let (picks, _listening) = listen(cx, &view);
+    touch(cx, handle, &view, "voice-term-line-0");
+    type_in(cx, handle, &view, None, None, Some("CURSIO"));
+    touch(cx, handle, &view, "voice-term-use");
+    let one = entry("курсио", "CURSIO", None, None);
+    taken(cx, &view, TermEdit::Replace { was: first(), now: one.clone() });
+    let mut config = Config::parse(FILE).unwrap();
+    config.voice_terms[0] = one.clone();
+    is_set(cx, handle, &view, &config);
+    touch(cx, handle, &view, "voice-term-undo");
+    let back = Pick::VoiceTerm(TermEdit::Replace { was: one, now: first() });
+    assert_eq!(picks.borrow().last(), Some(&back));
+    refused(cx, handle, &view, "the file cannot be written");
+    assert!(drawn(cx, handle).has("voice-term-undo"), "a way back that was refused is not used up");
+    assert!(said(cx, &view).contains("    undo: Changed to CURSIO for курсио\n"), "{}", said(cx, &view));
+    touch(cx, handle, &view, "voice-term-undo");
+    assert_eq!(picks.borrow().len(), 3);
+    assert_eq!(picks.borrow().last(), Some(&back), "the same way back is asked for again, once");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_change_that_the_folder_refused_leaves_the_file_the_line_and_the_typed_words_and_the_press_writes_it_once_the_folder_allows(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = opened(cx, &Config::parse(FILE).unwrap());
+    let disk = Disk::held("voice-terms-page-use", FILE);
+    let (picks, _listening) = listen(cx, &view);
+    touch(cx, handle, &view, "voice-term-line-0");
+    type_in(cx, handle, &view, None, None, Some("CURSIO"));
+    if !disk.shut() {
+        return;
+    }
+    touch(cx, handle, &view, "voice-term-use");
+    let why = shell_writes(cx, handle, &view, &disk, &picks).expect_err("a folder that nobody may write in refuses the file");
+    assert_eq!(disk.text(), FILE, "the file is as it was: {why}");
+    let seen = said(cx, &view);
+    assert!(seen.contains("    open: \"курсио\" -> \"Cursio\"") && seen.contains(&format!("  problem: {why}\n")), "{seen}");
+    assert!(!seen.contains("    undo: ") && drawn(cx, handle).has("voice-term-heard"), "no way back from what was not written, and the line is open: {seen}");
+    let typed = cx.update(|cx| view.read(cx).voice_terms.text.read(cx).text().to_string());
+    assert_eq!(typed, "CURSIO", "the words that were typed are there still");
+    // The folder allows it, and the same press asks for the same change, which is written once.
+    disk.open_again();
+    touch(cx, handle, &view, "voice-term-use");
+    assert_eq!(picks.borrow().len(), 2);
+    assert_eq!(picks.borrow()[0], picks.borrow()[1], "the same change");
+    shell_writes(cx, handle, &view, &disk, &picks).expect("the folder allows the file now");
+    assert_eq!(kept_for(&disk.text(), "курсио"), ["CURSIO"], "{}", disk.text());
+    let seen = said(cx, &view);
+    assert!(seen.contains("    open: \"курсио\" -> \"CURSIO\"") && seen.contains("    undo: Changed to CURSIO for курсио\n") && !seen.contains("  problem: "), "{seen}");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_removal_that_the_folder_refused_leaves_the_entry_in_the_file_and_the_line_open_and_the_press_takes_it_out_once_the_folder_allows(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = opened(cx, &Config::parse(FILE).unwrap());
+    let disk = Disk::held("voice-terms-page-remove", FILE);
+    let (picks, _listening) = listen(cx, &view);
+    touch(cx, handle, &view, "voice-term-line-1");
+    if !disk.shut() {
+        return;
+    }
+    touch(cx, handle, &view, "voice-term-remove");
+    let why = shell_writes(cx, handle, &view, &disk, &picks).expect_err("a folder that nobody may write in refuses the file");
+    assert_eq!(disk.text(), FILE, "the file is as it was: {why}");
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("voice-term-heard") && boxes.has("voice-term-line-2") && !boxes.has("voice-term-undo"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(said(cx, &view).contains("    open: \"аппа\" -> \"App\""), "{}", said(cx, &view));
+    disk.open_again();
+    touch(cx, handle, &view, "voice-term-remove");
+    assert_eq!(picks.borrow().len(), 2);
+    assert_eq!(picks.borrow()[0], picks.borrow()[1], "the same removal");
+    shell_writes(cx, handle, &view, &disk, &picks).expect("the folder allows the file now");
+    let written = disk.text();
+    assert!(kept_for(&written, "аппа").is_empty() && kept_for(&written, "курсио") == ["Cursio"] && kept_for(&written, "open ai") == ["OpenAI"], "{written}");
+    let boxes = drawn(cx, handle);
+    assert!(!boxes.has("voice-term-heard") && !boxes.has("voice-term-line-2") && boxes.has("voice-term-undo"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(said(cx, &view).contains("    undo: Took out App for аппа\n"), "{}", said(cx, &view));
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn an_undo_that_the_folder_refused_is_not_used_up_and_the_press_writes_the_way_back_once_the_folder_allows(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = opened(cx, &Config::parse(FILE).unwrap());
+    let disk = Disk::held("voice-terms-page-undo", FILE);
+    let (picks, _listening) = listen(cx, &view);
+    // A change that is written, so that there is a way back from it.
+    touch(cx, handle, &view, "voice-term-line-0");
+    type_in(cx, handle, &view, None, None, Some("CURSIO"));
+    touch(cx, handle, &view, "voice-term-use");
+    shell_writes(cx, handle, &view, &disk, &picks).expect("the folder allows the file");
+    assert_eq!(kept_for(&disk.text(), "курсио"), ["CURSIO"], "{}", disk.text());
+    if !disk.shut() {
+        return;
+    }
+    touch(cx, handle, &view, "voice-term-undo");
+    let why = shell_writes(cx, handle, &view, &disk, &picks).expect_err("a folder that nobody may write in refuses the file");
+    assert_eq!(kept_for(&disk.text(), "курсио"), ["CURSIO"], "the file is as it was: {why}");
+    let seen = said(cx, &view);
+    assert!(seen.contains("    undo: Changed to CURSIO for курсио\n") && seen.contains(&format!("  problem: {why}\n")), "a refusal does not use up the way back: {seen}");
+    disk.open_again();
+    touch(cx, handle, &view, "voice-term-undo");
+    assert_eq!(picks.borrow().len(), 3);
+    assert_eq!(picks.borrow()[1], picks.borrow()[2], "the same way back");
+    shell_writes(cx, handle, &view, &disk, &picks).expect("the folder allows the file now");
+    assert_eq!(kept_for(&disk.text(), "курсио"), ["Cursio"], "the entry is as it was before the change: {}", disk.text());
+    assert!(!drawn(cx, handle).has("voice-term-undo"), "the way back goes once it is written");
 }

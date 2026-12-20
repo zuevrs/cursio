@@ -184,6 +184,7 @@ impl SettingsView {
     /// The shell tells a save that went through: `before` and `after` are the text of the settings file around it, and `changes` what it made. Never for a save that failed, so the list always agrees
     /// with the file.
     pub fn saved(&mut self, before: &str, after: &str, changes: &[Change], cx: &mut Context<Self>) {
+        self.voice_terms_saved(changes);
         let listed: Vec<SettingId> = self.changed.list.entries().iter().map(|entry| entry.id.clone()).collect();
         self.changed.list.confirmed(before, after, changes);
         self.note_said_words(&listed, changes);

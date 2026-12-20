@@ -1,12 +1,16 @@
 //! The list of corrected words on the Dictation page (`[[voice_term]]`, `config::voice_terms`): one line for each entry that is kept, with the words that dictation heard, the words typed in their place and where
 //! they are used, found by a search; a press on a line opens it to change the two sets of words or to take the entry out; and what was done last has `Undo` over the list, which writes what the file said
 //! before (`TermEdit::undone`) and stands until the next change. An entry is written the way every other pick of the page is (`Pick::VoiceTerm`, the shell's one door to the file), held to the rule that the
-//! reader of the file holds (`voice_terms::admit`): what the rule would refuse is said in the hint of the line and not written. Where the project of an entry is, and the computer it is on, is not changed
-//! here: an entry is moved by taking it out and keeping it again from the Thread where the words were said. The words of a person are shown, and never sent anywhere.
+//! reader of the file holds (`voice_terms::admit`): what the rule would refuse is said in the hint of the line and not written. What a press changes in the block (the line that stays open or shuts, the
+//! `Undo` that is offered or used up) is changed once the file has taken it (`voice_terms_saved`), and a write that is refused leaves the block, the typed words and the way back from the change before as they
+//! were (`voice_terms_refused`, `voice_terms_undo`). Where the project of an entry is, and the computer it is on, is not changed here: an entry is moved by taking it out and keeping it again from the Thread
+//! where the words were said. The words of a person are shown, and never sent anywhere.
 
 use super::diagnostics_page::kept;
+use super::voice_terms_undo::Held;
 use super::*;
-use crate::config::voice_terms::{admit, same_place, same_words, Admitted, Refusal, TermEdit, VoiceTerm};
+use crate::config::voice_terms::{admit, same_place, same_words, Admitted, Refusal, VoiceTerm};
+use crate::config_edit::Change;
 use crate::dictation::terms::book;
 use crate::dictation::terms::learn::refusal_words;
 
@@ -23,17 +27,9 @@ pub(super) struct Terms {
     /// The words heard and the words typed, of the line that is open.
     pub(super) heard: Entity<Field>,
     pub(super) text: Entity<Field>,
-    /// The entry whose line is open, as the file has it.
-    pub(super) open: Option<VoiceTerm>,
-    /// What the last change was, and the change that puts the list back.
-    pub(super) undo: Option<Undo>,
+    /// The line that is open, and the way back from the last change that was written.
+    pub(super) held: Held,
     _listening: Vec<Subscription>,
-}
-
-/// The way back from the last change made here.
-pub(super) struct Undo {
-    said: String,
-    back: TermEdit,
 }
 
 impl Terms {
@@ -42,7 +38,7 @@ impl Terms {
         let heard = cx.new(|cx| Field::new(tr!("Words heard"), theme, 13.0, window, cx));
         let text = cx.new(|cx| Field::new(tr!("Words to type"), theme, 13.0, window, cx));
         let listening = [&search, &heard, &text].into_iter().map(|field| cx.subscribe(field, |_, _, _: &FieldEvent, cx| cx.notify())).collect();
-        Terms { search, heard, text, open: None, undo: None, _listening: listening }
+        Terms { search, heard, text, held: Held::default(), _listening: listening }
     }
 
     /// The fields of the block, for the colours that turn with the theme and for the keyboard to be looked for in.
@@ -75,7 +71,7 @@ impl SettingsView {
     pub(super) fn voice_terms_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let terms = &self.config.voice_terms;
         let mut items = Vec::new();
-        if let Some(undo) = &self.voice_terms.undo {
+        if let Some(undo) = &self.voice_terms.held.undo {
             let button = named(
                 widgets::button("voice-term-undo", tr!("Undo"), Kind::Quiet, self.theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.undo_voice_term(cx))),
                 || "voice-term-undo".to_string(),
@@ -115,7 +111,7 @@ impl SettingsView {
     /// One entry: the words heard and the words typed in their place, where it is used under them, and the chevron that says whether the line is open.
     fn voice_term_line(&self, at: usize, term: &VoiceTerm, window: &Window, cx: &mut Context<Self>) -> calm::ListLine {
         let theme = self.theme;
-        let open = self.voice_terms.open.as_ref().is_some_and(|held| same_words(held, term) && same_place(held, term));
+        let open = self.voice_terms.held.open.as_ref().is_some_and(|held| same_words(held, term) && same_place(held, term));
         let title = kept(&format!("{} \u{2192} {}", term.heard, term.text));
         let place = self.voice_term_place(term);
         let control = div().flex_none().flex().items_center().child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint));
@@ -175,66 +171,80 @@ impl SettingsView {
 
     /// A press on a line: it opens, with its words in the two fields, or it shuts if it was the one that was open.
     fn toggle_voice_term(&mut self, term: VoiceTerm, window: &mut Window, cx: &mut Context<Self>) {
-        let shut = self.voice_terms.open.as_ref().is_some_and(|held| same_words(held, &term) && same_place(held, &term));
+        let shut = self.voice_terms.held.open.as_ref().is_some_and(|held| same_words(held, &term) && same_place(held, &term));
         if shut {
-            self.voice_terms.open = None;
+            self.voice_terms.held.open = None;
         } else {
             self.voice_terms.heard.update(cx, |field, cx| field.preset(&term.heard, window, cx));
             self.voice_terms.text.update(cx, |field, cx| field.preset(&term.text, window, cx));
-            self.voice_terms.open = Some(term);
+            self.voice_terms.held.open = Some(term);
         }
         cx.notify();
     }
 
     /// `Reset`: the two fields say what the entry says.
     fn reset_voice_term(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(term) = self.voice_terms.open.clone() else { return };
+        let Some(term) = self.voice_terms.held.open.clone() else { return };
         self.voice_terms.heard.update(cx, |field, cx| field.preset(&term.heard, window, cx));
         self.voice_terms.text.update(cx, |field, cx| field.preset(&term.text, window, cx));
         cx.notify();
     }
 
-    /// `Use` (or Return in a field): the entry says what the two fields say, if the reader of the file would keep that. The change is the way back that `Undo` has.
+    /// `Use` (or Return in a field): the entry says what the two fields say, if the reader of the file would keep that. The change is the way back that `Undo` has once the file has taken it; a write that
+    /// is refused leaves the line open on the entry as the file has it, the two fields as they were typed, and the way back from the change before.
     pub(super) fn use_voice_term(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(was) = self.voice_terms.open.clone() else { return };
+        let Some(was) = self.voice_terms.held.open.clone() else { return };
         let typed = self.voice_term_typed(&was, cx);
         if typed.heard == was.heard && typed.text == was.text {
             return;
         }
         let Ok(now) = self.voice_term_fault(&was, &typed) else { return };
-        let edit = TermEdit::Replace { was, now: now.clone() };
-        self.voice_terms.undo = Some(Undo { said: tr_f!("Changed to {text} for {heard}", text = now.text, heard = now.heard), back: edit.undone() });
-        self.voice_terms.open = Some(now);
+        let said = tr_f!("Changed to {text} for {heard}", text = now.text, heard = now.heard);
+        let edit = self.voice_terms.held.change(was, now, said);
         window.focus(&self.focus, cx);
         self.pick(Pick::VoiceTerm(edit), cx);
     }
 
-    /// `Remove`: the entry is taken out of the list, and `Undo` puts it back.
+    /// `Remove`: the entry is taken out of the list, and `Undo` puts it back. The line shuts once the file has taken it, and stays open where the write is refused.
     fn remove_voice_term(&mut self, cx: &mut Context<Self>) {
-        let Some(term) = self.voice_terms.open.take() else { return };
-        let edit = TermEdit::Remove(term.clone());
-        self.voice_terms.undo = Some(Undo { said: tr_f!("Took out {text} for {heard}", text = term.text, heard = term.heard), back: edit.undone() });
+        let Some(term) = self.voice_terms.held.open.clone() else { return };
+        let said = tr_f!("Took out {text} for {heard}", text = term.text, heard = term.heard);
+        let edit = self.voice_terms.held.take_out(term, said);
         self.pick(Pick::VoiceTerm(edit), cx);
     }
 
-    /// `Undo`: the list is as it was before the last change made here.
+    /// `Undo`: the list is as it was before the last change made here. It is used up once the file has taken it, so that a write that is refused can be asked again by the same press.
     fn undo_voice_term(&mut self, cx: &mut Context<Self>) {
-        let Some(undo) = self.voice_terms.undo.take() else { return };
-        self.voice_terms.open = None;
-        self.pick(Pick::VoiceTerm(undo.back), cx);
+        let Some(edit) = self.voice_terms.held.put_back() else { return };
+        self.pick(Pick::VoiceTerm(edit), cx);
         cx.notify();
+    }
+
+    /// The writer took a save: if it is what the block asked for, the block is as the press said it would be (the line open on the entry that is written, or shut; the way back that is offered, or used up).
+    /// Told by `saved`, which the shell calls for the view whose choice the save was and never for a save that failed.
+    pub(super) fn voice_terms_saved(&mut self, changes: &[Change]) {
+        let edits = changes.iter().filter_map(|change| match change {
+            Change::VoiceTerm(edit) => Some(edit),
+            _ => None,
+        });
+        self.voice_terms.held.written(edits);
+    }
+
+    /// The writer refused a save: what the block asked for is not written, so the line, the typed words and the way back stay as they were, and the same press asks again. Told by `fail`.
+    pub(super) fn voice_terms_refused(&mut self) {
+        self.voice_terms.held.refused();
     }
 
     /// What a script reads of the block: how many entries there are, the one that is open, what is wrong with what is typed in it and what the last change says.
     pub(super) fn voice_terms_describe(&self, cx: &gpui_kit::App) -> String {
         let mut out = format!("  corrected words: {} kept\n", self.config.voice_terms.len());
-        if let Some(term) = &self.voice_terms.open {
+        if let Some(term) = &self.voice_terms.held.open {
             out.push_str(&format!("    open: {:?} -> {:?} ({})\n", term.heard, term.text, self.voice_term_place(term)));
             if let Err(why) = self.voice_term_fault(term, &self.voice_term_typed(term, cx)) {
                 out.push_str(&format!("    refused: {}\n", refusal_words(why)));
             }
         }
-        if let Some(undo) = &self.voice_terms.undo {
+        if let Some(undo) = &self.voice_terms.held.undo {
             out.push_str(&format!("    undo: {}\n", undo.said));
         }
         out

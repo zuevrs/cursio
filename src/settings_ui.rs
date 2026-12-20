@@ -172,6 +172,8 @@ mod computer_looks_rows;
 mod send_words_row;
 // The Dictation page's block `Corrected words` (`[[voice_term]]`): the list of what a person put right in dictated words, to change, take out and undo.
 mod voice_terms_page;
+// What that block holds of a change that is on its way to the writer and of the way back from the one before.
+mod voice_terms_undo;
 // The block `Custom instructions` in the fold `More` of the Agents page: one text that every agent is told (`custom_instructions`, b2751).
 mod instructions_row;
 // The Reset of a text area of a person's own words asks first (`Sure? Reset it`).
@@ -2282,6 +2284,7 @@ impl SettingsView {
     /// A change could not be made; this says why.
     pub fn fail(&mut self, problem: String, cx: &mut Context<Self>) {
         self.changed_failed(&problem, cx);
+        self.voice_terms_refused();
         self.problem = Some(problem);
         cx.notify();
     }
