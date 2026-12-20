@@ -11,12 +11,13 @@ use super::*;
 /// The session that the stand-in makes of the one it was asked to fork (the Thread that it was made from is `s1`).
 const MADE: &str = "s2";
 
-/// The name that the engine of a Thread of `options` says its records under: the name that it was given, or the name of its program.
-fn who_of(options: &Options) -> String {
-    options.name.clone().unwrap_or_else(|| {
-        let program = options.command.first().cloned().unwrap_or_default();
-        Path::new(&program).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or(program)
-    })
+/// After initialization the engine names an unnamed adapter by its card, as the Thread does, even when the program has a different file name.
+fn who_of(agent: Agent) -> &'static str {
+    let vendor = match agent {
+        Agent::Codex => VendorId::Codex,
+        Agent::Claude => VendorId::Claude,
+    };
+    vendor.spec().display_name
 }
 
 /// What a fork's agent says of the session that it made, in the mode `current`.
@@ -260,10 +261,10 @@ fn a_fork_that_is_let_go_of_before_its_first_message_is_judged_by_what_its_threa
 fn a_fork_keeps_what_its_thread_had_under_its_own_session_until_the_person_lets_it_go_on_in_more() {
     for agent in AGENTS {
         let [had, wider, _] = agent.ids();
-        let who = who_of(&agent.options());
+        let who = who_of(agent);
         let (state, folder) = (Scratch::new("fork-keeps"), Scratch::new("fork-keeps-folder"));
         let in_folder = || Options { cwd: folder.create().to_path_buf(), ..agent.options() };
-        let kept = || crate::acp::engine::kept_access_in(state.path(), folder.path(), MADE, &who);
+        let kept = || crate::acp::engine::kept_access_in(state.path(), folder.path(), MADE, who);
         closed(&state, in_folder(), agent.said(had), &[]);
         let mut talk = forked_by(&state, in_folder(), json!({"sessionCapabilities": {"fork": {}}}), made_in(agent, wider));
         talk.heard();
@@ -283,9 +284,9 @@ fn what_a_thread_kept_of_its_access_is_read_back_by_the_folder_the_session_and_t
     closed(&state, Options { cwd: folder.create().to_path_buf(), ..Agent::Codex.options() }, Agent::Codex.said("read-only"), &[]);
     let read = |cwd: &Path, session: &str, agent: &str| crate::acp::engine::kept_access_in(state.path(), cwd, session, agent);
     let elsewhere = std::env::temp_dir();
-    let who = who_of(&Agent::Codex.options());
-    assert_eq!(read(folder.path(), "s1", &who).as_deref(), Some("read-only"));
-    assert_eq!(read(folder.path(), "s2", &who), None, "another session");
-    assert_eq!(read(elsewhere.as_path(), "s1", &who), None, "another folder");
-    assert_eq!(read(folder.path(), "s1", &who_of(&Agent::Claude.options())), None, "another agent");
+    let who = who_of(Agent::Codex);
+    assert_eq!(read(folder.path(), "s1", who).as_deref(), Some("read-only"));
+    assert_eq!(read(folder.path(), "s2", who), None, "another session");
+    assert_eq!(read(elsewhere.as_path(), "s1", who), None, "another folder");
+    assert_eq!(read(folder.path(), "s1", who_of(Agent::Claude)), None, "another agent");
 }
