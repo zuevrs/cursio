@@ -67,6 +67,9 @@ pub mod rs_files;
 pub mod shapes;
 pub mod test_files;
 pub mod theme_files;
+/// What a look is, as values that two windows and two moments are compared by: the Terminal, the code and the chrome of a window, and what the component library paints with (the window tests that follow a look from one window to another).
+#[cfg(all(feature = "gui", feature = "offscreen"))]
+pub mod look_surfaces;
 /// A TIFF written by hand with as many directories as a test asks for (the sheets of a scan, the small copy and the picture of a camera's raw file).
 #[cfg(feature = "gui")]
 pub mod tiff_pages;

@@ -81,12 +81,29 @@ impl ThreadTheme {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The home that a page gets in a test that cannot reach the page before the file comes: the palette's door opens the settings itself when they are shut, and makes the page in the same call that
+    /// hands it the file (`SettingsView::give_new_pages_a_home`).
+    static HOME_OF_NEW_PAGES: std::cell::RefCell<Option<Places>> = std::cell::RefCell::new(None);
+}
+
 impl SettingsView {
     /// Where a theme is read against and added: this computer's places, or the home that a test gave the page.
     fn thread_theme_places(&self) -> Places {
+        let places = self.thread_theme.places.clone();
         #[cfg(test)]
-        assert!(self.thread_theme.places.is_some(), "a test that opens the sheet that adds a Thread theme gives the page a home of its own (`thread_theme_places_under`)");
-        self.thread_theme.places.clone().unwrap_or_else(Places::here)
+        let places = places.or_else(|| HOME_OF_NEW_PAGES.with(|home| home.borrow().clone()));
+        #[cfg(test)]
+        assert!(places.is_some(), "a test that opens the sheet that adds a Thread theme gives the page a home of its own (`thread_theme_places_under`, or `give_new_pages_a_home` when a door makes the page)");
+        places.unwrap_or_else(Places::here)
+    }
+
+    /// The home of the pages that a door makes in a test, for the one that starts with the settings shut: the page does not exist until the file comes, so it cannot be given its home first
+    /// (`thread_theme_places_under`). The test keeps the home until it ends.
+    #[cfg(test)]
+    pub(crate) fn give_new_pages_a_home(places: Places) {
+        HOME_OF_NEW_PAGES.with(|home| *home.borrow_mut() = Some(places));
     }
 
     /// The home that the sheet adds a theme to, for a test: folders of its own, so that no theme is written among the person's plugins. The window's tests give it to the page they open the sheet on, and

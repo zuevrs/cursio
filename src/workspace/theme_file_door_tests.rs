@@ -7,6 +7,7 @@
 use super::settings_toggle_tests::{Opened, opened, settings_open, settle};
 use super::theme_file_import_tests::MOONLIT;
 use crate::palette::Command;
+use crate::testkit::look_surfaces::{Library, Surfaces, library, paint_library, surfaces};
 use crate::testkit::theme_files::{small_file_with, snapshot};
 use crate::theme::custom::OwnList;
 use gpui_kit::TestAppContext;
@@ -43,9 +44,18 @@ fn colours_sheet_open(cx: &mut TestAppContext, o: &Opened) -> bool {
     o.shell.read_with(cx, |shell, _| shell.theme_editor_view().is_some())
 }
 
+/// What the window draws with on the Terminal, in the code and in the chrome, and what the component library, which paints its menus and the fields, has for it now.
+fn worn(cx: &mut TestAppContext, o: &Opened) -> (Surfaces, Library) {
+    let theme = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).theme);
+    (surfaces(&theme), library(cx))
+}
+
 #[gpui_kit::test]
 fn a_thread_theme_given_to_the_row_opens_the_settings_on_appearance_with_the_sheet_and_writes_nothing(cx: &mut TestAppContext) {
     let (files, _own) = folders("palette-door-thread-theme");
+    // The row opens the settings itself, so the page that it makes has its home of the test's own from the start, and no theme can be put among the person's plugins.
+    let home = crate::testkit::theme_files::home("palette-door-thread-theme-home");
+    crate::settings_ui::SettingsView::give_new_pages_a_home(home.places.clone());
     let o = opened(cx);
     let path = files.join("share.cursio-theme");
     std::fs::write(&path, small_file_with("left_out = [\"code\"]\n")).unwrap();
@@ -76,4 +86,48 @@ fn a_theme_of_vs_code_given_to_the_row_opens_the_sheet_over_the_window_and_keeps
     assert!(!settings_open(cx, &o), "and the settings were not opened for a file that is no Thread theme");
     assert_eq!(snapshot(&files), before, "nothing is kept as a look until the person saves it in the sheet, and nothing is written beside the file");
     assert_eq!(std::fs::read(&path).unwrap(), bytes, "and the file is as it was");
+}
+
+/// A file that is meant as a theme of VS Code and cannot be taken (cut short, a stray bracket, no colour that a look takes, no colours at all, no object) leaves every colour of the window as it was, on the Terminal, in
+/// the code, in the chrome and in the library that paints the menus and the fields; it opens no sheet, says which file it could not take, and writes nothing. A good file after them is looked at, and put away it leaves the
+/// same colours again.
+#[gpui_kit::test]
+fn files_that_cannot_be_taken_as_a_theme_of_vs_code_leave_every_colour_of_the_window_and_a_good_one_after_them_is_put_away_the_same(cx: &mut TestAppContext) {
+    let (files, _own) = folders("palette-door-unreadable");
+    let o = opened(cx);
+    // The library has the window's colours to start with, as the app leaves it when the window is dressed.
+    let own = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).theme);
+    paint_library(cx, &own);
+    let before = worn(cx, &o);
+    let unreadable: [(&str, &str); 5] = [
+        ("cut.jsonc", "// a theme\n{ \"name\": \"Cut\", \"colors\": { \"editor.background\": "),
+        ("loose.jsonc", "{ \"colors\": { \"editor.background\": \"#101010\", }, ] }"),
+        ("no-colour.jsonc", "// nothing that a look takes\n{ \"colors\": { \"tab.border\": \"#000000\", }, }"),
+        ("no-colors.jsonc", "{ /* the colours are not here */ \"name\": \"Plain\" }"),
+        ("numbers.json", "[1, 2, 3]"),
+    ];
+    for (name, text) in unreadable {
+        let path = files.join(name);
+        std::fs::write(&path, text).unwrap();
+        let on_disk = snapshot(&files);
+        give_the_row(cx, &o, path);
+        assert!(!colours_sheet_open(cx, &o), "{name}: no sheet is opened for a file that cannot be taken");
+        assert!(!settings_open(cx, &o), "{name}: and the settings are not brought forward");
+        let said = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).notice_text_for_test()).unwrap_or_default();
+        assert!(said.contains(name), "{name}: the window says which file it could not take: {said}");
+        assert_eq!(worn(cx, &o), before, "{name}: the Terminal, the code, the chrome and the library are as they were");
+        assert_eq!(snapshot(&files), on_disk, "{name}: nothing is written, and the file is as it was");
+    }
+    let good = files.join("moonlit.json");
+    std::fs::write(&good, MOONLIT).unwrap();
+    give_the_row(cx, &o, good);
+    assert!(colours_sheet_open(cx, &o), "a good file after them is looked at in the sheet");
+    let looked_at = worn(cx, &o);
+    assert_ne!(looked_at.0, before.0, "and the window wears its colours while it is looked at");
+    assert_ne!(looked_at.1, before.1, "the library paints with them too");
+    let sheet = o.shell.read_with(cx, |shell, _| shell.theme_editor_view()).expect("the sheet is open");
+    o.handle.update(cx, |_, _, cx| sheet.update(cx, |_, cx| cx.emit(crate::theme_editor_ui::ThemeEditorEvent::Close))).expect("the window is open");
+    settle(cx, &o);
+    assert!(!colours_sheet_open(cx, &o), "the sheet is put away");
+    assert_eq!(worn(cx, &o), before, "and the Terminal, the code, the chrome and the library are as they were before the first file");
 }

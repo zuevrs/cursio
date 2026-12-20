@@ -15,6 +15,8 @@ pub(super) struct Look {
     /// While the editor of a scheme is trying colours on: those colours. They are in no list of looks, so a window that is dressed again by the id it wears would find
     /// nothing under it and fall back to Cursio's own look (`Workspace::worn_scheme`). Set only together with `before`, and gone with it.
     tried: Option<Scheme>,
+    /// While the window tries colours on, picker or editor: the library's one theme is kept for it (`theme::hold_library`). Set with `before` and gone with it, and with the window.
+    library: Option<theme::LibraryHold>,
     /// Whether the window is asked to be Glass: the setting `interface_style` (and `glass`, which is kept equal to it). Whether a window can
     /// be glass at all is `theme::glass_supported`, and whether it is, with the system's Reduce transparency, `glassy`.
     pub(super) glass: bool,
@@ -46,6 +48,7 @@ impl Look {
             remembered: [schemes::CURSIO_DARK, schemes::CURSIO_LIGHT],
             before: None,
             tried: None,
+            library: None,
             glass,
             extended_palette: [false, false],
             display_p3: true,
@@ -112,6 +115,7 @@ impl Look {
     pub(super) fn settle(&mut self) {
         self.before = None;
         self.tried = None;
+        self.library = None;
     }
 
     /// Whether the picker is trying a scheme on now: the window wears what is only tried, and Escape puts the first back.
@@ -142,6 +146,12 @@ impl Look {
         self.tried = Some(*colours);
     }
 
+    /// The window is about to wear what it only tries on, as the picker or the editor asks: the library's one theme is kept for it until it stops (`settle`, `put_back`), whatever
+    /// another window is dressed in meanwhile.
+    pub(super) fn hold_library(&mut self, window: gpui_kit::EntityId, cx: &mut gpui_kit::App) {
+        self.library = Some(theme::hold_library(window, cx));
+    }
+
     /// The colours that the editor is trying on, when the window wears them (`worn` is the id of what it wears): the id is asked, so that colours that were tried and have
     /// been put over since by another look are never taken for the look that is on the window.
     pub(super) fn colours_worn(&self, worn: &str) -> Option<Scheme> {
@@ -153,6 +163,7 @@ impl Look {
     pub(super) fn put_back(&mut self, worn: &str) -> Option<&'static Scheme> {
         let before = self.before.take()?;
         self.tried = None;
+        self.library = None;
         if worn == before { None } else { schemes::find(before) }
     }
 
@@ -265,9 +276,12 @@ impl Workspace {
         self.ship_dress(cx);
         self.plugin_dress(cx);
         self.fields_dress(theme, cx);
-        theme::apply_component_theme(&theme, cx);
-        crate::controls::tune(cx);
-        theme::sync_scrollbar_motion(cx);
+        // The library has one theme for the whole process: a window that is dressed again while another one tries colours on (the picker, the sheet) leaves it in the colours of that one (`hold_library`).
+        if theme::library_is_open_to(cx.entity_id(), cx) {
+            theme::apply_component_theme(&theme, cx);
+            crate::controls::tune(cx);
+            theme::sync_scrollbar_motion(cx);
+        }
         #[cfg(target_os = "macos")]
         crate::macos::set_appearance(window, theme.appearance, theme.tint);
         // Windows: the material and the tone that the system draws behind the window go with the look (Mica is light or dark by the window's own word, which is not the system's).
@@ -417,6 +431,7 @@ impl Workspace {
             return;
         };
         self.look.try_on(self.theme.scheme);
+        self.look.hold_library(cx.entity_id(), cx);
         if self.theme.scheme != scheme.id {
             self.set_scheme(scheme, window, cx);
         }
@@ -445,6 +460,12 @@ impl Workspace {
     /// The settings are not pointed at any look now: the look the window wore before one was tried on is back. Nothing happens where none was tried.
     pub fn untry_choice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.end_preview(window, cx);
+    }
+
+    /// The window lets go of the library's theme while it still tries colours on, as every window did before there was a hold: for the tests that show what the hold is for.
+    #[cfg(test)]
+    pub(crate) fn let_go_of_library(&mut self) {
+        self.look.library = None;
     }
 
     /// What is saved as the look: the scheme that is in use, and not one the picker is only trying.
