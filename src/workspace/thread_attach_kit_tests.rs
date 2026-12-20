@@ -191,6 +191,28 @@ impl StandIn {
         Some(Reached { pane, folder: up.folder, session: up.session, heard })
     }
 
+    /// `receives` for an agent that answers with the history it has behind it: the answer says how many messages its session had heard before this one, which was the first of them, and the
+    /// folder it works in. It is told in the Thread of `pane` and kept in the session, so that a program that opens the session again tells it again, as an agent does. What the stand-in
+    /// knew at that moment; None where nothing is up in the pane.
+    pub fn answers(&self, cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, words: &str) -> Option<Reached> {
+        let reached = self.receives(pane, words)?;
+        let answer = Self::echo(&reached);
+        if let Some(turns) = self.memory.borrow_mut().get_mut(&reached.session)
+            && let Some(last) = turns.last_mut()
+        {
+            last.1 = answer.clone();
+        }
+        let terminal = cx.update(|cx| workspace.read(cx).panes[&pane].terminal.clone());
+        self.tell_in(cx, &terminal, &Self::turn(words, &answer, &[]));
+        Some(reached)
+    }
+
+    /// What an answer of `answers` says of the history behind it.
+    pub fn echo(reached: &Reached) -> String {
+        let before = &reached.heard[..reached.heard.len().saturating_sub(1)];
+        format!("history: {} before, the first was {:?}, working in {}", before.len(), before.first().map(String::as_str).unwrap_or(""), reached.folder.display())
+    }
+
     /// The events are told to the program as its engine would tell them.
     fn tell_in(&self, cx: &mut TestAppContext, terminal: &Entity<Terminal>, events: &[Event]) {
         cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(events, cx)));

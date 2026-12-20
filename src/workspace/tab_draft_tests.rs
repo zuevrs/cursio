@@ -448,7 +448,7 @@ fn unavailable() -> Vec<Unavailable> {
         },
         Unavailable {
             state: "being moved to another project",
-            make: |ws| ws.panes.get_mut(&BACK).expect("the pane").attaching = Some(thread_attach::Attaching { token: 1, candidate: None }),
+            make: |ws| ws.panes.get_mut(&BACK).expect("the pane").attaching = Some(thread_attach::Attaching { token: 1, candidate: None, picked: PathBuf::new() }),
             undo: |ws| ws.panes.get_mut(&BACK).expect("the pane").attaching = None,
             reason: Reason::DropThreadBusy,
         },

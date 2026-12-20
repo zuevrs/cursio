@@ -309,20 +309,31 @@ fn a_broken_link_to_the_new_program_is_given_up_and_the_thread_stays(cx: &mut Te
     assert_eq!(note_of(cx, &scene.workspace, scene.pane).map(|(text, _)| text), Some(Refusal::LostLink.words("Codex", "")));
 }
 
+// Mended to the new fact (it said that a second pick while the first goes on is refused with a line that names no project): a pick of the SAME project again is no second move and says what is going on,
+// and a pick of ANOTHER project takes the place of the first, whose program is ended, so that the person's last word is the project the Thread goes on in.
 #[gpui_kit::test]
-fn a_second_pick_while_the_first_goes_on_is_refused_and_begins_no_second_program(cx: &mut TestAppContext) {
+fn a_pick_of_the_same_project_again_is_no_second_move_and_a_pick_of_another_takes_the_place_of_the_first(cx: &mut TestAppContext) {
     let scene = scene(cx, "attach-twice", "Codex");
+    let home = crate::procinfo::home();
+    let opening = |project: &Path| tr_f!("Opening this Thread in {project}\u{2026}", project = crate::projects::shown(project, home.as_deref()));
     asked_since_last();
-    let (begun, terminal) = pick(cx, &scene, &scene.project).expect("a program was begun");
+    let (begun, _terminal) = pick(cx, &scene, &scene.project).expect("a program was begun");
     assert_eq!(asked_since_last().started, vec![begun]);
-    let again = pick(cx, &scene, &scene.other).expect("the first program is still the one that is waited for");
+    let again = pick(cx, &scene, &scene.project).expect("the first program is still the one that is waited for");
     assert_eq!(again.0, begun, "it is the same program");
-    assert_eq!(asked_since_last(), Asked::default(), "no second program was begun");
-    assert_eq!(note_of(cx, &scene.workspace, scene.pane).map(|(text, _)| text), Some(Refusal::Busy.words("Codex", "")));
-    // The first one is the move that goes on, into the first project.
-    scene.stand_in.comes_up_in(cx, &terminal, begun, &Way::Follows).expect("up");
+    assert_eq!(asked_since_last(), Asked::default(), "no second program was begun, and the first was not ended");
+    assert_eq!(note_of(cx, &scene.workspace, scene.pane), Some((opening(&scene.project), false)), "the pane says which project is opening");
+    // The other project, picked last, is the move that goes on.
+    let (second, terminal) = pick(cx, &scene, &scene.other).expect("a program was begun for the project that was picked last");
+    assert_ne!(second, begun, "a program of its own");
+    let asked = asked_since_last();
+    assert_eq!(asked.started, vec![second], "one program was begun for it: {asked:?}");
+    assert!(asked.closed.contains(&begun), "the program of the first pick was ended: {asked:?}");
+    assert_eq!(note_of(cx, &scene.workspace, scene.pane), Some((opening(&scene.other), false)), "and the pane says the project that is opening now");
+    scene.stand_in.comes_up_in(cx, &terminal, second, &Way::Follows).expect("up");
     look(cx, 3);
-    assert_eq!(folder_of(cx, &scene.workspace, begun), Some(scene.project.clone()));
+    assert_eq!(folder_of(cx, &scene.workspace, second), Some(scene.other.clone()), "the Thread went on in the project that was picked last");
+    assert_eq!(StandIn::marked_in(&scene.project).len() + StandIn::marked_in(&scene.other).len(), 0, "and nothing was sent by itself to either");
 }
 
 #[gpui_kit::test]
@@ -688,3 +699,7 @@ fn a_grouping_that_the_tab_was_given_for_another_project_does_not_hold_it_where_
 // The proofs that the move is a real one for the program (its folder, its past, its next message) and what the move refuses on the way.
 #[path = "thread_attach_proof_tests.rs"]
 mod proof;
+
+// The move through the changes of mind that a person has on the way (a page that is left, a pick that is given up for another, a try that fails and is tried again), and what the move does to the access.
+#[path = "thread_attach_replay_tests.rs"]
+mod replay;

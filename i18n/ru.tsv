@@ -11072,7 +11072,6 @@ That folder belongs to a Thread of no project: choose a project	Эта папк�
 {agent} did not show what was said before in {project}: the Thread stays where it was	{agent} не показал, что говорилось раньше, в {project}: Тред остался там, где был
 {agent} did not come up in {project} in time: the Thread stays where it was	{agent} не запустился в {project} вовремя: Тред остался там, где был
 The link to the agent broke: the Thread stays where it was	Связь с агентом оборвалась: Тред остался там, где был
-A project is being opened for this Thread already	Для этого Треда уже открывается проект
 This Thread went back to an earlier agent, which keeps its rows apart: it cannot go on in a project	Этот Тред вернулся к прежнему агенту, который хранит свои строки отдельно: продолжить в проекте нельзя
 Continue {tab} in a project	Продолжить {tab} в проекте
 Opening this Thread in {project}…	Открываем этот Тред в {project}…

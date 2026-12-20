@@ -83,8 +83,6 @@ pub(super) enum Refusal {
     TooSlow,
     /// The link to the program broke.
     LostLink,
-    /// A move is under way for this Thread already.
-    Busy,
     /// The Thread was begun by a return to an agent that it had, which holds its rows apart: they are not told again, so they cannot be told in another folder.
     WentBack,
 }
@@ -116,7 +114,6 @@ impl Refusal {
             Refusal::NotShown => tr_f!("{agent} did not show what was said before in {project}: the Thread stays where it was", agent = agent, project = project),
             Refusal::TooSlow => tr_f!("{agent} did not come up in {project} in time: the Thread stays where it was", agent = agent, project = project),
             Refusal::LostLink => tr!("The link to the agent broke: the Thread stays where it was").to_string(),
-            Refusal::Busy => tr!("A project is being opened for this Thread already").to_string(),
             Refusal::WentBack => tr!("This Thread went back to an earlier agent, which keeps its rows apart: it cannot go on in a project").to_string(),
         }
     }
@@ -359,6 +356,8 @@ pub(super) struct Attaching {
     pub token: u64,
     /// The program that is coming up in it, once it is made, with the number the server knows it by: it is no pane of the window, and the old one is the Thread, until it takes its place.
     pub candidate: Option<(PaneId, Entity<Terminal>)>,
+    /// The project that was picked for it, as the page gave it: a pick of the same one again is the move that is under way, and a pick of another takes its place.
+    pub picked: PathBuf,
 }
 
 /// The new program, made and begun apart from the panes of the window.
@@ -421,15 +420,12 @@ impl Workspace {
     }
 
     /// `Continue in project…` was chosen for the tab `tab` (its menu, or the palette's line): the Thread is judged, and a Thread that cannot go on says why in words, before anything opens or is
-    /// changed. A Thread that can is shown the projects it could go on in.
+    /// changed. A Thread that can is shown the projects it could go on in, also while a move is under way for it: a person who picked the wrong project meanwhile has this page to say so, and
+    /// the pick that comes last is the move (`continue_in_project`).
     pub(super) fn begin_continue_in_project(&mut self, tab: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(standing) = self.thread_standing(tab, cx) else { return };
         if let Err(why) = standing.judge() {
             self.say_why(standing.pane, why.words(&standing.who, ""), true, cx);
-            return;
-        }
-        if self.panes.get(&standing.pane).is_some_and(|held| held.attaching.is_some()) {
-            self.say_why(standing.pane, Refusal::Busy.words(&standing.who, ""), true, cx);
             return;
         }
         self.open_continue_page(tab, window, cx);
@@ -472,16 +468,24 @@ impl Workspace {
                 return;
             }
         };
-        // A second pick while the first is under way is no second move.
-        if self.panes.get(&pane).is_some_and(|held| held.attaching.is_some()) {
-            self.say_why(pane, Refusal::Busy.words(&who, &shown), true, cx);
+        // The project that is opening is the one that was picked again: it is no second move, and nothing is begun.
+        if self.panes.get(&pane).and_then(|held| held.attaching.as_ref()).is_some_and(|under_way| under_way.picked == picked) {
+            self.say_opening(pane, &shown, cx);
             return;
+        }
+        // Another project was picked while the program for the first comes up: a Thread goes on in one project, and the person's last word is the one they mean. The first move is given up
+        // and its program is ended; the one that is waited for from here on is this pick's, and the old Thread is the Thread until that one has proved itself (a late word of the first
+        // program finds its move gone, `attempt_is`).
+        if let Some(under_way) = self.panes.get_mut(&pane).and_then(|held| held.attaching.take())
+            && let Some((_, candidate)) = under_way.candidate
+        {
+            candidate.update(cx, |terminal, _| terminal.close());
         }
         let token = ATTEMPTS.fetch_add(1, Ordering::Relaxed) + 1;
         if let Some(held) = self.panes.get_mut(&pane) {
-            held.attaching = Some(Attaching { token, candidate: None });
+            held.attaching = Some(Attaching { token, candidate: None, picked: picked.clone() });
         }
-        self.say_why(pane, tr_f!("Opening this Thread in {project}\u{2026}", project = shown), false, cx);
+        self.say_opening(pane, &shown, cx);
         let from = stamp.folder.clone();
         let looking = picked.clone();
         cx.spawn_in(window, async move |this, cx| {
@@ -516,6 +520,17 @@ impl Workspace {
             }
         })
         .detach();
+    }
+
+    /// What the pane says while the program for the project comes up: words that only tell, with no mark (a tick would say that it was done). They stay for as long as the move can go on and not for the
+    /// few seconds of a word of this kind: a program that is slow to open the session is waited for up to `UP_WITHIN`, and the person who looks at the Thread meanwhile has to see that it is on its way, and
+    /// to which project. They go with the move, whichever way it ends: the Thread that takes the place of the old one is a pane of its own, and where the move is given up the words that say why take their place.
+    fn say_opening(&mut self, pane: PaneId, project: &str, cx: &mut Context<Self>) {
+        let words = tr_f!("Opening this Thread in {project}\u{2026}", project = project);
+        self.say_note(pane, words, false, UP_WITHIN + TROUBLED, true, cx);
+        if let Some(note) = self.panes.get_mut(&pane).and_then(|held| held.note.as_mut()) {
+            note.plain = true;
+        }
     }
 
     /// Makes the new program, in the folder that was chosen and asked for the session of the Thread, apart from the panes of the window.
@@ -993,7 +1008,7 @@ mod tests {
             Refusal::OtherComputer, Refusal::HasProject, Refusal::NothingSaid, Refusal::Ended, Refusal::NotUp, Refusal::NoSession, Refusal::FiledByFolder, Refusal::NotChecked,
             Refusal::AtWork, Refusal::Asking, Refusal::Waiting, Refusal::Changing, Refusal::Changed, Refusal::TargetGone, Refusal::NotAFolder, Refusal::SameFolder,
             Refusal::ScratchTarget, Refusal::NotOpened, Refusal::OtherSession, Refusal::OtherFolder, Refusal::NotShown, Refusal::TooSlow, Refusal::LostLink,
-            Refusal::Busy, Refusal::WentBack,
+            Refusal::WentBack,
         ];
         for why in all {
             assert!(!why.words("Codex", "~/app").trim().is_empty(), "{why:?}");
