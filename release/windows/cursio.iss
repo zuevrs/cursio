@@ -81,8 +81,9 @@ Source: "{#Source}\Read me first.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\cursio.cmd"; DestDir: "{app}"; Flags: ignoreversion
 ; What a double-click starts. It is the same for every build, as the launcher is: it reads the pointer.
 Source: "{#Source}\cursio-launch.exe"; DestDir: "{app}"; Flags: ignoreversion
-; The pointer is the last file: until it is written the build that was current still is, so a setup that stops half way leaves what ran.
-Source: "{#Source}\current"; DestDir: "{app}"; Flags: ignoreversion
+; The pointer is the last file: until it is written the build that was current still is, so a setup that stops half way leaves what ran. What was current is kept as `previous` right before the
+; pointer is replaced (BeforeInstall), and not at the start of the setup: a setup that stops before its last file (a scanner that holds a file, a full disk, a power cut) leaves `previous` as it was.
+Source: "{#Source}\current"; DestDir: "{app}"; Flags: ignoreversion; BeforeInstall: KeepPrevious
 
 [Icons]
 Name: "{autoprograms}\Cursio"; Filename: "{app}\cursio-launch.exe"; WorkingDir: "{%USERPROFILE}"; IconFilename: "{app}\cursio-launch.exe"; AppUserModelID: "dev.cursio.terminal"
@@ -119,15 +120,20 @@ Filename: "{app}\cursio-launch.exe"; Description: "Start Cursio"; WorkingDir: "{
 Filename: "{app}\cursio.cmd"; Parameters: "--kill-server"; WorkingDir: "{%USERPROFILE}"; Flags: runhidden skipifdoesntexist; RunOnceId: "EndSessionServer"
 
 [Code]
-// A folder without the backslash that ends it, so that two ways of writing one folder are the same.
+// Where a letter of a string is read, the check that there is one is an `if` of its own and not the left side of an `and`: the manual of Inno Setup does not say that the right side is left
+// unread when the left one is false, and the reading of a letter that is not there stops the setup (or the uninstaller) with an error.
+
+// A folder without the backslash that ends it, so that two ways of writing one folder are the same ('' stays '').
 function Plain(Folder: String): String;
 begin
   Result := Folder;
-  if (Length(Result) > 3) and (Result[Length(Result)] = '\') then
-    Delete(Result, Length(Result), 1);
+  if Length(Result) > 3 then
+    if Result[Length(Result)] = '\' then
+      Delete(Result, Length(Result), 1);
 end;
 
-// What was current before this setup is what going back goes to: `previous`, written as win_install writes it (the build and a line end).
+// What was current before this setup is what going back goes to: `previous`, written as win_install writes it (the build and a line end). It is called right before the pointer is replaced (the
+// BeforeInstall of that row, the last file), so a setup that stops before then has not touched `previous`, and one that stops after has the pointer on the new build.
 procedure KeepPrevious;
 var
   Lines: TArrayOfString;
@@ -221,8 +227,9 @@ begin
   if not RegQueryStringValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Cursio', Command) then
     exit;
   Command := Trim(Command);
-  if (Command <> '') and (Command[1] = '"') then
-    Delete(Command, 1, 1);
+  if Command <> '' then
+    if Command[1] = '"' then
+      Delete(Command, 1, 1);
   Folder := Plain(ExpandConstant('{app}')) + '\';
   if CompareText(Copy(Command, 1, Length(Folder)), Folder) <> 0 then
     exit;
@@ -243,8 +250,6 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if CurStep = ssInstall then
-    KeepPrevious;
   if CurStep = ssPostInstall then
   begin
     if WizardIsTaskSelected('path') then

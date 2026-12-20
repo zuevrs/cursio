@@ -4,7 +4,7 @@
 //! person chose, and the start that held itself back goes on from that: as usual (the card was closed), once without plugins and without the saved tabs (`safe`), back to the build before this one where one was checked
 //! and the person asks for it (`back`), or not at all (Quit). Nothing is rolled back, replaced or deleted by itself, and nothing that the person saved is read or written while the card is up.
 
-mod back;
+pub(crate) mod back;
 mod choice;
 mod safe;
 mod window;

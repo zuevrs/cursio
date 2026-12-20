@@ -129,10 +129,14 @@ fn a_second_setup_keeps_what_was_current_as_previous_in_the_way_win_install_writ
     assert!(text.contains(&format!("LoadStringsFromFile(ExpandConstant('{{app}}\\{CURRENT}')")));
     assert!(text.contains(&format!("SaveStringToFile(ExpandConstant('{{app}}\\{PREVIOUS}'), Old + #13#10, False)")), "the build and a line end of Windows, as pointer_text has it");
     assert_eq!(pointer_text("0.1.0-alpha.1").as_deref(), Some("0.1.0-alpha.1\r\n"));
-    // It is kept before any file is written (the pointer is still the old one then), and the PATH after (the folder is there).
-    let install = text.find("if CurStep = ssInstall then\n    KeepPrevious;").expect("KeepPrevious runs at ssInstall");
-    let post = text.find("if CurStep = ssPostInstall then").expect("the PATH and the Git look run at ssPostInstall");
-    assert!(install < post);
+    // It is kept right before the pointer is replaced (the pointer is still the old one then), and not at the start of the setup: a setup that stops before its last file would leave `previous` and
+    // `current` naming one build, and the window would be told that no earlier build is kept (`setup_model_tests` cuts a setup off at every step and asks the program's own rule). The PATH is after
+    // (the folder is there).
+    let rows: Vec<Vec<(String, String)>> = section(&text, "Files").iter().map(|line| line.trim()).filter(|line| line.starts_with("Source:")).map(params).collect();
+    let pointer = rows.iter().find(|row| param(row, "Source") == Some(format!("{{#Source}}\\{CURRENT}").as_str())).expect("a row for the pointer");
+    assert_eq!(param(pointer, "BeforeInstall"), Some("KeepPrevious"));
+    assert!(!text.contains("if CurStep = ssInstall then"), "nothing is done at the start of the setup that a stop before the pointer leaves behind");
+    assert!(text.contains("if CurStep = ssPostInstall then"), "the PATH and the Git look run at ssPostInstall");
     // The build that is installed again is not its own predecessor.
     assert!(text.contains("(Old = '{#Version}')"));
 }

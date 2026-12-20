@@ -44,3 +44,8 @@ mod setup_build_tests;
 // The script that writes down what a setup program may change and what it must leave alone (`release/windows/check_install.ps1`), and the page of steps that uses it.
 // (Both files have `tests` in their names: they start programs, and the table of the programs that Cursio starts reads a file without it as the program's.)
 mod install_check_tests;
+// The setup program told as stories over a PC in memory (no setup, registry, installation or shell is run): the script is read by the rows and the code that it has (`pascal_script` runs the `[Code]`
+// section), and what a window of Cursio would be told of the folder that the setup leaves is asked of the code of the program.
+mod pascal_script;
+mod setup_model;
+mod setup_model_tests;
