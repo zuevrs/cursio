@@ -10,6 +10,10 @@
 //!   call came from (the agent) is set beside the other programs that the engine started and that are of its own kind: leaders of a group of their own, with the same name. If one of them
 //!   began after it, or in the same second, the one that asks cannot be told from the agent that runs now and is refused. The later one is never refused for an earlier one, so the agent that
 //!   runs is served as soon as the other is gone. Where the system says too little (`Kin::facts`) or no engine is found on the way (a tool in the engine's own process), nothing is told apart.
+//!
+//! What this rests on: every program that an engine starts in a group of its own is an agent's (a command that an agent asks the engine's terminal to run would be one too, but no real
+//! agent is offered it: `acp::engine::client_terminal`), and any other the engine starts has another name or leads no group. What it cannot reach: an agent that a Thread took ready from
+//! a holder (`acp::warm`) runs under the holder, which the window started, so its programs reach no pane through their parents and are refused as programs that no pane started.
 
 /// How far up the programs are followed: a tool of an agent is a handful of programs under the pane's own, and a chain longer than this is not one.
 const MOST_UP: usize = 64;
