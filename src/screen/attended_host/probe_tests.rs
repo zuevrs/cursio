@@ -186,7 +186,7 @@ impl Lent for Late {
 }
 
 fn server_over(late: &Arc<Late>) -> Server {
-    let window: Arc<dyn Lent> = Arc::clone(late);
+    let window: Arc<dyn Lent> = Arc::<Late>::clone(late);
     Server::new(&Options::default(), Box::new(Quiet)).with_window(Some(window))
 }
 
