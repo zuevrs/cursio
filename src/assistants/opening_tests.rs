@@ -145,3 +145,33 @@ fn what_was_tied_on_one_account_is_not_used_on_another() {
     let resumed = plan(&read, &id, "", &one, &Facts::default());
     assert!(matches!(&resumed, Opening::Resume { conversation, binding, .. } if conversation == "conv-home" && *binding == home), "{resumed:?}");
 }
+
+#[test]
+fn returning_to_an_older_project_survives_restart_and_a_failed_save_leaves_no_empty_tie() {
+    let a = folder("return-a");
+    let b = folder("return-b");
+    let path = place("return-project");
+    let store = store_at(&path);
+    let id = made(&store, "codex", &a);
+    store.allow_folder(&id, store.read().get(&id).unwrap().revision, &b).unwrap();
+    let healthy = health("codex", signed_in());
+    let facts = Facts { health: Some(&healthy), ..Facts::default() };
+    let identity = who("codex", "work");
+    let Opening::Begin { cleared: first, .. } = plan(&store.read(), &id, "", &a, &facts) else { panic!("first project") };
+    let one = remember(&store, &id, &first, &identity, "first").unwrap();
+    let Opening::Begin { cleared: second, .. } = plan(&store.read(), &id, "", &b, &facts) else { panic!("second project") };
+    assert!(remember(&store, &id, &second, &identity, "first").is_err());
+    assert_eq!(store_at(&path).read().get(&id).unwrap().bindings.len(), 1);
+    remember(&store, &id, &second, &identity, "second").unwrap();
+    let last = || {
+        let saved = store_at(&path).read();
+        let root = super::opening::last_folder(saved.get(&id).unwrap()).unwrap();
+        let Opening::Resume { conversation, .. } = plan(&saved, &id, "", root, &facts) else { panic!("resume") };
+        conversation
+    };
+    assert_eq!(last(), "second");
+    super::opening::visited(&store, &id, &one).unwrap();
+    assert_eq!(last(), "first");
+    store.revoke_project(&id, store.read().get(&id).unwrap().revision, &first.project).unwrap();
+    assert_eq!(last(), "second");
+}

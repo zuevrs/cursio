@@ -36,6 +36,7 @@ const LOOK: Duration = Duration::from_secs(1);
 
 /// A Thread that was begun for an assistant and whose agent has not said its conversation yet.
 struct Pending {
+    retry: bool,
     pane: PaneId,
     id: AssistantId,
     cleared: Cleared,
@@ -72,7 +73,7 @@ pub(super) enum Act {
     Front(PaneId),
     /// The agent goes back to the conversation that the assistant's tie names, in the Project's folder. Where the agent is one that the person wrote as an entry of their own, `line` is the way back
     /// that the entry makes (`catalogue::Entry::resume_line`) and the only one that is run; none is the agent's own way (`Product::resume_pane`).
-    Resume { name: String, past: crate::sessions::Past, line: Option<String> },
+    Resume { id: AssistantId, binding: BindingId, name: String, past: crate::sessions::Past, line: Option<String> },
     /// A new conversation begins with the agent that it talks with (and its model where it has one), in the Project's folder.
     Begin { name: String, id: AssistantId, entry: catalogue::Entry, line: String, cleared: Cleared, talks: Seat },
     /// It was put away: it is brought back, and nothing opens.
@@ -473,14 +474,7 @@ impl Workspace {
         if let Some(here) = here.as_ref().filter(|here| roots.iter().any(|root| root == *here)) {
             return Some(here.clone());
         }
-        let tied = one
-            .bindings
-            .iter()
-            .filter(|binding| binding.is_active() && binding.part == Part::Talks)
-            .filter_map(|binding| one.allowed.iter().find(|allowed| allowed.project == binding.project))
-            .map(|allowed| PathBuf::from(&allowed.root))
-            .next();
-        tied.or_else(|| roots.into_iter().next())
+        opening::last_folder(one).map(Path::to_path_buf).or_else(|| roots.into_iter().next())
     }
 
     /// What a press on an assistant comes to, decided from what the window holds. Nothing is started, opened or written here, so that looking at the assistants costs no agent, and a test reads
@@ -522,7 +516,7 @@ impl Workspace {
                 Act::Repair { words, id, next: blocked.next, key }
             }
             Opening::Stopped(other) => Act::Refuse(refused_words(&other, &one.name, &lines::agent_name(&key))),
-            Opening::Resume { cleared, conversation, .. } => {
+            Opening::Resume { cleared, conversation, binding, .. } => {
                 if let Some(holder) = self.holder_of_session(PaneId::MAX, &conversation, cx) {
                     return Act::Front(holder.pane);
                 }
@@ -548,7 +542,7 @@ impl Workspace {
                             archived: false,
                             named: true,
                         };
-                        Act::Resume { name: one.name.clone(), past, line }
+                        Act::Resume { id, binding, name: one.name.clone(), past, line }
                     }
                     None => Act::Refuse(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name)),
                 }
@@ -579,7 +573,18 @@ impl Workspace {
                 self.nav_go(false, window, cx);
                 Said::Went
             }
-            Act::Front(pane) => self.go_to_pane(pane, window, cx),
+            Act::Front(pane) => {
+                let said = self.go_to_pane(pane, window, cx);
+                if matches!(said, Said::Went) {
+                    if let Some(waiting) = self.assistants.pending.iter_mut().find(|waiting| waiting.pane == pane) {
+                        waiting.retry = false;
+                        self.assistant_thread_told(pane, cx);
+                    } else if let Some(Of { assistant, binding: Some(binding), .. }) = self.tie_of_pane(pane, &self.assistants.store.read(), cx) {
+                        self.assistant_visited(&assistant, &binding, cx);
+                    }
+                }
+                said
+            }
             Act::Restore { id, revision } => {
                 self.restore_assistant(&id, revision, cx);
                 Said::Shown
@@ -616,10 +621,11 @@ impl Workspace {
                 said
             }
             Act::Refuse(words) => self.assistant_cannot(words, cx),
-            Act::Resume { name, past, line } => {
+            Act::Resume { id, binding, name, past, line } => {
                 let blank = self.blank_tab_in_front(cx);
                 match self.resume_found_with(&past, line, true, false, window, cx) {
                     Some(_) => {
+                        self.assistant_visited(&id, &binding, cx);
                         self.name_front_tab(&name);
                         self.let_blank_tab_go(blank, window, cx);
                         Said::Opened
@@ -633,13 +639,21 @@ impl Workspace {
                     Some(pane) => {
                         self.name_front_tab(&name);
                         let who = Identity { host: String::new(), agent: talks.agent.clone(), account: String::new() };
-                        self.assistants.pending.push(Pending { pane, id, cleared, who });
+                        self.assistants.pending.push(Pending { retry: false, pane, id, cleared, who });
                         self.let_blank_tab_go(blank, window, cx);
                         Said::Opened
                     }
                     None => self.assistant_cannot(tr_f!("{name} could not be opened", name = name), cx),
                 }
             }
+        }
+    }
+
+    fn assistant_visited(&mut self, id: &AssistantId, binding: &BindingId, cx: &mut Context<Self>) {
+        if let Err(fault) = opening::visited(&self.assistants.store, id, binding) {
+            self.say_here(fault.to_string(), true, cx);
+        } else {
+            self.assistants.forget();
         }
     }
 
@@ -704,8 +718,18 @@ impl Workspace {
     pub(super) fn assistant_thread_told(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         let Some(at) = self.assistants.pending.iter().position(|waiting| waiting.pane == pane) else { return };
         let Some(session) = self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).session().map(str::to_string)) else { return };
-        let waiting = self.assistants.pending.remove(at);
-        match opening::remember(&self.assistants.store, &waiting.id, &waiting.cleared, &waiting.who, &session) {
+        let waiting = &self.assistants.pending[at];
+        if waiting.retry {
+            return;
+        }
+        let saved = opening::remember(&self.assistants.store, &waiting.id, &waiting.cleared, &waiting.who, &session);
+        // Retry a disk failure on an explicit return, never on every change in a streaming Thread.
+        if matches!(saved, Err(crate::assistants::Fault::Disk(_))) {
+            self.assistants.pending[at].retry = true;
+        } else {
+            self.assistants.pending.remove(at);
+        }
+        match saved {
             Ok(_) => {
                 self.assistants.forget();
                 cx.notify();
@@ -737,7 +761,7 @@ impl Workspace {
             && let Ok(cleared) = one.check_use("", &folder)
         {
             let who = Identity { host: String::new(), agent: one.seat_for(Part::Talks).agent.clone(), account: String::new() };
-            self.assistants.pending.push(Pending { pane, id: one.id.clone(), cleared, who });
+            self.assistants.pending.push(Pending { retry: false, pane, id: one.id.clone(), cleared, who });
         }
         self.assistants.forget();
         cx.notify();

@@ -81,7 +81,29 @@ pub fn start_over(store: &Store, id: &AssistantId, binding: &BindingId) -> Resul
 /// Ties the Thread that an assistant was opened as to the assistant, once the agent has said its conversation: who the Thread ran as (`who`) and the conversation it named. The same Thread again
 /// changes nothing. A Thread of another account than the one the assistant was bound to for here ends that binding and begins a new one with nothing of the old (`Snapshot::bind`).
 pub fn remember(store: &Store, id: &AssistantId, cleared: &Cleared, who: &Identity, conversation: &str) -> Result<BindingId, Fault> {
-    let binding = store.bind(id, Part::Talks, &cleared.project, who)?;
-    store.attach_conversation(id, &binding, conversation)?;
-    Ok(binding)
+    store.change(|snapshot, now| {
+        let binding = snapshot.bind(id, Part::Talks, &cleared.project, who, now)?;
+        snapshot.attach_conversation(id, &binding, conversation)?;
+        Ok(binding)
+    })
+}
+
+/// Only named conversations in Projects that are still allowed can be resumed outside a Project.
+pub fn last_folder(one: &super::record::Assistant) -> Option<&Path> {
+    one.bindings.iter().rev()
+        .filter(|tie| tie.is_active() && tie.part == Part::Talks && tie.conversation.is_some())
+        .find_map(|tie| one.allowed.iter().find(|place| place.project == tie.project))
+        .map(|place| Path::new(&place.root))
+}
+
+/// New ties are appended. Keep a conversation opened again last too, without changing its identity or creation time.
+pub fn visited(store: &Store, id: &AssistantId, binding: &BindingId) -> Result<(), Fault> {
+    store.change(|snapshot, _| {
+        let Some(one) = snapshot.assistants.iter_mut().find(|one| &one.id == id && one.is_active()) else { return Err(Fault::Unknown(id.clone())) };
+        if let Some(at) = one.bindings.iter().position(|tie| &tie.id == binding && tie.is_active() && tie.part == Part::Talks) {
+            let recent = one.bindings.remove(at);
+            one.bindings.push(recent);
+        }
+        Ok(())
+    })
 }
