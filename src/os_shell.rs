@@ -658,8 +658,9 @@ pub fn through_cmd_in(shell: &Path, line: &str, found: impl Fn(&str) -> Option<P
 /// The line that starts a program in a pane, as the shell of the pane needs it said: `through_cmd_for` where the program is a shim of npm, and the call operator in front of a line that
 /// begins in quotes. PowerShell reads such a line as a string and then words that are no command (`"C:\Program Files\x\agent.exe" --acp`: `Unexpected token '--acp'`), and a program that
 /// is named by a path with a space in it is typed so (`catalogue::shell_word_on`, or the person's own line); `&` makes it the command it was written as (`limits::spelt_for`). Every other
-/// line, and every other shell, is read as it is.
-#[cfg(any(windows, test))]
+/// line, and every other shell, is read as it is. This is the line for a folder that holds nothing of the names that it is asked about: a pane and a setup are given `launch_line`, for the folder
+/// that they start in, so only a test asks for this one.
+#[cfg(test)]
 pub fn start_line_for(shell: &Path, line: &str, found: impl Fn(&str) -> Option<PathBuf>) -> String {
     start_line_in_folder(shell, line, found, |_| false)
 }
@@ -669,6 +670,143 @@ pub fn start_line_for(shell: &Path, line: &str, found: impl Fn(&str) -> Option<P
 #[cfg(any(windows, test))]
 pub fn start_line_in_folder(shell: &Path, line: &str, found: impl Fn(&str) -> Option<PathBuf>, held: impl Fn(&str) -> bool) -> String {
     crate::limits::spelt_for(shell, &through_cmd_in(shell, line, found, held))
+}
+
+/// Why a line that starts a program is not typed or run: nothing of it is, and whoever asked for it says why (`why`).
+#[cfg(any(windows, test))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// The folder that the line is run in holds a program of the name of an agent, and none of that name is in the folders of the search: `cmd` would run the file of the folder, which nobody chose.
+    NoneChosen(String),
+    /// The program that was chosen is at a path that `cmd` has no spelling of: one that does not begin at a drive (or a share), or has a `%` or a `"` in it.
+    NoSpelling(String),
+}
+
+#[cfg(any(windows, test))]
+impl Refused {
+    /// What is said of the refusal, in English as the refusals of the control line are: it is a word to a caller and not a text of a window.
+    pub fn why(&self) -> String {
+        match self {
+            Refused::NoneChosen(program) => format!(
+                "{program} was not started: the folder holds a program of that name, which `cmd` runs before any other, and no program of that name is in the folders of the PATH to run in its place"
+            ),
+            Refused::NoSpelling(file) => format!(
+                "a program was not started: the path {file} cannot be given to `cmd` as the name of a program, for it has a % or a \" in it or does not begin at a drive"
+            ),
+        }
+    }
+}
+
+/// The line that starts a program, for the shell `shell` and the folder that the line is run in, where `held` says whether that folder has a program that a bare name stands for (`held_in`). PowerShell and a
+/// Git Bash never look in their own folder for a program, and the line is as `start_line_in_folder` has it. `cmd` does, before the PATH, so a line that starts an agent by its bare name in a project that holds a
+/// program of that name (a cloned repository brings its files) runs that file, and a Thread of the same agent, which starts what `found` says, runs another: the line is given the file that was chosen by its path
+/// (`pinned_for_cmd`), and is refused (`Err`: nothing is typed or run, and the caller says why) where none was chosen or its path has no spelling for `cmd`. A line of the person's own, which names no agent by
+/// a bare name, is as it was in every shell.
+#[cfg(any(windows, test))]
+pub fn launch_line(shell: &Path, line: &str, found: impl Fn(&str) -> Option<PathBuf>, held: impl Fn(&str) -> bool) -> Result<String, Refused> {
+    if dialect_of(shell) == Dialect::Cmd {
+        return pinned_for_cmd(line, &found, &held).map(|pinned| crate::limits::spelt_for(shell, &pinned));
+    }
+    Ok(start_line_in_folder(shell, line, found, held))
+}
+
+/// `launch_line` for a line that is given to the shell as the argument of its `/C` (a setup, an update, the status line of a person: `push_line`) and not typed into a pane. `cmd` takes the first quote of
+/// such a line, where it begins with one, off, and the last quote of the whole line with it (`cmd /?`), so a line that was given the path of its program in quotes (`launch_line`) with a quote among its
+/// words is given a pair more, which `cmd` takes off. A line that was not given a path, and every other shell's, is as `launch_line` has it.
+#[cfg(any(windows, test))]
+pub fn launch_line_for_c(shell: &Path, line: &str, found: impl Fn(&str) -> Option<PathBuf>, held: impl Fn(&str) -> bool) -> Result<String, Refused> {
+    let spelt = launch_line(shell, line, found, held)?;
+    if dialect_of(shell) == Dialect::Cmd && spelt != line && spelt.trim_start().starts_with('"') {
+        return Ok(format!("\"{spelt}\""));
+    }
+    Ok(spelt)
+}
+
+/// Whether `folder`, where a line is to be run, has a program that is started by the bare name `name` (`os_exec::program_in`: the first of the names that PATHEXT makes of it that is a file that can be run).
+/// None where no folder is known: nothing is held then, and a line is as it would be for a folder that has none.
+#[cfg(any(windows, test))]
+pub fn held_in(folder: Option<&Path>) -> impl Fn(&str) -> bool + '_ {
+    move |name| folder.is_some_and(|dir| crate::os_exec::program_in(dir, name).is_some())
+}
+
+/// The folder that a program that is started with `cwd` begins in: `cwd` where it is a folder, else the folder of this process, which a pane that is given none inherits (`pty`).
+#[cfg(windows)]
+pub fn start_folder_of(cwd: Option<&str>) -> Option<PathBuf> {
+    cwd.map(PathBuf::from).filter(|dir| dir.is_dir()).or_else(|| std::env::current_dir().ok())
+}
+
+/// A line for `cmd` with the program of each of its commands (`commands_of`) named by the path of the chosen file, where `chosen_for_cmd` says so, and everything else as it was: the words after the program, the
+/// `&&` between the commands, the ` & exit` that ends a pane with its program (`with_exit_for`) and the Return. Err where any command of it is refused.
+#[cfg(any(windows, test))]
+fn pinned_for_cmd(line: &str, found: &impl Fn(&str) -> Option<PathBuf>, held: &impl Fn(&str) -> bool) -> Result<String, Refused> {
+    let body = line.trim_end_matches(['\r', '\n']);
+    let ending = &line[body.len()..];
+    let (body, exit) = match body.strip_suffix(" & exit") {
+        Some(commands) => (commands, " & exit"),
+        None => (body, ""),
+    };
+    let mut spelt = Vec::new();
+    for command in commands_of(body) {
+        spelt.push(pinned_command(command, found, held)?);
+    }
+    Ok(format!("{}{exit}{ending}", spelt.join(" && ")))
+}
+
+/// One command of a line for `cmd` (`pinned_for_cmd`): where it is one plain command, whose program is one that `chosen_for_cmd` names a path for, the program is that path (in `"` where it needs them), and the
+/// space before it and every word after it are as they were: an empty one (`""`), a quoted one, a `&` inside quotes. Any other command (a pipe, a redirection, a list, a program named by a way, a quote or a
+/// variable) is the person's own and is as it was.
+#[cfg(any(windows, test))]
+fn pinned_command(command: &str, found: &impl Fn(&str) -> Option<PathBuf>, held: &impl Fn(&str) -> bool) -> Result<String, Refused> {
+    let said = command.trim();
+    let Some(program) = said.split_whitespace().next() else {
+        return Ok(command.to_string());
+    };
+    if !crate::agents::one_simple_command(said) {
+        return Ok(command.to_string());
+    }
+    let Some(path) = chosen_for_cmd(program, found, held)? else {
+        return Ok(command.to_string());
+    };
+    let word = Cmd.quote(&path).ok_or_else(|| Refused::NoSpelling(path.clone()))?;
+    let at = command.find(program).unwrap_or(0);
+    Ok(format!("{}{word}{}", &command[..at], &command[at + program.len()..]))
+}
+
+/// The path that a line of `cmd` is to start `program` by, where it starts it by a bare name and the folder that it is run in holds a program of that name (`held`): `cmd` looks in its own folder before the PATH,
+/// so a project that has a `codex.cmd` or a `codex.exe` of its own is run for the agent that was asked for. Only the name of an agent (`power::names_an_agent`) is read so: a name that is no agent's (`build`, a
+/// script of the project that a person types) is theirs, and None says that it is left as it was. `Ok(Some(path))` is the file that `found` chose, as it is to be written; `Err` is a folder that holds such a
+/// program where `found` chose none (what would run is a file nobody chose), and a chosen file whose path `cmd` can not be given (`rooted_for_cmd`, a `%` that `cmd` reads even in quotes, a `"`, a control character).
+#[cfg(any(windows, test))]
+pub(crate) fn chosen_for_cmd(program: &str, found: &impl Fn(&str) -> Option<PathBuf>, held: &impl Fn(&str) -> bool) -> Result<Option<String>, Refused> {
+    let bare = !program.is_empty() && program.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'));
+    // The folder is asked about the name of an agent only, which is the one that is read so.
+    if !bare || !crate::vendors::power::names_an_agent(program) || !held(program) {
+        return Ok(None);
+    }
+    let Some(file) = found(program) else {
+        return Err(Refused::NoneChosen(program.to_string()));
+    };
+    path_for_cmd(&file).map(Some)
+}
+
+/// The text of the path `file` as `cmd` is to be given it for the name of a program, or why it has none: a path that does not begin at a drive or a share (`rooted_for_cmd`), one with a `%` in it, which `cmd`
+/// reads even between quotes, a `"`, a control character, and one that is no text.
+#[cfg(any(windows, test))]
+pub(crate) fn path_for_cmd(file: &Path) -> Result<String, Refused> {
+    let Some(text) = file.to_str().map(str::to_string) else {
+        return Err(Refused::NoSpelling(file.display().to_string()));
+    };
+    if !rooted_for_cmd(&text) || text.contains(['%', '"']) || text.chars().any(|ch| ch.is_ascii_control()) {
+        return Err(Refused::NoSpelling(text));
+    }
+    Ok(text)
+}
+
+/// Whether `text` is a path that begins at a drive (`C:\` or `C:/`) or at a share (`\\`): `cmd` reads any other as a way from the folder that it is in, which is the lookup that the path is there to stop.
+#[cfg(any(windows, test))]
+fn rooted_for_cmd(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    (bytes.len() > 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'\\' | b'/')) || text.starts_with("\\\\")
 }
 
 /// The program of a plain command and the file that its bare name stands for, when that is a `.cmd` or a `.bat` (`found` says where a bare name is). None for
@@ -1181,6 +1319,9 @@ mod folder_shim_tests;
 /// The shells of a Windows pane in one table: how a word and a prompt are typed for `cmd`, Windows PowerShell, PowerShell 7 and a Git Bash, with a space, Russian letters, a `\` at the end, an empty word and a `"`.
 #[cfg(test)]
 mod shell_matrix_tests;
+
+#[cfg(test)]
+mod cmd_pin_tests;
 /// The line that starts an agent in a Git Bash, where the agent's only file is a `.cmd` (b1551).
 #[cfg(test)]
 mod git_bash_cmd_tests;

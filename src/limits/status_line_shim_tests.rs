@@ -11,7 +11,7 @@ fn on_windows_a_status_line_that_names_a_shim_of_npm_is_given_to_powershell_thro
     std::fs::write(first.folder().join("statusshim.ps1"), "Write-Output 'script'\r\n").unwrap();
     let powershell = crate::testkit::stage_windows::system_program(r"WindowsPowerShell\v1.0\powershell.exe");
     // No bash was found for the line, so it goes to the shell of the pane: the real Windows PowerShell here.
-    let (shell, line) = original_shell_in("statusshim --bar", None, || powershell.clone());
+    let (shell, line) = original_shell_in("statusshim --bar", None, || powershell.clone()).expect("a line that names no agent is given to the shell");
     assert_eq!(line, "cmd /c statusshim --bar");
     let old_path = std::env::var_os("PATH").unwrap_or_default();
     let path = format!("{};{}", first.folder().display(), old_path.to_string_lossy());

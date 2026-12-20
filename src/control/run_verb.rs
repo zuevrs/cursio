@@ -18,7 +18,9 @@
 //! one that `pty::user_shell` names here. The shells that read a line as `sh` does (a Git Bash) and every pane of another computer
 //! (`--machine`) are typed the script of `sh`. A command that npm gave as a shim (a `.cmd`, with a `.ps1` beside it that PowerShell takes first and
 //! a computer's default does not run) is typed into a pane of PowerShell through its `.cmd` (`shim_line`), after the line that the cap on another
-//! computer's helpers reads was made, so that line is the one it always was.
+//! computer's helpers reads was made, so that line is the one it always was. `cmd` looks in its own folder before the PATH, so where the folder of the
+//! pane holds a program of the name of the agent that is run (a cloned repository brings its files), a pane of `cmd` is typed the agent that was chosen
+//! by its path (`pinned_line`), and a command that has none chosen is refused before a pane is started.
 //!
 //! What comes back is what the pane SHOWED, not the program's raw bytes: no colours, a line longer than the pane is wide (110 columns for a
 //! pane that no window has looked at) is broken at it, and a row has no spaces at its end. `Panes` is the four things that a run asks of
@@ -298,31 +300,83 @@ pub(super) fn dialect_told_by(program: &str) -> Option<Dialect> {
 /// `cmd`, which is given them in the one string. A line of one word is the person's own, as it is for `agent start`: `os_shell::through_cmd_for` goes through `cmd` for a plain program that is a
 /// shim, and joins the commands that `&&` joins in the way of the shell (`Typed::and_then`), for Windows PowerShell has no `&&`.
 ///
+/// The pane starts in a folder (`held` says whether that folder has a program that a bare name stands for, `os_shell::held_in`). `cmd` looks in its own folder before the PATH, and the `cmd` that PowerShell
+/// starts is in the folder of the pane: a project that holds a `npm.cmd` or a `codex.exe` of its own (a cloned repository brings its files) would run that file for the program that was asked for. The shim that
+/// a folder holds the name of is then handed over by its path, and a pane of `cmd` is typed the agent that was chosen by its path (`pinned_line`).
+///
 /// None for every other shell, and for a command that is no shim: their line stays as `line_for_dialect` made it. That one is the line that `check_machine_power` reads, and it is read as it was
 /// before: this is spelt after it, for the pane alone, and the server that judges the launch reads through `cmd /c` (`power.rs`, `scripts_in`). `found` says where a bare name of a program is.
+/// Some(Err) is a command that has no safe spelling here (no file was chosen for a name that the folder holds, or the path of the one that was has no spelling for `cmd`): it is not started.
 #[cfg(any(windows, test))]
-fn shim_line(dialect: Dialect, words: &[String], marks: &Marks, found: &impl Fn(&str) -> Option<PathBuf>) -> Option<Result<String, String>> {
+fn shim_line(
+    dialect: Dialect,
+    words: &[String],
+    marks: &Marks,
+    found: &impl Fn(&str) -> Option<PathBuf>,
+    held: &impl Fn(&str) -> bool,
+) -> Option<Result<String, String>> {
+    if dialect == Dialect::Cmd {
+        return pinned_line(words, marks, found, held);
+    }
     if dialect != Dialect::PowerShell {
         return None;
     }
     let command = match words {
         [] => return None,
         [line] => {
-            let spelt = crate::os_shell::through_cmd_for(Path::new("powershell"), line, found);
+            let spelt = crate::os_shell::through_cmd_in(Path::new("powershell"), line, found, held);
             if spelt == *line {
                 return None;
             }
             spelt
         }
         [program, ..] => {
-            crate::os_shell::batch_file(program, found)?;
-            match PowerShell::single_quoted(&cmd_command_line(words)) {
+            let (_, file) = crate::os_shell::batch_file(program, found)?;
+            let mut named = words.to_vec();
+            // The `cmd` of the pane looks in the folder of the pane before the PATH: where that holds a program of the name, the shim is named by its path.
+            if held(program) {
+                match crate::os_shell::path_for_cmd(&file) {
+                    Ok(path) => named[0] = path,
+                    Err(refused) => return Some(Err(refused.why())),
+                }
+            }
+            match PowerShell::single_quoted(&cmd_command_line(&named)) {
                 Some(line) => format!("cmd /d /s /c {line}"),
                 None => return Some(Err(control_refused("PowerShell"))),
             }
         }
     };
     Some(typed_for_powershell(&command, marks))
+}
+
+/// What is typed into a pane of `cmd` for a command that starts an agent by a bare name where the folder of the pane holds a program of that name (`held`): `cmd` looks in its own folder before the PATH, so the
+/// agent that `found` chose is started by its path (`os_shell::chosen_for_cmd`), with every word after it as it was given (several words) or written (a line of one word, the person's own: a line that is more
+/// than one plain command is theirs, as it was). A command that has no file chosen for the name that the folder holds, or one whose path has no spelling for `cmd`, is refused. None for every other command,
+/// which is typed as `line_for_dialect` made it.
+#[cfg(any(windows, test))]
+fn pinned_line(words: &[String], marks: &Marks, found: &impl Fn(&str) -> Option<PathBuf>, held: &impl Fn(&str) -> bool) -> Option<Result<String, String>> {
+    let command = match words {
+        [] => return None,
+        [line] => {
+            let spelt = match crate::os_shell::launch_line(Path::new("cmd"), line, found, held) {
+                Ok(spelt) => spelt,
+                Err(refused) => return Some(Err(refused.why())),
+            };
+            if spelt == *line {
+                return None;
+            }
+            spelt
+        }
+        [program, rest @ ..] => {
+            let path = match crate::os_shell::chosen_for_cmd(program, found, held) {
+                Ok(Some(path)) => path,
+                Ok(None) => return None,
+                Err(refused) => return Some(Err(refused.why())),
+            };
+            cmd_command_line(&std::iter::once(path).chain(rest.iter().cloned()).collect::<Vec<_>>())
+        }
+    };
+    Some(typed_for_cmd(&command, marks))
 }
 
 /// Starts the pane of a run whose line (in `request`) was typed for the dialect `guessed`, and sets it right where the server says that the program of the pane
@@ -334,7 +388,24 @@ fn shim_line(dialect: Dialect, words: &[String], marks: &Marks, found: &impl Fn(
 #[cfg(any(windows, test))]
 fn started(panes: &mut impl Panes, request: Launch, words: &[String], marks: &Marks, guessed: Dialect) -> Result<u32, String> {
     let found = |name: &str| crate::agents::find(name, &crate::agents::search_dirs());
-    let request = match shim_line(guessed, words, marks, &found) {
+    // The folder that the pane starts in is the one it was asked for: a request that has none leaves the folder to the server, and nothing is known to be held there.
+    let cwd = request.cwd.clone();
+    let held = crate::os_shell::held_in(cwd.as_deref().map(Path::new));
+    started_in(panes, request, words, marks, guessed, &found, &held)
+}
+
+/// `started` where `found` says where a bare name of a program is and `held` whether the folder that the pane starts in has a program that a bare name stands for.
+#[cfg(any(windows, test))]
+fn started_in(
+    panes: &mut impl Panes,
+    request: Launch,
+    words: &[String],
+    marks: &Marks,
+    guessed: Dialect,
+    found: &impl Fn(&str) -> Option<PathBuf>,
+    held: &impl Fn(&str) -> bool,
+) -> Result<u32, String> {
+    let request = match shim_line(guessed, words, marks, found, held) {
         Some(typed) => Launch { input: Some(typed?), ..request },
         None => request,
     };
@@ -343,7 +414,7 @@ fn started(panes: &mut impl Panes, request: Launch, words: &[String], marks: &Ma
         return Ok(pane);
     };
     panes.close(pane);
-    let typed = match shim_line(told, words, marks, &found) {
+    let typed = match shim_line(told, words, marks, found, held) {
         Some(typed) => typed?,
         None => line_for_dialect(told, words, marks)?.1,
     };
@@ -599,6 +670,11 @@ mod shim_tests;
 #[cfg(test)]
 #[path = "run_verb_words_tests.rs"]
 mod words_tests;
+
+// An agent that is started by its name in a folder that holds a program of the same name: the one that was chosen is the one that runs, and a command with none chosen is refused.
+#[cfg(test)]
+#[path = "run_verb_pin_tests.rs"]
+mod pin_tests;
 
 // The words of a command that is typed for `cmd` and for Windows PowerShell, run by the real shells: a program is given each as it was written, in its place, and no word is run.
 #[cfg(all(test, windows))]

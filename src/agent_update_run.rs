@@ -146,7 +146,10 @@ impl Way {
     /// Runs `line` and says how it ended.
     pub fn run(&self, line: &str) -> Ended {
         let (shell, flags) = self.shell.clone().unwrap_or_else(|| login_shell(scripted()));
-        let mut process = process_for(&shell, &flags, line);
+        let mut process = match process_for(&shell, &flags, line) {
+            Ok(process) => process,
+            Err(why) => return Ended::NotStarted { why },
+        };
         scrub(&mut process, std::env::vars_os().map(|(name, _)| name));
         if let Some(path) = &self.path {
             process.env("PATH", path);
@@ -229,31 +232,43 @@ fn scripted() -> bool {
 }
 
 /// The line as the shell that is to read it needs it said (see `worktree::setup_line`): a Windows shim of npm goes through `cmd /c`, a PowerShell reads a line that
-/// begins in quotes as a string; a Unix reads it as it is.
+/// begins in quotes as a string; a Unix reads it as it is. The line begins in the folder `home`, and a program of an agent's name that this folder holds is not the one that a `cmd` would run for the bare
+/// name (`os_shell::launch_line_for_c`): the file that was chosen, by its path, and an error (the words of it) where none was or its path has no spelling for `cmd`.
 #[cfg(windows)]
-fn spelt(shell: &Path, line: &str) -> String {
-    crate::os_shell::start_line_for(shell, line, |name| crate::agents::find(name, &crate::agents::search_dirs()))
+fn spelt(shell: &Path, line: &str, home: Option<&Path>) -> Result<String, String> {
+    spelt_in(shell, line, |name| crate::agents::find(name, &crate::agents::search_dirs()), crate::os_shell::held_in(home))
 }
 
 #[cfg(not(windows))]
-fn spelt(shell: &Path, line: &str) -> String {
-    crate::limits::spelt_for(shell, line)
+fn spelt(shell: &Path, line: &str, home: Option<&Path>) -> Result<String, String> {
+    let _ = home;
+    Ok(crate::limits::spelt_for(shell, line))
+}
+
+/// `spelt` where `found` says where a bare name is and `held` whether the folder that the line begins in has a program of a name.
+#[cfg(any(windows, test))]
+fn spelt_in(shell: &Path, line: &str, found: impl Fn(&str) -> Option<PathBuf>, held: impl Fn(&str) -> bool) -> Result<String, String> {
+    crate::os_shell::launch_line_for_c(shell, line, found, held).map_err(|refused| refused.why())
 }
 
 /// The program that is started for a line: the shell, what goes before the line, and the line as ONE argument. Nothing else is ever run (no `sudo` in front, no
-/// second command after), and it begins in the person's home as a new Terminal does, so that a version manager answers for no project's folder.
-fn process_for(shell: &Path, flags: &[&str], line: &str) -> Command {
+/// second command after), and it begins in the person's home as a new Terminal does, so that a version manager answers for no project's folder. An error is a line that
+/// is not started because the folder holds a program that the line would run in place of the one that was chosen (`spelt`).
+fn process_for(shell: &Path, flags: &[&str], line: &str) -> Result<Command, String> {
+    let home = crate::os_paths::home_dir();
+    // The folder that the line begins in: the home, and where there is none the folder of this process, which a program that is started with no folder of its own begins in.
+    let begins_in = if home.is_dir() { Some(home.clone()) } else { std::env::current_dir().ok() };
+    let line = spelt(shell, line, begins_in.as_deref())?;
     let mut process = crate::os_exec::command(shell);
     process.args(flags);
-    crate::os_shell::push_line(&mut process, shell, &spelt(shell, line));
-    let home = crate::os_paths::home_dir();
+    crate::os_shell::push_line(&mut process, shell, &line);
     if home.is_dir() {
         process.current_dir(home);
     }
     // A line that is to ask a question finds the end of its input, and a program of it that is to ask on a terminal finds none.
     process.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     process.env("TERM", "dumb").env("GIT_TERMINAL_PROMPT", "0");
-    process
+    Ok(process)
 }
 
 /// Whether a variable of this name goes on to the line: none of Cursio's own (`CURSIO_`), and none that an outer session of an agent left (a session of Claude Code
@@ -751,6 +766,8 @@ pub use in_place::in_place;
 mod tests;
 #[cfg(test)]
 mod way_tests;
+#[cfg(test)]
+mod pin_tests;
 // How an update stands is one kind for every stage and state, in every language of the window.
 #[cfg(test)]
 mod follow_status_tests;

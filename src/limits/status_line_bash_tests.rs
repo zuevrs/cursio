@@ -209,14 +209,14 @@ fn the_wider_look_is_asked_only_where_the_switch_is_on_and_no_bash_was_told() {
 fn a_line_goes_to_the_bash_that_was_found_as_it_was_written_and_else_to_the_shell_of_the_pane_spelt_for_it() {
     let line = "\"C:\\Program Files\\x.exe\" --a | jq .";
     let bash = PathBuf::from("bash-that-was-found");
-    let (shell, said) = original_shell_in(line, Some(bash.clone()), || panic!("the shell of the pane is asked for only where there is no bash"));
+    let (shell, said) = original_shell_in(line, Some(bash.clone()), || panic!("the shell of the pane is asked for only where there is no bash")).expect("a bash is given the line");
     assert_eq!((shell, said.as_str()), (bash, line), "a bash reads the line as the person wrote it: no call operator, whatever it begins with");
     // No bash: PowerShell reads a line that begins in quotes as a string, and the call operator makes it the command it was meant as; sh reads it as it is.
     let pwsh = PathBuf::from("C:\\Program Files\\PowerShell\\7\\pwsh.exe");
-    let (shell, said) = original_shell_in(line, None, || pwsh.clone());
+    let (shell, said) = original_shell_in(line, None, || pwsh.clone()).expect("a line that names no agent is given to the shell");
     assert_eq!(shell, pwsh);
     assert_eq!(said, format!("& {line}"));
-    let (shell, said) = original_shell_in(line, None, || PathBuf::from("/bin/sh"));
+    let (shell, said) = original_shell_in(line, None, || PathBuf::from("/bin/sh")).expect("a line that names no agent is given to the shell");
     assert_eq!((shell, said.as_str()), (PathBuf::from("/bin/sh"), line));
 }
 
@@ -232,13 +232,13 @@ fn a_status_line_is_run_by_the_bash_that_the_wider_look_finds_in_a_folder_with_a
     // On: the bash that the PATH has, from the folder that has a space in its name, is what the line is given to, whole and as it was written, with what Claude Code gave on its input.
     let on = bash_by(true, None, wider);
     assert_eq!(on.as_deref(), Some(stand_in.as_path()));
-    let (shell, said) = original_shell_in(line, on, crate::os_shell::plain_shell);
+    let (shell, said) = original_shell_in(line, on, crate::os_shell::plain_shell).expect("the bash is given the line");
     let printed = run_line_in(&shell, &said, input, slack_for(Duration::from_secs(30))).expect("the stand-in prints what it was given and ends");
     assert_eq!(String::from_utf8_lossy(&printed).trim(), format!("bash 2|-c|{line}|{}", String::from_utf8_lossy(input)));
     // Off: it is not asked for, and the line goes where it went before.
     let off = bash_by(false, None, wider);
     assert_eq!(off, None);
-    let (shell, _) = original_shell_in(line, off, || PathBuf::from("the-shell-of-the-pane"));
+    let (shell, _) = original_shell_in(line, off, || PathBuf::from("the-shell-of-the-pane")).expect("a line that names no agent is given to the shell");
     assert_eq!(shell, PathBuf::from("the-shell-of-the-pane"), "the stand-in does not run a line that the switch keeps from it");
 }
 
@@ -278,7 +278,7 @@ fn on_this_windows_the_bash_that_is_found_is_a_file_and_never_wsls_and_a_switch_
 #[cfg(not(windows))]
 #[test]
 fn a_unix_runs_the_line_of_the_person_in_the_shell_of_its_pane_as_it_always_did() {
-    let (shell, line) = super::original_shell("echo hello");
+    let (shell, line) = super::original_shell("echo hello").expect("a line that names no agent is given to the shell");
     assert_eq!(shell, crate::os_shell::plain_shell());
     assert_eq!(line, "echo hello");
 }

@@ -93,7 +93,7 @@ impl Way {
         match self {
             Way::CmdProgram | Way::CmdShim => typed_for_cmd(&cmd_command_line(&words), &marks()),
             Way::PowerShellProgram => typed_for_powershell(&powershell_command_line(&words)?, &marks()),
-            Way::PowerShellShim => shim_line(Dialect::PowerShell, &words, &marks(), &setup.found()).expect("a shim is spelt for PowerShell"),
+            Way::PowerShellShim => shim_line(Dialect::PowerShell, &words, &marks(), &setup.found(), &|_: &str| false).expect("a shim is spelt for PowerShell"),
         }
     }
 

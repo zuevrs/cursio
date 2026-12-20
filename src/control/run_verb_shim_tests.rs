@@ -28,9 +28,9 @@ fn found_in(folder: &Path) -> impl Fn(&str) -> Option<PathBuf> + '_ {
     move |name| ["cmd", "bat", "exe"].iter().map(|kind| folder.join(format!("{name}.{kind}"))).find(|file| file.is_file())
 }
 
-/// What `shim_line` makes of `words` for `dialect`.
+/// What `shim_line` makes of `words` for `dialect`, in a folder that holds nothing of the names that are asked about.
 fn spelt_for(dialect: Dialect, words: &[&str], found: &impl Fn(&str) -> Option<PathBuf>) -> Option<Result<String, String>> {
-    shim_line(dialect, &said(words), &marks(), found)
+    shim_line(dialect, &said(words), &marks(), found, &|_: &str| false)
 }
 
 // ---- what is typed ---------------------------------------------------------------------------------------------------------------------

@@ -408,7 +408,7 @@ fn a_shim_of_npm_is_given_the_words_that_the_run_was_given_and_the_ones_that_end
     // `found` says that `shim` is a `.cmd`, as `agents::find` does for a program that npm left: no file is needed, only what the lookup says.
     let found = |name: &str| (name == "shim").then(|| PathBuf::from("shim.cmd"));
     let words = ["shim", r"C:\Program Files\x\", r"C:\dir\", r"\\server\share\", "one two", "it's", "a&b", "100%", "-x"];
-    let typed = shim_line(Dialect::PowerShell, &said(&words), &marks(), &found).expect("a shim is spelt for PowerShell").expect("a line that can be typed");
+    let typed = shim_line(Dialect::PowerShell, &said(&words), &marks(), &found, &|_: &str| false).expect("a shim is spelt for PowerShell").expect("a line that can be typed");
     // The whole of what the program is handed is one word of the line of PowerShell, which `cmd` reads, and the program that it starts is given the words.
     let one = powershell_words(command_in(&typed).strip_prefix("cmd /d /s /c ").expect("the shim goes through cmd")).expect("the line is words");
     assert_eq!(one.len(), 1, "{one:?}");

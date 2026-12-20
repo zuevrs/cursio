@@ -113,6 +113,8 @@ mod existing_tests;
 #[cfg(test)]
 mod setup_shim_tests;
 #[cfg(test)]
+mod setup_pin_tests;
+#[cfg(test)]
 mod setup_powershell_exit_tests;
 #[cfg(test)]
 mod says_yes_tests;
@@ -1562,20 +1564,30 @@ fn run_setup(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, c
 
 /// `command` as the shell of a setup reads it. A line of one program that npm made a shim of (`npm install`: a `.cmd` with a `.ps1` beside it, which PowerShell takes first and a
 /// computer that has not allowed scripts, as Windows has it by default, refuses) goes through `cmd /c`, found where an agent is; a line that begins in quotes is a string to PowerShell
-/// and no command (`"C:\Program Files\x.exe" --a`), and the call operator makes it the one it was written as (`os_shell::start_line_for`, the spelling of a line that starts an agent).
+/// and no command (`"C:\Program Files\x.exe" --a`), and the call operator makes it the one it was written as (`os_shell::launch_line_for_c`, the spelling of a line that starts an agent). The setup runs in
+/// the Worktree `folder`, whose files are the project's: `cmd` looks in the folder it is in before the PATH and PowerShell does not look there at all, so a project that holds a program of the name of a shim
+/// has the shim named by its ending for PowerShell, and a program of an agent's name that `cmd` would run from the project is given the file that was chosen, by its path. An error is the words of a line that
+/// is not run because the file that `cmd` would run is no one that was chosen.
 #[cfg(windows)]
-fn setup_line(shell: &Path, command: &str) -> String {
-    setup_line_with(shell, command, |name| crate::agents::find(name, &crate::agents::search_dirs()))
+fn setup_line(shell: &Path, command: &str, folder: &Path) -> Result<String, String> {
+    setup_line_in(shell, command, |name| crate::agents::find(name, &crate::agents::search_dirs()), crate::os_shell::held_in(Some(folder)))
 }
 
 /// What a Unix reads: the line as it was written, spelt for the shell.
 #[cfg(not(windows))]
-fn setup_line(shell: &Path, command: &str) -> String {
-    crate::limits::spelt_for(shell, command)
+fn setup_line(shell: &Path, command: &str, folder: &Path) -> Result<String, String> {
+    let _ = folder;
+    Ok(crate::limits::spelt_for(shell, command))
 }
 
-/// `setup_line` where `found` says where a bare name is.
+/// `setup_line` where `found` says where a bare name is and `held` whether the folder that the setup runs in has a program of a name.
 #[cfg(any(windows, test))]
+fn setup_line_in(shell: &Path, command: &str, found: impl Fn(&str) -> Option<PathBuf>, held: impl Fn(&str) -> bool) -> Result<String, String> {
+    crate::os_shell::launch_line_for_c(shell, command, found, held).map_err(|refused| refused.why())
+}
+
+/// `setup_line` for a folder that holds no program of the names that `found` has.
+#[cfg(test)]
 fn setup_line_with(shell: &Path, command: &str, found: impl Fn(&str) -> Option<PathBuf>) -> String {
     crate::os_shell::start_line_for(shell, command, found)
 }
@@ -1593,9 +1605,16 @@ fn run_command(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str,
     let (Ok(out), Ok(err)) = (file.try_clone(), file.try_clone()) else {
         return failed(tr!("cannot keep its words").to_string());
     };
+    let line = match setup_line(shell, command, new) {
+        Ok(line) => line,
+        Err(why) => {
+            let _ = writeln!(&file, "{why}");
+            return failed(why);
+        }
+    };
     let mut process = crate::os_exec::command(shell);
     process.args(flags);
-    crate::os_shell::push_line(&mut process, shell, &setup_line(shell, command));
+    crate::os_shell::push_line(&mut process, shell, &line);
     process
         .current_dir(new)
         .env("CURSIO_WORKTREE", new)

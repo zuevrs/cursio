@@ -750,8 +750,9 @@ const WIDE_BASH_LOOKUP: bool = false;
 
 /// The shell that runs the status line of the person, and the line as that shell reads it. On a Unix `/bin/sh`, as it was written out in place. On Windows the line was written
 /// for the bash that Claude Code starts it with (`bash ~/.claude/statusline.sh` is no line of PowerShell), so it goes to that bash where Cursio finds it (`original_bash`), and where it
-/// does not, to the shell of the pane, with the line spelt as that shell reads it (`pane_line`).
-fn original_shell(command: &str) -> (PathBuf, String) {
+/// does not, to the shell of the pane, with the line spelt as that shell reads it (`pane_line`). None where that shell would run a file of the folder that the line runs in in place of the program that was
+/// chosen (`pane_line`): the line is not run then, as for a line that cannot be started.
+fn original_shell(command: &str) -> Option<(PathBuf, String)> {
     #[cfg(windows)]
     let bash = original_bash();
     #[cfg(not(windows))]
@@ -760,27 +761,31 @@ fn original_shell(command: &str) -> (PathBuf, String) {
 }
 
 /// `original_shell` for the bash that was found (none where none was) and the shell of the pane, which is asked for only when there is no bash.
-fn original_shell_in(command: &str, bash: Option<PathBuf>, plain: impl FnOnce() -> PathBuf) -> (PathBuf, String) {
+fn original_shell_in(command: &str, bash: Option<PathBuf>, plain: impl FnOnce() -> PathBuf) -> Option<(PathBuf, String)> {
     if let Some(bash) = bash {
-        return (bash, command.to_string());
+        return Some((bash, command.to_string()));
     }
     let shell = plain();
-    let line = pane_line(&shell, command);
-    (shell, line)
+    let line = pane_line(&shell, command)?;
+    Some((shell, line))
 }
 
-/// `command` as the shell of the pane reads it. On Windows that is what a line that starts a program in a pane is made (`os_shell::start_line_for`): a program that npm made a shim of
+/// `command` as the shell of the pane reads it. On Windows that is what a line that starts a program in a pane is made (`os_shell::launch_line_for_c`): a program that npm made a shim of
 /// (`npx -y ccstatusline@latest`: a `.cmd` with a `.ps1` beside it, which PowerShell takes first and a computer that has not allowed scripts, as Windows has it by default, refuses, so the bar
-/// stays empty) goes through `cmd /c`, found where an agent is, and a line that begins in quotes has the call operator put before it. Elsewhere only the second (`spelt_for`).
+/// stays empty) goes through `cmd /c`, found where an agent is, and a line that begins in quotes has the call operator put before it. The line is run in the folder of this process, which `cmd` looks in
+/// before the PATH and PowerShell does not look in at all: where that folder holds a program of the name of the shim, PowerShell is given the shim by its ending, and where it holds the name of an agent
+/// `cmd` is given the file that was chosen, by its path, and no line is made where none was chosen (`os_shell::Refused`); the line of a person that starts no agent is as they wrote it. Elsewhere only the
+/// call operator (`spelt_for`).
 #[cfg(windows)]
-fn pane_line(shell: &Path, command: &str) -> String {
-    crate::os_shell::start_line_for(shell, command, |name| crate::agents::find(name, &crate::agents::search_dirs()))
+fn pane_line(shell: &Path, command: &str) -> Option<String> {
+    let here = std::env::current_dir().ok();
+    crate::os_shell::launch_line_for_c(shell, command, |name| crate::agents::find(name, &crate::agents::search_dirs()), crate::os_shell::held_in(here.as_deref())).ok()
 }
 
 /// What a Unix reads: the line as it was written, spelt for the shell.
 #[cfg(not(windows))]
-fn pane_line(shell: &Path, command: &str) -> String {
-    spelt_for(shell, command)
+fn pane_line(shell: &Path, command: &str) -> Option<String> {
+    Some(spelt_for(shell, command))
 }
 
 /// The bash that the status line of the person goes to on Windows: what Claude Code's own variable names, else the one beside Git's `git` (`claude_bash_in`), and, only when
@@ -872,7 +877,7 @@ fn run_original(command: &str, input: &[u8]) -> Option<Vec<u8>> {
 /// `run_original` for a limit that is given. A line that has not printed all it has by then is ended and is no line: None, as for a line that cannot be started, so that
 /// what the bar says is the limits that Cursio has. What it printed when it ended in time is given back as it was, whatever its code.
 pub(crate) fn run_original_within(command: &str, input: &[u8], limit: Duration) -> Option<Vec<u8>> {
-    let (shell, line) = original_shell(command);
+    let (shell, line) = original_shell(command)?;
     run_line_in(&shell, &line, input, limit)
 }
 

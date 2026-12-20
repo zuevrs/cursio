@@ -3356,14 +3356,26 @@ impl Server {
                     // a line of one agent whose file is such a shim goes through `cmd /c` there, which runs the shim, and a line that begins in quotes (a program named by a path with a space
                     // in it) has the call operator put before it, which PowerShell needs to read it as a command and no string (`os_shell::start_line_for`). A pane that starts in a
                     // project that holds a program of that shim's name has it named by its ending (`os_shell::through_cmd_in`): `cmd` would run the file of the project, and a Thread of
-                    // the agent runs the one that was found.
+                    // the agent runs the one that was found. A pane of `cmd` looks in that folder first for every name, so a line that starts an agent there is given the file that was
+                    // chosen by its path, and where none was chosen (or its path has no spelling for `cmd`) nothing is typed: the pane stays a shell, with a note of why (`os_shell::launch_line`).
                     #[cfg(windows)]
-                    let text = crate::os_shell::start_line_in_folder(
-                        std::path::Path::new(&pty::user_shell()),
-                        &text,
-                        |name| crate::agents::find(name, &crate::agents::search_dirs()),
-                        |name| folder.as_deref().is_some_and(|folder| crate::os_exec::program_in(std::path::Path::new(folder), name).is_some()),
-                    );
+                    let text = {
+                        let start_in = crate::os_shell::start_folder_of(folder.as_deref());
+                        match crate::os_shell::launch_line(
+                            std::path::Path::new(&pty::user_shell()),
+                            &text,
+                            |name| crate::agents::find(name, &crate::agents::search_dirs()),
+                            crate::os_shell::held_in(start_in.as_deref()),
+                        ) {
+                            Ok(text) => text,
+                            Err(refused) => {
+                                let _ = pty::wait_for_prompt(&target.master, Duration::from_millis(2500));
+                                say_start_refused(&target, &refused.why());
+                                server.release_early_keys(&target);
+                                return;
+                            }
+                        }
+                    };
                     let shell = pty::wait_for_prompt(&target.master, Duration::from_millis(2500));
                     let shell_up = crate::switch_timeline::unix_ms();
                     server.type_start_line(&target, text);
@@ -6924,6 +6936,20 @@ fn say_bytes(text: &str, bracketed: bool) -> Vec<u8> {
 /// Every other control character in it reaches the shell as a key of its line editor, so a helper's start that holds one is refused before the pane is made (`power::editing_key_in`).
 fn start_bytes(line: &str) -> Vec<u8> {
     line.replace("\r\n", "\r").replace('\n', "\r").into_bytes()
+}
+
+/// Says on the screen of a pane that the line which was to start its program is not typed, and why (`os_shell::launch_line`): in the dim and italic that a note of a pane has, written to the picture of the pane and to the
+/// windows that look, and not to the shell, which is given no key of it. What stands in the words is made of names, and a character that a terminal reads as a command is none that a name has, but it is not trusted to be.
+#[cfg(windows)]
+fn say_start_refused(pane: &Pane, why: &str) {
+    let why: String = why.chars().map(|ch| if ch.is_control() { '?' } else { ch }).collect();
+    let note = format!("\r\n\x1b[2;3mcursio: {why}\x1b[0m\r\n");
+    let mut guard = lock(&pane.inner);
+    let inner = &mut *guard;
+    inner.parser.advance(&mut inner.term, note.as_bytes());
+    if !inner.subscribers.is_empty() {
+        pane.broadcast_output(inner, note.as_bytes());
+    }
 }
 
 /// The line that a plugin's `panes.spawn` has typed into the pane it makes: its `command`, and a line end after it.

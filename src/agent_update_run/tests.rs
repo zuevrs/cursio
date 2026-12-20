@@ -116,12 +116,12 @@ fn a_shell_that_does_not_start_is_said_so() {
 
 #[test]
 fn nothing_is_run_but_the_line_of_the_card_as_one_argument() {
-    let process = process_for(Path::new("/bin/zsh"), &["-l", "-i", "-c"], "claude update");
+    let process = process_for(Path::new("/bin/zsh"), &["-l", "-i", "-c"], "claude update").expect("a shell that takes the line");
     assert_eq!(process.get_program(), "/bin/zsh");
     let args: Vec<_> = process.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
     assert_eq!(args, ["-l", "-i", "-c", "claude update"]);
     // A line with more in it is still one argument for the shell to read, never words that are put together here.
-    let process = process_for(Path::new("/bin/sh"), &["-c"], "a b; c");
+    let process = process_for(Path::new("/bin/sh"), &["-c"], "a b; c").expect("a shell that takes the line");
     assert_eq!(process.get_args().count(), 2);
 }
 
