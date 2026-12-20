@@ -74,11 +74,6 @@ pub fn readiness(here: &Here, language: &str, microphone: Microphone) -> Readine
         Readiness::Ready | Readiness::Needs(Need::Microphone(_)) => {}
         in_the_way => return in_the_way,
     }
-    // A program that is not staged for this computer cannot listen, however the offer reads: where the system's own recognizer is not known the offer leaves that gap, and what a person who chose this
-    // is told is what is true.
-    if here.program() == ProgramLook::NotStaged {
-        return Readiness::Needs(Need::NotOffered(Held::NotStaged));
-    }
     here.ask(language, &here.store.standing(&here.model), microphone)
 }
 

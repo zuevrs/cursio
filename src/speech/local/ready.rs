@@ -118,9 +118,12 @@ pub fn readiness(look: &Look) -> Readiness {
         return Readiness::Needs(Need::LanguageNotTaken);
     }
     match look.program {
+        // The offer names the gap in the system's recognizer before the program, so where the system has the language or could not be told (the card in Settings reads it so), it is silent about a
+        // program that is not in this build. Nothing can listen without it, and a person who chose this is told that, not offered a model to fetch for it.
+        ProgramLook::NotStaged => return Readiness::Needs(Need::NotOffered(Held::NotStaged)),
         ProgramLook::Missing => return Readiness::Needs(Need::ProgramMissing),
         ProgramLook::Wrong => return Readiness::Needs(Need::ProgramWrong),
-        ProgramLook::NotStaged | ProgramLook::Present => {}
+        ProgramLook::Present => {}
     }
     match look.standing {
         Standing::Installed => {}
@@ -165,9 +168,17 @@ pub fn look_program_on(platform: Platform, system: Option<SystemVersion>, path: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::speech::local::cancel::Cancel;
+    use crate::speech::local::fake_tests::{model_bytes, model_of};
+    use crate::speech::local::live::{self, Here};
+    use crate::speech::local::store::Store;
     use crate::speech::local::verify::Wrong;
+    use crate::testkit::scratch::Scratch;
 
     const MODEL: Model = pins::MODEL;
+
+    /// Every thing that the system's own recognizer can be known to have for a language with no network, and that it could not be told (which is how the card in Settings reads it).
+    const SYSTEMS: [System; 4] = [System::Offline, System::OnlineOnly, System::Nothing, System::Unknown];
 
     /// A look at a Windows PC where the table has results, the system has no offline recognizer for the language, the program is staged and present, and the model is installed.
     fn look<'a>(standing: &'a Standing) -> Look<'a> {
@@ -220,6 +231,92 @@ mod tests {
         // The system has the language, or it could not be told: nothing was offered, but the choice that was made stands.
         assert_eq!(readiness(&chose(Look { system: System::Offline, ..look(&installed) })), Readiness::Ready);
         assert_eq!(readiness(&chose(Look { system: System::Unknown, ..look(&installed) })), Readiness::Ready);
+    }
+
+    /// The offer names the gap in the system's recognizer before the program, so where the system has the language or could not be told, it says nothing of a program that is not in this build. A
+    /// person who chose this is told it all the same, and is not offered a download of a model that has no program to run it.
+    #[test]
+    fn a_program_that_is_not_in_this_build_is_told_to_a_person_who_chose_it_whatever_the_system_has() {
+        for standing in [Standing::Installed, Standing::Absent, Standing::Partial { have: 1000 }, Standing::Unverified] {
+            for system in SYSTEMS {
+                let chose = Look { wants_local: true, system, program: ProgramLook::NotStaged, ..look(&standing) };
+                assert_eq!(readiness(&chose), Readiness::Needs(Need::NotOffered(Held::NotStaged)), "{system:?} {standing:?}");
+                let not_chosen = Look { wants_local: false, ..chose };
+                assert!(matches!(readiness(&not_chosen), Readiness::Hidden(_)), "{system:?} {standing:?}: not chosen, nothing is shown");
+            }
+        }
+    }
+
+    /// What was not shown to work, and the language that the model cannot do, are told before the program: the table of results is what a choice is held to, and the program is the last to say.
+    #[test]
+    fn what_was_not_shown_to_work_is_told_before_the_program_whatever_the_system_has() {
+        let installed = Standing::Installed;
+        let cases = [
+            (Look { platform: Platform::MacArm, ..look(&installed) }, Need::NotOffered(Held::NoResult)),
+            (Look { platform: Platform::Other, ..look(&installed) }, Need::NotOffered(Held::UnknownPlatform)),
+            (Look { language: "de-DE", ..look(&installed) }, Need::NotOffered(Held::Unmeasured)),
+            (Look { language: "ja-JP", ..look(&installed) }, Need::LanguageNotTaken),
+        ];
+        for (base, told) in cases {
+            for system in SYSTEMS {
+                let chose = Look { wants_local: true, system, program: ProgramLook::NotStaged, ..base };
+                assert_eq!(readiness(&chose), Readiness::Needs(told.clone()), "{:?} {} {system:?}", base.platform, base.language);
+            }
+        }
+    }
+
+    /// A choice goes on as each thing that it lacks is put in place, one at a time and whatever the system has: the program, then the model, and then nothing stands in its way. The choice that
+    /// was made stands all along: it is told what is lacking and is not moved to the system's recognizer.
+    #[test]
+    fn a_chosen_recognizer_goes_from_the_program_to_the_model_to_ready_as_each_is_put_in_place() {
+        let bytes = MODEL.bytes;
+        let free = Some(100 * 1024 * 1024 * 1024);
+        for system in SYSTEMS {
+            let chose = |program, standing: &Standing| readiness(&Look { wants_local: true, system, program, ..look(standing) });
+            assert_eq!(chose(ProgramLook::NotStaged, &Standing::Absent), Readiness::Needs(Need::NotOffered(Held::NotStaged)), "{system:?}");
+            assert_eq!(chose(ProgramLook::Missing, &Standing::Absent), Readiness::Needs(Need::ProgramMissing), "{system:?}");
+            assert_eq!(chose(ProgramLook::Wrong, &Standing::Absent), Readiness::Needs(Need::ProgramWrong), "{system:?}");
+            assert_eq!(chose(ProgramLook::Present, &Standing::Absent), Readiness::Needs(Need::Download { bytes, have: 0, free }), "{system:?}");
+            assert_eq!(chose(ProgramLook::Present, &Standing::Partial { have: 1000 }), Readiness::Needs(Need::Download { bytes, have: 1000, free }), "{system:?}");
+            assert_eq!(chose(ProgramLook::Present, &Standing::Unverified), Readiness::Needs(Need::Verify), "{system:?}");
+            assert_eq!(chose(ProgramLook::Present, &Standing::Installed), Readiness::Ready, "{system:?}: the choice that was made stands");
+            // The model is on the disk and the program is not in the build: that is what is told, and nothing is fetched.
+            assert_eq!(chose(ProgramLook::NotStaged, &Standing::Installed), Readiness::Needs(Need::NotOffered(Held::NotStaged)), "{system:?}");
+        }
+    }
+
+    /// The card in Settings and the start of a talk read one answer. `live::readiness` takes the system's recognizer as not known, which is how the card reads it, so that for a person who chose this
+    /// the two say the same of every kind of computer, language, program, standing of the model and state of the microphone, and of every system that the card could be told of.
+    #[test]
+    fn the_card_and_the_start_of_a_talk_say_the_same_to_a_person_who_chose_this() {
+        let scratch = Scratch::new("speech_ready_same");
+        let root = scratch.create().to_path_buf();
+        let bytes = model_bytes(4096);
+        let model = model_of(&bytes);
+        let empty = Store::new(root.join("empty"));
+        let held = Store::new(root.join("held"));
+        held.make_dir(&model).expect("a folder");
+        std::fs::write(held.path(&model), &bytes).expect("the model");
+        held.adopt(&model, 1_700_000_000, &mut |_| {}, &Cancel::new()).expect("it is checked and noted");
+        assert!(matches!(empty.standing(&model), Standing::Absent));
+        assert!(matches!(held.standing(&model), Standing::Installed));
+        for store in [&empty, &held] {
+            let standing = store.standing(&model);
+            for platform in [Platform::WindowsX64, Platform::MacArm, Platform::Other] {
+                for language in ["ru-RU", "en-US", "de-DE", "ja-JP", ""] {
+                    for program in [ProgramLook::NotStaged, ProgramLook::Missing, ProgramLook::Wrong, ProgramLook::Present] {
+                        let here = Here { platform, exe_dir: None, model, store: store.clone(), program: Some(program) };
+                        for microphone in [Microphone::Unknown, Microphone::Ready, Microphone::Denied, Microphone::NoDevice] {
+                            let start = live::readiness(&here, language, microphone);
+                            for system in SYSTEMS {
+                                let look = Look { platform, language, system, program, model: &model, standing: &standing, free: None, microphone, wants_local: true };
+                                assert_eq!(start, readiness(&look), "{platform:?} {language:?} {program:?} {standing:?} {microphone:?} {system:?}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
