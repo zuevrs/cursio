@@ -423,7 +423,7 @@ impl Shell {
                 stage: rail::Stage::Sending,
             };
             // It goes out once, as the answer to the ask it was kept for: how it ends is told to that ask, and the Board never has one kept.
-            self.send_far(held, FarJob::Choose { option, label: kept.label }, true, Origin { board: false, ask: Some(kept.ask) }, window, cx);
+            self.send_far(held, FarJob::Choose { option, label: kept.label, said: None }, true, Origin { board: false, ask: Some(kept.ask) }, window, cx);
             return;
         }
     }

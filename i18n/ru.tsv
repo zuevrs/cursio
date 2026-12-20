@@ -2798,6 +2798,7 @@ it asks something else now	теперь он спрашивает о друго�
 update Cursio there	обновите там Cursio
 this computer	этот компьютер
 Not sent to {machine}: {why}	Не отправлено на {machine}: {why}
+No word back from {machine}; the answer may have got there: {why}	Нет ответа от {machine}; ответ мог дойти: {why}
 # src/shell/window_capture_key.rs
 Window capture is for the Mac	Снимок окна доступен только на Mac
 That pane is on another computer: it cannot read a picture from this Mac	Эта панель на другом компьютере: она не может прочитать картинку с этого Mac

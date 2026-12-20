@@ -46,11 +46,14 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               press keys: enter esc tab up down left right
                               backspace space ctrl-c alt-x f1 ... or a character
                               (--when and --force as for send)
-       cursio answer PANE [OPTION [--label TEXT]]
+       cursio answer PANE [OPTION [--label TEXT] [--said N]]
                               what the agent in a pane is asking (a permission, a
                               choice), one option to a line; with the number of an
                               option (or yes, no), the keys that choose it; with
-                              --label, only when that option is TEXT (else exit 1).
+                              --label, only when that option is TEXT (else exit 1);
+                              with --said, only while the agent has said N times
+                              to the server (a window sends the count it saw, so
+                              a later question is not answered by an earlier press).
                               An agent may answer a worker's question or refuse
                               its ask; allowing what it asks is the user's (exit 5)
        cursio wait PANE... [--for STATE] [--state STATE] [--any] [--stalled-after SECONDS] [--timeout SECONDS] [--json]
@@ -2481,26 +2484,44 @@ pub(crate) fn chosen_by(menu: &menu::Menu, keys: &[String]) -> Option<usize> {
     })
 }
 
-/// `cursio answer PANE [OPTION [--label TEXT]]`: what the agent in a pane is asking, read off its screen, and with an option the keys
+/// `cursio answer PANE [OPTION [--label TEXT] [--said N]]`: what the agent in a pane is asking, read off its screen, and with an option the keys
 /// that choose it. With `--label` the keys are pressed only when the option is that text, as read on the one reading of the screen
-/// that the keys are made from: a window on another computer checks and presses in one call this way, and not in two.
+/// that the keys are made from: a window on another computer checks and presses in one call this way, and not in two. With `--said` they are
+/// pressed only while the agent has said as many times as the window had heard when it was picked (`said_by`): a command that was held up on the
+/// way, or a card that was drawn long ago, is not the answer to the question that the agent asks by the time it is there, though that one has the
+/// very same offers.
 fn answer(rest: &[String]) -> Done {
-    let args = Args::read(rest, &[], &["--label"])?;
+    let args = Args::read(rest, &[], &["--label", "--said"])?;
     if args.words.len() > 2 {
-        return Err("cursio answer PANE [OPTION [--label TEXT]]".into());
+        return Err("cursio answer PANE [OPTION [--label TEXT] [--said N]]".into());
     }
     let label = args.option(&["--label"]);
     if label.is_some() && args.words.len() < 2 {
         return Err("--label goes with an option: cursio answer PANE OPTION --label TEXT".into());
     }
+    let said = match args.option(&["--said"]) {
+        None => None,
+        Some(_) if args.words.len() < 2 => return Err("--said goes with an option: cursio answer PANE OPTION --said N".into()),
+        Some(text) => Some(text.trim().parse::<u64>().map_err(|_| format!("--said wants a number, not {text}"))?),
+    };
     let mut line = connect(false)?;
     let pane = target(&mut line, args.words.first())?;
-    answer_on(&mut line, pane, args.words.get(1).map(String::as_str), label, told_sender(mine()))
+    answer_on(&mut line, pane, args.words.get(1).map(String::as_str), label, said, told_sender(mine()))
+}
+
+/// How many times the agent in `pane` has said anything to the server (`PaneStatus::serial`): none for an agent that has said nothing. The number is
+/// what a window that read the question keeps of it, and tells that question from the next one that is asked in the same words.
+fn said_by(line: &mut Line, pane: u32) -> Result<u64, String> {
+    let panes = panes_of(line)?;
+    let info = panes.iter().find(|info| info.id == pane).ok_or_else(|| format!("there is no pane {pane} (`cursio ps` lists them)"))?;
+    Ok(info.status.as_ref().map_or(0, |status| status.serial))
 }
 
 /// What `answer` does at `pane` over `line`, as the caller `from` (the number that the server is told: `told_sender`). Apart from `answer`
-/// so that a test can run it against a server and see what an agent and a person each get.
-pub(crate) fn answer_on(line: &mut Line, pane: u32, option: Option<&str>, label: Option<&str>, from: Option<u32>) -> Done {
+/// so that a test can run it against a server and see what an agent and a person each get. `said` is `--said`: the keys are pressed only when the
+/// agent's count is that number at the last moment before they are, which is after the screen was read, so that a question that came with a
+/// word of the agent between the reading and the press is refused, and not answered with keys that were made for the one before.
+pub(crate) fn answer_on(line: &mut Line, pane: u32, option: Option<&str>, label: Option<&str>, said: Option<u64>, from: Option<u32>) -> Done {
     let screen = match line.call(&Request::Read { pane, lines: 0, marked: true }).map_err(io)? {
         Reply::Text { text, .. } => text,
         Reply::Error { message, .. } => return Err(message),
@@ -2526,6 +2547,12 @@ pub(crate) fn answer_on(line: &mut Line, pane: u32, option: Option<&str>, label:
             Err(format!("cannot tell which of the options is the picked one in pane {pane}, so how far to go to {at}"))
         }
         Answering::Press { at, option, keys } => {
+            if let Some(said) = said
+                && said_by(line, pane)? != said
+            {
+                eprintln!("cursio: it asks something else now: pane {pane} has said something since option {at} was picked");
+                return Ok(1);
+            }
             expect_ok(
                 // Who answers is told to the server: a claim of no pane at all was a person's, and an agent's answer to a helper's
                 // permission ask went through as one (the server reads it now, `server::guard_answer`).
@@ -4690,6 +4717,9 @@ mod sender_tag_tests;
 #[cfg(test)]
 #[path = "control_answer_guard_tests.rs"]
 mod answer_guard_tests;
+#[cfg(test)]
+#[path = "control_answer_said_tests.rs"]
+mod answer_said_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

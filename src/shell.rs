@@ -4103,8 +4103,29 @@ impl Shell {
     /// Sends an answer that was held to an agent of a computer that is not open: over ssh, with the card saying so.
     fn send_held_far(&mut self, held: rail::Pending, window: &Window, cx: &mut Context<Self>) {
         let from_board = self.rail_from_board == Some(held.serial);
-        // The computer reads what the agent asks as it presses, so what the agent had said when a card of the Board was pressed is of no use over ssh.
-        self.rail_said = None;
+        // What the agent had said of itself when a card of the Board was pressed (`rail_said`) goes over ssh with the press: the computer reads what the agent asks as it presses, and the
+        // label of an offer cannot tell the question that was picked for from the next one that is asked in the same words, while the count of what the agent has said can. The rail's
+        // press has none, and is checked by the label alone.
+        let said = self.rail_said.take().filter(|(said_for, _)| said_for == &held.key).map(|(_, said)| said);
+        let mut bound = None;
+        if from_board {
+            let unsent = match said {
+                // A press of the Board always has what the agent had said, even when that is nothing (0): not to have it is no press that this made.
+                None => Some(tr!("Not sent").to_string()),
+                // And the window may have heard of the agent since the press (a link that came back within the hold, in a computer that is open): the card shows what is not asked any more.
+                Some(said) => self
+                    .workspace_of(&held.key.0)
+                    .and_then(|workspace| workspace.read(cx).unchanged_since(held.key.1, said, cx).err())
+                    .map(|unsent| unsent.words().to_string()),
+            };
+            if let Some(words) = unsent {
+                self.rail_from_board = None;
+                self.rail_asked = self.rail_asked.take().filter(|(asked, _)| asked != &held.key);
+                self.told_the_board(&held.key, &board_answer::Typed::Refused(words), cx);
+                return;
+            }
+            bound = Some(said.flatten().unwrap_or(0));
+        }
         // Through the queue first, as an answer typed into a pane here: a second answer to the same ask is not sent, nor is one to an agent whose first answer is still on its way.
         let asked = match self.took_ask(&held.key, held.option, cx) {
             asking::Took::Refused => {
@@ -4121,7 +4142,7 @@ impl Shell {
             asking::Took::Ask(ask) => Some(ask),
             asking::Took::Unknown => None,
         };
-        let job = FarJob::Choose { option: held.option, label: held.label.clone() };
+        let job = FarJob::Choose { option: held.option, label: held.label.clone(), said: bound };
         // The card of the rail is put away by an answer that went from it, not by one that went from the Board. What the press was goes with the send: the news of it
         // can come after another press has taken the shell's own slots.
         self.send_far(held, job, !from_board, Origin { board: from_board, ask: asked }, window, cx);

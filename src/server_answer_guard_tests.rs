@@ -363,7 +363,7 @@ fn cursio_answer(server: &Arc<Server>, from: Option<u32>, option: Option<&str>) 
     let on = server.clone();
     std::thread::spawn(move || on.serve(serving));
     let mut line = Line::over(client).unwrap();
-    control::answer_on(&mut line, HELPER, option, None, from)
+    control::answer_on(&mut line, HELPER, option, None, None, from)
 }
 
 #[test]

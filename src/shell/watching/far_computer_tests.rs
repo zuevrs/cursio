@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 
 /// ssh, as the far computer's door: what it does with the command it was given is the file `mode` of the folder. `drop` is a connection that falls before the command is there (nothing
 /// is pressed), `lose_reply` one that falls after the command ran (it was pressed, and no word of it comes back), `late` one that holds the command for `late_for` seconds before it goes
-/// on, and anything else lets it through. A run with no words is only the first run of the program, which the system looks at before it lets it go (`Peer::new` pays that), and it counts for nothing.
+/// on, `moves_on` one that holds the command while the agent there goes on (what the pane shows and how many times its agent has said anything become what the `next.` files say,
+/// `Peer::later`) and then lets it through, and anything else lets it through. A run with no words is only the first run of the program, which the system looks at before it lets it go
+/// (`Peer::new` pays that), and it counts for nothing.
 const SSH: &str = r#"#!/bin/sh
 STATE='@STATE@'
 [ $# -gt 0 ] || exit 0
@@ -27,13 +29,22 @@ case "$mode" in
   late)
     sleep "$(cat "$STATE/late_for" 2>/dev/null || echo 2)"
     exec sh -c "$last" ;;
+  moves_on)
+    for next in "$STATE"/next.*; do
+      [ -f "$next" ] || continue
+      name=${next##*/}
+      cp "$next" "$STATE/${name#next.}"
+    done
+    exec sh -c "$last" ;;
   *)
     exec sh -c "$last" ;;
 esac
 "#;
 
-/// Cursio there, which knows one thing: `answer --label LABEL PANE N` presses offer N of what the pane asks when that offer says LABEL (the pane's file is the question and its offers), and
-/// then the question is answered (the file is emptied). It is as `cursio answer` is for a pane that asks, and for one that does not or that asks something else.
+/// Cursio there, which knows one thing: `answer --label LABEL [--said N] PANE N` presses offer N of what the pane asks when that offer says LABEL (the pane's file is the question and its
+/// offers), and, with `--said`, only while the agent in the pane has said N times (the file `said.PANE`: none is 0), as `cursio answer` reads it after the screen; and then the question is
+/// answered (the file is emptied). It is as `cursio answer` is for a pane that asks, and for one that does not or that asks something else. Where the file `old` is, it is a Cursio from before
+/// `--said`, which refuses the word and presses nothing.
 const CURSIO: &str = r#"#!/bin/sh
 STATE='@STATE@'
 [ $# -gt 0 ] || exit 0
@@ -43,8 +54,18 @@ if [ "$1" != answer ] || [ "$2" != --label ]; then
   exit 2
 fi
 label=$3
-pane=$4
-n=$5
+shift 3
+said=
+if [ "$1" = --said ]; then
+  if [ -f "$STATE/old" ]; then
+    echo "cursio: --said is not an option of this command" >&2
+    exit 2
+  fi
+  said=$2
+  shift 2
+fi
+pane=$1
+n=$2
 screen="$STATE/screen.$pane"
 if [ ! -s "$screen" ]; then
   echo "cursio: nothing is being asked in pane $pane" >&2
@@ -53,6 +74,10 @@ fi
 offer=$(sed -n "$((n + 1))p" "$screen")
 if [ "$offer" != "$n. $label" ]; then
   echo "cursio: it asks something else now: option $n of pane $pane is not the one that was picked" >&2
+  exit 1
+fi
+if [ -n "$said" ] && [ "$said" != "$(cat "$STATE/said.$pane" 2>/dev/null || echo 0)" ]; then
+  echo "cursio: it asks something else now: pane $pane has said something since option $n was picked" >&2
   exit 1
 fi
 echo "$pane|$label|$n|$(sed -n 1p "$screen")" >> "$STATE/presses.log"
@@ -116,11 +141,24 @@ impl Peer {
 
     /// What the pane asks now: the question and its offers, in the order they are numbered.
     pub(super) fn screen(&self, pane: u32, question: &str, offers: &[&str]) {
-        let mut text = format!("{question}\n");
-        for (at, offer) in offers.iter().enumerate() {
-            text.push_str(&format!("{}. {offer}\n", at + 1));
-        }
-        std::fs::write(self.state().join(format!("screen.{pane}")), text).unwrap();
+        std::fs::write(self.state().join(format!("screen.{pane}")), dialog(question, offers)).unwrap();
+    }
+
+    /// How many times the agent in the pane has said anything to the server there: what a press that is held to its question is checked by. An agent that was never given a number has said nothing, 0.
+    pub(super) fn said(&self, pane: u32, times: u64) {
+        std::fs::write(self.state().join(format!("said.{pane}")), times.to_string()).unwrap();
+    }
+
+    /// What the pane asks, and how many times its agent has said anything, by the time a command that is held up on the way is there (the `moves_on` mode of the door): the agent has
+    /// gone on, and asks again, in the same words with the same offers if the test says so.
+    pub(super) fn later(&self, pane: u32, question: &str, offers: &[&str], said: u64) {
+        std::fs::write(self.state().join(format!("next.screen.{pane}")), dialog(question, offers)).unwrap();
+        std::fs::write(self.state().join(format!("next.said.{pane}")), said.to_string()).unwrap();
+    }
+
+    /// The Cursio there is one from before `--said`: it refuses the word, and presses nothing.
+    pub(super) fn is_old(&self) {
+        std::fs::write(self.state().join("old"), "").unwrap();
     }
 
     /// The pane asks nothing now.
@@ -142,6 +180,15 @@ impl Peer {
     pub(super) fn presses(&self) -> Vec<String> {
         lines(&self.state().join("presses.log"))
     }
+}
+
+/// What a pane's file holds of a question: the question, then its offers as `N. label`.
+fn dialog(question: &str, offers: &[&str]) -> String {
+    let mut text = format!("{question}\n");
+    for (at, offer) in offers.iter().enumerate() {
+        text.push_str(&format!("{}. {offer}\n", at + 1));
+    }
+    text
 }
 
 fn lines(file: &Path) -> Vec<String> {

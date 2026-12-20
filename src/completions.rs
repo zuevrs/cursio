@@ -229,7 +229,7 @@ pub const VERBS: &[Verb] = &[
     verb("read", "what a pane shows", &[], &["-n", "--lines", "--at"], More::Nothing),
     verb("send", "type text into a pane and press Return", &[], &["--no-enter", "--when", "--force"], More::Nothing),
     verb("keys", "press keys in a pane", &[], &["--when", "--force"], More::Nothing),
-    verb("answer", "what the agent in a pane is asking, or answer it", &[], &["--label"], More::Nothing),
+    verb("answer", "what the agent in a pane is asking, or answer it", &[], &["--label", "--said"], More::Nothing),
     verb(
         "wait",
         "wait until the agent in a pane is done, waiting or has failed",

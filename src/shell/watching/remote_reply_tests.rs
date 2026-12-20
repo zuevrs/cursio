@@ -243,3 +243,55 @@ fn a_second_press_for_an_agent_whose_answer_is_still_on_its_way_sends_nothing(cx
     assert_eq!(room.peer.presses(), ["7|Yes|1|Run ls?"]);
     assert!(!on_its_way(cx, &room, 7), "and the pane is free once the answer has got there");
 }
+
+#[gpui_kit::test]
+fn a_press_on_the_board_held_up_on_the_way_is_not_the_answer_to_the_question_that_the_agent_asks_when_it_arrives(cx: &mut TestAppContext) {
+    let room = room(cx, "far-board-held-up");
+    room.peer.screen(7, "Run ls?", &["Yes", "No"]);
+    begin(cx, &room, &[(7, LS)]);
+
+    // The connection holds the press on the way. Meanwhile the question is answered at the keyboard there, and the agent asks the very same question again, with the very same offers: it has
+    // said more since (the far side moves its count on while the command is held, `Peer::later`).
+    room.peer.mode("moves_on");
+    room.peer.later(7, "Run ls?", &["Yes", "No"], 3);
+    press(cx, &room, 7, true);
+    cx.run_until_parked();
+    assert_eq!(room.peer.asked(), ["answer --label Yes --said 0 7 1"], "the press of the Board went with what the agent had said when it was picked, which is nothing here");
+    assert_eq!(room.peer.presses(), Vec::<String>::new(), "and it was not pressed on the question that is asked when it arrived");
+    assert_eq!(kept_for(cx, &room, 7), None, "it is not kept to be sent when the computer is back");
+    assert!(title_of(cx, &room, 7).is_some() && !on_its_way(cx, &room, 7), "the ask is back, for the person to answer on what they see");
+
+    // The computer is back, and heard again: nothing goes of itself.
+    hears(cx, &room, &[(7, LS)]);
+    cx.run_until_parked();
+    assert_eq!(room.peer.calls(), 1);
+
+    // The press of the rail's card is held to the label alone, as it was, and is made on what is asked there.
+    press(cx, &room, 7, false);
+    cx.run_until_parked();
+    assert_eq!(room.peer.presses(), ["7|Yes|1|Run ls?"]);
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_board_whose_word_back_was_lost_is_not_said_to_be_unsent_nor_sent_again(cx: &mut TestAppContext) {
+    let room = room(cx, "far-board-lost-word");
+    room.peer.screen(7, "Run ls?", &["Yes", "No"]);
+    begin(cx, &room, &[(7, LS)]);
+
+    // The command is run there, and the connection falls before the word of it comes back.
+    room.peer.mode("lose_reply");
+    press(cx, &room, 7, true);
+    cx.run_until_parked();
+    assert_eq!((room.peer.calls(), room.peer.presses()), (1, vec!["7|Yes|1|Run ls?".to_string()]), "it was pressed once, over the connection that fell");
+    assert_eq!(kept_for(cx, &room, 7), None, "a press of the Board is never kept, whatever was lost");
+    let note = room.shell.read_with(cx, |shell, _| shell.rail_pending.is_some());
+    assert!(!note, "the rail says nothing of an answer that may have got there: the card of the Board says what is known");
+
+    // The computer is back and its agent has gone on: nothing is sent of itself, and the answer that may have got there is not pressed again.
+    room.peer.mode("ok");
+    hears(cx, &room, &[]);
+    cx.run_until_parked();
+    hears(cx, &room, &[]);
+    cx.run_until_parked();
+    assert_eq!((room.peer.calls(), room.peer.presses().len()), (1, 1));
+}
