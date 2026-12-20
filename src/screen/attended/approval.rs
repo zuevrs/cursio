@@ -3,7 +3,9 @@
 //! The policy says which actions are risky (it answers `needs_approval`); the controller only keeps the person's answer. An approval is for one element in one place,
 //! one action, the thing that the policy said it does and one sight of the screen of one lease: another element, another place, another text, other words, another
 //! frame or another lease finds none. It is spent when the policy has taken it, runs out after a minute, and is gone when the lease is held back, ends, or is given
-//! to another Thread, or when the person says no to it before it is spent. A "no" stands for as long as the screen is as it was.
+//! to another Thread, or when the person says no to it before it is spent. A question that is still open is taken back as soon as the agent has seen another screen
+//! than the one it was asked of, because nobody can say yes to it any more; a yes that was given is kept for a layout that comes back. A "no" stands for as long as the
+//! screen is as it was.
 //! Nothing here is written to disk, and no typed text is told to anybody.
 
 use super::route::{Event, Target};

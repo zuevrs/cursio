@@ -6,6 +6,7 @@
 use crate::screen::attended::{Picked, Platform, Standing};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 /// The app that both builds are of.
@@ -88,6 +89,8 @@ fn refused(code: &str, reason: &str) -> Value {
 /// The platform with the windows of two builds on it.
 pub(super) struct Builds {
     on_screen: Mutex<Vec<Build>>,
+    /// Where on the screen a window was put, by its handle. A window that was not put anywhere rings nothing for a point, as before.
+    origins: Mutex<HashMap<&'static str, (f64, f64)>>,
     armed: Mutex<Option<Armed>>,
     standing: Mutex<Standing>,
     /// Whether every look has a picture and the path of its file in it, asked for or not.
@@ -104,6 +107,7 @@ impl Builds {
     pub(super) fn of(builds: Vec<Build>) -> Builds {
         Builds {
             on_screen: Mutex::new(builds),
+            origins: Mutex::new(HashMap::new()),
             armed: Mutex::new(None),
             standing: Mutex::new(Standing::Running),
             careless: false,
@@ -122,6 +126,19 @@ impl Builds {
     /// The program is quit, and the window of that build is not on the screen any more.
     pub(super) fn quits(&self, window: &str) {
         self.on_screen.locked().retain(|build| build.window != window);
+    }
+
+    /// The window draws something else and is the same window: its handle and generation stay, and so does the number the system gives it. A look of it is another one.
+    pub(super) fn redraws(&self, window: &str, drawn: Vec<(&'static str, &'static str)>) {
+        if let Some(build) = self.on_screen.locked().iter_mut().find(|build| build.window == window) {
+            build.drawn = drawn;
+        }
+    }
+
+    /// The window is put at `at` on the screen, counted from its top left corner. Where it stands is no part of what it draws, as the Mac counts a place from the window's own corner,
+    /// so a look of it is the same one wherever it is; a point at an element is rung where the element is on the screen now.
+    pub(super) fn put(&self, window: &'static str, at: (f64, f64)) {
+        self.origins.locked().insert(window, at);
     }
 
     /// Where the platform says the lease stands: the person's own hands are how it is held back.
@@ -176,7 +193,20 @@ impl Platform for Builds {
                 }
                 json!({ "ok": true, "reason": "", "tree": build.outline(), "evidence": evidence })
             }
-            ("show", _) => json!({ "ok": true, "reason": "", "evidence": { "state": "running", "highlight": { "x": 1.0, "y": 2.0 } } }),
+            ("show", found) => {
+                // A window that was put somewhere says where the element is, as the Mac does: the element as it is, and its place on the screen in four numbers.
+                let origin = self.origins.locked().get(build.window).copied();
+                let highlight = match (found, origin) {
+                    (Some(found), Some((left, top))) => {
+                        let mut mark = element(found);
+                        mark["screen"] = json!([left + 10.0, top + 30.0 * found.0 as f64, 80.0, 24.0]);
+                        mark["for_ms"] = json!(4_000);
+                        mark
+                    }
+                    _ => json!({ "x": 1.0, "y": 2.0 }),
+                };
+                json!({ "ok": true, "reason": "", "evidence": { "state": "running", "highlight": highlight } })
+            }
             ("act", Some(found)) => {
                 if !armed.acts {
                     return refused("view_only", "the lease was armed for a look");

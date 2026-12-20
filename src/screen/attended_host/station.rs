@@ -209,8 +209,9 @@ impl Station {
             return self.refused(owner, "the agent of that Thread was switched since you were asked: choose the window again to see who gets it");
         }
         let mut task = self.task.locked();
-        // One task at a time: what the last Go made is over when the next one is pressed.
+        // One task at a time: what the last Go made is over when the next one is pressed. The strip shows what this Go begins, so the end of the share that it replaces is no word for it.
         if let Some(old) = task.take() {
+            old.bridge.leave_the_strip();
             old.live.close();
         }
         match self.open_for(owner, &facts) {

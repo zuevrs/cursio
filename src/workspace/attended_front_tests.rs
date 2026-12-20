@@ -140,7 +140,8 @@ impl Stand {
         }
     }
 
-    /// The person chooses a window in the strip of `thread` and presses Share, on a strip that nothing was asked of before.
+    /// The person chooses a window in the strip of `thread` and presses Share, on a strip that nothing was asked of before. The strip begins anew with every Go, which the app's does not (it shows the
+    /// share that is open and answers busy to a second Share), so a Go here can reach the station while a share is open, and takes its place.
     fn go(&self, thread: &str) {
         let request = {
             let mut strip = self.strip.0.locked();
@@ -249,9 +250,11 @@ fn a_pane_that_a_run_made_does_not_become_a_persons_when_its_program_names_it_ag
     stand.go(&thread);
     assert!(stand.was_refused() && stand.is_untouched(), "{:?}", stand.step());
 
-    // The pane is closed, and the pane that the server numbers the same next is not that one.
-    let closed = cx.update(|cx| workspace.update(cx, |ws, _| ws.panes.remove(&RENAMED).is_some()));
-    assert!(closed);
+    // The pane is closed, and the pane that the server numbers the same next is not that one. It is closed as the window closes one: the tab lets go of it as the window does, for a tab that kept
+    // its place in the row would be drawn with a pane that the window no longer has.
+    assert!(cx.update(|cx| workspace.read(cx).panes.contains_key(&RENAMED)), "the pane is here to be closed");
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.close_pane_by_id(RENAMED, window, cx))).expect("the window is open");
+    assert!(!cx.update(|cx| workspace.read(cx).panes.contains_key(&RENAMED)), "the pane is closed");
     tell(cx, &workspace, &stand, Vec::new(), true);
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| tab_of(ws, &[RENAMED], "again", window, cx))).expect("the window is open");
     let began = cx.update(|cx| workspace.read(cx).began(RENAMED));
@@ -292,6 +295,20 @@ fn the_thread_that_is_in_front_is_the_one_with_the_keyboard_in_the_window_in_use
     tell(cx, &workspace, &stand, history(), true);
     stand.go(&person);
     assert!(stand.was_refused(), "{:?}", stand.step());
+}
+
+#[gpui_kit::test]
+fn a_go_that_takes_the_place_of_a_share_of_the_same_thread_closes_it_and_is_not_ended_by_its_end(cx: &mut TestAppContext) {
+    let stand = stand();
+    let (_guard, _handle, workspace) = six_threads(cx);
+    let person = in_front(cx, &workspace, &stand, PERSON, history());
+    stand.go(&person);
+    assert!(stand.is_live(), "{:?}", stand.step());
+    // The strip of this stand begins anew with every Go, so it does not show the share that is open, as the app's strip does (it answers busy to a second Share). The station can be asked for a Go
+    // while a share is open all the same, and it makes the next as it closes the one that stands: that share is closed, and its end is told to nobody, for it is not the end of the new one.
+    stand.go(&person);
+    assert!(stand.is_live(), "the new share is on the strip that asked for it: {:?}", stand.step());
+    assert!(stand.machine.said().contains(&"disarm".to_string()), "and the share that was open was let go of: {:?}", stand.machine.said());
 }
 
 #[test]

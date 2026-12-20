@@ -137,8 +137,8 @@ fn a_step_whose_words_fit_two_elements_is_not_made() {
     assert!(bench.fixture.input().is_empty());
 }
 
-/// What a replay by the boundary's own `replay` op is held to, whether or not a controller answers it yet: with an old identity it reaches nothing, and
-/// with a new one nothing but the recipe's own events reach the app.
+/// What a replay by the boundary's own `replay` op is held to: with an old identity it reaches nothing, and with a new one nothing but the recipe's own events reach the app, and
+/// only for the steps that it says it made.
 #[test]
 fn the_replay_op_reaches_nothing_with_an_old_identity_and_only_its_recipe_with_a_new_one() {
     let bench = Bench::new(Build::A);
@@ -162,11 +162,14 @@ fn the_replay_op_reaches_nothing_with_an_old_identity_and_only_its_recipe_with_a
     let fresh = bench.grant(THREAD, Authority::Do);
     let reply = replay(&fresh);
     let reached = bench.fixture.input().split_off(before.len());
+    let own = |input: &Input| matches!(input, Input::Key { .. }) || *input == Input::Click("Save changes".to_string());
+    assert!(reached.iter().all(own), "nothing but the recipe's own events reached the app: {reached:?}");
     if reply["ok"] != true {
-        assert!(reached.is_empty(), "a replay that says no has done nothing: {reply}");
-    } else {
-        let own = |input: &Input| matches!(input, Input::Key { .. }) || *input == Input::Click("Save changes".to_string());
-        assert!(reached.iter().all(own), "nothing but the recipe's own events reached the app: {reached:?}");
+        // Mended to the new fact: a replay that stops says how far it got (`replayed` of `of`), and the steps before the one it stopped at were made; it used to be held to having done
+        // nothing. Here the typing was made, and the save, which this build calls by another name, was found by no word the recipe has and was not made in its place.
+        let made = reply["evidence"]["replayed"].as_u64().expect("a replay that stops says how far it got");
+        assert_eq!((made, reply["evidence"]["of"].as_u64()), (1, Some(2)), "{reply}");
+        assert!(reached.iter().all(|input| matches!(input, Input::Key { .. })), "the step it stopped at was not made, nor another in its place: {reached:?}");
     }
 }
 

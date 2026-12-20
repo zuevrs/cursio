@@ -729,6 +729,13 @@ impl Controller {
                 desk.stats.entry(lease.thread.clone()).or_default().frames += 1;
             }
             live.frame = reply.frame.clone();
+            // A question was asked of one sight of the screen. Once the agent has seen another one nobody can say yes to it (the answer would be refused), so the strip is
+            // told to take it back now, and an agent that still means the thing asks again of the screen that is there. A yes that is given stays, for a layout that returns.
+            if let (Some(frame), Some(ask)) = (live.frame.as_deref(), desk.slate.pending.as_ref())
+                && ask.frame != frame
+            {
+                desk.slate.withdraw(&lease.thread, &mut desk.outbox);
+            }
         }
         Ok(())
     }

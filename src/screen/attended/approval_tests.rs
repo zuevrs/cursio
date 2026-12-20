@@ -143,10 +143,37 @@ fn an_answer_to_a_screen_that_has_changed_is_not_taken() {
     let now = rig.look(THREAD, &grant)["frame"].clone();
     assert_ne!(now, frame);
     let late = rig.controller.approve(THREAD, &id).expect_err("the person looked at another screen");
-    assert_eq!(late.code, Code::Stale);
+    // Mended to the new fact: the look that saw the other screen took the question back, so the late yes finds nobody waiting (`NotFound`); it used to find the question and be
+    // refused as `Stale`. Nothing is said yes to either way.
+    assert_eq!(late.code, Code::NotFound);
     assert!(rig.told().iter().any(|event| matches!(event, Event::Withdrawn { id: gone, .. } if *gone == id)));
     assert_eq!(code(&rig.click(THREAD, &grant, &now, "Delete")), "needs_approval", "nothing was said yes to");
     assert!(rig.fake.clicks().is_empty());
+}
+
+#[test]
+fn a_question_is_taken_back_when_the_agent_sees_another_screen_and_not_when_it_sees_the_same_one() {
+    let (rig, grant, frame) = risky();
+    let taken_back = |id: &str| rig.told().iter().filter(|event| matches!(event, Event::Withdrawn { id: gone, .. } if gone.as_str() == id)).count();
+    rig.click(THREAD, &grant, &frame, "Delete");
+    let id = rig.question().expect("asked");
+    assert_eq!(rig.look(THREAD, &grant)["frame"], frame, "the screen is as it was");
+    assert_eq!(taken_back(&id), 0, "a look of the same screen leaves the question where it is");
+
+    rig.fake.change();
+    let now = rig.look(THREAD, &grant)["frame"].clone();
+    assert_ne!(now, frame);
+    assert_eq!(taken_back(&id), 1, "the screen that the person was asked about is gone");
+    rig.look(THREAD, &grant);
+    assert_eq!(taken_back(&id), 1, "and it is said once");
+
+    // The agent that still means it asks of the screen that is there, and the person is asked again, a new question that a yes can be given to.
+    assert_eq!(code(&rig.click(THREAD, &grant, &now, "Delete")), "needs_approval");
+    let again = rig.question().expect("asked again");
+    assert_ne!(again, id);
+    rig.controller.approve(THREAD, &again).expect("the yes to the question of this screen is taken");
+    assert_eq!(rig.click(THREAD, &grant, &now, "Delete")["ok"], true);
+    assert_eq!(rig.fake.clicks(), ["Delete"], "one press, for the one yes");
 }
 
 #[test]

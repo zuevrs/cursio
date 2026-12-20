@@ -25,6 +25,10 @@ pub const LEASE_MS: u64 = crate::screen::attended_guard::MOST_LEASE_MS;
 /// The number that the first question of the controller is given on the strip. The strip numbers its own questions from one, and the two never meet.
 const FIRST_ASK: u64 = 1 << 32;
 
+/// The last number given to a question of any controller. Each share has a controller and a table of questions of its own, so the count is the program's and not the table's: a press that
+/// was meant for a question of a share that is over finds no question in the share that is open now, where it would find the first one if every share began at the same number.
+static LAST_ASK: AtomicU64 = AtomicU64::new(FIRST_ASK - 1);
+
 /// The most characters of an element's name that the strip is told.
 const MOST_LABEL: usize = 80;
 
@@ -39,6 +43,23 @@ pub struct Desktop;
 impl Face for Desktop {
     fn with(&self, change: &mut dyn FnMut(&mut ui::Ui)) {
         ui::with(|strip| change(strip));
+    }
+}
+
+/// The strip, as one share reaches it. When the next Go takes the place of a share that is still open, what that share tells from then on (as it is closed, or from a job of its own that
+/// was still waiting) is no word for the strip, which shows the share that follows: the end of the one is not the end of the other.
+struct ShareFace {
+    /// The strip itself.
+    face: Arc<dyn Face>,
+    /// A Go has taken the share's place.
+    left: AtomicBool,
+}
+
+impl Face for ShareFace {
+    fn with(&self, change: &mut dyn FnMut(&mut ui::Ui)) {
+        if !self.left.load(Ordering::SeqCst) {
+            self.face.with(change);
+        }
     }
 }
 
@@ -57,7 +78,6 @@ pub fn threads() -> Runner {
 /// The questions that stand on the strip: the number the strip knows each by, the Thread it is of and the controller's own id for it.
 #[derive(Default)]
 struct Asks {
-    last: u64,
     open: Vec<(u64, String, String)>,
     /// The right to work was asked of the person once for this lease, because an agent that only looks tried to work: it is not asked for again until another lease.
     work_asked: bool,
@@ -70,13 +90,13 @@ impl Asks {
         if let Some((number, ..)) = self.open.iter().find(|(_, _, held)| held == id) {
             return *number;
         }
-        self.last = self.last.max(FIRST_ASK - 1) + 1;
-        self.open.push((self.last, thread.to_string(), id.to_string()));
+        let number = LAST_ASK.fetch_add(1, Ordering::SeqCst) + 1;
+        self.open.push((number, thread.to_string(), id.to_string()));
         // The controller has one question at a time; a few more than that is a fault elsewhere, and the oldest goes.
         if self.open.len() > 4 {
             self.open.remove(0);
         }
-        self.last
+        number
     }
 
     fn take(&mut self, number: u64) -> Option<(String, String)> {
@@ -269,7 +289,9 @@ fn outdates_ring(code: Code) -> bool {
 pub struct Bridge {
     me: Weak<Bridge>,
     live: Arc<Live>,
+    /// The strip, as this share reaches it: `joined` is the same strip, and it can be shut to this share alone.
     face: Arc<dyn Face>,
+    joined: Arc<ShareFace>,
     run: Runner,
     asks: Mutex<Asks>,
     /// Counts the person's stops: a yes that began before the latest one is taken back as soon as it has been made.
@@ -285,10 +307,12 @@ pub struct Bridge {
 impl Bridge {
     /// The bridge over an open assembly, listening to its controller. It joins nothing to the app's strip until `plug` does.
     pub fn new(live: Arc<Live>, face: Arc<dyn Face>, run: Runner) -> Arc<Bridge> {
+        let joined = Arc::new(ShareFace { face, left: AtomicBool::new(false) });
         let bridge = Arc::new_cyclic(|me| Bridge {
             me: me.clone(),
             live,
-            face,
+            face: joined.clone(),
+            joined,
             run,
             asks: Mutex::new(Asks::default()),
             stops: AtomicU64::new(0),
@@ -314,6 +338,12 @@ impl Bridge {
     pub fn close(&self) {
         ui::disconnect();
         self.live.close();
+    }
+
+    /// A Go takes this share's place: from now on nothing that this share tells reaches the strip, which shows the share that follows. The end of this one, as its assembly is closed, is no
+    /// word for that strip.
+    pub fn leave_the_strip(&self) {
+        self.joined.left.store(true, Ordering::SeqCst);
     }
 
     /// The Thread's own dictation is joined to the strip's microphone: a press of it asks for a talk there. Until it is, the microphone asks nothing and stays dark.
@@ -491,6 +521,8 @@ impl ui::Controller for Bridge {
 
 #[cfg(all(test, target_os = "macos"))]
 mod access_tests;
+#[cfg(test)]
+mod ask_numbers_tests;
 #[cfg(test)]
 mod marks_tests;
 #[cfg(test)]
