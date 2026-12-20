@@ -92,6 +92,22 @@ impl Room {
     }
 }
 
+/// The lines of the form's own block in what the window says of itself (`SettingsView::describe`), without the indent that marks them. The rest of that text belongs to other pages and has words of its own
+/// that a check of the form must not take for the form's: the Appearance row ends in `note: ` and the form itself has a line `overlap asks: `, in every state of the window.
+fn form_block(told: &str) -> Vec<&str> {
+    told.lines().skip_while(|line| !line.starts_with("  schedule form: ")).skip(1).map_while(|line| line.strip_prefix("    ")).collect()
+}
+
+/// What the form says under its fields of a Save that it refused (`note: `), if it says one.
+fn form_note(told: &str) -> Option<&str> {
+    form_block(told).into_iter().find_map(|line| line.strip_prefix("note: "))
+}
+
+/// The question that the form asks before a way out that would lose words (`asks: Discard what you typed?`), if it asks one.
+fn form_asks(told: &str) -> Option<&str> {
+    form_block(told).into_iter().find_map(|line| line.strip_prefix("asks: "))
+}
+
 /// The form of an Edit of `nightly`, a time that cannot be read that Save refuses, the entry given to another agent while the form is open, and the time put right: the Save that follows is the one
 /// that finds it changed. Nothing has been written.
 fn until_the_save_that_finds_it_changed(cx: &mut TestAppContext) -> Room {
@@ -101,7 +117,7 @@ fn until_the_save_that_finds_it_changed(cx: &mut TestAppContext) -> Room {
     room.type_into(cx, "when", "sometimes");
     room.press(cx, "schedule-form-save");
     assert!(room.picked.borrow().is_empty(), "a time that cannot be read is refused, so nothing is written: {:?}", room.picked.borrow());
-    assert!(room.said(cx).contains("note: "), "the refusal is told: {}", room.said(cx));
+    assert!(form_note(&room.said(cx)).is_some(), "the refusal is told under the form's fields: {}", room.said(cx));
     room.meanwhile(cx, &asking("codex", ""));
     room.type_into(cx, "when", "daily 04:00");
     room.press(cx, "schedule-form-save");
@@ -113,7 +129,7 @@ fn a_late_change_of_the_agent_after_a_refused_save_is_shown_before_it_is_confirm
     let room = until_the_save_that_finds_it_changed(cx);
     assert!(room.picked.borrow().is_empty(), "the form had not been read since the entry changed, so the Save wrote nothing: {:?}", room.picked.borrow());
     let told = room.said(cx);
-    assert!(told.contains("schedule form: changing nightly") && !told.contains("note: "), "the form stays open, and the change is no refusal under a field: {told}");
+    assert!(told.contains("schedule form: changing nightly") && form_note(&told).is_none(), "the form stays open, and the change is no refusal under a field: {told}");
     // The agent that is asked is the one that the other change chose, shown where the person reads it, and the time is the one that they typed.
     assert!(told.contains("agent picked: \"codex\"") && told.contains("when \"daily 04:00\""), "{told}");
     let lines = room.told_meanwhile(cx);
@@ -134,7 +150,7 @@ fn a_late_change_of_the_agent_after_a_refused_save_is_shown_before_it_is_confirm
     assert!(room.said(cx).contains("asks: Discard what you typed?"));
     room.press(cx, "schedule-form-keep");
     let told = room.said(cx);
-    assert!(!told.contains("asks:") && told.contains("agent picked: \"codex\"") && told.contains("when \"daily 04:00\""), "{told}");
+    assert!(form_asks(&told).is_none() && told.contains("agent picked: \"codex\"") && told.contains("when \"daily 04:00\""), "{told}");
     assert!(room.picked.borrow().is_empty());
 
     // The Save after it writes the agent that is asked now with the time that was typed, once, and nothing else is chosen.
@@ -304,7 +320,7 @@ fn the_agent_that_the_person_chose_for_a_draft_from_a_message_survives_a_refused
     assert!(room.said(cx).contains("agent picked: \"claude\""), "the draft begins with the agent of the Thread: {}", room.said(cx));
     room.press(cx, "schedule-form-agent-chip-codex");
     room.press(cx, "schedule-form-save");
-    assert!(room.picked.borrow().is_empty() && room.said(cx).contains("note: "), "a time is still to be chosen: {}", room.said(cx));
+    assert!(room.picked.borrow().is_empty() && form_note(&room.said(cx)).is_some(), "a time is still to be chosen: {}", room.said(cx));
     assert!(room.said(cx).contains("agent picked: \"codex\""), "the refusal leaves the agent that was chosen");
     // The way out asks, and keeping the form leaves the choice where it was.
     room.press(cx, "schedule-form-cancel");
