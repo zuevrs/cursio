@@ -7,7 +7,8 @@
 //! 3. `check` reads the `Info.plist` of the copy, asks its program who it is (`win_install::says`, the one question and the one comparison of the language that Windows asks) and
 //!    takes the copy away when it is not the build that was meant.
 //! 4. `replace` puts the copy in the place of the app that runs, in one exchange where the disk can, and keeps the old app for a way back (`updates/install/previous`); `undo` puts it back. The window looks
-//!    first that the place still holds the app that runs (`still_stands`): an app that was moved or another one put there is not exchanged.
+//!    first that the place still holds the app that runs (`still_stands`): an app that was moved or another one put there is not exchanged. The window replaces with `replace_keeping`, which puts the way back
+//!    of the update before this one aside until the new build has come up, so that an update that is put back, or whose build does not come up, has taken nothing away.
 //! 5. `relaunch::start` starts a small detached `sh` that waits for this window to end, opens the new app, and, if the new build does not say that it came up, puts the old one back
 //!    and leaves a sentence for the next start of the old build to tell.
 //!
@@ -71,7 +72,7 @@ pub use running::{Running, here, running, stays};
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use stands::still_stands;
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
-pub use swap::{Replaced, replace, undo};
+pub use swap::{Replaced, replace, replace_keeping, undo};
 
 /// The name of the folder in `updates` that holds what an install keeps. `download::tidy` and `download::clear` leave it alone: they empty `updates` as soon as the build that runs is the
 /// newest, which is the moment after a good update, and the old build in it is the way back.
@@ -140,6 +141,41 @@ fn executable_name(info: &str) -> Result<String, String> {
 fn discard(root: &Path, version: &str) {
     if valid_version(version) {
         let _ = std::fs::remove_dir_all(stage_dir(root).join(version));
+    }
+}
+
+/// Where the way back that an earlier update kept waits while the update of `version` is not yet the app that runs: in the folder of its copy, so that whatever takes the copy away takes this away too.
+fn held_of(root: &Path, version: &str) -> Option<PathBuf> {
+    valid_version(version).then(|| stage_dir(root).join(version).join("older"))
+}
+
+/// Puts the way back that an earlier update kept aside, for the update of `version` that the steps after it can still put back (`replace_keeping`), so that an update that is put back has taken nothing away.
+/// What an earlier try put aside is no one's any more and goes first. True where something was put aside; where it cannot be (the copy has no folder, or the disk refuses) it stays where it is, and the
+/// replacement takes it away as it always did.
+fn put_aside(root: &Path, version: &str) -> bool {
+    let Some(held) = held_of(root, version) else { return false };
+    let _ = std::fs::remove_dir_all(&held);
+    let previous = previous_dir(root);
+    if !std::fs::read_dir(&previous).is_ok_and(|mut entries| entries.next().is_some()) {
+        return false;
+    }
+    crate::os_fs::rename_over(&previous, &held).is_ok()
+}
+
+/// Gives the way back that `put_aside` kept for the update of `version` back to where a way back is kept: the update was put back, or its new build did not come up and the old one was. A way back that stands
+/// there now is the newer one, and is not given up for it.
+fn bring_back(root: &Path, version: &str) {
+    let Some(held) = held_of(root, version).filter(|held| held.is_dir()) else { return };
+    let previous = previous_dir(root);
+    // Only a folder with nothing in it is taken away to make room: `remove_dir` refuses one that holds anything, and then the rename refuses too.
+    let _ = std::fs::remove_dir(&previous);
+    let _ = crate::os_fs::rename_over(&held, &previous);
+}
+
+/// Takes away what `put_aside` kept for the update of `version`, whose new build came up: one way back is kept, and it is the build that ran.
+fn let_go(root: &Path, version: &str) {
+    if let Some(held) = held_of(root, version) {
+        let _ = std::fs::remove_dir_all(held);
     }
 }
 

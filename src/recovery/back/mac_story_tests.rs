@@ -25,6 +25,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, SystemTime};
 
+mod handoff;
+
 /// The build that is the app and whose starts fail, and the one before it, which the update kept.
 const NEW: &str = "0.1.0-alpha.14";
 const OLD: &str = "0.1.0-alpha.13";
@@ -85,9 +87,8 @@ struct Mac {
 }
 
 impl Mac {
-    /// A Mac on which an update from `OLD` to `NEW` was made as `Restart to update` makes it (`mac_install::replace`): `NEW` is the app, and `OLD` is kept where an update keeps the app that it replaced. A person's saved
-    /// tabs (in the layout that both builds read), settings and a draft are in Cursio's own folder.
-    fn updated(name: &str) -> Mac {
+    /// A Mac with the app `OLD` in the folder of apps and no update made. A person's saved tabs (in the layout that both builds read), settings and a draft are in Cursio's own folder.
+    fn installed(name: &str) -> Mac {
         let dir = Scratch::new(name);
         dir.create();
         let data = dir.path().join("Application Support").join("Cursio");
@@ -100,10 +101,15 @@ impl Mac {
         std::fs::write(data.join("drafts").join("1.md"), "a half written message").unwrap();
         put_app(&apps, "Cursio.app", OLD, WIRE);
         let app = apps.join("Cursio.app");
-        let copy = mac_install::staged(&data, &app, NEW).expect("a folder for the copy");
+        Mac { dir, data, apps, app }
+    }
+
+    /// A Mac on which an update from `OLD` to `NEW` was made as `Restart to update` makes it (`mac_install::replace`): `NEW` is the app, and `OLD` is kept where an update keeps the app that it replaced.
+    fn updated(name: &str) -> Mac {
+        let mac = Mac::installed(name);
+        let copy = mac_install::staged(&mac.data, &mac.app, NEW).expect("a folder for the copy");
         put_app(copy.parent().expect("the folder of the copy"), "Cursio.app", NEW, WIRE);
-        mac_install::replace(&data, &app, NEW).expect("the update puts the new app in the place of the old one");
-        let mac = Mac { dir, data, apps, app };
+        mac_install::replace(&mac.data, &mac.app, NEW).expect("the update puts the new app in the place of the old one");
         assert_eq!(version_at(&mac.app).as_deref(), Some(NEW), "the update made the new app the app");
         assert_eq!(version_at(&mac.previous()).as_deref(), Some(OLD), "and kept the old one beside Cursio's files");
         mac

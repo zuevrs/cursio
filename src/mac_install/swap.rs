@@ -1,12 +1,13 @@
 //! The step that puts the new app in the place of the one that runs. The app that runs is never deleted: it is kept in `updates/install/previous` as the way back, and what was there from the update before
-//! is taken away when the new app is in place, which is what "until the next update comes" means.
+//! is taken away when the new app is in place, which is what "until the next update comes" means. The update that a window makes of itself can still be put back, so it puts that earlier way back aside
+//! instead (`replace_keeping`) and gives it back where the update is put back or its new build does not come up.
 //!
 //! Where the disk can (APFS and HFS+ can), the two apps are EXCHANGED in one step (`renamex_np` with `RENAME_SWAP`): there is no moment at which the path of the app names nothing, so a crash or a power cut
 //! in the middle leaves either app whole in its place. The old one, which the exchange leaves where the new one was, is then moved into `previous`. Where the disk cannot exchange (and on every system that is
 //! not a Mac) it is two renames: the app to `previous`, the new one to the app's place, and the app put back when the second fails, as `replace` of other Rust updaters does it; a put-back that fails too says
 //! where the old app is. Nothing is written into either app, only renamed, so a process that runs from the old one is not hurt.
 
-use super::{previous_dir, previous_of, staged};
+use super::{bring_back, previous_dir, previous_of, put_aside, staged};
 use crate::io_words;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -82,6 +83,22 @@ pub fn replace(root: &Path, app: &Path, version: &str) -> Result<Replaced, Strin
     replace_with(&Ops::system(), root, app, version)
 }
 
+/// `replace` for the update that a window makes of itself, which the steps after it can still put back (`undo`) and whose new build may not come up: the way back that the update before kept is put aside first
+/// instead of being taken away, so that an update that is put back has taken nothing away. It is given back where `replace` is refused, where `undo` puts the update back and where the helper that puts the old build
+/// back leaves its note (`take_note`), and it goes for good where the new build says it came up (`came_up`) or the stage is swept.
+pub fn replace_keeping(root: &Path, app: &Path, version: &str) -> Result<Replaced, String> {
+    replace_keeping_with(&Ops::system(), root, app, version)
+}
+
+pub(super) fn replace_keeping_with(ops: &Ops, root: &Path, app: &Path, version: &str) -> Result<Replaced, String> {
+    let aside = put_aside(root, version);
+    let replaced = replace_with(ops, root, app, version);
+    if aside && replaced.is_err() {
+        bring_back(root, version);
+    }
+    replaced
+}
+
 pub(super) fn replace_with(ops: &Ops, root: &Path, app: &Path, version: &str) -> Result<Replaced, String> {
     let new = staged(root, app, version).filter(|new| new.is_dir()).ok_or_else(|| tr_f!("the new build {version} is not in its folder", version = version))?;
     let backup = previous_of(root, app).ok_or_else(|| tr!("the app has no name to keep it by").to_string())?;
@@ -132,6 +149,8 @@ pub(super) fn undo_with(ops: &Ops, root: &Path, app: &Path, version: &str, repla
             if replaced.previous != new {
                 let _ = (ops.rename)(&replaced.previous, &new);
             }
+            // The way back that the update before kept, which `replace_keeping` put aside, is the way back again.
+            bring_back(root, version);
             Ok(())
         }
         Err(error) if cannot_exchange(&error) => {
@@ -143,7 +162,9 @@ pub(super) fn undo_with(ops: &Ops, root: &Path, app: &Path, version: &str, repla
                 // The place of the app must not stay empty: the new build, which is the one that was in it, goes back there.
                 let _ = (ops.rename)(&new, app);
                 stuck(error)
-            })
+            })?;
+            bring_back(root, version);
+            Ok(())
         }
         Err(error) => Err(stuck(error)),
     }

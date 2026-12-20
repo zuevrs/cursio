@@ -10,7 +10,7 @@
 //! new app goes back to its stage, the old one back to its place, a note with a sentence is left (`take_note`, which the old build reads at its next start and tells on the card), and the old app is opened.
 //! Where the place no longer holds the new app by then (it was moved, or another app was put there), nothing is moved and no note is left: what stands there is the person's.
 
-use super::{Programs, Replaced, note_file, pending_file, staged};
+use super::{Programs, Replaced, bring_back, let_go, note_file, pending_file, staged};
 use crate::atomic_file::{self, Mode};
 use crate::io_words;
 use std::path::Path;
@@ -170,15 +170,20 @@ fn start_reopen(programs: &Programs, pid: u32, app: &Path, forward: bool) -> Res
     command.spawn().map(drop).map_err(|error| io_words::not_started("sh", &error))
 }
 
-/// The new build says it came up: where the marker names this build's own version, it is taken away, which is what the helper waits for. True where it was there. A marker that names another version is
-/// none of this build's and is left.
+/// The new build says it came up: where the marker names this build's own version, it is taken away, which is what the helper waits for, and the way back that the update put aside (`replace_keeping`) goes with
+/// it, for the build that ran is the way back now. True where the marker was there. A marker that names another version is none of this build's and is left.
 pub fn came_up(root: &Path, own: &str) -> bool {
     let pending = pending_file(root);
     let Some(text) = crate::os_fs::read_text_up_to(&pending, 256) else { return false };
-    !own.is_empty() && text.lines().next().is_some_and(|line| line.trim() == own) && std::fs::remove_file(&pending).is_ok()
+    let said = !own.is_empty() && text.lines().next().is_some_and(|line| line.trim() == own) && std::fs::remove_file(&pending).is_ok();
+    if said {
+        let_go(root, own);
+    }
+    said
 }
 
-/// The note that a start which did not come up left, taken away as it is read: the version that was tried and the sentence that tells it. None where there is none, or where it is not a note.
+/// The note that a start which did not come up left, taken away as it is read: the version that was tried and the sentence that tells it. None where there is none, or where it is not a note. The helper
+/// that left it put the old build back, so the way back that the update had put aside (`replace_keeping`) goes back with it.
 pub fn take_note(root: &Path) -> Option<(String, String)> {
     let path = note_file(root);
     let text = crate::os_fs::read_text_up_to(&path, 2048)?;
@@ -186,5 +191,7 @@ pub fn take_note(root: &Path) -> Option<(String, String)> {
     let mut lines = text.lines();
     let version = lines.next()?.trim();
     let words = lines.next()?.trim();
-    (super::valid_version(version) && !words.is_empty()).then(|| (version.to_string(), crate::graphemes::head(words, 300).to_string()))
+    let note = (super::valid_version(version) && !words.is_empty()).then(|| (version.to_string(), crate::graphemes::head(words, 300).to_string()))?;
+    bring_back(root, &note.0);
+    Some(note)
 }

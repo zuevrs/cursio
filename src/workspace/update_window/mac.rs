@@ -93,7 +93,7 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     mac_install::still_stands(&place, &installed)?;
-                    mac_install::replace(&staging, &place, &wanted)
+                    mac_install::replace_keeping(&staging, &place, &wanted)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| match replaced {

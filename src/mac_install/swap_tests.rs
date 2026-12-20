@@ -2,8 +2,8 @@
 //! working app where the old one was, or says where the old one is. The operations are the ones of the system, and the ones of the test where it makes a rename fail at the step it chooses (a function that
 //! counts its own calls, because the operations are plain functions). The apps are folders with one file that says which build it is, in places that have a space and a quote in their names.
 
-use super::swap::{Ops, Replaced, cannot_exchange, replace, replace_with, undo, undo_with};
-use super::{previous_dir, previous_of, staged};
+use super::swap::{Ops, Replaced, cannot_exchange, replace, replace_keeping_with, replace_with, undo, undo_with};
+use super::{held_of, previous_dir, previous_of, staged};
 use crate::testkit::scratch::{fresh, names_in};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -248,6 +248,89 @@ fn an_undo_that_fails_puts_the_new_app_back_in_the_place_and_says_where_the_old_
     let words = undo_with(&Ops { exchange: refused, rename: renamed }, &world.root, &world.app, VERSION, &replaced).unwrap_err();
     assert!(words.contains(&replaced.previous.display().to_string()), "{words}");
     assert_eq!((who(&world.app), who(&replaced.previous)), ("new".to_string(), "old".to_string()));
+}
+
+/// The world of an update that follows another: as `world`, and the way back that the update before kept (its file says `older`) is where it is kept.
+fn world_with_a_way_back(name: &str) -> World {
+    let world = world(name);
+    let older = world.backup();
+    std::fs::create_dir_all(older.join("Contents")).unwrap();
+    std::fs::write(older.join("Contents").join("who"), "older").unwrap();
+    world
+}
+
+static KEEPING_FIRST: AtomicUsize = AtomicUsize::new(0);
+static KEEPING_SECOND: AtomicUsize = AtomicUsize::new(0);
+
+fn keeping_first_fails(a: &Path, b: &Path) -> io::Result<()> {
+    fail_on(&KEEPING_FIRST, &[0], a, b)
+}
+
+fn keeping_second_fails(a: &Path, b: &Path) -> io::Result<()> {
+    fail_on(&KEEPING_SECOND, &[1], a, b)
+}
+
+#[test]
+fn an_update_that_is_put_back_has_taken_nothing_away_the_way_back_of_the_update_before_stands_again() {
+    for (name, ops) in [("mac-keep-system", Ops::system()), ("mac-keep-renames", by_renames()), ("mac-keep-exchange", Ops { exchange: swapped, rename: renamed })] {
+        let world = world_with_a_way_back(name);
+        let replaced = replace_keeping_with(&ops, &world.root, &world.app, VERSION).expect("replaced");
+        // The way back is the app that ran, as it is for any update; the one before it is put aside and is not the way back while this update stands.
+        assert_eq!((who(&world.app), who(&replaced.previous)), ("new".to_string(), "old".to_string()), "{name}");
+        assert_eq!(names_in(&previous_dir(&world.root)), ["Cursio's.app"], "{name}: one way back is kept, the newest");
+        assert!(held_of(&world.root, VERSION).unwrap().is_dir(), "{name}: the one before is put aside, not taken away");
+        undo_with(&ops, &world.root, &world.app, VERSION, &replaced).expect("undone");
+        assert_eq!((who(&world.app), who(&world.stage())), ("old".to_string(), "new".to_string()), "{name}");
+        assert_eq!(names_in(&previous_dir(&world.root)), ["Cursio's.app"], "{name}");
+        assert_eq!(who(&world.backup()), "older", "{name}: the way back that the update before kept stands again, as if no update was tried");
+        assert!(!held_of(&world.root, VERSION).unwrap().exists(), "{name}: nothing is left aside");
+        // The copy that waits is the one that a press can use again: the way back is put aside again, and the app that ran is the way back.
+        let again = replace_keeping_with(&ops, &world.root, &world.app, VERSION).expect("replaced again");
+        assert_eq!((who(&world.app), who(&again.previous)), ("new".to_string(), "old".to_string()), "{name}");
+    }
+}
+
+#[test]
+fn a_replacement_that_fails_gives_the_way_back_of_the_update_before_back_where_it_stood() {
+    // The first rename fails: nothing moved, and the way back is where it was. The second fails: the old app is put back, and so is the way back.
+    for (name, ops) in [
+        ("mac-keep-first", Ops { exchange: unsupported, rename: keeping_first_fails }),
+        ("mac-keep-second", Ops { exchange: unsupported, rename: keeping_second_fails }),
+        ("mac-keep-refused", Ops { exchange: refused, rename: renamed }),
+    ] {
+        let world = world_with_a_way_back(name);
+        replace_keeping_with(&ops, &world.root, &world.app, VERSION).unwrap_err();
+        assert_eq!((who(&world.app), who(&world.stage())), ("old".to_string(), "new".to_string()), "{name}: nothing moved");
+        assert_eq!(who(&world.backup()), "older", "{name}: the way back that the update before kept is where it was");
+        assert!(!held_of(&world.root, VERSION).unwrap().exists(), "{name}: nothing is left aside");
+    }
+}
+
+#[test]
+fn where_the_way_back_cannot_be_put_aside_or_there_is_none_the_replacement_is_the_one_that_it_always_was() {
+    // No copy in the stage (so no folder to put anything aside in), a version that is no folder, and no way back at all: nothing is put aside and nothing is given back.
+    let world = world_with_a_way_back("mac-keep-absent");
+    for version in ["0.1.0-alpha.6", "../x", ""] {
+        replace_keeping_with(&by_renames(), &world.root, &world.app, version).unwrap_err();
+        assert_eq!(who(&world.backup()), "older", "{version:?}: the way back is where it was");
+    }
+    let world = self::world("mac-keep-none");
+    let replaced = replace_keeping_with(&by_renames(), &world.root, &world.app, VERSION).expect("replaced");
+    assert_eq!((who(&world.app), who(&replaced.previous)), ("new".to_string(), "old".to_string()));
+    assert!(!held_of(&world.root, VERSION).unwrap().exists(), "there was nothing to put aside");
+    undo_with(&by_renames(), &world.root, &world.app, VERSION, &replaced).expect("undone");
+    assert!(names_in(&previous_dir(&world.root)).is_empty(), "and nothing is made up for the way back when the update is put back");
+}
+
+#[test]
+fn what_an_earlier_try_left_aside_is_not_given_back_for_the_way_back_that_stood_when_this_one_began() {
+    let world = world_with_a_way_back("mac-keep-stale");
+    let held = held_of(&world.root, VERSION).unwrap();
+    std::fs::create_dir_all(held.join("Cursio's.app").join("Contents")).unwrap();
+    std::fs::write(held.join("Cursio's.app").join("Contents").join("who"), "stale").unwrap();
+    let replaced = replace_keeping_with(&by_renames(), &world.root, &world.app, VERSION).expect("replaced");
+    undo_with(&by_renames(), &world.root, &world.app, VERSION, &replaced).expect("undone");
+    assert_eq!(who(&world.backup()), "older", "the way back that stood is the one that stands again, not what an earlier try left");
 }
 
 #[test]

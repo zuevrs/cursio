@@ -6,7 +6,7 @@
 
 use super::kit::sq;
 use super::relaunch::{came_up, spawn, take_note};
-use super::{Programs, Replaced, note_file, pending_file, previous_of, staged};
+use super::{Programs, Replaced, held_of, note_file, pending_file, previous_of, staged};
 use crate::testkit::scratch::fresh;
 use crate::testkit::stage::executable;
 use std::path::{Path, PathBuf};
@@ -292,4 +292,81 @@ fn the_note_of_a_start_that_did_not_come_up_is_read_once_and_only_if_it_is_one()
     std::fs::write(&note, format!("{VERSION}\n{}\n", "x".repeat(100_000))).unwrap();
     let (_, words) = take_note(&world.root).expect("a long note");
     assert!(words.chars().count() <= 300);
+}
+
+/// What `replace_keeping` puts aside, beside the copy of `VERSION`: the way back of the update before this one (its file says `older`).
+fn put_aside_in(world: &World) -> PathBuf {
+    let held = held_of(&world.root, VERSION).unwrap();
+    std::fs::create_dir_all(held.join("Cursio's.app").join("Contents")).unwrap();
+    std::fs::write(held.join("Cursio's.app").join("Contents").join("who"), "older").unwrap();
+    held
+}
+
+#[test]
+fn a_build_that_comes_up_lets_go_of_what_its_update_put_aside_and_a_build_that_is_another_does_not() {
+    let world = world("mac-relaunch-let-go");
+    let held = put_aside_in(&world);
+    let pending = pending_file(&world.root);
+    std::fs::create_dir_all(pending.parent().unwrap()).unwrap();
+    std::fs::write(&pending, format!("{VERSION}\n")).unwrap();
+    assert!(!came_up(&world.root, "0.1.0-alpha.4"));
+    assert!(held.is_dir(), "a build that is not the one that was started lets go of nothing");
+    assert!(came_up(&world.root, VERSION));
+    assert!(!held.exists(), "the update stands, and the way back of the one before it is no longer wanted");
+    assert_eq!((who(&world.app), who(&world.replaced.previous)), ("new".to_string(), "old".to_string()), "the app that ran is the way back");
+}
+
+#[test]
+fn the_note_of_a_start_that_did_not_come_up_gives_back_the_way_back_that_the_update_put_aside() {
+    let world = world("mac-relaunch-note-aside");
+    let held = put_aside_in(&world);
+    let note = note_file(&world.root);
+    std::fs::create_dir_all(note.parent().unwrap()).unwrap();
+    std::fs::write(&note, format!("{VERSION}\n{PUT_BACK}\n")).unwrap();
+    // The helper has put the old app back in its place, so the way back that it was in is empty.
+    std::fs::remove_dir_all(&world.replaced.previous).unwrap();
+    assert_eq!(take_note(&world.root), Some((VERSION.to_string(), PUT_BACK.to_string())));
+    assert_eq!(who(&world.replaced.previous), "older", "the way back that the update before kept stands again");
+    assert!(!held.exists());
+    assert_eq!(take_note(&world.root), None, "and it is told once");
+    assert_eq!(who(&world.replaced.previous), "older");
+}
+
+#[test]
+fn a_way_back_that_stands_is_not_replaced_by_what_was_put_aside_when_the_note_is_read() {
+    let world = world("mac-relaunch-note-stands");
+    put_aside_in(&world);
+    let note = note_file(&world.root);
+    std::fs::create_dir_all(note.parent().unwrap()).unwrap();
+    std::fs::write(&note, format!("{VERSION}\n{PUT_BACK}\n")).unwrap();
+    assert_eq!(take_note(&world.root), Some((VERSION.to_string(), PUT_BACK.to_string())));
+    assert_eq!(who(&world.replaced.previous), "old", "the app that stands in the way back is kept as it is");
+}
+
+#[test]
+fn a_note_that_is_not_one_gives_nothing_back_and_the_way_back_that_was_put_aside_waits() {
+    let world = world("mac-relaunch-note-not-one");
+    let held = put_aside_in(&world);
+    std::fs::remove_dir_all(&world.replaced.previous).unwrap();
+    std::fs::create_dir_all(note_file(&world.root).parent().unwrap()).unwrap();
+    std::fs::write(note_file(&world.root), "../x\nwords\n").unwrap();
+    assert_eq!(take_note(&world.root), None);
+    assert!(held.is_dir());
+    assert_eq!(who(&world.replaced.previous), "gone");
+}
+
+#[test]
+fn a_new_build_that_does_not_come_up_leaves_the_old_app_with_the_way_back_of_the_update_before_it() {
+    // The real helper puts the old app back; the window that comes up reads the note and the way back that the update put aside stands again.
+    let world = world("mac-relaunch-silent-aside");
+    let held = put_aside_in(&world);
+    let programs = world.programs(Open::Silent);
+    spawn(&programs, ended(), &world.root, &world.app, VERSION, &world.replaced, 1).expect("the helper starts");
+    world.wait_for_lines(2);
+    assert_eq!(who(&world.app), "old", "the old app is back in its place");
+    assert!(held.is_dir(), "what the update put aside waits until the old app reads the note");
+    assert_eq!(take_note(&world.root), Some((VERSION.to_string(), PUT_BACK.to_string())));
+    assert_eq!(who(&world.replaced.previous), "older", "the way back that the update before kept is the way back of the old app again");
+    assert_eq!(who(&staged(&world.root, &world.app, VERSION).unwrap()), "new", "the new build waits in its stage");
+    assert!(!held.exists());
 }
