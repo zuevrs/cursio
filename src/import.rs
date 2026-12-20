@@ -1632,7 +1632,7 @@ fn settle_cut_off(undo_dir: &Path, config_asked: Option<&Path>) -> Result<Option
 
 /// Puts the config back as it was before the last import, and takes the look that came with it away (or puts back the look of the same name that it wrote over). A config that was
 /// changed since is kept first, in a copy of its own. A look that cannot be read or taken away, or a record of the undo that cannot be taken away, is told after what was done, as the error. Where the
-/// colours that the look had cannot be put back the record stays, and the undo said again puts them back.
+/// colours that the look had cannot be put back the record stays (marked, when it can be written, with the settings file back), and the undo said again puts them back and leaves the settings file as it is by then.
 /// An import that was cut off after the last one that was kept is put right first (`settle_cut_off`), and told.
 pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
     let settled = settle_cut_off(undo_dir, None)?;
@@ -1667,9 +1667,14 @@ fn undo_recorded(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
     let mut left = Vec::new();
     // Whether the colours that the look had before the import could not be put back: they are in this record alone.
     let mut colours_stuck = false;
+    // Whether an undo that was said before put the settings file back and stopped at those colours (`colours_stuck` marks the record for it): what the person has saved in the file since is theirs, and is not put back over.
+    let config_back = record.get("config_back").and_then(serde_json::Value::as_bool).unwrap_or(false);
     // Whether the settings file that is put back chooses the look of this import: the same file imported twice is one look (its id is the same), and what was there before the second import already named it.
     let mut still_chosen = false;
     match path_of("backup") {
+        _ if config_back => {
+            still_chosen = path_of("scheme_file").and_then(|file| file.file_stem().map(|id| id.to_string_lossy().into_owned())).is_some_and(|id| std::fs::read_to_string(&config).is_ok_and(|text| chooses_look(&text, &id)));
+        }
         Some(backup) => {
             let text = std::fs::read_to_string(&backup).map_err(|error| crate::io_words::cannot("read", backup.display(), &error))?;
             still_chosen = path_of("scheme_file").and_then(|file| file.file_stem().map(|id| id.to_string_lossy().into_owned())).is_some_and(|id| chooses_look(&text, &id));
@@ -1757,6 +1762,14 @@ fn undo_recorded(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
     // What was kept for the undo goes with it: one that stays would run the undo again, and say that it had put the settings file back once more. It stays, on purpose, where the colours that the look
     // had cannot be put back: they are in it and nowhere else, and the undo said again finds the settings file back and writes them.
     if colours_stuck {
+        // The settings file is back, and the undo said again does not put it back once more. A record that cannot be written again is as it was: the undo said again then finds the file as it was put back, and leaves it.
+        if !config_back
+            && let Some(object) = record.as_object()
+        {
+            let mut marked = object.clone();
+            marked.insert("config_back".to_string(), serde_json::Value::Bool(true));
+            let _ = crate::atomic_file::write(&record_path, serde_json::Value::Object(marked).to_string().as_bytes(), crate::atomic_file::Mode::Usual);
+        }
         left.push("What was kept for the undo stays, so that the undo said again puts the look back.".to_string());
     } else if let Err(error) = std::fs::remove_file(&record_path)
         && error.kind() != std::io::ErrorKind::NotFound
