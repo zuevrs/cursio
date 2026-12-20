@@ -264,20 +264,29 @@ impl Workspace {
     /// Whether what the person did may drop the `words` that the conversation with the Thread of `pane` (`agent` is its name) holds and has not sent (`Turns::unsent`): the first press says that they go and
     /// what was asked for waits, the same press again, after the time to read it, says yes (`confirm.rs`), and only for the words that the question named (`call_message_asked`). A double click and a key
     /// that is held (`repeated`) are no answer. The question moves, sends and keeps nothing: a press that is not its answer leaves the words where they are, in the conversation, for the Thread that they
-    /// were said to. The yes stands for those words for as long as a question does (`call_yes`), so that the question that comes after it on the same way out (a card of what runs, a pin, the sessions that
-    /// Quit ends), which waits for its own yes and keeps none of this one, does not bring this one back. True when the way out may go on.
+    /// were said to. The yes stands for those words for as long as a question does (`ask_before_dropping_words`), so that the question that comes after it on the same way out (a card of what runs, a
+    /// pin, the sessions that Quit ends), which waits for its own yes and keeps none of this one, does not bring this one back. True when the way out may go on.
     pub(crate) fn ask_before_dropping_call_message(&mut self, pane: PaneId, agent: &str, words: &str, repeated: bool, cx: &mut Context<Self>) -> bool {
-        let key = call_message_asked(pane, agent, words);
+        let question = tr_f!("Discard the unsent message of the voice call with {agent}? Do it again to confirm", agent = agent);
+        self.ask_before_dropping_words(call_message_asked(pane, agent, words), question, repeated, cx)
+    }
+
+    /// The question about words that only this window holds (the message of a call that was not sent, the words that a dictation kept: `dictation_leave.rs`), whose key names exactly those words: the
+    /// first press puts `question` and says no, the same press again, after the time to read it and for the same key, says yes (`confirm.rs`). A double click and a key that is held (`repeated`) are
+    /// no answer. A yes is remembered by its key for as long as a question stands (`confirm::KEPT_FOR`), so that the questions that follow it on the same way out, which wait for their own yes and keep
+    /// none of this one, do not bring it back, and so that two questions of this kind in the same way out do not bring each other back either. Nothing is moved, inserted, sent or let go of here.
+    pub(super) fn ask_before_dropping_words(&mut self, key: u64, question: String, repeated: bool, cx: &mut Context<Self>) -> bool {
         let now = Instant::now();
-        if self.call_yes.is_some_and(|(said, at)| said == key && now.saturating_duration_since(at) < confirm::KEPT_FOR) {
+        self.words_yes.retain(|(_, at)| now.saturating_duration_since(*at) < confirm::KEPT_FOR);
+        if self.words_yes.iter().any(|(said, _)| *said == key) {
             return true;
         }
         if !self.closing_pinned.press(key, now, repeated) {
-            self.put_question(tr_f!("Discard the unsent message of the voice call with {agent}? Do it again to confirm", agent = agent), cx);
+            self.put_question(question, cx);
             return false;
         }
         self.question_over(cx);
-        self.call_yes = Some((key, now));
+        self.words_yes.push((key, now));
         true
     }
 

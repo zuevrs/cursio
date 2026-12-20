@@ -1097,7 +1097,7 @@ impl Shell {
     /// the first press names the call and the end waits, the same press again, after the time to read it, goes on (`Workspace::ask_before_dropping_call_message`). A press that is not the answer, or one
     /// that is left to lapse, changes nothing: the words stay in the conversation with the same Thread, unsent, and nothing is handed over, moved or kept. Words that may have gone are no part of it
     /// (`KeptWhy::Uncertain`: the Thread's own book has them), and neither is a window that is only put away. It asks in a run that is scripted too. A yes stands for those words for as long as a question
-    /// does (`Workspace::call_yes`), so that the question that comes after it in the same end, which also waits for its own yes, does not ask about them again. True when it asked and the end waits.
+    /// does (`Workspace::ask_before_dropping_words`), so that the question that comes after it in the same end, which also waits for its own yes, does not ask about them again. True when it asked and the end waits.
     pub(super) fn call_message_waits(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(words) = self.talk.turns.as_ref().and_then(Turns::unsent) else { return false };
         let Some((pane, agent)) = self.talk.seat.as_ref().map(|seat| (seat.pane, seat.agent.clone())) else { return false };

@@ -12617,6 +12617,7 @@ No voice found	Голос не найден
 Text of the call	Текст звонка
 Take its card off, or attach the file again	Уберите его карточку или прикрепите файл снова
 Discard the unsent message of the voice call with {agent}? Do it again to confirm	Отбросить неотправленное сообщение голосового звонка с {agent}? Повторите, чтобы подтвердить
+Discard the dictated words kept in {n} pane? Insert them first, or do it again to confirm	Отбросить надиктованные слова, оставшиеся в {n} панели? Сначала подставьте их или повторите, чтобы подтвердить	Отбросить надиктованные слова, оставшиеся в {n} панелях? Сначала подставьте их или повторите, чтобы подтвердить	Отбросить надиктованные слова, оставшиеся в {n} панелях? Сначала подставьте их или повторите, чтобы подтвердить
 Allow the microphone when macOS asks	Разрешите микрофон, когда macOS спросит
 Speech recognition on this Mac does not know the language of this Mac. Choose a language in Cursio Settings, Dictation, then try again.	Распознавание речи на этом Mac не знает язык этого Mac. Выберите язык в настройках Cursio, Диктовка, и повторите.
 Speech recognition on this Mac does not know {language}. Choose another language in Cursio Settings, Dictation, then try again.	Распознавание речи на этом Mac не знает язык «{language}». Выберите другой язык в настройках Cursio, Диктовка, и повторите.

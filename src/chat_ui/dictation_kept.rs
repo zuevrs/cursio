@@ -4,7 +4,8 @@
 //! One quiet line stands nearest the field, where the listening strip stood: the microphone, the words as they were recognized (a send word and all), `Dismiss` and `Insert`. Nothing in it
 //! sends: `Insert` puts the words into the field at the caret (after what is selected: nothing is written over), as ONE step of undo, and `Dismiss` lets them go. The keyboard has both: Tab inserts and Escape dismisses,
 //! while the keyboard is in the field and no letters of an input method are marked in it (those keys are the method's then). The words stay here until one of the two is pressed, in this
-//! Thread and no other, whatever the person does in the meantime; a second phrase that is kept is added to the first, so that nothing that was said is lost to the one after it.
+//! Thread and no other, whatever the person does in the meantime; a second phrase that is kept is added to the first, so that nothing that was said is lost to the one after it. They are held in
+//! the window's memory alone: closing their pane or the window, and the restart for an update, would drop them, and each of those asks first (`Workspace::kept_words_in`).
 
 use super::foot_card::{FootCard, Sign, Way};
 use super::*;
@@ -64,6 +65,11 @@ impl ChatView {
     /// Whether words are kept over the field, for the places that make room for the listening strip.
     pub(super) fn dictation_is_kept(&self) -> bool {
         self.dictation_kept.is_some()
+    }
+
+    /// The words that are kept over the field, as the window reads them before a way out that would let them go (`Workspace::kept_words_in`): nothing here inserts, sends or lets go of them.
+    pub(crate) fn kept_words(&self) -> Option<&str> {
+        self.dictation_kept.as_deref()
     }
 
     /// `Insert`: the kept words go into the field at the caret (after what is selected, which is left as it is), with a space after them for what is written next (and one before them where a word

@@ -248,11 +248,13 @@ impl Workspace {
             .sum()
     }
 
-    /// Time goes by for the questions that the same press answers, and for the yes that was said to the words of a call (`call_yes`), which lapses with them.
+    /// Time goes by for the questions that the same press answers, and for the yes that was said to words that nothing else keeps (`words_yes`), which lapses with them.
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn age_quit_confirm_for_test(&mut self, by: Duration) {
         self.closing_pinned.age_for_test(by);
-        self.call_yes = self.call_yes.map(|(key, at)| (key, at.checked_sub(by).unwrap_or(at)));
+        for (_, at) in &mut self.words_yes {
+            *at = at.checked_sub(by).unwrap_or(*at);
+        }
     }
 
     /// The press on the close of the pane `pane` (`repeated`: the second of a double click), for a test of the shell: it asks what a person's press asks, where `close_pane_of_test` closes at once.
@@ -474,8 +476,8 @@ impl Workspace {
         let Some(ix) = self.tabs.iter().position(|tab| self.float.holds(tab, id)) else {
             return;
         };
-        // The words of a call that were not sent are asked about first, whatever else closing asks (`closing_waits_for_call`).
-        if self.closing_waits_for_call(&[id], repeated, cx) {
+        // The words that nothing else keeps (those of a call that were not sent, those a dictation kept for the person to put in) are asked about first, whatever else closing asks (`closing_waits_for_words`).
+        if self.closing_waits_for_words(&[id], repeated, cx) {
             return;
         }
         let panes = self.float.panes(&self.tabs[ix]).len();
@@ -613,7 +615,7 @@ impl Workspace {
             self.say_here(tr!("No other pane to close").to_string(), true, cx);
             return;
         }
-        if self.closing_waits_for_call(&doomed, false, cx) {
+        if self.closing_waits_for_words(&doomed, false, cx) {
             return;
         }
         let busy = self.busy_to_ask(&doomed, cx);
@@ -1156,7 +1158,7 @@ impl Workspace {
         let id = tab.id;
         let held = self.held_of(tab);
         let leaves = self.float.panes(tab);
-        if self.closing_waits_for_call(&leaves, repeated, cx) {
+        if self.closing_waits_for_words(&leaves, repeated, cx) {
             return;
         }
         let busy = self.busy_to_ask(&leaves, cx);
@@ -1195,7 +1197,7 @@ impl Workspace {
             .filter_map(|id| self.tabs.iter().find(|tab| tab.id == *id))
             .flat_map(|tab| self.float.panes(tab))
             .collect();
-        if self.closing_waits_for_call(&panes, false, cx) {
+        if self.closing_waits_for_words(&panes, false, cx) {
             return;
         }
         let busy = self.busy_to_ask(&panes, cx);
@@ -1267,7 +1269,7 @@ impl Workspace {
             return;
         }
         let panes: Vec<PaneId> = doomed.iter().filter_map(|id| self.tabs.iter().find(|tab| tab.id == *id)).flat_map(|tab| self.float.panes(tab)).collect();
-        if self.closing_waits_for_call(&panes, false, cx) {
+        if self.closing_waits_for_words(&panes, false, cx) {
             return;
         }
         if !self.closing_project.press(root.clone(), Instant::now(), false) {
@@ -1302,7 +1304,7 @@ impl Workspace {
             return;
         }
         let leaves: Vec<PaneId> = ids.iter().filter_map(|id| self.tabs.iter().find(|tab| tab.id == *id)).flat_map(|tab| self.float.panes(tab)).collect();
-        if self.closing_waits_for_call(&leaves, repeated, cx) {
+        if self.closing_waits_for_words(&leaves, repeated, cx) {
             return;
         }
         let words = {

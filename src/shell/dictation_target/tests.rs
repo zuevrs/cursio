@@ -12,6 +12,7 @@ use crate::summon::Command;
 use crate::voice::{Senses, Voice};
 use gpui_kit::TestAppContext;
 
+mod leave;
 mod screen;
 mod strip;
 mod terms;

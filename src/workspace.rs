@@ -1539,6 +1539,8 @@ mod helper_close_window_tests;
 mod thread_offer;
 // The words of a talk that began on a program's own screen and could not be typed there, kept over that screen for the person to put in (`screen_words`).
 mod screen_words;
+// The ways out that would let go of the words that a dictation kept for the person to put in (closing their pane, quitting, the restart for an update) ask first (`dictation_leave`).
+mod dictation_leave;
 // A new Thread of an agent whose plan is full says so before the first message, with the agent that is ready (`chat_ui::limit_ahead`, b2853).
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_ahead_window_tests;
@@ -1937,6 +1939,11 @@ mod dictation_target_tests;
 // A talk that began on a program's own screen and found the place changed keeps its words with that screen for the person to put in, and never types one of them (`screen_words`).
 #[cfg(all(test, feature = "offscreen"))]
 mod screen_words_tests;
+// Words that a talk kept for the person to put in are asked about before a way of closing their pane lets them go, and the restart for an update waits for them (`dictation_leave`).
+#[cfg(all(test, feature = "offscreen"))]
+mod dictation_leave_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod update_kept_tests;
 // The corrected words of a person at the window's level: which entries a Thread is given by its project and computer, what a press on the offer writes, and a word kept and used again after a restart.
 #[cfg(all(test, feature = "offscreen"))]
 mod dictation_terms_tests;
@@ -3652,9 +3659,10 @@ pub struct Workspace {
     /// The words that a spoken conversation holds and has not sent, as the conversation last told this window (`voice_call.rs`): what closing the Thread of the call and the restart for an update ask
     /// about before they drop them. In memory, never saved.
     call_unsent: Option<voice_call::Unsent>,
-    /// The words of a call that the person said yes to dropping, and when: the yes stands for those words for as long as a question does (`confirm::KEPT_FOR`), so that the question that follows it
-    /// on the same way out does not bring this one back. In memory, never saved.
-    call_yes: Option<(u64, Instant)>,
+    /// The words that the person said yes to dropping (the message of a call, the words that a dictation kept), each by the key of the question that named them, and when: a yes stands for exactly
+    /// those words for as long as a question does (`confirm::KEPT_FOR`), so that the question that follows it on the same way out does not bring that one back (`ask_before_dropping_words`). In
+    /// memory, never saved.
+    words_yes: Vec<(u64, Instant)>,
     /// The tabs that were closed lately, the latest first (see `tabs::remember`): "Reopen Closed Tab" brings one back.
     closed: Vec<crate::config::ClosedTab>,
     /// A pinned tab that was asked to be closed, and when: asking again soon enough closes it.

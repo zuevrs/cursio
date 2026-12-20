@@ -49,7 +49,7 @@ fn time_goes_by(s: &Scene, cx: &mut TestAppContext, by: Duration) {
     s.o.shell.update(cx, |shell, cx| shell.local().update(cx, |workspace, _| workspace.age_quit_confirm_for_test(by)));
 }
 
-/// The yes that the person said to the question was said `by` earlier than it was: the window keeps it with its questions (`Workspace::call_yes`), and they age together.
+/// The yes that the person said to the question was said `by` earlier than it was: the window keeps it with its questions (`Workspace::words_yes`), and they age together.
 fn the_yes_is_older(s: &Scene, cx: &mut TestAppContext, by: Duration) {
     time_goes_by(s, cx, by);
 }
@@ -264,5 +264,10 @@ fn a_question_that_was_not_answered_leaves_the_words_for_the_same_thread_when_th
     assert_eq!(s.held_over(cx, PANE).as_deref(), Some("fix the parser"), "the words are kept over the field of the Thread they were said to, once and as they were");
     assert_eq!(s.held_over(cx, OTHER), None, "and over no other");
     assert!(spoken().is_empty(), "nothing was sent");
-    assert!(closes(&s, cx), "the call is over and its words are the Thread's: the window has nothing more to ask");
+    // Mended to the new fact: words kept over a field live in the window's memory alone, so what the end of the window asks about now is the Thread that keeps them (`Workspace::kept_words_in`),
+    // once, and the press after the time to read it goes on. It used to ask nothing more, as it did not look there.
+    assert!(!closes(&s, cx), "the call is over and its words are the Thread's, kept over its field: the end asks about those");
+    time_goes_by(&s, cx, Duration::from_secs(1));
+    assert!(closes(&s, cx), "and the press that answers goes on");
+    assert!(spoken().is_empty(), "the yes sent nothing: the words were the person's to let go of");
 }

@@ -478,7 +478,8 @@ impl Workspace {
     /// the next press, which answers it; a restart that ends the panes shows what it ends in the card's own sentence, so its press is the answer. What ends is read again at each press and compared item by item
     /// with what was shown, so a Thread that began since asks again whatever the count. This comes before anything is moved: the new app is put in place of this one and the helper that opens it is started in
     /// ways that a quit that is refused afterwards cannot take back. Review comments that no prompt has taken are asked about after that, in the window's own words for them
-    /// (`ask_before_dropping_comments`), as a quit asks, and the words of a spoken call that were not sent after them (`restart_waits_for_call`).
+    /// (`ask_before_dropping_comments`), as a quit asks; the words of a spoken call that were not sent come after them (`restart_waits_for_call`), and the words that a dictation kept for the person
+    /// to put in come last (`restart_waits_for_kept`).
     fn update_inside_may_leave(&mut self, end_panes: bool, cx: &mut Context<Self>) -> bool {
         let impact = self.restart_impact(end_panes, cx);
         let now = crate::widgets::clock_elapsed();
@@ -493,11 +494,13 @@ impl Workspace {
                 // The comments are kept by this window alone, and the quit that comes of this restart is told nothing (`update_is_leaving`), so the press that begins it is where they are asked about. The yes
                 // to a program stands while they are, so that the card does not put its own question a second time.
                 // Text that was changed in a file and not saved is kept by this window alone too, and goes with the quit: it is asked about before the comments. The words that a spoken conversation has not
-                // sent come last (`restart_waits_for_call`): the yes to the two before them lets those go, so neither comes back, and a press that leaves this one unanswered drops nothing of the call.
+                // sent come after them (`restart_waits_for_call`): the yes to the two before them lets those go, so neither comes back, and a press that leaves this one unanswered drops nothing of the call.
+                // The words that a dictation kept for the person to put in come last (`restart_waits_for_kept`): they are held by the panes alone, and a press that leaves their question unanswered lets none go.
                 let (texts, waiting) = (self.unsaved_texts(), self.comments_waiting());
                 if (texts == 0 || self.ask_before_dropping_texts(texts, None, cx))
                     && (waiting == 0 || self.ask_before_dropping_comments(waiting, cx))
                     && !self.restart_waits_for_call(cx)
+                    && !self.restart_waits_for_kept(cx)
                 {
                     return true;
                 }
@@ -871,6 +874,10 @@ impl Workspace {
         } else {
             may_go(switch, self.update.in_sight, asked, !busy.idle())
         };
+        // Words that a dictation kept for the person to put in are held by their pane alone, and the quit that this start ends in asks nothing (`update_is_leaving`): a start that nobody pressed for
+        // waits for them, as it waits for review comments, and does not go on a look that comes while their question stands (`kept_words_hold_the_start`).
+        let held = ready && self.kept_words_hold_the_start(cx);
+        let go = go && !held;
         let step = auto_step(phase.as_ref(), whole, !go);
         match step {
             Auto::Wait => {}
@@ -878,7 +885,7 @@ impl Workspace {
             Auto::Leave => self.update_inside_leave(false, cx),
         }
         // The switch alone, with the window out of sight, waits for work to end that nothing tells it of: it looks again soon. What `Update when idle` waits for has its own watch.
-        if step == Auto::Wait && ready && !asked && !self.update.in_sight && !busy.idle() {
+        if step == Auto::Wait && ready && !asked && !self.update.in_sight && (!busy.idle() || held) {
             self.update_auto_look_again(cx);
         }
         // What was asked is done once the new build is on its way, and a step that stopped is the person's to press again: nothing looks any more.
