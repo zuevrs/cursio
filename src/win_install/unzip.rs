@@ -267,3 +267,6 @@ fn walk(dir: &Path, within: &str, named: &std::collections::BTreeSet<String>) ->
 
 #[cfg(test)]
 mod outside_page_tests;
+
+#[cfg(test)]
+mod long_path_retry_tests;
