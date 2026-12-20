@@ -70,7 +70,7 @@ fn scene_refusing(refuses: Option<(&'static str, &'static str)>) -> Scene {
         if let Some((code, reason)) = refuses
             && request["op"] == "resume"
         {
-            return json!({ "ok": false, "reason": reason, "code": code });
+            return json!({ "ok": false, "reason": reason, "evidence": { "code": code } });
         }
         standard(request)
     }));
