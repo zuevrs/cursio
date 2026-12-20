@@ -45,9 +45,21 @@ pub(super) struct FormatBar {
 impl ChatView {
     // ---- the commands
 
+    /// Whether an input method has letters marked in the field now: letters that are being made up are not words of the draft yet. The field writes what it is given over them before it
+    /// writes over the selection (`replace` takes the marked range first), so an edit that a command made for the selection would land on the letters and take them out of the system's
+    /// hands. The flag `composing` is what the field last told of; a key can come before that is heard, so the field is asked as well. The commands of this file that are run on what is
+    /// selected or at the caret (`format_field`, `list_on_enter`, `paste_link`) ask this first.
+    fn letters_are_marked(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.composing.get() || self.composer.update(cx, |field, cx| field.marked_text_range(window, cx)).is_some()
+    }
+
     /// Runs one formatting command on the words of the field: the marks round the selection, or the lead of its lines, or a link. It is ONE step of undo, with the
-    /// words that it wrote selected afterwards, so that the same command again undoes it. Whether anything was changed.
+    /// words that it wrote selected afterwards, so that the same command again undoes it. Whether anything was changed. Nothing is while letters are marked (`letters_are_marked`):
+    /// the key of a command is the command's all the same, so it is not typed into the field either.
     pub(super) fn format_field(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.letters_are_marked(window, cx) {
+            return false;
+        }
         let (text, selection) = {
             let field = self.composer.read(cx);
             (field.value().to_string(), field.selected_range())
@@ -145,6 +157,10 @@ impl ChatView {
     /// step of undo with the words selected afterwards. At a caret, over words that are an address themselves, over words that a link cannot be put on, or in a command that was typed
     /// (`shell_line::typed_command`), the paste is the field's own. Whether the key was this one's. An address that carries hidden characters (`graphemes::without_tags`) is the address without them, and a line says how many went.
     pub(super) fn paste_link(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // Letters that an input method has marked take the paste as the field makes it (`letters_are_marked`): a clause of them that is selected is no words to make a link of.
+        if self.letters_are_marked(window, cx) {
+            return false;
+        }
         let (text, selection) = {
             let field = self.composer.read(cx);
             (field.value().to_string(), field.selected_range())
@@ -308,7 +324,7 @@ impl ChatView {
     /// not, the field writes its plain line break as it always did, and the Return that sends is none of this.
     pub(super) fn list_on_enter(&mut self, action: &Enter, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let makes_a_line = action.shift || (!action.secondary && self.send_choice.with == crate::config::SendWith::CommandReturn);
-        if !makes_a_line || self.offering.is_some() {
+        if !makes_a_line || self.offering.is_some() || self.letters_are_marked(window, cx) {
             return false;
         }
         let (text, selection) = {
