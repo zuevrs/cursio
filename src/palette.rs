@@ -96,6 +96,10 @@ mod words_tests;
 #[path = "palette/words_filter_tests.rs"]
 mod words_filter_tests;
 
+// The Project chip stays on its folder when the look that offers the projects writes it another way: the spellings of Windows, of a share and of a drive, and a Unix that tells capitals apart.
+#[cfg(test)]
+mod project_ring_tests;
+
 // What one key typed in the one search holds the window's thread for, by part, on a large index (a measurement, made alone).
 #[cfg(test)]
 #[path = "palette/search_cost_tests.rs"]

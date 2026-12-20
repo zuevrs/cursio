@@ -89,7 +89,9 @@ impl Offered {
 /// Turns `chip` of `narrowing` to the next value (`forward`) or the one before it, round: off, and then each value it can be turned to.
 pub(super) fn turn(narrowing: &mut Narrowing, chip: Chip, forward: bool, offered: &Offered) {
     match chip {
-        Chip::Project => narrowing.project = step_of(&narrowing.project, &offered.projects, forward),
+        // A folder is told by its place, and not by how the look wrote it this time: the project that was turned to is where it was in the ring when a Thread, or the window's list, writes the same folder
+        // another way (`os_fs::same_place`: on a Unix it is `==`).
+        Chip::Project => narrowing.project = step_by(&narrowing.project, &offered.projects, forward, |kept, value| crate::os_fs::same_place(kept, value)),
         Chip::Agent => narrowing.agent = step_of(&narrowing.agent, &offered.agents, forward),
         Chip::Author => narrowing.author = step_of(&narrowing.author, &[Who::You, Who::Agent], forward),
         Chip::Period => narrowing.period = narrowing.period.step(forward),
@@ -100,14 +102,25 @@ pub(super) fn turn(narrowing: &mut Narrowing, chip: Chip, forward: bool, offered
 /// The value after `now` in the ring that is off and then `values` (or the one before it). A value that is not among them (the project that the other chips have left no Thread of) stands
 /// first after off, so that it can be left and come back to.
 fn step_of<T: Clone + PartialEq>(now: &Option<T>, values: &[T], forward: bool) -> Option<T> {
+    step_by(now, values, forward, T::eq)
+}
+
+/// `step_of` where the value that stands for `now` among `values` is the one that is `now` as it is written, and where there is none the first that `same` takes for it. The ring is the same ring: the
+/// folder that was turned to is one stop of it, and a press goes on from there to another project and never to the same folder written another way.
+fn step_by<T: Clone + PartialEq>(now: &Option<T>, values: &[T], forward: bool, same: impl Fn(&T, &T) -> bool) -> Option<T> {
+    let held = now.as_ref().and_then(|kept| values.iter().position(|value| value == kept).or_else(|| values.iter().position(|value| same(kept, value))));
     let mut ring: Vec<Option<T>> = vec![None];
     if let Some(kept) = now
-        && !values.contains(kept)
+        && held.is_none()
     {
         ring.push(Some(kept.clone()));
     }
     ring.extend(values.iter().cloned().map(Some));
-    let at = ring.iter().position(|value| value == now).unwrap_or(0);
+    let at = match (now, held) {
+        (None, _) => 0,
+        (Some(_), Some(held)) => held + 1,
+        (Some(_), None) => 1,
+    };
     ring[if forward { (at + 1) % ring.len() } else { (at + ring.len() - 1) % ring.len() }].clone()
 }
 
