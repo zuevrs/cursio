@@ -222,20 +222,32 @@ fn ways_of(snapshot: &Snapshot) -> Vec<Pressing> {
     ways
 }
 
+/// Whether a notice says why words did not go, or what befell the way that they were to be said or sent (a microphone that went or was taken, a leave to listen that was taken back): the words
+/// are shown with it (`with_kept`). A short notice of anything else (nothing was heard, the sound is too faint) is shown alone, and the words are shown again when it is gone.
+fn tells_of_kept(notice: &Notice) -> bool {
+    matches!(notice, Notice::NotSent(_) | Notice::Uncertain | Notice::Failed(_) | Notice::MicTaken | Notice::AccessAsked)
+}
+
+/// A reason that the line under the head gives, with the words that did not go under it where there are any, so that what `Discard` would let go of is in sight beside the reason: words that are
+/// about to be sent, put beside a turn, or kept for a microphone that is lost or a leave that is taken back are never out of sight. Of a long one the newest end shows in a line.
+fn with_kept(reason: String, snapshot: &Snapshot, width: f32) -> String {
+    match snapshot.kept.as_ref().filter(|kept| !kept.text.trim().is_empty()) {
+        Some(kept) => format!("{reason}\n{}", latest(&kept.text, said_room(width) / 2.0)),
+        None => reason,
+    }
+}
+
 /// The line under the head of a conversation that goes, and whether it is a warning.
 fn said_of(model: &Model, snapshot: &Snapshot, width: f32) -> (String, bool) {
     let agent = model.agent.as_str();
     // What did not go, why the conversation stands still, and what the agent asks on the screen are what the person has to know first.
     if let Some(notice) = &snapshot.notice {
         let line = call_panel::notice_words(notice, agent);
-        // Words that did not go are shown with the reason, so that what is about to be sent, put beside a turn or let go is never out of sight; of a long one the newest end shows in a line.
-        return match snapshot.kept.as_ref().filter(|_| matches!(notice, Notice::NotSent(_) | Notice::Uncertain)) {
-            Some(kept) => (format!("{line}\n{}", latest(&kept.text, said_room(width) / 2.0)), true),
-            None => (line, true),
-        };
+        return if tells_of_kept(notice) { (with_kept(line, snapshot, width), true) } else { (line, true) };
     }
+    // A conversation that stands still says why, and shows the words that wait beside it: a microphone that is gone or a leave that is refused is no reason to hide what was said.
     if let Phase::Paused(why) = snapshot.phase {
-        return (call_panel::pause_words(why, agent), true);
+        return (with_kept(call_panel::pause_words(why, agent), snapshot, width), true);
     }
     let hint = call_panel::hint_words(snapshot, agent, &model.key, model.toggles);
     if call::needs_the_screen(snapshot) && !matches!(snapshot.phase, Phase::Ended(_)) {
@@ -723,3 +735,5 @@ mod trouble_tests;
 mod timer_tests;
 #[cfg(test)]
 mod way_tests;
+#[cfg(test)]
+mod kept_tests;
