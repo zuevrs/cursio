@@ -16,6 +16,7 @@ use alacritty_terminal::grid::Scroll;
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
+mod live_return;
 mod rejoin;
 mod screens;
 
@@ -128,10 +129,14 @@ fn conversation(pane: PaneId, session_of: PaneId) -> [crate::chat::Event; 2] {
 
 /// The pane shows a Thread with the session of the pane `session_of`.
 fn make_thread(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, pane: PaneId, session_of: PaneId) {
-    let events = conversation(pane, session_of);
+    thread_that_heard(cx, handle, view, pane, &conversation(pane, session_of));
+}
+
+/// The pane shows a Thread whose program has told `events`, before the view of the Thread is made, as a window that opens over a pane that has begun already finds it.
+fn thread_that_heard(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, pane: PaneId, events: &[crate::chat::Event]) {
     cx.update(|cx| {
         let terminal = view.read(cx).panes[&pane].terminal.clone();
-        terminal.update(cx, |terminal, cx| terminal.hears(&events, cx));
+        terminal.update(cx, |terminal, cx| terminal.hears(events, cx));
     });
     settle(cx, handle);
     act(cx, handle, view, |ws, window, cx| {

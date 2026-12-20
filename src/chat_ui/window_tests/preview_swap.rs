@@ -341,6 +341,120 @@ fn a_session_that_holds_less_than_the_rows_say_ends_the_preview_and_shows_what_t
     assert!(cx.update(|cx| view.read(cx).states.read(cx).hides_the_list(cx)), "the card of the load is over the room again, and what the list holds is not seen");
 }
 
+/// What the Thread holds as words, in the order it holds them: the messages of the person and the answers of the agent, and no other row.
+fn words_of(terminal: &Entity<Terminal>, cx: &mut TestAppContext) -> Vec<String> {
+    cx.update(|cx| {
+        let Some(log) = terminal.read(cx).chat() else { return Vec::new() };
+        log.items
+            .iter()
+            .filter_map(|item| match item {
+                Item::User { text, .. } | Item::Said(text) => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
+/// The words of the twenty exchanges that `replay_of(0..20)` tells, as a Thread that has the session holds them: each said once, in the order they were said.
+fn the_session_once() -> Vec<String> {
+    (0..20).flat_map(|n| [asked(n), answered(n)]).collect()
+}
+
+/// The Thread is read away from the end of the rows of its preview, as a reader who went up by hand into them is.
+fn read_away(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    let list = boxes(cx, handle)["chat-transcript"];
+    cx.update_window(handle, |_, window, cx| wheel_at(window, cx, list.0 + list.2 / 2.0, list.1 + list.3 / 2.0, 200.0)).unwrap();
+    settle(cx, handle);
+}
+
+/// What a Thread that has the session shows, once the program has told it: the rows of the session and no others, as the list is made of them, with the field that asks for a follow-up.
+fn the_session_is_the_thread(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>) {
+    assert_eq!(words_of(terminal, cx), the_session_once(), "the session is the Thread: each message and answer once, in the order they were said");
+    assert_eq!(cx.update(|cx| view.read(cx).rows.len()), 40, "the list is made of the rows that the agent told");
+    assert_eq!(cx.update(|cx| view.read(cx).list.read(cx).item_count()), 40, "with a row of the list for each");
+    assert_eq!(says(view, cx), "Send follow-up");
+    assert!(!a_state_is_drawn(&boxes(cx, handle)));
+}
+
+// The read of the session's file that gave the rows comes back a second time, slowly, when the agent has been up for a while: what it says is the session's own by now, and is not put in
+// again, and the reader does not move.
+#[gpui_kit::test]
+fn a_preview_that_comes_when_the_session_is_the_thread_is_left_out_and_the_reader_stays_where_they_were(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20)]);
+    size_to(cx, handle, 1000.0, 560.0);
+    read_away(cx, handle);
+    hear(cx, &terminal, &view, vec![Event::Loading { total: 40 }]);
+    hear(cx, &terminal, &view, replay_of(0..20));
+    hear(cx, &terminal, &view, up());
+    settle(cx, handle);
+    settle(cx, handle);
+    let place = place_of(&view, cx).expect("the reader is still away from the end");
+    // Two reads of the file that were slow, the second of an older stretch of it, come after the session.
+    hear(cx, &terminal, &view, vec![preview_of(12..20)]);
+    hear(cx, &terminal, &view, vec![preview_of(0..8)]);
+    settle(cx, handle);
+    the_session_is_the_thread(cx, handle, &terminal, &view);
+    assert!(!cx.update(|cx| terminal.read(cx).chat().unwrap().previewing()), "no preview stands over the session");
+    assert_eq!(place_of(&view, cx), Some(place), "and the reader is where they were");
+}
+
+// The session is asked for again while the rows of the first ask stand (the pane goes back to it once more, or a window beside it is told it from its beginning): the new beginning has rows of
+// its own, and the session that comes last is the Thread, once and in the order it was said.
+#[gpui_kit::test]
+fn a_session_asked_for_again_while_its_first_rows_stand_is_the_thread_once_and_in_order(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20)]);
+    size_to(cx, handle, 1000.0, 560.0);
+    read_away(cx, handle);
+    hear(cx, &terminal, &view, vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20)]);
+    settle(cx, handle);
+    assert_eq!(cx.update(|cx| view.read(cx).rows.len()), 16, "the rows of the new beginning stand, and not those of the first ask besides");
+    hear(cx, &terminal, &view, vec![Event::Loading { total: 40 }]);
+    hear(cx, &terminal, &view, replay_of(0..20));
+    hear(cx, &terminal, &view, up());
+    settle(cx, handle);
+    settle(cx, handle);
+    the_session_is_the_thread(cx, handle, &terminal, &view);
+}
+
+// The same, told at once: the new beginning, its rows, the session and the agent's coming up are one batch, so the Thread is told of two replacements of its rows in one look.
+#[gpui_kit::test]
+fn a_session_told_whole_in_one_batch_while_its_rows_stand_is_the_thread_once_and_in_order(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20)]);
+    size_to(cx, handle, 1000.0, 560.0);
+    read_away(cx, handle);
+    let mut whole = vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20), Event::Loading { total: 40 }];
+    whole.extend(replay_of(0..20));
+    whole.extend(up());
+    hear(cx, &terminal, &view, whole);
+    settle(cx, handle);
+    settle(cx, handle);
+    the_session_is_the_thread(cx, handle, &terminal, &view);
+}
+
+// The Thread is put beside another to be compared, which gives it half its width, and the session takes the place of the rows while it is there; the width is given back when the comparison ends.
+#[gpui_kit::test]
+fn a_reader_in_the_rows_of_a_narrowed_thread_is_at_the_same_message_when_the_session_comes_and_the_width_is_given_back(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20)]);
+    size_to(cx, handle, 1000.0, 560.0);
+    size_to(cx, handle, 500.0, 560.0);
+    read_away(cx, handle);
+    let was = place_of(&view, cx).expect("away from the end the Thread says where it is read");
+    let words = said_in(&terminal, was, cx);
+    hear(cx, &terminal, &view, vec![Event::Loading { total: 40 }]);
+    hear(cx, &terminal, &view, replay_of(0..20));
+    hear(cx, &terminal, &view, up());
+    settle(cx, handle);
+    settle(cx, handle);
+    let now = place_of(&view, cx).expect("the reader is still away from the end");
+    assert_eq!(said_in(&terminal, now, cx), words, "the same message is at the top of the narrow list: item {was} is now item {now}");
+    size_to(cx, handle, 1000.0, 560.0);
+    the_session_is_the_thread(cx, handle, &terminal, &view);
+}
+
 /// The thread's CPU time that `work` took, and what it gave.
 fn cpu<T>(work: impl FnOnce() -> T) -> (T, Duration) {
     let began = crate::testkit::mutate::thread_cpu_time();

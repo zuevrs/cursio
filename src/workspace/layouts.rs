@@ -166,24 +166,25 @@ impl Workspace {
         match pick {
             named::Pick::Switch(name) => self.switch_layout(Some(&name), window, cx),
             named::Pick::Undo => self.switch_layout(None, window, cx),
-            // A layout is of the tabs and not of the temporary tab that a comparison makes: the two panes go home first.
+            // A layout is of the tabs and not of the temporary tab that a comparison makes: the two panes go home first. The project is the one the page was of, which is read before they do: the tab
+            // that comes to the front when the comparison ends can be another project's.
             named::Pick::Save(name) => {
+                let project = self.layout_project(self.active);
                 self.end_compare(window, cx);
-                self.save_layout(&name, cx);
+                self.save_layout(&project, &name, cx);
             }
             named::Pick::Delete(name) => self.delete_layout(&name, cx),
         }
     }
 
-    /// The tabs of the project of the tab in front are kept under `name`: the layout of that name is replaced where there is one.
-    pub(super) fn save_layout(&mut self, name: &str, cx: &mut Context<Self>) {
+    /// The tabs of the project `project` (the one of the tab in front when the page was opened) are kept under `name`: the layout of that name is replaced where there is one.
+    pub(super) fn save_layout(&mut self, project: &str, name: &str, cx: &mut Context<Self>) {
         if self.tabs.get(self.active).is_none() {
             return;
         }
-        let project = self.layout_project(self.active);
-        let places = self.layout_places(&project);
+        let places = self.layout_places(project);
         let live = self.layout_live(&places, cx);
-        let layout = self.layout_taken(name, &project, &places, &live, cx);
+        let layout = self.layout_taken(name, project, &places, &live, cx);
         let words = match named::save(&mut self.layouts.list, layout, &live) {
             Ok((named::Saved::Added, _)) => tr_f!("Saved layout \u{201c}{name}\u{201d}", name = name),
             Ok((named::Saved::Replaced { .. }, _)) => tr_f!("Replaced layout \u{201c}{name}\u{201d}", name = name),
@@ -218,11 +219,13 @@ impl Workspace {
     /// The layout of that name (`Some`) or the one that the last switch left behind (`None`) is put back over the tabs of its project. What is open is moved into the shape that was kept and nothing is
     /// started or closed; a pane that is not open is left out and said, and stays in the layout. A comparison that is on is ended first, so that the tabs are the tabs.
     pub(super) fn switch_layout(&mut self, name: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        // The page that this is a pick of was opened for the project of the tab in front, which is the comparison's while two panes are compared: the project is read before the comparison ends, for the
+        // tab that comes to the front when it does can be another project's, and a layout of the page would not be found there.
+        let project = self.layout_project(self.active);
         self.end_compare(window, cx);
         if self.tabs.get(self.active).is_none() {
             return;
         }
-        let project = self.layout_project(self.active);
         let found = match name {
             Some(name) => named::find_named(&self.layouts.list, &project, name),
             None => named::previous(&self.layouts.list, &project),

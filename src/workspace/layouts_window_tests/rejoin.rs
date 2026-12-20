@@ -5,12 +5,12 @@
 use super::*;
 
 /// The words in the fields of the Threads of `panes`, in that order.
-fn words_in(cx: &mut TestAppContext, view: &Entity<Workspace>, panes: &[PaneId]) -> Vec<String> {
+pub(super) fn words_in(cx: &mut TestAppContext, view: &Entity<Workspace>, panes: &[PaneId]) -> Vec<String> {
     panes.iter().map(|pane| draft_of(cx, view, *pane)).collect()
 }
 
 /// Whether no session is in two panes of the window.
-fn no_session_twice(cx: &mut TestAppContext, view: &Entity<Workspace>) -> bool {
+pub(super) fn no_session_twice(cx: &mut TestAppContext, view: &Entity<Workspace>) -> bool {
     let sessions = cx.update(|cx| {
         let ws = view.read(cx);
         let places: Vec<usize> = (0..ws.tabs.len()).collect();
@@ -20,7 +20,7 @@ fn no_session_twice(cx: &mut TestAppContext, view: &Entity<Workspace>) -> bool {
 }
 
 /// Whether every pane that the window has is in one tab, tiled or floating, and in no more than one.
-fn each_pane_in_one_tab(cx: &mut TestAppContext, view: &Entity<Workspace>) -> bool {
+pub(super) fn each_pane_in_one_tab(cx: &mut TestAppContext, view: &Entity<Workspace>) -> bool {
     cx.update(|cx| {
         let ws = view.read(cx);
         let mut seen: Vec<PaneId> = ws.tabs.iter().flat_map(|tab| ws.float.panes(tab)).collect();

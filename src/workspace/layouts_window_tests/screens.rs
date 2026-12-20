@@ -8,7 +8,7 @@ use crate::workspace::layouts::size_in_room;
 
 /// How far the window reaches past the right edge and the foot of the screen it is on, in points: nothing, or less than that, where it is whole. A window that names a screen that is gone is counted on the
 /// main one, as the window is fitted. The window and the screen are counted from the same corner.
-fn reach_past(cx: &mut TestAppContext, handle: AnyWindowHandle) -> (f32, f32) {
+pub(super) fn reach_past(cx: &mut TestAppContext, handle: AnyWindowHandle) -> (f32, f32) {
     cx.update_window(handle, |_, window, cx| {
         let here = window.bounds();
         let room = window.display(cx).or_else(|| cx.primary_display()).expect("a screen is left").visible_bounds();
@@ -17,7 +17,7 @@ fn reach_past(cx: &mut TestAppContext, handle: AnyWindowHandle) -> (f32, f32) {
     .expect("the window is open")
 }
 
-fn window_size(cx: &mut TestAppContext, handle: AnyWindowHandle) -> (f32, f32) {
+pub(super) fn window_size(cx: &mut TestAppContext, handle: AnyWindowHandle) -> (f32, f32) {
     cx.update_window(handle, |_, window, _| (f32::from(window.bounds().size.width), f32::from(window.bounds().size.height))).expect("the window is open")
 }
 
