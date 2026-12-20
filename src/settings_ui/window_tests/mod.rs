@@ -834,6 +834,8 @@ mod fence_agents_row;
 mod accounts_page;
 // The accounts of an agent put in an order by hand or with the keys: the store keeps it and the card, `Next in line` and the rotation follow it.
 mod account_order;
+// The Accounts page at the second a window of a limit resets, and a read that comes late: the card, `Switch account` and the account of a project say the same, on a clock that the test sets.
+mod accounts_reset;
 // `Sign out` beside `Sign in again` on the Accounts page: asked once, then the agent is asked over its own protocol where it says it can, and its own line or screen is typed in a new tab where it does not.
 mod accounts_sign_out;
 // The frame `Allowed` of the page of one agent: its own rules from its file where the card holds the place, `Not read yet` and the word of its own screen where not, and what Cursio allowed for the Thread in front with a `Forget` for each.

@@ -293,7 +293,7 @@ impl SettingsView {
         let made = made_words(&info.profile, &sign_in);
         MADE.with(|last| *last.borrow_mut() = Some((product, made.clone())));
         self.catalogue.accounts.said = Some((product, Said::Made(made)));
-        self.accounts_read(cx);
+        self.accounts_read_again(cx);
         cx.emit(sign_in_event(sign_in));
     }
 
@@ -324,7 +324,7 @@ impl SettingsView {
             Ok(info) => {
                 self.account_open_form(product, false, window, cx);
                 self.catalogue.accounts.said = Some((product, Said::Made(renamed_words(from, &info.profile))));
-                self.accounts_read(cx);
+                self.accounts_read_again(cx);
             }
             Err(why) => self.catalogue.accounts.said = Some((product, Said::Refused(tr_f!("The account was not renamed: {why}", why = why)))),
         }
@@ -350,7 +350,7 @@ impl SettingsView {
                 Err(why) => Said::Refused(tr_f!("The account was not removed: {why}", why = why)),
             },
         ));
-        self.accounts_read(cx);
+        self.accounts_read_again(cx);
         cx.notify();
     }
 
@@ -410,7 +410,7 @@ impl SettingsView {
     fn account_rotate(&mut self, product: Product, on: bool, cx: &mut Context<Self>) {
         let wrote = accounts::set_auto_rotate_in_a_click(&self.catalogue.accounts.base, Some(product), on);
         self.catalogue.accounts.said = wrote.err().map(|why| (product, Said::Rotation(rotation_words(&why))));
-        self.accounts_read(cx);
+        self.accounts_read_again(cx);
         cx.notify();
     }
 

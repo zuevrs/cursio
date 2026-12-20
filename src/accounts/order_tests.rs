@@ -253,7 +253,7 @@ fn an_order_moves_no_project_and_no_account_in_use_and_a_project_stays_on_its_ac
     assert_eq!(active_env_for_in(&base, Product::Claude, Some(&acme), NOW).map(|(_, dir)| dir), Some(dir("c")), "the project is on the account it was given, first");
     assert_eq!(projects_in(&base, Product::Claude), vec![(acme.clone(), "c".to_string())]);
     // A limit met in the project is its account's: noted there, and nothing is moved or offered for it.
-    let noted = note_limit_of_project_in(&base, Product::Claude, Some(&acme), "HTTP 429: rate_limit_error", NOW);
+    let noted = note_limit_of_project_in(&base, Product::Claude, Some(&acme), Some("c"), "HTTP 429: rate_limit_error", NOW);
     assert_eq!(noted, Some(("c".to_string(), None)));
     assert!(another_ready_profile_for_in(&base, Product::Claude, Some(&acme), NOW).is_none(), "`Switch account` does not move a project");
     // A folder in no project is on the account in use, `b`, and its next is the first ready one after it in the order: `c` is out now, so `a`.

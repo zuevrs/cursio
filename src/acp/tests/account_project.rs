@@ -142,3 +142,34 @@ fn a_thread_whose_project_is_given_another_account_asks_for_the_agent_to_begin_a
     assert_eq!(on_work.restarts, 0, "the account in use is not the account of a project that has one of its own");
     assert_eq!(on_use.restarts, 1, "a Thread on the account in use follows it");
 }
+
+#[test]
+fn a_limit_met_by_a_thread_that_began_on_another_account_than_its_project_has_now_is_the_limit_of_the_account_it_began_on() {
+    let place = crate::testkit::scratch::fresh("account-project-late-limit");
+    let base = place.join("accounts");
+    for name in ["alpha", "work", "spare"] {
+        accounts::add_in(&base, Product::Claude, name, NOW).unwrap();
+    }
+    accounts::use_profile_in(&base, Product::Claude, "alpha", NOW).unwrap();
+    accounts::set_auto_rotate_in(&base, Some(Product::Claude), true).unwrap();
+    let project = place.join("acme");
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    let now = crate::limits::now();
+    let exhausted = |name: &str| accounts::list_in(&base, Some(Product::Claude), now).into_iter().find(|info| info.profile == name).expect("an account").status.is_exhausted(now);
+    let in_use = || accounts::active_env_in(&base, Product::Claude, now).expect("an account is in use").1;
+    let alpha = accounts::profile_dir_in(&base, Product::Claude, "alpha");
+
+    // The project worked on `work`, then on `spare`, then on `work` again. A Thread that began while it was on `spare` is still on `spare`.
+    for account in ["work", "spare", "work"] {
+        accounts::use_for_project_in(&base, Product::Claude, &project, Some(account)).unwrap();
+    }
+    runs_into_the_limit(&base, &project.join("src"), "spare");
+    assert!(exhausted("spare"), "the limit is the limit of the account the Thread began on");
+    assert!(!exhausted("work"), "and not of the account the project has now, which did not meet it");
+    assert_eq!(in_use(), alpha, "nothing is rotated either: the account in use did not meet it");
+
+    // A Thread that began on the account the project has now meets the limit afterwards: that one is the project's, which stays on it.
+    runs_into_the_limit(&base, &project.join("src"), "work");
+    assert!(exhausted("work"), "the account of the project is written off for the limit that its own Thread met");
+    assert_eq!(in_use(), alpha, "and the account in use is not moved for it");
+}

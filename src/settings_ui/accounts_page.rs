@@ -25,6 +25,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 mod sign_out;
+// A read that a test holds on its way back to the window, to see what the card does with a reply that comes late.
+#[cfg(all(test, feature = "offscreen"))]
+pub(in crate::settings_ui) mod held;
 
 /// How often the page reads the accounts again while it is open.
 const EVERY: Duration = Duration::from_secs(15);
@@ -59,10 +62,13 @@ pub(super) struct Seen {
     pub(super) read: Option<Vec<Agent>>,
     reading: Option<Task<()>>,
     polling: Option<Task<()>>,
-    /// The read that is made at the second an account that is out comes back, when that is before the next timed read.
+    /// The read that is made at the second an account that is out comes back or a window resets, when that is before the next timed read.
     returning: Option<Task<()>>,
-    /// A change that the read in flight may not show came after it started (the order of the accounts), so another read follows it.
+    /// A change that the read in flight may not show came after it started (the order of the accounts, the account in use, a window that reset), so it is not shown and another read follows it.
     again: bool,
+    /// What the reads of a test's window wait for after they have read, while the test holds them (`accounts_hold_reads`).
+    #[cfg(all(test, feature = "offscreen"))]
+    held: Option<held::Wait>,
     sign_outs: HashMap<PathBuf, sign_out::Step>,
 }
 
@@ -134,47 +140,72 @@ fn read_all(base: &std::path::Path) -> Vec<Agent> {
 }
 
 impl SettingsView {
-    /// Reads the accounts again, out of the way of the window, when no read is in flight; what came is shown when it differs from what was shown.
+    /// Reads the accounts again, out of the way of the window, when no read is in flight; what came is shown when it differs from what was shown. A read that a change made after it began (`accounts_read_again`)
+    /// is not shown: it may be of the accounts as they stood before the change (an account that was moved to and from again says it is in use while it is not), and the read that follows it is.
     pub(super) fn accounts_read(&mut self, cx: &mut Context<Self>) {
         if self.accounts_page.reading.is_some() {
             return;
         }
         let base = self.accounts_base();
+        #[cfg(all(test, feature = "offscreen"))]
+        let held = self.accounts_page.held.clone();
         self.accounts_page.reading = Some(cx.spawn(async move |this, cx| {
-            let read = cx.background_executor().spawn(async move { read_all(&base) }).await;
+            let read = cx
+                .background_executor()
+                .spawn(async move {
+                    let read = read_all(&base);
+                    // A test that holds the reads has this one wait, with what it read, before the window hears of it.
+                    #[cfg(all(test, feature = "offscreen"))]
+                    if let Some(wait) = held {
+                        let _ = wait.await;
+                    }
+                    read
+                })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 this.accounts_page.reading = None;
+                if std::mem::take(&mut this.accounts_page.again) {
+                    this.accounts_read(cx);
+                    return;
+                }
                 if this.accounts_page.read.as_ref() != Some(&read) {
                     this.accounts_page.read = Some(read);
                     cx.notify();
                 }
-                this.accounts_read_when_one_returns(cx);
-                if std::mem::take(&mut this.accounts_page.again) {
-                    this.accounts_read(cx);
-                }
+                this.accounts_read_when_it_changes(cx);
             });
         }));
     }
 
-    /// Reads again at the second the first account that is out comes back, when that is before the next timed read: the account that the rotation moves to next is another from that second, and the
-    /// page would say the old one for the rest of `EVERY`. A time further off is left to the timed reads, each of which looks again.
-    fn accounts_read_when_one_returns(&mut self, cx: &mut Context<Self>) {
+    /// Reads again at the second that what the page says changes by the clock alone, when that is before the next timed read: an account that is out comes back, or a window that an account was told resets
+    /// (`accounts::standing::soonest_change`). The account that the rotation moves to next is another from that second, and the page would say the old one for the rest of `EVERY`. A time further off is left to
+    /// the timed reads, each of which looks again. A read that is in flight at that second began before it, and what it says is of the time before: it is let go of when it comes (`accounts_read_again`).
+    fn accounts_read_when_it_changes(&mut self, cx: &mut Context<Self>) {
         let (now, _) = limits::clock();
-        let back = self.accounts_page.read.iter().flatten().filter_map(|agent| accounts::standing::soonest_return(&agent.rows, now)).min();
+        let back = self.accounts_page.read.iter().flatten().filter_map(|agent| accounts::standing::soonest_change(&agent.rows, now)).min();
         let wait = back.map(|secs| Duration::from_secs(secs as u64 + 1)).filter(|wait| *wait < EVERY);
         self.accounts_page.returning = wait.map(|wait| {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(wait).await;
                 let _ = this.update(cx, |this, cx| {
                     if this.accounts_card_open() {
-                        this.accounts_read(cx);
+                        this.accounts_read_again(cx);
                     }
                 });
             })
         });
     }
 
-    /// Reads the accounts again for a change that the page has just made (the order): a read that is in flight began before it and may not show it, so one more follows that read.
+    /// A test holds the reads of the accounts: each one reads the files and then waits before the window hears of it, until the hold is told to let them come or is dropped (`held`).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(in crate::settings_ui) fn accounts_hold_reads(&mut self) -> held::Held {
+        let (hold, wait) = held::Held::new();
+        self.accounts_page.held = Some(wait);
+        hold
+    }
+
+    /// Reads the accounts again for a change that the page has just made (the order, the account in use, an account made, renamed or taken away, the rotation turned on or off) or that the clock has made (a
+    /// window reset, `accounts_read_when_it_changes`): a read that is in flight began before it and may not show it, so it is let go of when it comes and one more follows it (`accounts_read`).
     pub(in crate::settings_ui) fn accounts_read_again(&mut self, cx: &mut Context<Self>) {
         if self.accounts_page.reading.is_some() {
             self.accounts_page.again = true;

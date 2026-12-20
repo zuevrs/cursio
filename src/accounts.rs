@@ -1281,13 +1281,18 @@ pub fn project_account_in(base: &Path, product: Product, folder: &Path) -> Optio
     project_account_of(base, &load_store(base), product, folder)
 }
 
-/// A limit that an agent ran into where `folder` is. Where the project of the folder works on an account of its own the limit is that account's: it is noted against it, as `on_rate_limit_in`
-/// notes one against the account in use, and nothing is rotated, since the account in use did not run into it and a project that was given an account stays on it. `Some((account, why))` where
-/// it is so, with the cause when the note could not be kept; None for every other folder, whose limit is the one in use's (`on_rate_limit_in`). The limit of one model (`model_limit_of`) is told
-/// and not noted: the account stays ready for its other models.
-pub fn note_limit_of_project_in(base: &Path, product: Product, folder: Option<&Path>, error_message: &str, now: i64) -> Option<(String, Option<String>)> {
+/// A limit that an agent ran into where `folder` is. Where the project of the folder works on an account of its own, and the agent was begun on that account (`ran_on`, as `profile_of_folder_in` names it),
+/// the limit is that account's: it is noted against it, as `on_rate_limit_in` notes one against the account in use, and nothing is rotated, since the account in use did not run into it and a project that was
+/// given an account stays on it. `Some((account, why))` where it is so, with the cause when the note could not be kept; None for every other folder, whose limit is the one in use's (`on_rate_limit_in`), and for an
+/// agent that was begun on another account than the one the project has now (the project was given this one after the agent began, as it moved from one account to another and back): it ran into the limit
+/// of the account it ran on, which `on_rate_limit_of_in` writes down, and the account of the project did not meet it. The limit of one model (`model_limit_of`) is told and not noted: the account stays ready for
+/// its other models.
+pub fn note_limit_of_project_in(base: &Path, product: Product, folder: Option<&Path>, ran_on: Option<&str>, error_message: &str, now: i64) -> Option<(String, Option<String>)> {
     env_var(product)?;
     let account = project_account_in(base, product, folder?)?;
+    if ran_on != Some(account.as_str()) {
+        return None;
+    }
     // The limit of one model is told as it was, and the account is left as it is: its other models work (`model_limit_of`).
     let not_saved = if model_limit_of(error_message).is_some() {
         None
@@ -2152,6 +2157,9 @@ mod fake_window_tests;
 // A limit met at a retry, on a clock of the test's own: the account that took the Thread, the one that was written off, a project that keeps its account, and an offer that went stale.
 #[cfg(all(test, feature = "gui"))]
 mod retry_tests;
+// Where the order a person put, a project's own account and the clock that resets a window meet, and a limit that is met late after an account was moved to another and back.
+#[cfg(all(test, feature = "gui"))]
+mod switch_clock_tests;
 
 #[cfg(test)]
 mod tests {

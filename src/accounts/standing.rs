@@ -31,6 +31,9 @@ pub struct Standing {
     pub skip: Option<Skip>,
     /// The windows that were told and have not reset, as the plan's card says them (`limits::said`); none where nothing is known or every window is over.
     pub said: Option<limits::Said>,
+    /// The second at which the first of those windows resets, where one is still running: from then its bar is gone, and an account that the window had put close to its limit is ready again, so that the
+    /// account that is next in line may be another. None where `said` is none.
+    pub resets_at: Option<i64>,
 }
 
 /// Every account of `profiles` with its place and, where the rotation passes it by, why, in the order the page lists them. `profiles` are in the order of the names or of the person's order, as `list_in`
@@ -75,13 +78,32 @@ pub fn standings_in(base: &Path, product: Product, now: i64, offset: i64) -> Vec
         .into_iter()
         .map(|(at, place, skip)| {
             let (info, told) = &built[at];
-            Standing { info: info.clone(), place, skip, said: told.as_ref().and_then(|told| limits::said(told, now, offset)) }
+            Standing {
+                info: info.clone(),
+                place,
+                skip,
+                said: told.as_ref().and_then(|told| limits::said(told, now, offset)),
+                resets_at: told.as_ref().and_then(|told| next_reset(told, now)),
+            }
         })
         .collect()
+}
+
+/// The second at which the first window of `told` that has not reset at `now` resets (a window is over at the second it resets, as `Limits::live` has it). None where none is running.
+fn next_reset(told: &Limits, now: i64) -> Option<i64> {
+    [told.five_hour, told.week, told.month].into_iter().flatten().map(|window| window.resets_at).filter(|at| *at > now).min()
 }
 
 /// How many seconds until the first of the accounts that the rotation passes by for being out is back, where its limit said when (`Skip::Out`): the moment the account that is next in line can
 /// change with nobody touching anything. None where no account is out for a time that is still to come.
 pub fn soonest_return(rows: &[Standing], now: i64) -> Option<i64> {
     rows.iter().filter_map(|row| match row.skip { Some(Skip::Out { reset_at: Some(at) }) if at > now => Some(at - now), _ => None }).min()
+}
+
+/// How many seconds until the first moment that what the rows say is another with nobody touching anything: an account that the rotation passes by for being out is back (`soonest_return`), or a window that an
+/// account was told resets (`Standing::resets_at`), which takes its bar away and, for an account that it had put close to its limit, makes it ready again. The page is read again at that second, so that the account
+/// it says is next is the one that `Switch account` and the rotation take. None where nothing is to change.
+pub fn soonest_change(rows: &[Standing], now: i64) -> Option<i64> {
+    let window = rows.iter().filter_map(|row| row.resets_at).filter(|at| *at > now).map(|at| at - now).min();
+    soonest_return(rows, now).into_iter().chain(window).min()
 }

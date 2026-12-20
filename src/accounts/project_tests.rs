@@ -139,12 +139,12 @@ fn a_limit_that_a_project_runs_into_is_noted_against_its_own_account_and_a_folde
     let (base, acme, other) = stand("accounts-project-limit");
     use_for_project_in(&base, Product::Claude, &acme, Some("work")).unwrap();
     let words = "HTTP 429: rate_limit_error";
-    assert_eq!(note_limit_of_project_in(&base, Product::Claude, Some(&other), words, 101), None, "a folder in no project runs into the limit of the one in use, which is `on_rate_limit_in`'s");
-    assert_eq!(note_limit_of_project_in(&base, Product::Claude, None, words, 101), None, "and so does an agent that is in no folder");
-    assert_eq!(note_limit_of_project_in(&base, Product::Gemini, Some(&acme), words, 101), None, "an agent that has no accounts has none to note");
+    assert_eq!(note_limit_of_project_in(&base, Product::Claude, Some(&other), Some("alpha"), words, 101), None, "a folder in no project runs into the limit of the one in use, which is `on_rate_limit_in`'s");
+    assert_eq!(note_limit_of_project_in(&base, Product::Claude, None, Some("work"), words, 101), None, "and so does an agent that is in no folder");
+    assert_eq!(note_limit_of_project_in(&base, Product::Gemini, Some(&acme), Some("work"), words, 101), None, "an agent that has no accounts has none to note");
     let standing = |name: &str| list_in(&base, Some(Product::Claude), 102).into_iter().find(|info| info.profile == name).expect("an account");
     assert!(!standing("work").status.is_exhausted(102) && !standing("alpha").status.is_exhausted(102), "nothing was noted yet");
-    assert_eq!(note_limit_of_project_in(&base, Product::Claude, Some(&acme.join("src")), words, 101), Some(("work".to_string(), None)), "a folder inside the project runs into its account's limit");
+    assert_eq!(note_limit_of_project_in(&base, Product::Claude, Some(&acme.join("src")), Some("work"), words, 101), Some(("work".to_string(), None)), "a folder inside the project runs into its account's limit");
     assert!(standing("work").status.is_exhausted(102), "which is stored against that account");
     assert!(!standing("alpha").status.is_exhausted(102) && standing("alpha").active, "and the one in use is neither marked nor moved");
     let _ = std::fs::remove_dir_all(&base);

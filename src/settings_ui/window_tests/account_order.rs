@@ -26,8 +26,15 @@ fn listed(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Vec<String> {
     accounts_said(cx, view).iter().filter_map(|line| line.strip_prefix("  account: Claude Code ")).filter_map(|rest| rest.split(' ').next()).map(str::to_string).collect()
 }
 
+/// The account that the card says is in use.
+pub(super) fn in_use_of(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Option<String> {
+    let lines = accounts_said(cx, view);
+    let line = lines.iter().find(|line| line.contains(" in-use"))?;
+    line.strip_prefix("  account: Claude Code ")?.split(' ').next().map(str::to_string)
+}
+
 /// The account that the card says is next in line.
-fn next_of(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Option<String> {
+pub(super) fn next_of(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Option<String> {
     let lines = accounts_said(cx, view);
     let next: Vec<String> = lines.iter().filter(|line| line.contains(" next ")).filter_map(|line| line.strip_prefix("  account: Claude Code ")).filter_map(|rest| rest.split(' ').next()).map(str::to_string).collect();
     assert!(next.len() <= 1, "one account at the most is next: {lines:?}");
@@ -184,4 +191,42 @@ fn the_card_says_why_the_rotation_passes_an_account_over_only_where_it_moves(cx:
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.accounts_read_again(cx))).expect("the window is open");
     cx.run_until_parked();
     assert!(accounts_said(cx, &view).iter().all(|line| !line.contains("passed-over")), "{:?}", accounts_said(cx, &view));
+}
+
+/// The time that the card, the store and the offers of the Thread read, in Unix seconds, where a test sets the clock (`testkit::limits::clock_in_test`).
+const NOW: i64 = 1_800_000_000;
+
+// The read that is under way when the account in use is moved is held on its way back (`accounts_hold_reads`), so that it comes after the second move and not before it: a card that shows a late read
+// says `charlie` here, and a card that lets it go says `alpha`.
+#[gpui_kit::test]
+fn an_account_moved_to_and_back_while_a_read_is_under_way_leaves_the_card_saying_the_account_in_use_and_the_next_in_line_of_the_end(cx: &mut TestAppContext) {
+    let _clock = crate::testkit::limits::clock_in_test(NOW);
+    let base = kit::folder("account-order-there-and-back");
+    four_ready(&base, NOW);
+    // The project `acme` works on `delta`, whatever account is in use.
+    let acme = kit::folder("account-order-there-and-back-acme");
+    accounts::use_for_project_in(&base, Product::Claude, &acme, Some("delta")).unwrap();
+    let (_guard, handle, view) = the_page(cx, &base);
+    assert_eq!((in_use_of(cx, &view).as_deref(), next_of(cx, &view).as_deref()), (Some("alpha"), Some("bravo")));
+    let use_account = |cx: &mut TestAppContext, name: &str| {
+        cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.agent_page_use_account(Product::Claude, name, cx))).expect("the window is open");
+    };
+
+    // The person moves to `charlie`: the card reads the accounts at once, and that read, which says `charlie` in use and `delta` next, is held on its way back to the window.
+    let mut held = cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.accounts_hold_reads())).expect("the window is open");
+    use_account(cx, "charlie");
+    cx.run_until_parked();
+    // While it waits the person moves back to `alpha`.
+    use_account(cx, "alpha");
+    cx.run_until_parked();
+    // The read comes now, late, and is of the time that `charlie` was in use. The card does not say it: the account in use is `alpha` and the next in line is `bravo`, as the store says.
+    held.come();
+    cx.run_until_parked();
+    assert_eq!(crate::testkit::accounts::active_profile_in(&base, Product::Claude, NOW).map(|info| info.profile).as_deref(), Some("alpha"), "the store has the account that was moved back to");
+    assert_eq!((in_use_of(cx, &view).as_deref(), next_of(cx, &view).as_deref()), (Some("alpha"), Some("bravo")), "the card says what the store says");
+    // What the Thread offers is what the card says, and the project is where it was: on its own account, with nothing offered for its folder.
+    assert_eq!(accounts::another_ready_profile_for_in(&base, Product::Claude, None, NOW).map(|info| info.profile).as_deref(), Some("bravo"));
+    assert!(accounts::another_ready_profile_for_in(&base, Product::Claude, Some(&acme), NOW).is_none());
+    assert_eq!(accounts::project_account_in(&base, Product::Claude, &acme).as_deref(), Some("delta"));
+    assert_eq!(accounts::active_env_for_in(&base, Product::Claude, Some(&acme), NOW).map(|(_, dir)| dir), Some(accounts::profile_dir_in(&base, Product::Claude, "delta")));
 }

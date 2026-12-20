@@ -582,8 +582,10 @@ impl Engine {
     pub(super) fn note_rate_limit_in(&mut self, base: &Path, error_text: &str, out: &mut Vec<Out>) -> bool {
         let now = crate::limits::now();
         let product = crate::accounts::product_for_command(&self.opts.command, &self.who);
+        // The limit is the account's that the agent was begun on: the account in use, or the one the project has, may be another by now (`accounts::on_rate_limit_of_in`, `accounts::note_limit_of_project_in`).
+        let ran_on = product.zip(self.account_folder()).and_then(|(product, folder)| crate::accounts::profile_of_folder_in(base, product, &folder));
         // A project that works on an account of its own: the limit is that account's and nothing is rotated. The account in use did not run into it, and the project stays on the account it was given.
-        let of_project = product.and_then(|product| crate::accounts::note_limit_of_project_in(base, product, self.watched_folder(), error_text, now));
+        let of_project = product.and_then(|product| crate::accounts::note_limit_of_project_in(base, product, self.watched_folder(), ran_on.as_deref(), error_text, now));
         // A limit of one model is told by the model's name; the account is not written off for it (`accounts::model_limit_of`).
         let model = crate::accounts::model_limit_of(error_text);
         let limit = model.as_deref().map_or_else(|| "Rate limit".to_string(), |model| format!("{model} limit"));
@@ -596,8 +598,7 @@ impl Engine {
             self.note(out, &shown);
             return false;
         }
-        // The limit is the account's that the agent was begun on: the account in use may be another by now, moved by the limit that another Thread on the same account met first (`accounts::on_rate_limit_of_in`).
-        let ran_on = product.zip(self.account_folder()).and_then(|(product, folder)| crate::accounts::profile_of_folder_in(base, product, &folder));
+        // The account in use may be another by now, moved by the limit that another Thread on the same account met first.
         let outcome = product.and_then(|product| crate::accounts::on_rate_limit_of_in(base, product, ran_on.as_deref(), error_text, now));
         let rotated = outcome.as_ref().is_some_and(|outcome| outcome.auto_rotated);
         let note = outcome

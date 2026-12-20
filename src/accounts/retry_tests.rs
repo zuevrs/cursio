@@ -167,12 +167,12 @@ fn a_project_that_works_on_an_account_of_its_own_stays_on_it_whatever_the_order_
     let dir = |name: &str| Some(profile_dir_in(&base, CLAUDE, name));
     assert_eq!((account_of(&acme, NOW), account_of(&elsewhere, NOW)), (dir("a"), dir("b")));
     // The project's Thread meets the limit of `a`: it is `a`'s, nothing is rotated, and the project waits for `a` and is offered no other account.
-    let (account, not_saved) = note_limit_of_project_in(&base, CLAUDE, Some(&acme), LIMIT, NOW + 10).unwrap();
+    let (account, not_saved) = note_limit_of_project_in(&base, CLAUDE, Some(&acme), Some("a"), LIMIT, NOW + 10).unwrap();
     assert_eq!((account.as_str(), not_saved), ("a", None));
     assert_eq!(in_use(&base).as_deref(), Some("b"));
     assert_eq!(account_of(&acme, NOW + 11), dir("a"), "the account of a project is not given up while it is out");
     assert!(another_ready_profile_for_in(&base, CLAUDE, Some(&acme), NOW + 11).is_none());
-    assert_eq!(note_limit_of_project_in(&base, CLAUDE, Some(&elsewhere), LIMIT, NOW + 12), None, "the limit of any other folder is the one in use's");
+    assert_eq!(note_limit_of_project_in(&base, CLAUDE, Some(&elsewhere), Some("b"), LIMIT, NOW + 12), None, "the limit of any other folder is the one in use's");
     // A Thread elsewhere meets the limit of `b`. `a` comes after it in the order but is out (the project met its limit), so the rotation passes it by and lands on `c`, as the page said, and the project is where it was.
     let page = next_on_page(&base, NOW + 20);
     assert_eq!(page.as_deref(), Some("c"));

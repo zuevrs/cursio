@@ -144,7 +144,7 @@ pub(crate) mod limits {
     #[cfg(feature = "offscreen")]
     pub(crate) use crate::limits::{
         AntigravityFailure, CursorFailure, Failure, UsageWhich, answer_antigravity_in_test, answer_cursor_in_test, answer_in_test, answer_usage_in_test, antigravity_present_in_test, ask_state,
-        cursor_present_in_test, told_in_test, usage_present_in_test,
+        clock_in_test, cursor_present_in_test, told_in_test, usage_present_in_test,
     };
     pub(crate) mod near {
         pub(crate) use crate::limits::near::keep_in;

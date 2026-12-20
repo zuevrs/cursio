@@ -356,9 +356,46 @@ fn clock_for(deterministic: bool) -> (i64, i64) {
     (unix(now), crate::sessions::utc_offset(now))
 }
 
-/// The time now and how far the user's clock is ahead of UTC, as the cards say a reset (a scripted run has a fixed one).
+/// The time now and how far the user's clock is ahead of UTC, as the cards say a reset (a scripted run has a fixed one, and a test the one it says: `clock_in_test`).
 pub(crate) fn clock() -> (i64, i64) {
+    #[cfg(all(test, feature = "offscreen"))]
+    if let Some(now) = CLOCK_IN_TEST.with(std::cell::Cell::get) {
+        return (now, 0);
+    }
     clock_for(crate::motion_flags::deterministic_clock())
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+thread_local! {
+    /// The time that a test says it is (`clock_in_test`), in the place of the system's. It is the thread of the test's, so that no other test's clock is moved by it.
+    static CLOCK_IN_TEST: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
+}
+
+/// What `clock_in_test` hands back: while it is held, `clock` and `now` say the time that was set (with no zone), and the clock is the system's again when it is dropped.
+#[cfg(all(test, feature = "offscreen"))]
+pub struct TestClock;
+
+#[cfg(all(test, feature = "offscreen"))]
+impl TestClock {
+    /// Moves the clock to `now`, in Unix seconds. It goes where the test says and nowhere else; the timers of a window are moved apart from it, by the executor of the test.
+    pub fn set(&self, now: i64) {
+        CLOCK_IN_TEST.with(|clock| clock.set(Some(now)));
+    }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+impl Drop for TestClock {
+    fn drop(&mut self) {
+        CLOCK_IN_TEST.with(|clock| clock.set(None));
+    }
+}
+
+/// For a window that is looked at at the second something changes by the clock alone (a window of a limit that resets): the time that `clock` and `now` say is `now` until what this returns is dropped, and
+/// the test moves it by `TestClock::set`. Whatever reads the clock reads this one, the card's reads and the offers of the Thread alike.
+#[cfg(all(test, feature = "offscreen"))]
+pub fn clock_in_test(now: i64) -> TestClock {
+    CLOCK_IN_TEST.with(|clock| clock.set(Some(now)));
+    TestClock
 }
 
 /// The time now, in Unix seconds.

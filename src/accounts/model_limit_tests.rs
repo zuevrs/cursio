@@ -125,10 +125,10 @@ fn a_project_with_an_account_of_its_own_is_not_written_off_either_for_a_limit_of
     let base = stand("accounts-model-limit-project");
     let acme = kit::folder("accounts-model-limit-project-acme");
     use_for_project_in(&base, Product::Claude, &acme, Some("work")).unwrap();
-    let noted = note_limit_of_project_in(&base, Product::Claude, Some(&acme), "You've hit your Opus limit", NOW);
+    let noted = note_limit_of_project_in(&base, Product::Claude, Some(&acme), Some("work"), "You've hit your Opus limit", NOW);
     assert_eq!(noted, Some(("work".to_string(), None)), "the limit is the account of the project's, and it is told");
     assert_eq!(status_of(&base, "work"), QuotaStatus::Ok);
-    let noted = note_limit_of_project_in(&base, Product::Claude, Some(&acme), "You've hit your limit", NOW);
+    let noted = note_limit_of_project_in(&base, Product::Claude, Some(&acme), Some("work"), "You've hit your limit", NOW);
     assert_eq!(noted, Some(("work".to_string(), None)));
     assert!(matches!(status_of(&base, "work"), QuotaStatus::Exhausted { .. }), "{:?}", status_of(&base, "work"));
     assert_eq!(status_of(&base, "alpha"), QuotaStatus::Ok, "the account in use did not run into either");
