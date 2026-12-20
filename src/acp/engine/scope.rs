@@ -12,7 +12,8 @@
 //! before it has answered the request for its session is said of a session that is not up (Devin does, for the session it loads and for one it begins): it is no word of what the Thread has, and
 //! is not kept as that (`Guard::begun`). A value that is wider, or that is not known to be as narrow (an id that no row names, or none said at all), holds what would be sent: the messages stay
 //! where they are and are shown waiting, with a line that says what changed, until the person presses Send now on one or picks an access. A narrower value holds nothing and is said. A pick that is wider than
-//! what the Thread had is the person's word only where the agent has it: where the agent refuses it, does not answer it or says another, what the Thread had is what it is judged by (`Guard::picked_over`). An agent whose
+//! what the Thread had is the person's word only where the agent has it: where the agent refuses it, does not answer it or says another, what the Thread had is what it is judged by (`Guard::picked_over`). An agent that is begun again while such a pick
+//! waits for its answer is not asked for it: the pick is taken back as one that no answer came for, and the person picks again in the session that is up (`scope_drops_unanswered_pick`). An agent whose
 //! card has no row for its modes is not touched: nothing is known of it here, and nothing is held for it.
 
 use super::*;
@@ -162,7 +163,8 @@ impl Engine {
         self.scope.restoring = None;
         self.scope.ready = false;
         self.scope.fresh = false;
-        // A pick that the agent has not answered goes with the Thread to the session that is made again for it, over what it stood in the place of; a Thread that is opened again has none.
+        // A pick that was made while the agent was away goes with the Thread to the session that is made again for it, over what it stood in the place of (one that the agent was asked and never
+        // answered is taken back before: `scope_drops_unanswered_pick`); a Thread that is opened again has none.
         if !carrying {
             self.scope.picked_over = None;
         }
@@ -314,6 +316,50 @@ impl Engine {
             self.scope.ready = true;
         }
         self.scope.seen = Some(picked);
+    }
+
+    /// The agent is begun again after a pick of the access that it never answered, and the pick is wider than what the Thread had (`picked_over`), wider than what the chip showed before it, or not known to be
+    /// as narrow: the new session is not asked for it. The chip shows what the person pressed and the agent never said yes to, and carried over (`carry_chips`) it would be asked of a session whose answer
+    /// lets go of everything that waits, for an access that nobody confirmed. A pick that still waits is taken back as one that no answer came for (`take_back_change`): the chip goes back to what it showed
+    /// before and the Thread says that the access did not change. A pick that was taken back already is no more the Thread's: what the Thread had is what the new session is judged by (`scope_begin`), and
+    /// not the pick. An answer that the old program gives late belongs to a request that is no longer one (`wake` clears the changes) and is ignored. The person picks again in the session that is up, where
+    /// they still mean it. A pick that is not wider is carried as it was, and so is one that was made while the agent was away: it has no request to take back, and it is the person's word, asked once when
+    /// the agent is back (`carry_choice`).
+    pub(super) fn scope_drops_unanswered_pick(&mut self, out: &mut Vec<Out>) {
+        if !self.scope_tracked() {
+            return;
+        }
+        let own = access_of(&self.settings).map(|setting| setting.id.clone());
+        let mut asked: Vec<(u64, String, String, bool)> = self
+            .changes
+            .iter()
+            .filter(|(_, change)| change.id == ACCESS || Some(&change.id) == own.as_ref())
+            .map(|(call, change)| (*call, change.before.clone(), change.value.clone(), change.taken_back))
+            .collect();
+        // The oldest was asked over what the chip showed before it, and the newest says what the person picked last. A pick that is known to be wider than what the Thread had (`picked_over`) is one even
+        // where the chip showed a wider access than the Thread had before it: the agent was in it, and the Thread was held at what it had.
+        asked.sort_unstable_by_key(|(call, _, _, _)| *call);
+        let (Some((_, shown, _, _)), Some((_, _, picked, _))) = (asked.first(), asked.last()) else { return };
+        let named = |value: &str| Scope { agent: self.who.clone(), value: value.to_string(), name: String::new() };
+        let wider = self.scope.picked_over.is_some() || !matches!(self.scope_shift(&named(shown), Some(&named(picked))), Shift::Same | Shift::Narrower);
+        if !wider {
+            return;
+        }
+        let picked = picked.clone();
+        for (call, _, _, taken_back) in &asked {
+            if !taken_back {
+                self.take_back_change(*call, out);
+            }
+        }
+        // The guard stands over the pick that was asked, and not over one that was made while the agent was away: that one is asked when the agent is back, and is the Thread's if the agent takes it.
+        if self.scope.seen.as_ref().is_some_and(|seen| seen.value == picked)
+            && let Some(had) = self.scope.picked_over.take()
+        {
+            self.scope.seen = Some(had.clone());
+            if self.scope.restoring.is_some() {
+                self.scope.restoring = Some(had);
+            }
+        }
     }
 
     /// The person pressed Send now on a message that waits: they have read what changed and go on in the access that the agent has.

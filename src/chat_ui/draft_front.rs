@@ -8,7 +8,10 @@
 //! message that is sent from the field carries none of the files of the draft that is aside. Where the mark is missing (a draft kept before it was made, or changed by anything else since) the files that find no
 //! room go aside after the ones that did, so that none is let go of for want of room even then.
 //!
-//! This is plain data, tested with no window; the window's part is `ChatView::set_apart_what_crowds` (`view_draft.rs`).
+//! The files of messages that come back from the queue (a Thread started again from an earlier message, a queue that the program dropped) can be more than the field takes as well, and are cut the same
+//! way (`divide`): the ones past the most are put aside, in the order the messages were sent, and not let go of.
+//!
+//! This is plain data, tested with no window; the window's part is `ChatView::set_apart_what_crowds` and `ChatView::attach_what_fits` (`view_draft.rs`).
 
 use std::collections::HashSet;
 
@@ -122,6 +125,24 @@ pub(super) fn place(saved: ChatDraft, rules: &Rules) -> (ChatDraft, Option<Aside
     }
     field.files = kept;
     (field, Some(aside))
+}
+
+/// `files` cut where a field that holds `held` of them already (the project's own, and the elements picked in the browser) has no more room: the ones that it takes, and the ones that it turns away, each in the
+/// order they were given and each once. A file that is gone takes no room and is with the ones that it takes: the field tells of it as it does of any file that is gone, and none is let go of for it.
+pub(super) fn divide(files: &[String], held: (usize, usize), rules: &Rules) -> (Vec<String>, Vec<String>) {
+    let mut taken = Taken { plain: held.0, picks: held.1 };
+    let (mut fit, mut over, mut seen) = (Vec::new(), Vec::new(), HashSet::new());
+    for path in files {
+        if !seen.insert(path.as_str()) {
+            continue;
+        }
+        if !(rules.here)(path) || rules.take(&mut taken, path) {
+            fit.push(path.clone());
+        } else {
+            over.push(path.clone());
+        }
+    }
+    (fit, over)
 }
 
 #[cfg(test)]
@@ -314,5 +335,66 @@ mod tests {
         assert_eq!(field.files, names(&EIGHT));
         assert_eq!(aside.files, names(&["/w/h1.txt", "/w/h2.txt", "/w/ninth.txt"]));
         assert_eq!(all_files(&field, &Some(aside)).len(), 11, "all eleven are kept");
+    }
+
+    /// `files` cut for a field that holds `held` of them (the project's own, the elements) and takes `most`, with the files in `gone` not there any more.
+    fn divided(files: &[String], held: (usize, usize), most: usize, gone: &[&str]) -> (Vec<String>, Vec<String>) {
+        let is_pick = |path: &str| path.starts_with("/ctx/");
+        let room_for_pick = |held: usize| held < 2;
+        let here = |path: &str| !gone.contains(&path);
+        divide(files, held, &Rules { most, is_pick: &is_pick, room_for_pick: &room_for_pick, here: &here })
+    }
+
+    #[test]
+    fn files_that_all_find_room_are_all_taken_and_none_is_turned_away() {
+        let files = names(&EIGHT[..5]);
+        assert_eq!(divided(&files, (0, 0), 8, &[]), (files.clone(), Vec::new()));
+        let eight = names(&EIGHT);
+        assert_eq!(divided(&eight, (0, 0), 8, &[]), (eight, Vec::new()), "a message carries eight, and eight are taken");
+    }
+
+    #[test]
+    fn the_files_past_the_most_are_turned_away_in_the_order_they_were_given_and_the_ones_before_them_are_taken() {
+        let mut files = names(&EIGHT);
+        files.extend(names(&["/w/b1.txt", "/w/b2.txt", "/w/b3.txt"]));
+        let (fit, over) = divided(&files, (0, 0), 8, &[]);
+        assert_eq!(fit, names(&EIGHT), "the first eight are taken, in order");
+        assert_eq!(over, names(&["/w/b1.txt", "/w/b2.txt", "/w/b3.txt"]), "the ninth and those after it are turned away, in order");
+        assert_eq!([fit, over].concat(), files, "and none is let go of");
+    }
+
+    #[test]
+    fn the_files_that_the_field_holds_already_leave_the_room_that_they_leave() {
+        let files = names(&EIGHT[..4]);
+        let (fit, over) = divided(&files, (6, 0), 8, &[]);
+        assert_eq!((fit, over), (names(&EIGHT[..2]), names(&EIGHT[2..4])), "a field with six has room for two");
+        let (fit, over) = divided(&files, (8, 0), 8, &[]);
+        assert_eq!((fit, over), (Vec::new(), files), "a field with eight has room for none");
+    }
+
+    #[test]
+    fn a_file_that_is_there_twice_is_one_and_a_file_that_is_gone_takes_no_room_and_is_not_turned_away() {
+        let mut files = names(&EIGHT);
+        files.insert(1, EIGHT[0].to_string());
+        files.insert(3, "/w/gone.txt".to_string());
+        files.push("/w/ninth.txt".to_string());
+        let (fit, over) = divided(&files, (0, 0), 8, &["/w/gone.txt"]);
+        let mut expected = names(&EIGHT);
+        expected.insert(2, "/w/gone.txt".to_string());
+        assert_eq!(fit, expected, "eight that are there fit, the one that is gone goes along to be told of, and the same file again is not a second");
+        assert_eq!(over, names(&["/w/ninth.txt"]));
+    }
+
+    #[test]
+    fn elements_picked_in_the_browser_are_cut_by_the_room_of_their_own_and_take_none_of_the_files() {
+        let mut files = names(&EIGHT);
+        files.extend(names(&["/ctx/pick-1.json", "/ctx/pick-2.json", "/ctx/pick-3.json", "/w/ninth.txt"]));
+        let (fit, over) = divided(&files, (0, 0), 8, &[]);
+        let mut expected = names(&EIGHT);
+        expected.extend(names(&["/ctx/pick-1.json", "/ctx/pick-2.json"]));
+        assert_eq!(fit, expected, "eight files and two elements are taken");
+        assert_eq!(over, names(&["/ctx/pick-3.json", "/w/ninth.txt"]), "the third element and the ninth file have no room, each in its kind");
+        let (fit, over) = divided(&names(&["/ctx/pick-1.json", "/w/a.txt"]), (0, 2), 8, &[]);
+        assert_eq!((fit, over), (names(&["/w/a.txt"]), names(&["/ctx/pick-1.json"])), "a field that holds two elements has no room for a third, and its files are no hindrance to a file");
     }
 }

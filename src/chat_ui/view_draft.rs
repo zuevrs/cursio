@@ -69,6 +69,14 @@ pub(super) fn draft_weights(files: &[String]) -> std::collections::HashMap<Strin
     files.iter().cloned().zip(weights.unwrap_or_default()).filter_map(|(path, weight)| Some((path, weight?))).collect()
 }
 
+/// Whether a file that comes back with a message that waited is there: a file, or a path that the disk did not answer for in a moment, which is not known to be gone (`stash_files_back` reads it the same way).
+fn is_there(path: &str) -> bool {
+    match metadata_in_time(Path::new(path)) {
+        Ok(meta) => meta.is_file(),
+        Err(error) => error.kind() == std::io::ErrorKind::TimedOut,
+    }
+}
+
 impl ChatView {
     /// Puts the caret of the field at the end of `text` and leaves the keyboard where it was. The kit's `set_cursor_position` also focuses the
     /// field, and what calls this is the program speaking (the messages that waited come back after a Stop, a saved draft comes back once the
@@ -124,10 +132,8 @@ impl ChatView {
             self.empty = draft.trim().is_empty();
             // The files that went along with them come back on the field too, after the ones that are on it (as for a message that waited and
             // is taken back to be edited: `queue_edit`); one that is gone is left out, as for any attach.
-            let files: Vec<PathBuf> = messages.iter().flat_map(|message| message.files.iter().map(PathBuf::from)).collect();
-            if !files.is_empty() {
-                self.attach(&files, cx);
-            }
+            let files: Vec<String> = messages.iter().flat_map(|message| message.files.iter().cloned()).collect();
+            self.attach_what_fits(&files, cx);
             self.draft_edited = true;
             self.draft_save_now(cx);
         }
@@ -474,13 +480,66 @@ impl ChatView {
             }
             self.empty = self.composer.read(cx).value().trim().is_empty();
         }
-        let files: Vec<PathBuf> = waiting.iter().flat_map(|(_, files)| files.iter().map(PathBuf::from)).collect();
-        if !files.is_empty() {
-            self.attach(&files, cx);
-        }
+        let files: Vec<String> = waiting.iter().flat_map(|(_, files)| files.iter().cloned()).collect();
+        self.attach_what_fits(&files, cx);
         self.draft_edited = true;
         self.draft_save_now(cx);
         cx.notify();
+    }
+
+    /// Files that come back into the field with messages that were taken out of the queue (`take_back_waiting`, and a queue that the program dropped, `address`). The field takes as many as a message
+    /// carries (`MOST_FILES`), each once, as `attach` takes them; the ones past that are not let go of, as `attach` alone would: they are put aside in the slot of the draft (`draft_stash`) after what is
+    /// there, in the order the messages were sent, and come into the field once the message that is written is sent, as a draft that was put aside does (`stash_bring`). The most that a message carries is as
+    /// it was, and the Thread says that some files were not attached, in the words that `attach` has. A file that is gone takes no room and is told as `attach` tells it.
+    pub(super) fn attach_what_fits(&mut self, files: &[String], cx: &mut Context<Self>) {
+        if files.is_empty() {
+            return;
+        }
+        // The files of a Thread that is on another computer are not attached from here (`attach`): there is nothing that could be put aside for them either.
+        if !self.local {
+            let all: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
+            return self.attach(&all, cx);
+        }
+        let dir = context_dir();
+        let is_pick = |path: &str| crate::browser::annotate::is_file(path, &dir);
+        let rules = draft_front::Rules { most: MOST_FILES, is_pick: &is_pick, room_for_pick: &crate::browser::annotate::room, here: &is_there };
+        // What the field holds already is attached again by nobody, and takes no room that it does not take.
+        let fresh: Vec<String> = files.iter().filter(|path| !self.files.iter().any(|held| held.path == **path)).cloned().collect();
+        let (fit, over) = draft_front::divide(&fresh, (self.plain_files(), self.annotation_files().count()), &rules);
+        if !fit.is_empty() {
+            let fit: Vec<PathBuf> = fit.iter().map(PathBuf::from).collect();
+            self.attach(&fit, cx);
+        }
+        if over.is_empty() {
+            return;
+        }
+        let count = over.len();
+        let weights = draft_weights(&over);
+        let aside = draft_stash::Stash {
+            text: String::new(),
+            chips: Vec::new(),
+            files: over
+                .into_iter()
+                .map(|path| {
+                    let (size, lines) = weights.get(&path).copied().unwrap_or((0, None));
+                    Attached { path, size, lines, pill: None }
+                })
+                .collect(),
+            selected: 0..0,
+            offers: Vec::new(),
+        };
+        self.stash = Some(match self.stash.take() {
+            Some(older) => older.then(aside),
+            None => aside,
+        });
+        let words = tr_n!(
+            count,
+            "{shown} file was not attached: a message can carry up to {most} files",
+            "{shown} files were not attached: a message can carry up to {most} files",
+            shown = crate::diff::thousands(count),
+            most = MOST_FILES
+        );
+        self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
     }
 
     /// `add_text` and `add_text_apart`: where `keyboard` is true the field that takes the words has the keyboard after them, as a caret put in a field gives it (`set_cursor_position`).

@@ -2135,15 +2135,21 @@ impl Engine {
         // The oldest first, as the changes were asked.
         due.sort_unstable();
         for call in due {
-            let Some(change) = self.changes.get_mut(&call) else {
-                continue;
-            };
-            change.taken_back = true;
-            let (id, before, value) = (change.id.clone(), change.before.clone(), change.value.clone());
-            let chip = self.give_way_to_newer_changes(call, &id, &before, &value).unwrap_or_else(|| before.clone());
-            let failure = Failure { code: INTERNAL_ERROR, message: tr!("no answer").to_string(), data: None };
-            self.changed(&id, &chip, &value, Err(failure), out);
+            self.take_back_change(call, out);
         }
+    }
+
+    /// The change that was asked in request `call` is taken back as one that no answer came for: the chip goes back to what it showed before the change, unless a newer change of the setting still waits,
+    /// and the Thread says that it did not change. The entry stays, marked, so that an answer that comes late is told apart (`changed_late`).
+    pub(super) fn take_back_change(&mut self, call: u64, out: &mut Vec<Out>) {
+        let Some(change) = self.changes.get_mut(&call) else {
+            return;
+        };
+        change.taken_back = true;
+        let (id, before, value) = (change.id.clone(), change.before.clone(), change.value.clone());
+        let chip = self.give_way_to_newer_changes(call, &id, &before, &value).unwrap_or_else(|| before.clone());
+        let failure = Failure { code: INTERNAL_ERROR, message: tr!("no answer").to_string(), data: None };
+        self.changed(&id, &chip, &value, Err(failure), out);
     }
 
     /// A change of a setting did not happen (the agent refused it, or no answer came for it in time; `call` is the number of its request). A change of the same

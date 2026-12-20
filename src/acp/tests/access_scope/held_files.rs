@@ -123,15 +123,16 @@ fn held_by_a_wake(who: &Who, talk: &mut Talk, files: &[String]) {
     assert!(said.len() == 1 && said[0].1, "{}: it holds, and says so once: {said:?}", who.name);
 }
 
-#[test]
-fn a_restart_after_a_wider_pick_that_the_agent_never_answered_holds_what_waits_and_a_late_answer_lets_none_of_it_go() {
+/// The Thread of each agent is held at the access that it had, with two messages that wait with their files, and the person picks a wider one that the agent does not answer; the agent is begun again, `after_the_wait`
+/// when the time that a change waits for its answer has gone by (the engine took the pick back itself), or else while the pick still waits.
+fn restart_after_a_pick_that_nobody_answered(after_the_wait: bool) {
     for who in AGENTS {
         let [_, now, wider] = who.ids;
         let state = Scratch::new("held-files-restart");
         let folder = std::env::temp_dir();
         let files = Scratch::new("held-files-names");
         let [a, b, c] = <[String; 3]>::try_from(made(&files, &["a-first.txt", "b-second.txt", "c-third.txt"])).expect("three files");
-        let at = who.name;
+        let at = format!("{}, after the wait: {after_the_wait}", who.name);
         let mut talk = thread_in(&who, &state, who.ids[0]);
         held_by_a_wake(&who, &mut talk, &[a.clone(), b.clone()]);
         say_with(&mut talk, "and this", &[c.clone()]);
@@ -142,13 +143,22 @@ fn a_restart_after_a_wider_pick_that_the_agent_never_answered_holds_what_waits_a
         talk.says(chat::Input::Set { id: "mode".into(), value: wider.into() });
         let asked = mode_asked(&talk).expect("what the person picked is asked of the agent");
         assert_eq!(asked["params"]["value"], wider, "{at}: {asked}");
-        talk.later(CHANGE_WITHIN + Duration::from_secs(1));
-        talk.ev(Ev::Tick);
-        talk.heard();
+        let mut told = talk.heard();
+        if after_the_wait {
+            talk.later(CHANGE_WITHIN + Duration::from_secs(1));
+            talk.ev(Ev::Tick);
+            told.extend(talk.heard());
+        }
         assert_eq!(prompts_sent(&talk), ["hi"], "{at}: {:?}", talk.sent_methods());
         // The agent is begun again, and the answer that was on its way from the program that was let go of comes after it: it is nobody's word now.
         talk.says(chat::Input::RestartAgent);
+        told.extend(talk.heard());
         assert_eq!(talk.wakes.len(), 2, "{at}: the agent is begun again for the session");
+        // The pick that no answer came for is said once, and the chip shows what the agent has: the Thread does not have the pick.
+        let unanswered = notes(&told).into_iter().filter(|(text, _)| text.contains("did not change") && text.contains("no answer")).collect::<Vec<_>>();
+        assert!(unanswered.len() == 1 && unanswered[0].1, "{at}: {told:?}");
+        let chip = settings_told(&told).into_iter().find(|setting| setting.id == "mode").map(|setting| setting.current);
+        assert_eq!(chip.as_deref(), Some(now), "{at}");
         agent_takes(&mut talk, &asked, (who.said)(wider));
         assert_eq!(prompts_sent(&talk), ["hi"], "{at}: an answer of the program that was let go of lets nothing go: {:?}", talk.sent_methods());
         answers_load(&mut talk, (who.said)(now));
@@ -156,6 +166,8 @@ fn a_restart_after_a_wider_pick_that_the_agent_never_answered_holds_what_waits_a
         assert!(told_waiting(&told).is_empty(), "{at}: what waits is not told again, so no row is shown twice: {told:?}");
         assert!(access_notes(&told).is_empty(), "{at}: the hold that was said stands, and is not said again: {told:?}");
         assert_eq!(prompts_sent(&talk), ["hi"], "{at}: the access that the Thread did not have is not given by a restart: {:?}", talk.sent_methods());
+        let last = mode_asked(&talk).expect("the pick was asked");
+        assert_eq!(last["id"], asked["id"], "{at}: the session that came is not asked for a pick that nobody answered: {:?}", talk.sent_methods());
         assert_eq!(talk.engine.queued_words(), ["again", "and this"], "{at}");
         assert_eq!(kept(&state, &folder, "s1"), both, "{at}: nothing of what waits was lost, reordered or changed in its files");
         // The person picks it again: that is the word, the agent has it, and what waited goes once, each message with its files, in the order it was said.
@@ -177,6 +189,53 @@ fn a_restart_after_a_wider_pick_that_the_agent_never_answered_holds_what_waits_a
         assert_eq!(sessions_told(&talk), ["s1", "s1", "s1"], "{at}: all to the session that the Thread is in");
         assert!(talk.engine.queued_words().is_empty(), "{at}");
         assert!(kept(&state, &folder, "s1").is_empty(), "{at}: nothing is kept to be given again");
+    }
+}
+
+#[test]
+fn a_restart_while_a_wider_pick_waits_for_its_answer_takes_the_pick_back_and_asks_the_new_session_for_none_of_it() {
+    restart_after_a_pick_that_nobody_answered(false);
+}
+
+#[test]
+fn a_restart_after_a_wider_pick_that_the_agent_never_answered_holds_what_waits_and_a_late_answer_lets_none_of_it_go() {
+    restart_after_a_pick_that_nobody_answered(true);
+}
+
+#[test]
+fn a_restart_while_a_wider_pick_waits_asks_the_new_session_for_what_the_thread_had_and_holds_what_is_said_after_it() {
+    for who in AGENTS {
+        let [had, now, wider] = who.ids;
+        let state = Scratch::new("held-files-plain-restart");
+        let folder = std::env::temp_dir();
+        let files = Scratch::new("held-files-plain-restart-names");
+        let [a] = <[String; 1]>::try_from(made(&files, &["a-first.txt"])).expect("a file");
+        let at = who.name;
+        let mut talk = thread_in(&who, &state, had);
+        // The person widens the access of a Thread that has nothing waiting, and the agent has not answered when it is begun again.
+        talk.says(chat::Input::Set { id: "mode".into(), value: wider.into() });
+        let picked = mode_asked(&talk).expect("what the person picked is asked of the agent");
+        assert_eq!(picked["params"]["value"], wider, "{at}: {picked}");
+        talk.says(chat::Input::RestartAgent);
+        let told = talk.heard();
+        assert!(notes(&told).iter().any(|(text, bad)| *bad && text.contains("did not change") && text.contains("no answer")), "{at}: the pick is said not to have changed: {told:?}");
+        // The session that comes is asked for what the Thread had, which is all that anybody confirmed, and not for the pick.
+        answers_load(&mut talk, (who.said)(now));
+        let again = mode_asked(&talk).expect("the new session is asked for an access");
+        assert!(again["id"].as_u64() > picked["id"].as_u64(), "{at}: it is a request of its own: {again} after {picked}");
+        assert_eq!(again["params"]["value"], had, "{at}: {again}");
+        // The program that was let go of answers late: it is nobody's word, and no row, note or prompt comes of it.
+        agent_takes(&mut talk, &picked, (who.said)(wider));
+        let told = talk.heard();
+        assert!(access_notes(&told).is_empty() && told_waiting(&told).is_empty(), "{at}: {told:?}");
+        // The new session will not have what the Thread had: what is said next waits for the person, with its file, and nothing is sent in the access that the agent came up with.
+        agent_refuses(&mut talk, &again);
+        let said = access_notes(&talk.heard());
+        assert!(said.len() == 1 && said[0].1, "{at}: it holds, and says so once: {said:?}");
+        say_with(&mut talk, "next", &[a.clone()]);
+        assert_eq!(prompts_sent(&talk), ["hi"], "{at}: {:?}", talk.sent_methods());
+        assert_eq!(talk.engine.queued_words(), ["next"], "{at}");
+        assert_eq!(kept(&state, &folder, "s1"), waiting(&[("next", &[a.clone()])]), "{at}");
     }
 }
 

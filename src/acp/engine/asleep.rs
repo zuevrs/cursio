@@ -84,6 +84,8 @@ impl Engine {
             return;
         };
         self.waking = true;
+        // A wider access that was picked and that the agent never answered is not what the Thread had: it goes back before the chips are kept, and the new session is not asked for it (`scope.rs`).
+        self.scope_drops_unanswered_pick(out);
         // What the chips show now is what the Thread had: the session that comes says its own, and may say it before it answers (`carry_chips`).
         self.carry_chips();
         // What was asked of the session that is left is not answered by the one that comes: nothing of it is taken back later.
