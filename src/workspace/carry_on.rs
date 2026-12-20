@@ -433,24 +433,22 @@ pub(crate) fn fork_again_line(chat_command: Option<&str>, started: Option<&str>)
     }
 }
 
-/// What the window put in the Thread of a pane before its agent was up, when that Thread is a fork at a message (`restart_by_fork`, `fork_at_message`): the name and the folder it was given, every row of it that
-/// the agent said nothing of (each with the agent that said it), and whether the note of how it went back stands in it. An agent is told no history of a fork at a message, so these rows are all that the Thread
-/// shows of the session it is the fork of, and a Thread that asks for the fork again is given them again (`put_back_in`).
-fn begun_with(log: &crate::chat::ChatLog) -> (String, String, Vec<(crate::chat::Item, String)>, bool) {
-    let rows = crate::chat_restart::seed(&log.items, log.items.len()).by_authors(log);
+/// What the window put in the Thread of a pane before its agent was up, when that Thread is a fork at a message (`restart_by_fork`, `fork_at_message`): every row of it that the agent said nothing of (each
+/// with the agent that the Thread keeps for it, so that what another agent said stays that agent's), and whether the note of how it went back stands in it. An agent is told no history of a fork at a message, so these rows
+/// are all that the Thread shows of the session it is the fork of, and a Thread that asks for the fork again is given them again (`Workspace::resume_thread_here`). The note is what tells a branch that was
+/// made from an edit, whose rows stand above its session, from one made at a message, whose rows do not.
+fn begun_with(log: &crate::chat::ChatLog) -> (Vec<(crate::chat::Item, String)>, bool) {
+    let mut rows = crate::chat_restart::seed(&log.items, log.items.len()).by_authors(log);
     let note = log.items.iter().any(|item| matches!(item, crate::chat::Item::Note { text, bad: false } if text == crate::chat_restart::FORK_NOTE));
-    (log.who.clone(), log.cwd.clone(), rows, note)
-}
-
-/// `begun_with`, put in the Thread of a pane that takes the place of the one it was made of, as the window put it there the first time.
-fn put_back_in(terminal: &mut Terminal, (who, cwd, rows, note): (String, String, Vec<(crate::chat::Item, String)>, bool), cx: &mut Context<Terminal>) {
-    terminal.seed_chat_meta(who, cwd, cx);
-    for (item, by) in &rows {
-        terminal.chat_put_by(item.clone(), by, cx);
+    if !note {
+        // A fork at a message carries its rows with an author only as far as the rows of another agent reach (`Workspace::fork_pane_from`): what comes after them is the Thread's own agent's.
+        let own = log.who.trim();
+        let reach = rows.iter().rposition(|(_, by)| by.trim() != own).map_or(0, |last| last + 1);
+        for (_, by) in rows.iter_mut().skip(reach) {
+            by.clear();
+        }
     }
-    if note {
-        terminal.chat_put(crate::chat::Item::Note { text: crate::chat_restart::FORK_NOTE.to_string(), bad: false }, cx);
-    }
+    (rows, note)
 }
 
 /// What a new pane is given to fork a held session in the place of the Thread that could not open it (`Continue in a copy`):
@@ -506,20 +504,33 @@ impl Workspace {
         let session = session.or(known);
         // A fork that made no session of its own is asked for again as the fork that it was, of the same session: the line that the pane keeps would begin a new session in its place.
         let again = if session.is_none() { fork_again_line(command.as_deref(), started.as_deref()) } else { None };
+        let forked_again = again.is_some();
         // A fork at a message is told no history by its agent (the window put the rows up to that message in its Thread before it started): the Thread that asks again is put them again, or it would stand
         // empty over a session that holds them.
-        let at_a_message = again.is_some() && started.as_deref().and_then(crate::agents::fork_asked_by).is_some_and(|(_, point)| point.is_some());
+        let at_a_message = forked_again && started.as_deref().and_then(crate::agents::fork_asked_by).is_some_and(|(_, point)| point.is_some());
         let said = match (refusal, again.or_else(|| resume_in_place_line(command.as_deref(), &who, session.as_deref()))) {
             (Some(words), _) => Some(words),
             (None, Some(line)) => {
-                // What waited in the strip for the agent that never came up waits for this one (`begin_again_keeping_held`).
-                let new = self.begin_again_keeping_held(id, window, cx, |this, window, cx| this.replace_pane(id, format!("{line}\r"), cwd, session, window, cx));
-                if at_a_message
-                    && let Some(begun) = begun
-                    && let Some(pane) = new.and_then(|new| self.panes.get(&new))
-                {
-                    pane.terminal.update(cx, |terminal, cx| put_back_in(terminal, begun, cx));
-                }
+                let new = if forked_again {
+                    // The fork is asked for again in the place of the Thread as the first one was (`restart_by_fork`): what is written in the field, with the words of the edit that no agent took and the files that go
+                    // with them, and what waited for the agent, go on with the Thread; the folders of its Project are the ones it was begun with and no others (`keep_project_folders`); and nothing is said to the
+                    // agent in the person's place. A branch made from an edit has its rows above its session and the note of how it went back; one made at a message, only the rows (`fork_at_message`).
+                    let (rows, noted) = begun.filter(|_| at_a_message).unwrap_or_default();
+                    let (above, apart) = if noted { (rows, Vec::new()) } else { (Vec::new(), rows) };
+                    let note = if noted { crate::chat_restart::FORK_NOTE.to_string() } else { String::new() };
+                    let new = self.replace_chat_in_pane(id, &line, cwd, who, &above, note, None, None, window, cx);
+                    if let Some(pane) = new.and_then(|new| self.panes.get(&new)) {
+                        pane.terminal.update(cx, |terminal, cx| {
+                            for (item, by) in &apart {
+                                terminal.chat_put_said_by(item.clone(), by, cx);
+                            }
+                        });
+                    }
+                    new
+                } else {
+                    // What waited in the strip for the agent that never came up waits for this one (`begin_again_keeping_held`).
+                    self.begin_again_keeping_held(id, window, cx, |this, window, cx| this.replace_pane(id, format!("{line}\r"), cwd, session, window, cx))
+                };
                 // An omp that died in the middle of a turn is offered `Continue where it stopped` in the Thread that takes its place (`continue_where.rs`, D5).
                 if died && let Some(pane) = new.and_then(|new| self.panes.get(&new)) {
                     pane.terminal.update(cx, |terminal, _| terminal.continue_offer = true);

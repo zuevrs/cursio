@@ -1,6 +1,6 @@
 //! Which message of the agent a fork is made at, and the line that says so (`fork_at`): the logic that a Thread taken back to before a message of Claude Code or Codex is forked by, in place of a brief in a new session.
 
-use super::fork_at::{fingerprint, is_own_history, line, point, went_on_after_another};
+use super::fork_at::{fingerprint, has_point, is_own_history, line, point, went_on_after_another};
 use crate::acp::ForkPoint;
 use crate::chat::{ChatLog, Item};
 
@@ -162,6 +162,31 @@ fn the_session_holds_the_thread_to_the_cut_word_for_word_only_where_the_last_ans
     let mut blank = thread("Beta", vec![user("one"), said("ONE"), footer(), user("two"), said("  "), footer()]);
     blank.voices = vec![(3, "Alpha".to_string())];
     assert!(!is_own_history(&blank, 6), "the last answer with words is Alpha's");
+}
+
+#[test]
+fn the_rows_that_a_fork_from_a_summary_put_in_are_no_words_of_the_session_whoever_said_them() {
+    // Claude Code said all of it, and a new session of Claude Code was told the first two turns in a brief: it holds none of them (`ChatLog::brief_rows`).
+    let mut log = three_turns();
+    log.brief_rows = 6;
+    assert_eq!(point(&log, 6), None, "the last answer before the cut is in the brief, not in the session");
+    assert!(!has_point(&log, 3) && !has_point(&log, 6));
+    assert_eq!(point(&log, 9), at("THREE", 1), "the answer that the session gave itself is a message to fork at");
+    assert!(!is_own_history(&log, 6), "the session was told the first two turns in a brief");
+    assert!(is_own_history(&log, 9), "and holds the third word for word");
+    assert!(is_own_history(&log, 1), "nothing was answered before the cut");
+    // Nothing has been answered since: the last answer is still the brief's.
+    let mut told = thread("Claude Code", vec![user("one"), said("ONE"), footer(), user("two"), said("TWO"), footer()]);
+    told.brief_rows = 6;
+    assert!(!is_own_history(&told, 6) && !has_point(&told, 6));
+    // The equal answers are counted over what the session said itself, and not over what the brief carried.
+    let mut same = thread("Claude Code", vec![user("a"), said("Done."), footer(), user("b"), said("Done."), footer()]);
+    same.brief_rows = 3;
+    assert_eq!(point(&same, 6), at("Done.", 1), "the session said it once");
+    // A Thread that was told nothing in a brief is its own all through, as it was.
+    same.brief_rows = 0;
+    assert_eq!(point(&same, 6), at("Done.", 2));
+    assert!(is_own_history(&same, 6) && has_point(&same, 6));
 }
 
 #[test]

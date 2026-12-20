@@ -25,9 +25,13 @@ fn same_agent(a: &str, b: &str) -> bool {
 
 /// The places from which the head of an agent is wanted in `log`, in the order of the rows: the first item and each place from which another agent
 /// speaks. None where one agent said all of it (a Thread that was begun here, a fork of one agent, a conversation taken up from the agent's own
-/// session): there is nothing to tell apart. The list is the log's, whole, and the same every time it is asked, so what was drawn over earlier rows
+/// session): there is nothing to tell apart, and none for a fork that carries the rows of another agent (`ChatLog::carried_by_fork`): it is one agent's Thread. The list is the log's, whole, and the same every time it is asked, so what was drawn over earlier rows
 /// is still wanted where it was.
 pub(super) fn of(log: &ChatLog) -> Vec<usize> {
+    // A fork is one agent's Thread: the rows that it carried keep whose they were for the choices under them (`fork_at`), and no head tells them apart.
+    if log.carried_by_fork {
+        return Vec::new();
+    }
     let mut starts: Vec<usize> = Vec::new();
     let mut last: Option<&str> = None;
     for start in log.voice_starts() {
@@ -107,6 +111,18 @@ mod tests {
         log.apply(Event::User { text: "ask three".into(), queued: false, files: Vec::new() });
         log.apply(Event::Said { text: "three".into(), fresh: true });
         assert_eq!(of(&log), wanted);
+    }
+
+    #[test]
+    fn the_rows_that_a_fork_carried_keep_their_agent_and_have_no_head() {
+        let mut log = with("Claude Code");
+        said(&mut log, "Codex", "one");
+        said(&mut log, "Claude Code", "two");
+        assert_eq!(of(&log), [0, 3], "the same rows in a Thread that went on after Codex have a head over each run: {:?}", log.voice_starts());
+        // The same rows as a fork carries them: whose they were is still known, and nothing tells it in the window.
+        log.carried_by_fork = true;
+        assert!(of(&log).is_empty(), "{:?}", log.voice_starts());
+        assert_eq!(log.author_of(0), "Codex");
     }
 
     #[test]

@@ -1802,6 +1802,32 @@ impl Terminal {
         cx.notify();
     }
 
+    /// `chat_put`, for a row that the Thread of a fork carries (`Workspace::fork_pane_from`) and that `author` said where it was not the agent the Thread is with: the log keeps whose it was (`ChatLog::put_by`), so
+    /// that what another agent said before the Thread went on with this one is not taken for words that this agent's session holds (`fork_at::is_own_history`), and no head tells it in the window (`carried_by_fork`).
+    /// A row of no author is the agent's own, as it is wherever the Thread keeps no voice for it. It is no row that is kept above the session (`chat_put_by`): nothing of it is filed or put again.
+    pub fn chat_put_said_by(&mut self, item: chat::Item, author: &str, cx: &mut Context<Self>) {
+        let begins = self.chat.is_none();
+        let log = self.chat.get_or_insert_with(ChatLog::default);
+        log.put_by(item, author);
+        if !author.trim().is_empty() {
+            log.carried_by_fork = true;
+        }
+        self.keep_notes();
+        if begins {
+            self.launch();
+            cx.emit(TerminalEvent::Chat);
+        }
+        cx.notify();
+    }
+
+    /// The rows that stand in the Thread now are the ones that a fork from a summary put here (`Workspace::fork_pane_from`) and that its agent is told in a brief: its session holds none of them word for word, so no fork
+    /// of it is made at one of them (`ChatLog::brief_rows`). Nothing is drawn or told differently, and nothing is kept of it: a Thread that its agent tells again from its beginning has none.
+    pub fn chat_told_in_a_brief(&mut self) {
+        if let Some(log) = self.chat.as_mut() {
+            log.brief_rows = log.items.len();
+        }
+    }
+
     /// The window changed a setting of the conversation and told the agent: the quiet line that says it, as the conversation keeps it (`ChatLog::note_setting`).
     /// What was done is told back, and nothing is notified where nothing was: a press on a Thread in which nobody has written leaves no line (the chip says the value).
     pub fn chat_note_setting(

@@ -257,3 +257,63 @@ fn fork_from_here_under_the_last_answer_after_the_account_moved_is_from_a_summar
     assert!(!moved.contains("--fork") && !moved.contains("--resume"), "a new session, begun from a brief: {moved}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[gpui_kit::test]
+fn a_fork_tab_does_not_take_what_another_agent_said_for_words_that_its_own_session_holds(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let dir = folder("fork-at-carried-voices");
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
+    let (root, session) = (dir.join("project"), session_of(Product::Claude));
+    let (_guard, handle, workspace) = scene(cx, PANE, Product::Claude, &session, &root);
+    // Codex answered the first two turns, Claude Code came up over them and answered the third and a fourth, so that a fork under the third is under an answer that is not the last.
+    after_codex(cx, handle, &workspace, Product::Claude, &session, &root, true);
+    let user = |text: &str| Event::User { text: text.into(), queued: false, files: Vec::new() };
+    let said = |text: &str| Event::Said { text: text.into(), fresh: true };
+    let done = || Event::Done { how: How::Fine, words: "done".into(), secs: 1 };
+    with(cx, handle, &workspace, |ws, _, cx| ws.panes[&PANE].terminal.update(cx, |terminal, cx| terminal.hears(&[user("fourth"), Event::Started, said("four"), done()], cx)));
+    settle(cx, handle);
+    let rows = rows_of(cx, &workspace, PANE);
+    let place = |words: &str| rows.iter().position(|item| matches!(item, Item::Said(said) if said == words)).expect("the answer is a row");
+    let (at_two, at_three) = (place("two"), place("three"));
+    // `Fork from here` under the answer at `at`, and the agent of the tab that it opens comes up: the pane of the tab, and what was typed into it.
+    let tab = |cx: &mut TestAppContext, at: usize| -> (PaneId, String) {
+        with(cx, handle, &workspace, |ws, window, cx| ws.fork_pane_from(PANE, at, window, cx));
+        let pane = cx.update(|cx| {
+            let ws = workspace.read(cx);
+            ws.tabs[ws.active].focused
+        });
+        assert_ne!(pane, PANE, "the fork is a pane of its own, in a new tab");
+        let typed = cx.update(|cx| command_of(workspace.read(cx), pane, cx));
+        // A program begins with its `Hello` that says it is not ready (`chat::Hearing`): the pane takes nothing else as its first word.
+        let cwd = root.to_string_lossy().into_owned();
+        let begins = Event::Hello { who: Product::Claude.name().into(), cwd: cwd.clone(), ready: false, session: None };
+        let up = Event::Hello { who: Product::Claude.name().into(), cwd, ready: true, session: Some("claude-fork-session".into()) };
+        with(cx, handle, &workspace, |ws, _, cx| ws.panes[&pane].terminal.update(cx, |terminal, cx| terminal.hears(&[begins, up], cx)));
+        settle(cx, handle);
+        (pane, typed)
+    };
+    // Whether a fork at the answer `two` would be a fork of the session that the tab is in, whether one at the last answer would be, and whether the tab shows words of another agent.
+    let ways = |cx: &mut TestAppContext, pane: PaneId| -> (bool, bool, bool) {
+        cx.update(|cx| {
+            let log = workspace.read(cx).panes[&pane].terminal.read(cx).chat().expect("a Thread");
+            let two = log.items.iter().position(|item| matches!(item, Item::Said(said) if said == "two")).expect("the answer is a row");
+            (fork_at::has_point(log, two + 1), fork_at::has_point(log, log.items.len()), fork_at::went_on_after_another(log))
+        })
+    };
+
+    // Under the answer that Claude Code gave itself the tab is a fork of its session at that message, and shows the answers of Codex as the answers of Codex.
+    let (fork, typed) = tab(cx, at_three);
+    assert!(typed.contains(" --fork-point "), "a fork of the session at a message: {typed}");
+    let (own_at_two, own_at_last, went_on) = ways(cx, fork);
+    assert!(!own_at_two, "the answer of Codex is not in the session of Claude Code, which was told it in a brief: no fork is offered at it");
+    assert!(own_at_last, "the answer that Claude Code gave itself is");
+    assert!(went_on, "and the tab says that it went on after another agent");
+
+    // Under the answer of Codex there is no message of the agent's own to fork at: the tab begins from a brief, and shows the answers as the answers of Codex all the same.
+    let (summary, typed) = tab(cx, at_two);
+    assert!(!typed.contains("--fork"), "a new session, begun from a brief: {typed}");
+    let (own_at_two, _, went_on) = ways(cx, summary);
+    assert!(!own_at_two, "what Codex said was told to the new session in a brief: no fork is offered at it");
+    assert!(went_on, "and the tab says that its rows are another agent's");
+    let _ = std::fs::remove_dir_all(&dir);
+}

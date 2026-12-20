@@ -1,5 +1,6 @@
 //! A fork that the agent would not make. The tab that was started for it says so in the band that every Thread that did not start has, and its `Try again` asks for the same fork of the same session, at the
-//! same message where it was one (with the rows that the window put in the first, which the agent does not tell again), and never begins a new session in its place. The Thread that the fork was made of is as it was, its field too, and where the agent has no method for the fork it is no longer
+//! same message where it was one (with the rows that the window put in the first, which the agent does not tell again, and whose they were where another agent said them), and never begins a new session in its place. What
+//! is written in the field of the tab goes on with it, with the words of an edit that the agent never took, and nothing is sent in the person's place. The Thread that the fork was made of is as it was, its field too, and where the agent has no method for the fork it is no longer
 //! offered the agent's own fork: a summary is what is left, and the strip says so before the press. No agent runs: each Thread is a stand-in told what its program would tell it, and what the window starts is
 //! read from what was typed into the new pane.
 
@@ -50,9 +51,19 @@ fn three_turns(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Ent
     settle(cx, handle);
 }
 
-/// What the program of the pane tells its window.
+/// What the program of the pane tells its window. A program that has not spoken yet begins with its `Hello` that says it is not ready, as every program does: a pane takes nothing else as the first word of one
+/// (`chat::Hearing`), it asks the program to say all of it again and lets go of what comes before that, as it does of a program that was there before the window.
 fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, pane: PaneId, events: &[Event]) {
-    with(cx, handle, workspace, |ws, _, cx| ws.panes[&pane].terminal.update(cx, |terminal, cx| terminal.hears(events, cx)));
+    let mut told = cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&pane].terminal.read(cx);
+        if terminal.program_spoke() {
+            return Vec::new();
+        }
+        let cwd = terminal.cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
+        vec![Event::Hello { who: Product::Claude.name().into(), cwd, ready: false, session: None }]
+    });
+    told.extend(events.iter().cloned());
+    with(cx, handle, workspace, |ws, _, cx| ws.panes[&pane].terminal.update(cx, |terminal, cx| terminal.hears(&told, cx)));
     settle(cx, handle);
 }
 
@@ -188,6 +199,12 @@ fn a_fork_that_the_agent_has_no_method_for_is_told_in_the_band_and_leaves_the_th
     let again = cx.update(|cx| command_of(workspace.read(cx), by_summary, cx));
     assert!(!again.contains("--fork") && !again.contains("--resume"), "the new tab is a new session that begins from a brief, not the fork that was refused: {again}");
     assert!(spoken(cx, &workspace, by_summary).iter().any(|row| row == "asked: second"), "it holds what was said: {:?}", spoken(cx, &workspace, by_summary));
+    // The new session is told those rows in a brief and holds none of them: no fork of it is made at one of them, though the agent that said them is the one it is with.
+    let (point_at_last, whole) = cx.update(|cx| {
+        let log = workspace.read(cx).panes[&by_summary].terminal.read(cx).chat().expect("a Thread");
+        (crate::chat_restart::fork_at::has_point(log, log.items.len()), crate::chat_restart::fork_at::is_own_history(log, log.items.len()))
+    });
+    assert!(!point_at_last && !whole, "what the brief carried is no word of the session that was told it");
     assert_eq!(spoken(cx, &workspace, PANE), before, "and the Thread is still as it was");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -292,5 +309,216 @@ fn try_again_in_the_tab_of_a_fork_at_a_message_asks_for_the_fork_at_the_same_mes
     let typed = cx.update(|cx| command_of(workspace.read(cx), third_try, cx));
     assert_eq!(crate::agents::fork_asked_by(&typed), Some((session.as_str(), Some(point.as_str()))), "asked a third time as it was the first: {typed}");
     assert_eq!(spoken(cx, &workspace, third_try), shown);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What is in the field of the Thread in `pane`: the words, and the files that go along with them.
+fn field_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> (String, Vec<String>) {
+    cx.update(|cx| {
+        let chat = workspace.read(cx).panes[&pane].chat.clone().expect("the pane shows a Thread");
+        (chat.read(cx).draft(cx), chat.read(cx).attached())
+    })
+}
+
+/// The messages that the window said to the program of `pane` as the person's own, as the program reads them, in the order they went.
+fn said_to_the_program(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> Vec<String> {
+    let opening = format!("\x1b]{};", crate::chat::INPUT_CODE);
+    cx.update(|cx| {
+        workspace.read(cx).panes[&pane]
+            .terminal
+            .read(cx)
+            .written_bytes()
+            .iter()
+            .filter_map(|bytes| {
+                let text = String::from_utf8_lossy(bytes).into_owned();
+                match crate::chat::input_of(text.strip_prefix(opening.as_str())?.strip_suffix('\x07')?)? {
+                    crate::chat::Input::Say { text, .. } => Some(text),
+                    _ => None,
+                }
+            })
+            .collect()
+    })
+}
+
+/// Whether the words that the window has for the agent of `pane` still wait for it to come up (`Terminal::pointer_waits`).
+fn waits_for_the_agent(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> bool {
+    cx.update(|cx| workspace.read(cx).panes[&pane].terminal.read(cx).pointer_waits)
+}
+
+/// What the choices under the rows of the Thread in `pane` come to, as its log decides them (`fork_at`): whether a fork at the answer `words` would be a fork of the session that the Thread is in, whether one at its last answer
+/// would be, and whether the Thread went on after another agent.
+fn forks_in_the_session(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, words: &str) -> (bool, bool, bool) {
+    cx.update(|cx| {
+        let log = workspace.read(cx).panes[&pane].terminal.read(cx).chat().expect("a Thread");
+        let at = log.items.iter().position(|item| matches!(item, Item::Said(said) if said == words)).expect("the answer is a row");
+        (
+            crate::chat_restart::fork_at::has_point(log, at + 1),
+            crate::chat_restart::fork_at::has_point(log, log.items.len()),
+            crate::chat_restart::fork_at::went_on_after_another(log),
+        )
+    })
+}
+
+/// The agent of `pane` comes up, as a program that begins says it: its name, the folder, and that it can be talked to, in the session that it holds.
+fn comes_up(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, pane: PaneId, root: &std::path::Path) {
+    let up = Event::Hello { who: Product::Claude.name().into(), cwd: root.to_string_lossy().into_owned(), ready: true, session: Some("claude-fork-session".into()) };
+    hear(cx, handle, workspace, pane, &[up]);
+}
+
+/// Send of the box that edits the third message, with `words`, in the Thread of the pane that says its agent forks: the Thread goes on in a pane that takes its place, in a fork of the session at the
+/// answer before the message. That pane.
+fn edit_the_third(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, words: &str) -> PaneId {
+    let third = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.panes[&PANE].terminal.read(cx).chat().and_then(|log| log.items.iter().rposition(|item| matches!(item, Item::User { .. }))).expect("the third message is a row")
+    });
+    let words = words.to_string();
+    with(cx, handle, workspace, move |ws, window, cx| ws.restart_pane_from(PANE, third, Some((words, Vec::new())), Vec::new(), window, cx));
+    settle(cx, handle);
+    let fork = focused(cx, workspace);
+    assert_ne!(fork, PANE, "the Thread goes on in a pane of its own");
+    fork
+}
+
+#[gpui_kit::test]
+fn the_words_of_an_edit_that_a_refused_fork_never_took_wait_in_the_field_after_what_was_written_and_go_on_with_try_again(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let dir = folder("fork-again-edit-words");
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
+    let (root, session) = (dir.join("project"), session_of(Product::Claude));
+    let (_guard, handle, workspace) = scene(cx, PANE, Product::Claude, &session, &root);
+    three_turns(cx, handle, &workspace);
+    let fork = edit_the_third(cx, handle, &workspace, "third, edited");
+    let shown = spoken(cx, &workspace, fork);
+    assert!(waits_for_the_agent(cx, &workspace, fork), "the edited words wait for the agent to come up");
+    // What the person writes meanwhile is theirs: it is in the field, where they put it.
+    assert!(with(cx, handle, &workspace, |ws, window, cx| ws.chat_bench_draft("and this later", None, window, cx)), "the Thread has a field to write in");
+
+    refused(cx, handle, &workspace, fork, true);
+    let both = ("and this later\n\nthird, edited".to_string(), Vec::<String>::new());
+    assert_eq!(field_of(cx, &workspace, fork), both, "the words that the agent never took stand after what was written, which is not touched");
+    assert!(!waits_for_the_agent(cx, &workspace, fork), "and nothing waits for the agent any more");
+    assert_eq!(said_to_the_program(cx, &workspace, fork), Vec::<String>::new(), "no word of them was said to anyone");
+
+    // The Thread that takes its place has the field whole, and shows the rows it showed.
+    let again = try_again(cx, handle, &workspace, fork);
+    assert_eq!(field_of(cx, &workspace, again), both, "what was written and the words of the edit go on with the Thread");
+    assert_eq!(spoken(cx, &workspace, again), shown, "and no word of the edit is among its rows");
+    // Its agent is up: what is in the field is the person's to say, and nobody's to say for them.
+    comes_up(cx, handle, &workspace, again, &root);
+    settle(cx, handle);
+    assert_eq!(said_to_the_program(cx, &workspace, again), Vec::<String>::new(), "nothing was sent in the person's place");
+    assert_eq!(field_of(cx, &workspace, again), both, "and the field is as it was");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn the_words_of_an_edit_go_to_the_fork_once_its_agent_is_up_and_are_not_left_in_the_field_as_well(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let dir = folder("fork-edit-words-sent");
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
+    let (root, session) = (dir.join("project"), session_of(Product::Claude));
+    let (_guard, handle, workspace) = scene(cx, PANE, Product::Claude, &session, &root);
+    three_turns(cx, handle, &workspace);
+    let fork = edit_the_third(cx, handle, &workspace, "third, edited");
+    assert_eq!(said_to_the_program(cx, &workspace, fork), Vec::<String>::new(), "nothing is said while the agent is not up");
+    comes_up(cx, handle, &workspace, fork, &root);
+    assert_eq!(said_to_the_program(cx, &workspace, fork), ["third, edited"], "the edited words are the first message of the fork, said once");
+    assert_eq!(field_of(cx, &workspace, fork), (String::new(), Vec::<String>::new()), "and they are not in the field as well");
+    assert!(!waits_for_the_agent(cx, &workspace, fork), "what is said meanwhile waits no more");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Codex answered the first two turns of the Thread of the pane, Claude Code came up over them and answered two of its own, and says that it forks its session: the answers are two agents', and the session
+/// of Claude Code was told the first two in a brief.
+fn went_on_after_codex(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, session: &str, root: &std::path::Path) {
+    let cwd = root.to_string_lossy().into_owned();
+    let user = |text: &str| Event::User { text: text.into(), queued: false, files: Vec::new() };
+    let said = |text: &str| Event::Said { text: text.into(), fresh: true };
+    let done = || Event::Done { how: How::Fine, words: "done".into(), secs: 1 };
+    let told = [
+        Event::Reset,
+        Event::Hello { who: "Codex".into(), cwd: cwd.clone(), ready: true, session: Some("codex-session-0".into()) },
+        user("first"),
+        Event::Started,
+        said("one"),
+        done(),
+        user("second"),
+        Event::Started,
+        said("two"),
+        done(),
+        Event::Hello { who: Product::Claude.name().into(), cwd, ready: true, session: Some(session.into()) },
+        Event::Forkable { can: true },
+        user("third"),
+        Event::Started,
+        said("three"),
+        done(),
+        user("fourth"),
+        Event::Started,
+        said("four"),
+        done(),
+    ];
+    hear(cx, handle, workspace, PANE, &told);
+}
+
+#[gpui_kit::test]
+fn a_fork_at_an_answer_does_not_take_what_another_agent_said_for_its_own_and_try_again_keeps_it_so_with_what_was_written(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let dir = folder("fork-again-carried-rows");
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
+    let (root, session) = (dir.join("project"), session_of(Product::Claude));
+    let (_guard, handle, workspace) = scene(cx, PANE, Product::Claude, &session, &root);
+    went_on_after_codex(cx, handle, &workspace, &session, &root);
+    // The Thread that is forked: no fork of its session at the answer of Codex, one at the last answer, and it went on after another agent.
+    let choices = (false, true, true);
+    assert_eq!(forks_in_the_session(cx, &workspace, PANE, "two"), choices, "the Thread that the fork is made of");
+    // The fork is under the answer of the third turn, which Claude Code gave itself.
+    let at = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.panes[&PANE].terminal.read(cx).chat().and_then(|log| log.items.iter().position(|item| matches!(item, Item::Said(words) if words == "three"))).expect("the third answer is a row")
+    });
+    with(cx, handle, &workspace, |ws, window, cx| ws.fork_pane_from(PANE, at, window, cx));
+    settle(cx, handle);
+    let fork = focused(cx, &workspace);
+    assert_ne!(fork, PANE, "the fork is a pane of its own, in a new tab");
+    let asked = cx.update(|cx| command_of(workspace.read(cx), fork, cx));
+    assert!(crate::agents::fork_asked_by(&asked).is_some_and(|(_, point)| point.is_some()), "the fork is at a message of the session of the agent: {asked}");
+    assert_eq!(forks_in_the_session(cx, &workspace, fork, "two"), choices, "the tab does not take the answers of Codex for words of the session that it is a fork of");
+    assert!(with(cx, handle, &workspace, |ws, window, cx| ws.chat_bench_draft("kept words", None, window, cx)), "the Thread has a field to write in");
+
+    refused(cx, handle, &workspace, fork, true);
+    assert_eq!(forks_in_the_session(cx, &workspace, fork, "two"), choices, "the agent said nothing: the answers are the window's, and they stay as they were");
+    let again = try_again(cx, handle, &workspace, fork);
+    assert_eq!(forks_in_the_session(cx, &workspace, again, "two"), choices, "put again, the answers of Codex are still another agent's");
+    assert_eq!(field_of(cx, &workspace, again), ("kept words".to_string(), Vec::<String>::new()), "what was written goes on with the Thread");
+    assert_eq!(said_to_the_program(cx, &workspace, again), Vec::<String>::new(), "and nothing is said to the agent that is asked again");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn a_fork_at_an_answer_of_a_thread_that_one_agent_said_carries_no_author_and_decides_as_before(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let dir = folder("fork-carried-one-agent");
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
+    let (root, session) = (dir.join("project"), session_of(Product::Claude));
+    let (_guard, handle, workspace) = scene(cx, PANE, Product::Claude, &session, &root);
+    three_turns(cx, handle, &workspace);
+    let at = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.panes[&PANE].terminal.read(cx).chat().and_then(|log| log.items.iter().position(|item| matches!(item, Item::Said(words) if words == "two"))).expect("the second answer is a row")
+    });
+    with(cx, handle, &workspace, |ws, window, cx| ws.fork_pane_from(PANE, at, window, cx));
+    settle(cx, handle);
+    let fork = focused(cx, &workspace);
+    assert_ne!(fork, PANE, "the fork is a pane of its own, in a new tab");
+    let asked = cx.update(|cx| command_of(workspace.read(cx), fork, cx));
+    assert!(crate::agents::fork_asked_by(&asked).is_some_and(|(_, point)| point.is_some()), "the fork is at a message of the session of the agent: {asked}");
+    let (rows, voices, marked, told) = cx.update(|cx| {
+        let log = workspace.read(cx).panes[&fork].terminal.read(cx).chat().expect("a Thread");
+        (log.items.len(), log.voices.clone(), log.carried_by_fork, log.brief_rows)
+    });
+    assert!(rows > 0, "the tab shows the rows up to the answer");
+    assert!(voices.is_empty() && !marked && told == 0, "nobody else said them, and the session holds them: the Thread keeps no author and no brief for any row, as before: {voices:?}");
+    assert_eq!(forks_in_the_session(cx, &workspace, fork, "one"), (true, true, false), "every answer is the agent's own");
     let _ = std::fs::remove_dir_all(&dir);
 }

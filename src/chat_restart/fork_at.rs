@@ -14,22 +14,28 @@ pub fn fingerprint(words: &str) -> String {
 
 /// The message of the agent that a fork keeping `log.items[..keep]` and nothing after them is made at: the last thing that the agent said before the cut, and which of the messages with those very
 /// words it is. None where the Thread has no such message: nothing was answered before the cut (it is the first turn that is taken back), the last answer before it is blank, or it is another
-/// agent's (a Thread that went on with this agent after another: the session that is forked is this agent's own and has none of what the first one said).
+/// agent's (a Thread that went on with this agent after another: the session that is forked is this agent's own and has none of what the first one said), or it is one that the session was only told in a brief
+/// (a Thread that a fork from a summary began: `ChatLog::brief_rows`).
 pub fn point(log: &ChatLog, keep: usize) -> Option<ForkPoint> {
     let rows = &log.items[..keep.min(log.items.len())];
-    let own = log.who.trim();
     let (_, words) = last_own_answer(log, keep)?;
-    // The bridge counts the equal messages of the branch up to the message and with it, from the first: so does this, over the agent's own words only.
-    let occurrence = rows.iter().enumerate().filter(|(ix, item)| matches!(item, Item::Said(other) if other == words) && log.author_of(*ix).trim() == own).count();
+    // The bridge counts the equal messages of the branch up to the message and with it, from the first: so does this, over the words that the session holds itself.
+    let occurrence = rows.iter().enumerate().filter(|(ix, item)| matches!(item, Item::Said(other) if other == words) && is_own_row(log, *ix)).count();
     Some(ForkPoint { fingerprint: fingerprint(words), occurrence })
 }
 
-/// The last answer before the cut that a fork at a message can be made at: the agent's own, and not blank (`point` has the rest of what it says of when there is none).
+/// Whether the row `at` is a word of the session that the Thread is with now: said by the agent that it is with, and not one of the rows that a fork from a summary put in for the agent to be told in a brief
+/// (`ChatLog::brief_rows`), which stand in the window and not in the session.
+fn is_own_row(log: &ChatLog, at: usize) -> bool {
+    at >= log.brief_rows && log.author_of(at).trim() == log.who.trim()
+}
+
+/// The last answer before the cut that a fork at a message can be made at: the session's own, and not blank (`point` has the rest of what it says of when there is none).
 fn last_own_answer(log: &ChatLog, keep: usize) -> Option<(usize, &String)> {
     let rows = &log.items[..keep.min(log.items.len())];
     let at = rows.iter().rposition(|item| matches!(item, Item::Said(_)))?;
     let Item::Said(words) = &rows[at] else { return None };
-    (!words.trim().is_empty() && log.author_of(at).trim() == log.who.trim()).then_some((at, words))
+    (!words.trim().is_empty() && is_own_row(log, at)).then_some((at, words))
 }
 
 /// Whether `point` would name a message at the cut `keep`: the same asking without the hash, for the strip under every message that is drawn.
@@ -38,10 +44,11 @@ pub fn has_point(log: &ChatLog, keep: usize) -> bool {
 }
 
 /// Whether the session that the Thread is with now holds the Thread up to the cut `keep` word for word: the last answer before the cut is the agent's own, or nothing was answered before it. A Thread that
-/// went on with this agent after another has the other's answers above (`ChatLog::voices`); the session is a new one that was told them in a brief, so a fork of all of it is not the history that the rows show.
+/// went on with this agent after another has the other's answers above (`ChatLog::voices`), and one that a fork from a summary began has the answers that its session was told (`ChatLog::brief_rows`); the session is a
+/// new one that was told them in a brief, so a fork of all of it is not the history that the rows show.
 pub fn is_own_history(log: &ChatLog, keep: usize) -> bool {
     let rows = &log.items[..keep.min(log.items.len())];
-    rows.iter().rposition(|item| matches!(item, Item::Said(words) if !words.trim().is_empty())).is_none_or(|at| log.author_of(at).trim() == log.who.trim())
+    rows.iter().rposition(|item| matches!(item, Item::Said(words) if !words.trim().is_empty())).is_none_or(|at| is_own_row(log, at))
 }
 
 /// Whether the Thread shows words of an agent other than the one it is with now. The session of this agent counts the messages that it was told (`Input::Truncate { keep }` names a row), so a row of such

@@ -312,10 +312,16 @@ impl Workspace {
             let slice = &log.items[..end.min(log.items.len())];
             let view = handoff::View { origin, items: slice, changed: &[] };
             let brief = Brief::from(&view);
-            let seeded: Vec<chat::Item> = slice
+            // Each row goes with the agent that said it, as far as the rows of another agent than the Thread's own reach: a Thread that went on after another agent carries that one's answers, which the session
+            // of the new tab was never told word for word (`fork_at::is_own_history`), and a tab that took them for its own would offer a fork at a message that its session has none of. A Thread that one agent
+            // said all of carries no author at all, and what comes after the last row of another agent is the agent's own, as it is wherever the Thread keeps no voice for it.
+            let carried = |item: &chat::Item| matches!(item, chat::Item::User { .. } | chat::Item::Said(_) | chat::Item::Footer { .. });
+            let last_other = slice.iter().enumerate().rposition(|(at, item)| carried(item) && log.author_of(at).trim() != log.who.trim());
+            let seeded: Vec<(chat::Item, String)> = slice
                 .iter()
-                . filter(|item| matches!(item, chat::Item::User { .. } | chat::Item::Said(_) | chat::Item::Footer { .. }))
-                .cloned()
+                .enumerate()
+                .filter(|(_, item)| carried(item))
+                .map(|(at, item)| (item.clone(), if last_other.is_some_and(|last| at <= last) { log.author_of(at).to_string() } else { String::new() }))
                 .collect();
             Some((is_end, brief, seeded, crate::chat_restart::fork_at::point(log, end)))
         });
@@ -367,9 +373,11 @@ impl Workspace {
             self.give_fork_its_parent(new_pane, parent, window, cx);
             if let Some(pane) = self.panes.get(&new_pane) {
                 pane.terminal.update(cx, |terminal, cx| {
-                    for item in &seeded {
-                        terminal.chat_put(item.clone(), cx);
+                    for (item, by) in &seeded {
+                        terminal.chat_put_said_by(item.clone(), by, cx);
                     }
+                    // The new session is told them in a brief and holds none of them, whoever said them: no fork of it is made at one of them.
+                    terminal.chat_told_in_a_brief();
                 });
             }
             if brief.asks > 0 || !brief.last.is_empty() {
@@ -397,7 +405,7 @@ impl Workspace {
     /// The Thread in pane `id` goes on in a new tab that is a fork of its session at one message of the agent (`--fork-point`): the agent keeps what was said up to that message, the tab shows the same rows
     /// (`seeded`: the agent is not asked to tell them again), and what came after is in the session it came from only. False where the line that makes the fork cannot be written, and nothing was done.
     #[allow(clippy::too_many_arguments)]
-    fn fork_at_message(&mut self, id: PaneId, source: &Source, point: &crate::acp::ForkPoint, seeded: &[chat::Item], turn: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn fork_at_message(&mut self, id: PaneId, source: &Source, point: &crate::acp::ForkPoint, seeded: &[(chat::Item, String)], turn: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(session) = source.session.as_deref() else { return false };
         let Some(command) = source.product.chat(Some(session)).and_then(|line| crate::chat_restart::fork_at::line(&line, session, point)) else { return false };
         if !self.folder_is_there(source.cwd.as_deref(), cx) {
@@ -412,8 +420,8 @@ impl Workspace {
             self.give_fork_its_parent(new_pane, parent, window, cx);
             if let Some(pane) = self.panes.get(&new_pane) {
                 pane.terminal.update(cx, |terminal, cx| {
-                    for item in seeded {
-                        terminal.chat_put(item.clone(), cx);
+                    for (item, by) in seeded {
+                        terminal.chat_put_said_by(item.clone(), by, cx);
                     }
                 });
             }
@@ -453,9 +461,16 @@ impl Workspace {
             return false;
         };
         let parent = self.inheritance_of(id, cx);
-        let first_prompt = say.as_ref().map(|(words, files)| (words.clone(), files.clone(), unsent_edit_words(words)));
-        match self.replace_chat_in_pane(id, &command, folder, who, &rows, crate::chat_restart::FORK_NOTE.to_string(), None, first_prompt, window, cx) {
+        match self.replace_chat_in_pane(id, &command, folder, who, &rows, crate::chat_restart::FORK_NOTE.to_string(), None, None, window, cx) {
             Some(new_pane) => {
+                // The edit's words go to the branch as its first message once its agent is up, and what the person says meanwhile waits for them (`Terminal::pointer_waits`). Where the agent never takes them
+                // (the fork is refused, or it does not come up), they are in the field of the Thread, with what is written there, and not said to anyone (`say_edit_when_up`).
+                if let Some((words, files)) = say {
+                    if let Some(pane) = self.panes.get(&new_pane) {
+                        pane.terminal.update(cx, |terminal, _| terminal.pointer_waits = true);
+                    }
+                    self.say_edit_when_up(new_pane, words.clone(), files.clone(), window, cx);
+                }
                 self.carry_options_into(new_pane, parent.settings, window, cx);
                 self.give_waiting_back(new_pane, waiting, window, cx);
             }
@@ -945,11 +960,44 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.say_when_up_or_give_back(pane, text, files, unsent, false, window, cx);
+    }
+
+    /// `say_files_when_up` for the words of an edit that a branch was made for (`restart_by_fork`): they are the person's own, and where the agent never took them they are not lost with the note that
+    /// says so. They go to the end of the field of the Thread, with their files, after whatever is written there, and are said when the person says so: nothing is sent in their place, and the Thread that
+    /// is begun again in this one's place (`Try again`) has them in its field with the rest.
+    pub(super) fn say_edit_when_up(&mut self, pane: PaneId, words: String, files: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let unsent = unsent_edit_words(&words);
+        self.say_when_up_or_give_back(pane, words, files, unsent, true, window, cx);
+    }
+
+    /// The words of an edit that was never said (`say_edit_when_up`) go to the end of the field of the Thread in `pane`, with their files: after what is written there, never over it, and with the keyboard
+    /// where it is, since the person may be writing in another pane when the agent gives up.
+    fn give_unsent_words_back(&mut self, pane: PaneId, words: &str, files: &[String], window: &mut Window, cx: &mut Context<Self>) {
+        let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone()) else { return };
+        chat.update(cx, |chat, cx| {
+            chat.add_text_apart(words, window, cx);
+            chat.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
+        });
+    }
+
+    /// `say_files_when_up`, and where `give_back` is set the words that never went are put back in the field of the Thread as well (`give_unsent_words_back`).
+    #[allow(clippy::too_many_arguments)]
+    fn say_when_up_or_give_back(
+        &mut self,
+        pane: PaneId,
+        text: String,
+        files: Vec<String>,
+        unsent: String,
+        give_back: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn_in(window, async move |this, cx| {
             let began = Instant::now();
             loop {
                 let elapsed = began.elapsed();
-                let step = this.update_in(cx, |this, _, cx| {
+                let step = this.update_in(cx, |this, window, cx| {
                     let Some(terminal) = this.panes.get(&pane).map(|pane| pane.terminal.clone()) else {
                         return PromptPoll::Sent;
                     };
@@ -968,6 +1016,9 @@ impl Workspace {
                     let step = poll_prompt(over, sent, elapsed);
                     if step == PromptPoll::Expired {
                         this.say(pane, unsent.clone(), true, cx);
+                        if give_back {
+                            this.give_unsent_words_back(pane, &text, &files, window, cx);
+                        }
                     }
                     // The message went or was given up: what a person said meanwhile (`Terminal::pointer_waits`) goes now, after it.
                     if step != PromptPoll::Wait

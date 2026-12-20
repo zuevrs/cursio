@@ -2173,6 +2173,12 @@ pub struct ChatLog {
     /// is `who`'s, so a Thread that never went on with another agent has none; see `author_of`. A run of `who`'s own words can stand in the
     /// table too (a Thread that went back to its first agent), and a head is wanted only where the voice changes (`voice_starts`).
     pub voices: Vec<(usize, String)>,
+    /// The first rows were carried here by a fork and keep whose words they were (`Terminal::chat_put_said_by`), so that what another agent said is not taken for words of this Thread's own session
+    /// (`fork_at`). A fork is one agent's Thread: no head tells those rows apart (`chat_ui::heads`).
+    pub carried_by_fork: bool,
+    /// How many of the first rows a fork from a summary put here (`Terminal::chat_told_in_a_brief`): the agent of the Thread was told them in a brief, whoever said them, so its session holds none of them word for word
+    /// and no choice under them is made in it (`fork_at`). What the agent says itself comes after them, and a Thread that its agent tells has none.
+    pub brief_rows: usize,
     /// The Thread has no agent yet: it was opened (the plus, New Tab) where no agent was found, or none was chosen, and the room says so
     /// and offers the list of agents (`workspace::agent_switch`). The window made this log; no program tells it, and a pick of an agent
     /// replaces the pane's program in place and gives the pane a log of its own.
