@@ -16,6 +16,8 @@ pub mod confuse;
 pub mod crowd;
 /// A count of what the program asks the disk about the places that a test watches (`os_fs::canonicalize`, from any thread), and a share of Windows below a watch answered "not found" so that no test goes to a network.
 pub mod disk_watch;
+/// A disk that is none, for the looks at the files that words name (`stuck_disk::files_among`): every path a look reads is written down and answered from what the test gave, and none is given to the system.
+pub mod fake_disk;
 /// What happens to a program's file after a version was kept for it, as a table of cases that each reader of a kept version is tried against (a Unix only: the programs are shell scripts).
 #[cfg(unix)]
 pub mod file_changes;

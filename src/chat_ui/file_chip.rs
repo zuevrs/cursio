@@ -304,7 +304,7 @@ pub(super) fn chip_of(root: &Path, code: &str) -> Option<Chip> {
 pub(super) fn chip_of_in(root: &Path, also: &[PathBuf], code: &str) -> Option<Chip> {
     let wanted = file_ref(code)?;
     let (path, _) = turn::open_target(root, wanted.said)?;
-    let held = if path.starts_with(root) { root } else { also.iter().map(PathBuf::as_path).find(|held| crate::os_fs::is_within(&path, held))? };
+    let held = crate::os_fs::first_holding(&path, std::iter::once(root).chain(also.iter().map(PathBuf::as_path)))?;
     if !is_there(held, &path) {
         return None;
     }
@@ -541,6 +541,8 @@ impl ChatView {
 
 #[cfg(test)]
 mod picture_links_tests;
+#[cfg(test)]
+mod probe_scope_tests;
 #[cfg(test)]
 mod repo_chips_tests;
 

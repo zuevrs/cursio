@@ -552,6 +552,13 @@ pub fn is_far_from(path: &Path, base: Option<&Path>) -> bool {
     is_far(path) && !base.filter(|base| !base.as_os_str().is_empty()).is_some_and(|base| is_within(path, base))
 }
 
+/// The first of `folders` that holds `path` by their words (`is_within`), or none: which folder of a Thread a file that its words name is in, however Windows spells the folder and the path (a share in capitals, a drive in
+/// small letters, `/` for `\`, the long form `\\?\`). A folder that is empty holds nothing: everything is below it by the words, and it is no place that anything works in (`is_far_from` says the same of a base that is
+/// empty). A path that no folder holds is no file of the Thread, on whatever disk it is, and the disk is not asked about it.
+pub fn first_holding<'a>(path: &Path, folders: impl IntoIterator<Item = &'a Path>) -> Option<&'a Path> {
+    folders.into_iter().find(|folder| !folder.as_os_str().is_empty() && is_within(path, folder))
+}
+
 /// The spelling of a path that Windows does not tell apart: `\` between the folders, lower case, no `\\?\` in front of a path that was made whole,
 /// and no `\` at its end unless the path is a drive's root.
 ///
@@ -1348,6 +1355,10 @@ mod long_names_tests;
 // Drives, shares and names told by their words alone (`place_key`, `inside_text`).
 #[cfg(test)]
 mod spelling_tests;
+
+// Which folder of a Thread holds a path that its words name (`first_holding`).
+#[cfg(test)]
+mod holding_tests;
 
 #[cfg(test)]
 mod tests {

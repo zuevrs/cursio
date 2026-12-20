@@ -8674,7 +8674,7 @@ mod swap;
 mod left_behind_tests;
 
 /// What a window is shown of a pane whose program is inside a synchronized update, when it asks for the pane and when it is paid what it was owed: the update begins again in the window, held and not drawn early.
-#[cfg(test)]
+#[cfg(all(test, feature = "gui"))]
 #[path = "server_sync_attach_tests.rs"]
 mod sync_attach_tests;
 

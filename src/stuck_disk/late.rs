@@ -253,9 +253,23 @@ fn look_among(kind: &str, groups: &[(PathBuf, Vec<PathBuf>)], read: fn(&Path) ->
         let mut asked = to_ask.clone();
         asked.extend(wanted_of(&place).into_iter().filter(|path| !to_ask.contains(path)));
         let (owner, began) = (place.clone(), Instant::now());
+        // A test that holds a disk of its own on this thread has what is asked answered there and written down, and the system is asked of none (`testkit::fake_disk`).
+        #[cfg(test)]
+        let stand_in = crate::testkit::fake_disk::here();
         let hear = begin(
             &place,
-            move || asked.iter().map(|path| (path.clone(), read(path))).collect::<Vec<_>>(),
+            move || {
+                asked
+                    .iter()
+                    .map(|path| {
+                        #[cfg(test)]
+                        let there = stand_in.as_ref().map_or_else(|| read(path), |stand_in| stand_in.is_file(path));
+                        #[cfg(not(test))]
+                        let there = read(path);
+                        (path.clone(), there)
+                    })
+                    .collect::<Vec<_>>()
+            },
             move |said| keep(&owner, began, said, true),
         );
         match hear {
