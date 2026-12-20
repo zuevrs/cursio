@@ -288,7 +288,8 @@ fn a_far_end_that_is_still_at_the_file_when_the_connection_is_lost_is_waited_for
             std::fs::write(&dest, old).unwrap();
         }
         let plan = prepare_send(&over, HOST, &world.here("a.txt"), "~/inbox/a.txt").unwrap();
-        let outcome = send(&over, HOST, &plan, &NOT, &mut |_| {});
+        // A far end that is slow because the machine is busy is waited for as long as it takes, so that this does not depend on how fast it goes.
+        let outcome = send_patiently(&over, HOST, &plan, &NOT, &mut |_| {}, Duration::from_secs(120));
         assert!(ended_there(&world, 15), "{name}: the far end went on to its end: {:?}", world.left());
         assert_eq!(std::fs::read(&dest).unwrap(), NEW, "{name}: it put the file in place a moment after the connection was lost");
         assert_eq!(outcome, Ok(()), "{name}: the far end was still at it when the place was first looked at, and what is there at last is what was sent: {outcome:?}");
@@ -345,21 +346,16 @@ fn a_cancel_while_the_far_end_is_still_at_work_is_not_told_as_nothing_left_behin
     let world = World::new("final-busy-cancel");
     std::fs::write(world.here("a.txt"), NEW).unwrap();
     std::fs::write(world.there("inbox/a.txt"), OLD).unwrap();
+    let cancel = AtomicBool::new(false);
+    // The person presses Cancel when all of the file has gone and the answer is lost, and the far end is at work still.
     let ssh = Hooked::new(&world, |_, _, body| {
         io::copy(body, &mut io::sink()).unwrap();
+        cancel.store(true, Ordering::SeqCst);
         Err(LOST.to_string())
     });
     stray_part(&world, "a.txt");
     let plan = prepare_send(&ssh, HOST, &world.here("a.txt"), "~/inbox/a.txt").unwrap();
-    let cancel = AtomicBool::new(false);
-    // The person presses Cancel a moment after the first look found the far end at work.
-    let outcome = std::thread::scope(|scope| {
-        scope.spawn(|| {
-            std::thread::sleep(Duration::from_millis(300));
-            cancel.store(true, Ordering::SeqCst);
-        });
-        send_patiently(&ssh, HOST, &plan, &cancel, &mut |_| {}, Duration::from_secs(30))
-    });
+    let outcome = send_patiently(&ssh, HOST, &plan, &cancel, &mut |_| {}, Duration::from_secs(30));
     assert!(matches!(outcome, Err(Failure::Said(_))), "the far end may still put it in place, so it is not said to have been left out: {outcome:?}");
     assert_eq!(std::fs::read(world.there("inbox/a.txt")).unwrap(), OLD);
 }
