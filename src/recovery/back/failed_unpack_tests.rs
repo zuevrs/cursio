@@ -20,6 +20,9 @@ use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::time::{Duration, SystemTime};
 
+// What the take-out of Cursio is shown and does on the computer that this story ends with.
+mod removal;
+
 const OLD: &str = "0.1.0-alpha.13";
 const NEW: &str = "0.1.0-alpha.14";
 

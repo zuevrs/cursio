@@ -197,6 +197,31 @@ fn a_file_that_comes_into_the_folder_while_the_helper_waits_keeps_the_folder_whe
 }
 
 #[test]
+fn an_uninstaller_that_comes_into_the_folder_while_the_helper_waits_makes_it_setups_and_the_folder_stays_where_it_is() {
+    let scratch = Scratch::new("pc-helper-setup-late");
+    let folder = zip_folder(&scratch);
+    // What the sheet showed: a folder that a zip made, which goes to the bin as it stands once the program has ended.
+    assert_eq!(leaving(Some(&folder), &entries_in(&folder)), Leaving::Folder(folder.clone()));
+    let looks = Cell::new(0);
+    let alive = |_: Pid| -> bool {
+        looks.set(looks.get() + 1);
+        if looks.get() == 2 {
+            // Windows Setup is run over the folder while the window ends: the folder is Setup's now,
+            // and the uninstaller that it left is what takes the folder away.
+            std::fs::write(folder.join(UNINSTALLER), "x").unwrap();
+        }
+        looks.get() < 4
+    };
+    let never_moves = |_: &Path| -> Result<(), Refused> { panic!("a folder that Setup came into was moved") };
+    // The helper waits for as long as the program is there, and the most it would wait is long: a disk that is slow to take the file is no window that went on.
+    let pace = Pace { most: Duration::from_secs(10), ..quick() };
+    assert_eq!(recycle_with(&asked("1", &folder), &alive, &never_moves, pace), 3);
+    let setups = Leaving::Setup(folder.join(UNINSTALLER));
+    assert_eq!(leaving(Some(&folder), &entries_in(&folder)), setups, "the button of the next sheet starts the uninstaller");
+    assert!(folder.join("0.1.0").join(crate::win_install::EXE).is_file() && folder.join("current").is_file(), "the build and the pointer stay");
+}
+
+#[test]
 fn the_helper_that_is_asked_in_another_way_does_nothing() {
     let scratch = Scratch::new("pc-helper-asked");
     let folder = zip_folder(&scratch);

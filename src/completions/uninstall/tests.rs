@@ -244,6 +244,65 @@ fn only_a_plain_file_with_the_line_of_cursio_in_its_head_is_a_script_of_ours() {
     }
 }
 
+/// A run for PowerShell that is told the folder (`--dir`), so that no rc file and no home is looked at. The script is `cursio-completions.ps1` in that folder.
+fn run_in_folder(dir: &Path, dry: bool) -> (Outcome, String) {
+    let ask = Ask { shells: &[Shell::PowerShell], named: true, folder: Some(dir), dry, summary: true };
+    let mut out = Vec::new();
+    let outcome = run(&ask, dir, &[], &mut out);
+    (outcome, String::from_utf8(out).unwrap())
+}
+
+#[test]
+fn a_script_that_became_the_persons_between_the_preview_and_the_press_is_left_whole_and_so_is_their_profile() {
+    let scratch = Scratch::new("completions-uninstall-swapped");
+    let dir = scratch.create();
+    let file = dir.join("cursio-completions.ps1");
+    // The profile is the person's: a line that loads the script stands among lines that are not Cursio's, as an editor of Windows ends them.
+    let profile = dir.join("Microsoft.PowerShell_profile.ps1");
+    let profile_text = format!("Set-Alias g git\r\n. '{}'\r\nfunction prompt {{ 'PS> ' }}\r\n", file.display());
+    std::fs::write(&profile, &profile_text).unwrap();
+    std::fs::write(&file, script(Shell::PowerShell)).unwrap();
+    // The preview names the script as Cursio's, and takes nothing.
+    let (preview, said) = run_in_folder(dir, true);
+    assert_eq!((preview.taken, preview.left.len(), preview.failed.len()), (1, 0, 0), "{said}");
+    assert!(said.starts_with("Would take out the powershell completions: "), "{said}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), script(Shell::PowerShell));
+    // Before the press, the person puts a script of their own in its place: whose it is is read again when the press is made.
+    let theirs = "function Invoke-Cursio { cursio --my-way @args }\r\n";
+    std::fs::write(&file, theirs).unwrap();
+    let (pressed, said) = run_in_folder(dir, false);
+    assert_eq!((pressed.taken, pressed.left.len(), pressed.failed.len()), (0, 1, 0), "{said}");
+    assert!(said.starts_with("Left ") && said.contains("it is not a script that Cursio made"), "{said}");
+    assert!(!said.contains("Took out"), "{said}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs, "what stands there now is left as it is");
+    // Pressed again, it says the same and changes nothing.
+    let (again, said) = run_in_folder(dir, false);
+    assert_eq!((again.taken, again.left.len(), again.failed.len()), (0, 1, 0), "{said}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
+    assert_eq!(std::fs::read_to_string(&profile).unwrap(), profile_text, "the profile of the person is never written");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_script_that_a_program_holds_is_not_done_and_the_next_press_takes_it_out_once_the_program_lets_go() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let scratch = Scratch::new("completions-uninstall-held");
+    let dir = scratch.create();
+    let file = dir.join("cursio-completions.ps1");
+    std::fs::write(&file, script(Shell::PowerShell)).unwrap();
+    // A program that has the file open lets reads through and no delete (share mode 1 is `FILE_SHARE_READ`).
+    let holder = std::fs::OpenOptions::new().read(true).share_mode(1).open(&file).unwrap();
+    let (stuck, said) = run_in_folder(dir, false);
+    assert_eq!((stuck.taken, stuck.left.len(), stuck.failed.len()), (0, 0, 1), "{said}");
+    assert!(said.starts_with("Not done: "), "{said}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), script(Shell::PowerShell), "the script is whole where it was");
+    // The program lets go, and the press that is made again takes the script out.
+    drop(holder);
+    let (done, said) = run_in_folder(dir, false);
+    assert_eq!((done.taken, done.left.len(), done.failed.len()), (1, 0, 0), "{said}");
+    assert!(!file.exists(), "{said}");
+}
+
 // ---- the verb ----------------------------------------------------------------------------------------------------------------------
 
 #[test]
