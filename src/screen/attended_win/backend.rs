@@ -75,6 +75,8 @@ impl Rect {
 /// One monitor of the virtual screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Monitor {
+    /// What names this monitor for as long as it is connected, and no other monitor in that time: a lease for a display is for this id, so an id that is a place in a list would go on
+    /// to the next monitor when this one is unplugged.
     pub id: u32,
     pub rect: Rect,
     /// Dots per inch (`GetDpiForMonitor`, the effective one): 96 is a scale of 100 percent, 144 is 150.
@@ -238,7 +240,7 @@ pub(super) trait Backend {
         false
     }
 
-    /// The monitors that make up the virtual screen (`EnumDisplayMonitors`, `GetMonitorInfoW`, `GetDpiForMonitor`).
+    /// The monitors that make up the virtual screen (`EnumDisplayMonitors`, `GetMonitorInfoW`, `GetDpiForMonitor`), each named as `Monitor::id` says.
     fn monitors(&self) -> Vec<Monitor> {
         Vec::new()
     }

@@ -134,9 +134,10 @@ impl Backend for System {
         }
         found
             .iter()
-            .enumerate()
-            .filter_map(|(at, (monitor, edges))| {
-                let id = u32::try_from(at + 1).ok()?;
+            .filter_map(|(monitor, edges)| {
+                // A monitor is named by the system's handle of it and not by its place in the list: when one is unplugged the others keep their handles and lose their places, and a lease for
+                // the display that went must not go on over another that has taken its number. A handle that is not a number of this size names no monitor.
+                let id = u32::try_from(*monitor).ok().filter(|id| *id != 0)?;
                 let (mut x, mut y) = (0_u32, 0_u32);
                 // SAFETY: the monitor is a number that the system just gave; `x` and `y` are two numbers that the call writes.
                 let said = unsafe { GetDpiForMonitor(*monitor, EFFECTIVE_DPI, &mut x, &mut y) };

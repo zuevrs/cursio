@@ -226,6 +226,31 @@ fn a_display_that_is_not_there_or_not_as_approved_ends_the_lease() {
 }
 
 #[test]
+fn a_display_that_comes_back_is_looked_at_again_under_a_new_lease_and_the_old_lease_stays_ended() {
+    let mut rig = Rig::new();
+    assert!(is_ok(&rig.call(&look_at(LEASE, 1))));
+    // The display is unplugged: the look that comes next ends the lease.
+    rig.fake().monitors.clear();
+    assert_eq!(code(&rig.call(&look_at(LEASE, 1))), "display_gone");
+    // It is plugged in again as it was, and the lease that was made for it before is no more: a look under it is told so, and makes nothing.
+    *rig.fake() = Fake::new();
+    assert_eq!(code(&rig.call(&look_at(LEASE, 1))), "revoked");
+    assert_eq!(code(&rig.call(&hand_back(LEASE, 1, "g1"))), "revoked");
+    assert!(is_ok(&rig.call(&stop_of(LEASE))), "a stop of what is over is no trouble");
+
+    // The person says yes again: a lease of another name is made, for the display that is there now, and it looks and does nothing else.
+    let retry = rig.call(&look_at(SCREEN, 1));
+    assert!(is_ok(&retry), "{retry}");
+    assert_eq!((state_of(&rig, SCREEN), state_of(&rig, LEASE)), (Some(State::Active), Some(State::Revoked("display_gone"))));
+    assert_eq!(code(&rig.call(&aimed("act", SCREEN, &display::token(1), "display"))), "view_only");
+    // The new lease is held to what the display is now: when that changes it ends, and the old one is not made new by it.
+    rig.fake().monitors[0].dpi = 144;
+    assert_eq!(code(&rig.call(&look_at(SCREEN, 1))), "display_changed");
+    assert_eq!(code(&rig.call(&look_at(LEASE, 1))), "revoked");
+    nothing_was_touched(&mut rig);
+}
+
+#[test]
 fn a_display_look_is_paused_when_the_screen_is_not_the_persons_and_goes_on_when_it_is_handed_back() {
     let cases: [(&str, Change, Change); 3] = [
         ("locked", |fake| fake.calm = false, |fake| fake.calm = true),
