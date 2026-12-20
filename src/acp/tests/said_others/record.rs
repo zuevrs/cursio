@@ -10,14 +10,15 @@ use crate::vendors::session_actions::Route;
 const SILENT: [(VendorId, &str); 10] = [
     (VendorId::Pi, "Y.r ? ? N.r N.r Y.r N.r N.r N.r ? Y.r ? N.o"),
     (VendorId::Cursor, "Y.r ? ? N.r N.r Y.r W.r W.r W.r Y.r Y.r ? N.o"),
-    (VendorId::OpenCode, "Y.r ? ? ? ? Y.r W.r W.r W.r ? Y.r ? N.o"),
+    // Mended to the new fact: the questions of OpenCode and Devin are a yes on their card, because a form that each really asked is replayed (`recorded_questions.rs`).
+    (VendorId::OpenCode, "Y.r ? ? ? ? Y.r W.r W.r W.r Y.r Y.r ? N.o"),
     (VendorId::Gemini, "Y.r ? ? N.r N.r Y.r W.r W.r W.r Y.r Y.r ? N.o"),
     (VendorId::Grok, "Y.r ? ? N.r N.r Y.r W.r W.r W.r Y.r Y.r ? N.o"),
     (VendorId::Dsh, "Y.r ? ? N.r N.r N.r W.r N.r W.r Y.r Y.r ? N.o"),
     (VendorId::Droid, "Y.r ? ? ? ? Y.r W.r W.r W.r Y.r Y.r ? N.o"),
     (VendorId::Hermes, "Y.r ? ? N.r N.r Y.r W.r ? W.r Y.r Y.r ? N.o"),
     (VendorId::Antigravity, "Y.r ? ? N.r N.r Y.r W.r N.r W.r ? Y.r ? N.o"),
-    (VendorId::Devin, "Y.r ? ? ? ? Y.r W.r W.r W.r ? Y.r ? N.o"),
+    (VendorId::Devin, "Y.r ? ? ? ? Y.r W.r W.r W.r Y.r Y.r ? N.o"),
 ];
 
 /// What no recording and no test of a card shows either way, at any of its starts: the cells that say `?` wherever the card is read. A native call is on every row, for nothing that an agent
@@ -25,14 +26,15 @@ const SILENT: [(VendorId, &str); 10] = [
 const GAPS: [(VendorId, &[Action]); 10] = [
     (VendorId::Pi, &[Action::Questions, Action::NativeCall]),
     (VendorId::Cursor, &[Action::NativeCall]),
-    (VendorId::OpenCode, &[Action::Questions, Action::NativeCall]),
+    // Mended to the new fact: the questions of OpenCode and Devin are a yes, because a form that each really asked is replayed (`recorded_questions.rs`), so neither lists them as a gap.
+    (VendorId::OpenCode, &[Action::NativeCall]),
     (VendorId::Gemini, &[Action::NativeCall]),
     (VendorId::Grok, &[Action::NativeCall]),
     (VendorId::Dsh, &[Action::NativeCall]),
     (VendorId::Droid, &[Action::NativeCall]),
     (VendorId::Hermes, &[Action::AllowAlways, Action::NativeCall]),
     (VendorId::Antigravity, &[Action::Questions, Action::NativeCall]),
-    (VendorId::Devin, &[Action::Questions, Action::NativeCall]),
+    (VendorId::Devin, &[Action::NativeCall]),
 ];
 
 #[test]

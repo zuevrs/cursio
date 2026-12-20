@@ -1369,6 +1369,8 @@ mod opencode_retry;
 mod grok_read_real;
 // The permission asks that Gemini CLI 0.72.1, Grok 1.0.106 and Droid 1.25.0 really made, frame by frame from `real_asks/`: their options as they came, the id that goes back, how the turn ends, the row of the call that was turned down.
 mod real_asks;
+// The questions that Devin, OpenCode and Droid really asked, from their recordings: the form as it came, the choices that the Thread shows for it, and the answer that goes back.
+mod recorded_questions;
 // The fork of a Hermes Agent session as its protocol really answered it, line by line from the recording: the session that is gone back to, the late updates of the old one that are not the Thread's, and what is said next (b5360).
 mod hermes_fork_real;
 // No recording in `src/vendors/traces/` holds the address of the computer that made it: Grok's own `hostname` is the fixed sample `host`, and a private-range address in any file fails.
@@ -1556,6 +1558,8 @@ mod omp_context_channel;
 // What a Thread may do, as its agent says it, when a session is made again for it (an agent woken or begun again, another account, a Thread opened again): a wider access, or one that is not known to be as narrow, holds what waits for the
 // person's word, by the ids and the rows of the card and never by a name (`engine/scope.rs`).
 mod access_scope;
+// What a Thread tells its window of its agent after the agent is begun again (forks, pictures, the way back to the session): the answer of the program that comes is the only word of it, and a program that cannot go back is given no new session (`restore_new_answer.rs`).
+mod restore_new_answer;
 // The models that a Thread's agent says are kept for the agent and the account that it runs on, for the Computer that is asked whether work that names a model fits here (`engine/models_kept.rs`).
 mod models_kept_for_dispatch;
 mod omp_context_producer;

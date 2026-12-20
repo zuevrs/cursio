@@ -90,9 +90,10 @@ pub(super) const RECORDED: [Recorded; 16] = [
     Recorded { card: VendorId::Pi, label: "pi-acp 0.73.1", file: "src/vendors/traces/pi/pi_todo.jsonl", at_rest: "N.s N.s N.s N.r N.r Y.s N.r N.r N.r ? Y.r ? N.o" },
     Recorded { card: VendorId::Cursor, label: "cursor unified", file: "src/acp/tests/captures/cursor-2026-11-25-long-command.jsonl", at_rest: "Y.s N.s N.s N.r N.r Y.s W.r W.r W.r Y.r Y.r ? N.o" },
     Recorded { card: VendorId::Cursor, label: "cursor-agent 0.50.0", file: "src/vendors/traces/cursor/cursor_read.jsonl", at_rest: "Y.s N.s N.s N.r N.r Y.s W.r W.r W.r Y.r Y.r ? N.o" },
-    Recorded { card: VendorId::OpenCode, label: "OpenCode 2.4.5", file: "src/vendors/traces/opencode/opencode_helpers.jsonl", at_rest: "Y.s Y.s N.r Y.s Y.s Y.s W.r W.r W.r ? Y.r ? N.o" },
-    Recorded { card: VendorId::OpenCode, label: "OpenCode 1.19.5", file: "src/acp/tests/captures/opencode-1.19.5-long-command.jsonl", at_rest: "Y.s Y.s N.r N.s N.s Y.s W.r W.r W.r ? Y.r ? N.o" },
-    Recorded { card: VendorId::OpenCode, label: "opencode 1.2.15", file: "src/vendors/traces/opencode/opencode_bash.jsonl", at_rest: "Y.s N.s N.s N.s N.s Y.s W.r W.r W.r ? Y.r ? N.o" },
+    // Mended to the new fact: the questions of OpenCode and Devin are a yes at each of their starts, because a form that each really asked is replayed (`recorded_questions.rs`).
+    Recorded { card: VendorId::OpenCode, label: "OpenCode 2.4.5", file: "src/vendors/traces/opencode/opencode_helpers.jsonl", at_rest: "Y.s Y.s N.r Y.s Y.s Y.s W.r W.r W.r Y.r Y.r ? N.o" },
+    Recorded { card: VendorId::OpenCode, label: "OpenCode 1.19.5", file: "src/acp/tests/captures/opencode-1.19.5-long-command.jsonl", at_rest: "Y.s Y.s N.r N.s N.s Y.s W.r W.r W.r Y.r Y.r ? N.o" },
+    Recorded { card: VendorId::OpenCode, label: "opencode 1.2.15", file: "src/vendors/traces/opencode/opencode_bash.jsonl", at_rest: "Y.s N.s N.s N.s N.s Y.s W.r W.r W.r Y.r Y.r ? N.o" },
     Recorded { card: VendorId::Gemini, label: "gemini-cli 0.68.0", file: "src/acp/tests/captures/gemini-0.68.0-edit-permission.jsonl", at_rest: "Y.s N.s N.s N.r N.r Y.s W.r W.r W.r Y.r Y.r ? N.o" },
     Recorded { card: VendorId::Gemini, label: "gemini-cli 0.73.0", file: "src/acp/tests/captures/gemini-2026-12-11-edit.jsonl", at_rest: "Y.s N.s N.s N.r N.r Y.s W.r W.r W.r Y.r Y.r ? N.o" },
     Recorded { card: VendorId::Grok, label: "grok", file: "src/vendors/traces/grok/grok_helper.jsonl", at_rest: "Y.s N.s N.s N.r N.r Y.s W.r W.r W.r Y.r Y.r ? N.o" },
@@ -101,7 +102,7 @@ pub(super) const RECORDED: [Recorded; 16] = [
     Recorded { card: VendorId::Hermes, label: "hermes-agent 0.23.2", file: "src/vendors/traces/hermes/hermes_attachments.jsonl", at_rest: "Y.s Y.s N.r N.r N.r Y.s W.r ? W.r Y.r Y.r ? N.o" },
     Recorded { card: VendorId::Hermes, label: "hermes-agent 1.0.0", file: "src/acp/tests/captures/hermes-1.0.0-edit.jsonl", at_rest: "Y.s Y.s N.r N.r N.r Y.s W.r ? W.r Y.r Y.r ? N.o" },
     Recorded { card: VendorId::Antigravity, label: "Antigravity ACP Server 1.5.14", file: "src/vendors/traces/antigravity/antigravity_helper.jsonl", at_rest: "Y.s N.s N.s N.r N.r Y.s W.r N.r W.r ? Y.r ? N.o" },
-    Recorded { card: VendorId::Devin, label: "affogato 3000.14.30821", file: "src/vendors/traces/devin/devin_helper.jsonl", at_rest: "Y.s N.s N.s Y.s Y.s Y.s W.r W.r W.r ? Y.r ? N.o" },
+    Recorded { card: VendorId::Devin, label: "affogato 3000.14.30821", file: "src/vendors/traces/devin/devin_helper.jsonl", at_rest: "Y.s N.s N.s Y.s Y.s Y.s W.r W.r W.r Y.r Y.r ? N.o" },
 ];
 
 /// Cursio's two bridges, which answer `initialize` in the agent's place, and what the view says of a session that begins on each.

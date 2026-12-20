@@ -481,7 +481,7 @@ impl Engine {
     /// Cursio's to change. Cursor Agent's `cursor/ask_question` is a set of its own that is kept the same way (`What::Questions`), and so is
     /// the set that Cursio's own `ask_user_question` takes for dsh and for Codex's Default mode. An agent that asks one question at a time
     /// has the earlier answer already when the next comes, and there is nothing left to go back to: pi asks each dialog of an extension as a
-    /// `session/request_permission` of its own (`pi-ui-select-N`), and OpenCode's question tool does not reach a client of `opencode acp`.
+    /// `session/request_permission` of its own (`pi-ui-select-N`), and OpenCode's question tool reaches a client of `opencode acp` as a form (recorded with one question).
     pub(super) fn elicit(&mut self, id: Value, params: &Value, out: &mut Vec<Out>) {
         if text(params, "mode") == Some("url") {
             return self.elicit_link(id, params, out);

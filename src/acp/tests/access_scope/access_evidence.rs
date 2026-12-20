@@ -58,7 +58,7 @@ impl Agent {
     }
 
     /// A Thread of it in the session `s1` that came up in `access` and has had one turn: it can be let go of, and it waits for the next.
-    fn thread(self, access: &str) -> Talk {
+    pub(super) fn thread(self, access: &str) -> Talk {
         let mut talk = Talk::new(self.options());
         up_with(&mut talk, comes_back());
         talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": self.said(access)}));

@@ -4,8 +4,9 @@
 //! - `tested`: the card's agent is known to send it, and a test gives the engine the card's own shape of it. The tests are named, and each name is looked up in the tree.
 //! - `untested`: the agent is known to send it and no test has the card's own shape of it. The reason is in words, and it names the file.
 //! - `never`: the agent does not send it. The place that says so is named, and the words of it are read again here, so that a change of that place is found and the cell is looked at.
-//! - `not seen`: nothing in the program says that the agent sends it and nothing says that it does not. Most cells are here, for no ask of any card was ever recorded on a wire
-//!   (`src/acp/tests/wires/README.md`): what a test gives the engine is an ask as the code of the adapter or a page of the agent words it, and not an ask that was heard.
+//! - `not seen`: nothing in the program says that the agent sends it and nothing says that it does not. Most cells are here, for few asks of any card were recorded on a wire
+//!   (`src/acp/tests/wires/README.md`; the forms that Devin and OpenCode sent are replayed by `recorded_questions.rs`): what a test gives the engine is mostly an ask as the code of the adapter or a page of
+//!   the agent words it, and not an ask that was heard.
 //!
 //! The tests do not say that the cells are alike across cards: they are not meant to be. They say that no card is without a row, that every cell says what it stands on, that what the cards
 //! themselves say of asking (`lacks_question_tool`, `rpc_ui`, `elicit_other_suffix`) agrees with the cells, and that the cells that are not seen and the ones that are untested only go down.
@@ -117,6 +118,7 @@ const DOORS: &str = "src/acp/tests/doors.rs";
 const OPENCODE_ASKS: &str = "src/acp/tests/opencode_asks.rs";
 const GEMINI_ASKS: &str = "src/acp/tests/gemini_question_tool.rs";
 const HERMES_ASKS: &str = "src/acp/tests/hermes_question_tool.rs";
+const RECORDED_FORMS: &str = "src/acp/tests/recorded_questions.rs";
 
 const CLAUDE_ONE: &[Test] = &[(ASK_CELLS, "claude_code_asks_one_question_and_the_card_has_all_of_it_and_not_only_its_label")];
 const CLAUDE_FOUR: &[Test] = &[(ASK_CELLS, "claude_code_asks_four_questions_and_the_card_has_the_words_of_each_when_it_comes_to_it")];
@@ -155,11 +157,23 @@ const CURSOR_BOTH_WAYS: &[Test] = &[
 const CURSOR_TICKS: &[Test] = &[(DIALECTS, "cursor_ask_question_supports_multi_select_title_step_and_todo_merge_and_raw_output_summaries")];
 const CURSOR_OWN_WORDS: &[Test] = &[(DIALECTS, "a_question_of_cursor_has_the_row_for_words_of_the_users_own_and_what_is_written_goes_as_freeform_text")];
 
-/// OpenCode asks with Cursio's tool at the address its card gives it (b4733): its own question tool is switched off for `opencode acp`, because ACP cannot answer it.
+/// The forms that Devin and OpenCode really sent, given to the engine as they came, with the choice that was recorded answered: what goes back is what the recording says went back.
+const RECORDED_QUESTIONS: &[Test] = &[(RECORDED_FORMS, "every_recorded_question_of_devin_and_opencode_is_shown_with_its_choices_and_answered_as_it_was")];
+
+/// The form that Droid really sent, a choice and a line beside it, asked a field after the other and answered as the recording says it was (`recorded_questions.rs`).
+const RECORDED_DROID: &[Test] = &[(RECORDED_FORMS, "the_recorded_question_of_droid_is_asked_the_choice_first_and_the_line_beside_it_next_and_answered_as_it_was")];
+
+/// OpenCode 1 asks with Cursio's tool at the address its card gives it (b4733): its own question tool is switched off for `opencode acp`, because ACP cannot answer it. OpenCode 2 asks with a form of
+/// its own (`asks_by_itself`), which is replayed from what it sent.
 const OPENCODE_TOOL: &[Test] = &[
     (OPENCODE_ASKS, "a_question_that_opencode_asks_with_cursios_tool_is_a_card_and_its_answer_is_the_result_of_its_call"),
     (TOOL_ASK, "a_call_of_the_tool_is_the_card_that_other_agents_questions_are_and_its_answer_goes_to_the_call"),
     (TOOL_LISTS, "the_question_tool_and_the_secret_tool_are_in_the_list_of_dsh_codex_cursor_opencode_gemini_and_hermes_and_in_no_other_and_the_rest_of_each_list_is_the_same"),
+    (RECORDED_FORMS, "every_recorded_question_of_devin_and_opencode_is_shown_with_its_choices_and_answered_as_it_was"),
+];
+const OPENCODE_ONE: &[Test] = &[
+    (TOOL_ASK, "a_call_of_the_tool_is_the_card_that_other_agents_questions_are_and_its_answer_goes_to_the_call"),
+    (RECORDED_FORMS, "every_recorded_question_of_devin_and_opencode_is_shown_with_its_choices_and_answered_as_it_was"),
 ];
 
 /// Gemini CLI asks with Cursio's tool at the address its card gives it (2026-12-06): a real run said that it has no question tool of its own, in every mode, and its `initialize` says that it takes an address.
@@ -262,9 +276,9 @@ static ROWS: [Row; 13] = [
         card: VendorId::OpenCode,
         cells: [
             tested(&[(ASK_PATHS, "opencode_says_which_file_it_asks_to_read_and_to_edit")]),
-            tested_by(OPENCODE_TOOL, "Cursio's own tool at the address its card gives it: its own question tool is switched off for `opencode acp` (src/vendors/opencode.rs)"),
+            tested_by(OPENCODE_TOOL, "on the 1 line Cursio's own tool at the address its card gives it, its own question tool being switched off for `opencode acp`, and on the 2 line a form of its own (src/vendors/opencode.rs)"),
             unseen_but("its plan agent is a mode, and no ask that ends it was seen"),
-            tested_by(CURSIOS_TOOL_ONE, "by Cursio's tool"),
+            tested_by(OPENCODE_ONE, "by Cursio's tool on the 1 line, and by the form of its own on the 2 line"),
             tested_by(CURSIOS_TOOL_SET, "by Cursio's tool"),
             unseen(),
             tested_by(CURSIOS_TOOL_SET, "by Cursio's tool"),
@@ -323,12 +337,12 @@ static ROWS: [Row; 13] = [
         card: VendorId::Droid,
         cells: [
             tested(&[("src/acp/tests/droid_dialect.rs", "an_ask_of_droid_is_worded_by_its_options_and_the_choice_goes_back_as_the_id_of_the_option_that_was_chosen")]),
-            unseen_but("it has `droid.ask_user`, and how that arrives over ACP is not seen (src/vendors/droid.rs)"),
+            tested_by(RECORDED_DROID, "its own `droid.ask_user`, which arrives as a form by `elicitation/create`, a choice with a line beside it (a real run of 1.25.0)"),
             unseen_but("it starts in a spec mode where it plans before it executes (src/vendors/droid.rs), and no plan ask was seen"),
+            tested(RECORDED_DROID),
             unseen(),
             unseen(),
-            unseen(),
-            unseen(),
+            tested_by(RECORDED_DROID, "the line beside the choice, which Droid asks as a field of its own"),
             unseen(),
             // The one link that was ever seen asked for by a card's agent: the owner's own sign-in to Droid.
             tested_by(
@@ -378,9 +392,9 @@ static ROWS: [Row; 13] = [
         card: VendorId::Devin,
         cells: [
             tested(&[("src/acp/tests/devin_terminals.rs", "a_stop_in_the_turn_of_a_command_is_the_cancel_of_the_protocol_and_the_agent_ends_its_own_command")]),
-            unseen_but("`ask_user_question` is one of the tools of its profiles, and how it arrives over ACP is not seen (src/vendors/devin.rs)"),
+            tested_by(RECORDED_QUESTIONS, "its own `ask_user_question`, which arrives as a form by `elicitation/create` (two real runs of 2026-12-11)"),
             unseen(),
-            unseen(),
+            tested(RECORDED_QUESTIONS),
             unseen(),
             unseen(),
             unseen(),
@@ -397,7 +411,9 @@ static ROWS: [Row; 13] = [
 // dsh's are now that Cursio's tool is given to it: the tool has no field of either kind, and nobody has seen OpenCode send a form. Its other four `never` cells are tested by that tool.
 // Mended to the new fact (2026-12-06): Gemini CLI is given Cursio's tool, so its question-tool, one-of, many-of and text cells are tested and not seen: 83 - 4 = 79.
 // Mended to the new fact (its question tool): Hermes Agent is given Cursio's tool too, so its question-tool, one-of, many-of and text cells are tested and not seen: 79 - 4 = 75.
-const MOST_NOT_SEEN: usize = 75;
+// Mended to the new fact: the forms that Devin really sent are replayed (`recorded_questions.rs`), so its question-tool and one-of cells are tested and not seen: 75 - 2 = 73.
+// Mended to the new fact: the form that Droid really sent is replayed too, so its question-tool, one-of and text cells are tested and not seen: 73 - 3 = 70.
+const MOST_NOT_SEEN: usize = 70;
 
 /// How many cells say `untested`. The same: it only goes down.
 const MOST_UNTESTED: usize = 1;
@@ -408,8 +424,7 @@ const NO_WAY_SHOWN: &[(VendorId, &str)] = &[
     (VendorId::Grok, "nothing says how it asks a question over ACP, and none of Cursio's tools is given to it"),
     // Mended to the new fact (its question tool): Hermes Agent is given Cursio's own tool and is off the list (it was the second line).
     (VendorId::Antigravity, "nothing says how it asks a question over ACP, and none of Cursio's tools is given to it"),
-    (VendorId::Droid, "its own tool `droid.ask_user` has an arrival over ACP that is not seen, and none of Cursio's tools is given to it"),
-    (VendorId::Devin, "its own tool `ask_user_question` has an arrival over ACP that is not seen, and none of Cursio's tools is given to it"),
+    // Mended to the new fact: Droid's and Devin's own tools arrive as forms that were recorded and are replayed (`recorded_questions.rs`), so they are off the list (they were the last two lines).
 ];
 
 /// The file that a test is in, short: the folder of the engine's tests and the ending are left off.
