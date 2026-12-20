@@ -13,6 +13,21 @@ fn project(root: &str) -> ProjectId {
     ProjectId::of("", std::path::Path::new(root))
 }
 
+#[gpui_kit::test]
+fn scripted_typing_reaches_the_decision_field_before_the_pane(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "notes-script", &[(MAIN, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    let who = made(cx, &ws, &store, "script", None);
+    open_card(cx, handle, &ws, &who.id, View::Decisions);
+    press(cx, handle, "assistant-notes-draft");
+    with(cx, handle, &ws, |ws, window, cx| ws.type_text("Prefer short answers", window, cx));
+    cx.run_until_parked();
+    assert_eq!(draft_text(cx, &ws), "Prefer short answers");
+    press(cx, handle, "assistant-notes-save");
+    assert_eq!(told(&store, &who, "claude", "new-talk"), 1);
+}
+
 #[test]
 fn words_come_back_once_for_the_same_assistant_and_project_and_for_nothing_else() {
     let (mira, nora) = (assistant(), assistant());
