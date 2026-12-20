@@ -6,6 +6,9 @@
 # another element, an answer that is not to the question, everything or a part selected and then deleted or written over, by the delete keys, the control keys of a text field, a cut or a paste, a secret field, the Stop) and the folder of the pictures. Everything outside the code under test is a stand-in: the screen is one sample window
 # kept in memory, the agent's adapter is a stand-in, the controller is the test rig's, and the programs of the panes are shells that the tests keep. No app window opens, no real agent runs,
 # no microphone is opened, nothing is captured or typed, and the person's own door is never looked for: `CURSIO_HOME` names a profile of this run's own, and so does `TMPDIR`.
+# The joined recovery (`screen::attended_host::relay::new_build_tests::recovery_tests::` and `workspace::attended_front_tests::`) runs the real strip, station, bridge, guard and controller over
+# made-up windows (three builds of one made-up program, for the recovery): the Go in the Thread is the only way in, the right to work and the yes to one step are the person's, a stop leaves a
+# late call no way through, and a Go for a window or a screen takes the place of a share. What it shows is what the chain does with made-up windows; no window of this computer is reached by it.
 #
 # Usage: bash tools/attended/cli_chain.sh [OUTDIR [BINARY]]
 #   Run it in a checkout of the commit to be tested, on a computer that builds test programs. It builds and runs the tests named below (the offscreen shape, `cargo test --locked --release`); a
@@ -94,7 +97,14 @@ what_keys_selected_in_one_window_is_still_selected_when_the_person_lends_it_agai
 what_keys_selected_stays_selected_when_the_person_stops_and_lends_the_same_window_again \
 a_replay_of_a_control_key_asks_the_person_as_a_request_does_and_a_replay_in_another_window_has_nothing_selected \
 control_keys_never_reach_a_secret_field_after_a_selection_with_a_yes_or_without \
-no_key_and_no_word_that_stands_for_one_goes_through_the_door_to_the_window"
+no_key_and_no_word_that_stands_for_one_goes_through_the_door_to_the_window \
+from_the_screen_button_to_the_next_build_nothing_old_is_kept_and_every_new_yes_is_asked_for_and_the_other_thread_is_told_nothing \
+a_late_yes_for_a_step_that_was_asked_on_a_screen_that_has_changed_is_no_yes_to_the_screen_that_is_there \
+a_question_about_one_thing_is_taken_back_when_the_agent_asks_about_another_and_a_yes_for_the_first_is_no_yes_for_the_second \
+a_stop_while_the_person_is_asked_leaves_nothing_of_the_question_for_the_window_that_is_chosen_next \
+a_yes_that_was_given_and_not_used_lets_no_late_call_through_between_the_stop_and_the_close_and_is_not_there_for_the_next_go \
+a_go_that_takes_the_place_of_a_share_of_the_same_thread_closes_it_and_is_not_ended_by_its_end \
+a_go_for_a_screen_that_takes_the_place_of_a_share_of_the_same_thread_lets_it_go_and_the_card_shows_the_picture"
 (
   cd "$root" || exit 2
   clean CURSIO_HOME="$T/home" TMPDIR="$T/tmp" RUST_MIN_STACK=67108864 \

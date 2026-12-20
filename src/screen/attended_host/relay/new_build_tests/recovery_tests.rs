@@ -5,6 +5,9 @@
 //! that cannot be taken back; the person's hands take the window and then both Escapes end it; the program is built once more, and the agent repeats what it did from what it kept, with a look
 //! and a yes of the person for each thing that cannot be taken back. What is shown at every turn is what the person has on the strip, and what is pressed is what reached "the screen".
 //!
+//! The test after the story takes the part of it that is the person's own, and nothing else: no share before the Go, the right to work and the yes to one step given on purpose, and a yes that was
+//! given and not used, which lets no call of the agent through between the stop and the close of the share and is not there for the next Go.
+//!
 //! What this does not reach: a window, the keyboard and the mouse of this Mac, the Mac's own adapter, the system's count of the two Escapes, the person's permissions and a real agent. The
 //! platform here answers in the Mac's words and keeps what it was pressed to do; every claim about input is a claim about what was asked of it.
 
@@ -86,6 +89,20 @@ fn the_other_thread_is_told_nothing(fx: &Fixture) {
 fn the_result_of(done: &Value) -> &Value {
     assert!(done["evidence"]["result"].is_object(), "the answer to a step that was made tells what it came to: {done}");
     &done["evidence"]["result"]
+}
+
+/// Runs the jobs that wait now and none that they give. The person's stop is a job that takes the lease back, and it gives the job that closes the assembly: running only the first leaves the stop
+/// carried out and the close not, which is what a call that comes in between finds, for each job runs on a thread of its own in the app.
+fn run_only_what_waits(fx: &Fixture) {
+    let jobs: Vec<_> = std::mem::take(&mut *fx.queue.locked());
+    for job in jobs {
+        job();
+    }
+}
+
+/// How many looks, pointings and steps were asked of the platform after it had been asked `before` things: what reaches the window, of which a stop and a close send none.
+fn window_calls_since(fx: &Fixture, before: usize) -> usize {
+    fx.screen.asked.locked().iter().skip(before).filter(|request| matches!(request["op"].as_str(), Some("preview" | "show" | "act"))).count()
 }
 
 #[test]
@@ -396,5 +413,78 @@ fn a_stop_while_the_person_is_asked_leaves_nothing_of_the_question_for_the_windo
     let (done, was_error) = fx.acts(IN_THREAD, &next["frame"], delete(), press());
     assert!(!was_error, "{done}");
     assert_eq!(fx.screen.pressed(), ["w-b Delete"], "one press, in the window that was chosen, after its own yes");
+    the_other_thread_is_told_nothing(&fx);
+}
+
+#[test]
+fn a_yes_that_was_given_and_not_used_lets_no_late_call_through_between_the_stop_and_the_close_and_is_not_there_for_the_next_go() {
+    let fx = desk();
+
+    // 1. Nothing is lent before the person's Go, whatever the agent calls: it is told that nothing is connected, the person is shown and asked nothing for it, and the window is not touched.
+    for call in [preview(), json!({ "op": "act", "frame": "f1.0", "selector": delete(), "action": press() })] {
+        let (said, was_error) = fx.say(IN_THREAD, call.clone());
+        assert!(was_error && code(&said) == "not_connected", "{call}: {said}");
+    }
+    assert!(window_calls_since(&fx, 0) == 0 && fx.screen.arms.locked().is_empty() && fx.screen.pressed().is_empty(), "the window was not touched");
+    let idle = matches!(fx.strip.0.locked().step(), ui::Step::Idle);
+    assert!(idle && fx.question().is_none(), "and nothing was shown or asked");
+
+    // 2. The person's Go lends the window for a look. A press under it is refused and asks the person for the right to work, which is theirs to give: until they give it nothing is armed to
+    // act and nothing is pressed.
+    fx.go(THREAD, window_of(7));
+    let tree = fx.look(IN_THREAD);
+    let (viewing, was_error) = fx.presses(IN_THREAD, &tree["frame"], "Delete");
+    assert!(was_error && code(&viewing) == "view_only", "{viewing}");
+    assert!(matches!(fx.question().map(|ask| ask.kind), Some(ui::AskKind::Work)));
+    assert!(fx.screen.arms.locked().iter().all(|(_, acts)| !acts), "the platform was armed for a look and for nothing else");
+    assert!(fx.screen.pressed().is_empty());
+
+    // 3. The person gives it, on purpose. The agent looks again and asks to press what cannot be taken back: the person is asked about that one thing, by its name, and nothing is pressed.
+    fx.answers(true);
+    assert_eq!(fx.screen.arms.locked().last().cloned(), Some(("w-a".to_string(), true)));
+    let frame = fx.look(IN_THREAD)["frame"].clone();
+    let (waits, was_error) = fx.presses(IN_THREAD, &frame, "Delete");
+    assert!(was_error && code(&waits) == "needs_approval", "{waits}");
+    let asked = fx.question().expect("the person is asked about the step");
+    assert!(matches!(asked.kind, ui::AskKind::Risky(ui::Risk::Delete)), "{asked:?}");
+    assert_eq!(asked.target.label, "Delete", "the question names the one thing that it is about");
+    assert!(fx.screen.pressed().is_empty());
+
+    // 4. The person says yes to that, and nothing is pressed on it: the yes waits for the agent to ask again. Then the person presses Stop, and the strip shows the end at once. What ends the share
+    // is two jobs, the lease being taken back and the assembly being closed after it, and in the app each runs on a thread of its own. Only the first is run here, so that what a late call
+    // finds between the two is seen: the yes that was given and the frame that it was asked on are all that the agent has, and it is refused, and nothing of the window is in the refusal.
+    fx.answers(true);
+    assert!(fx.screen.pressed().is_empty(), "a yes is no press");
+    let stop = fx.strip.0.locked().intend(ui::Intent::Stop).expect("a stop asks");
+    assert_eq!(how_it_ended(&fx), Some(ui::EndWhy::Person), "the person is shown the end at once");
+    fx.station.request(stop);
+    run_only_what_waits(&fx);
+    let asked_before = fx.screen.asked.locked().len();
+    let (late, was_error) = fx.presses(IN_THREAD, &frame, "Delete");
+    assert!(was_error, "the late press is refused: {late}");
+    assert!(late["evidence"].get("result").is_none() && late.get("tree").is_none(), "and nothing of the window is told with the refusal: {late}");
+    assert_eq!((fx.screen.pressed().len(), window_calls_since(&fx, asked_before)), (0, 0), "no input reached the window");
+
+    // 5. The assembly is closed after it: the same call is told that nothing is connected, and the window is asked nothing for it.
+    fx.settle();
+    assert!(!fx.station.is_open());
+    let asked_after_the_close = fx.screen.asked.locked().len();
+    let (closed, was_error) = fx.presses(IN_THREAD, &frame, "Delete");
+    assert!(was_error && code(&closed) == "not_connected", "{closed}");
+    assert_eq!((fx.screen.pressed().len(), window_calls_since(&fx, asked_after_the_close)), (0, 0), "the call was refused before the window");
+
+    // 6. The next Go lends the same window for a look again, and the answer that was given before the stop is not there: the agent is refused a press under the look, the person gives the right
+    // to work again, and the press of the same thing asks the person again. Nothing was pressed on the old yes.
+    fx.go(THREAD, window_of(7));
+    let tree = fx.look(IN_THREAD);
+    let (viewing, was_error) = fx.presses(IN_THREAD, &tree["frame"], "Delete");
+    assert!(was_error && code(&viewing) == "view_only", "{viewing}");
+    fx.answers(true);
+    let frame = fx.look(IN_THREAD)["frame"].clone();
+    let (again, was_error) = fx.presses(IN_THREAD, &frame, "Delete");
+    assert!(was_error && code(&again) == "needs_approval", "the yes that was given before the stop is not kept for this share: {again}");
+    assert!(fx.screen.pressed().is_empty(), "nothing was pressed on it");
+    fx.press(ui::Intent::Stop);
+    assert!(!fx.station.is_open());
     the_other_thread_is_told_nothing(&fx);
 }

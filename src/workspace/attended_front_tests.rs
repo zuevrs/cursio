@@ -127,6 +127,11 @@ fn stand() -> Stand {
     Stand { station, strip, machine, port, queue, _alone: alone }
 }
 
+/// A whole screen, as the list of what to show names it.
+fn a_screen(id: u32) -> ui::Scope {
+    ui::Scope::Display { id, name: format!("Screen {id}") }
+}
+
 impl Stand {
     fn settle(&self) {
         loop {
@@ -151,6 +156,27 @@ impl Stand {
             strip.choose(thread, recipient, window, ui::Asked::Person).expect("a window may be chosen");
             strip.intend(ui::Intent::Share).expect("the share asks")
         };
+        ui::Controller::request(&*self.station, request);
+        self.settle();
+    }
+
+    /// The same for a whole screen: the person chooses it in the strip of `thread` and presses Start showing, on a strip that nothing was asked of before. The first press on a screen asks for its
+    /// picture and lends nothing; what lends it is the press that follows the picture (`says_yes`).
+    fn go_screen(&self, thread: &str, id: u32) {
+        let request = {
+            let mut strip = self.strip.0.locked();
+            *strip = ui::Ui::new();
+            let recipient = ui::Recipient { agent: "Claude".to_string(), computer: None };
+            strip.choose(thread, recipient, a_screen(id), ui::Asked::Person).expect("a screen may be chosen");
+            strip.intend(ui::Intent::Share).expect("the share asks")
+        };
+        ui::Controller::request(&*self.station, request);
+        self.settle();
+    }
+
+    /// The person presses Start showing again, on the card that shows the picture of the screen: the yes to that picture.
+    fn says_yes(&self) {
+        let request = self.strip.0.locked().intend(ui::Intent::Share).expect("the share asks");
         ui::Controller::request(&*self.station, request);
         self.settle();
     }
@@ -309,6 +335,33 @@ fn a_go_that_takes_the_place_of_a_share_of_the_same_thread_closes_it_and_is_not_
     stand.go(&person);
     assert!(stand.is_live(), "the new share is on the strip that asked for it: {:?}", stand.step());
     assert!(stand.machine.said().contains(&"disarm".to_string()), "and the share that was open was let go of: {:?}", stand.machine.said());
+}
+
+#[gpui_kit::test]
+fn a_go_for_a_screen_that_takes_the_place_of_a_share_of_the_same_thread_lets_it_go_and_the_card_shows_the_picture(cx: &mut TestAppContext) {
+    let stand = stand();
+    stand.machine.lends(&[(1, "Main, 1440 x 900")]);
+    let (_guard, _handle, workspace) = six_threads(cx);
+    let person = in_front(cx, &workspace, &stand, PERSON, history());
+    stand.go(&person);
+    assert!(stand.is_live(), "{:?}", stand.step());
+    let before = stand.machine.said().len();
+    // As for a window, the strip of this stand does not show the share that is open, and the station can be asked for a Go all the same. A whole screen is asked for its picture first, and that press
+    // takes the place of the share too: the share is let go of and its end is told to nobody, and the card that asked shows the picture and is not ended by it.
+    stand.go_screen(&person, 1);
+    let ui::Step::Preview(card) = stand.step() else { panic!("the card shows the picture of the screen: {:?}", stand.step()) };
+    assert!(card.picture.is_some(), "the picture that was made for the person is on the card");
+    assert!(!stand.station.is_open(), "nothing is open or lent while the person looks at the picture");
+    let said = stand.machine.said();
+    let since = &said[before..];
+    let (let_go, made) = (since.iter().position(|line| line == "disarm"), since.iter().position(|line| line.starts_with("peek_display 1 ")));
+    assert!(let_go.is_some() && made.is_some() && let_go < made, "the share was let go of, and then the picture was made: {since:?}");
+
+    // The press that follows the picture is the yes: the screen is lent for a look, in the Thread that asked.
+    stand.says_yes();
+    let ui::Step::Live(live) = stand.step() else { panic!("the share of the screen goes on: {:?}", stand.step()) };
+    assert_eq!((live.scope, live.reach), (a_screen(1), ui::Reach::Look));
+    assert!(stand.station.is_open());
 }
 
 #[test]
