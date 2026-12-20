@@ -6,8 +6,9 @@
 //! the Thread's own time decides whether the message can be inside the period at all, and a hit says its time is not known (`Hit::said_at`).
 
 use super::{Hit, Record, Who};
-use crate::os_fs::{is_within, same_place};
+use crate::os_fs::{Held, Places, is_within, same_place};
 use crate::sessions::Product;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -135,6 +136,8 @@ impl std::fmt::Debug for Scope {
 impl Scope {
     /// The project that holds the folder, as the folder of the project: the project whose deepest place holds it, else the folder itself. A place holds a folder by the words of the system
     /// (`os_fs::is_within`), as the lists took the Thread in (`sessions::scope::Wanted`): on Windows `C:\Work\App`, `c:/work/app\` and `\\?\C:\Work\App` are one place, and on a Unix it is `starts_with`.
+    /// This asks each place in turn; a search asks the table that `reading` makes (`Reading::project_of`), which says the same and is what the tests hold to this.
+    #[cfg(test)]
     pub fn project_of(&self, cwd: &str) -> PathBuf {
         let folder = Path::new(cwd);
         let mut best: Option<(usize, &Path)> = None;
@@ -161,13 +164,25 @@ impl Scope {
     /// Cursio began it. A place is asked as it was written first (`Path::starts_with`, which is quick) and by the words of the system (`os_fs::is_within`, which writes both paths out in small
     /// letters and costs far more) only where none holds the folder as it was written: the Threads that the lists took in lie where the lists wrote them, and are the most of what is asked.
     pub fn allows(&self, record: &Record) -> bool {
-        if !self.accounts.is_empty() {
-            let kept_here = self.accounts.iter().any(|(product, home)| *product == record.product && kept_in(&record.file, home));
-            if !kept_here {
-                return false;
+        self.kept_here(record) && (!self.fenced || self.in_a_place(&record.cwd) || self.begun.contains(&(record.product.key().to_string(), record.id.clone())))
+    }
+
+    /// Whether the Thread's file is kept where the account in use keeps its own: where no account is named, every Thread is.
+    fn kept_here(&self, record: &Record) -> bool {
+        self.accounts.is_empty() || self.accounts.iter().any(|(product, home)| *product == record.product && kept_in(&record.file, home))
+    }
+
+    /// The places of the projects written out for one search over many Threads (see `Reading`).
+    pub(super) fn reading(&self) -> Reading<'_> {
+        let mut flat: Vec<&Path> = Vec::new();
+        let mut owners = Vec::new();
+        for (project, (_, places)) in self.projects.iter().enumerate() {
+            for place in places {
+                flat.push(place);
+                owners.push(project);
             }
         }
-        !self.fenced || self.in_a_place(&record.cwd) || self.begun.contains(&(record.product.key().to_string(), record.id.clone()))
+        Reading { scope: self, places: Places::new(flat), owners, asked: RefCell::new(HashMap::new()) }
     }
 
     /// Whether the person put the Thread away and its agent has not written to it since.
@@ -185,6 +200,43 @@ impl Scope {
     /// accounts as they were when the Threads were last read, and would turn away a Thread of the account in use now when the account has moved and come back since.
     pub fn lets_apart_from_the_account(&self, hit: &Hit) -> bool {
         !self.fenced || self.in_a_place(&hit.cwd) || self.begun.contains(&(hit.product.key().to_string(), hit.id.clone()))
+    }
+}
+
+/// What a `Scope` asks of the places of its projects, made ready for one search over many Threads: the places are written out once (`os_fs::Places`), and a folder that many Threads were in is asked once,
+/// where `Scope::allows` and `Scope::project_of` ask every place in turn for every Thread, which on Windows is two keys for each place (a search over three thousand Threads against a hundred and twenty places
+/// made some four hundred thousand of them for each letter that was typed). The answers are theirs, to the letter (`reading_tests`).
+pub(super) struct Reading<'a> {
+    scope: &'a Scope,
+    places: Places,
+    /// The project (its number in `Scope::projects`) that each place of `places` is a place of.
+    owners: Vec<usize>,
+    /// What the places said of each folder that was asked, by the folder as the Thread wrote it.
+    asked: RefCell<HashMap<Box<str>, Held>>,
+}
+
+impl Reading<'_> {
+    fn held(&self, cwd: &str) -> Held {
+        if let Some(held) = self.asked.borrow().get(cwd) {
+            return *held;
+        }
+        let held = self.places.ask(Path::new(cwd));
+        self.asked.borrow_mut().insert(cwd.into(), held);
+        held
+    }
+
+    /// `Scope::allows`.
+    pub(super) fn allows(&self, record: &Record) -> bool {
+        let scope = self.scope;
+        scope.kept_here(record) && (!scope.fenced || self.held(&record.cwd).anywhere || scope.begun.contains(&(record.product.key().to_string(), record.id.clone())))
+    }
+
+    /// `Scope::project_of`.
+    pub(super) fn project_of(&self, cwd: &str) -> PathBuf {
+        match self.held(cwd).deepest {
+            Some(at) => self.scope.projects[self.owners[at]].0.clone(),
+            None => Path::new(cwd).to_path_buf(),
+        }
     }
 }
 

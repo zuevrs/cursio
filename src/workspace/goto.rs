@@ -295,7 +295,10 @@ impl Goto {
             self.set_here(here);
         }
         match refreshed {
-            Refreshed::New(index) => self.words = Some(index),
+            // What the new index replaces is handed to the thread that frees it (`session_index::let_go`), and not freed by the window: the one that was held here is the one that the read compared with (`known`), and whichever of the two lets go last frees it.
+            Refreshed::New(index) => {
+                session_index::let_go([self.words.replace(index), known]);
+            }
             _ if self.words.is_none() => self.words = known,
             _ => {}
         }
@@ -469,6 +472,8 @@ impl Workspace {
                 let outcome = cx
                     .background_executor()
                     .spawn(async move {
+                        // The thread that frees the index that this read replaces is made here, and not by the window when the read comes back (`session_index::let_go`).
+                        session_index::let_go_ready();
                         let homes = sessions::Homes::here()?;
                         let sources = word_sources(&homes, &projects, sessions::wall_now());
                         let here = Here::of(&homes, &projects);

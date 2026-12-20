@@ -30,7 +30,7 @@ use std::fs::File;
 use std::io::{BufRead as _, Read as _};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, mpsc};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod rank;
@@ -653,6 +653,13 @@ impl Index {
         self.cost
     }
 
+    /// How many Threads this index and `other` both hold as the very same Thread (the same `Arc`): those that a refresh did not read again. A test counts what a turnover read by it.
+    #[cfg(test)]
+    pub fn shared_with(&self, other: &Index) -> usize {
+        let mine: HashSet<*const Record> = self.records.iter().map(Arc::as_ptr).collect();
+        other.records.iter().filter(|record| mine.contains(&Arc::as_ptr(record))).count()
+    }
+
     /// The Threads that say the words, when no Thread is in the list by its title (see `search_beyond`).
     #[cfg(test)]
     pub fn search(&self, words: &Words, most: usize) -> Found {
@@ -700,9 +707,14 @@ impl Index {
             _ => seconds(SystemTime::now()),
         };
         let by_message = narrowing.by_message();
+        // What the places of the window say of a folder is asked of a table that is made once for this search (`Scope::reading`): no place is asked in turn for each Thread, and a folder that many Threads
+        // were in is asked once.
+        let reading = scope.map(Scope::reading);
         // The projects that the Threads found are filed under, each once; and where each folder is filed, so that it is asked once.
         let mut keys: Vec<PathBuf> = Vec::new();
         let mut filed: HashMap<&str, usize> = HashMap::new();
+        // Windows: where each project is in `keys`, by its place (`os_fs::place_text`).
+        let mut by_place: HashMap<String, usize> = HashMap::new();
         // For each Thread that says the words and passes what the window asked: how many of them it says themselves, where it is, the place of its message where the messages were looked at,
         // and the project it is filed under.
         let mut found: Vec<(usize, usize, Option<usize>, usize)> = Vec::new();
@@ -715,15 +727,11 @@ impl Index {
                 continue;
             }
             // What this window may look through, and the Threads that the person put away, are asked of the Threads that say the words and of no other.
-            let archived = match scope {
-                Some(scope) => {
-                    if !scope.allows(record) {
-                        continue;
-                    }
-                    scope.is_archived(record)
-                }
-                None => false,
-            };
+            if reading.as_ref().is_some_and(|reading| !reading.allows(record)) {
+                continue;
+            }
+            // The mark of a Thread that was put away is asked only where the question is about them: it is a name made and a lookup for each Thread that says the words.
+            let archived = narrowing.archive != Archive::Included && scope.is_some_and(|scope| scope.is_archived(record));
             match narrowing.archive {
                 Archive::Hidden if archived => continue,
                 Archive::Only if !archived => continue,
@@ -747,17 +755,24 @@ impl Index {
             let project = match filed.get(record.cwd.as_str()) {
                 Some(project) => *project,
                 None => {
-                    let key = scope.map_or_else(|| PathBuf::from(&record.cwd), |scope| scope.project_of(&record.cwd));
-                    // One project for one place: the folder that a Thread says it was in is spelled as its agent wrote it, so a key that is not one of those as it stands is asked by the words of the
-                    // system (`os_fs::same_place`), which costs more and is no other than `==` on a Unix.
-                    let project = keys
-                        .iter()
-                        .position(|known| *known == key)
-                        .or_else(|| if cfg!(windows) { keys.iter().position(|known| crate::os_fs::same_place(known, &key)) } else { None })
-                        .unwrap_or_else(|| {
+                    let key = match &reading {
+                        Some(reading) => reading.project_of(&record.cwd),
+                        None => PathBuf::from(&record.cwd),
+                    };
+                    // One project for one place: the folder that a Thread says it was in is spelled as its agent wrote it, and on Windows two spellings are one place (`os_fs::same_place`). A project is found by
+                    // its place in a table, where each key was asked of every key before it. The keys are all of different places, so the first that is equal is the one that is the same place. A Unix has
+                    // one spelling, and `==` is a few comparisons.
+                    let project = if cfg!(windows) {
+                        *by_place.entry(crate::os_fs::place_text(&key)).or_insert_with(|| {
                             keys.push(key);
                             keys.len() - 1
-                        });
+                        })
+                    } else {
+                        keys.iter().position(|known| *known == key).unwrap_or_else(|| {
+                            keys.push(key);
+                            keys.len() - 1
+                        })
+                    };
                     filed.insert(record.cwd.as_str(), project);
                     project
                 }
@@ -1116,6 +1131,48 @@ pub enum Refreshed {
     New(Arc<Index>),
 }
 
+/// How many messages an index holds from which letting go of it is left to the thread that is kept for it (`let_go`): a smaller one is freed sooner than a message is sent.
+pub const LET_GO_FROM: usize = 20_000;
+
+/// What the thread that frees is sent: the indexes, and where to say that they are gone (a test waits for that, and nothing else does).
+type Replaced = (Vec<Arc<Index>>, mpsc::Sender<()>);
+
+/// The thread that frees the indexes that a refresh replaced. It is made once, by whoever asks first (`let_go_ready`: the read of the Threads does, in a thread of its own, before it begins), so that handing an index to it is a
+/// message and the window never makes a thread: on a computer that was paging, making one took from a millisecond to most of a second, and freeing the index twenty milliseconds. None where no thread could be made.
+fn reaper() -> Option<&'static mpsc::Sender<Replaced>> {
+    static REAPER: OnceLock<Option<mpsc::Sender<Replaced>>> = OnceLock::new();
+    REAPER
+        .get_or_init(|| {
+            let (sender, replaced) = mpsc::channel::<Replaced>();
+            let work = move || {
+                for (indexes, gone) in replaced {
+                    drop(indexes);
+                    gone.send(()).ok();
+                }
+            };
+            std::thread::Builder::new().name("let-go-of-index".to_string()).spawn(work).ok().map(|_| sender)
+        })
+        .as_ref()
+}
+
+/// Makes the thread that `let_go` hands indexes to, ahead of the first one: for a thread that is not the window's to call.
+pub fn let_go_ready() {
+    let _ = reaper();
+}
+
+/// Lets go of the indexes that a refresh replaced, out of the way of the window. Each message and each word of an index is a block of memory of its own, and a heavy user's history is hundreds of thousands of them:
+/// freeing them is work for a thread that is drawing (about twenty milliseconds for twelve thousand Threads on Windows), and nothing waits for it. An index of `LET_GO_FROM` messages or more is sent to the thread that frees,
+/// and so are all that are given with it (the holder that lets go last is the one that frees what it holds, and the window and the read that compared with it hold the same one); a small index, or one that no thread could be
+/// made for, is freed here. What comes back says when they are gone, for a test to wait for.
+pub fn let_go(indexes: impl IntoIterator<Item = Option<Arc<Index>>>) -> Option<mpsc::Receiver<()>> {
+    let indexes: Vec<Arc<Index>> = indexes.into_iter().flatten().collect();
+    if indexes.iter().all(|index| index.tokens.len() < LET_GO_FROM) {
+        return None;
+    }
+    let (gone, wait) = mpsc::channel();
+    reaper()?.send((indexes, gone)).ok().map(|()| wait)
+}
+
 /// The index brought up to date with `sources`, and saved at `path`. The newest Threads are taken first and the oldest fall out when
 /// the index would be more than `limit` bytes. A file is read when it is new or its size or time are not what the index has (`previous`,
 /// or the file at `path` when there is none); one that is gone is dropped. This reads files: it is for a thread of its own.
@@ -1299,3 +1356,7 @@ mod windows_places_tests;
 mod around_tests;
 #[cfg(test)]
 mod large_tests;
+#[cfg(test)]
+mod reading_tests;
+#[cfg(test)]
+mod turnover_tests;

@@ -559,6 +559,18 @@ pub fn first_holding<'a>(path: &Path, folders: impl IntoIterator<Item = &'a Path
     folders.into_iter().find(|folder| !folder.as_os_str().is_empty() && is_within(path, folder))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many keys of places (`place_key`) this thread has made: a test holds the work that a question about places does to a count of them, as a clock says little of a slow disk or a busy computer.
+    static KEYS_MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many keys of places (`place_key`) this thread has made so far.
+#[cfg(test)]
+pub(crate) fn keys_made() -> usize {
+    KEYS_MADE.with(std::cell::Cell::get)
+}
+
 /// The spelling of a path that Windows does not tell apart: `\` between the folders, lower case, no `\\?\` in front of a path that was made whole,
 /// and no `\` at its end unless the path is a drive's root.
 ///
@@ -572,6 +584,8 @@ pub fn first_holding<'a>(path: &Path, folders: impl IntoIterator<Item = &'a Path
 /// exception. The key decides by the words whether two places are one; nothing here asks the disk.
 #[cfg(any(windows, test))]
 pub(crate) fn place_key(path: &str) -> String {
+    #[cfg(test)]
+    KEYS_MADE.with(|made| made.set(made.get() + 1));
     let path = path.replace('/', "\\");
     let whole = match path.strip_prefix("\\\\?\\UNC\\") {
         Some(rest) => format!("\\\\{rest}"),
@@ -587,6 +601,121 @@ pub(crate) fn place_key(path: &str) -> String {
 fn keys_within(path: &str, root: &str) -> bool {
     let root = root.trim_end_matches('\\');
     path.trim_end_matches('\\') == root || path.strip_prefix(root).is_some_and(|rest| rest.starts_with('\\'))
+}
+
+/// What a set of `Places` says of one path.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Held {
+    /// Some place holds the path: it begins with the place as `Path::starts_with` reads it, or is in it by the words of the system (`is_within`).
+    pub anywhere: bool,
+    /// The place that holds the path by the words and has the most parts, the first given of those that have as many: its number in the order the places were given.
+    pub deepest: Option<usize>,
+}
+
+/// Places that are asked about one path after another (the folders that the Threads of a search were in, against the folders of the projects of a window). Asking each place in turn (`is_within`) is two keys
+/// (`place_key`, a copy of the text in lower case) for each place on Windows, so a search over three thousand Threads against a hundred and twenty places made hundreds of thousands of them for each letter that was
+/// typed. Here the places are written out once, and a path is asked of them by its own key and the keys of the folders above it, which is the same answer for every path that is spelled plainly. A path that is not
+/// (a `.` part, a name that is empty between two `\`, a drive with no `\` after it, which `Path` reads out and the words of the system do not) is asked of each place in turn, as it was, and so is every path when
+/// a place is spelled so. A Unix has one spelling for a place and asks each in turn: `Path::starts_with` is a few comparisons.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Places {
+    /// Each place as it was given, and how many parts it has.
+    each: Vec<(PathBuf, usize)>,
+    /// Windows: the key of each place without the `\` that closes it, with the most parts that a place of that key has, and the first place that has so many.
+    #[cfg(windows)]
+    keys: std::collections::HashMap<String, (usize, usize)>,
+    /// Windows: whether the key of every place says all that the place does, so that a path may be asked by its key.
+    #[cfg(windows)]
+    plain: bool,
+}
+
+/// Whether a key (`place_key`) says all that the path does: it is no empty key, has no `.` part, no empty name between two `\` (the two that begin the name of a share are the key's own), and is no drive with
+/// something that is not a `\` after it (`c:a` is a folder of the drive's current folder).
+#[cfg(windows)]
+fn is_plain_key(key: &str) -> bool {
+    let bytes = key.as_bytes();
+    let drive_relative = bytes.get(1) == Some(&b':') && bytes.get(2).is_some_and(|after| *after != b'\\');
+    let body = key.strip_prefix("\\\\").unwrap_or(key);
+    !key.is_empty() && !drive_relative && !body.contains("\\\\") && key != "." && !key.starts_with(".\\") && !key.contains("\\.\\") && !key.ends_with("\\.")
+}
+
+impl Places {
+    /// The places, in the order that `Held::deepest` numbers them.
+    pub fn new<'a>(places: impl IntoIterator<Item = &'a Path>) -> Places {
+        let each: Vec<(PathBuf, usize)> = places.into_iter().map(|place| (place.to_path_buf(), place.components().count())).collect();
+        #[cfg(windows)]
+        {
+            let mut keys: std::collections::HashMap<String, (usize, usize)> = std::collections::HashMap::new();
+            let mut plain = true;
+            for (at, (place, parts)) in each.iter().enumerate() {
+                let key = place_key(&place.to_string_lossy());
+                plain &= is_plain_key(&key);
+                let closed = key.trim_end_matches('\\');
+                match keys.get_mut(closed) {
+                    Some(held) if *parts > held.0 => *held = (*parts, at),
+                    Some(_) => {}
+                    None => {
+                        keys.insert(closed.to_string(), (*parts, at));
+                    }
+                }
+            }
+            Places { each, keys, plain }
+        }
+        #[cfg(not(windows))]
+        {
+            Places { each }
+        }
+    }
+
+    /// What the places say of `path`: the same as asking each in turn whether it begins with the place (`Path::starts_with`) or is in it by the words (`is_within`), and which of those that hold it has the most parts.
+    pub fn ask(&self, path: &Path) -> Held {
+        #[cfg(windows)]
+        if let Some(held) = self.ask_by_keys(path) {
+            return held;
+        }
+        self.ask_in_turn(path)
+    }
+
+    /// Each place in turn.
+    fn ask_in_turn(&self, path: &Path) -> Held {
+        let mut anywhere = false;
+        let mut deepest: Option<(usize, usize)> = None;
+        for (at, (place, parts)) in self.each.iter().enumerate() {
+            let by_words = is_within(path, place);
+            // On a Unix the words are the names, and a place is asked once.
+            let by_names = if cfg!(windows) { path.starts_with(place) } else { by_words };
+            anywhere |= by_words || by_names;
+            if by_words && deepest.is_none_or(|(most, _)| *parts > most) {
+                deepest = Some((*parts, at));
+            }
+        }
+        Held { anywhere, deepest: deepest.map(|(_, at)| at) }
+    }
+
+    /// The key of the path and of each folder above it, asked of the keys of the places: None where the path or a place is not spelled plainly.
+    #[cfg(windows)]
+    fn ask_by_keys(&self, path: &Path) -> Option<Held> {
+        if !self.plain {
+            return None;
+        }
+        let key = place_key(&path.to_string_lossy());
+        if !is_plain_key(&key) {
+            return None;
+        }
+        let mut deepest: Option<(usize, usize)> = None;
+        let mut consider = |above: &str| {
+            if let Some(&(parts, at)) = self.keys.get(above)
+                && deepest.is_none_or(|(most, first)| parts > most || (parts == most && at < first))
+            {
+                deepest = Some((parts, at));
+            }
+        };
+        for (cut, _) in key.match_indices('\\') {
+            consider(&key[..cut]);
+        }
+        consider(key.trim_end_matches('\\'));
+        Some(Held { anywhere: deepest.is_some(), deepest: deepest.map(|(_, at)| at) })
+    }
 }
 
 /// What follows `folder` in `path`, where both are text: the part of `path` after the folder and the one separator that ends it (`src\a.rs` for
