@@ -2,9 +2,10 @@
 //! what the host did to it, and the agent's adapter that puts what the agent said together with what the host knows, as the real one does.
 
 use super::{AgentPort, Door, Peek, Picked, Platform, Standing};
+use crate::screen::attended_agent::mcp::says_a_host_key;
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 pub const OUTLINE: &str = "\
 [1] AXWindow \"Notes\" enabled
@@ -256,18 +257,20 @@ pub struct Handed {
     pub generation: String,
 }
 
-/// The agent's adapter: it keeps what it was told, and answers a call by writing the host's words into what the agent said and asking the door it was connected to.
+/// The agent's adapter: it keeps what it was told, and answers a call by writing the host's words into what the agent said and asking the door it was connected to, as the real one does. A call
+/// that says a key of the host's is refused whole before any door is asked (`attended_agent::mcp::compose`), and the door is the one that was connected last: each yes opens an assembly of
+/// its own, which connects its own.
 pub struct Port {
     pub log: Mutex<Vec<String>>,
     /// What `bind` says.
     pub binds: Mutex<Result<(), String>>,
     pub handed: Mutex<Vec<Handed>>,
-    door: OnceLock<Arc<Door>>,
+    door: Mutex<Option<Arc<Door>>>,
 }
 
 impl Port {
     pub fn new() -> Port {
-        Port { log: Mutex::new(Vec::new()), binds: Mutex::new(Ok(())), handed: Mutex::new(Vec::new()), door: OnceLock::new() }
+        Port { log: Mutex::new(Vec::new()), binds: Mutex::new(Ok(())), handed: Mutex::new(Vec::new()), door: Mutex::new(None) }
     }
 
     pub fn said(&self) -> Vec<String> {
@@ -278,7 +281,7 @@ impl Port {
 impl AgentPort for Port {
     fn connect(&self, door: Arc<Door>) {
         self.log.locked().push("connect".to_string());
-        let _ = self.door.set(door);
+        *self.door.locked() = Some(door);
     }
 
     fn bind(&self, thread: &str, agent: &str, _initialize: &Value, a_person_is_at_it: bool) -> Result<(), String> {
@@ -297,17 +300,22 @@ impl AgentPort for Port {
     fn call(&self, thread: &str, lease: &str, window: Option<&str>, generation: &str, arguments: &Value) -> Value {
         let handed = Handed { thread: thread.to_string(), lease: lease.to_string(), window: window.map(str::to_string), generation: generation.to_string() };
         self.handed.locked().push(handed);
-        let mut request = arguments.clone();
-        request["v"] = json!(1);
-        request["thread"] = json!(thread);
-        request["lease"] = json!(lease);
-        request["generation"] = json!(generation);
-        if let Some(window) = window {
-            request["window"] = json!(window);
-        }
-        let answer = match self.door.get() {
-            Some(door) => door.ask(&request),
-            None => json!({ "ok": false, "reason": "not connected" }),
+        let answer = if says_a_host_key(arguments) {
+            json!({ "ok": false, "reason": "a key of the host's is not the agent's to say", "evidence": { "code": "host_key" } })
+        } else {
+            let mut request = arguments.clone();
+            request["v"] = json!(1);
+            request["thread"] = json!(thread);
+            request["lease"] = json!(lease);
+            request["generation"] = json!(generation);
+            if let Some(window) = window {
+                request["window"] = json!(window);
+            }
+            let door = self.door.locked().clone();
+            match door {
+                Some(door) => door.ask(&request),
+                None => json!({ "ok": false, "reason": "not connected" }),
+            }
         };
         json!({ "content": [{ "type": "text", "text": answer.to_string() }], "isError": answer["ok"] != true })
     }

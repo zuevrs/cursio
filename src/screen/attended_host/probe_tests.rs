@@ -222,7 +222,10 @@ fn a_call_that_arrives_after_the_window_was_taken_back_and_lent_to_another_threa
         assert_eq!(words["evidence"]["code"], "stale_recipient", "{agent}: {stale}");
         assert_eq!(stale["result"]["content"].as_array().map(Vec::len), Some(1), "{agent}: words only, with no tree and no picture of the other Thread's window: {stale}");
         assert!(words.get("tree").is_none() && words["ok"] == false, "{agent}: {stale}");
-        assert!(open.machine.asked.locked().is_empty(), "{agent}: the window of the other Thread was asked nothing for the stale call");
+        // Taking the window back told the platform to stop for the Thread that held it, as the end of any lease does (`Controller::take_away`): that is all the window was asked, and the stale call
+        // and the other Thread's window were asked nothing.
+        let asked = open.machine.asked.locked().clone();
+        assert!(asked.iter().all(|request| request["op"] == "stop" && request["thread"] == THREAD), "{agent}: the window of the other Thread was asked nothing for the stale call: {asked:?}");
 
         // The client that was stopped is refused at its next question, and does not have the tool; the Thread that was lent the window has it and is served.
         let after = rpc(&mine, "tools/call", call_of(json!({ "op": "preview" })));
@@ -265,8 +268,10 @@ fn a_call_that_arrives_after_the_agent_of_its_thread_was_replaced_and_the_window
         let (words, was_error) = said(&stale["result"]);
         assert!(was_error && words["ok"] == false, "{old} to {new}: the press of a session that was replaced is refused: {stale}");
         assert_eq!(stale["result"]["content"].as_array().map(Vec::len), Some(1), "{old} to {new}: words only: {stale}");
+        // Switching the agent ended the old lease, which told the platform to stop for the Thread (`Controller::thread_ended`), as the end of any lease does: after the look that is all the window was
+        // asked, and the stale press asked nothing.
         let asked = open.machine.asked.locked().clone();
-        assert_eq!(asked.len(), looks, "{old} to {new}: the stale press asked nothing of the window: {asked:?}");
+        assert!(asked[looks..].iter().all(|request| request["op"] == "stop" && request["thread"] == THREAD), "{old} to {new}: the stale press asked nothing of the window: {asked:?}");
         assert!(asked.iter().all(|request| request["op"] != "act"), "{old} to {new}: nothing was pressed");
 
         // The new session has the Thread and the window, and its own look and press are made.
