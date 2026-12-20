@@ -244,11 +244,14 @@ impl ChatView {
     /// messages to the agent that does come up. So does the draft that was put aside with Control-S (`draft_stash`): a copy of the slot, which stays in this Thread
     /// until it is let go of, so that a start that does not come loses nothing.
     pub(crate) fn carry_over(&self, cx: &App) -> (String, Option<String>, Vec<PathBuf>, Recall, Vec<held::Held>, draft_stash::PutAside) {
+        // The chips of the words go in the copy of the recall, which is what the Thread that takes the place is given besides the words: a picture that stands in them stands there again.
+        let mut recall = self.recall.clone();
+        recall.carried = prompt_chips::kept(self.composer.read(cx).tokens(), 0);
         (
             self.draft(cx),
             self.prior_draft.clone(),
             self.files.iter().map(|f| PathBuf::from(&f.path)).collect(),
-            self.recall.clone(),
+            recall,
             self.held.clone(),
             draft_stash::PutAside(self.stash.clone()),
         )
@@ -261,7 +264,8 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (draft, prior_draft, files, recall, held, put_aside) = carry;
+        let (draft, prior_draft, files, mut recall, held, put_aside) = carry;
+        let chips = std::mem::take(&mut recall.carried);
         self.held = held;
         // The draft that was put aside in the Thread that went stays aside in this one, as it was: it is set, not joined, so that the Thread that is given its own copy back (`carry_over` read from itself) has it once.
         // The messages that waited come after it (`take_back_waiting`), and what the field has no room for goes after those (`attach_what_fits`).
@@ -282,7 +286,7 @@ impl ChatView {
                 input.set_value(prior, window, cx);
                 input.replace_all(draft.clone(), window, cx);
             } else {
-                input.set_value(draft.clone(), window, cx);
+                input.set_value(prompt_chips::restored(&draft, &chips), window, cx);
             }
             input.set_cursor_position(end_of(&draft), window, cx);
         });

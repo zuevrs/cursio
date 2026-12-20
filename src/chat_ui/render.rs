@@ -1199,6 +1199,9 @@ impl ChatView {
             .capture_action(cx.listener(|this, _: &Paste, window, cx| {
                 if this.paste_picture(window, cx) {
                     cx.stop_propagation();
+                } else {
+                    // The field pastes words that were cut with pictures in them as it always did; the pictures are written into them where they stood (`paste_cut_pictures`).
+                    this.paste_cut_pictures(window, cx);
                 }
             }))
             // The key that writes a line, at the end of an item of a list, begins the next item before the field would write a bare line (`list_on_enter`); in a block of code Return is a
@@ -1210,6 +1213,9 @@ impl ChatView {
             }))
             // The keys that go by a letter or a word go by what is seen where the draft leaves characters out of its drawing, and stand before the keys of the chips and of whole letters (`view_styled`).
             .draft_keys(cx)
+            // The words that Cut takes out of the field leave their pictures among the files; which of them stood where is kept for the paste (`remember_cut`). It is read after the keys above have
+            // settled what is selected, for it is that which the field cuts.
+            .capture_action(cx.listener(|this, _: &gpui_kit::component::input::Cut, _, cx| this.remember_cut(cx)))
             // Backspace at the start of the field takes back a chip of the row over it, before the field would do nothing with it; so do the keys that delete to the start of
             // the line or of the word, which have nothing before the start either (`take_back_chip`).
             .capture_action(cx.listener(|this, _: &Backspace, _, cx| {

@@ -435,6 +435,7 @@ mod at_passages;
 mod at_assistants;
 mod at_citations;
 mod cite_plan;
+mod cited_pictures_field;
 mod quote_source;
 mod side;
 mod banner_answer;

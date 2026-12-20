@@ -9,6 +9,7 @@ use super::*;
 use crate::inline_media::{self, Anchors, Place};
 use gpui_kit::component::input::InlineToken;
 use std::collections::HashSet;
+use std::ops::Range;
 
 /// What a Thread keeps of the pictures that are to stand in its words.
 pub(super) struct Placing {
@@ -24,11 +25,23 @@ pub(super) struct Placing {
     waiting: HashSet<String>,
     /// How many drafts have gone from the field (`forget`): a picture that is being made is of the draft that was there when it was asked for, and is not put on another that came after.
     drafts_gone: u64,
+    /// The pictures that the x took off while they stood in the words, each with the place it had among the files: the field's Undo gives the chip back, and the file has to come with it
+    /// (`pictures_return`). Let go of with the draft.
+    taken_off: Vec<(usize, Attached)>,
+    /// What was last cut from the words with pictures standing in them (`remember_cut`), until it is pasted or the draft goes.
+    cut: Option<Cut>,
+}
+
+/// Words that were cut with pictures in them: the words as the clipboard was given them, and where in them each picture stood.
+#[derive(Clone)]
+struct Cut {
+    words: String,
+    pictures: Vec<(Range<usize>, String)>,
 }
 
 impl Placing {
     pub(super) fn new(window: gpui_kit::AnyWindowHandle) -> Placing {
-        Placing { window, anchors: Anchors::default(), words: None, held: HashMap::new(), waiting: HashSet::new(), drafts_gone: 0 }
+        Placing { window, anchors: Anchors::default(), words: None, held: HashMap::new(), waiting: HashSet::new(), drafts_gone: 0, taken_off: Vec::new(), cut: None }
     }
 
     /// The count of drafts that have gone from the field, to be read when a picture is asked for and again when it is made.
@@ -56,6 +69,8 @@ impl Placing {
         self.waiting.clear();
         self.words = None;
         self.drafts_gone += 1;
+        self.taken_off.clear();
+        self.cut = None;
     }
 }
 
@@ -263,14 +278,112 @@ impl ChatView {
         true
     }
 
-    /// The x of a picture that stands in the words: the picture is taken off, and its chip is taken out of the words as a Backspace after it would take it.
+    /// The x of a picture that stands in the words: the picture is taken off, and its chip is taken out of the words as a Backspace after it would take it. The field's Undo gives the chip back,
+    /// and the picture comes with it (`pictures_return`): what the x took off is what the person had.
     pub(super) fn detach_placed(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.take_chip_out_of_words(path, window, cx);
-        if let Some(at) = self.files.iter().position(|file| file.path == path) {
+        let was = self.files.iter().position(|file| file.path == path).map(|at| (at, self.files[at].clone()));
+        let out = self.take_chip_out_of_words(path, window, cx);
+        if let Some((at, file)) = was {
             self.detach(at, cx);
+            if out {
+                // As many as a message carries are kept, as `detach` keeps the files of the row: the oldest goes first.
+                if self.picture_places.taken_off.len() >= MOST_FILES {
+                    self.picture_places.taken_off.remove(0);
+                }
+                self.picture_places.taken_off.push((at, file));
+            }
         }
         // The keyboard is the field's, as after the x of any chip.
         window.focus(&self.focus, cx);
+    }
+
+    /// The field gave a chip back that the x had taken out of the words (its Undo): the file that the x took off goes among the files again, in the place it had, so that the chip is the picture and
+    /// not a word that says `[Attachment]` while nothing goes along. A file that is not there any more comes back as the card of one that is not (`draft_missing`), as it does in a draft that is
+    /// read again: the words and the picture's place are kept, and the message does not go until the card is taken off or the file is back. What was taken off is let go of once its chip is not to come
+    /// back (a new draft, a message that was sent), and a file that was attached again in the meantime is not put twice.
+    pub(super) fn pictures_return(&mut self, cx: &mut Context<Self>) {
+        if self.picture_places.taken_off.is_empty() {
+            return;
+        }
+        let standing: Vec<String> = self.placed_chips(cx).into_iter().map(|place| place.path).collect();
+        let off = std::mem::take(&mut self.picture_places.taken_off);
+        let mut returned = false;
+        // From the last that was taken off, so that two that come back together are among the files as they were.
+        for (at, file) in off.into_iter().rev() {
+            if !standing.contains(&file.path) {
+                self.picture_places.taken_off.insert(0, (at, file));
+                continue;
+            }
+            if self.files.iter().any(|kept| kept.path == file.path) || !self.room_for(&file.path) {
+                continue;
+            }
+            let at = at.min(self.files.len());
+            if crate::stuck_disk::is_file_in("undo", Path::new(&file.path)) == Some(false) {
+                // The card of a file that is not there, as a draft that is read again has it, put in the place the file had.
+                self.keep_missing(file.path.clone());
+                if let Some(card) = self.files.pop() {
+                    self.files.insert(at, card);
+                }
+            } else {
+                self.files.insert(at, file);
+            }
+            returned = true;
+        }
+        if returned {
+            self.draft_save_now(cx);
+            cx.notify();
+        }
+    }
+
+    /// Words are about to be cut out of the field. The field puts the words alone on the clipboard, and a picture that stood in them is a chip that goes out of them (its file stays among the files, and
+    /// the row draws it). What is kept here is which pictures stood where in those words, until the same words are pasted (`paste_cut_pictures`): a paragraph that is moved takes its pictures with it.
+    pub(super) fn remember_cut(&mut self, cx: &App) {
+        let field = self.composer.read(cx);
+        let selected = field.selected_range();
+        let pictures: Vec<(Range<usize>, String)> = self
+            .placed_chips(cx)
+            .into_iter()
+            .filter(|place| selected.start <= place.range.start && place.range.end <= selected.end)
+            .map(|place| (place.range.start - selected.start..place.range.end - selected.start, place.path))
+            .collect();
+        let words = field.value().get(selected).map(str::to_string);
+        self.picture_places.cut = words.filter(|_| !pictures.is_empty()).map(|words| Cut { words, pictures });
+    }
+
+    /// Words are about to be pasted. When they are the words that were cut with pictures in them, and those pictures are still among the files with no chip of their own, the field pastes the words as it
+    /// always does and the pictures are written into them where they stood (`put_pictures_back`), so that each is the picture it was and the labels count them where they are now. Any other paste is
+    /// the field's alone.
+    pub(super) fn paste_cut_pictures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(cut) = self.picture_places.cut.clone() else { return };
+        if cx.read_from_clipboard().and_then(|item| item.text()).as_deref() != Some(cut.words.as_str()) {
+            return;
+        }
+        let at = self.composer.read(cx).selected_range().start;
+        cx.defer_in(window, move |this, window, cx| this.put_pictures_back(at, cut, window, cx));
+    }
+
+    /// The pictures of `cut` are written as chips into the words that were pasted at `at`, each in its own place and only where the field did paste those words. A picture whose file was taken off
+    /// since, or that stands in the words already, stays a word that says `[Attachment]`, as it was pasted: a file is in one place.
+    fn put_pictures_back(&mut self, at: usize, cut: Cut, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.composer.read(cx).value().to_string();
+        if now.get(at..at + cut.words.len()) != Some(cut.words.as_str()) {
+            return;
+        }
+        let mut put = false;
+        for (range, path) in &cut.pictures {
+            let standing = self.placed_chips(cx).iter().any(|place| place.path == *path);
+            if standing || !self.files.iter().any(|file| file.path == *path) || cut.words.get(range.clone()) != Some(inline_media::CHIP_WORDS) {
+                continue;
+            }
+            let token = InlineToken::new(inline_media::token_id(path), inline_media::CHIP_WORDS);
+            let place = at + range.start..at + range.end;
+            put |= self.composer.update(cx, |composer, cx| composer.replace_range_with_token(place, token, window, cx)).is_ok();
+        }
+        if put {
+            self.draft_edited = true;
+            self.draft_touch(cx);
+            cx.notify();
+        }
     }
 
     /// A file of the message that the box at `ix` changes was taken off (`edit_drop`): the words of the box say it no more. They are put back with the label of that file out of them, where the window

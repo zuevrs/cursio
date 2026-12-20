@@ -943,6 +943,9 @@ pub(crate) struct Recall {
     chips: Vec<(String, Vec<crate::scrollsave::SavedChip>)>,
     /// How many of the oldest messages of `said` come from the project's earlier sessions (`seed_older`) and are not this Thread's own: what this Thread said follows them.
     earlier: usize,
+    /// The chips that stood in the words of the field when the Thread was put back in its pane (`carry_over`), by where each stood in those words: the Thread that takes the place writes the same words
+    /// with the same chips in them (`restore_after_restart`), and it takes them out of this.
+    carried: Vec<crate::scrollsave::SavedChip>,
 }
 
 impl Recall {
