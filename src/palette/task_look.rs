@@ -125,7 +125,9 @@ impl Palette {
     /// The tasks were looked through for `typed`: the rows are made of what came, when it is the answer to what is typed still and what may be looked at did not change while it was read.
     fn looked_in_tasks(&mut self, typed: &str, stop: &Arc<AtomicBool>, found: Found, stamps: (u64, u64), cx: &mut Context<Self>) {
         let Some(look) = self.tasks_look.as_mut().filter(|look| Arc::ptr_eq(&look.stop, stop) && look.typed == typed) else { return };
-        if stamps.0 != stamps.1 {
+        // The stamp that is the same before and after a look says nothing of the middle of it: an account that was turned and turned back leaves the rows made under the other account, and the same stamp on both
+        // sides. A door that says which rights it judged by (`Found::stamp`) is held to them as well.
+        if stamps.0 != stamps.1 || found.stamp.is_some_and(|judged| judged != stamps.1) {
             // An assistant was let go of, or a Project taken back, while the tasks were read: nothing of this look is shown, and it is made again with the rights as they are now.
             self.tasks_look = None;
             self.look_in_tasks(cx);

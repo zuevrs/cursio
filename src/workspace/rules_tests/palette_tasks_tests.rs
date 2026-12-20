@@ -198,6 +198,25 @@ fn a_look_during_which_the_rights_changed_shows_nothing_of_what_it_found(cx: &mu
     assert!(second.contains("deploy the docs") && !second.contains("secret"), "{second}");
 }
 
+/// The rights were another's for a moment in the middle of a look and are as they were when it ends (an account turned and turned back): the stamp is the same on both sides of it, so that it cannot say
+/// anything of the middle, and what the look found is of the other rights. The look says which rights it judged by, and it is not shown for that; the words are looked for again with the rights as they are.
+#[gpui_kit::test]
+fn a_look_that_was_judged_by_other_rights_than_those_it_ends_under_shows_nothing_of_what_it_found(cx: &mut TestAppContext) {
+    let door = StandIn::new(vec![hit("task-1", "deploy the api to staging", Part::Assignment)]);
+    door.flickers_during_the_next_look(found_in(vec![hit("task-2", "deploy the key of the other account", Part::Assignment)]));
+    let (_guard, _handle, view) = open(cx, &door, "=deploy");
+    cx.executor().advance_clock(Duration::from_millis(250));
+    cx.run_until_parked();
+    let first = told(cx, &view);
+    assert_eq!(door.asked(), ["deploy"]);
+    assert!(!first.contains("other account") && first.contains("0 results"), "the look that was made by other rights is not shown, though the stamp is the one it was before:\n{first}");
+
+    rested(cx);
+    let second = told(cx, &view);
+    assert_eq!(door.asked(), ["deploy", "deploy"], "it is made again with the rights as they are");
+    assert!(second.contains("deploy the api to staging") && !second.contains("other account"), "{second}");
+}
+
 #[gpui_kit::test]
 fn the_prefix_is_in_the_help_and_nothing_else_of_the_help_changed(cx: &mut TestAppContext) {
     let door = StandIn::new(Vec::new());

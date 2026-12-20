@@ -30,6 +30,7 @@ use crate::assistants::record::Assistant;
 use crate::assistants::snapshot::Snapshot;
 use crate::assistants::store::Store;
 use crate::sessions::Product;
+use crate::task_find::hit::{Hit, Source};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -126,19 +127,61 @@ pub fn is_of_another_account(product: Product, folder: &str, file: &Path) -> boo
 
 /// `is_of_another_account` by the store in `base`; `own` says whether the person set a variable that moves the folder of the agent themselves.
 pub(super) fn is_of_another_account_in(base: &Path, product: Product, folder: &str, file: &Path, own: impl Fn(&str) -> bool) -> bool {
+    account_in_at(base, product, folder, own).is_some_and(|account| Kept::of(base.join(crate::accounts::product_slug(product)), &account).lies_with_another(file))
+}
+
+/// The account that `product` works on in `folder` (a record that tells none is asked of the account in use), by the name of the account's folder, empty where the agent is on its own login, as `Disk::account`
+/// says it and as `is_of_another_account` asks it: of the store and of what the window last heard of the projects, which waits for no disk. None where no account is told apart: the person set the folder of the
+/// agent, the agent has no accounts, or no store is asked (`store_of_the_window`).
+fn account_in(product: Product, folder: &str) -> Option<String> {
+    store_of_the_window().and_then(|base| account_in_at(&base, product, folder, folder_is_set))
+}
+
+/// `account_in` by the store in `base`; `own` says whether the person set a variable that moves the folder of the agent themselves.
+pub(super) fn account_in_at(base: &Path, product: Product, folder: &str, own: impl Fn(&str) -> bool) -> Option<String> {
     if crate::accounts::env_var(product).is_none() || !product.keeps_files() {
-        return false;
+        return None;
     }
     // What the person set is the folder of the agent whatever the store says: any variable that the card reads for it, as the lists of Threads do (`sessions::Homes::here_for`).
     if product.spec().config_env_vars.iter().any(|var| own(var)) {
-        return false;
+        return None;
     }
     let folder = (!folder.is_empty()).then(|| Path::new(folder));
     // The name of the account is the name of its folder, empty where the agent is on its own login, as `Disk::account` says it.
     let account = crate::accounts::active_env_kept(base, product, folder)
         .and_then(|(_, dir)| dir.file_name().map(|name| name.to_string_lossy().into_owned()))
         .unwrap_or_default();
-    Kept::of(base.join(crate::accounts::product_slug(product)), &account).lies_with_another(file)
+    Some(account)
+}
+
+/// The account that the agent of a task's row works on in the folder of its Thread, noted when the row is pressed and asked again when the window has the door's answer (`Workspace::task_opened`). The door judges
+/// the task again on a thread of its own and may wait for a disk, and the person can turn the account, or give the project one of its own, in that time: what it answered is then a Thread of the account that was
+/// left. The one question is asked on both sides of the wait and the two answers are compared, so a Thread that has no file to say whose it is (a task that only its record knows) is held to it too, and an account
+/// that was turned and turned back is the one that the row was pressed on.
+#[derive(Clone, Debug)]
+pub struct AccountAtPress {
+    product: Product,
+    folder: String,
+    account: Option<String>,
+}
+
+impl AccountAtPress {
+    /// The account of the agent of `hit` now, in the folder of the Thread that the row names, or in the folder of its Project where the row names no Thread. None where the row names no Thread and its agent is one
+    /// that Cursio has no sessions of.
+    pub fn of(hit: &Hit) -> Option<AccountAtPress> {
+        let (product, folder) = match &hit.source {
+            Source::Message(found) => (found.product, found.cwd.clone()),
+            Source::Thread { product, cwd, .. } => (*product, cwd.clone()),
+            Source::Nowhere => (product_of(&hit.executor.agent)?, hit.project.root.clone()),
+        };
+        let account = account_in(product, &folder);
+        Some(AccountAtPress { product, folder, account })
+    }
+
+    /// Whether the agent works on another account than the one the row was pressed on.
+    pub fn turned(&self) -> bool {
+        account_in(self.product, &self.folder) != self.account
+    }
 }
 
 /// The account in use of each agent whose Threads the window reads, as the store says it now: the folder of that account, None where the agent is on its own login. A read of the Threads is told by the same

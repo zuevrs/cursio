@@ -45,7 +45,10 @@ impl Door for Library {
         }
         let gated = Gated::read(&self.people, &self.tasks, &*self.ground);
         let query = Query::parse(typed, gated.people());
-        engine::search(&gated, index, &query, &self.limits, stop)
+        let mut found = engine::search(&gated, index, &query, &self.limits, stop);
+        // The rights that the rows were judged by, which a window that shows them compares with the stamp that it asks of the door after the look (`Found::stamp`).
+        found.stamp = Some(gated.stamp());
+        found
     }
 
     fn open(&self, hit: &Hit) -> Result<Source, Gone> {

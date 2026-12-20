@@ -154,6 +154,9 @@ pub struct Found {
     pub said: Said,
     /// How much was read to find them (`engine::Limits::looked`): what a limit is counted in, and what a test measures a look by.
     pub looked: usize,
+    /// What the rights that this look judged by add up to (`Tasks::stamp`, made of the same read), where the door says it. The rows are for those rights and for no others: a look that ends under other
+    /// rights than it was made under is shown to nobody, even where the stamp is the same on both sides of it, as it is when an account is turned and turned back in the middle of it.
+    pub stamp: Option<u64>,
 }
 
 /// Why a hit cannot be gone to now. The words say it for a person; none of them says what the task was.

@@ -1,11 +1,14 @@
 //! Whether the Thread of a message that the one search of the words listed lies with another account than the one that its agent works on now (`access::is_of_another_account_in`), which the window asks when a
 //! message is gone to and when Back would bring the search in front again, since what it holds of where the Threads are is as old as their last read. The accounts are stand-ins: a store and folders of a scratch
 //! place of the test's own, with a Thread kept in each. No agent is started, no account is signed in, the environment and the config of whoever runs the test are not read, and nothing is asked of the network.
-//! The three places a Thread can lie in are told apart one by one: the folder of an account, the login's own (no account's folder), and the login that the agent is back on after an account was in use.
+//! The three places a Thread can lie in are told apart one by one: the folder of an account, the login's own (no account's folder), and the login that the agent is back on after an account was in use. The last
+//! test asks the same question of the row of a task on both sides of the wait for the door (`AccountAtPress`).
 
-use super::access::{Disk, Ground, is_of_another_account_in};
+use super::access::{AccountAtPress, Disk, Ground, is_of_another_account_in};
 use crate::accounts;
 use crate::sessions::Product;
+use crate::task_find::hit::{Hit, Part, Source};
+use crate::testkit::task_find::stand_in::hit;
 use std::path::{Path, PathBuf};
 
 const NOW: i64 = 1_790_000_000;
@@ -162,4 +165,50 @@ fn nothing_is_turned_away_where_the_person_set_the_folder_of_the_agent_or_the_ag
     // A record that tells no folder is asked of the account in use.
     assert!(asked(Product::Claude, &stand.store, "", &|_| false));
     assert!(!is_of_another_account_in(&stand.store, Product::Claude, "", &stand.first, |_| false));
+}
+
+/// The account that a row is pressed on is the one that its agent works on in the folder of its Thread, asked again once the door has answered (`AccountAtPress`): it is turned when the two are not the same, and not
+/// when the account was turned and turned back. A task that only its record knows is asked in the folder of its Project, and the account of a Project that was given one of its own is that one whichever account is
+/// in use. An agent that has no accounts has none that is turned, and one that Cursio has no Threads of has none to ask.
+#[test]
+fn the_account_that_a_pressed_row_stands_on_is_turned_once_its_agent_works_on_another_in_the_folder_of_its_thread() {
+    let stand = Stand::new("pressed", Some("first"));
+    let _held = crate::testkit::accounts::accounts_dir_for_test(&stand.store);
+    let folder = stand.folder.to_string_lossy().into_owned();
+    let row = hit("task-1", "sweep the cache", Part::Assignment);
+    let thread = |product: Product| Hit { source: Source::Thread { product, id: "a1".to_string(), cwd: folder.clone(), title: "Sweep".to_string() }, ..row.clone() };
+    let record = Hit { project: crate::task_find::hit::Place { root: folder.clone(), ..row.project.clone() }, ..row.clone() };
+    let pressed = |row: &Hit| AccountAtPress::of(row).expect("the agent of the row has Threads that Cursio knows");
+    let (by_thread, by_record) = (pressed(&thread(Product::Claude)), pressed(&record));
+    assert!(!by_thread.turned() && !by_record.turned(), "nothing was turned since the rows were pressed");
+
+    // The account in use is turned to the second: the Thread that the row names and the Thread of a task that only its record knows are both of the account that was left.
+    stand.turn_to("second");
+    assert!(by_thread.turned(), "a Thread that the row names");
+    assert!(by_record.turned(), "a task that only its record knows");
+    // The row that is pressed now is on the account in use, and the answer for the first press is still late.
+    let on_the_second = pressed(&thread(Product::Claude));
+    assert!(!on_the_second.turned());
+    // Turned back before the door answered: the account is the one that the first row was pressed on, and not the one the second was.
+    stand.turn_to("first");
+    assert!(!by_thread.turned() && !by_record.turned(), "the account was turned and turned back");
+    assert!(on_the_second.turned(), "the row that was pressed on the second account is the one that is late now");
+
+    // A project that was given an account of its own is on that one whichever account is in use: turning the account in use does not turn it, and giving the project another does.
+    accounts::use_for_project_in(&stand.store, Product::Claude, &stand.folder, Some("first")).unwrap();
+    stand.turn_to("second");
+    let of_the_project = pressed(&thread(Product::Claude));
+    stand.turn_to("first");
+    assert!(!of_the_project.turned(), "the account in use moved, and the account of the project did not");
+    accounts::use_for_project_in(&stand.store, Product::Claude, &stand.folder, Some("second")).unwrap();
+    assert!(of_the_project.turned(), "the project was given another account");
+    accounts::use_for_project_in(&stand.store, Product::Claude, &stand.folder, None).unwrap();
+    assert!(!of_the_project.turned(), "the project is on the account in use again, which is the one that it was pressed on");
+
+    // An agent that has no accounts is on none, whatever is done to the store; one that Cursio has no Threads of has no account to ask, and its rows are not held to one.
+    let without = pressed(&thread(Product::Antigravity));
+    stand.turn_to("second");
+    assert!(!without.turned());
+    let stranger = Hit { executor: crate::task_find::hit::Executor { agent: "no-such-agent".to_string(), ..row.executor.clone() }, ..record.clone() };
+    assert!(AccountAtPress::of(&stranger).is_none());
 }

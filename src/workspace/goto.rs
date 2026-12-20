@@ -941,29 +941,33 @@ impl Workspace {
     /// Goes to what a task of an assistant points to, that the one search found (`=`): the Thread that did the task, at the message that said the words where the index of the words knows which it is.
     /// The door that found the task judges it again first (`Tasks::open`): a task that may not be looked at now is said so in a line, and no other Thread is opened in its place. The Thread is then
     /// opened as a found message is (`open_found_words`), but its account is not asked again of the scope of the search, which has it as of the last read of the Threads: a pane that has it comes to
-    /// the front as it is, and what stands in the field of any pane is left alone.
+    /// the front as it is, and what stands in the field of any pane is left alone. The door answers after a while, so the account that the Thread works on is noted as the row is pressed and asked again
+    /// when the answer comes (`task_opened`).
     pub(super) fn open_found_task(&mut self, hit: &crate::task_find::hit::Hit, own_screen: bool, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(door) = self.goto.tasks.clone() else {
             cx.emit(WorkspaceEvent::Tell(crate::task_find::words::no_door().to_string()));
             return;
         };
+        // Where the person is as the row is pressed, and the account of its Thread: the door answers after a while, and the answer takes them nowhere if they have gone on or the account was turned (`task_opened`).
+        let pressed = Pressed { at: self.tabs.get(self.active).map(|tab| (tab.id, tab.focused)), on: crate::assistant_find::access::AccountAtPress::of(hit) };
         let hit = hit.clone();
-        // Where the person is as the row is pressed: the door answers after a while, and the answer takes them nowhere if they have gone on (`task_opened`).
-        let pressed_in = self.tabs.get(self.active).map(|tab| (tab.id, tab.focused));
         cx.spawn_in(window, async move |this, cx| {
             let opened = cx.background_executor().spawn(async move { door.open(&hit) }).await;
-            let _ = this.update_in(cx, |this, window, cx| this.task_opened(opened, pressed_in, own_screen, beside, window, cx));
+            let _ = this.update_in(cx, |this, window, cx| this.task_opened(opened, pressed, own_screen, beside, window, cx));
         })
         .detach();
     }
 
     /// The door has judged the task again: the Thread opens where it says, or a line says why not. A person who has gone on since the row was pressed (to another tab or pane) is not taken from it by a
-    /// late answer, which would take the keyboard into another Thread with their words still to be typed: a line says that nothing was opened. The way back is kept by what opens the Thread
-    /// (`open_found_message`, `resume_found`), as it is for any result of the search; a task that was refused moved nobody, so it keeps nothing.
+    /// late answer, which would take the keyboard into another Thread with their words still to be typed: a line says that nothing was opened. Nor is a Thread opened when the account that its agent works
+    /// on was turned since the row was pressed (`AccountAtPress`), for the door judged the task before that and what it answers is a Thread of the account that was left: the line is the one for a Thread that
+    /// this window does not look through, and the Threads and their words are read again at the next look, which finds the tasks of the account now in use. An account that was turned and turned back is the one
+    /// that the row was pressed on, and the Thread is opened. The way back is kept by what opens the Thread (`open_found_message`, `resume_found`), as it is for any result of the search; a task that was
+    /// refused moved nobody, so it keeps nothing.
     fn task_opened(
         &mut self,
         opened: Result<crate::task_find::hit::Source, crate::task_find::hit::Gone>,
-        pressed_in: Option<(u64, PaneId)>,
+        pressed: Pressed,
         own_screen: bool,
         beside: bool,
         window: &mut Window,
@@ -971,8 +975,14 @@ impl Workspace {
     ) {
         use crate::task_find::hit::{Gone, Source};
         let now = self.tabs.get(self.active).map(|tab| (tab.id, tab.focused));
-        if now != pressed_in {
+        if now != pressed.at {
             cx.emit(WorkspaceEvent::Tell(crate::task_find::words::moved_on().to_string()));
+            return;
+        }
+        if matches!(opened, Ok(Source::Message(_) | Source::Thread { .. })) && pressed.on.is_some_and(|on| on.turned()) {
+            self.goto.words_stale();
+            self.goto.forget_sessions();
+            cx.emit(WorkspaceEvent::Tell(not_looked_through()));
             return;
         }
         let gone = match opened {
@@ -1001,6 +1011,13 @@ impl Workspace {
         }
         self.session_taken_up(&key, cx);
     }
+}
+
+/// What a press on the row of a task keeps until the door of the tasks has answered (`Workspace::open_found_task`): where the person was, as the tab and the pane that had the keyboard, and the account that the
+/// Thread of the row works on. None where the account cannot be asked of the row (the agent has no Threads that Cursio knows).
+struct Pressed {
+    at: Option<(u64, PaneId)>,
+    on: Option<crate::assistant_find::access::AccountAtPress>,
 }
 
 /// What a line says of a Thread that the search listed and that this window does not look through now: the project was taken out of the lists, or the account that is in use is another's.
@@ -1254,4 +1271,8 @@ mod goto_return_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "goto_late_answer_tests.rs"]
 mod goto_late_answer_tests;
+// A task that the door of the tasks answers for after the account that its Thread works on was turned (or turned and turned back): nothing is opened for the account that was left, and the search asked again goes to the account in use.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "goto_task_account_tests.rs"]
+mod goto_task_account_tests;
 

@@ -136,7 +136,7 @@ fn a_thread(folder: &Path, product: Product, native: &str, asked: &str, said: &s
 }
 
 /// What the palette makes of a look (`palette/task_look.rs`) on a thread that is not the window's: the stamp is read before the look and after it, and the rows are shown only where the two are
-/// the same. `during` is a change that comes in while the look is made.
+/// the same and are the stamp of the rights that the look says it judged by (`Found::stamp`). `during` is a change that comes in while the look is made.
 fn look(door: &Arc<dyn Tasks>, threads: &Index, during: impl FnOnce() + Send) -> Option<(Found, u64)> {
     std::thread::scope(|scope| {
         scope
@@ -144,7 +144,8 @@ fn look(door: &Arc<dyn Tasks>, threads: &Index, during: impl FnOnce() + Send) ->
                 let before = door.stamp();
                 let found = door.find("tokenizer", Some(threads), &AtomicBool::new(false));
                 during();
-                (door.stamp() == before).then_some((found, before))
+                let after = door.stamp();
+                (after == before && found.stamp.is_none_or(|judged| judged == after)).then_some((found, before))
             })
             .join()
             .expect("the look")

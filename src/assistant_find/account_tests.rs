@@ -40,12 +40,14 @@ fn who(agent: &str, account: &str) -> Identity {
     Identity { host: String::new(), agent: agent.into(), account: account.into() }
 }
 
-/// What a window makes of a look (`palette/task_look.rs`): the stamp is read before it and after it, and the rows are shown only where the two are the same. `during` is what comes in while the look is made.
+/// What a window makes of a look (`palette/task_look.rs`): the stamp is read before it and after it, and the rows are shown only where the two are the same and are the stamp of the rights that the look says it
+/// judged by (`Found::stamp`). `during` is what comes in while the look is made.
 fn pending(library: &Library, threads: &Index, typed: &str, during: impl FnOnce()) -> Option<Found> {
     let before = library.stamp();
     let found = library.find(typed, Some(threads), &AtomicBool::new(false));
     during();
-    (library.stamp() == before).then_some(found)
+    let after = library.stamp();
+    (after == before && found.stamp.is_none_or(|judged| judged == after)).then_some(found)
 }
 
 #[test]
@@ -126,6 +128,42 @@ fn a_look_in_which_the_account_moved_is_not_shown_and_a_row_that_was_given_is_no
     // The account is back, and the same row is gone to again: nothing was taken from it for good.
     world.ground.sign_in("claude", "work");
     assert_eq!(library.open(&row), Ok(row.source.clone()));
+}
+
+/// The account is turned as a look begins and turned back before it ends: the stamp is the same on both sides of the look, though what it found is of the other account. The look says which rights it judged
+/// by (`Found::stamp`), so that a window can tell that it was made under other rights than those it ends under, and shows nothing of it.
+#[test]
+fn a_look_made_while_the_account_was_another_s_says_which_rights_it_judged_by_though_the_account_is_back_when_it_ends() {
+    let mut world = world_of_agents("find-flicker");
+    let app = world.folder("app");
+    let mira = world.personal("Mira", &[&app]);
+    let on_work = world.add(Spec::new(&mira, &app).title("Review the parser").account("work").child("thr-work"));
+    let on_private = world.add(Spec::new(&mira, &app).title("Review the parser").account("private").child("thr-private"));
+    let threads = index(vec![
+        kept_by(&world, "work", "thr-work", "A race in the tokenizer of work."),
+        kept_by(&world, "private", "thr-private", "A race in the tokenizer of private."),
+    ]);
+    world.ground.sign_in("claude", "private");
+    let library = world.library();
+    let of_private = library.stamp();
+    world.ground.sign_in("claude", "work");
+    let in_use = library.stamp();
+    assert_ne!(of_private, in_use, "the rights are not the same for the two accounts");
+
+    // A look that nothing moved in says the rights that are in use, and is shown.
+    let steady = pending(&library, &threads, "tokenizer", || {}).expect("nothing moved during the look");
+    assert_eq!(tasks_of(&steady), vec![on_work.to_string()]);
+    assert_eq!(steady.stamp, Some(in_use));
+
+    // The account is `private` for the middle of a look and `work` again as it ends: the stamp is the same before and after, and what was found is of `private`.
+    let before = library.stamp();
+    world.ground.sign_in("claude", "private");
+    let flickered = library.find("tokenizer", Some(&threads), &AtomicBool::new(false));
+    world.ground.sign_in("claude", "work");
+    assert_eq!(library.stamp(), before, "the stamp cannot tell that the account was turned and turned back");
+    assert_eq!(tasks_of(&flickered), vec![on_private.to_string()], "what the look found is of the account that was in use in the middle of it");
+    assert_eq!(flickered.stamp, Some(of_private), "and the look says so: it is not the stamp of the rights in use, so a window does not show it");
+    assert_ne!(flickered.stamp, Some(library.stamp()));
 }
 
 #[test]
