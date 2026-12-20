@@ -90,3 +90,13 @@ fn a_page_that_was_loaded_again_is_told_of_by_the_tab_that_it_is_of() {
     let down = THE_PANE.split("web::Event::Down { why } => {\n").nth(1).expect("the end of the web view is heard").split("\n            }\n").next().expect("the arm ends");
     assert!(down.contains("crashed_words()"), "the end of the web view takes back what the foot said of a page that was loaded again: {down}");
 }
+
+#[test]
+fn a_page_that_was_loaded_again_leaves_what_was_typed_in_the_address_field_alone_and_sends_no_address() {
+    // What a person typed in the address field and did not send is theirs: the window hears that a page was loaded again as words in the foot and does no more. No address is written to the field or sent to a page from that arm, so
+    // a navigation that was not submitted is never made by it, and what the page is taken to is the page's own memory (`Going`) and not the window's.
+    let arm = THE_PANE.split("web::Event::Crashed { tab } => {\n").nth(1).expect("the arm reads the tab of the page that stopped").split("\n            }\n").next().expect("the arm ends");
+    for touched in ["field", "native_navigate", "native_send", "native_blank_address", "browser_go", "browser_navigate_url", "browser_edit_address", "host.go", "Go::"] {
+        assert!(!arm.contains(touched), "the hearing of a page that was loaded again must not touch `{touched}`: {arm}");
+    }
+}

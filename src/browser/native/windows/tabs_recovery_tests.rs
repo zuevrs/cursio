@@ -1,6 +1,8 @@
 //! Where a tab comes back when the browser process of the runtime ends before its page has said where it is (`Tab::lose`, `Tabs::mend`). The pages that a layout kept are made a moment before the browser process can end,
-//! and a page that is made again has loaded nothing yet, so neither has said an address: the tab is where it was last opened or sent, and what a page said wins over what it was asked.
+//! and a page that is made again has loaded nothing yet, so neither has said an address: the tab is where it was last opened or sent, and what a page said wins over what it was asked. An address that a person typed and sent
+//! to a page that is at its blank page has not been said by the page either: the tab is bound for it all the same, until the page says that it is at an address, or the person stops it.
 
+use super::super::nav::{self, Browse, Going};
 use super::*;
 
 /// What the pages did, in order, in one log.
@@ -14,17 +16,51 @@ fn lines(log: &Log) -> Vec<String> {
     log.borrow_mut().drain(..).collect()
 }
 
-/// A page that writes what it is asked in the log, and says where it is only where the test gives it an address (a document that committed in it).
+/// A page that writes what it is asked in the log, and says where it is only where the test gives it an address (a document that committed in it). A page that keeps where it was taken (`remembering`) keeps it as the
+/// system's own page does (`Going`, which `nav::go` writes to as the page is asked for an address, or to be at one), and says where it is by that: what it says is then for the test to give (`says`).
 struct Page {
     name: &'static str,
     log: Log,
     at: RefCell<Option<String>>,
+    going: Option<RefCell<Going>>,
 }
 
 impl Page {
     fn said(&self, line: String) -> Result<(), String> {
         self.log.borrow_mut().push(format!("{} {line}", self.name));
         Ok(())
+    }
+
+    /// The system says that a document of `uri` committed in this page, which keeps where it was taken.
+    fn says(&self, uri: &str) {
+        self.going.as_ref().expect("a page that keeps where it was taken").borrow_mut().is_at(uri);
+    }
+}
+
+/// The calls that the system's page makes on its web view, written in the log.
+impl Browse for Page {
+    fn navigate(&self, url: &str) -> Result<(), String> {
+        self.said(format!("navigate {url}"))
+    }
+
+    fn back(&self) -> Result<(), String> {
+        self.said("back".to_string())
+    }
+
+    fn forward(&self) -> Result<(), String> {
+        self.said("forward".to_string())
+    }
+
+    fn reload(&self) -> Result<(), String> {
+        self.said("reload".to_string())
+    }
+
+    fn hard_reload(&self) -> Result<(), String> {
+        self.said("hard reload".to_string())
+    }
+
+    fn stop(&self) -> Result<(), String> {
+        self.said("stop".to_string())
     }
 }
 
@@ -49,12 +85,20 @@ impl Made for Page {
         self.said("focus".to_string())
     }
 
+    /// An address is gone to as the system's page goes to one (`Web::load`: `nav::go`) where the page keeps where it was taken, and is written as it was asked otherwise.
     fn load(&self, load: &Load) -> Result<(), String> {
-        self.said(format!("load {load:?}"))
+        match (&self.going, load) {
+            (Some(going), Load::Url(url)) => nav::go(self, going, &Go::Url(url.clone())),
+            _ => self.said(format!("load {load:?}")),
+        }
     }
 
+    /// An address, a stop and a step are asked of the web view as the system's page does it (`Web::ask`: `nav::go`) where the page keeps where it was taken, and are written as they were asked otherwise.
     fn ask(&self, ask: &Ask) -> Result<(), String> {
-        self.said(format!("ask {ask:?}"))
+        match (&self.going, ask) {
+            (Some(going), Ask::Go(to)) => nav::go(self, going, to),
+            _ => self.said(format!("ask {ask:?}")),
+        }
     }
 
     fn inspect(&self) -> Result<(), String> {
@@ -65,8 +109,11 @@ impl Made for Page {
         self.said("clear_data".to_string())
     }
 
-    /// Nothing where the test gave the page no address, its blank page where it is a document that no page is taken to, and the address where it is one.
+    /// What the page keeps of where it was taken, where it keeps it. Nothing where the test gave the page no address, its blank page where it is a document that no page is taken to, and the address where it is one.
     fn address(&self) -> Whereabouts {
+        if let Some(going) = &self.going {
+            return going.borrow().whereabouts();
+        }
         match self.at.borrow().clone() {
             None => Whereabouts::Unsaid,
             Some(at) => match Load::of(&at) {
@@ -92,7 +139,12 @@ impl Pointed for Page {
 }
 
 fn page(name: &'static str, log: &Log) -> Rc<Page> {
-    Rc::new(Page { name, log: log.clone(), at: RefCell::new(None) })
+    Rc::new(Page { name, log: log.clone(), at: RefCell::new(None), going: None })
+}
+
+/// A page that keeps where it was taken, as the system's page does, and has been nowhere.
+fn remembering(name: &'static str, log: &Log) -> Rc<Page> {
+    Rc::new(Page { name, log: log.clone(), at: RefCell::new(None), going: Some(RefCell::new(Going::default())) })
 }
 
 /// A page that says that a document of `at` committed in it.
@@ -286,4 +338,102 @@ fn a_page_that_went_back_to_its_blank_page_is_made_blank_whatever_the_tab_was_op
         assert_eq!(lines(&log), [format!("{name} show false"), format!("{name} load Blank")], "{name}");
         tab.lose();
     }
+}
+
+/// An address that a person typed and sent.
+const TYPED: &str = "https://typed.example/page?q=1";
+
+#[test]
+fn an_address_that_was_typed_and_sent_before_it_committed_is_where_the_tab_in_front_comes_back_between_two_neighbours_and_with_its_zoom() {
+    let (log, ground) = (new_log(), Rc::new(Ground::default()));
+    let tabs = Tabs::new(ground.clone() as Rc<dyn System>, Rc::new(Seat), pads(3));
+    // Three tabs in a row. The first and the last are at addresses that committed. The one between them is a blank page, in front and zoomed, that the person typed an address in and sent.
+    tabs.open(1, "https://one.example/").expect("opened");
+    tabs.open(2, "").expect("opened");
+    tabs.open(3, "https://three.example/").expect("opened");
+    tabs.select(2);
+    tabs.ask(2, Ask::Zoom(1.5));
+    let mut pages = ["p1", "p2", "p3"].map(|name| remembering(name, &log));
+    for (which, page) in pages.iter().enumerate() {
+        assert!(ground.answer(which, came(page)).is_some(), "{}", page.name);
+    }
+    assert_eq!(tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())), Ok(()));
+    for (page, at) in pages.iter().zip(["https://one.example/", "about:blank", "https://three.example/"]) {
+        page.says(at);
+    }
+    lines(&log);
+    tabs.ask(2, Ask::Go(Go::Url(format!("  {TYPED}  "))));
+    assert_eq!(lines(&log), [format!("p2 navigate {TYPED}")], "the address is sent to the page in front and to no other");
+    // The browser process ends before the address commits; again after the pages that were made in its place loaded what they were taken to and said nothing; and a third time once the typed address has committed.
+    for (round, names) in [["a1", "b1", "c1"], ["a2", "b2", "c2"], ["a3", "b3", "c3"]].into_iter().enumerate() {
+        ground.ended.set(true);
+        assert_eq!(tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())), Ok(()), "round {round}");
+        lines(&log);
+        let base = 3 * (round + 1);
+        assert_eq!(ground.tabs.borrow()[base..].to_vec(), [1, 2, 3], "round {round}: a page is asked for again for each tab, in their order");
+        pages = names.map(|name| remembering(name, &log));
+        for (which, page) in pages.iter().enumerate() {
+            assert!(ground.answer(base + which, came(page)).is_some(), "round {round}: {}", page.name);
+        }
+        assert_eq!(
+            lines(&log),
+            [
+                format!("{} show false", names[0]),
+                format!("{} navigate https://one.example/", names[0]),
+                format!("{} show false", names[1]),
+                format!("{} navigate {TYPED}", names[1]),
+                format!("{} ask Zoom(1.5)", names[1]),
+                format!("{} show false", names[2]),
+                format!("{} navigate https://three.example/", names[2]),
+            ],
+            "round {round}: the tab between the others comes back at the address that was typed and sent, and not blank, with its zoom; its neighbours come back at their own addresses"
+        );
+        assert_eq!(tabs.place(1.0, standard(), &mut || Err("no surface is needed".to_string())), Ok(()), "round {round}");
+        let placed = lines(&log);
+        let shown: Vec<&String> = placed.iter().filter(|line| line.ends_with("show true")).collect();
+        assert_eq!(shown, [&format!("{} show true", names[1])], "round {round}: the tab that was in front is in front, and no other page is shown: {placed:?}");
+        assert!(tabs.is_front(2), "round {round}");
+        if round == 1 {
+            pages[1].says(TYPED);
+        }
+    }
+    assert_eq!(ground.restarts.get(), 3, "each end made the environment again once");
+}
+
+#[test]
+fn an_address_that_was_stopped_or_that_no_page_may_be_gone_to_is_not_where_a_tab_comes_back_and_what_the_page_said_is() {
+    let log = new_log();
+    // The address that was typed and sent was stopped before it committed: the blank page that it was typed over is where the tab comes back.
+    let stopped = Tab::new(1, Load::Blank);
+    let over = remembering("s1", &log);
+    stopped.made(came(&over));
+    over.says("about:blank");
+    stopped.ask(Ask::Go(Go::Url(TYPED.to_string())));
+    stopped.ask(Ask::Go(Go::Stop));
+    stopped.lose();
+    lines(&log);
+    stopped.made(came(&remembering("s2", &log)));
+    assert_eq!(lines(&log), ["s2 show false", "s2 load Blank"], "an address that was stopped is not sent again");
+    // An address that no page may go to was never sent.
+    let refused = Tab::new(2, Load::Blank);
+    let over = remembering("r1", &log);
+    refused.made(came(&over));
+    over.says("about:blank");
+    for none in ["file:///C:/Windows/win.ini", "javascript:alert(1)", "https://user@elsewhere.example/"] {
+        refused.ask(Ask::Go(Go::Url(none.to_string())));
+    }
+    refused.lose();
+    lines(&log);
+    refused.made(came(&remembering("r2", &log)));
+    assert_eq!(lines(&log), ["r2 show false", "r2 load Blank"], "an address that a page may not go to is not where the tab is");
+    // The page said where it was before the address was typed, and the address did not commit: the tab comes back where the page was.
+    let said = Tab::new(3, Load::Blank);
+    let over = remembering("d1", &log);
+    said.made(came(&over));
+    over.says("https://reached.example/");
+    said.ask(Ask::Go(Go::Url(TYPED.to_string())));
+    said.lose();
+    lines(&log);
+    said.made(came(&remembering("d2", &log)));
+    assert_eq!(lines(&log), ["d2 show false", "d2 navigate https://reached.example/"], "what the page said wins over the address that it was sent to after");
 }

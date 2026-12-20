@@ -33,7 +33,10 @@
 //! by a reload, which a form that was sent could be sent again by; the blank page is loaded again), and the window is told (`Event::Crashed`). The browser process
 //! (`Process::Browser`) ends every page of the environment at once, and the environment with them: the pages are made again in a new one, each tab at the address where its page was (`Going::address`, the address that the
 //! system said last: it follows a page that did not load, and it does not follow a download or a cancel: measured; a page that has gone back to its blank page is at none, and one that was made again and has said nothing
-//! yet leaves the tab where it was), which the tabs do when the window next places them (`Tabs::mend`). Neither is done for ever
+//! yet leaves the tab where it was), which the tabs do when the window next places them (`Tabs::mend`). An address that the page was told to go to and has not reached (`Going::sent_to`: typed over its blank page and sent, or
+//! the one that the page was opened at) is where the page is bound for until it says that it is at an address, the person stops it, or goes back or forward: a page that is at no address (nothing said yet, or its blank page)
+//! is taken to it when its process ends, and its tab comes back at it when the browser process does (`Going::address`, `Going::whereabouts`), and not at its blank page or by a reload of it, which would lose what was sent. An
+//! address that the page said it is at still wins over one that it was sent to after, and an address that was stopped or that no page may be gone to is not one that a page is taken to. Neither is done for ever
 //! (`Mends`: three times in a minute): a page whose process ends a fourth time within the minute is left as it is, and a browser that ends a fourth time is not made again, which is the end of the web view
 //! (`Event::Down`). A page that does not answer and the other processes (the helpers, the graphics process, a plug-in) are left to the system, which goes on by itself, or whose page is only busy.
 
@@ -42,6 +45,7 @@ use super::super::model::{Navigation, Place, Refusal, allowed_page, navigation};
 pub(super) use super::super::model::window_refusal;
 use super::read::Reading;
 use super::web::its;
+use std::cell::RefCell;
 use std::time::{Duration, Instant};
 use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -114,22 +118,39 @@ impl Browse for ICoreWebView2 {
     }
 }
 
-/// A tab is told to go: the page does it, or does nothing where the address is not one that a page may go to.
-pub(super) fn go(page: &dyn Browse, to: &Go) -> Result<(), String> {
+/// A tab is told to go: the page does it, or does nothing where the address is not one that a page may go to. An address that the page took is the one that it is bound for (`Going::sent_to`) until it says that it is at an
+/// address; a stop of the page, and a step back or forward that it took, take that away: the person asked for another page than the one that was on its way. A call that the page refuses changes nothing of what it is bound for.
+pub(super) fn go(page: &dyn Browse, going: &RefCell<Going>, to: &Go) -> Result<(), String> {
     match to {
-        Go::Url(url) if allowed_page(url) => page.navigate(url.trim()),
+        Go::Url(url) if allowed_page(url) => {
+            page.navigate(url.trim())?;
+            going.borrow_mut().sent_to(url);
+            Ok(())
+        }
         Go::Url(_) => Ok(()),
-        Go::Back => page.back(),
-        Go::Forward => page.forward(),
+        Go::Back => {
+            page.back()?;
+            going.borrow_mut().no_longer_bound();
+            Ok(())
+        }
+        Go::Forward => {
+            page.forward()?;
+            going.borrow_mut().no_longer_bound();
+            Ok(())
+        }
         Go::Reload => page.reload(),
         Go::HardReload => page.hard_reload(),
-        Go::Stop => page.stop(),
+        Go::Stop => {
+            page.stop()?;
+            going.borrow_mut().no_longer_bound();
+            Ok(())
+        }
     }
 }
 
-/// A page whose process ended is brought back to where it was. A page that was at an address (`Going::address`) is told to go to that address, a request for it and for nothing else: a reload is the request that the
-/// page's last document was made by, so for a page that a form that was sent had made it may send the form again (what the system does there is not measured), and a request that was asked for once must not be made a
-/// second time by no one's asking. A page that was at no address (its own blank page, which no request made) is loaded again, which asks nothing of the web.
+/// A page whose process ended is brought back to where it was. A page that was at an address, or was bound for one that it had not reached (`Going::address`), is told to go to that address, a request for it and for nothing
+/// else: a reload is the request that the page's last document was made by, so for a page that a form that was sent had made it may send the form again (what the system does there is not measured), and a request that was
+/// asked for once must not be made a second time by no one's asking. A page that was at no address and was sent to none (its own blank page, which no request made) is loaded again, which asks nothing of the web.
 pub(super) fn come_back(page: &dyn Browse, address: Option<&str>) -> Result<(), String> {
     match address {
         Some(address) => page.navigate(address),
@@ -150,7 +171,8 @@ pub(super) struct Told {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) enum Whereabouts {
     /// Nothing yet: no document that is a place for a page has committed in the page since it was made. A page is here from when it is made, the first time or again in place of one that ended, until what it loads has
-    /// committed, and the tab is where it was last opened or sent meanwhile (`Tab::lose`).
+    /// committed, and the tab is where it was last opened or sent meanwhile (`Tab::lose`). A page that is at its blank page, and was told to go to an address that has not committed, is here as well (`Going::whereabouts`):
+    /// what it says of where it is is the document that it is leaving.
     #[default]
     Unsaid,
     /// The tab's own blank page, as the system said it (`about:blank`, or the `data:` document that it names the page by): a page that is here is at no place that it could be taken to again, whatever it was at before.
@@ -168,6 +190,11 @@ pub(super) struct Going {
     blank: Option<String>,
     /// Where the page is, as the system last said it (`is_at`): the address that a page that is made again is taken to.
     at: Whereabouts,
+    /// The address that the page was last told to go to (`sent_to`) and that no document of the web has said it is at since: where the page is bound for, which is where a page that is at no address is taken if its process
+    /// ends before that (`address`) and where its tab comes back if its browser process does (`whereabouts`). A page that says it is at an address (`is_at`), a stop of the page and a step back or forward (`no_longer_bound`)
+    /// take it away. The blank page does not: the system says it at the start of a tab, and a tab that is sent from it may hear that after it was sent. A navigation that ends with no document (a download that is
+    /// refused) leaves it: the page is taken there again, and it ends the same way.
+    sent: Option<String>,
     /// The times that the page was loaded again after its process ended (`may_reload`).
     reloads: Mends,
     /// What the window was told of the page, and what the events say of it that the page does not (row 18, `read`).
@@ -186,20 +213,36 @@ impl Going {
     pub(super) fn is_at(&mut self, uri: &str) {
         if allowed_page(uri) {
             self.at = Whereabouts::Address(uri.trim().to_string());
+            self.sent = None;
         } else if uri == "about:blank" || self.blank.as_deref() == Some(uri) {
             self.at = Whereabouts::Blank;
         }
     }
 
-    /// What the system has said of where the page is.
-    pub(super) fn whereabouts(&self) -> Whereabouts {
-        self.at.clone()
+    /// The page was told to go to `url`, an address that a page may go to, and it did not refuse (`go`): it is bound for it, in place of the one that it was bound for before, until it says that it is at an address.
+    pub(super) fn sent_to(&mut self, url: &str) {
+        self.sent = Some(url.trim().to_string());
     }
 
-    /// Where the page is, where that is a place that a page may be taken to: nothing where it is at its blank page or has said nothing yet.
+    /// The page was stopped, or took a step back or forward: whatever it was told to go to is not what the person is waiting for now.
+    pub(super) fn no_longer_bound(&mut self) {
+        self.sent = None;
+    }
+
+    /// What the system has said of where the page is, and, where it has said no place that a page could be taken to again (nothing yet, or the blank page that the page is leaving), the address that the page was sent to and
+    /// has not reached: what a page that is made again in its place is taken to (`Tab::lose`). What the page said of an address that it is at wins over what it was sent to, as it does for the tab.
+    pub(super) fn whereabouts(&self) -> Whereabouts {
+        match (&self.at, &self.sent) {
+            (Whereabouts::Unsaid | Whereabouts::Blank, Some(sent)) => Whereabouts::Address(sent.clone()),
+            _ => self.at.clone(),
+        }
+    }
+
+    /// Where a page whose process ended is taken (`come_back`): the address that it is at, where that is a place that a page may be taken to, and else the one that it was sent to and has not reached. Nothing where it is at its
+    /// blank page, or has said nothing, and was sent nowhere.
     pub(super) fn address(&self) -> Option<String> {
-        match &self.at {
-            Whereabouts::Address(at) => Some(at.clone()),
+        match self.whereabouts() {
+            Whereabouts::Address(at) => Some(at),
             Whereabouts::Unsaid | Whereabouts::Blank => None,
         }
     }
@@ -402,6 +445,11 @@ mod tests {
         }
     }
 
+    /// `go` for a page that has been nowhere: what it asks of the page is all that these tests look at.
+    fn go_new(page: &Calls, to: &Go) -> Result<(), String> {
+        go(page, &RefCell::new(Going::default()), to)
+    }
+
     #[test]
     fn each_word_of_go_is_one_call_of_the_page() {
         let page = Calls::default();
@@ -414,7 +462,7 @@ mod tests {
             (Go::HardReload, "reload with no cache"),
             (Go::Stop, "stop"),
         ] {
-            assert_eq!(go(&page, &to), Ok(()), "{to:?}");
+            assert_eq!(go_new(&page, &to), Ok(()), "{to:?}");
             assert_eq!(page.lines(), [call], "{to:?}");
         }
     }
@@ -422,7 +470,7 @@ mod tests {
     #[test]
     fn the_address_that_a_page_goes_to_is_the_one_typed_with_no_space_round_it() {
         let page = Calls::default();
-        assert_eq!(go(&page, &Go::Url("  http://example.com/x  ".to_string())), Ok(()));
+        assert_eq!(go_new(&page, &Go::Url("  http://example.com/x  ".to_string())), Ok(()));
         assert_eq!(page.lines(), ["navigate http://example.com/x"]);
     }
 
@@ -430,7 +478,7 @@ mod tests {
     fn an_address_that_is_no_page_of_the_web_is_not_gone_to_and_is_no_failure() {
         let page = Calls::default();
         for none in ["", "   ", "about:blank", "file:///C:/Windows/win.ini", "javascript:alert(1)", "data:text/html,<b>x</b>", "https://user@elsewhere.example/", "ftp://example.com/", "edge://settings", "example.com"] {
-            assert_eq!(go(&page, &Go::Url(none.to_string())), Ok(()), "{none:?}: the page stays as it is");
+            assert_eq!(go_new(&page, &Go::Url(none.to_string())), Ok(()), "{none:?}: the page stays as it is");
         }
         assert!(page.lines().is_empty(), "no call was made for an address that a page may not go to");
     }
@@ -440,9 +488,81 @@ mod tests {
         let page = Calls::default();
         page.refuses.set(true);
         for to in [Go::Url("https://example.com/".to_string()), Go::Back, Go::Forward, Go::Reload, Go::HardReload, Go::Stop] {
-            assert_eq!(go(&page, &to), Err("the web view is closing".to_string()), "{to:?}");
+            assert_eq!(go_new(&page, &to), Err("the web view is closing".to_string()), "{to:?}");
             assert_eq!(page.lines().len(), 1, "{to:?}: one call");
         }
+    }
+
+    /// An address that a person typed and sent.
+    const TYPED: &str = "https://typed.example/a?b=c";
+
+    /// Where a page whose process ends is taken (`Going::address`), and where its tab comes back when its browser process ends (`Going::whereabouts`).
+    fn bound_for(going: &RefCell<Going>) -> (Option<String>, Whereabouts) {
+        (going.borrow().address(), going.borrow().whereabouts())
+    }
+
+    #[test]
+    fn an_address_that_a_page_was_sent_to_from_its_blank_page_is_where_it_is_bound_for_until_it_says_that_it_is_at_an_address() {
+        let (page, going) = (Calls::default(), RefCell::new(Going::default()));
+        // A page that says nothing yet is bound for the address that it is sent to, with no space round it.
+        assert_eq!(go(&page, &going, &Go::Url(format!("  {TYPED}  "))), Ok(()));
+        assert_eq!(page.lines(), [format!("navigate {TYPED}")]);
+        assert_eq!(bound_for(&going), (Some(TYPED.to_string()), Whereabouts::Address(TYPED.to_string())), "a page that has said nothing");
+        // A tab's blank page, which the system says at the start of a tab and may say after an address was sent, is not where the page is bound for.
+        going.borrow_mut().is_at("about:blank");
+        assert_eq!(bound_for(&going), (Some(TYPED.to_string()), Whereabouts::Address(TYPED.to_string())), "a page that is at its blank page and was sent to an address that has not committed");
+        // The last address that the page was sent to is the one that it is bound for.
+        assert_eq!(go(&page, &going, &Go::Url("https://after.example/".to_string())), Ok(()));
+        assert_eq!(going.borrow().address().as_deref(), Some("https://after.example/"));
+        // A document of the web that says where it is takes the page's own say over what it was sent to; the blank page that is said again later does not take the address that it was sent to back.
+        going.borrow_mut().is_at("https://after.example/");
+        going.borrow_mut().is_at("about:blank");
+        assert_eq!(bound_for(&going), (None, Whereabouts::Blank), "the page reached its address and went back to its blank page: it is bound for nothing");
+    }
+
+    #[test]
+    fn what_a_page_said_that_it_is_at_wins_over_what_it_was_sent_to_after() {
+        let (page, going) = (Calls::default(), RefCell::new(Going::default()));
+        going.borrow_mut().is_at("https://reached.example/");
+        assert_eq!(go(&page, &going, &Go::Url(TYPED.to_string())), Ok(()));
+        assert_eq!(bound_for(&going), (Some("https://reached.example/".to_string()), Whereabouts::Address("https://reached.example/".to_string())), "an address that has not committed is not where the page is");
+        going.borrow_mut().is_at(TYPED);
+        assert_eq!(bound_for(&going), (Some(TYPED.to_string()), Whereabouts::Address(TYPED.to_string())), "and the page is at it once it says so");
+    }
+
+    #[test]
+    fn a_page_that_was_stopped_or_took_a_step_back_or_forward_is_bound_for_nothing_that_it_was_sent_to_and_a_reload_leaves_it() {
+        for (to, what) in [(Go::Stop, "stopped"), (Go::Back, "stepped back"), (Go::Forward, "stepped forward")] {
+            let (page, going) = (Calls::default(), RefCell::new(Going::default()));
+            going.borrow_mut().is_at("about:blank");
+            assert_eq!(go(&page, &going, &Go::Url(TYPED.to_string())), Ok(()), "{what}");
+            assert_eq!(go(&page, &going, &to), Ok(()), "{what}");
+            assert_eq!(bound_for(&going), (None, Whereabouts::Blank), "a page that was {what} is bound for nothing: the blank page is where it is");
+        }
+        let (page, going) = (Calls::default(), RefCell::new(Going::default()));
+        assert_eq!(go(&page, &going, &Go::Url(TYPED.to_string())), Ok(()));
+        for to in [Go::Reload, Go::HardReload] {
+            assert_eq!(go(&page, &going, &to), Ok(()), "{to:?}");
+            assert_eq!(going.borrow().address().as_deref(), Some(TYPED), "{to:?}: asking for the page again is asking for what it was sent to");
+        }
+    }
+
+    #[test]
+    fn an_address_that_the_page_did_not_take_or_that_no_page_may_be_gone_to_is_not_what_the_page_is_bound_for() {
+        let (page, going) = (Calls::default(), RefCell::new(Going::default()));
+        going.borrow_mut().is_at("about:blank");
+        for none in ["", "   ", "about:blank", "file:///C:/Windows/win.ini", "javascript:alert(1)", "https://user@elsewhere.example/", "ftp://example.com/", "example.com"] {
+            assert_eq!(go(&page, &going, &Go::Url(none.to_string())), Ok(()), "{none:?}");
+        }
+        assert_eq!(bound_for(&going), (None, Whereabouts::Blank), "an address that no page may be gone to is not gone to");
+        assert_eq!(go(&page, &going, &Go::Url(TYPED.to_string())), Ok(()));
+        page.refuses.set(true);
+        assert_eq!(go(&page, &going, &Go::Url("https://refused.example/".to_string())), Err("the web view is closing".to_string()));
+        assert_eq!(going.borrow().address().as_deref(), Some(TYPED), "an address that the page refused is not where it is bound for, and the one that it took before is still");
+        for refused in [Go::Back, Go::Forward, Go::Stop] {
+            assert!(go(&page, &going, &refused).is_err(), "{refused:?}");
+        }
+        assert_eq!(going.borrow().address().as_deref(), Some(TYPED), "a step or a stop that the page refused did not happen, and the address is still where the page is bound for");
     }
 
     const FOLLOWED: Told = Told { cancel: false, say: None };

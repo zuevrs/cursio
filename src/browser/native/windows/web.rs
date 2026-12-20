@@ -11,7 +11,7 @@
 //! other options is refused: `state`), which is what the window gave it to do (`remake`) and what the tabs ask for when they place their pages (`tabs`).
 
 use super::super::model::TabId;
-use super::super::{Event, Events};
+use super::super::{Event, Events, Go};
 use super::chords::{self, Chords, Held, Press, Verdict};
 use super::door;
 use super::drops;
@@ -466,17 +466,14 @@ impl Made for Web {
     }
 
     fn load(&self, load: &Load) -> Result<(), String> {
-        let text = match load {
-            Load::Url(url) => HSTRING::from(url.as_str()),
-            Load::Blank => HSTRING::from(BLANK),
-        };
-        // SAFETY: as above; the text is NUL-ended and outlives the call, which copies it.
         match load {
-            Load::Url(_) => unsafe { self.view.Navigate(PCWSTR(text.as_ptr())) }.map_err(its("Navigate")),
+            // The address is gone to as a later one that the tab is asked for is (`nav::go`), which is also what writes down that the page is bound for it until it says that it is at an address.
+            Load::Url(url) => nav::go(&self.view, &self.going, &Go::Url(url.clone())),
             Load::Blank => {
+                let text = HSTRING::from(BLANK);
                 // The system names this page by a `data:` document and starts it as it starts any, so the handler of the starts must know that this one is the tab's own (`Going::asks_for_blank`).
                 self.going.borrow_mut().asks_for_blank();
-                // SAFETY: as above.
+                // SAFETY: a call on an interface that is alive, from the thread that made it; the text is NUL-ended and outlives the call, which copies it.
                 let loaded = unsafe { self.view.NavigateToString(PCWSTR(text.as_ptr())) }.map_err(its("NavigateToString"));
                 if loaded.is_err() {
                     self.going.borrow_mut().blank_not_asked();
@@ -489,7 +486,7 @@ impl Made for Web {
     fn ask(&self, ask: &Ask) -> Result<(), String> {
         // Where a tab goes is `nav`'s, and what it looks for is `look`'s. What runs in it is the pick's: the script waits its turn there (`pick`), and how it ends is the log's. The zoom stays through a navigation (measured), so it is asked once.
         match ask {
-            Ask::Go(to) => nav::go(&self.view, to),
+            Ask::Go(to) => nav::go(&self.view, &self.going, to),
             // SAFETY: a call on an interface that is alive, from the thread that made it.
             Ask::Zoom(zoom) => unsafe { self.controller.SetZoomFactor(zoom_factor(*zoom)) }.map_err(its("SetZoomFactor")),
             Ask::Find { text, backwards } => self.look(text, *backwards),
