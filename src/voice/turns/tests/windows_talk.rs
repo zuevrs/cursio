@@ -527,13 +527,27 @@ fn a_hands_free_call_waits_through_a_late_voice_a_noise_and_a_pause_and_sends_bo
 
 #[test]
 fn a_hands_free_call_whose_microphone_goes_stands_still_says_so_once_and_goes_on_with_the_input_that_is_there_without_the_cut_words() {
+    microphone_loss_and_return(false);
+}
+
+#[test]
+fn a_complete_phrase_kept_when_the_microphone_goes_waits_for_the_person_before_listening_again() {
+    microphone_loss_and_return(true);
+}
+
+fn microphone_loss_and_return(complete: bool) {
     let pc = Fake::english();
     let mut talk = Talk::new(Agent::Claude, pc.clone(), Config { hands_free: true, ..Config::default() });
     let at = talk.at();
     assert_eq!(talk.turns.listen(at), None);
     talk.until_opened(1);
     talk.pc.tell(Event::Listening);
-    talk.pc.phrase("delete every", 1);
+    // A Windows Phrase is final and survives device loss. Only a Hypothesis models words cut short.
+    if complete {
+        talk.pc.phrase("delete every", 1);
+    } else {
+        talk.pc.tell(Event::Hypothesis("delete every".into()));
+    }
     talk.until("the words are on the screen", |snapshot| snapshot.words == "delete every");
     // The microphone is pulled out in the middle of it.
     talk.pc.tell(Event::Trouble(Trouble::DeviceLost));
@@ -553,6 +567,16 @@ fn a_hands_free_call_whose_microphone_goes_stands_still_says_so_once_and_goes_on
     pc.facts.lock().expect("the facts").microphone = Mic::NoDevice;
     let at = talk.at();
     assert_eq!(talk.turns.resume(at), None);
+    if complete {
+        for _ in 0..40 {
+            assert_eq!(talk.look(), None);
+        }
+        assert_eq!(pc.opened().len(), 1);
+        assert_eq!(talk.snap().kept.as_ref().map(|words| words.text.as_str()), Some("delete every"));
+        let at = talk.at();
+        assert_eq!(talk.turns.discard(at), None);
+        assert!(talk.snap().kept.is_none());
+    }
     assert_eq!(talk.until_failed(), Trouble::NoDevice.say());
     assert_eq!(pc.opened().len(), 1);
     // Another one is put in, and the call is heard on it: what is said is its own, and nothing of the cut sentence is in it.
