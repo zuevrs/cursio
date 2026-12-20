@@ -126,7 +126,7 @@ impl Helpers {
 }
 
 fn ask_for(project: &ProjectId, account: &str) -> Ask {
-    Ask { project: Some(project.clone()), account: account.to_string() }
+    Ask { project: Some(project.clone()), account: account.to_string(), ..Ask::default() }
 }
 
 /// The first message of work that was started with `told` in front of it, as a stand-in for the request that would carry it.
@@ -172,12 +172,14 @@ fn helpers_with_one_name_and_accounts_of_their_own_never_share_their_words() {
     }
     let told = h.keeper.read(&ask_for(&h.other_app, "work")).unwrap();
     assert_eq!(told.iter().map(|record| record.text.as_str()).collect::<Vec<_>>(), ["Leave the vendor folder alone"]);
-    let same_place_elsewhere = Ask { project: Some(ProjectId::of("studio", std::path::Path::new("/work/app"))), account: "work".into() };
+    let same_place_elsewhere = Ask { project: Some(ProjectId::of("studio", std::path::Path::new("/work/app"))), account: "work".into(), ..Ask::default() };
     assert_eq!(h.keeper.read(&same_place_elsewhere), Ok(Vec::new()), "the same folder on another Computer is another Project");
 
-    // A hand-off does not say which helper it is for, so a Project that has two of its own is told the words of neither: one helper's words are never told in another's place.
+    // MENDED to the new fact: a hand-off that does not say which helper it is for, in a Project that has two of its own, is still told the words of neither (one helper's words are never told in another's
+    // place), and where one of them kept something it is now stopped with the reason and does not go on with an empty list, for that would leave a written rule untold. One that says (`recipient_tests`) is told its own.
     h.store.create(of_project("Rex", "/work/app")).unwrap();
-    assert_eq!(h.keeper.read(&ask_for(&h.app, "work")), Ok(Vec::new()));
+    let unread = h.keeper.read(&ask_for(&h.app, "work")).expect_err("it is not known which helper the work is for, and one kept something");
+    assert!(unread.why.contains("not known which of them"), "{}", unread.why);
     assert_eq!(h.told("task-9").items.len(), 1, "while the helper that is asked for by name still has its own");
 }
 
@@ -335,7 +337,7 @@ fn a_hand_off_that_was_looked_at_is_not_what_is_sent_once_what_it_was_made_from_
     let there = h.look(&ask_for(&h.other_app, "work"));
     assert_ne!(there.0, h.look(&ask_for(&h.app, "work")).0, "another Project is another card");
     assert!(there.1.as_deref().is_some_and(|words| words.contains("vendor") && !words.contains("publish")));
-    assert_eq!(h.look(&Ask { project: None, account: "work".into() }), (String::new(), None), "a Project that is not known is never guessed");
+    assert_eq!(h.look(&Ask { project: None, account: "work".into(), ..Ask::default() }), (String::new(), None), "a Project that is not known is never guessed");
 }
 
 #[test]

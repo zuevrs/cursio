@@ -4,8 +4,13 @@
 //! one file of what a person decided and not a second one for hand-offs. Every call reads the decisions and the assistants again, so a decision that was changed, taken back or removed a moment ago
 //! is what the next hand-off sees.
 //!
-//! - WHOSE: the assistant that is this Project's own and in use. A Project that has none, or two, says nothing: a hand-off does not say which assistant it is for, and one assistant's decisions are never
-//!   told in another's place. The personal assistant's are not told to a Project that it is allowed in, for being allowed there is not being asked.
+//! - WHOSE: the assistant that is this Project's own and in use. Where the Project has two or more of its own, the hand-off says which Thread its work comes from (`Ask::thread`) and the words are those of the
+//!   assistant that has that conversation in a binding in use, its rules and its notes and nothing of another's: one assistant's decisions are never told in another's place, and each one's rules bind the work
+//!   that is its own. Work that is not the work of just one of them (an ordinary Thread, one of another assistant's, one that has not said its conversation yet, or one that two of them both claim) is told the
+//!   words of none, and where an assistant that is in use kept something that a hand-off tells, that would leave a rule or a note untold, so the keeper says why instead of an empty list and the hand-off is
+//!   stopped, as it is for a file that cannot be read. A Project that has none says nothing. The personal assistant's are not told to a Project that it is allowed in, for being allowed there is not being asked.
+//! - HOW MUCH: what the assistant's own decisions reach (the Project, and all of its work), what it may use now (in use and allowed in the Project, `scope::standing`) and what the hand-off asks for (this
+//!   Project and this account, `recall::pick`) at once, and nothing that any of them leaves out. What the assistant is for (its role) is said with whose the words are, and widens nothing.
 //! - WHICH: only what a person said yes to (a proposal is inert), and only what is for all of the assistant's work in the Project: a decision narrowed to one agent is left out, because a hand-off
 //!   says the account of the agent that takes the work and not which agent it is.
 //! - HOW MANY: at most `MOST_RECORDS`, rules first and then the ones changed last, and none that `recall` would refuse (empty, or longer than `MOST_LETTERS` once its words are made one line): one such
@@ -24,9 +29,11 @@
 use super::record::{Decision, Reach as Narrowed};
 use super::scope::{Standing, standing};
 use super::store::Memory;
-use crate::assistants::record::Scope;
+use crate::assistants::id::ProjectId;
+use crate::assistants::record::{Assistant, Scope};
+use crate::assistants::snapshot::Snapshot;
 use crate::assistants::store::Store;
-use crate::handoff::recall::{self, Ask, Keeper, Kind, Link, Origin, Record, Spot, Unread, MOST_RECORDS};
+use crate::handoff::recall::{self, Ask, Helper, Keeper, Kind, Link, Origin, Record, Spot, Unread, MOST_RECORDS};
 use std::collections::BTreeSet;
 
 /// The decisions of the Project's own assistant, asked for by a hand-off.
@@ -35,6 +42,9 @@ pub struct Decided {
     memory: Memory,
     assistants: Store,
 }
+
+/// What a hand-off is told: the records, and the assistant that they were bound to where the Project has more than one of its own.
+type Told = (Vec<Record>, Option<Helper>);
 
 impl Decided {
     /// The decisions in `memory`, for the assistants in `assistants`.
@@ -46,12 +56,11 @@ impl Decided {
     pub fn here() -> Decided {
         Decided::new(Memory::here(), Store::here())
     }
-}
 
-impl Keeper for Decided {
-    fn read(&self, ask: &Ask) -> Result<Vec<Record>, Unread> {
+    /// What a hand-off for `ask` is told now, from the files as they are now.
+    fn told(&self, ask: &Ask) -> Result<Told, Unread> {
         // A Project that is not known is never guessed: nothing of a Project applies.
-        let Some(project) = ask.project.as_ref() else { return Ok(Vec::new()) };
+        let Some(project) = ask.project.as_ref() else { return Ok((Vec::new(), None)) };
         let assistants = self.assistants.read();
         // A file that cannot be read is not an empty one: what it holds may be a rule, so the hand-off says so and stops, and does not go on as if nothing were kept. Which assistant is the Project's
         // own cannot be told from the assistants, so it matters only if something was said yes to for the Project, and that the decisions say.
@@ -60,13 +69,23 @@ impl Keeper for Decided {
             if let Some(unreadable) = book.found().forbids_writing() {
                 return Err(Unread { why: unreadable.to_string() });
             }
-            return if book.all().iter().any(|one| &one.project == project && one.is_accepted()) { Err(Unread { why: fault.to_string() }) } else { Ok(Vec::new()) };
+            return if book.all().iter().any(|one| &one.project == project && one.is_accepted()) { Err(Unread { why: fault.to_string() }) } else { Ok((Vec::new(), None)) };
         }
-        let mut own = assistants.active().filter(|one| matches!(&one.scope, Scope::Project { project: owned } if owned == project));
-        let (Some(owner), None) = (own.next(), own.next()) else { return Ok(Vec::new()) };
+        let own: Vec<&Assistant> = assistants.active().filter(|one| matches!(&one.scope, Scope::Project { project: owned } if owned == project)).collect();
+        // One assistant of its own is the whole memory of the Project, whatever Thread asks. With more than one, the words are those of the assistant whose Thread the work comes from, found by the
+        // conversation that the Thread says, in the bindings that are in use now, and never by a guess.
+        let (owner, helper) = match own.as_slice() {
+            [] => return Ok((Vec::new(), None)),
+            [only] => (*only, None),
+            several => match tied_to(several, project, ask.thread.as_deref()) {
+                Some(one) => (one, Some(Helper { name: one.name.clone(), role: one.role.trim().to_string() })),
+                None => return self.of_no_one_alone(&assistants, several, project),
+            },
+        };
         let owner = owner.id.clone();
+        // An assistant that may not work in the Project any more tells nothing, and the card does not say that nothing was written down for it: what it wrote waits for it to be back.
         if standing(&assistants, &owner, project) != Standing::Live {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), None));
         }
         let book = self.memory.read();
         if let Some(fault) = book.found().forbids_writing() {
@@ -81,7 +100,54 @@ impl Keeper for Decided {
             .filter(|record| recall::pick(Ok(vec![record.clone()]), ask, &nothing_left_out).unread().is_none())
             .take(MOST_RECORDS)
             .collect();
-        Ok(records)
+        Ok((records, helper))
+    }
+
+    /// Work that is not the work of just one of the assistants that the Project has of its own: none of their words is told, for one assistant's are never told in another's place. Where one that is in use
+    /// kept something that a hand-off tells, a rule or a note would go untold, so that is said and the hand-off is stopped; where nothing was kept it is a hand-off that was never told anything, and it goes on
+    /// as it always did.
+    fn of_no_one_alone(&self, assistants: &Snapshot, several: &[&Assistant], project: &ProjectId) -> Result<Told, Unread> {
+        let book = self.memory.read();
+        if let Some(fault) = book.found().forbids_writing() {
+            return Err(Unread { why: fault.to_string() });
+        }
+        let kept = several
+            .iter()
+            .filter(|one| standing(assistants, &one.id, project) == Standing::Live)
+            .any(|one| book.of(&one.id, project).any(|decision| decision.is_accepted() && decision.reach == Narrowed::Project));
+        if !kept {
+            return Ok((Vec::new(), None));
+        }
+        Err(Unread {
+            why: format!(
+                "this Project has {} assistants of its own and decisions are kept for them, and it is not known which of them this work is for: hand it off from the Thread of that assistant, or put the others away",
+                several.len()
+            ),
+        })
+    }
+}
+
+impl Keeper for Decided {
+    fn read(&self, ask: &Ask) -> Result<Vec<Record>, Unread> {
+        self.told(ask).map(|(records, _)| records)
+    }
+
+    fn read_whose(&self, ask: &Ask) -> (Result<Vec<Record>, Unread>, Option<Helper>) {
+        match self.told(ask) {
+            Ok((records, helper)) => (Ok(records), helper),
+            Err(unread) => (Err(unread), None),
+        }
+    }
+}
+
+/// The one of `several` that has the conversation `thread` of `project` in a binding in use: whose Thread that is. None where none has it (an ordinary Thread, one of another assistant's, or one that has not said
+/// its conversation yet) and where more than one has it (the store gives a conversation to one binding of an agent, but another agent may use the same id): whose it is cannot be told, and none is guessed.
+fn tied_to<'a>(several: &[&'a Assistant], project: &ProjectId, thread: Option<&str>) -> Option<&'a Assistant> {
+    let thread = thread?;
+    let mut tied = several.iter().copied().filter(|one| one.bindings.iter().any(|binding| binding.is_active() && &binding.project == project && binding.conversation.as_deref() == Some(thread)));
+    match (tied.next(), tied.next()) {
+        (Some(one), None) => Some(one),
+        _ => None,
     }
 }
 

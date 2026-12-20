@@ -149,9 +149,23 @@ pub(crate) fn blocked_words(blocked: &Blocked) -> String {
             room = room
         ),
         Blocked::NothingLeft => tr!("Everything that this level carries is left out, so there is nothing to send. Put something back.").to_string(),
-        Blocked::RecordsUnread { why } => tr_f!("What was written down for this work could not be read ({why}), so nothing is sent: it is not known what must be kept.", why = why),
+        // The reason is the keeper's own: a file that cannot be read, or work that is not the work of just one of the assistants that a Project has of its own, so that whose words they are cannot be told.
+        Blocked::RecordsUnread { why } => tr_f!("What was written down for this work cannot be used ({why}), so nothing is sent: it is not known what must be kept.", why = why),
         Blocked::RecordsCut => tr!("What was written down for this work does not fit whole in the brief, so nothing is sent. A rule is never cut.").to_string(),
     }
+}
+
+/// Whose the rules and notes under the parts are, where the keeper bound them to one of the assistants that the Project has of its own (the Thread is that one's): its name and what it is for, and, where no
+/// record stands, that none is written down for it, for a card with nothing under the parts would not say whether the notes were looked at. What another assistant kept is never among them, and the card says
+/// so. None where they were not bound to one (a Project with one assistant of its own, or none): the card says nothing of whose they are then, as it never did.
+fn whose_words(payload: &Payload) -> Option<String> {
+    let helper = payload.recall.helper()?;
+    let who = if helper.role.is_empty() { helper.name.clone() } else { format!("{} ({})", helper.name, helper.role) };
+    Some(if payload.recall.rows().is_empty() {
+        tr_f!("Nothing was written down for {who} in this Project, so no rule or note goes along. What another assistant kept is not told in its place.", who = who)
+    } else {
+        tr_f!("The rules and notes listed here were written down for {who} in this Project. What another assistant kept is not told in its place.", who = who)
+    })
 }
 
 impl ChatView {
@@ -373,6 +387,7 @@ impl ChatView {
                     said.push(notice.to_string());
                 }
                 said.push(route_words(&payload));
+                said.extend(whose_words(&payload));
                 if payload.cut || payload.rows.iter().any(|row| matches!(row.standing, Standing::Cut { .. })) {
                     said.push(tr_f!("The brief is kept to {limit} letters, so what does not fit is cut, the least important first.", limit = payload.limit));
                 }
@@ -737,6 +752,14 @@ impl ChatView {
         match self.handoff.preview.as_ref().map(|preview| &preview.what) {
             Some(What::Brief(payload)) => record_lines(payload),
             _ => Vec::new(),
+        }
+    }
+
+    /// What the card says of whose the rules and notes under the parts are: none where they were not bound to one of a Project's assistants.
+    pub(crate) fn handoff_card_whose(&self) -> Option<String> {
+        match &self.handoff.preview.as_ref()?.what {
+            What::Brief(payload) => whose_words(payload),
+            What::Nothing => None,
         }
     }
 

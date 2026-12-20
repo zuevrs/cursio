@@ -9,6 +9,10 @@
 //! this account is never in its answer, whatever the keeper handed over: the keeper is asked and then not trusted. A record that is left out is in no word that the next agent reads, in the first try or in
 //! any later one. Where the keeper cannot be read, or says something that is no record, nothing is carried and the hand-off is not made: a constraint that cannot be told is no constraint that holds.
 //!
+//! Whose records they are is not guessed either. A hand-off says which Thread its work comes from (`Ask::thread`); a keeper that keeps the records of more than one assistant of a Project binds them to the
+//! assistant whose Thread that is (`Keeper::read_whose`), and the card says whose they are (`Picked::helper`). Work that is not the work of just one of them is told the records of none, and where that would
+//! leave a rule untold the keeper says why instead of an empty list, and the hand-off is not made.
+//!
 //! Nothing here asks a model, a clock, a disk or a window.
 
 use crate::assistants::id::ProjectId;
@@ -54,13 +58,16 @@ pub struct Reach {
     pub account: Option<String>,
 }
 
-/// Where a hand-off is going: the Project of the folder that the work goes on in, and the account that the next agent starts with.
+/// Where a hand-off is going: the Project of the folder that the work goes on in, the account that the next agent starts with, and the Thread that the work comes from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ask {
     /// None where the Project is not known: only a record of no Project applies then, and a Project is never guessed.
     pub project: Option<ProjectId>,
     /// The NAME of the account's folder, empty for the agent's own default account.
     pub account: String,
+    /// The conversation that the work comes from, by the id that its agent knows it by, where the Thread has said it: what says whose work this is where a Project has more than one assistant of its own, for
+    /// an assistant is tied to its conversations. None where the Thread has not said it yet, and then no assistant is guessed.
+    pub thread: Option<String>,
 }
 
 impl Reach {
@@ -120,10 +127,25 @@ pub struct Unread {
     pub why: String,
 }
 
+/// The assistant that the records were bound to where a keeper bound them to one, because the Project has more than one of its own and the Thread that the work comes from is this one's: what the card says of
+/// whose they are. It is only plain words, so that the card and the fingerprint hold nothing but what a person can read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Helper {
+    pub name: String,
+    /// What it is for, in the few words that its person gave it; empty where they gave none.
+    pub role: String,
+}
+
 /// Whoever keeps records, asked and never written to from here.
 pub trait Keeper: Send + Sync {
     /// The records that apply to `ask`. A keeper that has none, or none for this place, says an empty list; one that cannot say, says why.
     fn read(&self, ask: &Ask) -> Result<Vec<Record>, Unread>;
+
+    /// The same read, and the assistant that the records were bound to where the keeper bound them to one: the two are said together, so that the records and whose they are are of one moment. A keeper
+    /// that binds nothing to an assistant says none, and that is what every keeper does that has not said otherwise.
+    fn read_whose(&self, ask: &Ask) -> (Result<Vec<Record>, Unread>, Option<Helper>) {
+        (self.read(ask), None)
+    }
 }
 
 /// The keeper of a build that has none: nothing was written down, and nothing is guessed.
@@ -149,6 +171,8 @@ pub struct Row {
 pub struct Picked {
     rows: Vec<Row>,
     unread: Option<Unread>,
+    /// The assistant that the records were bound to, where the keeper bound them to one: the card says whose they are, and says that none is written down for it where no row stands.
+    helper: Option<Helper>,
 }
 
 /// The words of a record on one line: control characters are not words, and a line break is a space, so that a record can never begin a heading of the brief or end the list that it stands in.
@@ -192,7 +216,7 @@ fn fault_of(applying: &[Record]) -> Option<String> {
 pub fn pick(read: Result<Vec<Record>, Unread>, ask: &Ask, left: &BTreeSet<String>) -> Picked {
     let records = match read {
         Ok(records) => records,
-        Err(unread) => return Picked { rows: Vec::new(), unread: Some(unread) },
+        Err(unread) => return Picked { rows: Vec::new(), unread: Some(unread), helper: None },
     };
     let mut applying: Vec<Record> = records
         .into_iter()
@@ -200,7 +224,7 @@ pub fn pick(read: Result<Vec<Record>, Unread>, ask: &Ask, left: &BTreeSet<String
         .map(|record| Record { text: one_line(&record.text), ..record })
         .collect();
     if let Some(why) = fault_of(&applying) {
-        return Picked { rows: Vec::new(), unread: Some(Unread { why }) };
+        return Picked { rows: Vec::new(), unread: Some(Unread { why }), helper: None };
     }
     applying.sort_by(|one, other| (one.kind, &one.id).cmp(&(other.kind, &other.id)));
     let rows = applying
@@ -210,14 +234,22 @@ pub fn pick(read: Result<Vec<Record>, Unread>, ask: &Ask, left: &BTreeSet<String
             Row { record, carried }
         })
         .collect();
-    Picked { rows, unread: None }
+    Picked { rows, unread: None, helper: None }
+}
+
+/// What `pick` chooses from what `keeper` says of `ask` now, with the assistant that the records were bound to (`Keeper::read_whose`). The card, the switch and a file that is made again later all ask this and
+/// not `pick` with a read of their own, so that whose the records are is told the same way at the look and at the go, and a different one is a different card.
+pub fn pick_from(keeper: &dyn Keeper, ask: &Ask, left: &BTreeSet<String>) -> Picked {
+    let (read, helper) = keeper.read_whose(ask);
+    let picked = pick(read, ask, left);
+    if picked.unread.is_some() { picked } else { Picked { helper, ..picked } }
 }
 
 /// Every record that applies to `ask`, all of them going along: for a hand-off that shows no card, where nothing can be left out and nobody is asked, as a switch in place that was not looked at first
-/// carries them (`pick` with nothing left out). Err where the keeper cannot be read or breaks its promise: such a hand-off is held back then, as the card holds a switch back, for it is not known which
+/// carries them (`pick_from` with nothing left out). Err where the keeper cannot be read or breaks its promise: such a hand-off is held back then, as the card holds a switch back, for it is not known which
 /// rule is among what cannot be read.
 pub fn everything(keeper: &dyn Keeper, ask: &Ask) -> Result<Picked, Unread> {
-    let picked = pick(keeper.read(ask), ask, &BTreeSet::new());
+    let picked = pick_from(keeper, ask, &BTreeSet::new());
     match picked.unread() {
         Some(unread) => Err(unread.clone()),
         None => Ok(picked),
@@ -233,6 +265,11 @@ impl Picked {
     /// Why nothing can be carried, where the keeper could not be read.
     pub fn unread(&self) -> Option<&Unread> {
         self.unread.as_ref()
+    }
+
+    /// The assistant that the records are for, where the keeper bound them to one (a Project with more than one assistant of its own, and a Thread that is one's).
+    pub fn helper(&self) -> Option<&Helper> {
+        self.helper.as_ref()
     }
 
     /// The words that go into the brief: constraints and memories apart, each a line, and nothing of where they came from. None where nothing goes along.
@@ -266,11 +303,11 @@ impl Picked {
     pub(super) fn kept_in(&self, now: &Picked) -> Picked {
         let mut rows: Vec<Row> = self.rows.iter().filter(|row| row.carried).filter_map(|row| now.rows.iter().find(|one| one.carried && one.record.id == row.record.id)).cloned().collect();
         rows.sort_by(|one, other| (one.record.kind, &one.record.id).cmp(&(other.record.kind, &other.record.id)));
-        Picked { rows, unread: None }
+        Picked { rows, unread: None, helper: self.helper.clone() }
     }
 
-    /// What a later look at the records is held against: which, at which revision, of which kind, whether they go along and whether their source can be followed. The words are in the brief, which the
-    /// fingerprint covers as well.
+    /// What a later look at the records is held against: which, at which revision, of which kind, whether they go along and whether their source can be followed, and, where they were bound to an assistant,
+    /// whose they are (a card made for one assistant is not the card of another). The words are in the brief, which the fingerprint covers as well.
     pub fn key(&self) -> String {
         if let Some(unread) = &self.unread {
             return format!("unread:{}", unread.why);
@@ -280,11 +317,16 @@ impl Picked {
             Some(Link::Exact) => "exact",
             Some(Link::Stale) => "stale",
         };
-        self.rows
+        let rows = self
+            .rows
             .iter()
             .map(|row| format!("{}@{}:{}:{}:{}", row.record.id, row.record.revision, row.record.kind.key(), if row.carried { "in" } else { "out" }, link(&row.record)))
             .collect::<Vec<_>>()
-            .join(",")
+            .join(",");
+        match &self.helper {
+            Some(helper) => format!("for:{}/{}|{rows}", helper.name, helper.role),
+            None => rows,
+        }
     }
 }
 

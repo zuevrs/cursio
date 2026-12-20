@@ -6,12 +6,14 @@
 use super::assistant_notes::View;
 use super::assistants_tests::with;
 use super::handoff_preview_window_tests::{after_two_asks, chat_of, continued_with, look_at, press_go, shown, stands, written_with};
-use super::limit_continue_window_tests::{Scene, no_accounts, thread_now};
+use super::limit_continue_window_tests::{Scene, controls, no_accounts, thread_now};
 use crate::assistant_memory::id::DecisionId;
 use crate::assistant_memory::keeper::Decided;
 use crate::assistant_memory::record::Reach;
 use crate::assistant_memory::scope::Anchor;
 use crate::assistant_memory::store::Memory;
+use crate::assistants::agent::Part;
+use crate::assistants::binding::Identity;
 use crate::assistants::id::{AssistantId, ProjectId};
 use crate::assistants::record::Draft;
 use crate::assistants::store::Store;
@@ -27,6 +29,8 @@ struct Mira {
     memory: Memory,
     owner: AssistantId,
     project: ProjectId,
+    /// The folder of the Project, as the disk names it: where a second assistant of the Project is made.
+    root: String,
 }
 
 /// The window is told to answer a hand-off from the decisions of an assistant that is this Project's own, as a window is made to (`keep_decisions_for_hand_offs`). The Project is the one that the window
@@ -51,7 +55,7 @@ fn mira_of(cx: &mut TestAppContext, scene: &Scene, tag: &str) -> Mira {
             ws.keep_decisions_for_hand_offs();
         })
     });
-    Mira { project: ProjectId::of("", &root), store, memory, owner }
+    Mira { project: ProjectId::of("", &root), root: root.to_string_lossy().into_owned(), store, memory, owner }
 }
 
 impl Mira {
@@ -94,6 +98,27 @@ impl Mira {
     /// How a row of the card of the switch names a record that carries no place it was said.
     fn row(&self, kind: &str, id: &DecisionId, carried: bool) -> String {
         format!("{kind}:{}={}/none", id.as_str(), if carried { "in" } else { "out" })
+    }
+
+    /// A second assistant of the Project, with a role that its person gave it.
+    fn another(&self, name: &str, role: &str) -> AssistantId {
+        self.store.create(Draft { talks: seat("claude"), role: role.to_string(), ..of_project(name, &self.root) }).expect("the second assistant is made")
+    }
+
+    /// The assistant has this conversation in a binding that is in use: a Thread that says it is the assistant's.
+    fn tie(&self, who: &AssistantId, conversation: &str) {
+        let claude = Identity { host: String::new(), agent: "claude".into(), account: "work".into() };
+        let binding = self.store.bind(who, Part::Talks, &self.project, &claude).expect("bound");
+        self.store.attach_conversation(who, &binding, conversation).expect("tied to its conversation");
+    }
+
+    /// A decision of another assistant of the Project that the person said yes to, and the same made a rule.
+    fn keep_rule_for(&self, who: &AssistantId, words: &str) -> DecisionId {
+        let at = Anchor::check(&self.store.read(), who, &self.project).expect("the assistant is allowed in its Project");
+        let id = self.memory.change(|book, moment| book.save(&at, words, None, moment)).expect("kept");
+        let seen = self.revision(&id);
+        self.memory.change(|book, moment| book.require(&at, &id, seen, true, moment)).expect("marked as a rule");
+        id
     }
 }
 
@@ -294,7 +319,7 @@ fn the_account_that_the_next_agent_starts_with_is_asked_and_changes_the_card_and
     cx.update(|cx| scene.ws.update(cx, |ws, _| ws.assistants.keeper = listening));
 
     // What the Project decided is the person's own, and it is told whatever account the next agent starts with.
-    let said = |account: &str| heard.decided.read(&Ask { project: Some(mira.project.clone()), account: account.to_string() });
+    let said = |account: &str| heard.decided.read(&Ask { project: Some(mira.project.clone()), account: account.to_string(), ..Ask::default() });
     assert_eq!(said("work"), said("home"), "another account is not another Project");
     assert_eq!(said("work"), said(""), "nor is the agent's own account");
     assert_eq!(said("work").expect("read").len(), 1);
@@ -317,4 +342,76 @@ fn the_account_that_the_next_agent_starts_with_is_asked_and_changes_the_card_and
     press_go(cx, &scene);
     assert_eq!(written_with(marker), vec![words], "the press that follows is for what was seen");
     assert!(continued_with(&thread_now(cx, &scene).1, "Codex"));
+}
+
+/// The conversation that the Thread of the scene names (the agent says one by its hooks where the Thread has not said any yet): the id that an assistant has in a binding when this Thread is its own.
+fn the_conversation(cx: &mut TestAppContext, scene: &Scene) -> String {
+    let pane = thread_now(cx, scene).0;
+    let terminal = cx.update(|cx| scene.ws.read(cx).panes[&pane].terminal.clone());
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.agent_says_session("conv-mira")));
+    cx.update(|cx| terminal.read(cx).session().map(str::to_string)).expect("the Thread names its conversation")
+}
+
+#[gpui_kit::test]
+fn a_thread_that_is_the_work_of_none_of_two_assistants_of_its_project_is_held_back_and_goes_on_when_one_is_put_away(cx: &mut TestAppContext) {
+    let _accounts = no_accounts("decided-two");
+    let marker = "Marker decided-two: split the parser";
+    let scene = after_two_asks(cx, "decided-two", marker);
+    let mira = mira_of(cx, &scene, "decided-two");
+    let rule = mira.keep("Never force-push DECF-RULE to main.");
+    mira.require(&rule);
+    let nika = mira.another("Nika", "writes release notes");
+
+    // The Project has two assistants of its own and the Thread is the work of neither: which one's rules bind this work is not known, so nothing is sent, and no rule of either is told in its place.
+    look_at(cx, &scene, "Codex");
+    let chat = chat_of(cx, &scene);
+    assert!(cx.update(|cx| chat.read(cx).handoff_card_blocked()), "what must be kept cannot be told, so nothing may be sent");
+    let ways = controls(cx, &scene);
+    assert!(!ways.contains("chat-handoff-go:") && ways.contains("chat-handoff-cancel:"), "no way to switch with it:\n{ways}");
+    assert!(records_on_the_card(cx, &scene).is_empty(), "and none of their rules is on the card");
+    assert!(cx.update(|cx| chat.read(cx).handoff_card_whose()).is_none(), "which is not said to be anyone's");
+    assert!(written_with(marker).is_empty(), "nothing was written");
+
+    // The other one is put away: the Project has one assistant of its own again, and the same switch goes with its rule.
+    let seen = mira.store.read().get(&nika).map(|one| one.revision).expect("Nika is kept");
+    mira.store.archive(&nika, seen).expect("Nika is put away");
+    look_at(cx, &scene, "Codex");
+    assert!(!cx.update(|cx| chat.read(cx).handoff_card_blocked()), "the hand-off is what it was with one assistant");
+    assert_eq!(records_on_the_card(cx, &scene), [mira.row("constraint", &rule, true)]);
+    press_go(cx, &scene);
+    assert!(continued_with(&thread_now(cx, &scene).1, "Codex"), "the switch went on");
+    assert!(the_brief(marker).contains("DECF-RULE"));
+}
+
+#[gpui_kit::test]
+fn the_thread_of_one_of_two_assistants_is_told_that_ones_words_only_and_the_card_says_whose_they_are_and_says_when_there_are_none(cx: &mut TestAppContext) {
+    let _accounts = no_accounts("decided-whose");
+    let marker = "Marker decided-whose: split the parser";
+    let scene = after_two_asks(cx, "decided-whose", marker);
+    let mira = mira_of(cx, &scene, "decided-whose");
+    let nika = mira.another("Nika", "writes release notes");
+    mira.tie(&mira.owner, &the_conversation(cx, &scene));
+    mira.tie(&nika, "conv-nika");
+    mira.keep_rule_for(&nika, "Never touch the installer DECG-NIKA.");
+
+    // The Thread is Mira's and nothing was written down for her: the card says so, and what Nika kept is not told in her place.
+    look_at(cx, &scene, "Codex");
+    let chat = chat_of(cx, &scene);
+    assert!(!cx.update(|cx| chat.read(cx).handoff_card_blocked()), "whose work this is is known, so the switch is not held back");
+    assert!(records_on_the_card(cx, &scene).is_empty(), "nothing of Nika's is on the card");
+    let whose = cx.update(|cx| chat.read(cx).handoff_card_whose()).expect("the card says whose the words are, and that there are none");
+    assert!(whose.contains("Nothing was written down for Mira") && whose.contains("What another assistant kept is not told in its place"), "{whose}");
+    assert!(shown(cx, &scene).is_some_and(|words| !words.contains("DECG-NIKA")), "and none of Nika's words is in what would be sent");
+
+    // She writes a rule down: it is told, and the card says that the rules and notes are hers.
+    let rule = mira.keep("Never force-push DECG-RULE to main.");
+    mira.require(&rule);
+    look_at(cx, &scene, "Codex");
+    assert_eq!(records_on_the_card(cx, &scene), [mira.row("constraint", &rule, true)], "only her rule, and not the one that cannot be left out of Nika's work");
+    let whose = cx.update(|cx| chat.read(cx).handoff_card_whose()).expect("the card says whose the words are");
+    assert!(whose.contains("were written down for Mira") && !whose.contains("Nothing was written"), "{whose}");
+    press_go(cx, &scene);
+    assert!(continued_with(&thread_now(cx, &scene).1, "Codex"), "the switch went on");
+    let brief = the_brief(marker);
+    assert!(brief.contains("DECG-RULE") && !brief.contains("DECG-NIKA"), "what the agent reads is hers only:\n{brief}");
 }

@@ -33,7 +33,7 @@ fn world(tag: &str) -> World {
 }
 
 fn ask_for(project: &ProjectId) -> Ask {
-    Ask { project: Some(project.clone()), account: String::new() }
+    Ask { project: Some(project.clone()), account: String::new(), ..Ask::default() }
 }
 
 impl World {
@@ -75,16 +75,19 @@ fn a_hand_off_is_told_the_decisions_of_the_assistant_of_its_project_and_of_no_ot
     assert_eq!(told(&w.app), ["Keep the ZIP"], "the personal assistant is allowed here and is not asked");
     assert_eq!(told(&other_app), ["Use tabs"], "a Project with the same name is another Project");
     assert!(told(&project("/work/elsewhere")).is_empty(), "a Project that has no assistant of its own is told nothing");
-    assert!(w.keeper.read(&Ask { project: None, account: String::new() }).unwrap().is_empty(), "a Project that is not known is never guessed");
+    assert!(w.keeper.read(&Ask::default()).unwrap().is_empty(), "a Project that is not known is never guessed");
 }
 
+// MENDED to the new fact: a hand-off that does not say which of two assistants it is for used to be told nothing, and a rule that one of them had written down went untold without a word. It is stopped
+// now, with the reason, where one of them kept anything, and the words of neither are told in its place. One that says which (`recipient_tests`) is told that one's own.
 #[test]
-fn two_assistants_of_one_project_say_nothing_for_a_hand_off_does_not_say_which_it_is_for() {
+fn two_assistants_of_one_project_are_not_told_in_each_others_place_and_a_hand_off_that_does_not_say_which_it_is_for_is_stopped() {
     let w = world("two");
     w.keep("Keep the ZIP", 1);
     assert_eq!(w.asked().len(), 1);
     w.store.create(of_project("Nika", "/work/app")).unwrap();
-    assert!(w.asked().is_empty(), "one assistant's decisions are not told in another's place");
+    let unread = w.keeper.read(&ask_for(&w.app)).expect_err("it is not known which of the two the work is for, and one of them kept something");
+    assert!(unread.why.contains("2 assistants") && unread.why.contains("not known which of them"), "{}", unread.why);
 }
 
 #[test]

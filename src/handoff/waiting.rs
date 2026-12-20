@@ -1,6 +1,6 @@
 //! A hand-off that was made and waits to be said, held against what was written down for the work until the agent has it.
 //!
-//! The words of a hand-off are chosen once, at the go, from what the keeper said then (`recall::pick`): the card shows them and the switch sends them. The agent reads them later. A quiet switch says the
+//! The words of a hand-off are chosen once, at the go, from what the keeper said then (`recall::pick_from`): the card shows them and the switch sends them. The agent reads them later. A quiet switch says the
 //! pointer to the brief with the person's next message, which may be minutes away, and any other says it when the agent is up. A rule that is taken back, a decision that is corrected, or an assistant
 //! that is put away in that time is not what the agent should read, and the brief is a file that the agent has not read yet.
 //!
@@ -11,7 +11,7 @@
 //!
 //! Nothing here asks a model, a clock or a window. The brief is a file of Cursio's own, written whole (`atomic_file`).
 
-use super::recall::{Ask, Keeper, NONE_RECORDED, Picked, pick};
+use super::recall::{Ask, Keeper, NONE_RECORDED, Picked, pick_from};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -48,7 +48,7 @@ impl Waiting {
 
     /// Makes the files again from what `keeper` says now, and says how many were written. A file that cannot be written now (a disk that is full, a program that holds it) is tried again at the next call.
     pub fn mend(&mut self, keeper: &dyn Keeper) -> usize {
-        let now = pick(keeper.read(&self.ask), &self.ask, &self.left);
+        let now = pick_from(keeper, &self.ask, &self.left);
         if now.unread().is_some() {
             return 0;
         }

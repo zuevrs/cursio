@@ -631,8 +631,8 @@ fn a_hand_off_is_told_what_the_card_keeps_once_the_window_asks_for_it_and_sees_a
     let (opened, store) = scene(cx, "notes-hand-off", &[(MAIN, "one")]);
     let (_guard, handle, ws, _clock) = opened;
     let who = made(cx, &ws, &store, "hand-off", None);
-    let here = Ask { project: Some(who.project.clone()), account: String::new() };
-    let elsewhere = Ask { project: Some(ProjectId::of("", std::path::Path::new("/a/project/that/is/not/this/one"))), account: String::new() };
+    let here = Ask { project: Some(who.project.clone()), account: String::new(), ..Ask::default() };
+    let elsewhere = Ask { project: Some(ProjectId::of("", std::path::Path::new("/a/project/that/is/not/this/one"))), account: String::new(), ..Ask::default() };
     // What the window's own keeper says to a hand-off that asks, as the kind of each and its words.
     let heard = |cx: &mut TestAppContext, ask: &Ask| -> Vec<(Told, String)> {
         let said = ws.read_with(cx, |ws, _| ws.assistants.keeper.read(ask)).expect("the decisions can be read");

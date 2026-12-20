@@ -3,7 +3,7 @@
 
 use super::back::{Plan, Start, Visit, Why};
 use super::payload::{Basis, Blocked, Choices, Payload, Route, brief_without_a_card, prepare};
-use super::recall::{Ask, Keeper, Kind, Link, MOST_LETTERS, MOST_RECORDS, Origin, Picked, Reach, Record, Silent, Spot, Unread, add_to_delta, everything, pick};
+use super::recall::{Ask, Helper, Keeper, Kind, Link, MOST_LETTERS, MOST_RECORDS, Origin, Picked, Reach, Record, Silent, Spot, Unread, add_to_delta, everything, pick, pick_from};
 use super::{Brief, DEFAULT_LIMIT, Extras, HandoffMode, Origin as BriefOrigin};
 use crate::acp::{Step, StepStatus};
 use crate::assistants::id::ProjectId;
@@ -54,7 +54,7 @@ fn said_in(mut one: Record, session: &str, link: Link) -> Record {
 }
 
 fn ask(root: &str, account: &str) -> Ask {
-    Ask { project: Some(project(root)), account: account.into() }
+    Ask { project: Some(project(root)), account: account.into(), ..Ask::default() }
 }
 
 fn left_of(ids: &[&str]) -> BTreeSet<String> {
@@ -143,7 +143,7 @@ fn only_what_applies_to_this_project_and_this_account_is_picked_whatever_the_kee
         assert!(!words.contains(gone), "{gone}: {words}");
     }
     // A Project that is not known is never guessed: only a record that has none applies.
-    let unknown = Ask { project: None, account: "work".into() };
+    let unknown = Ask { project: None, account: "work".into(), ..Ask::default() };
     assert_eq!(ids(&picked(&keeper, &unknown, &[])), ["work", "everywhere"]);
     // The agent's own account is an account of its own: a record of the work account is not for it.
     assert_eq!(ids(&picked(&keeper, &ask("/w/app", ""), &[])), ["everywhere", "here"]);
@@ -467,4 +467,48 @@ fn a_record_of_another_account_is_not_even_listed_on_the_card() {
     assert!(!picked.key().contains("home"));
     let payload = made(&with(picked), HandoffMode::Full, DEFAULT_LIMIT, &first());
     assert!(!payload.markdown.contains("personal account") && !payload.recall.key().contains("home"));
+}
+
+/// A keeper that binds what it says to one assistant of the Project, and says whose it is with it.
+struct Bound(Helper, Result<Vec<Record>, Unread>);
+
+impl Keeper for Bound {
+    fn read(&self, _: &Ask) -> Result<Vec<Record>, Unread> {
+        self.1.clone()
+    }
+
+    fn read_whose(&self, ask: &Ask) -> (Result<Vec<Record>, Unread>, Option<Helper>) {
+        (self.read(ask), Some(self.0.clone()))
+    }
+}
+
+fn helper(name: &str, role: &str) -> Helper {
+    Helper { name: name.into(), role: role.into() }
+}
+
+#[test]
+fn whose_the_records_are_goes_with_them_into_the_card_and_the_fingerprint_and_stays_with_a_hand_off_that_waits() {
+    let notes = vec![record("rule-installer", Kind::Constraint, "Never touch the installer."), record("note-commits", Kind::Memory, "Prefer small commits.")];
+    let here = ask("/w/app", "work");
+    let (mira, nika) = (helper("Mira", "reviews diffs"), helper("Nika", "writes release notes"));
+    let for_mira = pick_from(&Bound(mira.clone(), Ok(notes.clone())), &here, &left_of(&[]));
+    let for_nika = pick_from(&Bound(nika.clone(), Ok(notes.clone())), &here, &left_of(&[]));
+    let for_nobody = pick_from(&Everything(notes), &here, &left_of(&[]));
+    assert_eq!((for_mira.helper(), for_nika.helper(), for_nobody.helper()), (Some(&mira), Some(&nika), None), "a keeper that binds nothing says none, as every keeper did");
+    assert_eq!((ids(&for_mira), ids(&for_nika)), (ids(&for_nobody), ids(&for_nobody)), "the words are the same ones, and only whose they are differs");
+    assert_ne!(for_mira.key(), for_nika.key(), "the same words for another assistant are another card");
+    assert_ne!(for_mira.key(), for_nobody.key());
+    let card = |told: &Picked| made(&with(told.clone()), HandoffMode::Full, DEFAULT_LIMIT, &first());
+    assert_ne!(card(&for_mira).fingerprint, card(&for_nika).fingerprint, "what was looked at for one assistant is not what is sent for another");
+    assert_eq!(card(&for_mira).markdown, card(&for_nika).markdown, "though the brief is the same one");
+
+    // A hand-off that waits is held against what is written now, and it stays the assistant's that it was made for.
+    let later = pick_from(&Bound(mira.clone(), Ok(vec![record("rule-installer", Kind::Constraint, "Never touch the installer.")])), &here, &left_of(&[]));
+    let kept = for_mira.kept_in(&later);
+    assert_eq!((ids(&kept), kept.helper()), (vec!["rule-installer"], Some(&mira)));
+
+    // Where what was written cannot be used, nobody's words are told and none are said to be anybody's: the hand-off is stopped, with a card or without one.
+    let locked = pick_from(&Bound(mira.clone(), Err(Unread { why: "the notes are locked by another program".into() })), &here, &left_of(&[]));
+    assert!(locked.unread().is_some() && locked.helper().is_none() && locked.rows().is_empty());
+    assert!(everything(&Bound(mira, Err(Unread { why: "the notes are locked by another program".into() })), &here).is_err());
 }

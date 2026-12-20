@@ -1176,7 +1176,7 @@ impl Workspace {
         // What must be the same at the look and at the go besides the words, and what the card is told again if it is not.
         let context = self.switch_context(pane, &entry, &line, cwd.as_deref(), cx);
         // What was written down for this work is asked for in the one place that the card and the switch both make their words (below), for this Project and this account, and held against what the person saw.
-        let (ask, keeper) = (self.recall_ask(pane, &entry, cwd.as_deref()), self.assistants.keeper.clone());
+        let (ask, keeper) = (self.recall_ask(pane, &entry, cwd.as_deref(), cx), self.assistants.keeper.clone());
         let (approved, chosen) = (approval.as_ref().map(|approved| approved.fingerprint), extras.choices.clone());
         // A switch is begun once: a second press, or a second `Switch to ...`, while this one is being made is none (a card that only shows is not a switch).
         if then == Then::Switch && !chat.as_ref().is_none_or(|chat| chat.update(cx, |chat, _| chat.begin_handoff_switch())) {
@@ -1202,7 +1202,7 @@ impl Workspace {
                     };
                     // The one place that the words are made: the card shows this payload, and the switch sends it. What was written down is read again here, at the look and at the go, and what the person left out of this
                     // switch is what is left out: the same selection for both, and a change in between is a different payload.
-                    let extras = handoff::Extras { recall: handoff::recall::pick(keeper.read(&ask), &ask, &extras.choices.left), ..extras };
+                    let extras = handoff::Extras { recall: handoff::recall::pick_from(&*keeper, &ask, &extras.choices.left), ..extras };
                     let basis = handoff::payload::Basis { brief: &brief, mode, extras: &extras, limit: handoff::DEFAULT_LIMIT, to: &to_name, trip: &plan, context: &context };
                     let payload = handoff::payload::prepare(&basis);
                     // A returning agent is told the payload's own words, which carry what was written down for the work as well as what happened since.

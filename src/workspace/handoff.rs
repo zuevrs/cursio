@@ -863,7 +863,7 @@ impl Workspace {
         let extras = Extras { reads_threads: target.chat && self.thread_reads_threads(&target.command, source.cwd.as_deref()), ..extras };
         // What was written down for this work goes along as it does on a switch in place. No card is shown here, so nothing is left out: every rule and every note that applies is in the brief, and where
         // they cannot be read, or do not fit whole, no brief is made (`payload::brief_without_a_card`).
-        let (ask, keeper) = (self.recall_ask_for(source.pane, Some(target.product), source.cwd.as_deref()), self.assistants.keeper.clone());
+        let (ask, keeper) = (self.recall_ask_for(source.pane, Some(target.product), source.cwd.as_deref(), source.session.clone()), self.assistants.keeper.clone());
         let cwd = source.cwd.clone();
         let save_locally = self.machine.is_none();
         let handoffs_dir = crate::config::data_dir().join("handoffs");

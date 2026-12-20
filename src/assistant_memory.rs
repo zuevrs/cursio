@@ -60,6 +60,8 @@ mod keeper_tests;
 #[cfg(test)]
 mod project_scope_tests;
 #[cfg(test)]
+mod recipient_tests;
+#[cfg(test)]
 mod source_tests;
 
 use id::DecisionId;

@@ -81,14 +81,16 @@ impl Workspace {
     }
 
     /// Where the work that a switch hands over goes on, as the notes that were written down for it are held to it (`handoff::recall`): the Project of the pane (else the folder that the next agent
-    /// starts in) and the account that the next agent starts with. A Project that cannot be told is none, and then only what belongs to no Project is carried: it is never guessed.
-    pub(super) fn recall_ask(&self, pane: PaneId, entry: &catalogue::Entry, cwd: Option<&Path>) -> crate::handoff::recall::Ask {
-        self.recall_ask_for(Some(pane), Product::named(&entry.name), cwd)
+    /// starts in), the account that the next agent starts with, and the conversation that the pane's Thread says (what tells a Project with more than one assistant of its own whose work this is). A Project
+    /// that cannot be told is none, and then only what belongs to no Project is carried: it is never guessed.
+    pub(super) fn recall_ask(&self, pane: PaneId, entry: &catalogue::Entry, cwd: Option<&Path>, cx: &gpui_kit::App) -> crate::handoff::recall::Ask {
+        let thread = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).session().map(str::to_string));
+        self.recall_ask_for(Some(pane), Product::named(&entry.name), cwd, thread)
     }
 
     /// The same for a hand-off that is made without a card, where the agent that receives the work is known by its product and the Thread that it comes from may be none (a session that is over, from its
-    /// row in the list): the folder that the next agent starts in says the Project then.
-    pub(super) fn recall_ask_for(&self, pane: Option<PaneId>, product: Option<Product>, cwd: Option<&Path>) -> crate::handoff::recall::Ask {
+    /// row in the list): the folder that the next agent starts in says the Project then, and `thread` is the conversation of the session that the work comes from, where it has one.
+    pub(super) fn recall_ask_for(&self, pane: Option<PaneId>, product: Option<Product>, cwd: Option<&Path>, thread: Option<String>) -> crate::handoff::recall::Ask {
         let account = product
             .and_then(|product| crate::accounts::active_env_kept(&crate::accounts::accounts_dir(), product, cwd))
             .and_then(|(_, dir)| dir.file_name().map(|name| name.to_string_lossy().into_owned()))
@@ -99,7 +101,7 @@ impl Workspace {
             let place = if host.is_empty() { crate::os_fs::canonical(&root).unwrap_or(root) } else { root };
             crate::assistants::id::ProjectId::of(&host, &place)
         });
-        crate::handoff::recall::Ask { project, account }
+        crate::handoff::recall::Ask { project, account, thread }
     }
 
     /// What else must be the same between the look at a payload and the switch that is made with it, as lines of words: the agent and the line that starts it, the folder, the account that
