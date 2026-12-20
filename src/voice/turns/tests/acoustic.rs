@@ -260,7 +260,8 @@ fn a_person_over_a_headset_is_told_at_once_and_the_first_word_is_inside_what_is_
     // What they said is a turn like any other that hands-free hears, once, and the voice is not said again.
     assert_eq!(out.sent, vec!["How did the build go.".to_string(), THEIR_WORDS.to_string()]);
     assert_eq!(out.spoken, 1);
-    assert_eq!(out.cut_in, Some(CutIn::On(Way::Isolated)), "words followed the cut: it was a person");
+    // Mended to the new fact: a device that is both the output and the input is a way of its own (`Way::Headset`).
+    assert_eq!(out.cut_in, Some(CutIn::On(Way::Headset)), "words followed the cut: it was a person");
 }
 
 #[test]
@@ -268,7 +269,7 @@ fn the_voice_alone_through_a_headset_is_never_taken_for_a_person_however_long_it
     let out = run(&Scene::through(Route::Headset, TIGHT));
     assert_eq!((out.silenced, out.adopted), (0, 0), "{out:?}");
     assert_eq!(out.cut, None);
-    assert_eq!(out.cut_in, Some(CutIn::On(Way::Isolated)), "and it is not shut either: a little of the voice in the microphone is not a leak");
+    assert_eq!(out.cut_in, Some(CutIn::On(Way::Headset)), "and it is not shut either: a little of the voice in the microphone is not a leak");
     assert_eq!(out.spoken, 1, "the voice was said once and never again");
     assert_eq!(out.sent.len(), 1, "nothing went to the Thread but the turn before the reply");
 }

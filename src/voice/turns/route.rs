@@ -5,9 +5,10 @@
 //! it can be asked as often as every beat of a conversation, and why the system's own sign of an open microphone has nothing to show for it.
 //!
 //! What it can tell and what it cannot. Wired headphones on the built-in output are told by the system (the data source of the output is the headphone jack). A Bluetooth or USB
-//! device that is both the output and the input is a headset or a speakerphone, and the system does not say which, so both are `Route::Headset` and the detector (`onset`) closes the
-//! microphone when it hears the voice come back. A Bluetooth or USB output that is not also the input, a screen, a network speaker and a virtual device are `Route::Other`: nothing is known of
-//! how they sound in the room. The built-in loudspeakers are `Route::Speakers`. When the system does not answer, the route is `Route::Unknown`, which is no claim either way.
+//! device that is both the output and the input is a headset or a speakerphone, and the system does not say which, so both are `Route::Headset`: no isolated route, but a way of its own
+//! that has to be tried on its own (`barge`), and the detector (`onset`) closes the microphone when it hears the voice come back. A Bluetooth or USB output that is not also the input, a
+//! screen, a network speaker and a virtual device are `Route::Other`: nothing is known of how they sound in the room. The built-in loudspeakers are `Route::Speakers`. When the system does
+//! not answer, the route is `Route::Unknown`, which is no claim either way.
 
 use super::barge::Route;
 use super::ports::Routes;

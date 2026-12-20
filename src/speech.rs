@@ -696,6 +696,7 @@ mod system {
 mod system {
     use super::*;
     use block2::{DynBlock, RcBlock};
+    use log::info;
     use objc2::rc::Retained;
     use objc2::runtime::{Bool, NSObjectProtocol as _};
     use objc2::{AllocAnyThread as _, sel};
@@ -1102,11 +1103,24 @@ mod system {
     /// A talk that the tap of the microphone, the answers of the system and the one who holds the ear all reach (`restart::Shared`).
     type Talking = restart::Shared<Hearing>;
 
-    /// A request that was begun, and what keeps it going.
+    /// A request that was begun, and what keeps it going. Its epoch is for the traces of what is done to it.
     struct Asked {
         request: Retained<SFSpeechAudioBufferRecognitionRequest>,
         task: Retained<SFSpeechRecognitionTask>,
         _handler: RcBlock<dyn Fn(*mut SFSpeechRecognitionResult, *mut NSError)>,
+        epoch: u64,
+    }
+
+    /// What the system calls when a request answers: the answer goes back to the talk by the epoch that the request was begun with.
+    fn handler_of(talk: Weak<Talking>, epoch: u64) -> RcBlock<dyn Fn(*mut SFSpeechRecognitionResult, *mut NSError)> {
+        RcBlock::new(move |result: *mut SFSpeechRecognitionResult, error: *mut NSError| {
+            // SAFETY: the system hands over objects that are live for the call, or null for the one that is not there.
+            let (result, error) = unsafe { (result.as_ref(), error.as_ref()) };
+            let Some(answer) = answer_of(result, error) else { return };
+            if let Some(talk) = talk.upgrade() {
+                talk.answer(epoch, answer);
+            }
+        })
     }
 
     impl restart::Recognizer for Hearing {
@@ -1122,31 +1136,25 @@ mod system {
 
             // SAFETY: the request is configured before it is used, with
             // properties it has; one that older systems lack is asked about first.
-            let request = unsafe {
+            let (request, on_device) = unsafe {
                 let request = SFSpeechAudioBufferRecognitionRequest::new();
                 request.setShouldReportPartialResults(true);
                 request.setTaskHint(SFSpeechRecognitionTaskHint::Dictation);
-                if self.on_device && self.recognizer.supportsOnDeviceRecognition() {
+                let on_device = self.on_device && self.recognizer.supportsOnDeviceRecognition();
+                if on_device {
                     request.setRequiresOnDeviceRecognition(true);
                 }
                 if request.respondsToSelector(sel!(setAddsPunctuation:)) {
                     request.setAddsPunctuation(true);
                 }
-                request
+                (request, on_device)
             };
+            info!("voice recognizer: request {epoch} begun with words as it goes, on device {on_device}");
 
-            let talk = self.talk.clone();
-            let handler = RcBlock::new(move |result: *mut SFSpeechRecognitionResult, error: *mut NSError| {
-                // SAFETY: the system hands over objects that are live for the call, or null for the one that is not there.
-                let (result, error) = unsafe { (result.as_ref(), error.as_ref()) };
-                let Some(answer) = answer_of(result, error) else { return };
-                if let Some(talk) = talk.upgrade() {
-                    talk.answer(epoch, answer);
-                }
-            });
+            let handler = handler_of(self.talk.clone(), epoch);
             // SAFETY: the request and the block are live; the task holds the block.
             let task = unsafe { self.recognizer.recognitionTaskWithRequest_resultHandler(&request, &handler) };
-            Ok(Asked { request, task, _handler: handler })
+            Ok(Asked { request, task, _handler: handler, epoch })
         }
 
         fn append(&mut self, request: &Asked, sound: &Retained<AVAudioPCMBuffer>) {
@@ -1155,11 +1163,13 @@ mod system {
         }
 
         fn end_audio(&mut self, request: &Asked) {
+            info!("voice recognizer: request {} is told that no more sound comes", request.epoch);
             // SAFETY: the request is live.
             unsafe { request.request.endAudio() };
         }
 
         fn cancel(&mut self, request: &Asked) {
+            info!("voice recognizer: request {} is let go of", request.epoch);
             // SAFETY: the task is live.
             unsafe { request.task.cancel() };
         }
@@ -1171,6 +1181,43 @@ mod system {
                 _ => Ok(()),
             }
         }
+
+        /// How loud the sound is, on the scale of the level that the tap tells (`loudness`): the talk tells the quiet around what was said from what was said by it.
+        fn level(&self, sound: &Retained<AVAudioPCMBuffer>) -> f32 {
+            loudness(sound)
+        }
+
+        /// A request that hears sound that is already there, to say its last words and nothing else: it is given all of it before its task is made, as a request over a recording is, and it is told that
+        /// no more comes. It is not asked for the words as it goes, and it has no hint of the kind of speech and no marks of punctuation asked of it: a request of its own beside the live ones, on purpose,
+        /// since the live ones were seen to say none of their words as their last.
+        fn begin_closed(&mut self, epoch: u64, sounds: &[Retained<AVAudioPCMBuffer>]) -> Result<Asked, String> {
+            // SAFETY: reads a flag.
+            if !unsafe { self.recognizer.isAvailable() } {
+                return Err(tr!("Speech recognition is not available just now").to_string());
+            }
+            // SAFETY: the request is configured before it is used, with properties it has.
+            let (request, on_device) = unsafe {
+                let request = SFSpeechAudioBufferRecognitionRequest::new();
+                request.setShouldReportPartialResults(false);
+                let on_device = self.on_device && self.recognizer.supportsOnDeviceRecognition();
+                if on_device {
+                    request.setRequiresOnDeviceRecognition(true);
+                }
+                (request, on_device)
+            };
+            for sound in sounds {
+                // SAFETY: the request takes buffers from any thread, and the sound is a copy that nobody writes to.
+                unsafe { request.appendAudioPCMBuffer(sound) };
+            }
+            // SAFETY: the request is live.
+            unsafe { request.endAudio() };
+            info!("voice recognizer: request {epoch} begun over {} pieces of sound with no words as it goes, on device {on_device}, no more sound comes", sounds.len());
+
+            let handler = handler_of(self.talk.clone(), epoch);
+            // SAFETY: the request and the block are live; the task holds the block.
+            let task = unsafe { self.recognizer.recognitionTaskWithRequest_resultHandler(&request, &handler) };
+            Ok(Asked { request, task, _handler: handler, epoch })
+        }
     }
 
     /// What the system's answer to a request comes to: its words so far, its words in full and how far into its sound they reach, or its failure and whether that is the recognizer's own end.
@@ -1180,12 +1227,30 @@ mod system {
             let (transcription, last) = unsafe { (result.bestTranscription(), result.isFinal()) };
             // SAFETY: as above.
             let text = unsafe { transcription.formattedString() }.to_string();
+            if last {
+                let (segments, sure) = facts_of(&transcription);
+                info!("voice recognizer: a final of {segments} segments, sure of them {sure} in a thousand");
+            }
             return Some(if last { Answer::Final { text, covered: covered_by(&transcription) } } else { Answer::Words(text) });
         }
         let error = error?;
         let domain = error.domain().to_string();
+        let family = match domain.as_str() {
+            super::ASSISTANT => "assistant",
+            super::LANGUAGE => "language",
+            _ => "other",
+        };
+        info!("voice recognizer: a failure of the {family} kind, code {}", error.code());
         let again = matches!(Trouble::of(&domain, error.code() as i64), Trouble::NoSpeech | Trouble::Interrupted);
         Some(Answer::Failed { why: describe(error), again })
+    }
+
+    /// What a trace says of the segments of a transcription: how many there are, and how sure the system is of them on the whole, in thousandths. Never the words.
+    fn facts_of(transcription: &SFTranscription) -> (usize, u32) {
+        // SAFETY: the segments are live for the call, and read only.
+        let sure: Vec<f32> = unsafe { transcription.segments().iter().map(|segment| segment.confidence()).collect() };
+        let mean = if sure.is_empty() { 0.0 } else { sure.iter().sum::<f32>() / sure.len() as f32 };
+        (sure.len(), (mean.clamp(0.0, 1.0) * 1000.0) as u32)
     }
 
     /// How far into its sound the words of a transcription reach: where the last of its segments ends, as the system times them from the beginning of what the request was given. None where it timed none.
@@ -1240,6 +1305,7 @@ mod system {
     impl Ear for Listening {
         fn stop(&self) {
             if self.close() {
+                info!("voice microphone: closed for the stop");
                 self.talk.stop();
             }
         }
@@ -1283,6 +1349,7 @@ mod system {
         let fed = talk.clone();
         let kept = settings.keep.clone();
         let count = AtomicU32::new(0);
+        let dropped = AtomicU32::new(0);
         let over = Arc::new(AtomicBool::new(false));
         let finished = over.clone();
         let tap = RcBlock::new(move |buffer: NonNull<AVAudioPCMBuffer>, _: NonNull<AVAudioTime>| {
@@ -1294,6 +1361,9 @@ mod system {
             // The talk takes a copy, which it may hold for the request that follows.
             if let Some((sound, length)) = copy_of(buffer) {
                 fed.sound(sound, length);
+            } else if dropped.fetch_add(1, Ordering::Relaxed) == 0 {
+                // Said once: sound that cannot be copied is a gap in what the recognizer hears, and there may be many.
+                info!("voice microphone: sound that cannot be copied for the recognizer is let go of");
             }
             if let Some(keep) = &kept {
                 tap_sound(keep, buffer);
@@ -1311,6 +1381,7 @@ mod system {
                 talk.cancel();
                 return Err(tr!("There is no microphone to listen to").to_string());
             }
+            info!("voice microphone: opens at {} hertz over {} channels, interleaved {}", format.sampleRate(), format.channelCount(), format.isInterleaved());
             let block: *const DynBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)> = &*tap;
             input.installTapOnBus_bufferSize_format_block(0, 1024, Some(&format), block.cast_mut());
             engine.prepare();

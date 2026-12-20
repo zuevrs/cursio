@@ -126,7 +126,8 @@ fn a_reading_that_names_no_route_never_lifts_what_shut_cutting_in_and_another_ro
         // A route that is another one gives it another chance, even when a reading that named none came between.
         b.at(at + 300, Input::Sound(on(Route::Unknown)));
         b.at(at + 400, Input::Sound(on(Route::Headset)));
-        assert_eq!(b.snap(at + 400).cut_in, CutIn::On(Way::Isolated), "{why}");
+        // Mended to the new fact: a device that is both the output and the input is a way of its own, and the test's list holds it.
+        assert_eq!(b.snap(at + 400).cut_in, CutIn::On(Way::Headset), "{why}");
     }
 }
 

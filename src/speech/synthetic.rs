@@ -4,7 +4,9 @@
 //! A room is a stretch of sound at 16 kHz, in blocks of twenty milliseconds as a microphone hands it on, in which a person says words at the moments that a test names. A word is a tone at a pitch of
 //! its own, and the recognizer says the word that has that pitch. What it says is read off the sound that it was really given, so a stretch of sound that is lost on the way is a word that is not
 //! said, and a stretch that is given to it twice is a word that is said twice. It ends a request where the person pauses and says its words in full a little later, and it hears nothing of what is
-//! given to a request that has ended: that is how `restart` takes the system's recognizer to be, and whether the system's is so on a real Mac is the one thing that nothing here can say.
+//! given to a request that has ended: that is how `restart` takes the system's recognizer to be, and whether the system's is so on a real Mac is the one thing that nothing here can say. It can also be
+//! one that, told that no more sound comes after a long quiet, says none of the words that it showed (`Ways::unsaid_after`): what a real Mac did in a call, and the stand-in for the cause of it that
+//! the talk is built against. Which cause the system has is not known from here either.
 //! Time is the test's: the room moves a block at a time when it is told to, and nothing here reads the program's clock or waits.
 
 use super::restart::{Answer, Recognizer, Shared, Told};
@@ -123,11 +125,14 @@ pub struct Ways {
     pub end_lag: u64,
     /// How much sound with nobody in it a request listens to before it gives up with the failure that says so.
     pub patience: u64,
+    /// How much sound with nobody in it at the end of what a request was given makes it say none as its last when it is told that no more comes, though it showed words as it went: a recognizer
+    /// that takes the quiet for the end of everything and has nothing of what came before it. None for a recognizer that does not (0), which is how the others are.
+    pub unsaid_after: u64,
 }
 
 impl Default for Ways {
     fn default() -> Self {
-        Ways { pause: 700, lag: 400, partial: 150, end_lag: 500, patience: 5000 }
+        Ways { pause: 700, lag: 400, partial: 150, end_lag: 500, patience: 5000, unsaid_after: 0 }
     }
 }
 
@@ -162,6 +167,8 @@ struct Request {
     loud_until: u64,
     /// Its input has ended: it takes no more sound.
     closed: bool,
+    /// It shows the words that it makes out as it goes. One that was begun to hear sound again at the stop (`Recognizer::begin_closed`) does not.
+    partials: bool,
 }
 
 impl Request {
@@ -206,8 +213,19 @@ impl Inner {
             return Err(why.clone());
         }
         let seen = Seen { epoch, given: Vec::new(), dropped: 0, cancelled: false, ended_audio: false };
-        self.requests.push(Request { seen, words: Vec::new(), hearing: None, quiet: 0, loud_until: 0, closed: false });
+        self.requests.push(Request { seen, words: Vec::new(), hearing: None, quiet: 0, loud_until: 0, closed: false, partials: true });
         Ok(self.requests.len() - 1)
+    }
+
+    /// A request that is given all of `sounds` at once, told that no more comes, and that shows no words as it goes.
+    fn begin_closed(&mut self, epoch: u64, sounds: &[Block]) -> Result<usize, String> {
+        let at = self.begin(epoch)?;
+        self.requests[at].partials = false;
+        for sound in sounds {
+            self.append(at, sound);
+        }
+        self.end_audio(at);
+        Ok(at)
     }
 
     fn append(&mut self, at: usize, block: &Block) {
@@ -235,7 +253,7 @@ impl Inner {
                 made_out = request.finish_word();
             }
         }
-        if made_out {
+        if made_out && request.partials {
             self.due.push((now + ways.partial, request.seen.epoch, Answer::Words(request.said())));
         }
         if request.hearing.is_some() {
@@ -260,8 +278,11 @@ impl Inner {
         }
         request.finish_word();
         request.closed = true;
+        let quiet_at_the_end = request.seen.given.len() as u64 * BLOCK_MS - request.loud_until;
         let answer = if request.words.is_empty() {
             Answer::Failed { why: NO_SPEECH.to_string(), again: true }
+        } else if ways.unsaid_after > 0 && quiet_at_the_end >= ways.unsaid_after {
+            Answer::Final { text: String::new(), covered: None }
         } else {
             Answer::Final { text: request.said(), covered: request.reach() }
         };
@@ -321,6 +342,15 @@ impl Recognizer for Scripted {
 
     fn allowed(&self) -> Result<(), String> {
         locked(&self.inner).leave.clone()
+    }
+
+    /// On the scale that the system's microphone has: ordinary speech is about half, and a tone of the room is all of it.
+    fn level(&self, sound: &Block) -> f32 {
+        (rms(sound) * 6.0).min(1.0)
+    }
+
+    fn begin_closed(&mut self, epoch: u64, sounds: &[Block]) -> Result<usize, String> {
+        locked(&self.inner).begin_closed(epoch, sounds)
     }
 }
 
@@ -650,5 +680,62 @@ mod tests {
         bench.to(first_end + 2000);
         assert_eq!(bench.told().last(), Some(&Told::Said(FIRST.to_string())));
         assert_eq!(bench.run.callbacks.requests().len(), 1);
+    }
+
+    /// A room in which `FIRST` is said from `at` on and nobody speaks for `after` milliseconds more, and a recognizer that never ends a request by itself and says none of its words as its last when it
+    /// is told that no more comes after `unsaid` milliseconds of quiet (none, for 0): where the phrase ends, and the talk.
+    fn a_long_quiet(at: u64, after: u64, unsaid: u64) -> (Bench, u64) {
+        let end = at + phrase_ms(FIRST);
+        let source = Source::saying(&[(at, FIRST)], end + after + 10_000);
+        let ways = Ways { pause: 600_000, patience: 600_000, unsaid_after: unsaid, ..Ways::default() };
+        (Bench::open(source, ways), end)
+    }
+
+    #[test]
+    fn a_recognizer_that_says_none_of_its_words_after_a_long_quiet_says_them_when_they_are_heard_again_at_the_stop() {
+        let (mut bench, end) = a_long_quiet(FIRST_AT, 4000, 1500);
+        // The conversation waits four seconds after the last word before it asks for the last words.
+        bench.to(end + 4000);
+        assert_eq!(bench.told().last(), Some(&Told::Words(FIRST.to_string())), "the words were shown as they were said, and are not the last words");
+        bench.run.stop();
+        bench.to(end + 8000);
+        let told = bench.told();
+        assert_eq!(told.last(), Some(&Told::Said(FIRST.to_string())), "the phrase is the talk's last words: {told:?}");
+        assert_eq!(told.iter().filter(|said| matches!(said, Told::Said(_) | Told::Failed(_))).count(), 1, "and they are told once");
+        let seen = bench.run.callbacks.requests();
+        assert_eq!(seen.len(), 2, "the words were heard once more, by a request of its own");
+        assert!(seen[0].ended_audio && seen[1].ended_audio, "and each was told that no more comes");
+        let places = bench.places();
+        let quiet_after = (*places[1].last().expect("it was given sound") as u64 + 1) * BLOCK_MS - end;
+        assert!(quiet_after < 1500, "it was given less quiet after the last word than the recognizer takes for the end of everything: {quiet_after} ms");
+        for at in loud_places(&bench.source) {
+            assert!(places[1].contains(&at), "block {at} of a person's sound was not given to the request that heard it again");
+        }
+    }
+
+    #[test]
+    fn the_first_word_said_after_a_long_wait_is_in_the_words_heard_again_and_the_wait_is_not() {
+        let (mut bench, end) = a_long_quiet(12_000, 4000, 1500);
+        bench.to(end + 4000);
+        bench.run.stop();
+        bench.to(end + 8000);
+        assert_eq!(bench.told().last(), Some(&Told::Said(FIRST.to_string())), "the first word is in the last words");
+        let places = bench.places();
+        assert_eq!(places.len(), 2);
+        assert!(places[0].len() > 800, "the first request was given all of the wait");
+        assert!(places[1].len() < 150, "and the one that heard the words again was given a moment of it: {} blocks", places[1].len());
+        for at in loud_places(&bench.source) {
+            assert!(places[1].contains(&at), "block {at} of a person's sound was not given to the request that heard it again");
+        }
+    }
+
+    #[test]
+    fn a_recognizer_that_says_its_last_words_after_a_long_quiet_is_not_asked_again() {
+        let (mut bench, end) = a_long_quiet(FIRST_AT, 4000, 0);
+        bench.to(end + 4000);
+        bench.run.stop();
+        bench.to(end + 8000);
+        assert_eq!(bench.told().last(), Some(&Told::Said(FIRST.to_string())));
+        assert_eq!(bench.run.callbacks.requests().len(), 1, "a request that says its last words is the last");
     }
 }

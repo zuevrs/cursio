@@ -157,7 +157,8 @@ fn an_unproven_way_never_opens_a_microphone_through_the_devices_either() {
         s.rig.turns.tick(s.rig.at(at));
     }
     assert!(s.rig.voice.borrow().stopped.is_empty());
-    assert_eq!(s.rig.snap(at).cut_in, CutIn::Held(Limit::NotProven(Way::Isolated)));
+    // Mended to the new fact: a device that is both the output and the input is held back as a way of its own.
+    assert_eq!(s.rig.snap(at).cut_in, CutIn::Held(Limit::NotProven(Way::Headset)));
 }
 
 #[test]

@@ -109,7 +109,8 @@ fn a_voice_that_is_in_the_microphone_from_the_start_shuts_the_watch_for_the_rout
     let fx = b.at(at + 200, Input::Sound(on(Route::Headset)));
     let again = watch_in(&fx).expect("a new watch");
     assert_ne!(again, id);
-    assert_eq!(b.snap(at + 200).cut_in, CutIn::On(Way::Isolated));
+    // Mended to the new fact: a device that is both the output and the input is a way of its own, and the test's list holds it.
+    assert_eq!(b.snap(at + 200).cut_in, CutIn::On(Way::Headset));
 }
 
 #[test]
@@ -331,7 +332,8 @@ fn a_cut_that_no_words_follow_was_for_nothing_and_shuts_cutting_in_for_the_route
     // The same route does not open it again, and another one is another chance.
     assert!(b.at(at + 3200, Input::Sound(on(Route::Headphones))).is_empty());
     b.at(at + 3300, Input::Sound(on(Route::Headset)));
-    assert_eq!(b.snap(at + 3300).cut_in, CutIn::On(Way::Isolated));
+    // Mended to the new fact: a device that is both the output and the input is a way of its own.
+    assert_eq!(b.snap(at + 3300).cut_in, CutIn::On(Way::Headset));
 }
 
 #[test]

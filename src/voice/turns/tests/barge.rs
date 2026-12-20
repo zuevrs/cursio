@@ -138,7 +138,9 @@ impl Stage {
     }
 }
 
-const TRIED: Proven = &[(Platform::Mac, Way::Isolated)];
+/// The ways that a test's own list holds: wired headphones, and one device that is both the output and the input, each tried on its own (the list that ships is empty). Mended to the new fact:
+/// what was tried on wired headphones says nothing of a device that is both, which may be a speakerphone.
+const TRIED: Proven = &[(Platform::Mac, Way::Isolated), (Platform::Mac, Way::Headset)];
 
 /// Asked for, hands-free, on a Mac where one way was tried (a test's own list: the one that ships is empty).
 pub(super) fn asked() -> Config {
@@ -253,7 +255,26 @@ fn what_is_missing_is_told_as_it_is_and_not_as_something_else() {
     assert_eq!(held(asked(), on(Route::Speakers)), CutIn::Held(Limit::Speakers));
     assert_eq!(held(asked(), on(Route::Unknown)), CutIn::Held(Limit::UnknownRoute));
     assert_eq!(held(asked(), Sound { watch: false, ..on(Route::Headphones) }), CutIn::Held(Limit::NoWatch));
-    assert_eq!(held(asked(), on(Route::Headset)), CutIn::On(Way::Isolated));
+    // Mended to the new fact: a device that is both the output and the input is a way of its own.
+    assert_eq!(held(asked(), on(Route::Headset)), CutIn::On(Way::Headset));
+    assert_eq!(held(asked(), on(Route::Headphones)), CutIn::On(Way::Isolated));
+}
+
+#[test]
+fn what_was_tried_on_wired_headphones_opens_no_microphone_for_a_device_that_is_both_the_output_and_the_input() {
+    let wired_only: Proven = &[(Platform::Mac, Way::Isolated)];
+    // A speakerphone has the shape of a headset and does not keep the voice out of the microphone: the system does not tell them apart, so it is not let in by what held on wired headphones.
+    let mut b = Bench::new(Config { proven: wired_only, ..asked() });
+    let (_, fx) = speaking(&mut b, on(Route::Headset));
+    assert_eq!(watch_in(&fx), None, "{fx:?}");
+    assert_eq!(b.snap(5100).cut_in, CutIn::Held(Limit::NotProven(Way::Headset)));
+    // And where the route changes from wired headphones to such a device in the middle of a reply, the watch is shut in that very step, and the voice goes on.
+    let mut b = Bench::new(Config { proven: wired_only, ..asked() });
+    let (_, fx) = speaking(&mut b, on(Route::Headphones));
+    let watch = watch_in(&fx).expect("a watch");
+    assert_eq!(b.at(6000, Input::Sound(on(Route::Headset))), vec![Effect::Unwatch(watch)], "the voice is not touched");
+    assert_eq!(b.phase(), Phase::Speaking);
+    assert_eq!(b.snap(6000).cut_in, CutIn::Held(Limit::NotProven(Way::Headset)));
 }
 
 #[test]

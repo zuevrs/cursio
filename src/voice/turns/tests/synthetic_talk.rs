@@ -312,3 +312,50 @@ fn a_hands_free_call_hears_two_phrases_over_a_pause_as_one_message_by_one_microp
     assert_eq!(stage.opened(), 1, "by the one microphone that the call opened: the end of a request at the pause did not end the talk");
     assert!(stage.all_shut());
 }
+
+// ---- a recognizer that says none of its words as its last after the quiet that the conversation waits through -----------------------------------
+
+/// A conversation that was begun hands-free over a recognizer that never ends a request by itself and, told that no more sound comes after `unsaid` milliseconds of quiet, says none of the words that
+/// it showed as its last: what a real Mac was seen to do at the stop of a phrase in a call, and the stand-in for the cause that the talk is built against.
+fn hands_free_over_a_quiet_that_says_none(source: Source, unsaid: u64) -> Stage {
+    let ways = Ways { pause: 600_000, patience: 600_000, unsaid_after: unsaid, ..Ways::default() };
+    let mut stage = Stage::new(Config { language: "ru-RU".into(), hands_free: true, ..Config::default() }, source, ways);
+    let at = stage.at(0);
+    stage.turns.listen(at);
+    stage
+}
+
+#[test]
+fn a_hands_free_phrase_goes_when_the_recognizer_says_none_as_its_last_after_the_quiet_that_the_call_waits_through() {
+    // The phrase is over at 1700. The pause and the grace of the call, and the tail of the microphone, make more than three seconds of quiet before the recognizer is asked for its last words.
+    let source = Source::saying(&[(700, FIRST)], 700 + phrase_ms(FIRST) + 15_000);
+    let mut stage = hands_free_over_a_quiet_that_says_none(source, 1500);
+    stage.run_to(20_000);
+    assert_eq!(stage.texts(), vec![FIRST.to_string()], "the phrase is what was said in full by the request that heard it again, and it goes once");
+    let requests = stage.requests(0);
+    assert_eq!(requests.len(), 2, "one request that showed the words as they were said, and one that heard them again");
+    assert!(requests.iter().all(|request| request.ended_audio), "both were told that no more comes");
+    assert!(stage.all_shut(), "the microphone is not left open behind the call");
+}
+
+#[test]
+fn the_first_word_after_a_long_wait_goes_with_the_phrase_when_the_words_are_heard_again_at_the_stop() {
+    // Twelve seconds go by before the first word, and more than the recognizer takes for the end of everything go by after the last: what is given to hear again is the words and a moment around them.
+    let source = Source::saying(&[(12_000, FIRST)], 12_000 + phrase_ms(FIRST) + 15_000);
+    let mut stage = hands_free_over_a_quiet_that_says_none(source, 1500);
+    stage.run_to(30_000);
+    assert_eq!(stage.texts(), vec![FIRST.to_string()], "every word of it, the first among them");
+    assert!(stage.all_shut());
+}
+
+#[test]
+fn words_that_the_recognizer_says_none_of_when_they_are_heard_again_are_kept_for_the_person_and_never_sent() {
+    let source = Source::saying(&[(700, FIRST)], 700 + phrase_ms(FIRST) + 15_000);
+    // Even the moment of quiet that the words are given to be heard again is more than it takes.
+    let mut stage = hands_free_over_a_quiet_that_says_none(source, 100);
+    stage.run_to(12_000);
+    assert!(stage.texts().is_empty(), "words that were only shown are not sent as if they were said in full: {:?}", stage.texts());
+    let kept = stage.snapshot().kept.map(|kept| (kept.text, kept.why));
+    assert_eq!(kept, Some((FIRST.to_string(), KeptWhy::Partial)), "they are the person's to take in hand, with their beginning");
+    assert_eq!(stage.requests(0).len(), 2, "they were heard once more, and never a third time");
+}
