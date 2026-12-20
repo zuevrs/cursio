@@ -58,6 +58,8 @@ mod annotations;
 mod cited_prompt;
 // A session that an agent tells again puts the chips back where the block of passages stands, for a block that this computer sent and for no other text.
 mod replay_citations;
+// Two passages and two pictures in the words of one message: each picture stays with its paragraph through an edit, paragraphs that change places, a combination and the way back to the field, and the passages stay ONE block.
+#[cfg(unix)] mod cited_pictures;
 mod send_now_compact;
 mod folder_removed;
 // The folders that a Project keeps beside its own, given to a Thread by the ids on its line and told back by what the engine did (`project_folders`).

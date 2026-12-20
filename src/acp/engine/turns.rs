@@ -1337,6 +1337,12 @@ impl Engine {
 
     /// `said`, for a message that is a combination that was taken back and comes back (`parts`: what it was made of, kept by `Engine::said_again`), or a plain one (none).
     pub(super) fn said_with(&mut self, line: String, files: Vec<String>, parts: Vec<joined::Part>, out: &mut Vec<Out>) {
+        // Words whose labels stand out of order (two paragraphs that changed places in the box that edits a message) are said as the order they stand in makes them: each picture stays with the paragraph
+        // that its label stands in, whatever the agent keeps of the order of what it is sent (`inline_media::in_order`).
+        let (line, files) = match crate::inline_media::in_order(&line, &files) {
+            Some(put) => (put.text, put.files),
+            None => (line, files),
+        };
         let total = files.len();
         let (files, left, left_at) = self.sendable_at(files);
         for text in left {
@@ -1419,6 +1425,12 @@ impl Engine {
         if message.parts.len() >= 2 && !message.edited() {
             return self.prompt_of_parts(message);
         }
+        Value::Array(self.blocks_of(message, 0).0)
+    }
+
+    /// The blocks of one message (`prompt_of`), and how many of its files went as blocks of their own. `before` is how many files went ahead of it in the same request (the messages of a combination that
+    /// stand before it, `prompt_of_parts`): the labels of the pictures in words that are given whole count on from there, so that a label names one file of the request and no two messages say `[Attachment 1]`.
+    pub(super) fn blocks_of(&self, message: &Saying, before: usize) -> (Vec<Value>, usize) {
         let mut blocks = Vec::new();
         // A line of the agent's own screen that the Thread asks of the model in words goes as them; the window shows what the person typed (`VendorAcpQuirks::typed_as_words`).
         let words = self.vendor().and_then(|card| card.acp_quirks.typed_as_words(&message.text, &self.commands));
@@ -1446,6 +1458,8 @@ impl Engine {
             placed.insert(*file, block);
         }
         let left: Vec<usize> = placed.iter().filter(|(_, block)| block.is_none()).map(|(file, _)| *file).collect();
+        // The files that go as blocks of their own are counted, for the labels of the message that comes after this one in the same request: the pictures that the words place here, the others below.
+        let mut went = placed.values().filter(|block| block.is_some()).count();
         // Only an agent whose adapter keeps the order of what it is sent is given the words and the pictures in that order; to any other the words go whole, with the label of each picture in them,
         // and the pictures follow in the order that the labels count.
         let interleaved = !spots.is_empty() && dialect::interleaves_media(&self.opts.command);
@@ -1468,7 +1482,10 @@ impl Engine {
             }
             say(&mut blocks, &message.text[at..]);
         } else if !message.text.trim().is_empty() {
-            blocks.push(json!({"type": "text", "text": crate::inline_media::not_sent(&message.text, message.files.len(), &left)}));
+            // The words go whole: the labels of the pictures that did not go say so, and the labels of the ones that did count on from the files that went before this message in the request.
+            let told = crate::inline_media::not_sent(&message.text, message.files.len(), &left);
+            let told = crate::inline_media::shifted(&told, message.files.len() - left.len(), before);
+            blocks.push(json!({"type": "text", "text": told}));
         }
         // The elements that the person picked on a page of the browser are no files for the agent: they are told in ONE block of words right
         // after the person's own, as data that a page wrote and no instruction (`annotate::block_of`), whatever the agent takes of files.
@@ -1508,6 +1525,7 @@ impl Engine {
             if block.is_none() && !Path::new(path).is_file() {
                 gone.push(path);
             }
+            went += usize::from(block.is_some());
             blocks.extend(block);
         }
         if blocks.is_empty() {
@@ -1521,7 +1539,7 @@ impl Engine {
         if !message.note.is_empty() {
             blocks.insert(0, json!({"type": "text", "text": message.note}));
         }
-        Value::Array(blocks)
+        (blocks, went)
     }
 
     /// Whether the file at `path` is a picture that a label of the words may place: one that goes along as itself (not what a mention read, a review, a passage that was cited or the

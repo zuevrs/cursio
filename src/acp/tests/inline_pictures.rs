@@ -7,7 +7,7 @@ use super::*;
 const PNG: [u8; 4] = [0x89, b'P', b'N', b'G'];
 
 /// A picture in `dir`: its first bytes are a PNG's, and `tail` makes two pictures of one name two different files.
-fn picture(dir: &std::path::Path, name: &str, tail: u8) -> String {
+pub(super) fn picture(dir: &std::path::Path, name: &str, tail: u8) -> String {
     std::fs::create_dir_all(dir).unwrap();
     let path = dir.join(name);
     std::fs::write(&path, [PNG[0], PNG[1], PNG[2], PNG[3], tail]).unwrap();
@@ -15,16 +15,16 @@ fn picture(dir: &std::path::Path, name: &str, tail: u8) -> String {
 }
 
 /// What the agent is sent of a picture made by `picture` with this `tail`.
-fn image(tail: u8) -> Value {
+pub(super) fn image(tail: u8) -> Value {
     json!({"type": "image", "data": crate::mcp::base64(&[PNG[0], PNG[1], PNG[2], PNG[3], tail]), "mimeType": "image/png"})
 }
 
-fn words(text: &str) -> Value {
+pub(super) fn words(text: &str) -> Value {
     json!({"type": "text", "text": text})
 }
 
 /// An agent that is run as `command` (a stand-in: nothing is started), up and idle, and takes pictures or does not.
-fn up_as(command: &[&str], takes_pictures: bool) -> Talk {
+pub(super) fn up_as(command: &[&str], takes_pictures: bool) -> Talk {
     let mut talk = Talk::new(Options { command: command.iter().map(|word| word.to_string()).collect(), ..chatty() });
     up_with(&mut talk, json!({"promptCapabilities": {"image": takes_pictures}}));
     let asked = talk.sent.iter().find(|frame| frame["method"] == "session/new").expect("a session is asked for")["id"].clone();
@@ -34,13 +34,13 @@ fn up_as(command: &[&str], takes_pictures: bool) -> Talk {
 }
 
 /// The content of each prompt that went to the agent.
-fn prompts(talk: &Talk) -> Vec<Value> {
+pub(super) fn prompts(talk: &Talk) -> Vec<Value> {
     talk.sent.iter().filter(|frame| frame["method"] == "session/prompt").map(|frame| frame["params"]["prompt"].clone()).collect()
 }
 
 /// The agents whose adapters were read for the order of the blocks, and the ones that were not (omp's joins the words and takes the pictures apart).
-const KEEP_THE_ORDER: [&[&str]; 2] = [&["claude-agent-acp"], &["codex-acp"]];
-const LOSE_THE_ORDER: [&[&str]; 2] = [&["omp", "acp"], &["/opt/fake/agent", "--acp"]];
+pub(super) const KEEP_THE_ORDER: [&[&str]; 2] = [&["claude-agent-acp"], &["codex-acp"]];
+pub(super) const LOSE_THE_ORDER: [&[&str]; 2] = [&["omp", "acp"], &["/opt/fake/agent", "--acp"]];
 
 const SAID: &str = "Left:\n\n[Attachment 1]\n\nRight:\n\n[Attachment 2]\n\nWhich is better?";
 

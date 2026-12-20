@@ -1856,6 +1856,13 @@ impl Transcript {
                     }
                     None => said,
                 };
+                // An agent that takes the words whole was given the block of passages right after them and the pictures after that (`Engine::blocks_of`), so the chips came back before the pictures; the
+                // labels of the words count the pictures first (`inline_media::said`). Where the words have labels that make sense for the files, the chips go behind the other files again, and each
+                // label names the picture it did. Words with no labels leave the files as they came.
+                if crate::inline_media::pieces(&said, files.len()).is_some() {
+                    let context = crate::chat::context_dir();
+                    files.sort_by_key(|file| crate::cited::is_file(file, &context));
+                }
                 // A new turn begins: drop ended tools from prior turns so a long session replay
                 // does not hit the per-turn MOST_TOOLS cap across the whole conversation.
                 self.tools.retain(|_, tool| !tool.ended);

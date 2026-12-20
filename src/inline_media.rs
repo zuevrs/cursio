@@ -11,6 +11,7 @@
 //! - `pieces` reads such words back: where an agent takes text and pictures in the order they were sent (`dialect::interleaves`) the prompt is cut at the labels, and for every other
 //!   agent the labels stay in the words and the files follow, in the order that the labels count.
 //! - `back_to_draft` is the way back, for a message that is taken back to be changed.
+//! - `in_order` counts the labels again for a message whose paragraphs changed places while its words were edited, so that each picture stays with the paragraph it stood in.
 //! - `Anchors` keeps where a picture that is still on its way is to go, through whatever is typed meanwhile.
 
 use std::ops::Range;
@@ -226,6 +227,53 @@ pub fn without_label(text: &str, files: usize, file: usize) -> String {
     }
     out.push_str(&text[at..]);
     out
+}
+
+/// The labels of `text` when the paragraphs that hold them were moved about: there are at least two, each names a file of the message and is said once, and the numbers do not grow from the
+/// first to the last (what a cut and a paste of two paragraphs leaves, in the box that edits a message). None for any other words: no labels, one label, labels that grow (they are as they
+/// should be), a number that is no file's, one said twice, one with a nought in front. Those are not guessed at.
+fn moved_labels(text: &str, files: usize) -> Option<Vec<(Range<usize>, usize)>> {
+    let found = labels(text);
+    if found.len() < 2 {
+        return None;
+    }
+    let mut named: Vec<usize> = Vec::with_capacity(found.len());
+    let (mut grows, mut last) = (true, 0usize);
+    let mut out = Vec::with_capacity(found.len());
+    for (range, digits) in found {
+        if digits.starts_with('0') {
+            return None;
+        }
+        let number: usize = digits.parse().ok()?;
+        if number > files || named.contains(&number) {
+            return None;
+        }
+        grows &= number > last;
+        last = number;
+        named.push(number);
+        out.push((range, number - 1));
+    }
+    (!grows).then_some(out)
+}
+
+/// The words and the files of a message whose labels were moved about (`moved_labels`), said as the order they now stand in makes them: the labels count again from the first to the last, and
+/// the files that they name come first in that order, the files that no label names after them as they were, which is what `said` makes of a field whose chips stand where these labels do. So a
+/// picture stays with the paragraph that its label stands in when the paragraphs change places, and the number of each label is still the place of its file. None where there is nothing to put in order.
+pub fn in_order(text: &str, files: &[String]) -> Option<Said> {
+    let found = moved_labels(text, files.len())?;
+    let mut out = String::with_capacity(text.len());
+    let mut named: Vec<usize> = Vec::with_capacity(found.len());
+    let mut at = 0;
+    for (range, file) in found {
+        out.push_str(&text[at..range.start]);
+        named.push(file);
+        out.push_str(&label(named.len()));
+        at = range.end;
+    }
+    out.push_str(&text[at..]);
+    let mut ordered: Vec<String> = named.iter().map(|file| files[*file].clone()).collect();
+    ordered.extend(files.iter().enumerate().filter(|(file, _)| !named.contains(file)).map(|(_, path)| path.clone()));
+    Some(Said { text: out, files: ordered, placed: named.len() })
 }
 
 /// A message taken back into the field: the words with a chip's words in the place of each label, and where the chips stand.
@@ -499,6 +547,50 @@ mod tests {
         let again = said(&back.text, &back.places, &files(&["/a.png", "/b.png", "/c.txt"]));
         assert_eq!(again.text, "one [Attachment 1] two [Attachment 2]x");
         assert_eq!(again.files, files(&["/a.png", "/b.png", "/c.txt"]));
+    }
+
+    #[test]
+    fn labels_that_were_moved_about_are_counted_again_in_the_order_they_stand_in_and_their_files_follow() {
+        let (a, b, c) = ("/a.png", "/b.png", "/c.txt");
+        // Two paragraphs changed places with their labels: the picture that stands first is the first one.
+        let put = in_order("Wanted:\n\n[Attachment 2]\n\nNow:\n\n[Attachment 1]\n\nWhich?", &files(&[a, b, c])).unwrap();
+        assert_eq!(put.text, "Wanted:\n\n[Attachment 1]\n\nNow:\n\n[Attachment 2]\n\nWhich?");
+        assert_eq!(put.files, files(&[b, a, c]), "each file goes where its label went, and the file that no label names stays after them");
+        assert_eq!(put.placed, 2);
+        // A file that no label names stays after the ones that the words place, in the order it had among the others.
+        let put = in_order("x [Attachment 3] y [Attachment 1]", &files(&[a, b, c])).unwrap();
+        assert_eq!(put.text, "x [Attachment 1] y [Attachment 2]");
+        assert_eq!(put.files, files(&[c, a, b]));
+        // What is put in order is labels that grow, and there is nothing left to put in order.
+        assert!(pieces(&put.text, put.files.len()).is_some());
+        assert_eq!(in_order(&put.text, &put.files), None);
+    }
+
+    #[test]
+    fn labels_that_were_not_moved_about_are_left_to_the_words_they_are() {
+        let two = files(&["/a.png", "/b.png"]);
+        for text in [
+            "no labels",
+            "one [Attachment 1] only",
+            "grow [Attachment 1] [Attachment 2]",
+            "gone [Attachment 2] [Attachment 3]",
+            "twice [Attachment 2] [Attachment 2]",
+            "nought [Attachment 2] [Attachment 01]",
+            "unclosed [Attachment 2] [Attachment 1",
+            "no file [Attachment 2] [Attachment 9]",
+        ] {
+            assert_eq!(in_order(text, &two), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_picture_whose_paragraph_moved_goes_back_to_the_field_in_that_paragraph() {
+        let put = in_order("Wanted:\n\n[Attachment 2]\n\nNow:\n\n[Attachment 1]", &files(&["/a.png", "/b.png", "/p.json"])).unwrap();
+        let back = back_to_draft(&put.text, &put.files);
+        assert_eq!(back.text, "Wanted:\n\n[Attachment]\n\nNow:\n\n[Attachment]");
+        assert_eq!(back.places.iter().map(|place| place.path.as_str()).collect::<Vec<_>>(), ["/b.png", "/a.png"], "the picture of the first paragraph is the one that stood in it");
+        // Said again from the field it is the same words and the same files.
+        assert_eq!(said(&back.text, &back.places, &put.files), put);
     }
 
     #[test]

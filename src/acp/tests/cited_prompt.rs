@@ -23,7 +23,7 @@ fn folder() -> PathBuf {
 
 /// The file under a chip, as the window keeps it: `citation-NAME.json` in the folder, with a name that no other test of this process takes, and the record of the place beside the words.
 #[cfg(unix)]
-fn chip(cited: &Cited) -> String {
+pub(super) fn chip(cited: &Cited) -> String {
     static MADE: AtomicU32 = AtomicU32::new(0);
     let path = folder().join(format!("citation-{:08x}{:04x}.json", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
     std::fs::write(&path, cited.file_text(json!({"v": 1, "agent": "codex", "session": "secret-session-9", "name": "Plan the move"}))).unwrap();
@@ -31,7 +31,7 @@ fn chip(cited: &Cited) -> String {
 }
 
 #[cfg(unix)]
-fn passage(whose: Whose, text: &str, comment: &str) -> Cited {
+pub(super) fn passage(whose: Whose, text: &str, comment: &str) -> Cited {
     Cited { whose, text: text.to_string(), comment: comment.to_string() }
 }
 

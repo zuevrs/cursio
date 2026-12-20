@@ -266,14 +266,16 @@ impl Engine {
     }
 
     /// What goes to the agent of a combination: each message in its own place, its words and then its files, as the message would have gone alone (`prompt_of`); the person's note,
-    /// if there is one, goes first.
+    /// if there is one, goes first. The labels of the pictures count the files of the request and not those of their own message where the words go whole, so that the second message
+    /// does not say `[Attachment 1]` of the file that the first one called that (`Engine::blocks_of`); an agent that keeps the order of the blocks is told no label.
     pub(super) fn prompt_of_parts(&self, message: &Saying) -> Value {
         let mut blocks = Vec::new();
+        let mut before = 0;
         for (at, part) in message.parts.iter().enumerate() {
             let one = Saying { text: part.text.clone(), files: part.files.clone(), note: if at == 0 { message.note.clone() } else { String::new() }, ..Saying::default() };
-            if let Value::Array(own) = self.prompt_of(&one) {
-                blocks.extend(own);
-            }
+            let (own, went) = self.blocks_of(&one, before);
+            blocks.extend(own);
+            before += went;
         }
         Value::Array(blocks)
     }
