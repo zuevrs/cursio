@@ -6,7 +6,7 @@
 //! stands in the card `Import`, before `Import settings`, which brings the settings of a whole terminal along and not a look (its dialog is `Import from another terminal`).
 //!
 //! A file that says it is a Thread theme (scenes and pictures shared as one file, `thread_theme`) is not read for colours: it goes to a sheet that shows what it holds and what is not in it before
-//! anything is added (`thread_theme_sheet.rs`).
+//! anything is added (`thread_theme_sheet.rs`). The palette's `Import theme file…` (`workspace/theme_file_import.rs`) tells such a file the same way and brings it to the same sheet.
 //!
 //! The press only asks for the panel (`choose_theme_file`) and what the panel answers is `theme_file_chosen`, so that a test gives it the file without a panel.
 

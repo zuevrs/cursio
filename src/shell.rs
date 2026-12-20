@@ -229,6 +229,9 @@ mod settings_window_bars_tests;
 // What the actions of the settings window do to the windows: the first window comes forward to show the result and the settings window stays open; from the sheet, the sheet goes.
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_window_actions_tests;
+// The palette's `Import theme file...` given a Thread theme: the settings come forward on Appearance with the sheet that says what the file holds before anything is added.
+#[cfg(all(test, feature = "offscreen"))]
+mod thread_theme_door_tests;
 // A link to a setting that the system handed over opens the settings at the page and the row it names (b3477).
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_link_tests;
@@ -1621,6 +1624,15 @@ impl Shell {
                     self.in_settings_window(cx, |settings, _, cx| settings.plugin_read_again(&plugin, cx));
                 }
             }
+            // The palette's `Import theme file…` was given a Thread theme: the settings open on Appearance with the sheet that says what the file holds before anything is added, the one that `Import…` of that
+            // page shows for the same file (`settings_ui/thread_theme_sheet.rs`).
+            WorkspaceEvent::ThreadThemeFile(path) => {
+                let path = path.clone();
+                self.show_in_settings(window, cx, |settings, window, cx| settings.show_thread_theme(&path, window, cx));
+            }
+            // The palette's `Import theme file…` was given a theme of VS Code: its colours are in the sheet over the first window, which wears them while it is open, and the report of what was left out is with
+            // them, as for the same file in the settings' `Import theme`. The palette is in the first window already, so nothing is brought forward.
+            WorkspaceEvent::ReviewLook(reading) => self.open_theme_review((**reading).clone(), window, cx),
         }
     }
 

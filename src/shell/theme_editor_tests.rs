@@ -260,6 +260,25 @@ fn a_theme_of_vs_code_is_worn_by_the_window_while_its_sheet_is_open_and_closing_
 }
 
 #[gpui_kit::test]
+fn a_theme_of_vs_code_that_the_palette_read_is_shown_in_the_same_sheet_and_closing_it_keeps_nothing(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    let before = worn(cx, &o);
+    assert!(the_sheet(cx, &o).is_none());
+    // The window tells the shell, as `Import theme file...` of the palette does when it is given a theme of VS Code.
+    cx.update(|cx| {
+        let local = o.shell.read(cx).local();
+        local.update(cx, |_, cx| cx.emit(WorkspaceEvent::ReviewLook(Box::new(moonlit()))));
+    });
+    assert!(the_sheet(cx, &o).is_some(), "the sheet is open over the window");
+    assert_eq!(worn(cx, &o), (TRYING_ID, rgb(0x1f, 0x1f, 0x1f)), "the window wears the colours of the file before anything is kept");
+    ask(cx, &o, |shell, window, cx| shell.close_theme_editor(window, cx));
+    assert!(the_sheet(cx, &o).is_none(), "the sheet is put away");
+    assert_eq!(worn(cx, &o), before, "and the window is in the look it wore");
+    let kept = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).kept_look().id);
+    assert_eq!(kept, "nord", "with nothing kept");
+}
+
+#[gpui_kit::test]
 fn a_theme_of_vs_code_does_not_take_the_place_of_a_sheet_that_is_open_and_the_settings_say_why(cx: &mut TestAppContext) {
     let o = opened(cx, nord());
     ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));

@@ -261,7 +261,9 @@ pub enum Command {
     /// The schemes of colour the window can wear, to try on and choose from.
     ChangeTheme,
     /// ONE theme file, picked by hand (b5145, Rex Beta's `Import Theme File…`): the system's file panel opens, the file is read for its colours as the Appearance page's `Import…` reads it (a Ghostty theme
-    /// or an iTerm one), kept in the folder of looks and worn at once. A file that is no theme is said in a line of the window and changes nothing. It has no key of its own.
+    /// or an iTerm one), kept in the folder of looks and worn at once. A theme of VS Code is not kept: its colours are shown in the sheet over the window, with what a look has no place for, as that page's `Import…`
+    /// shows it. A file that says it is a Thread theme has no colours: it goes to the sheet of the settings that says what it holds before it is added, as that page takes it. A file that is no theme is said in a
+    /// line of the window and changes nothing. It has no key of its own.
     ImportThemeFile,
     /// The desktop shows through the window, or stops.
     ToggleGlass,

@@ -1,7 +1,8 @@
 //! Adding a Thread theme from Settings: the sheet that says what a file holds, and what is not in it, before anything is written.
 //!
 //! A Thread theme is one file of scenes and the pictures they are made of (`thread_theme`). `Import theme` on the Appearance page takes any file, and one that says it is a Thread theme comes here
-//! and is not read for colours (`thread_theme::import::claims`). The file is looked at off the window's thread and in memory (`import::look`), so nothing is written while the sheet asks. What the
+//! and is not read for colours (`thread_theme::import::claims`). The palette's `Import theme file…` takes any file too, and a Thread theme that it was given comes to the same sheet, over the same page
+//! (`show_thread_theme`, by `WorkspaceEvent::ThreadThemeFile`). The file is looked at off the window's thread and in memory (`import::look`), so nothing is written while the sheet asks. What the
 //! sheet says is what `cursio plugin theme import` says before it is told `--yes` (`import::preview`): the theme, its scenes and pictures, where it goes (a plugin of its own that starts off), and
 //! in lines of their own what is not in it because it needs code, which a theme file does not carry. `Add` is the one press that writes (`import::apply`); `Cancel`, Escape and a press beside the
 //! card leave every file as it was. A file that is no theme says why in the sheet and offers `Close` only.
@@ -57,6 +58,12 @@ impl Sheet {
     fn can_close(&self) -> bool {
         !matches!(self.stage, Stage::Adding)
     }
+
+    /// Whether the sheet still has its file to answer: it is read, or waits for `Add` or `Cancel`, or is written. A sheet that says the theme is in, or that the file was not taken, has said its last word
+    /// about it, and the file that comes after is not turned away because of it.
+    fn has_file_to_answer(&self) -> bool {
+        !matches!(self.stage, Stage::Done { .. } | Stage::Refused(_))
+    }
 }
 
 /// What the page keeps of the sheet.
@@ -82,15 +89,25 @@ impl SettingsView {
         self.thread_theme.places.clone().unwrap_or_else(Places::here)
     }
 
-    /// The home that the sheet adds a theme to, for a test: folders of its own, so that no theme is written among the person's plugins.
+    /// The home that the sheet adds a theme to, for a test: folders of its own, so that no theme is written among the person's plugins. The window's tests give it to the page they open the sheet on, and
+    /// the shell's give it to the page that a door of a workspace opened.
     #[cfg(test)]
-    pub(super) fn thread_theme_places_under(&mut self, places: Places) {
+    pub(crate) fn thread_theme_places_under(&mut self, places: Places) {
         self.thread_theme.places = Some(places);
     }
 
-    /// A file that says it is a Thread theme was chosen on `Import theme`: the sheet opens at once and the file is looked at off the window's thread. Nothing is written. A sheet that stands is left as it is.
+    /// `Import theme file…` of the palette was given a Thread theme: the Appearance page, with the sheet over it that says what the file holds before anything is added. It is the sheet that `Import…` of
+    /// that page opens for the same file, with the same words and the same ways out.
+    pub fn show_thread_theme(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Page::Appearance, window, cx);
+        self.thread_theme_offer(path, cx);
+    }
+
+    /// A file that says it is a Thread theme was chosen, on `Import theme` or in the palette: the sheet opens at once and the file is looked at off the window's thread. Nothing is written. A sheet that
+    /// still has its file to answer is left as it is (what a person is reading is not taken from under them); one that has said its last word, because the theme is in or the file was not taken, gives way to
+    /// the file that came after it.
     pub(super) fn thread_theme_offer(&mut self, path: &Path, cx: &mut Context<Self>) {
-        if self.thread_theme.is_open() {
+        if self.thread_theme.sheet.as_ref().is_some_and(Sheet::has_file_to_answer) {
             return;
         }
         let file = name_of(path);

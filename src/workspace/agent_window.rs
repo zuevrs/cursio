@@ -1190,6 +1190,8 @@ fn shows_in_the_first_window(event: &WorkspaceEvent) -> bool {
             | WorkspaceEvent::OpenPermissions
             | WorkspaceEvent::SettingRow { .. }
             | WorkspaceEvent::Scene
+            | WorkspaceEvent::ThreadThemeFile(_)
+            | WorkspaceEvent::ReviewLook(_)
     )
 }
 

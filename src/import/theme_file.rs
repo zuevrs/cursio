@@ -43,7 +43,9 @@ fn name_of(path: &Path) -> String {
 }
 
 /// The look that is in the file at `path`, ready to be written: its colours, and nothing else of what the file says. A file that cannot be read, is too big, is saved as UTF-16 or
-/// has no colour in it is an error, in words that go after `Couldn't import a theme:`.
+/// has no colour in it is an error, in words that go after `Couldn't import a theme:`. The doors of the window go through `choose`, which tells a theme of VS Code from a look first; this is the
+/// look alone, for the tests of the readers.
+#[cfg(test)]
 pub fn read(path: &Path) -> Result<SchemeFile, String> {
     let bytes = read_limited(path, MOST_BYTES)?;
     if let Some(line) = wide_line(path, &bytes) {
@@ -106,11 +108,4 @@ pub fn keep(dir: &Path, scheme: &SchemeFile) -> Result<PathBuf, String> {
     let path = dir.join(format!("{}.toml", scheme.id));
     crate::atomic_file::write(&path, scheme.render().as_bytes(), crate::atomic_file::Mode::Usual).map_err(|error| crate::io_words::cannot("write", path.display(), &error))?;
     Ok(path)
-}
-
-/// A theme file chosen by hand, read and kept in the folder of looks in one go: the look it made. The folder is the caller's (`schemes_dir()` for the window).
-pub fn bring(path: &Path, dir: &Path) -> Result<SchemeFile, String> {
-    let scheme = read(path)?;
-    keep(dir, &scheme)?;
-    Ok(scheme)
 }

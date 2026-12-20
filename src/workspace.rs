@@ -2072,10 +2072,14 @@ mod padding_commands_tests;
 // The time between the cursor's blinks typed in milliseconds (`Change cursor blink interval...`, b5126), on the same question as the other typed numbers, through the real keys of the palette.
 #[cfg(all(test, feature = "offscreen"))]
 mod number_asks_tests;
-// `Import theme file...`: ONE theme file, picked in the system's panel, read for its colours and worn (b5145); the dialog of a whole other terminal is `Import from another terminal...`.
+// `Import theme file...`: ONE theme file, picked in the system's panel, read for its colours and worn (b5145), or, when it says it is a Thread theme, handed to the settings' sheet that says what it holds
+// before anything is added; the dialog of a whole other terminal is `Import from another terminal...`.
 mod theme_file_import;
 #[cfg(all(test, feature = "offscreen"))]
 mod theme_file_import_tests;
+// The same row followed through the real shell to the sheet that a Thread theme or a theme of VS Code comes to, with the settings shut to start with.
+#[cfg(all(test, feature = "offscreen"))]
+mod theme_file_door_tests;
 // `Remove NAME`: a computer taken off the list by the palette (b5107), after one question.
 mod computer_forget;
 #[cfg(all(test, feature = "offscreen"))]
@@ -3133,6 +3137,12 @@ pub enum WorkspaceEvent {
     /// The host did not turn the plugin of this name on: its folder was written again after the list that the card was read from, so the yes was for something else. Told once to the
     /// Settings window, whose Plugins page puts the card up again, read from the list as it stands now (`SettingsView::plugin_read_again`).
     PluginNotTurnedOn(String),
+    /// `Import theme file…` was given a file that says it is a Thread theme (scenes and pictures shared as one file). It has no colours to wear, so the settings open on Appearance with the
+    /// sheet that says what the file holds, and what is not in it, before anything is added (`SettingsView::show_thread_theme`): the sheet that `Import…` of that page shows for the same file.
+    ThreadThemeFile(PathBuf),
+    /// `Import theme file…` was given a theme of VS Code (JSON, with comments or not). Its colours are mapped to a look and nothing is kept: the shell shows them in the sheet over the window in front, which wears them while
+    /// it is open and says what the file had that a look has no place for, as the settings' `Import theme` shows the same file (`Shell::open_theme_review`). The look is kept only when the person saves it there.
+    ReviewLook(Box<crate::import::vscode::Reading>),
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

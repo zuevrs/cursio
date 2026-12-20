@@ -42,6 +42,13 @@ fn put(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
     path
 }
 
+/// A theme file read and kept in the folder of looks in one go, as the window's doors do it (`choose` then `keep`, which these tests go through `read` for): the look it made.
+fn bring(path: &Path, dir: &Path) -> Result<SchemeFile, String> {
+    let scheme = theme_file::read(path)?;
+    theme_file::keep(dir, &scheme)?;
+    Ok(scheme)
+}
+
 #[test]
 fn a_ghostty_theme_file_with_no_extension_is_a_look_called_what_the_file_is() {
     let dir = tests_folder("theme-file-ghostty");
@@ -70,7 +77,7 @@ fn a_whole_config_that_was_chosen_by_mistake_gives_its_colours_and_the_only_thin
     let text = format!("font-family = Fira Code\nfont-size = 20\nscrollback-limit = 5000\nkeybind = ctrl+a=copy_to_clipboard\n{}", ghostty_theme());
     let path = put(&dir, "config", text.as_bytes());
     let looks = dir.join("schemes");
-    let look = theme_file::bring(&path, &looks).unwrap();
+    let look = bring(&path, &looks).unwrap();
     let written: Vec<_> = std::fs::read_dir(&looks).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(written, [format!("{}.toml", look.id)], "one file, the look, beside no config and no undo record");
     let file = std::fs::read_to_string(looks.join(&written[0])).unwrap();
@@ -83,11 +90,11 @@ fn a_file_with_no_colour_in_it_is_told_so_and_writes_nothing() {
     let dir = tests_folder("theme-file-none");
     let looks = dir.join("schemes");
     let path = put(&dir, "notes.txt", b"nothing to do with colours\nfont-size = 14\n");
-    let why = theme_file::bring(&path, &looks).unwrap_err();
+    let why = bring(&path, &looks).unwrap_err();
     assert!(why.contains("notes.txt") && why.contains("no colours"), "{why}");
     assert!(!looks.exists(), "the folder of looks is not even made for a file that gives no look");
     let xml = put(&dir, "empty.plist", b"<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>Name</key><string>x</string></dict></plist>");
-    assert!(theme_file::bring(&xml, &looks).is_err() && !looks.exists());
+    assert!(bring(&xml, &looks).is_err() && !looks.exists());
 }
 
 #[test]
@@ -107,7 +114,7 @@ fn the_same_file_chosen_twice_is_one_look_and_a_name_that_is_not_ascii_still_mak
     let dir = tests_folder("theme-file-twice");
     let looks = dir.join("schemes");
     let path = put(&dir, "Nord", ghostty_theme().as_bytes());
-    let (first, second) = (theme_file::bring(&path, &looks).unwrap(), theme_file::bring(&path, &looks).unwrap());
+    let (first, second) = (bring(&path, &looks).unwrap(), bring(&path, &looks).unwrap());
     assert_eq!(first, second);
     assert_eq!(std::fs::read_dir(&looks).unwrap().count(), 1);
     // A Unix file can have a bell in its name; a Windows file cannot (the system refuses the name, error 123), so there the name with the bell is left out and the others are tried.
