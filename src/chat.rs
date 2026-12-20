@@ -2425,7 +2425,7 @@ pub struct ChatLog {
     /// that went with the reset, and `swapped` is of the ones that came after it (`swapped_since`). Empty where no reset took a preview away.
     pub swapped_older: Vec<Option<usize>>,
     /// The rows that a `Reset` took away with a preview, until the session takes the place of the preview that comes after it (`end_preview`) or that one is kept: what `swapped_older` is found from.
-    gone: Rows,
+    pub(crate) gone: Rows,
     /// What `tool_mut` has looked through (see `Scans`).
     pub(crate) scans: Scans,
     /// The numbers of the asks that were among the items when the program began again (an `Event::Hello` that is not ready: what a program says first): it counts its asks from 1 on, so an
