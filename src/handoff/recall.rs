@@ -213,6 +213,17 @@ pub fn pick(read: Result<Vec<Record>, Unread>, ask: &Ask, left: &BTreeSet<String
     Picked { rows, unread: None }
 }
 
+/// Every record that applies to `ask`, all of them going along: for a hand-off that shows no card, where nothing can be left out and nobody is asked, as a switch in place that was not looked at first
+/// carries them (`pick` with nothing left out). Err where the keeper cannot be read or breaks its promise: such a hand-off is held back then, as the card holds a switch back, for it is not known which
+/// rule is among what cannot be read.
+pub fn everything(keeper: &dyn Keeper, ask: &Ask) -> Result<Picked, Unread> {
+    let picked = pick(keeper.read(ask), ask, &BTreeSet::new());
+    match picked.unread() {
+        Some(unread) => Err(unread.clone()),
+        None => Ok(picked),
+    }
+}
+
 impl Picked {
     /// Every record that applies, in the order that the card lists them.
     pub fn rows(&self) -> &[Row] {

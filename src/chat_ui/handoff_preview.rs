@@ -140,8 +140,8 @@ fn route_words(payload: &Payload) -> String {
     }
 }
 
-/// Why a payload is not to be sent, in a sentence.
-fn blocked_words(blocked: &Blocked) -> String {
+/// Why a payload is not to be sent, in a sentence. A hand-off that shows no card says it the same way where it is held back (`payload::brief_without_a_card`).
+pub(crate) fn blocked_words(blocked: &Blocked) -> String {
     match blocked {
         Blocked::PinsTooBig { need, room, .. } => tr_f!(
             "What you pinned needs {need} letters and the brief has room for {room}. Nothing is dropped in its place: unpin something or leave something else out.",
@@ -242,6 +242,12 @@ impl ChatView {
     /// What the person had chosen on the card, given back when the window shows the card again after it changed.
     pub(crate) fn restore_handoff_choices(&mut self, choices: Choices) {
         self.handoff.choices = choices;
+    }
+
+    /// What stays chosen when the window is asked for a card: nothing where none stands, and where one does (it is pointed at another agent or model, or at the same one again) the notes that were left out of
+    /// it, for that is still the one request (`Choices::for_another_switch`). A card that was put away has ended the request, and the next begins with nothing left out.
+    pub(crate) fn handoff_choices_for_a_look(&self) -> Choices {
+        if self.handoff.preview.is_some() { self.handoff.choices.for_another_switch() } else { Choices::default() }
     }
 
     /// Whether this Thread may begin a switch now: not while one that was begun has not ended. A second press on the same row, or a second `Switch to ...`, finds it begun.

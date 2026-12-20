@@ -110,7 +110,8 @@ pub struct Choices {
     pub pinned: BTreeSet<Part>,
     pub removed: BTreeSet<Part>,
     /// The optional records, by the name that their keeper gives them, that are left out of THIS hand-off (`recall`). It goes with the rest of the choices: a card that is put away, a switch that was made and
-    /// an approval that was dropped all end it, so that nothing that was left out once is left out again, and nothing is left out that was not asked for.
+    /// an approval that was dropped all end it, so that nothing that was left out once is left out again, and nothing is left out that was not asked for. A card that is only pointed at another agent
+    /// does not end it (`for_another_switch`).
     pub left: BTreeSet<String>,
 }
 
@@ -136,6 +137,12 @@ impl Choices {
         if !self.left.remove(id) {
             self.left.insert(id.to_string());
         }
+    }
+
+    /// What is still chosen when the card that stands is pointed at another agent, or at another model of the same one, and has not been put away: the notes that were left out, for it is the same request
+    /// for the same work and only who receives it changed. The parts begin afresh, as they always did for a card that is asked for anew. Rules stay carried as always (`recall::pick`).
+    pub fn for_another_switch(&self) -> Choices {
+        Choices { left: self.left.clone(), ..Choices::default() }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -487,6 +494,19 @@ pub fn prepare(basis: &Basis) -> Payload {
         &context.join("\u{1f}"),
     ]);
     Payload { version: VERSION, route, mode, to: to.to_string(), limit, markdown: fitted.text, delta, rows, recall: extras.recall.clone(), estimate, cut: fitted.cut, blocked, fingerprint }
+}
+
+/// The brief of a hand-off that is made without a card, a new tab that begins from a session. What was written down for the work goes along as it does on a switch in place that nobody looked at first:
+/// every rule and every note that applies (`recall::everything`), for nobody is asked and nothing can be left out. The two things that hold a card back hold this back too, and nothing is made in
+/// their place: the records cannot be read (`RecordsUnread`), or do not fit whole (`RecordsCut`), for a rule that cannot be told, or is cut, is no rule. The words are the first try's of `prepare`.
+pub fn brief_without_a_card(brief: &Brief, mode: HandoffMode, extras: Extras, keeper: &dyn recall::Keeper, ask: &recall::Ask, limit: usize) -> Result<String, Blocked> {
+    let written = recall::everything(keeper, ask).map_err(|unread| Blocked::RecordsUnread { why: unread.why })?;
+    let extras = Extras { recall: written, ..extras };
+    let fitted = brief.fitted(mode, &extras, limit);
+    if extras.recall.section().is_some_and(|section| !fitted.text.contains(&section)) {
+        return Err(Blocked::RecordsCut);
+    }
+    Ok(fitted.text)
 }
 
 /// FNV-1a of the fields, each followed by a byte that no text of ours has, so that where one field ends and the next begins is part of what is hashed.

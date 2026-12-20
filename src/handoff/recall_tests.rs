@@ -2,8 +2,8 @@
 //! optional note that can be, for one hand-off only, one selection for the card and for the send, and a send that is held back where the records cannot be told whole. Every keeper here is a stand-in.
 
 use super::back::{Plan, Start, Visit, Why};
-use super::payload::{Basis, Blocked, Choices, Payload, Route, prepare};
-use super::recall::{Ask, Keeper, Kind, Link, MOST_LETTERS, MOST_RECORDS, Origin, Picked, Reach, Record, Silent, Spot, Unread, add_to_delta, pick};
+use super::payload::{Basis, Blocked, Choices, Payload, Route, brief_without_a_card, prepare};
+use super::recall::{Ask, Keeper, Kind, Link, MOST_LETTERS, MOST_RECORDS, Origin, Picked, Reach, Record, Silent, Spot, Unread, add_to_delta, everything, pick};
 use super::{Brief, DEFAULT_LIMIT, Extras, HandoffMode, Origin as BriefOrigin};
 use crate::acp::{Step, StepStatus};
 use crate::assistants::id::ProjectId;
@@ -373,6 +373,90 @@ fn the_choice_of_records_to_leave_out_is_this_request_only_and_is_part_of_the_ch
     // No record was left out: the key is what it was before records were, so a payload without them is the one it always was.
     choices.toggle_pin(crate::handoff::payload::Part::Goal);
     assert_eq!(choices.key(), "pin:goal out:");
+}
+
+#[test]
+fn a_card_pointed_at_another_agent_keeps_the_notes_left_out_and_every_agent_is_told_the_rules() {
+    use crate::handoff::payload::Part;
+    let here = ask("/w/app", "");
+    let mut chosen = Choices::default();
+    chosen.toggle_pin(Part::Asked);
+    chosen.toggle_removal(Part::Last);
+    chosen.toggle_record("note-commits");
+    // Where a rule is named among them by a stale choice or a press on a row that has none, it is no choice that holds.
+    chosen.toggle_record("rule-installer");
+
+    let next = chosen.for_another_switch();
+    assert_eq!(next.left, left_of(&["note-commits", "rule-installer"]), "what was left out of the card stays left out when it is pointed at another agent");
+    assert!(next.pinned.is_empty() && next.removed.is_empty(), "the parts begin afresh, as they do for any card that is asked for anew");
+    assert_eq!(next.key(), "pin: out: drop:note-commits,rule-installer");
+    assert_eq!(Choices::default().for_another_switch(), Choices::default(), "where nothing was left out nothing is chosen");
+
+    // Whoever receives it, at whatever level and by whichever route, the note that was left out is in none of its words and the rule is in all of them.
+    let keeper = a_day_of_notes();
+    let extras = Extras { diff: Some(PATCH.into()), recall: pick(keeper.read(&here), &here, &next.left), choices: next.clone(), ..Extras::default() };
+    assert!(carried(&extras.recall, "rule-installer") && carried(&extras.recall, "note-tabs") && !carried(&extras.recall, "note-commits"));
+    let plans = [first(), back(Some("# Handoff brief: since you were last here\n\nOne file changed.\n"))];
+    for mode in HandoffMode::ALL {
+        for plan in &plans {
+            let payload = made(&extras, mode, DEFAULT_LIMIT, plan);
+            assert!(!payload.markdown.contains("small commits") && !payload.delta.as_deref().unwrap_or("").contains("small commits"), "{mode:?}: the note that was left out is not told");
+            assert!(payload.markdown.contains("- Never touch the installer.") && payload.markdown.contains("- Use tabs in the Makefile."), "{mode:?}: the rule and the note that stayed are");
+            assert!(payload.recall.key().contains("note-commits@1:memory:out:none") && payload.recall.key().contains("rule-installer@1:constraint:in:none"), "{mode:?}: the card lists both as they stand");
+        }
+    }
+}
+
+#[test]
+fn a_hand_off_with_no_card_carries_every_record_that_applies_and_nothing_that_does_not() {
+    let here = ask("/w/app", "work");
+    let keeper = Everything(vec![
+        record("rule-installer", Kind::Constraint, "Never touch the installer."),
+        record("note-commits", Kind::Memory, "Prefer small commits."),
+        in_project(record("rule-elsewhere", Kind::Constraint, "Belongs to another project."), "/w/elsewhere"),
+        on_account(record("note-elsewhere", Kind::Memory, "Belongs to another account."), "someone-else"),
+    ]);
+    let all = everything(&keeper, &here).expect("the records can be read");
+    assert_eq!(ids(&all), ["rule-installer", "note-commits"], "what applies to this Project and this account, and no other");
+    assert!(all.rows().iter().all(|row| row.carried), "nothing is left out: no card was shown to leave anything out of");
+    assert_eq!(all, picked(&keeper, &here, &[]), "the same choice as a switch in place that nothing was left out of");
+
+    for mode in HandoffMode::ALL {
+        let extras = Extras { diff: Some(PATCH.into()), ..Extras::default() };
+        let words = brief_without_a_card(&brief(), mode, extras.clone(), &keeper, &here, DEFAULT_LIMIT).expect("a brief is made");
+        assert!(words.contains("- Never touch the installer.") && words.contains("- Prefer small commits."), "{mode:?}: the rule and the note go along:\n{words}");
+        assert!(!words.contains("Belongs to another"), "{mode:?}: nothing that is for another Project or account does:\n{words}");
+        let card = made(&Extras { recall: all.clone(), ..extras }, mode, DEFAULT_LIMIT, &first());
+        assert_eq!(words, card.markdown, "{mode:?}: the words are the very ones that a card of the same choice shows");
+    }
+
+    // Where nobody wrote anything down the brief is what it always was.
+    let plain = brief().to_markdown_for(HandoffMode::Full, &Extras::default(), DEFAULT_LIMIT);
+    assert_eq!(brief_without_a_card(&brief(), HandoffMode::Full, Extras::default(), &Silent, &here, DEFAULT_LIMIT), Ok(plain));
+}
+
+#[test]
+fn a_hand_off_with_no_card_is_not_made_where_the_records_cannot_be_read_or_do_not_fit_whole() {
+    let here = ask("/w/app", "");
+    assert_eq!(
+        brief_without_a_card(&brief(), HandoffMode::Full, Extras::default(), &Locked, &here, DEFAULT_LIMIT),
+        Err(Blocked::RecordsUnread { why: "the notes are locked by another program".into() }),
+        "it is not known which rule is among what cannot be read, so nothing is made"
+    );
+    let too_many = Everything((0..=MOST_RECORDS).map(|n| record(&format!("note-{n}"), Kind::Memory, "A note.")).collect());
+    assert!(
+        matches!(brief_without_a_card(&brief(), HandoffMode::Full, Extras::default(), &too_many, &here, DEFAULT_LIMIT), Err(Blocked::RecordsUnread { .. })),
+        "more than can go along is a fault of the keeper, and nothing is dropped in its place"
+    );
+
+    let long = "Keep the installer alone. ".repeat(11);
+    let rules = Everything(vec![record("rule-a", Kind::Constraint, &long), record("rule-b", Kind::Constraint, &long)]);
+    assert!(brief_without_a_card(&brief(), HandoffMode::Full, Extras::default(), &rules, &here, DEFAULT_LIMIT).is_ok(), "two long rules fit whole in a brief of the usual size");
+    assert_eq!(
+        brief_without_a_card(&brief(), HandoffMode::Full, Extras::default(), &rules, &here, 400),
+        Err(Blocked::RecordsCut),
+        "where they do not fit whole nothing is cut, and nothing is made"
+    );
 }
 
 #[test]

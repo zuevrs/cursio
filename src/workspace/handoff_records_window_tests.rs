@@ -2,10 +2,11 @@
 //! and nothing else, a note that is left out of one switch only and a rule that cannot be, a change between the look and the press that is a different payload, and a keeper that cannot be read. The
 //! keepers are stand-ins that the test holds: no store of notes exists yet, and no agent is started.
 
-use super::handoff_preview_window_tests::{after_two_asks, chat_of, continued_with, look_at, pick, press_go, shown, stands, who_and_panes, written_with};
-use super::limit_continue_window_tests::{Scene, controls, no_accounts, settle, thread_now};
+use super::handoff_preview_window_tests::{after_two_asks, asks, chat_of, continued_with, look_at, pick, press_go, shown, stands, tell, who_and_panes, written_with};
+use super::limit_continue_window_tests::{LIMIT, Scene, at_its_limit_after, controls, no_accounts, settle, thread_now};
 use super::popover_kit::click;
 use crate::assistants::id::ProjectId;
+use crate::chat::{Event, How};
 use crate::handoff::recall::{Ask, Keeper, Kind, Link, Origin, Reach, Record, Spot, Unread};
 use gpui_kit::TestAppContext;
 use std::path::Path;
@@ -139,6 +140,36 @@ fn what_was_left_out_of_one_card_is_back_on_the_next_and_in_a_plain_switch(cx: &
     let written = written_with(marker);
     assert_eq!(written.len(), 1);
     assert!(written[0].contains("RECC-NOTE"), "a plain switch is made from what applies, with nothing left out that nobody left out now:\n{}", written[0]);
+}
+
+/// The Thread's own agent and two that are here, so that one card can be pointed at one of them and then at the other.
+const TWO_TO_CHOOSE_FROM: [(&str, &str); 3] = [("Claude Code", crate::testkit::PROGRAM_HERE), ("Codex", crate::testkit::PROGRAM_HERE), ("Gemini CLI", crate::testkit::PROGRAM_HERE)];
+
+#[gpui_kit::test]
+fn a_note_left_out_stays_left_out_when_the_card_is_pointed_at_another_agent_and_a_rule_goes_with_it(cx: &mut TestAppContext) {
+    let _store = no_accounts("records-repoint");
+    let marker = "Marker records-repoint: split the parser";
+    let scene = at_its_limit_after(cx, "records-repoint", "Claude Code", &TWO_TO_CHOOSE_FROM, false, Some(marker));
+    tell(cx, &scene, &[asks("Then the lexer, same way"), Event::Said { text: "The lexer is next.".into(), fresh: true }, Event::Started, Event::Done { how: How::Failed, words: LIMIT.into(), secs: 1 }]);
+    let notes = Notes::of(vec![note("no-force-push", Kind::Constraint, "Never force-push RECG-RULE to main."), note("small-commits", Kind::Memory, "Prefer small commits RECG-NOTE.")]);
+    keeping(cx, &scene, &notes);
+
+    look_at(cx, &scene, "Codex");
+    leave_out(cx, &scene, "chat-handoff-leave-record-small-commits");
+    assert_eq!(records_on_the_card(cx, &scene), ["constraint:no-force-push=in/none", "memory:small-commits=out/none"], "the note is out of what Codex would receive");
+
+    // The card that stands is pointed at another agent. It is the same request for the same work, so the note that the person left out is still out, and the rule is in.
+    look_at(cx, &scene, "Gemini CLI");
+    assert!(stands(cx, &scene), "one card stands, now for the other agent");
+    assert_eq!(records_on_the_card(cx, &scene), ["constraint:no-force-push=in/none", "memory:small-commits=out/none"], "the note is still out of what the other agent would receive");
+    let words = shown(cx, &scene).expect("the card has words");
+    assert!(words.contains("RECG-RULE") && !words.contains("RECG-NOTE"), "the rule is in the words and the note that was left out is not:\n{words}");
+
+    press_go(cx, &scene);
+    assert_eq!(written_with(marker), vec![words], "what was written is what the card showed for the agent it was last pointed at");
+    assert!(written_with("RECG-NOTE").is_empty(), "the note that was left out went to neither agent");
+    let (_, rows) = thread_now(cx, &scene);
+    assert!(continued_with(&rows, "Gemini CLI") && !continued_with(&rows, "Codex"), "the Thread went on with the agent the card was last pointed at: {rows:?}");
 }
 
 #[gpui_kit::test]

@@ -27,8 +27,12 @@ impl Workspace {
         if ask == PreviewAsk::Open
             && let Some(chat) = &chat
         {
-            // A card that is asked for anew begins with nothing pinned and nothing left out.
-            chat.update(cx, |chat, _| chat.restore_handoff_choices(Choices::default()));
+            // A card that is asked for anew begins with nothing pinned and nothing left out. A card that stands and is pointed at another agent or model is the same request, so what was left out of it stays
+            // left out.
+            chat.update(cx, |chat, _| {
+                let choices = chat.handoff_choices_for_a_look();
+                chat.restore_handoff_choices(choices);
+            });
         }
         let then = if matches!(ask, PreviewAsk::Go(_)) { Then::Switch } else { Then::Show };
         if then == Then::Show
@@ -79,11 +83,17 @@ impl Workspace {
     /// Where the work that a switch hands over goes on, as the notes that were written down for it are held to it (`handoff::recall`): the Project of the pane (else the folder that the next agent
     /// starts in) and the account that the next agent starts with. A Project that cannot be told is none, and then only what belongs to no Project is carried: it is never guessed.
     pub(super) fn recall_ask(&self, pane: PaneId, entry: &catalogue::Entry, cwd: Option<&Path>) -> crate::handoff::recall::Ask {
-        let account = Product::named(&entry.name)
+        self.recall_ask_for(Some(pane), Product::named(&entry.name), cwd)
+    }
+
+    /// The same for a hand-off that is made without a card, where the agent that receives the work is known by its product and the Thread that it comes from may be none (a session that is over, from its
+    /// row in the list): the folder that the next agent starts in says the Project then.
+    pub(super) fn recall_ask_for(&self, pane: Option<PaneId>, product: Option<Product>, cwd: Option<&Path>) -> crate::handoff::recall::Ask {
+        let account = product
             .and_then(|product| crate::accounts::active_env_kept(&crate::accounts::accounts_dir(), product, cwd))
             .and_then(|(_, dir)| dir.file_name().map(|name| name.to_string_lossy().into_owned()))
             .unwrap_or_default();
-        let root = self.panes.get(&pane).and_then(|held| held.project.as_ref().map(|found| found.root.clone())).or_else(|| cwd.map(Path::to_path_buf));
+        let root = pane.and_then(|pane| self.panes.get(&pane)).and_then(|held| held.project.as_ref().map(|found| found.root.clone())).or_else(|| cwd.map(Path::to_path_buf));
         let host = self.machine.clone().unwrap_or_default();
         let project = root.map(|root| {
             let place = if host.is_empty() { crate::os_fs::canonical(&root).unwrap_or(root) } else { root };

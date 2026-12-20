@@ -861,30 +861,34 @@ impl Workspace {
         }
         // The agent's own screen that takes the brief has no Cursio tools, and a Thread has them only as the line that starts it gives them.
         let extras = Extras { reads_threads: target.chat && self.thread_reads_threads(&target.command, source.cwd.as_deref()), ..extras };
+        // What was written down for this work goes along as it does on a switch in place. No card is shown here, so nothing is left out: every rule and every note that applies is in the brief, and where
+        // they cannot be read, or do not fit whole, no brief is made (`payload::brief_without_a_card`).
+        let (ask, keeper) = (self.recall_ask_for(source.pane, Some(target.product), source.cwd.as_deref()), self.assistants.keeper.clone());
         let cwd = source.cwd.clone();
         let save_locally = self.machine.is_none();
         let handoffs_dir = crate::config::data_dir().join("handoffs");
         let from_name = source.product.name().to_string();
         let target_label = target.label.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let (markdown, saved) = cx
+            let made = cx
                 .background_executor()
                 .spawn(async move {
                     if need_branch {
                         brief.origin.branch = cwd.as_deref().and_then(handoff::branch_of);
                     }
-                    let markdown = brief.to_markdown_for(mode, &extras, handoff::DEFAULT_LIMIT);
+                    let markdown = handoff::payload::brief_without_a_card(&brief, mode, extras, &*keeper, &ask, handoff::DEFAULT_LIMIT)?;
                     let saved = if save_locally {
                         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_secs()).unwrap_or(0);
                         handoff::save(&handoffs_dir, &from_name, &target_label, &markdown, now).ok()
                     } else {
                         None
                     };
-                    (markdown, saved)
+                    Ok::<_, handoff::payload::Blocked>((markdown, saved))
                 })
                 .await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.finish_hand_off(source, target, markdown, saved, window, cx);
+            let _ = this.update_in(cx, |this, window, cx| match made {
+                Ok((markdown, saved)) => this.finish_hand_off(source, target, markdown, saved, window, cx),
+                Err(held) => cx.emit(WorkspaceEvent::Tell(crate::chat_ui::handoff_preview::blocked_words(&held))),
             });
         })
         .detach();
