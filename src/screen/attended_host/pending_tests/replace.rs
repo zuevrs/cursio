@@ -5,8 +5,12 @@
 //! window again; a stop word that comes before the arm leaves nothing armed. What came before the yes began is the lease before's: a new yes is a lease that works. A yes whose window cannot be
 //! picked leaves nothing to the one that follows. What the agent held of the lease before is no good for the one that takes its place.
 //!
+//! A question and the Pause of the strip are words to a lease that the controller holds: after a take-back none stands when the window is picked, so at that moment they find nothing to hold and the
+//! yes that follows is a fresh one that works. A hand is the adapter's own to hear from the pick on, and is held back at every moment.
+//!
 //! No window, key, screen, microphone or permission of this Mac is touched: the tap that hears the keys and the real Esc are not tried here (the made-up hands reach the adapter's takeover as the
-//! tap's callback does), and the stop word that comes after the yes was said and before the lease is made is not carried to it (the controller has no lease to stop then).
+//! tap's callback does), and a stop word that comes after the window was picked and before the lease is made is not carried to that lease: the controller keeps nothing for a yes that is being made,
+//! so the word ends the lease that stood, or finds none.
 
 use super::*;
 use crate::screen::Program;
@@ -165,6 +169,10 @@ fn a_hand_a_question_or_a_pause_that_comes_while_a_yes_is_made_begins_the_lease_
         for moment in MOMENTS {
             for trigger in [Click, Question, PauseButton] {
                 let which = format!("{moment:?} {trigger:?} after a take-back {after_a_take_back}");
+                // MENDED to the new fact: this pin expected all of them held back, after a take-back too. A question and the Pause of the strip are words to the lease that the controller holds, and a
+                // signal that finds none changes nothing (`Controller::signal`; the strip has no Pause then). After a take-back no lease stands when the window is picked, so at that moment they have
+                // nothing to hold, and the yes is a fresh one that works. A hand is the adapter's own to hear from the pick on: it is held back at every moment, after a take-back too.
+                let no_lease_to_hold = after_a_take_back && matches!(moment, AfterThePick) && matches!(trigger, Question | PauseButton);
                 let (day, platform) = interrupted("Save");
                 day.share();
                 let first = day.lease().expect("a lease");
@@ -180,16 +188,25 @@ fn a_hand_a_question_or_a_pause_that_comes_while_a_yes_is_made_begins_the_lease_
                 yes_with(&day, &platform, moment, trigger).unwrap_or_else(|why| panic!("{which}: the yes was refused: {why}"));
                 assert!(day.lease().is_some_and(|lease| lease != first), "{which}: the lease is a new one");
 
-                // The adapter holds the lease back from the start, so that nothing is made before the controller has heard of it, and it listens to the person's hands for it.
-                assert!(matches!(day.stage.state_and_cause().0, State::Paused(_)), "{which}: the adapter armed the lease held back");
+                // The adapter holds the lease back from the start, so that nothing is made before the controller has heard of it, and it listens to the person's hands for it. A lease that nothing was
+                // held for is a fresh one: the adapter armed it to work.
+                if no_lease_to_hold {
+                    assert_eq!(day.stage.state_and_cause().0, State::Running, "{which}: the adapter armed a lease that works");
+                } else {
+                    assert!(matches!(day.stage.state_and_cause().0, State::Paused(_)), "{which}: the adapter armed the lease held back");
+                }
                 assert!(day.stage.listening().0, "{which}");
                 assert_eq!(day.press(&old_frame, &old_save)["ok"], false, "{which}");
-                assert!(day.pressed().is_empty(), "{which}: a press was made for a lease that began held back");
+                assert!(day.pressed().is_empty(), "{which}: a press was made with what was seen before the yes");
 
-                // The next tick tells the controller, which holds the lease for the person, and only the person's go on lets it work.
+                // The next tick tells the controller, which holds the lease for the person, and only the person's go on lets it work. Where nothing was held there is nothing to go on from.
                 day.live.poll();
-                assert!(day.held().is_some(), "{which}: the controller holds the new lease back");
-                day.live.go_on(THREAD).expect("the person goes on");
+                if no_lease_to_hold {
+                    assert_eq!(day.held(), None, "{which}: nothing was held for the yes, and nothing is held now");
+                } else {
+                    assert!(day.held().is_some(), "{which}: the controller holds the new lease back");
+                    day.live.go_on(THREAD).expect("the person goes on");
+                }
                 assert_eq!(code(&day.press(&old_frame, &old_save)), "stale", "{which}: what was held of the lease before is old");
                 assert!(day.pressed().is_empty(), "{which}");
                 let (frame, save) = day.look("Save");
