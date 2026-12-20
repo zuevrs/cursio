@@ -242,6 +242,11 @@ mod diagnostics_report;
 mod diagnostics_live;
 // The page `macOS permissions`: what Cursio asks macOS for, whether it has it, and the button that opens the pane where it is switched on (b2608).
 mod permissions_page;
+// The way into a pane of System Settings for the doors that are not a page's own: the strip of a spoken conversation and its gear take the step that the page's rows take where the system says no.
+pub(crate) use permissions_page::open_system_pane;
+// What the tests of those doors say of the system and read of it, and the address of System Settings itself (the panes that a Mac may not have: a PC has no System Settings to fall back to).
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) use permissions_page::{SETTINGS_ROOT, panes_handed, pretend_panes_not_taken};
 // What a Windows PC says to the page `Dictation` and to its test: the microphone, the recognizers that it lists and the way a spoken conversation would be heard, read as the conversation reads them.
 #[cfg(any(windows, test))]
 mod pc_voice;

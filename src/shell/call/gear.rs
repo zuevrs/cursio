@@ -36,7 +36,8 @@ impl Shell {
             CallChoice::Speed(rate) => self.pick(&Pick::SpeechRate(*rate), window, cx),
             CallChoice::Hear => self.call_hear(window, cx),
             CallChoice::SoundSettings => {
-                crate::links::open_told(crate::os_words::by_system(|| crate::screen::SOUND_PANE, || call::WINDOWS_SOUND_PANE), cx);
+                // The same door as the strip's button: where this macOS has no such pane, System Settings itself is opened instead, once.
+                crate::settings_ui::open_system_pane(crate::os_words::by_system(|| crate::screen::SOUND_PANE, || call::WINDOWS_SOUND_PANE), cx);
             }
         }
         let now = self.call_clock();

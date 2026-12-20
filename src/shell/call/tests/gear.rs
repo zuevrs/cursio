@@ -6,6 +6,10 @@
 use super::*;
 use crate::call_panel::{CallChoice, Gear};
 use crate::config::SpeechRate;
+#[cfg(target_os = "macos")]
+use crate::screen::SOUND_PANE;
+#[cfg(target_os = "macos")]
+use crate::settings_ui::{SETTINGS_ROOT, panes_handed, pretend_panes_not_taken};
 use crate::testkit::scratch::Scratch;
 use crate::voice::turns::{Notice, Pace, Prefs, preferences, set_preferences};
 
@@ -240,6 +244,52 @@ fn the_door_to_the_sound_settings_is_handed_to_the_system_once_and_the_call_goes
     assert!(!door.is_empty() && door.contains(':'), "an address of the system's own: {door}");
     assert_eq!(s.phase(cx), Phase::Idle, "the call is as it was");
     assert!(s.mic.borrow().opened.is_empty() && spoken().is_empty());
+}
+
+// The panes of a Mac, with the step that follows a pane that this macOS has not: the same one as the Settings' own buttons take (`settings_ui::open_system_pane`). The system is a stand-in that says what a
+// test tells it to (`pretend_panes_not_taken`): nothing of the machine that runs the test is opened or asked.
+
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn a_sound_pane_that_opens_is_handed_over_once_and_nothing_follows_it(cx: &mut TestAppContext) {
+    let s = scene(cx, "Codex", true);
+    let _config = ScratchConfig::held();
+    s.begin(cx, false);
+    let _system = pretend_panes_not_taken(&[]);
+    s.chooses(cx, 100, CallChoice::SoundSettings);
+    assert_eq!(panes_handed(), [SOUND_PANE], "the pane, and no System Settings after a pane that opened");
+    assert_eq!(cx.opened_url().as_deref(), Some(SOUND_PANE));
+    assert_eq!(s.phase(cx), Phase::Idle, "the call is as it was");
+}
+
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn a_sound_pane_that_this_macos_has_not_is_followed_by_system_settings_itself_once_and_the_call_goes_on_as_it_was(cx: &mut TestAppContext) {
+    let s = scene(cx, "Codex", true);
+    let _config = ScratchConfig::held();
+    s.begin(cx, false);
+    let _system = pretend_panes_not_taken(&[SOUND_PANE]);
+    s.chooses(cx, 100, CallChoice::SoundSettings);
+    assert_eq!(panes_handed(), [SOUND_PANE, SETTINGS_ROOT], "the pane that is not there, and then System Settings itself");
+    assert_eq!(cx.opened_url().as_deref(), Some(SETTINGS_ROOT), "System Settings itself reached the system's hand");
+    assert_eq!(s.phase(cx), Phase::Idle, "the call is as it was");
+    assert!(s.mic.borrow().opened.is_empty() && s.mic.borrow().asked == 0 && spoken().is_empty(), "nothing was listened to, asked of the system or said");
+}
+
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn a_choice_whose_pane_and_system_settings_are_both_refused_is_over_after_the_two_and_a_choice_again_tries_the_same_two(cx: &mut TestAppContext) {
+    let s = scene(cx, "Codex", true);
+    let _config = ScratchConfig::held();
+    s.begin(cx, false);
+    let _system = pretend_panes_not_taken(&[SOUND_PANE, SETTINGS_ROOT]);
+    s.chooses(cx, 100, CallChoice::SoundSettings);
+    assert_eq!(panes_handed(), [SOUND_PANE, SETTINGS_ROOT], "the pane, then System Settings itself, and nothing after the two");
+    assert_eq!(cx.opened_url(), None, "and the system took neither");
+    s.chooses(cx, 200, CallChoice::SoundSettings);
+    assert_eq!(panes_handed(), [SOUND_PANE, SETTINGS_ROOT, SOUND_PANE, SETTINGS_ROOT], "a choice again is the same two and never a loop of its own");
+    assert_eq!(s.phase(cx), Phase::Idle, "the call is as it was");
+    assert!(s.mic.borrow().opened.is_empty() && s.mic.borrow().asked == 0 && spoken().is_empty());
 }
 
 #[gpui_kit::test]

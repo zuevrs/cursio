@@ -2,8 +2,8 @@
 //! which pane of System Settings it opens, and where the page stands in the list. macOS is never asked: `Standings` is made by hand.
 
 use super::*;
-use crate::screen::{Access, Need};
-use crate::settings_ui::permissions_page::{banners_standing, button_of, Permission, Standing, Standings};
+use crate::screen::{Access, KEYBOARD_PANE, MICROPHONE_PANE, NOTIFICATIONS_PANE, Need, SOUND_PANE, SPEECH_PANE};
+use crate::settings_ui::permissions_page::{banners_standing, button_of, open_pane_with, Permission, Standing, Standings, SETTINGS_ROOT};
 use crate::settings_ui::screen_behind::Behind;
 use crate::speech::{self, Grant};
 
@@ -134,4 +134,69 @@ fn the_page_is_behind_the_fold_and_after_computers_in_the_enum() {
     let at = |page: Page| Page::ALL.iter().position(|one| *one == page).expect("in the list");
     assert!(at(Page::Permissions) > at(Page::Computers), "it follows Computers");
     assert_eq!(Page::ALL.iter().filter(|one| **one == Page::Permissions).count(), 1);
+}
+
+// The step that every door into a pane of System Settings takes when the system will not open the pane (`open_pane_with`): the Settings' own buttons, the Tools row, and the strip of a call and its gear.
+// The system here is inert: it takes the addresses that the test lists, says no to the rest, and keeps every address that it was handed. Nothing is opened and macOS is asked nothing.
+
+/// Whether the system took what the door asked it, and every address that the door handed over, in order.
+fn handed_to(system_takes: &[&str], pane: &str) -> (bool, Vec<String>) {
+    let mut handed = Vec::new();
+    let took = open_pane_with(pane, |address| {
+        handed.push(address.to_string());
+        system_takes.contains(&address)
+    });
+    (took, handed)
+}
+
+/// Every pane of a Mac that a door of the window or of a call opens.
+fn panes_of_a_mac() -> Vec<&'static str> {
+    vec![Need::Recording.pane_address(), Need::Accessibility.pane_address(), MICROPHONE_PANE, SPEECH_PANE, NOTIFICATIONS_PANE, SOUND_PANE, KEYBOARD_PANE]
+}
+
+#[test]
+fn a_pane_that_opens_is_handed_over_once_and_nothing_follows_it() {
+    for pane in panes_of_a_mac() {
+        assert_eq!(handed_to(&[pane], pane), (true, vec![pane.to_string()]), "{pane}");
+        // System Settings itself would be taken as well, and is still not asked for.
+        assert_eq!(handed_to(&[pane, SETTINGS_ROOT], pane), (true, vec![pane.to_string()]), "{pane}");
+    }
+}
+
+#[test]
+fn a_pane_that_this_macos_has_not_is_followed_by_system_settings_itself_once() {
+    for pane in panes_of_a_mac() {
+        assert_eq!(handed_to(&[SETTINGS_ROOT], pane), (true, vec![pane.to_string(), SETTINGS_ROOT.to_string()]), "{pane}: the pane that is not there, and then System Settings itself");
+    }
+}
+
+#[test]
+fn where_neither_the_pane_nor_system_settings_is_taken_it_is_over_after_the_two() {
+    for pane in panes_of_a_mac() {
+        assert_eq!(handed_to(&[], pane), (false, vec![pane.to_string(), SETTINGS_ROOT.to_string()]), "{pane}: the pane, System Settings itself, and no third try");
+    }
+}
+
+#[test]
+fn system_settings_itself_is_asked_for_once_and_not_as_its_own_last_resort() {
+    assert_eq!(handed_to(&[SETTINGS_ROOT], SETTINGS_ROOT), (true, vec![SETTINGS_ROOT.to_string()]));
+    assert_eq!(handed_to(&[], SETTINGS_ROOT), (false, vec![SETTINGS_ROOT.to_string()]), "a refusal of it is not tried again");
+}
+
+#[test]
+fn a_page_of_windows_that_is_not_taken_is_asked_once_and_a_mac_is_never_the_place_to_send_a_pc() {
+    use crate::voice::call::{WINDOWS_LANGUAGE_PANE, WINDOWS_MICROPHONE_PANE, WINDOWS_SOUND_PANE, WINDOWS_SPEECH_PANE};
+    for page in [WINDOWS_LANGUAGE_PANE, WINDOWS_MICROPHONE_PANE, WINDOWS_SOUND_PANE, WINDOWS_SPEECH_PANE] {
+        assert_eq!(handed_to(&[], page), (false, vec![page.to_string()]), "{page}: nothing of System Settings follows a page of Windows");
+        assert_eq!(handed_to(&[page], page), (true, vec![page.to_string()]), "{page}");
+    }
+}
+
+#[test]
+fn the_generic_door_still_turns_system_settings_itself_away_and_takes_every_pane_of_a_mac() {
+    // The step above hands System Settings itself over by its own opener (`hand_over`). The generic door is not loosened for it: it wants something after the colon of a scheme.
+    assert!(!crate::links::is_address(SETTINGS_ROOT));
+    for pane in panes_of_a_mac() {
+        assert!(crate::links::is_address(pane), "{pane}");
+    }
 }

@@ -80,6 +80,8 @@ mod tools_calm;
 mod tools_screen;
 // The same row where macOS says no to the copy that runs and a new program of the same code is let: the screen waits for Cursio to be opened again, and is no refusal.
 mod tools_screen_behind;
+// The button of that row opens the pane of System Settings as the Permissions page does: a pane that this macOS has not is followed by System Settings itself, once, and the ask is made once.
+mod tools_screen_pane;
 mod tools_cost;
 mod released;
 // Settings that stay open until they are put away, and are where they were left when they are opened again (his A1145d).

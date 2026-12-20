@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::screen::{KEYBOARD_PANE, MICROPHONE_PANE};
+use crate::settings_ui::{SETTINGS_ROOT, panes_handed, pretend_panes_not_taken};
 use crate::speech::Access;
 use crate::voice::turns::Limits;
 
@@ -190,4 +191,70 @@ fn the_recognizer_chosen_on_this_computer_is_answered_before_a_mac_is_read_again
     s.press(cx, 1_000, CallPanelEvent::Retry);
     assert_eq!(lack_of(&s, cx), crate::voice::turns::local_lack(), "what was chosen is not answered by the system's recognizer, mended or not");
     assert!(nothing_was_listened_to(&s, cx));
+}
+
+// What the strip's button does where this macOS has not the pane that it opens: the step that the Settings' own buttons take (`settings_ui::open_system_pane`). The system is a stand-in that says what a test
+// tells it to (`pretend_panes_not_taken`): nothing of the Mac that runs the test is opened, asked or listened to.
+
+#[gpui_kit::test]
+fn a_pane_that_opens_is_handed_over_once_and_nothing_follows_it(cx: &mut TestAppContext) {
+    let s = scene(cx, "Claude Code", true);
+    the_mac_says(&s, cx, Access::Ready, russian(false), true);
+    s.begin(cx, true);
+    let _system = pretend_panes_not_taken(&[]);
+    s.press(cx, 300, CallPanelEvent::OpenAccess);
+    assert_eq!(panes_handed(), [KEYBOARD_PANE], "the pane, and no System Settings after a pane that opened");
+    assert_eq!(cx.opened_url().as_deref(), Some(KEYBOARD_PANE));
+    assert!(nothing_was_listened_to(&s, cx), "nothing was asked of the system, opened or made");
+}
+
+#[gpui_kit::test]
+fn a_language_pane_that_this_macos_has_not_is_followed_by_system_settings_itself_once_and_the_call_begins_when_it_is_mended(cx: &mut TestAppContext) {
+    let s = scene(cx, "Claude Code", true);
+    the_mac_says(&s, cx, Access::Ready, russian(false), true);
+    s.begin(cx, true);
+    let lack = lack_of(&s, cx);
+    let _system = pretend_panes_not_taken(&[KEYBOARD_PANE]);
+    s.press(cx, 300, CallPanelEvent::OpenAccess);
+    assert_eq!(panes_handed(), [KEYBOARD_PANE, SETTINGS_ROOT], "the pane that is not there, and then System Settings itself");
+    assert_eq!(cx.opened_url().as_deref(), Some(SETTINGS_ROOT), "System Settings itself reached the system's hand");
+    assert_eq!(lack_of(&s, cx), lack, "the strip stays, for the person to come back to it and try again");
+    assert!(nothing_was_listened_to(&s, cx), "the press asked nothing of the system and began nothing");
+    // The person added the language there and says so: the call begins, as it does where the pane was there.
+    the_mac_says(&s, cx, Access::Ready, russian(true), true);
+    s.press(cx, 1_000, CallPanelEvent::Retry);
+    assert_eq!(intro_of(&s, cx), None, "the call began");
+    assert_eq!(panes_handed(), [KEYBOARD_PANE, SETTINGS_ROOT], "and nothing more was opened");
+}
+
+#[gpui_kit::test]
+fn a_leave_pane_that_this_macos_has_not_is_followed_by_system_settings_itself_once(cx: &mut TestAppContext) {
+    let refused = "The microphone is off for Cursio: turn it on in System Settings, Privacy & Security";
+    let s = scene(cx, "Codex", true);
+    the_mac_says(&s, cx, Access::Refused(refused.into()), russian(true), true);
+    s.begin(cx, true);
+    let _system = pretend_panes_not_taken(&[MICROPHONE_PANE]);
+    s.press(cx, 300, CallPanelEvent::OpenAccess);
+    assert_eq!(panes_handed(), [MICROPHONE_PANE, SETTINGS_ROOT], "the pane of the leave that is off, and then System Settings itself");
+    assert_eq!(cx.opened_url().as_deref(), Some(SETTINGS_ROOT));
+    assert_eq!(lack_of(&s, cx).words, refused, "what is missing is said as it was");
+    assert!(nothing_was_listened_to(&s, cx));
+}
+
+#[gpui_kit::test]
+fn a_press_that_neither_its_pane_nor_system_settings_itself_answers_ends_after_the_two_and_the_strip_can_still_be_put_away(cx: &mut TestAppContext) {
+    let s = scene(cx, "Claude Code", true);
+    the_mac_says(&s, cx, Access::Ready, russian(false), true);
+    s.begin(cx, true);
+    let lack = lack_of(&s, cx);
+    let _system = pretend_panes_not_taken(&[KEYBOARD_PANE, SETTINGS_ROOT]);
+    s.press(cx, 300, CallPanelEvent::OpenAccess);
+    assert_eq!(panes_handed(), [KEYBOARD_PANE, SETTINGS_ROOT], "the pane, then System Settings itself, and nothing after the two");
+    assert_eq!(cx.opened_url(), None, "and the system took neither");
+    s.press(cx, 400, CallPanelEvent::OpenAccess);
+    assert_eq!(panes_handed(), [KEYBOARD_PANE, SETTINGS_ROOT, KEYBOARD_PANE, SETTINGS_ROOT], "a press again is the same two and never a loop of its own");
+    assert_eq!(lack_of(&s, cx), lack, "the strip says what it said");
+    assert!(nothing_was_listened_to(&s, cx), "nothing was asked of the system, opened or made");
+    s.press(cx, 500, CallPanelEvent::End);
+    assert_eq!(s.seat_is(cx), None, "the person put it away");
 }

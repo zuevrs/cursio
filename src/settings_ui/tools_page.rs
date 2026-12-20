@@ -715,12 +715,13 @@ impl SettingsView {
     }
 
     /// The button under the row `Also the screen`: has macOS ask for what is missing (its own question, shown the first time, the way
-    /// `cursio screen check --ask` has it ask) and opens the pane of System Settings where that is switched on. What the person allowed
-    /// there is read when the window comes back to the front.
+    /// `cursio screen check --ask` has it ask) and opens the pane of System Settings where that is switched on, or System Settings itself where this
+    /// macOS has no such pane (`open_pane`, as the Permissions page opens it). What the person allowed there is read when the window comes back to the front.
     fn allow_screen(&mut self, cx: &mut Context<Self>) {
         // A screen that is on and waits for Cursio to be opened again is not asked for: macOS has let a copy that is opened now, and the pane has nothing to switch for it.
+        // The ask is made once for a press; a pane that the system will not open is followed by System Settings itself and never by a second ask.
         if let Some(pane) = crate::screen::ask_access(screen_behind::to_allow(self.screen_access, self.screen_behind)) {
-            crate::links::open(pane.pane_address(), cx);
+            self.open_pane(pane.pane_address(), cx);
         }
         self.read_screen_access(cx);
     }

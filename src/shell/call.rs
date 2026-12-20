@@ -453,11 +453,12 @@ impl Shell {
     }
 
     /// Where the system lets what the conversation needs be allowed or added: macOS' System Settings, at the Keyboard settings for a language and at the leave that is off otherwise, or the Settings of
-    /// Windows at the page of what is missing. Nothing is changed there: the person does it, and says so with Try again.
+    /// Windows at the page of what is missing. Nothing is changed there: the person does it, and says so with Try again. Where this macOS has no such pane, System Settings itself is opened
+    /// instead, once, as the Settings' own buttons do (`settings_ui::open_system_pane`); the system is asked for nothing more.
     fn call_open_access(&mut self, cx: &mut Context<Self>) {
         let fix = self.talk.seat.as_ref().and_then(|seat| seat.intro.as_ref()).and_then(|intro| intro.lack.as_ref()).map(|lack| lack.fix);
         let pane = crate::os_words::by_system(|| call::mac_pane(fix, &crate::speech::standing()), || call::windows_pane(fix));
-        crate::links::open_told(pane, cx);
+        crate::settings_ui::open_system_pane(pane, cx);
     }
 
     /// Whether nothing of the conversation that holds the seat can be gone on with: it is the explanation of a first one that nobody answered, or its Thread is gone and with it the strip that

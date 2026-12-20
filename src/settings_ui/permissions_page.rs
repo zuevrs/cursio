@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// System Settings itself, for a press whose pane this macOS does not have.
-pub(super) const SETTINGS_ROOT: &str = "x-apple.systempreferences:";
+pub(crate) const SETTINGS_ROOT: &str = "x-apple.systempreferences:";
 
 /// What Cursio asks macOS for, in the order the page lists it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -272,6 +272,76 @@ pub(super) fn open_address(address: &str, cx: &gpui_kit::App) -> bool {
     crate::links::open_told(address, cx)
 }
 
+/// Hands one address of the system's settings to the system and says whether the system took it. System Settings itself (`SETTINGS_ROOT`) is the one address here that the generic door
+/// (`links::open_told`) turns away, for `links::is_address` wants something after the colon of a scheme: the rule of that door stays as it is for every other address, and this one goes the way of
+/// `links::open`, which a script only notes and a test's platform only keeps. Whether the system took it is not asked of that one: nothing follows it. Unlike `open_address` a test's platform keeps
+/// the address, so that the doors of a call, which `open_system_pane` serves, show what they opened; a test that wants the system to say no says so (`pretend_panes_not_taken`, on a Mac only: a PC has
+/// no pane to fall back from).
+fn hand_over(address: &str, cx: &gpui_kit::App) -> bool {
+    #[cfg(all(test, target_os = "macos"))]
+    {
+        HANDED.with(|handed| handed.borrow_mut().push(address.to_string()));
+        if NOT_TAKEN.with(|not_taken| not_taken.borrow().iter().any(|refused| refused == address)) {
+            return false;
+        }
+    }
+    if address == SETTINGS_ROOT {
+        crate::links::open(SETTINGS_ROOT, cx);
+        return true;
+    }
+    crate::links::open_told(address, cx)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+std::thread_local! {
+    /// What a test says the system does not take (for the thread of that test): the addresses that a macOS that has no such pane would say no to.
+    static NOT_TAKEN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// What the doors handed to the system since the test said what it does not take, in order (`hand_over`).
+    static HANDED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// What a test said the system does not take is let go of when this is dropped, however the test ends: a thread of the test run may have another test after it.
+#[cfg(all(test, target_os = "macos"))]
+#[must_use]
+pub(crate) struct PanesNotTaken;
+
+#[cfg(all(test, target_os = "macos"))]
+impl Drop for PanesNotTaken {
+    fn drop(&mut self) {
+        NOT_TAKEN.with(|not_taken| not_taken.borrow_mut().clear());
+        HANDED.with(|handed| handed.borrow_mut().clear());
+    }
+}
+
+/// A test says which addresses the system does not take, and forgets what was handed to it before. No addresses: it takes them all.
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) fn pretend_panes_not_taken(addresses: &[&str]) -> PanesNotTaken {
+    NOT_TAKEN.with(|not_taken| *not_taken.borrow_mut() = addresses.iter().map(|address| address.to_string()).collect());
+    HANDED.with(|handed| handed.borrow_mut().clear());
+    PanesNotTaken
+}
+
+/// The addresses that were handed to the system since the test last said what it does not take (`pretend_panes_not_taken`), in order.
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) fn panes_handed() -> Vec<String> {
+    HANDED.with(|handed| handed.borrow().clone())
+}
+
+/// What every door into a pane of System Settings does when the system will not open the pane (the panes are named otherwise from one macOS to the next): it opens System Settings itself, once, so
+/// that a press never ends in nothing, and where that is not taken either it is over after the two. A pane that opens is followed by nothing, and nothing here asks macOS for anything, so a
+/// refusal is never a second question. Only a pane of macOS has System Settings to fall back to: any other address (a page of the Settings of Windows) is opened as it always was, once. Whether
+/// the system took the pane or, failing that, System Settings itself. `open` is how the one who calls hands an address over.
+pub(super) fn open_pane_with(pane: &str, mut open: impl FnMut(&str) -> bool) -> bool {
+    open(pane) || (pane != SETTINGS_ROOT && pane.starts_with(SETTINGS_ROOT) && open(SETTINGS_ROOT))
+}
+
+/// The way into a pane of System Settings for the doors that are not a Settings page's own: the strip of a spoken conversation (`Allow in System Settings` and the like) and its gear, which open
+/// the pane that mends what the call lacks or where the input is chosen. They hand the pane over as the generic door does, and take the step that the rows of the page take where the system says no
+/// (`open_pane_with`). Whether the system took the pane or System Settings itself.
+pub(crate) fn open_system_pane(pane: &str, cx: &gpui_kit::App) -> bool {
+    open_pane_with(pane, |address| hand_over(address, cx))
+}
+
 /// The Mac itself.
 pub(super) struct Mac;
 
@@ -327,12 +397,9 @@ impl System for Mac {
         crate::screen::ask_for(need);
     }
     fn open(&mut self, address: &str, cx: &gpui_kit::App) -> bool {
-        // System Settings itself, which `open_pane` falls back to, is the one address of this page that the generic door (`links::open_told`) turns away, for `links::is_address` wants something
-        // after the colon of a scheme. The door's rule stays as it is for every other address; this one goes the way of `links::open`, which a script only notes and a test's platform only keeps.
-        // Whether the system took it is not asked: nothing follows it.
+        // System Settings itself, which `open_pane` falls back to, goes the way that `hand_over` says: the generic door turns it away and keeps its rule for every other address.
         if address == SETTINGS_ROOT {
-            crate::links::open(SETTINGS_ROOT, cx);
-            return true;
+            return hand_over(address, cx);
         }
         // A test never opens System Settings: the test that wants to know what would be opened puts `Fake` in the place of the Mac. A run that a script drives opens nothing either:
         // `links` only notes the address for the script.
@@ -541,11 +608,10 @@ impl SettingsView {
         self.read_permissions(cx);
     }
 
-    /// Opens a pane of System Settings and, where this macOS has no such pane (the panes are named otherwise from one macOS to the next), System Settings itself, so that a press never ends in nothing.
+    /// Opens a pane of System Settings and, where this macOS has no such pane (the panes are named otherwise from one macOS to the next), System Settings itself, so that a press never ends in nothing
+    /// (`open_pane_with`, which the strip of a call and its gear take too). The Tools page's button goes through here as well.
     pub(super) fn open_pane(&mut self, pane: &str, cx: &mut Context<Self>) {
-        if !self.permissions_system.open(pane, cx) {
-            self.permissions_system.open(SETTINGS_ROOT, cx);
-        }
+        open_pane_with(pane, |address| self.permissions_system.open(address, cx));
     }
 
     /// What macOS has let Cursio do is read again: when the page opens, when the window comes back to the front (the person was in System Settings, switching it on),
