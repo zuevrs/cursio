@@ -61,6 +61,8 @@ struct Asks {
     open: Vec<(u64, String, String)>,
     /// The right to work was asked of the person once for this lease, because an agent that only looks tried to work: it is not asked for again until another lease.
     work_asked: bool,
+    /// The screen that the ring on the strip was drawn for: the frame the point that rang it named. None where no ring was put on, or where the point named no frame.
+    ring: Option<String>,
 }
 
 impl Asks {
@@ -150,12 +152,13 @@ fn question_of(target: &attended::Target) -> ui::AskKind {
 /// What the controller told, as the strip's own events, applied to the strip. What is told of a Thread that does not hold the strip's share is none of the strip's business, and the
 /// questions that were asked for it are forgotten.
 fn tell(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event) {
-    tell_of(strip, asks, event, None);
+    tell_of(strip, asks, event, None, None);
 }
 
 /// The same, where the controller's word of how a share ended is not the whole story: `ended_as` is how the strip is to say it (a screen that went is never a window that was closed, and a yes that
-/// the platform could not be armed for is never the person's own stop).
-fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_as: Option<ui::EndWhy>) {
+/// the platform could not be armed for is never the person's own stop). `held` is the screen that the controller holds for the lease now (`held_by`), which a refusal that says a screen is old is
+/// weighed against.
+fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_as: Option<ui::EndWhy>, held: Option<&str>) {
     use attended::Event as Heard;
     let thread = event.thread();
     if !strip.is_of(thread) {
@@ -166,6 +169,7 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
         Heard::Lent { authority, .. } => {
             asks.forget_thread(thread);
             asks.work_asked = false;
+            asks.ring = None;
             let reach = reach_of(*authority);
             let (starting, going) = (matches!(strip.step(), ui::Step::Starting(_)), matches!(strip.step(), ui::Step::Live(_)));
             if starting {
@@ -175,7 +179,10 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
                 strip.apply(ui::Event::Reach(reach));
             }
         }
-        Heard::Held { why, .. } => strip.apply(ui::Event::Paused(pause_of(*why))),
+        Heard::Held { why, .. } => {
+            asks.ring = None;
+            strip.apply(ui::Event::Paused(pause_of(*why)));
+        }
         Heard::Resumed { .. } => strip.apply(ui::Event::Resumed),
         Heard::Ended { why, .. } => {
             let said = match ended_as {
@@ -185,15 +192,25 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
             if let Some(why) = said {
                 asks.forget_thread(thread);
                 asks.work_asked = false;
+                asks.ring = None;
                 strip.apply(ui::Event::Ended(why));
             }
         }
-        Heard::Pointed { target, .. } => match target.rect {
-            Some(rect) => strip.apply(ui::Event::Marked(ui::Highlight { rect: rect_of(rect), label: label_of(target), says: String::new(), doing: false })),
+        Heard::Pointed { target, frame, .. } => match target.rect {
+            Some(rect) => {
+                asks.ring = frame.clone();
+                strip.apply(ui::Event::Marked(ui::Highlight { rect: rect_of(rect), label: label_of(target), says: String::new(), doing: false }));
+            }
             // The window named no place for this element, and the ring that stands is over the one that was pointed at before: it is taken off, not left to point at the wrong thing.
-            None => strip.apply(ui::Event::Unmarked),
+            None => {
+                asks.ring = None;
+                strip.apply(ui::Event::Unmarked);
+            }
         },
-        Heard::Worked { .. } => strip.apply(ui::Event::Unmarked),
+        Heard::Worked { .. } => {
+            asks.ring = None;
+            strip.apply(ui::Event::Unmarked);
+        }
         Heard::Approval { id, target, kind, .. } => {
             let number = asks.put(thread, id);
             let rect = target.rect.map(rect_of).unwrap_or_default();
@@ -213,9 +230,32 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
             }
         }
         // A point or a press was refused because the window is not as the agent saw it, or the element it named is not there as it named it: the ring that stands was drawn for a screen that is gone
-        // and may be over another thing now, so it is taken off as it is for a point that names no place. A question that waits for the person is the controller's to take back, and stays.
-        Heard::Refused { code, .. } if outdates_ring(*code) => strip.apply(ui::Event::Unmarked),
+        // and may be over another thing now, so it is taken off as it is for a point that names no place. Not when the refusal is of an older screen than the ring's (`ring_is_outdated`), as one
+        // that comes late is: it says nothing of a ring that was drawn after it. A question that waits for the person is the controller's to take back, and stays.
+        Heard::Refused { code, frame, .. } if outdates_ring(*code) && ring_is_outdated(asks.ring.as_deref(), frame.as_deref(), held) => {
+            asks.ring = None;
+            strip.apply(ui::Event::Unmarked);
+        }
         Heard::Looked { .. } | Heard::Refused { .. } => {}
+    }
+}
+
+/// Whether the ring that stands is over a screen that a refusal says is old. A refusal is about the screen its request named (`claimed`): the ring is outdated where that is the screen the
+/// ring was drawn for (`ring`), and where the ring was drawn for a screen other than the one that the controller holds now (`held`), for the screen has been seen again since and nothing
+/// says that the place is still right. A refusal of another screen than the ring's, while the ring is of the screen that the controller holds, is a request made on an older look, which
+/// reached the controller late, and it says nothing of a ring that was drawn after it. Where the ring or the held screen is not known, the ring is taken off, as it was before a
+/// refusal named a screen.
+fn ring_is_outdated(ring: Option<&str>, claimed: Option<&str>, held: Option<&str>) -> bool {
+    let (Some(ring), Some(held)) = (ring, held) else { return true };
+    claimed == Some(ring) || ring != held
+}
+
+/// The screen that the controller holds for the lease of the Thread that `event` is of, read when it is heard: what a refusal that says a screen is old is weighed against. It is read for
+/// no other word.
+fn held_by(controller: &attended::Controller, event: &attended::Event) -> Option<String> {
+    match event {
+        attended::Event::Refused { thread, code, .. } if outdates_ring(*code) => controller.lease_facts(thread).and_then(|facts| facts.frame),
+        _ => None,
     }
 }
 
@@ -300,9 +340,11 @@ impl Bridge {
 
     fn heard(&self, event: &attended::Event) {
         let ended_as = self.ended_as(event);
+        // What the controller holds is read before the strip or the questions are, so that no lock of the bridge is held while the controller is asked.
+        let held = held_by(self.live.controller(), event);
         {
             let mut asks = self.asks.locked();
-            self.face.with(&mut |strip| tell_of(strip, &mut asks, event, ended_as.clone()));
+            self.face.with(&mut |strip| tell_of(strip, &mut asks, event, ended_as.clone(), held.as_deref()));
         }
         // An end by `Replaced` is the share going on under a new yes; every other end is the end of what the person said yes to.
         if let attended::Event::Ended { why, .. } = event

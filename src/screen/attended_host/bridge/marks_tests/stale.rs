@@ -20,7 +20,7 @@ fn at(spot: (f64, f64, f64, f64)) -> attended::Rect {
 
 /// What the controller tells of a request of `op` that it did not do.
 fn refusal(thread: &str, op: attended::Op, code: Code) -> attended::Event {
-    attended::Event::Refused { thread: thread.to_string(), op, code, reason: "stand-in words".to_string() }
+    attended::Event::Refused { thread: thread.to_string(), op, code, reason: "stand-in words".to_string(), frame: None }
 }
 
 fn looked(thread: &str) -> attended::Event {

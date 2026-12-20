@@ -859,7 +859,7 @@ impl Controller {
                         Intent::Work(action) => Event::Worked { thread, target, kind: action.kind() },
                         Intent::Point | Intent::Look => {
                             let marked = done.evidence.as_ref().and_then(|evidence| evidence.get("target"));
-                            Event::Pointed { thread, target: target.marked_by(marked) }
+                            Event::Pointed { thread, target: target.marked_by(marked), frame: request.frame.clone() }
                         }
                     });
                 }

@@ -95,7 +95,7 @@ impl Controller {
             // A question put to the person is told as a question, and not as a refusal as well.
             if request.op != Op::Preview && reply.code != Some(Code::NeedsApproval) {
                 let (code, reason) = (reply.code.unwrap_or(Code::Failed), reply.reason.clone());
-                desk.outbox.push(Event::Refused { thread: asker.thread.clone(), op: request.op, code, reason });
+                desk.outbox.push(Event::Refused { thread: asker.thread.clone(), op: request.op, code, reason, frame: request.frame.clone() });
             }
         }
         reply

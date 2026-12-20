@@ -21,6 +21,8 @@ use std::sync::atomic::AtomicBool;
 
 // What the strip does with a ring that an earlier point left, when the controller refuses the request that follows it.
 mod stale;
+// What a refusal of a screen that is not the ring's does to the ring, in the order that a late word can come in.
+mod moved;
 
 /// Another Thread than the one that holds the strip.
 const OTHER: &str = "thread-2";
@@ -47,7 +49,7 @@ fn ring(at: (f64, f64, f64, f64), label: &str) -> ui::Highlight {
 }
 
 fn pointed(thread: &str, target: &attended::Target) -> attended::Event {
-    attended::Event::Pointed { thread: thread.to_string(), target: target.clone() }
+    attended::Event::Pointed { thread: thread.to_string(), target: target.clone(), frame: None }
 }
 
 fn worked(thread: &str, target: &attended::Target) -> attended::Event {
@@ -111,6 +113,11 @@ impl Told {
 
     fn hear(&mut self, event: &attended::Event) {
         tell(&mut self.strip, &mut self.asks, event);
+    }
+
+    /// The same, with the screen that the controller holds for the lease at the moment the word is heard, which is what a refusal that says a screen is old is weighed against.
+    fn hear_held(&mut self, event: &attended::Event, held: Option<&str>) {
+        tell_of(&mut self.strip, &mut self.asks, event, None, held);
     }
 
     fn ring(&self) -> Option<ui::Highlight> {
@@ -185,7 +192,7 @@ fn what_is_told_of_another_thread_neither_rings_nor_clears_the_ring_of_this_stri
     let standing = told.ring();
     assert!(standing.is_some());
 
-    let refused = attended::Event::Refused { thread: OTHER.to_string(), op: attended::Op::Show, code: Code::Stale, reason: "look again".to_string() };
+    let refused = attended::Event::Refused { thread: OTHER.to_string(), op: attended::Op::Show, code: Code::Stale, reason: "look again".to_string(), frame: None };
     for event in [
         pointed(OTHER, &button("Cancel", Some(place(1.0, 2.0, 3.0, 4.0)))),
         pointed(OTHER, &button("Cancel", None)),
@@ -316,8 +323,12 @@ impl Joined {
             told.strip.intend(ui::Intent::Share).expect("the share asks");
         }
         rig.controller.subscribe({
-            let told = told.clone();
-            move |event| told.locked().hear(event)
+            let (told, controller) = (told.clone(), Arc::downgrade(&rig.controller));
+            // As the bridge hears it: what the controller holds is read first, and then the strip is told.
+            move |event| {
+                let held = controller.upgrade().and_then(|controller| held_by(&controller, event));
+                told.locked().hear_held(event, held.as_deref());
+            }
         });
         let grant = rig.grant(THREAD, authority);
         Joined { rig, told, grant }
@@ -419,7 +430,7 @@ fn the_place_the_window_names_for_the_element_the_agent_points_at_is_rung_as_it_
     assert_eq!(shown["ok"], true, "{shown}");
     assert_eq!(joined.ring(), Some(ring((10.0, 20.0, 80.0, 24.0), "Save")));
     assert!(
-        joined.rig.told().iter().any(|event| matches!(event, attended::Event::Pointed { thread, target } if thread == THREAD && target.rect == Some(place(10.0, 20.0, 80.0, 24.0)))),
+        joined.rig.told().iter().any(|event| matches!(event, attended::Event::Pointed { thread, target, .. } if thread == THREAD && target.rect == Some(place(10.0, 20.0, 80.0, 24.0)))),
         "the ring is what the controller told: {:?}",
         joined.rig.told()
     );
@@ -1425,5 +1436,35 @@ mod real_mac {
         assert_eq!(over.marking(), None);
         assert_eq!(over.show(&frame, &save).0["ok"], true);
         assert_eq!(over.marking(), Some(rung));
+    }
+
+    #[test]
+    fn a_request_on_the_look_before_the_window_changed_is_refused_late_and_leaves_the_ring_of_the_point_that_followed_the_new_look() {
+        let over = over();
+        over.share();
+        let (old, save) = over.look("Save");
+        assert_eq!(over.show(&old, &save).0["ok"], true);
+        assert_eq!(over.marking(), Some(ring((120.0, 240.0, 80.0, 28.0), "Save")));
+
+        // A new build calls the element by another name and the person has dragged the window: another screen, and no request was made while it changed. The agent looks at it again and
+        // points at the element where it is now.
+        over.stage.rename("Save", "Save as");
+        over.stage.move_window(30.0);
+        let (fresh, save_as) = over.look("Save as");
+        assert_ne!(fresh, old, "the Mac says it is another screen");
+        assert_eq!(over.show(&fresh, &save_as).0["ok"], true);
+        let rung = ring((150.0, 240.0, 80.0, 28.0), "Save as");
+        assert_eq!(over.marking(), Some(rung.clone()));
+
+        // A request that was made on the look before is refused, late, as one of a screen that is old, and the ring of the new look is left as it is.
+        let (late, _) = over.show(&old, &save);
+        assert_eq!((late["ok"].clone(), late["evidence"]["code"].clone()), (json!(false), json!("stale")), "{late}");
+        assert_eq!(over.marking(), Some(rung));
+
+        // The screen changes again under the ring, and the request that names the screen of the ring is refused as the Mac sees it: that one is about the ring, and it goes.
+        over.stage.rename("Save as", "Save once more");
+        let (stale, _) = over.show(&fresh, &save_as);
+        assert_eq!((stale["ok"].clone(), stale["evidence"]["code"].clone()), (json!(false), json!("stale")), "{stale}");
+        assert_eq!(over.marking(), None);
     }
 }

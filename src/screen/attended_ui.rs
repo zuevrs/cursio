@@ -316,6 +316,7 @@ pub enum Request {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Granted { frame: Option<Rect> },
+    /// The shared window or display is at this place on the screen now: a ring that was put over the place it had is taken off (`ring_is_left_behind`).
     Moved(Rect),
     Paused(PauseWhy),
     Resumed,
@@ -445,6 +446,18 @@ pub struct Ui {
     next_ask: u64,
     /// The person pressed Resume and the controller has not been heard from: an agent's `resume` is only ever the answer to this.
     resume_wanted: bool,
+}
+
+/// Whether a ring over `ring` is left behind where the window was, now that the window is told to be at `now` (and was at `was`, where that is known). A ring is over a place on the screen and
+/// not on the window, so where the window goes somewhere else it points at what the window had there. It stands only where it can be of the place the window has now: it lies over the window as it
+/// is and did not lie over it as it was. A ring that lies over both cannot be told from the old one and goes, for a ring that points at the wrong thing is worse than none; and the word
+/// that the window is where it was changes nothing.
+fn ring_is_left_behind(ring: &Rect, was: Option<Rect>, now: Rect) -> bool {
+    if was == Some(now) {
+        return false;
+    }
+    let lies_over = |window: &Rect| ring.within(window).is_some();
+    !lies_over(&now) || was.is_some_and(|was| lies_over(&was))
 }
 
 impl Default for Ui {
@@ -629,7 +642,12 @@ impl Ui {
                 let live = Live { agent, scope: preview.scope.clone(), reach: preview.reach, frame, paused: None, listening: false, marking: None, asking: None };
                 self.set(Step::Live(live));
             }
-            (Event::Moved(frame), Step::Live(_)) => self.with_live(|live| live.frame = Some(frame)),
+            (Event::Moved(frame), Step::Live(_)) => self.with_live(|live| {
+                if live.marking.as_ref().is_some_and(|mark| ring_is_left_behind(&mark.rect, live.frame, frame)) {
+                    live.marking = None;
+                }
+                live.frame = Some(frame);
+            }),
             (Event::Paused(why), Step::Live(_)) => {
                 self.resume_wanted = false;
                 self.flush();
@@ -1005,5 +1023,7 @@ fn refuse(reason: &str) -> Value {
     answer(false, reason, None)
 }
 
+#[cfg(test)]
+mod moved_tests;
 #[cfg(test)]
 mod tests;

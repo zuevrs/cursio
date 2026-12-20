@@ -105,8 +105,8 @@ pub enum Event {
     Lent { thread: String, app: String, scope: Scope, authority: Authority, expires_ms: u64 },
     /// The agent looked at the window.
     Looked { thread: String },
-    /// The agent points at an element. It is highlighted; nothing is touched.
-    Pointed { thread: String, target: Target },
+    /// The agent points at an element. It is highlighted; nothing is touched. `frame` is the screen the point named, which is the one the highlight is drawn for.
+    Pointed { thread: String, target: Target, frame: Option<String> },
     /// The agent worked an element: the one action that was done, by its kind.
     Worked { thread: String, target: Target, kind: &'static str },
     /// The lease is held back; only the person lets it go on.
@@ -115,8 +115,9 @@ pub enum Event {
     Resumed { thread: String },
     /// The lease is over.
     Ended { thread: String, why: Ended },
-    /// A `show` or an `act` that was not done, and why.
-    Refused { thread: String, op: Op, code: Code, reason: String },
+    /// A `show` or an `act` that was not done, and why. `frame` is the screen the request named, which is what a refusal that says the screen is not as it was seen is about: a
+    /// request that names an older screen than the one a highlight was drawn for says nothing of that highlight.
+    Refused { thread: String, op: Op, code: Code, reason: String, frame: Option<String> },
     /// The person is asked, on the screen, whether the agent may do this one thing: `kind` of action on `target`, and `why` the policy asks (its words, not
     /// the agent's). The answer is `Controller::approve(thread, id)` or `Controller::decline(thread, id)`; no text that would be typed is told here.
     Approval { thread: String, id: String, target: Target, kind: &'static str, why: String },

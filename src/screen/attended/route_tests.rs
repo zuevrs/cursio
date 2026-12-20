@@ -34,7 +34,7 @@ fn pointing_is_a_show_with_no_action_and_nothing_is_touched() {
     assert_eq!(rig.fake.shown(), ["Save"]);
     assert!(rig.fake.clicks().is_empty() && rig.fake.typed().is_empty(), "pointing at an element is not working it");
     let told = rig.told();
-    assert!(matches!(told.last(), Some(Event::Pointed { thread, target }) if thread == "thread-1" && target.name == "Save"), "{told:?}");
+    assert!(matches!(told.last(), Some(Event::Pointed { thread, target, .. }) if thread == "thread-1" && target.name == "Save"), "{told:?}");
     assert!(!told.iter().any(|event| matches!(event, Event::Worked { .. })));
     // What the backend was asked is the intent's: a show, and nothing in it that does.
     let sent: Vec<Value> = rig.fake.seen().into_iter().filter(|request| request["op"] == "show").collect();
