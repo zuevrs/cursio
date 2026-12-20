@@ -31,7 +31,7 @@ fn anchor(project: &str, thread: &str) -> Anchor {
 }
 
 fn seat(pane: u32, project: Option<&str>, thread: Option<&str>) -> Seat {
-    Seat { pane, project: project.map(PathBuf::from), thread: thread.map(str::to_string) }
+    Seat { pane, project: project.map(PathBuf::from), thread: thread.map(str::to_string), carried: Vec::new() }
 }
 
 fn told(pane: u32, kind: Kind, title: &str, body: &str, anchor: Option<Anchor>) -> Note {

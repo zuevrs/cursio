@@ -14,7 +14,12 @@ fn anchor(project: Option<&str>, thread: Option<&str>) -> Anchor {
 }
 
 fn seat(pane: u32, project: Option<&str>, thread: Option<&str>) -> Seat {
-    Seat { pane, project: project.map(PathBuf::from), thread: thread.map(str::to_string) }
+    Seat { pane, project: project.map(PathBuf::from), thread: thread.map(str::to_string), carried: Vec::new() }
+}
+
+/// A pane whose Thread went on from the sessions `carried` (its agent was switched, and what the agents before it held is carried by the pane that took their place).
+fn heir(pane: u32, project: Option<&str>, thread: Option<&str>, carried: &[&str]) -> Seat {
+    Seat { carried: carried.iter().map(|id| id.to_string()).collect(), ..seat(pane, project, thread) }
 }
 
 #[test]
@@ -54,6 +59,44 @@ fn panes_that_are_in_no_project_of_the_banner_fall_to_the_lowest_number_as_they_
 fn a_pane_that_holds_another_thread_does_not_count_as_holding_this_one() {
     let seats = [seat(3, Some(OSS), Some("t-2")), seat(9, Some(WORK), Some(THREAD))];
     assert_eq!(arrive(30, Some(&anchor(Some(OSS), Some(THREAD))), &seats), Arrival::Pane(9), "the pane of the project has another Thread");
+}
+
+#[test]
+fn a_thread_whose_agent_was_switched_is_found_in_the_pane_that_took_its_place() {
+    // The pane that the banner was told for is gone: the Thread went on with another agent in pane 2, which holds that agent's session and carries the one the banner names.
+    // Pane 5 is another tab of the same project, with a Thread of its own.
+    let seats = [seat(5, Some(WORK), Some("t-9")), heir(2, Some(WORK), Some("t-2"), &[THREAD])];
+    assert_eq!(arrive(1, Some(&anchor(Some(WORK), Some(THREAD))), &seats), Arrival::Pane(2), "not the project's first tab");
+    assert_eq!(arrive(1, Some(&anchor(None, Some(THREAD))), &[heir(2, None, Some("t-2"), &[THREAD])]), Arrival::Pane(2), "a Thread that is in no project");
+}
+
+#[test]
+fn a_thread_that_went_on_twice_is_found_by_the_banner_of_each_agent_that_had_it() {
+    let seats = [heir(4, Some(WORK), Some("t-3"), &[THREAD, "t-2"])];
+    for before in [THREAD, "t-2"] {
+        assert_eq!(arrive(1, Some(&anchor(Some(WORK), Some(before))), &seats), Arrival::Pane(4), "the banner of {before}");
+    }
+}
+
+#[test]
+fn of_two_projects_called_alike_the_thread_that_went_on_is_the_one_of_the_banners_project() {
+    let seats = [heir(2, Some(WORK), Some("t-2"), &[THREAD]), heir(9, Some(OSS), Some("t-7"), &[THREAD])];
+    assert_eq!(arrive(1, Some(&anchor(Some(OSS), Some(THREAD))), &seats), Arrival::Pane(9));
+    assert_eq!(arrive(1, Some(&anchor(Some(WORK), Some(THREAD))), &seats), Arrival::Pane(2));
+}
+
+#[test]
+fn the_pane_that_holds_the_thread_comes_before_one_that_went_on_from_it() {
+    // A way back to the agent began pane 3 in the old session again, and pane 2 carries it: the one that holds the session is the Thread, though its number is higher.
+    let seats = [heir(2, Some(WORK), Some("t-2"), &[THREAD]), seat(3, Some(WORK), Some(THREAD))];
+    assert_eq!(arrive(1, Some(&anchor(Some(WORK), Some(THREAD))), &seats), Arrival::Pane(3));
+}
+
+#[test]
+fn a_thread_that_went_on_from_another_session_is_not_this_one() {
+    let seats = [heir(2, Some(WORK), Some("t-2"), &["t-0"]), seat(5, Some(WORK), Some("t-9"))];
+    assert_eq!(arrive(1, Some(&anchor(Some(WORK), Some(THREAD))), &seats), Arrival::Project(PathBuf::from(WORK)), "its Thread is gone: the project's tab, as ever");
+    assert_eq!(arrive(1, Some(&anchor(None, Some(THREAD))), &seats), Arrival::Gone);
 }
 
 #[cfg(windows)]

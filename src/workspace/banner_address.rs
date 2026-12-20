@@ -150,16 +150,21 @@ impl Workspace {
     }
 
     /// What the window holds of each of its panes, and what the windows of its agents hold of theirs (a Thread that was taken out into a window of its own is still the Thread of the
-    /// banner), to find a banner's target among.
+    /// banner), to find a banner's target among. A pane holds the sessions that its Thread went on from as well: a Thread whose agent was switched is in a pane of a new number, and a
+    /// banner that was told before the switch names the session of the agent before.
     fn banner_seats(&self, cx: &gpui_kit::App) -> Vec<Seat> {
         let seats_of = |workspace: &Workspace| -> Vec<Seat> {
             workspace
                 .panes
                 .iter()
-                .map(|(&pane, held)| Seat {
-                    pane,
-                    project: workspace.banner_project(pane, workspace.tab_ix_of(pane)),
-                    thread: held.terminal.read(cx).session().map(str::to_string),
+                .map(|(&pane, held)| {
+                    let terminal = held.terminal.read(cx);
+                    Seat {
+                        pane,
+                        project: workspace.banner_project(pane, workspace.tab_ix_of(pane)),
+                        thread: terminal.session().map(str::to_string),
+                        carried: terminal.carried_sessions().to_vec(),
+                    }
                 })
                 .collect()
         };

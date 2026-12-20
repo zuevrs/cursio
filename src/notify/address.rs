@@ -16,8 +16,9 @@
 //! system: the words are made from plain facts, so that a test reads what both platforms are told.
 //!
 //! A press must come back to the same Thread, and the number of a pane is only where it stood. So a banner also keeps what it was about (`Anchor`: the
-//! folder of its project and the id of its Thread), and the press asks where that is now (`arrive`): the pane that holds the Thread wherever it went, else
-//! the pane of the same number if it is still in the same project, else the project's own tab, else nothing, which the window says in a quiet line.
+//! folder of its project and the id of its Thread), and the press asks where that is now (`arrive`): the pane that holds the Thread wherever it went (or that took
+//! it over when its agent was switched), else the pane of the same number if it is still in the same project, else the project's own tab, else nothing, which the
+//! window says in a quiet line.
 //!
 //! What a person keeps private (`hide_private`) is taken out of the words once, where they become what the system is told (`masked`), so that both
 //! platforms and the record say the same.
@@ -151,12 +152,15 @@ pub struct Anchor {
     pub thread: Option<String>,
 }
 
-/// What a window holds now, of one pane, to find a banner's target among: the number, the folder of the project its tab is in, and its Thread.
+/// What a window holds now, of one pane, to find a banner's target among: the number, the folder of the project its tab is in, its Thread, and the sessions that Thread
+/// went on from. A Thread whose agent was switched is in a pane of a new number and holds the new agent's session, and the session of the agent before it is one of those
+/// the pane carries (`Terminal::carried_sessions`): a banner that was told before the switch still names that one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Seat {
     pub pane: u32,
     pub project: Option<PathBuf>,
     pub thread: Option<String>,
+    pub carried: Vec<String>,
 }
 
 /// Where a press on a banner comes to.
@@ -172,21 +176,16 @@ pub enum Arrival {
 
 /// Where a press on a banner that was told for the pane `told` comes to. A banner that kept nothing (an older one, or a pane with no project and no
 /// Thread) goes to the number it has, as it always did. Otherwise the Thread comes first, wherever its pane is now (the pane that was `told` when more
-/// than one holds it, else the one of the banner's own project, a project of the same name being another one, else the lowest number); a pane that
+/// than one holds it, else the one of the banner's own project, a project of the same name being another one, else the lowest number), and where no pane
+/// holds it, the pane that took it over when its agent was switched, found the same way (`Seat::carried`); a pane that
 /// holds another Thread by now is still the tab the banner named, unless its tab is in another project, where the number has been given to something
 /// else; and when the Thread is gone, the project's tab is better than a window that shows nothing of it.
 pub fn arrive(told: u32, anchor: Option<&Anchor>, seats: &[Seat]) -> Arrival {
     let Some(anchor) = anchor else { return Arrival::Pane(told) };
     if let Some(thread) = anchor.thread.as_deref() {
         let holding: Vec<&Seat> = seats.iter().filter(|seat| seat.thread.as_deref() == Some(thread)).collect();
-        let pane = holding
-            .iter()
-            .copied()
-            .find(|seat| seat.pane == told)
-            .or_else(|| holding.iter().copied().filter(|seat| anchor.project.is_some() && seat.project == anchor.project).min_by_key(|seat| seat.pane))
-            .or_else(|| holding.iter().copied().min_by_key(|seat| seat.pane))
-            .map(|seat| seat.pane);
-        if let Some(pane) = pane {
+        let heirs: Vec<&Seat> = seats.iter().filter(|seat| seat.carried.iter().any(|before| before == thread)).collect();
+        if let Some(pane) = nearest(told, anchor.project.as_ref(), &holding).or_else(|| nearest(told, anchor.project.as_ref(), &heirs)) {
             return Arrival::Pane(pane);
         }
     }
@@ -200,6 +199,18 @@ pub fn arrive(told: u32, anchor: Option<&Anchor>, seats: &[Seat]) -> Arrival {
         Some(project) if seats.iter().any(|seat| seat.project.as_ref() == Some(project)) => Arrival::Project(project.clone()),
         _ => Arrival::Gone,
     }
+}
+
+/// The pane of `panes` that a press on a banner told for `told` comes to: the one that was `told`, else the lowest number of those in the banner's own `project` (a project of
+/// the same name being another one), else the lowest number.
+fn nearest(told: u32, project: Option<&PathBuf>, panes: &[&Seat]) -> Option<u32> {
+    panes
+        .iter()
+        .copied()
+        .find(|seat| seat.pane == told)
+        .or_else(|| panes.iter().copied().filter(|seat| project.is_some() && seat.project.as_ref() == project).min_by_key(|seat| seat.pane))
+        .or_else(|| panes.iter().copied().min_by_key(|seat| seat.pane))
+        .map(|seat| seat.pane)
 }
 
 /// The words with every email address taken out for a mask, while the window hides what is private; the words as they are otherwise.

@@ -23,6 +23,9 @@ const LOGIN: PaneId = 41;
 const TIDY: PaneId = 42;
 const GUIDE: PaneId = 43;
 const SCRATCH: PaneId = 44;
+/// The tab of the same project that stands before the Thread's own after its agent was switched, and the pane that took the Thread's place (`switch_the_agent_of_login`).
+const OTHER: PaneId = 62;
+const WENT_ON: PaneId = 63;
 
 type Told = Rc<RefCell<Vec<Note>>>;
 
@@ -68,6 +71,37 @@ fn tab_in(ws: &mut Workspace, ids: &[PaneId], name: &str, root: Option<&str>, wi
 /// A pane that is in no project at this moment: what its folder says, which a banner that is made now reads before anything else runs.
 fn no_project(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) {
     cx.update(|cx| workspace.update(cx, |ws, _| ws.panes.get_mut(&pane).expect("the pane").project = None));
+}
+
+/// The pane is in `session` and has the talk of `carried` above it, as the pane that took a Thread's place when its agent was switched has (`replace_chat_in_pane`).
+fn goes_on_from(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, session: &str, carried: &[&str]) {
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            let terminal = ws.panes.get(&pane).expect("the pane is there").terminal.clone();
+            terminal.update(cx, |terminal, _| {
+                terminal.resumes(session.to_string());
+                terminal.carries_sessions(carried.iter().map(|id| id.to_string()).collect());
+            });
+            cx.notify();
+        })
+    });
+}
+
+/// The agent of the Thread of `LOGIN` is switched: its pane is let go of, and its tab goes on in a pane of a new number, `WENT_ON`, in the new agent's session, which carries the
+/// session of the agent before. Another tab of the same project, `OTHER`, stands before it and holds a Thread of its own, so the project's first tab is not where this Thread is.
+fn switch_the_agent_of_login(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, tab_name: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.tabs.retain(|tab| tab.focused != LOGIN);
+            ws.panes.remove(&LOGIN);
+            tab_in(ws, &[OTHER], "docs again", Some(API_WORK), window, cx);
+            tab_in(ws, &[WENT_ON], tab_name, Some(API_WORK), window, cx);
+            ws.active = 0;
+        });
+    })
+    .unwrap();
+    hold_thread(cx, workspace, OTHER, "Claude Code", "other-thread");
+    goes_on_from(cx, workspace, WENT_ON, "login-thread-on-codex", &["login-thread"]);
 }
 
 fn scene(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, Told, Away) {
@@ -272,6 +306,38 @@ fn a_press_comes_to_the_tab_of_the_project_when_its_thread_has_gone_and_says_tha
     assert!(!press(cx, handle, &workspace, LOGIN, anchor.as_ref()), "there is nothing of the pane to reach");
     assert_eq!(front_pane(cx, &workspace), other, "the project's own tab is shown");
     assert!(quiet_line(cx, &workspace).is_some(), "and a quiet line says that the tab is gone");
+}
+
+#[gpui_kit::test]
+fn a_press_comes_to_the_pane_that_took_the_thread_over_when_its_agent_was_switched(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, told, _away) = scene(cx);
+    attend(cx, handle, &workspace, LOGIN, Kind::Finished, None, Some("Finished after 4 min"));
+    let anchor = told.borrow()[0].anchor.clone();
+    switch_the_agent_of_login(cx, handle, &workspace, "fix login");
+    assert!(press(cx, handle, &workspace, LOGIN, anchor.as_ref()), "the pane that took the Thread over is reached");
+    assert_eq!(front_pane(cx, &workspace), WENT_ON, "and it is the one in front, not the first tab of the project");
+    assert_eq!(quiet_line(cx, &workspace), None, "a Thread that went on is no tab that was closed");
+}
+
+#[gpui_kit::test]
+fn a_banner_told_while_what_is_private_is_hidden_finds_the_thread_after_its_agent_was_switched(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, told, _away) = scene(cx);
+    cx.update(|cx| {
+        workspace.update(cx, |ws, _| {
+            ws.tabs[0].name = Some("me@work.com".to_string());
+            ws.config.hide_private = true;
+        })
+    });
+    attend(cx, handle, &workspace, LOGIN, Kind::Waiting, None, Some("Permission: Run `ls`"));
+    let (title, anchor) = {
+        let notes = told.borrow();
+        (notes[0].title.clone(), notes[0].anchor.clone())
+    };
+    assert!(!title.contains("me@work.com") && title.contains(crate::privacy::EMAIL_MASK), "the first line of the banner is a mask: {title}");
+    switch_the_agent_of_login(cx, handle, &workspace, "me@work.com");
+    assert!(press(cx, handle, &workspace, LOGIN, anchor.as_ref()), "the pane that took the Thread over is reached");
+    assert_eq!(front_pane(cx, &workspace), WENT_ON);
+    assert_eq!(quiet_line(cx, &workspace), None);
 }
 
 #[gpui_kit::test]
