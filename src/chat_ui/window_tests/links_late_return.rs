@@ -7,7 +7,6 @@ use super::links_responsive::{chips, hear_the_folder, said_whole};
 use super::mentions_and_drafts::a_project;
 use super::message_time::{Boxes, boxes, pass, settle, size_to, tell, user};
 use super::more_folders_at::told;
-use super::sticky_ground_glass::wheel;
 use super::*;
 use crate::chat::{Event, Item};
 use crate::stuck_disk::{PATIENCE, is_out};
@@ -63,16 +62,13 @@ fn answers_of(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> Vec<usize
     })
 }
 
-/// The reader is `into` points into the item `item`: the list is put at its top, turned that far on, and drawn until what eases in has come.
+/// The reader is `into` points into the item `item`: the list is put that far into its row and drawn until what eases in has come. A turn of the wheel does not do it: the list works a wheel
+/// turn out from the place that the last frame drew, so one that comes before the next frame takes the reader back to where that frame left him, at the end of the Thread.
 fn read_in(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, item: usize, into: f32) {
-    cx.update_window(handle, |_, window, cx| {
+    cx.update(|cx| {
         let row = view.read(cx).list_row_of(item).expect("a row for the item");
-        view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_item(row, cx)));
-        if into > 0.0 {
-            wheel(window, cx, -into);
-        }
-    })
-    .unwrap();
+        view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_item_at(row, into, cx)));
+    });
     pass(cx, handle, view, 2_000);
 }
 
