@@ -434,3 +434,28 @@ fn a_yes_of_the_system_is_not_believed_after_a_picture_was_refused() {
     pretend_access(None);
     pretend_second(None);
 }
+
+#[test]
+fn whether_macos_lets_cursio_record_is_asked_of_recording_alone_and_the_way_back_from_a_no_is_the_same_with_accessibility_on_and_off() {
+    pretend_no_list(None);
+    pretend_build(None);
+    for accessibility in [true, false] {
+        // This program is let: that is the whole of the answer, and nothing is looked behind it.
+        pretend_access(Some(Access { recording: true, accessibility }));
+        pretend_second(Some(false));
+        assert!(recording(), "accessibility {accessibility}");
+        assert_eq!(leave_now(), Leave::Given, "accessibility {accessibility}");
+        // This program is not let and a new program is: the leave was given while this one ran, whether or not Cursio may also read other apps.
+        pretend_access(Some(Access { recording: false, accessibility }));
+        pretend_second(Some(true));
+        assert!(!recording(), "accessibility {accessibility}");
+        assert_eq!(leave_now(), Leave::Restart, "accessibility {accessibility}");
+        assert_eq!(leave_after_a_refusal(), Leave::Restart, "accessibility {accessibility}");
+        // Neither is let: the refusal is the plain one, and the way back from it is the same.
+        pretend_second(Some(false));
+        assert_eq!(leave_now(), Leave::Refused, "accessibility {accessibility}");
+        assert_eq!(leave_after_a_refusal(), Leave::Refused, "accessibility {accessibility}");
+    }
+    pretend_second(None);
+    pretend_access(None);
+}

@@ -231,6 +231,8 @@ mod screen_heard;
 mod screen_list_notes;
 // What stands behind a no of macOS to the copy that asks (a switch that is on and a copy that does not know it, a trial, a build signed for itself, a look that was not made), and the list that does not wait for it.
 mod screen_list_standing;
+// The way back from a recording that macOS has not let Cursio have, at the `+` and at the list of the screen button: a no, a switch turned on while Cursio runs, a window that closed and a pick made again, each with Accessibility on and off.
+mod recording_recovery;
 // A conversation's words are handed to the session that is in front at the moment they are, and not to one that the account in use would replace.
 mod session_actions_voice;
 mod plus_menu;

@@ -1586,6 +1586,24 @@ pub fn access() -> Access {
     Access { recording: platform::can_record(), accessibility: platform::can_control() }
 }
 
+/// Whether macOS lets this program record the screen, as it says without a wait: the one question that every way back from a no asks (`leave_now`, `leave_after_a_refusal`, the list of the screen
+/// button). Nothing is asked of Accessibility, which recording the screen does not need, so that neither the answer nor the time it takes can depend on it. A test and a scripted run say it as
+/// `access` does.
+#[cfg(any(not(windows), test))]
+pub fn recording() -> bool {
+    #[cfg(test)]
+    if let Some(said) = SAID.with(std::cell::Cell::get) {
+        return said.recording;
+    }
+    if let Some(said) = said_by_the_run() {
+        return said.recording;
+    }
+    if crate::flavour::offscreen() || !cfg!(target_os = "macos") {
+        return Access::ALL.recording;
+    }
+    platform::can_record()
+}
+
 /// What the button `Allow in System Settings` does about what is missing: has macOS ask for it (its own question, shown the first
 /// time, as `cursio screen check --ask` does) and says the pane of System Settings to open. Nothing is asked in a test or in an
 /// offscreen run: the pane is still said, so that a script finds the address that would have been opened.
@@ -1649,7 +1667,7 @@ fn no_list_now() -> Option<String> {
 /// the window's own thread asks `no_kept`.
 #[cfg(any(not(windows), test))]
 pub fn leave_now() -> Leave {
-    let recording = access().recording;
+    let recording = recording();
     if !asks_the_system() {
         return leave::unasked(recording);
     }
@@ -1662,7 +1680,7 @@ pub fn leave_now() -> Leave {
 #[cfg(any(not(windows), test))]
 pub fn leave_after_a_refusal() -> Leave {
     leave::forget_second();
-    let recording = access().recording;
+    let recording = recording();
     if !asks_the_system() {
         return leave::unasked(recording);
     }

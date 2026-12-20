@@ -120,7 +120,7 @@ pub(super) struct Here {
 /// kept, or not known yet (`Why::Looking`): the look is never made here.
 #[cfg(not(all(windows, not(test))))]
 pub(super) fn here() -> Here {
-    let permit = permit_of(crate::screen::access().recording, asked_the_system());
+    let permit = permit_of(crate::screen::recording(), asked_the_system());
     let eyes = attach_window::eyes();
     let (windows, unlisted) = listed(&*eyes, attach_window::MOST_OFFERED);
     let outside = if permit == Permit::Denied { outside_applications() } else { None };
