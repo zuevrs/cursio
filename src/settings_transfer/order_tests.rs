@@ -613,14 +613,15 @@ fn a_row_that_a_key_of_this_computer_keeps_out_names_that_command_and_not_a_row_
 #[test]
 fn rows_that_want_one_key_leave_the_rows_that_want_none_of_theirs_and_a_row_that_only_the_left_ones_were_in_the_way_of() {
     as_a_pc(|| {
-        // Split right is the person's and has Alt+Shift+Y. Split down wants it too, and Alt+Shift+U that Split left wants: Split down is left
+        // Update when idle owns Alt+Shift+U on Windows, so the second chord must be free of that unrelated conflict.
+        // Split right is the person's and has Alt+Shift+Y. Split down wants it too, and Alt+Shift+7 that Split left wants: Split down is left
         // for the person's key, and Split left, which only Split down was in the way of, is ticked with the key that nothing else has. Split
         // down then says both of them, as each has a key that it wants.
         let doc = doc_text(
             r#"[keys]
 split-right = ["alt-shift-y"]
-split-down = ["alt-shift-y", "alt-shift-u"]
-split-left = ["alt-shift-u"]
+split-down = ["alt-shift-y", "alt-shift-7"]
+split-left = ["alt-shift-7"]
 next-pane = ["alt-m"]
 "#,
             "windows",
@@ -647,7 +648,7 @@ next-pane = ["alt-m"]
         assert_eq!(apply::apply_in(&place.config, &place.data, &preview).expect("applies").rows, 3);
         let now = place.text().expect("the file is there");
         assert_eq!(chords(&now, "split-right"), keys(&["alt-shift-y"]));
-        assert_eq!(chords(&now, "split-left"), keys(&["alt-shift-u"]));
+        assert_eq!(chords(&now, "split-left"), keys(&["alt-shift-7"]));
         assert_eq!(at(&now, "keys", "split-down"), None);
         let before = problems(THIS_PC);
         let after = problems(&now);
