@@ -12,7 +12,7 @@ use super::*;
 use crate::chat_ui::thread_refs::passages;
 use crate::inline_media;
 use crate::scrollsave;
-use gpui_kit::component::input::{Cut, Paste};
+use gpui_kit::component::input::{Cut, Paste, Redo};
 use std::ops::Range;
 
 const PNG: [u8; 4] = [0x89, b'P', b'N', b'G'];
@@ -306,6 +306,8 @@ fn a_paragraph_that_is_moved_takes_its_picture_with_it_and_the_labels_count_the_
         "and its picture is a picture in it, after the paragraph that was before it"
     );
     assert_eq!(in_the_row(cx, &s.view), [0, 1], "no picture is in the row");
+    let end = last + "Compare".len() + CHIP + 2;
+    assert_eq!(cx.update(|cx| s.view.read(cx).composer.read(cx).selected_range()), end..end, "the caret is where the paste left it, after the paragraph, and not after the chip in it");
     let told = said_now(cx, &s.view);
     assert_eq!(told.text, format!("then{}\n\nCompare{}\n\nand decide.", inline_media::label(1), inline_media::label(2)), "the labels count the pictures from the first to the last where they stand");
     assert_eq!(told.files, [s.pictures[1].clone(), s.pictures[0].clone(), s.cites[0].clone(), s.cites[1].clone()], "and the files are in the order of the labels");
@@ -561,4 +563,120 @@ fn the_whole_round_of_two_comments_and_two_pictures_in_the_order_that_it_is_made
     s.send(cx);
     let numbered = format!("then{}\n\nCompare{}\n\nand decide.", inline_media::label(1), inline_media::label(2));
     assert_eq!(said(), [(numbered, vec![s.pictures[1].clone(), s.pictures[0].clone(), s.cites[0].clone(), s.cites[1].clone()])]);
+}
+
+#[gpui_kit::test]
+fn the_arrow_of_a_sent_message_brings_each_picture_back_as_a_chip_where_it_stood_and_the_x_on_the_first_numbers_the_second_as_the_first(cx: &mut TestAppContext) {
+    let s = scene(cx, "cited-pictures-arrow");
+    forget_told();
+    s.send(cx);
+    let sent = said();
+    assert_eq!(sent, [s.told()]);
+    let ix = told_back(cx, &s.terminal, &s.view, &sent[0]);
+    cx.update_window(s.handle, |_, window, cx| s.view.update(cx, |view, cx| view.revert_to_here(ix, false, window, cx))).unwrap();
+    cx.run_until_parked();
+    // The words are in the field with a chip where each picture stood, and no label that counts the pictures of a message that was said once.
+    let back = s.state(cx);
+    assert_eq!(back.0, s.words(), "the words of the message, each picture where it stood");
+    assert_eq!(back.1, s.places(), "as chips, which the field counts where they stand");
+    assert_eq!(back.2, s.told().1, "with the files of the message in the order that it told them");
+    assert_eq!(in_the_row(cx, &s.view), [2, 3], "the row holds the passages and no picture");
+    assert_eq!((back.3.text.clone(), back.3.files.clone()), s.told(), "and said again as it is, it is what was said");
+    let end = back.0.len();
+    assert_eq!(cx.update(|cx| s.view.read(cx).composer.read(cx).selected_range()), end..end, "the caret is at the end of the words");
+    // The x on the first picture: the second is the first one now.
+    s.x_on(cx, &s.pictures[0]);
+    let told = said_now(cx, &s.view);
+    assert_eq!(told.text, format!("Compare\n\nthen{}\n\nand decide.", inline_media::label(1)), "the second picture is numbered as the first");
+    assert_eq!(told.files, [s.pictures[1].clone(), s.cites[0].clone(), s.cites[1].clone()]);
+    // Undo gives the first back where it stood, and the message goes as it went the first time.
+    undo(cx, s.handle);
+    assert_eq!(s.state(cx), back);
+    forget_told();
+    s.send(cx);
+    assert_eq!(said(), [s.told()]);
+}
+
+#[gpui_kit::test]
+fn the_arrow_of_a_sent_message_over_a_draft_gives_its_chips_to_the_thread_that_takes_the_pane_and_undo_gives_the_draft_back(cx: &mut TestAppContext) {
+    let s = scene(cx, "cited-pictures-arrow-restart");
+    forget_told();
+    s.send(cx);
+    let sent = said();
+    let ix = told_back(cx, &s.terminal, &s.view, &sent[0]);
+    write(cx, s.handle, &s.view, "my draft");
+    cx.update_window(s.handle, |_, window, cx| s.view.update(cx, |view, cx| view.revert_to_here(ix, false, window, cx))).unwrap();
+    cx.run_until_parked();
+    let back = s.state(cx);
+    assert_eq!(back.0, s.words());
+    assert_eq!(back.1, s.places());
+    // The pane puts a new Thread in the place of this one, which is what the arrow asks of the window: it is given the words with their chips, the draft that was put aside and the files.
+    put_in_a_new_thread(cx, s.handle, &s.view);
+    assert_eq!(s.state(cx), back, "the Thread that takes the place has the field as the arrow left it");
+    assert_eq!(in_the_row(cx, &s.view), [2, 3], "and no picture is in the row");
+    // Undo takes the words of the message away and gives the draft back, whatever the number of steps that the chips took to be written.
+    for _ in 0..4 {
+        if field(cx, &s.view) == "my draft" {
+            break;
+        }
+        undo(cx, s.handle);
+    }
+    assert_eq!(field(cx, &s.view), "my draft", "the draft that the arrow put aside is back");
+}
+
+#[gpui_kit::test]
+fn the_x_on_a_picture_in_the_box_that_edits_a_sent_message_is_undone_and_redone_with_its_label_and_the_files_keep_the_numbers_of_the_labels(cx: &mut TestAppContext) {
+    let s = scene(cx, "cited-pictures-box");
+    forget_told();
+    s.send(cx);
+    let sent = said();
+    let ix = told_back(cx, &s.terminal, &s.view, &sent[0]);
+    assert!(cx.update_window(s.handle, |_, window, cx| s.view.update(cx, |view, cx| view.open_edit(ix, window, cx))).unwrap(), "the box is open on the message");
+    // The window is drawn with the box in it, so that the keys go to its words.
+    let frame = |cx: &mut TestAppContext| {
+        cx.update_window(s.handle, |_, window, cx| {
+            let _ = frames_of(window, cx);
+        })
+        .unwrap()
+    };
+    frame(cx);
+    // What the box holds: its words, and the files that go along with them.
+    let in_the_box = |cx: &mut TestAppContext| -> (String, Vec<String>) {
+        cx.update(|cx| {
+            let edit = s.view.read(cx).editing.as_ref().expect("the box is open");
+            (edit.field.read(cx).value().to_string(), edit.files.clone())
+        })
+    };
+    let before = in_the_box(cx);
+    assert_eq!(before, s.told(), "the words as they were said, and every file that went along");
+    // The x on the first picture takes its file off and its label out of the words: the second picture is the first one now.
+    cx.update(|cx| s.view.update(cx, |view, cx| view.edit_drop(0, cx)));
+    cx.run_until_parked();
+    let off = in_the_box(cx);
+    assert_eq!(off.0, format!("Compare\n\nthen{}\n\nand decide.", inline_media::label(1)), "the label of the picture is out of the words");
+    assert_eq!(off.1, [s.pictures[1].clone(), s.cites[0].clone(), s.cites[1].clone()], "and the file is off the box");
+    // Undo gives the label back, and the file with it where it was: each label names the file that it named.
+    frame(cx);
+    undo(cx, s.handle);
+    assert_eq!(in_the_box(cx), before, "the words and the files are as they were said");
+    // Redo takes the label out again, and the file with it.
+    frame(cx);
+    dispatch_action(cx, s.handle, Box::new(Redo));
+    assert_eq!(in_the_box(cx), off);
+    // A letter that is typed after the x leaves the files as they are, and so does the Undo that takes it back: only the words of the x bring its file.
+    cx.update_window(s.handle, |_, window, cx| {
+        s.view.update(cx, |view, cx| {
+            let field = view.editing.as_ref().expect("the box is open").field.clone();
+            field.update(cx, |input, cx| input.insert(" and more", window, cx));
+        })
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(in_the_box(cx).1, off.1, "the files stay as they are under words that are not those of the x");
+    frame(cx);
+    undo(cx, s.handle);
+    assert_eq!(in_the_box(cx), off, "the letters are taken back, and the file is still off");
+    frame(cx);
+    undo(cx, s.handle);
+    assert_eq!(in_the_box(cx), before, "and the next Undo is the one of the x");
 }

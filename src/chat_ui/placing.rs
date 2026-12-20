@@ -30,6 +30,9 @@ pub(super) struct Placing {
     taken_off: Vec<(usize, Attached)>,
     /// What was last cut from the words with pictures standing in them (`remember_cut`), until it is pasted or the draft goes.
     cut: Option<Cut>,
+    /// The files that the x took off the message that the box edits, with the words that stood before and after it: the box's own Undo gives the labels back and its Redo takes them out again, and
+    /// the files go with them (`edit_files_follow`). Let go of with the box.
+    edit_taken: Vec<EditTaken>,
 }
 
 /// Words that were cut with pictures in them: the words as the clipboard was given them, and where in them each picture stood.
@@ -39,9 +42,28 @@ struct Cut {
     pictures: Vec<(Range<usize>, String)>,
 }
 
+/// A file that the x took off the message in the box, when its label went out of the words with it.
+struct EditTaken {
+    /// The message that the box edits.
+    ix: usize,
+    /// Where the file stood among the files of the box.
+    at: usize,
+    path: String,
+    /// The words of the box before the x took the label out of them, and after.
+    before: String,
+    after: String,
+    /// Whether the file is among the files of the box again, as the words went back to `before`.
+    back: bool,
+}
+
 impl Placing {
     pub(super) fn new(window: gpui_kit::AnyWindowHandle) -> Placing {
-        Placing { window, anchors: Anchors::default(), words: None, held: HashMap::new(), waiting: HashSet::new(), drafts_gone: 0, taken_off: Vec::new(), cut: None }
+        Placing { window, anchors: Anchors::default(), words: None, held: HashMap::new(), waiting: HashSet::new(), drafts_gone: 0, taken_off: Vec::new(), cut: None, edit_taken: Vec::new() }
+    }
+
+    /// The box that edits a message is gone: what its x took off is final.
+    pub(super) fn forget_edit(&mut self) {
+        self.edit_taken.clear();
     }
 
     /// The count of drafts that have gone from the field, to be read when a picture is asked for and again when it is made.
@@ -370,6 +392,8 @@ impl ChatView {
             return;
         }
         let mut put = false;
+        // A chip is written with the caret after it, and the words were pasted with the caret at their end: it goes back there.
+        let caret = self.composer.read(cx).selected_range();
         for (range, path) in &cut.pictures {
             let standing = self.placed_chips(cx).iter().any(|place| place.path == *path);
             if standing || !self.files.iter().any(|file| file.path == *path) || cut.words.get(range.clone()) != Some(inline_media::CHIP_WORDS) {
@@ -380,6 +404,35 @@ impl ChatView {
             put |= self.composer.update(cx, |composer, cx| composer.replace_range_with_token(place, token, window, cx)).is_ok();
         }
         if put {
+            self.composer.update(cx, |composer, cx| composer.set_selected_range(caret, cx));
+            self.draft_edited = true;
+            self.draft_touch(cx);
+            cx.notify();
+        }
+    }
+
+    /// Chips are written over the words that stand for them, each as a step of the field of its own, with the caret where it was. It is for words that came in as an edit of the field
+    /// (`replace_all`, whose step gives the draft that was there back to its Undo), which cannot bring chips with them. A chip is written where the words at its place are the words it stood for and,
+    /// for a picture, where its file is among the files: a chip without its file would say `[Attachment]` while nothing goes along. The others stay the words that they are.
+    pub(super) fn write_chips_over(&mut self, chips: &[crate::scrollsave::SavedChip], window: &mut Window, cx: &mut Context<Self>) {
+        if chips.is_empty() {
+            return;
+        }
+        let (text, caret) = {
+            let field = self.composer.read(cx);
+            (field.value().to_string(), field.selected_range())
+        };
+        let mut put = false;
+        for chip in chips {
+            let Some(words) = text.get(chip.start..chip.end).filter(|words| !words.is_empty()) else { continue };
+            if inline_media::path_of(&chip.id).is_some_and(|path| !self.files.iter().any(|file| file.path == path)) {
+                continue;
+            }
+            let token = InlineToken::new(chip.id.clone(), words.to_string()).with_label(chip.label.clone());
+            put |= self.composer.update(cx, |composer, cx| composer.replace_range_with_token(chip.start..chip.end, token, window, cx)).is_ok();
+        }
+        if put {
+            self.composer.update(cx, |composer, cx| composer.set_selected_range(caret, cx));
             self.draft_edited = true;
             self.draft_touch(cx);
             cx.notify();
@@ -387,8 +440,8 @@ impl ChatView {
     }
 
     /// A file of the message that the box at `ix` changes was taken off (`edit_drop`): the words of the box say it no more. They are put back with the label of that file out of them, where the window
-    /// is up to write them.
-    pub(super) fn edit_unlabel(&mut self, ix: usize, files: usize, file: usize, cx: &mut Context<Self>) {
+    /// is up to write them. The file is remembered with the words as they stood before and after, for the Undo and the Redo of the box (`edit_files_follow`).
+    pub(super) fn edit_unlabel(&mut self, ix: usize, files: usize, file: usize, path: String, cx: &mut Context<Self>) {
         let Some(edit) = self.editing.as_ref().filter(|edit| edit.ix == ix) else { return };
         let words = edit.field.read(cx).value().to_string();
         let after = inline_media::without_label(&words, files, file);
@@ -402,8 +455,38 @@ impl ChatView {
                 return;
             }
             edit.field.update(cx, |field, cx| field.replace_all(after.clone(), window, cx));
+            this.picture_places.edit_taken.push(EditTaken { ix, at: file, path, before: words, after, back: false });
             this.edit_changed(cx);
         });
+    }
+
+    /// The words of the box are as they were before the x took the label of a file out of them (its Undo), or as they were after it (its Redo): the file goes back among the files, in the place it had,
+    /// or off them again, so that each label names the file that it named. Only words that are the same as those of the x do it: a letter typed in between leaves the files as they are.
+    pub(super) fn edit_files_follow(&mut self, cx: &mut Context<Self>) {
+        if self.picture_places.edit_taken.is_empty() {
+            return;
+        }
+        let Some((ix, now)) = self.editing.as_ref().map(|edit| (edit.ix, edit.field.read(cx).value().to_string())) else { return };
+        let Some(edit) = self.editing.as_mut() else { return };
+        let mut moved = false;
+        // From the last x, so that two that come back together are among the files as they were.
+        for taken in self.picture_places.edit_taken.iter_mut().rev().filter(|taken| taken.ix == ix) {
+            let present = edit.files.iter().any(|file| *file == taken.path);
+            if !taken.back && !present && now == taken.before {
+                edit.files.insert(taken.at.min(edit.files.len()), taken.path.clone());
+                taken.back = true;
+                moved = true;
+            } else if taken.back && present && now == taken.after {
+                edit.files.retain(|file| *file != taken.path);
+                taken.back = false;
+                moved = true;
+            }
+        }
+        if moved {
+            self.sync_open_edit_draft(cx);
+            self.draft_save_now(cx);
+            cx.notify();
+        }
     }
 
     /// The picture at `was` was drawn on and its copy at `now` took its place among the files (`replace_attached`): the chip that stood for it stands for the copy, in the same place of the words.

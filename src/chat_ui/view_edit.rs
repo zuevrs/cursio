@@ -104,14 +104,20 @@ impl ChatView {
         let user_restore = self.terminal.read(cx).chat().and_then(|log| log.said_at(ix));
         self.revert_files_then(ix, force_overwrite, window, cx, move |this, keep, files_stay, window, cx| {
             this.editing = None;
+            this.picture_places.forget_edit();
             if let Some((text, files)) = user_restore {
                 this.prior_draft = Some(this.draft(cx));
                 this.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
+                // The pictures that stood in his words come back as chips where they stood (`back_to_draft`, as the arrow of a message that waits has it), so that taking one off or moving a paragraph
+                // counts them where they are when it is said again, and not as the labels of a message that was said once. The words come in as an edit of the draft that was there, which Undo gives back,
+                // and the chips are written into them after (`write_chips_over`).
+                let back = crate::inline_media::back_to_draft(&text, &files);
                 this.composer.update(cx, |input, cx| {
-                    input.replace_all(text.clone(), window, cx);
-                    input.set_cursor_position(end_of(&text), window, cx);
+                    input.replace_all(back.text.clone(), window, cx);
+                    input.set_cursor_position(end_of(&back.text), window, cx);
                 });
-                this.empty = text.trim().is_empty();
+                this.write_chips_over(&placing::chips_of(&back.places), window, cx);
+                this.empty = back.text.trim().is_empty();
             }
             // What waits in the queue goes with the cut, and is told with the restart: the Thread that takes the pane's place gives it back in its field.
             let waiting = this.waiting_from(keep, cx);
@@ -281,6 +287,7 @@ impl ChatView {
         if !files.is_empty() {
             self.attach(&files, cx);
         }
+        let on_top_of_prior = prior_draft.is_some();
         self.composer.update(cx, |input, cx| {
             if let Some(prior) = prior_draft {
                 input.set_value(prior, window, cx);
@@ -290,6 +297,10 @@ impl ChatView {
             }
             input.set_cursor_position(end_of(&draft), window, cx);
         });
+        // Words that came in over the draft that was put aside (an arrow of a message took them back) are an edit that Undo gives the old draft back from: their chips are written into them after.
+        if on_top_of_prior {
+            self.write_chips_over(&chips, window, cx);
+        }
         self.empty = draft.trim().is_empty();
         self.sync(cx);
         // The pane that put this Thread back has let go of the saved draft of the one before it, and an empty field makes no change that would save the slot: it is saved now, so that a window that
@@ -537,6 +548,7 @@ impl ChatView {
         self.sync_open_edit_draft(cx);
         press_began_away(false);
         let Some(edit) = self.editing.take() else { return };
+        self.picture_places.forget_edit();
         self.draft_save_now(cx);
         if self.revert_ask.as_ref().is_some_and(|ask| ask.ix == edit.ix && ask.then == Then::Send) {
             self.revert_ask = None;
@@ -560,6 +572,8 @@ impl ChatView {
 
     /// The words in the box changed: it is as high as they are now, and Send is lit or muted by whether anything is left to say.
     pub(super) fn edit_changed(&mut self, cx: &mut Context<Self>) {
+        // The words that the box's Undo or Redo brought back are those of an x on a picture: its file goes with them (`edit_files_follow`).
+        self.edit_files_follow(cx);
         self.sync_open_edit_draft(cx);
         self.draft_touch(cx);
         if let Some(ix) = self.editing.as_ref().map(|edit| edit.ix) {
@@ -572,10 +586,10 @@ impl ChatView {
     pub(super) fn edit_drop(&mut self, at: usize, cx: &mut Context<Self>) {
         let Some(edit) = self.editing.as_mut().filter(|edit| at < edit.files.len()) else { return };
         let before = edit.files.len();
-        edit.files.remove(at);
+        let path = edit.files.remove(at);
         let ix = edit.ix;
         // The words of the message name its files by number (`inline_media`): the label of the file that went goes out of them, and the labels after it count one less.
-        self.edit_unlabel(ix, before, at, cx);
+        self.edit_unlabel(ix, before, at, path, cx);
         self.sync_open_edit_draft(cx);
         self.draft_save_now(cx);
         self.remeasure_message(ix, cx);
@@ -786,6 +800,7 @@ impl ChatView {
         if self.local {
             self.edit_drafts.remove(&ix);
             self.editing = None;
+            self.picture_places.forget_edit();
             let waiting = self.waiting_from(keep, cx);
             self.cut_to(keep, cx);
             self.recall.push(&words, &files);
@@ -805,6 +820,7 @@ impl ChatView {
         }
         self.edit_drafts.remove(&ix);
         self.editing = None;
+        self.picture_places.forget_edit();
         self.cut_to(keep, cx);
         if !self.tell(&say, cx) {
             // The cut went and the words did not: they are not lost, they are in the field to be said again.
