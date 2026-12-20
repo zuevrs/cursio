@@ -616,6 +616,16 @@ pub fn with_bin_for(shell: &Path, line: &str) -> String {
 /// (`Typed::and_then`: the next command only when the one before went well), each command as a line of one would be.
 #[cfg(any(windows, test))]
 pub fn through_cmd_for(shell: &Path, line: &str, found: impl Fn(&str) -> Option<PathBuf>) -> String {
+    through_cmd_in(shell, line, found, |_| false)
+}
+
+/// `through_cmd_for` for a pane that starts in a folder, where `held` says whether that folder has a program that `cmd` runs for a bare name (`os_exec::program_in`). `cmd` looks in the folder
+/// it is in before it looks in the PATH and PowerShell never does (`agents::shell_search_tests` watched both), and the `cmd` that PowerShell starts is in the folder of the pane: where a project
+/// holds a `codex.cmd` or a `codex.exe` of its own (a cloned repository brings its files), `cmd /c codex` runs that file, and a Thread of the same agent, which starts the file that `found`
+/// says, runs another. For a shim whose name the folder holds the line names the shim by its ending instead (`codex.cmd`), which PowerShell finds in the PATH only and runs by itself, with no
+/// script of PowerShell in the way, whatever the folder holds. Every other line is as `through_cmd_for` has it.
+#[cfg(any(windows, test))]
+pub fn through_cmd_in(shell: &Path, line: &str, found: impl Fn(&str) -> Option<PathBuf>, held: impl Fn(&str) -> bool) -> String {
     let dialect = dialect_of(shell);
     let git_bash = dialect == Dialect::Posix && matches!(unix_shell(&shell.to_string_lossy()), Some(UnixShell::GitBash));
     if dialect != Dialect::PowerShell && !git_bash {
@@ -627,14 +637,14 @@ pub fn through_cmd_for(shell: &Path, line: &str, found: impl Fn(&str) -> Option<
     if dialect == Dialect::PowerShell {
         let commands = commands_of(body);
         if commands.len() > 1 {
-            return powershell_chain(&commands, &line[body.len()..], &found).unwrap_or_else(|| line.to_string());
+            return powershell_chain(&commands, &line[body.len()..], &found, &held).unwrap_or_else(|| line.to_string());
         }
     }
     let Some((program, file)) = batch_file(body, &found) else {
         return line.to_string();
     };
     if !git_bash {
-        return format!("cmd /c {}", spelt_for_cmd(line));
+        return shim_command(line, program, &file, held(program));
     }
     // The script that npm leaves beside its shim is what a bash runs by the bare name, and it is not asked to run the shim instead.
     if file.with_extension("").is_file() {
@@ -651,7 +661,14 @@ pub fn through_cmd_for(shell: &Path, line: &str, found: impl Fn(&str) -> Option<
 /// line, and every other shell, is read as it is.
 #[cfg(any(windows, test))]
 pub fn start_line_for(shell: &Path, line: &str, found: impl Fn(&str) -> Option<PathBuf>) -> String {
-    crate::limits::spelt_for(shell, &through_cmd_for(shell, line, found))
+    start_line_in_folder(shell, line, found, |_| false)
+}
+
+/// `start_line_for` for a pane that starts in a folder: `held` says whether the folder has a program that `cmd` runs for a bare name, and a shim of that name is then typed by its ending,
+/// which no file of the folder can take the place of (`through_cmd_in`).
+#[cfg(any(windows, test))]
+pub fn start_line_in_folder(shell: &Path, line: &str, found: impl Fn(&str) -> Option<PathBuf>, held: impl Fn(&str) -> bool) -> String {
+    crate::limits::spelt_for(shell, &through_cmd_in(shell, line, found, held))
 }
 
 /// The program of a plain command and the file that its bare name stands for, when that is a `.cmd` or a `.bat` (`found` says where a bare name is). None for
@@ -691,20 +708,43 @@ fn commands_of(body: &str) -> Vec<&str> {
 
 /// A line of `commands` that `&&` joined, as PowerShell is typed it: each command through `cmd /c` where it is a shim (as a line of one is), and the next inside the
 /// braces of the one before it, so that it runs only when that one ran and went well. None when a command is empty or is not a plain one (a list, a pipe, a
-/// redirection, a group): the line is then the person's and goes as it was. `ending` is what the line ended with (its Return).
+/// redirection, a group): the line is then the person's and goes as it was. `ending` is what the line ended with (its Return). `held` is asked as `through_cmd_in` asks it.
 #[cfg(any(windows, test))]
-fn powershell_chain(commands: &[&str], ending: &str, found: &impl Fn(&str) -> Option<PathBuf>) -> Option<String> {
+fn powershell_chain(commands: &[&str], ending: &str, found: &impl Fn(&str) -> Option<PathBuf>, held: &impl Fn(&str) -> bool) -> Option<String> {
     let mut spelt = Vec::with_capacity(commands.len());
     for command in commands {
         let command = command.trim();
         if command.is_empty() || !crate::agents::one_simple_command(command) {
             return None;
         }
-        spelt.push(if batch_file(command, found).is_some() { format!("cmd /c {}", spelt_for_cmd(command)) } else { command.to_string() });
+        spelt.push(match batch_file(command, found) {
+            Some((program, file)) => shim_command(command, program, &file, held(program)),
+            None => command.to_string(),
+        });
     }
     let last = spelt.pop()?;
     let joined = spelt.iter().rev().fold(last, |after, command| PowerShell.and_then(command, &after));
     Some(format!("{joined}{ending}"))
+}
+
+/// A command whose program is a shim of npm (`file`, which `batch_file` found for `program`), as PowerShell is typed it: through `cmd /c` with its words spelt for `cmd` (`spelt_for_cmd`),
+/// or, where `held` says that the folder that the pane starts in has a program of that name (`through_cmd_in`), named by the ending of the shim, which PowerShell finds in the PATH only.
+#[cfg(any(windows, test))]
+fn shim_command(command: &str, program: &str, file: &Path, held: bool) -> String {
+    let spelt = spelt_for_cmd(command);
+    if held && let Some(named) = named_by_its_ending(&spelt, program, file) {
+        return named;
+    }
+    format!("cmd /c {spelt}")
+}
+
+/// `line`, whose first word is `program`, with that word given the ending of the file that it stands for (`codex 'a'` and `codex.cmd` make `codex.cmd 'a'`), as `file` has the ending, in the
+/// case that the disk has it. None where the line does not hold the word.
+#[cfg(any(windows, test))]
+fn named_by_its_ending(line: &str, program: &str, file: &Path) -> Option<String> {
+    let at = line.find(program)?;
+    let kind = file.extension().and_then(|kind| kind.to_str()).unwrap_or("cmd");
+    Some(format!("{}{program}.{kind}{}", &line[..at], &line[at + program.len()..]))
 }
 
 /// Whether `ch` is a single quote to PowerShell: `'` and the typographic ones (`PowerShell::single_quoted`).
@@ -1135,6 +1175,12 @@ mod bin_tests;
 
 #[cfg(test)]
 mod shim_tests;
+/// The line that starts a shim in a pane of PowerShell that starts in a project which holds a program of the shim's name: `cmd` would run the file of the project.
+#[cfg(test)]
+mod folder_shim_tests;
+/// The shells of a Windows pane in one table: how a word and a prompt are typed for `cmd`, Windows PowerShell, PowerShell 7 and a Git Bash, with a space, Russian letters, a `\` at the end, an empty word and a `"`.
+#[cfg(test)]
+mod shell_matrix_tests;
 /// The line that starts an agent in a Git Bash, where the agent's only file is a `.cmd` (b1551).
 #[cfg(test)]
 mod git_bash_cmd_tests;

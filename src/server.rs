@@ -3354,11 +3354,16 @@ impl Server {
                     let text = crate::os_shell::with_bin_for(std::path::Path::new(&pty::user_shell()), &text);
                     // What npm made of an agent is a `.cmd` shim with a `.ps1` beside it, and PowerShell takes the `.ps1`, which a computer that has not allowed scripts refuses to run:
                     // a line of one agent whose file is such a shim goes through `cmd /c` there, which runs the shim, and a line that begins in quotes (a program named by a path with a space
-                    // in it) has the call operator put before it, which PowerShell needs to read it as a command and no string (`os_shell::start_line_for`).
+                    // in it) has the call operator put before it, which PowerShell needs to read it as a command and no string (`os_shell::start_line_for`). A pane that starts in a
+                    // project that holds a program of that shim's name has it named by its ending (`os_shell::through_cmd_in`): `cmd` would run the file of the project, and a Thread of
+                    // the agent runs the one that was found.
                     #[cfg(windows)]
-                    let text = crate::os_shell::start_line_for(std::path::Path::new(&pty::user_shell()), &text, |name| {
-                        crate::agents::find(name, &crate::agents::search_dirs())
-                    });
+                    let text = crate::os_shell::start_line_in_folder(
+                        std::path::Path::new(&pty::user_shell()),
+                        &text,
+                        |name| crate::agents::find(name, &crate::agents::search_dirs()),
+                        |name| folder.as_deref().is_some_and(|folder| crate::os_exec::program_in(std::path::Path::new(folder), name).is_some()),
+                    );
                     let shell = pty::wait_for_prompt(&target.master, Duration::from_millis(2500));
                     let shell_up = crate::switch_timeline::unix_ms();
                     server.type_start_line(&target, text);

@@ -187,6 +187,31 @@ fn a_path_from_a_drive_is_typed_in_double_quotes_on_a_windows_and_every_other_wo
 }
 
 #[test]
+fn the_folder_that_a_chat_opens_in_is_typed_without_the_backslash_that_ends_it_so_that_every_shell_hands_it_on_whole() {
+    let mut entry = from_config_on(true, &own_agent(r"C:\tools\agent.exe", &[])).unwrap();
+    for (folder, typed) in [
+        // A `\` at the end is no part of the folder's name. Windows PowerShell 5.1 puts a word with a space in it in `"` itself and so reads that `\` as the escape of the quote that closes it
+        // (`C:\My Projects"`, and the rest of the line in the same word), and `cmd` has no single quote, which is what a word that ends in a `\` was typed in.
+        (r"C:\Users\me\My Projects\", "\"C:\\Users\\me\\My Projects\""),
+        (r"C:\Users\me\My Projects\\", "\"C:\\Users\\me\\My Projects\""),
+        (r"C:\Проекты\Мой проект\", "\"C:\\Проекты\\Мой проект\""),
+        (r"C:\Проекты\Мой проект", "\"C:\\Проекты\\Мой проект\""),
+        // What has no `\` at its end is as it was, and so is a `/`, which no shell reads as an escape in a quote.
+        ("D:/My Projects/", "\"D:/My Projects/\""),
+        (r"C:\Users\me\work", "\"C:\\Users\\me\\work\""),
+        // The root of a drive keeps its `\`: `C:` is the folder that the drive was last in.
+        (r"C:\", "'C:\\'"),
+    ] {
+        entry.cwd = Some(folder.to_string());
+        let line = entry.start_line_on(true);
+        assert!(line.contains(&format!(" --cwd {typed} -- ")), "{folder:?}: {line}");
+    }
+    // A system that is no Windows has no such folder and writes what it always wrote.
+    entry.cwd = Some("/home/me/My Projects/".to_string());
+    assert!(entry.start_line_on(false).contains(" --cwd '/home/me/My Projects/' -- "), "{}", entry.start_line_on(false));
+}
+
+#[test]
 fn the_names_that_have_no_system_in_them_ask_the_system_that_runs_the_tests() {
     let path = r"C:\Program Files\Git\bin\bash.exe";
     assert_eq!(check_program(path).is_ok(), cfg!(windows));

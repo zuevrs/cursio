@@ -109,6 +109,15 @@ fn shell_word_on(word: &str, windows: bool) -> String {
     format!("'{}'", word.replace('\'', "'\\''"))
 }
 
+/// A folder as a word of a typed line (`shell_word_on`), without the `\` that ends it where it is a path from a drive that has a name after its root: `C:\My Projects\` is the folder `C:\My Projects`.
+/// Windows PowerShell 5.1 puts a word with a space in it in `"` itself and reads a `\` before the closing quote as the escape of that quote (`C:\My Projects"`, with the rest of the line in the word); the
+/// folder without it arrives whole, in the double quotes that `cmd` and a Git Bash read as well. The root of a drive (`C:\`) keeps its `\`, for `C:` is the folder that the drive was last in. Every other
+/// folder, and every other system, is as `shell_word_on` has it.
+fn folder_word_on(folder: &str, windows: bool) -> String {
+    let trimmed = folder.trim_end_matches('\\');
+    shell_word_on(if windows && is_drive_path(folder) && trimmed.len() > 2 { trimmed } else { folder }, windows)
+}
+
 /// Whether `word` is a path from a drive as Windows writes one: a letter, a colon, a `\` or a `/`, and something after them (`C:\tools\agent.exe`, `D:/x`). A place of the network
 /// (`\\server\share\agent.exe`), a path with no drive (`tools\agent.exe`) and a drive alone (`C:`, `C:\`, `C:x`) are none.
 fn is_drive_path(word: &str) -> bool {
@@ -161,7 +170,7 @@ impl Entry {
         if self.kind == Kind::TerminalOnly {
             return words.join(" ");
         }
-        let cwd = self.cwd.as_deref().map(|cwd| format!(" --cwd {}", shell_word_on(&expand_home(cwd).to_string_lossy(), windows))).unwrap_or_default();
+        let cwd = self.cwd.as_deref().map(|cwd| format!(" --cwd {}", folder_word_on(&expand_home(cwd).to_string_lossy(), windows))).unwrap_or_default();
         format!("\"$CURSIO_BIN\" acp --name \"{}\"{cwd} -- {}", self.name, words.join(" "))
     }
 
