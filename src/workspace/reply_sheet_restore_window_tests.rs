@@ -1,6 +1,7 @@
 //! A reply that some Threads did not get (`reply_sheet.rs`, `reply_group.rs`, `chat_ui/reply_say.rs`) in a window of GPUI's test platform: the words and the files of a reply that a Thread refused before the
 //! line was asked come back when a sheet is opened over that Thread again, only that Thread is ticked (so no Thread that has the reply is told twice), the press is the person's, a Thread that holds the
-//! message in its own book is left to its own card, and no field of any Thread is touched. The Threads are stand-in panes whose program tells what an agent tells; nothing real is started.
+//! message in its own book is left to its own card, a sheet that is left unsent over a Thread that could take the words lets them go, and no field of any Thread is touched. The Threads are stand-in panes
+//! whose program tells what an agent tells; nothing real is started.
 
 use super::*;
 use crate::chat::How;
@@ -131,7 +132,7 @@ fn a_reply_that_came_back_and_was_reached_leaves_nothing_for_the_next_sheet(cx: 
 }
 
 #[gpui_kit::test]
-fn the_words_wait_for_a_sheet_that_lists_the_thread_and_a_sheet_that_does_not_neither_takes_them_nor_forgets_them(cx: &mut TestAppContext) {
+fn a_sheet_that_does_not_list_the_thread_leaves_the_words_waiting_and_one_that_lists_it_and_is_left_unsent_lets_them_go(cx: &mut TestAppContext) {
     let _link = crate::terminal::pretend_link_up();
     let opened = open(cx, &[alpha(), beta(), gamma()]);
     a_reply_that_gamma_refused(cx, &opened);
@@ -149,12 +150,13 @@ fn the_words_wait_for_a_sheet_that_lists_the_thread_and_a_sheet_that_does_not_ne
     assert_eq!(sheet.restored, 1);
     assert_eq!(rows_of(&sheet), [("alpha", false, Delivery::Waiting), ("gamma", true, Delivery::Waiting)]);
     assert_eq!(words_of(cx, &opened).as_deref(), Some(WORDS));
-    // That sheet is cancelled before the press: what was kept is kept, and comes back again.
+    // That sheet is left before the press, while the Thread could take the words: they were the person's to send, and are let go as any words that are not sent are.
     key(cx, &opened, "escape");
     open_for_tabs(cx, &opened, &[701, 702, 703]);
     let sheet = seen(cx, &opened);
-    assert_eq!((sheet.restored, ticks(&sheet)), (1, vec![false, false, true]));
-    assert_eq!(words_of(cx, &opened).as_deref(), Some(WORDS));
+    assert_eq!((sheet.restored, ticks(&sheet)), (0, vec![true; 3]), "the next sheet is a new one");
+    assert_eq!(words_of(cx, &opened).as_deref(), Some(""));
+    assert!(sheet.files.is_empty());
     assert!(said().is_empty(), "no sheet was sent: {:?}", said());
 }
 
@@ -224,7 +226,7 @@ fn a_thread_that_still_asks_comes_back_unticked_and_a_second_refusal_keeps_the_w
 }
 
 #[gpui_kit::test]
-fn the_door_of_a_manager_gives_the_words_back_as_the_door_of_the_tabs_does(cx: &mut TestAppContext) {
+fn the_door_of_a_manager_and_the_door_of_the_tabs_give_each_other_the_words_back(cx: &mut TestAppContext) {
     let _link = crate::terminal::pretend_link_up();
     let lead = thread("lead", 710, "Claude Code", "lead", "s-lead");
     let opened = open(cx, &[lead, alpha(), beta(), gamma()]);
@@ -241,18 +243,19 @@ fn the_door_of_a_manager_gives_the_words_back_as_the_door_of_the_tabs_does(cx: &
     send(cx, &opened);
     assert_eq!(deliveries(&seen(cx, &opened))[2], Delivery::Refused(Why::Block(Block::Asking)));
     key(cx, &opened, "escape");
-    hear(cx, &opened, 703, answered(5));
     ChatView::forget_told();
-    // The door of the Manager lists its three helpers again: the words are back and only the third is ticked.
+    // A sheet of the chosen tabs that lists the third Thread has the words, and the Thread still asks: it is listed with its reason and nothing is ticked. Leaving it changes nothing: they still wait.
+    open_for_tabs(cx, &opened, &[702, 703]);
+    let sheet = seen(cx, &opened);
+    assert_eq!((sheet.restored, ticks(&sheet)), (1, vec![false, false]));
+    assert_eq!(words_of(cx, &opened).as_deref(), Some(WORDS));
+    key(cx, &opened, "escape");
+    // The question is answered. The door of the Manager lists its three helpers: the words are back and only the third is ticked, and the press tells it alone.
+    hear(cx, &opened, 703, answered(5));
     open_for_helpers(cx, &opened, 710);
     let sheet = seen(cx, &opened);
     assert_eq!((sheet.restored, ticks(&sheet)), (1, vec![false, false, true]));
     assert_eq!(words_of(cx, &opened).as_deref(), Some(WORDS));
-    // And a sheet of the chosen tabs that lists the third Thread has them as well.
-    key(cx, &opened, "escape");
-    open_for_tabs(cx, &opened, &[702, 703]);
-    let sheet = seen(cx, &opened);
-    assert_eq!((sheet.restored, ticks(&sheet)), (1, vec![false, true]));
     send(cx, &opened);
     assert_eq!(said(), [("s-gamma".to_string(), WORDS.to_string())]);
 }

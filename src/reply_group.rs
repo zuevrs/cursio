@@ -15,7 +15,8 @@
 //!
 //! A reply that did not reach some Threads is not lost with its sheet. `Group::unreached` names the Threads of this window that it did not reach and of which no book holds a try (a Thread that the line
 //! took a try of has its own card over its field for it), and `Group::back_to` lists them again, ticked alone and only where they can take it, when a sheet opens over them anew: the Threads that
-//! have the reply are not ticked, so none is told twice. The window keeps the words for it (`workspace/reply_sheet.rs`); nothing here is read from, or written into, any Thread.
+//! have the reply are not ticked, so none is told twice. A list that held them and is left lets go of the ones that could take the reply and were not sent it, as any words that are not sent are let
+//! go, and keeps the ones that could not (`Group::still_unreached`). The window keeps the words for it (`workspace/reply_sheet.rs`); nothing here is read from, or written into, any Thread.
 //!
 //! What it never does: it sends nothing, it makes no second way to say a message again (a row that did not leave is tried again by a press of the person on that row, through the same
 //! road as the first try, and a row that may have arrived is never offered one), and it never lets text stand for an answer (a Thread that is asked something is not written to).
@@ -863,9 +864,10 @@ impl Group {
     }
 
     /// The Threads of this window that the reply has not reached, for the sheet that opens next (`back_to`): a row that is known not to have arrived and of which no book holds a try (it was refused
-    /// before the line was asked, or the line took nothing: the words are nowhere else), and a row that came back for such a reply and was not tried this time. A row whose try the line took stands in
-    /// its Thread's own book, and its card over the field offers it from there, so it is not in this; a row that may have arrived never is, because the person looks in its Thread first; and neither
-    /// is a Thread that is gone or another one now, or a worker on another Computer. None while the words are still being written.
+    /// before the line was asked, or the line took nothing: the words are nowhere else), and a row that came back for such a reply and could not take it, so that it was not tried. A row that came back and
+    /// could take it, and that the person left out, is the person's own choice and is not in this. A row whose try the line took stands in its Thread's own book, and its card over the field offers it
+    /// from there, so it is not in this; a row that may have arrived never is, because the person looks in its Thread first; and neither is a Thread that is gone or another one now, or a worker on
+    /// another Computer. None while the words are still being written.
     pub fn unreached(&self) -> Vec<Candidate> {
         if self.phase != Phase::Sent {
             return Vec::new();
@@ -875,10 +877,23 @@ impl Group {
             .filter(|row| row.cand.far.is_none())
             .filter(|row| match &row.delivery {
                 Delivery::Refused(_) => row.attempt.is_none() && row.may_try_again(),
-                Delivery::Waiting => row.back,
+                Delivery::Waiting => row.back && !row.cand.stand.is_open(),
                 _ => false,
             })
             .map(|row| row.cand.clone())
+            .collect()
+    }
+
+    /// What stays of `unreached` (the Threads that an earlier reply did not reach) once this list is left, whether it was sent or not: the Threads that it did not hold, and the ones that it held and
+    /// that could not take a reply and were not tried. One that it held and that could take it was in the person's hands: it is let go with the words, as every word that is not sent is when its sheet is left.
+    pub fn still_unreached(&self, unreached: &[Candidate]) -> Vec<Candidate> {
+        unreached
+            .iter()
+            .filter(|old| {
+                let here = self.rows.iter().find(|row| row.cand.far.is_none() && same_thread(old, &row.cand) && old.who.moved_to(&row.cand.who).is_none());
+                here.is_none_or(|row| row.delivery == Delivery::Waiting && !row.cand.stand.is_open())
+            })
+            .cloned()
             .collect()
     }
 

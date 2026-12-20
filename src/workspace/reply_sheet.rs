@@ -29,8 +29,9 @@
 //! ended, a file was wrong for it): the words of that try are nowhere else, so the window keeps them and the files, in memory and no Thread's own, for the Threads that were not reached (`Group::unreached`, `Kept`). The next
 //! sheet that lists one of them, from either door, opens with the words and files back and ticks those Threads alone (the Threads that have the reply are not ticked, so none is told twice), and says so under
 //! the list. Nothing goes by itself: the press is the person's, through the road of any reply, so every check at the last moment is made again, and no draft, queue, model, effort or permission of any Thread is read or
-//! touched. A Thread whose try the line took has the words in its own book, and the card over its field is the way back for it. A newer such reply takes the place of the one kept, a reply that came back and
-//! was reached ends it, and a sheet that is left before the press changes nothing.
+//! touched. A Thread whose try the line took has the words in its own book, and the card over its field is the way back for it. A newer such reply takes the place of the one kept. A sheet that lists Threads
+//! that the kept reply did not reach is left, sent or not (`Group::still_unreached`): the Threads that could take it and were not sent it are let go with the words, as any words that are not sent are, so an old
+//! reply does not come back over and over, and the Threads that still could not take it, and the ones that were not listed, keep waiting.
 
 use super::*;
 use crate::chat::filed_rows::RowId;
@@ -386,15 +387,20 @@ impl Workspace {
 
     /// What a sheet that is left leaves for the next one. A reply that was sent and did not reach some Threads, of which no book holds a try (`Group::unreached`: they were refused before the line was
     /// asked, so nothing of the words is anywhere else), keeps its words and files for them, and the next sheet that lists any of them gives them back (`open_reply`); a newer such reply takes the place of
-    /// an older one. A reply that reached everyone it was tried on keeps nothing, and a sheet whose reply was never sent leaves what was kept as it was. Where the Thread's own book holds a try, its card over
-    /// the field is the way back, and the words are kept there and not here.
+    /// an older one. A reply that reached everyone it was tried on keeps nothing. A sheet that listed Threads that the kept reply did not reach, and is left, sent or not, lets go of the ones that could take it
+    /// and were not sent it (`Group::still_unreached`), so that words the person did not send are not put in front of them again and again; the others wait. Where the Thread's own book holds a try, its
+    /// card over the field is the way back, and the words are kept there and not here.
     fn reply_keep(&mut self, sheet: &Sheet) {
         let unreached = sheet.group.unreached();
         if !unreached.is_empty() {
             self.reply_kept = Some(Kept { words: sheet.words_sent.clone(), files: sheet.files.clone(), unreached });
-        } else if !sheet.writing() && sheet.group.restored() > 0 {
-            // Every Thread that came back for the words has had them since, or was let go of: nothing waits for them any more.
-            self.reply_kept = None;
+        } else if sheet.group.restored() > 0 {
+            if let Some(kept) = self.reply_kept.as_mut() {
+                kept.unreached = sheet.group.still_unreached(&kept.unreached);
+            }
+            if self.reply_kept.as_ref().is_some_and(|kept| kept.unreached.is_empty()) {
+                self.reply_kept = None;
+            }
         }
     }
 

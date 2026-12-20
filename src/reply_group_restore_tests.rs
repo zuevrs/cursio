@@ -1,5 +1,5 @@
 //! A reply that did not reach some Threads comes back for those Threads alone (`reply_group.rs`: `Group::unreached` and `Group::back_to`), as plain data: who is named, who is found again in the next
-//! list, who is ticked there, and who is never named because another door of the Thread holds the message.
+//! list, who is ticked there, who is never named because another door of the Thread holds the message, and who is let go when a list that held them is left (`Group::still_unreached`).
 
 use super::*;
 
@@ -129,6 +129,41 @@ fn a_thread_that_comes_back_and_is_reached_is_forgotten_and_one_that_is_refused_
     // What the line takes and gives back on the way is in its Thread's own book, and is that Thread's to offer.
     group.standing(1, Some(Standing::NotSent));
     assert_eq!(panes(&group.unreached()), [3]);
+}
+
+#[test]
+fn a_thread_that_came_back_and_could_take_it_but_was_left_out_is_let_go_and_one_that_could_not_is_still_named() {
+    let mut asking = thread(3, "c");
+    asking.stand = Stand::Blocked(Block::Asking);
+    let mut group = Group::gather(vec![thread(1, "a"), thread(2, "b"), asking]);
+    assert_eq!(group.back_to(&[thread(2, "b"), thread(3, "c")]), 2);
+    assert_eq!(ticks(&group), [false, true, false]);
+    // The person leaves the Thread that came back out, and ticks one that did not: the reply goes there alone.
+    assert!(group.toggle(1) && group.toggle(0));
+    group.begin().expect("the reply is sent");
+    group.handed(0, Attempt::next(), Way::Turn);
+    assert_eq!(panes(&group.unreached()), [3], "what the person left out of their own will is theirs, and what could not be told still waits");
+}
+
+#[test]
+fn a_list_that_is_left_lets_go_of_the_threads_that_could_take_the_reply_and_keeps_the_ones_that_could_not_or_were_not_in_it() {
+    let mut asking = thread(3, "c");
+    asking.stand = Stand::Blocked(Block::Asking);
+    let kept = [thread(2, "b"), asking.clone(), thread(4, "d")];
+    // Left before the press: the Thread that could take it was in the person's hands, the one that asks still cannot, and the one that was not listed was not looked at.
+    let group = Group::gather(vec![thread(1, "a"), thread(2, "b"), asking.clone()]);
+    assert_eq!(panes(&group.still_unreached(&kept)), [3, 4]);
+    // A list that was sent: a Thread that was told is not waiting any more, whatever it shows now, and one that was not tried and still asks is.
+    let mut sent = Group::gather(vec![thread(2, "b"), asking]);
+    assert_eq!(sent.back_to(&kept), 2);
+    sent.begin().expect("the reply is sent");
+    sent.handed(0, Attempt::next(), Way::Turn);
+    sent.rows[0].cand.stand = Stand::Blocked(Block::Busy);
+    assert_eq!(panes(&sent.still_unreached(&kept)), [3, 4]);
+    // A Thread that is another one now is not the one that was kept: it stays, as it was, for the Thread that it was.
+    assert_eq!(panes(&Group::gather(vec![thread(2, "other")]).still_unreached(&kept)), [2, 3, 4]);
+    // Nothing kept, nothing left.
+    assert!(group.still_unreached(&[]).is_empty());
 }
 
 #[test]
