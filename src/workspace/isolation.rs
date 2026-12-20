@@ -370,8 +370,9 @@ impl Workspace {
     fn isolation_make(&mut self, id: PaneId, said: String, files: Vec<String>, leftover: Option<worktree::halt::Leftover>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(held) = self.isolation.panes.get(&id).filter(|held| held.making.is_none()) else { return };
         let Some(Ok(project)) = held.project.clone() else { return };
-        // A Worktree that git made in the repository of another project is not one to go on in.
-        let leftover = leftover.filter(|left| left.plan.project.main == project.main);
+        // A Worktree that git made in the repository of another project is not one to go on in. The project is told by its place and not by the letters of its path: where the system does not tell a
+        // capital letter from a small one, the project that was renamed in its case since the making was held is the same one, and the Retry goes on in its Worktree and makes no second.
+        let leftover = leftover.filter(|left| left.is_of(&project));
         let (base, typed) = (held.bases.get(held.base).cloned(), held.name.clone());
         // The branch to be on, when `Existing branch` is chosen: the name of the task is then made from it and not from the first message.
         let on = held.existing.then(|| held.on.get(held.on_at).cloned()).flatten();

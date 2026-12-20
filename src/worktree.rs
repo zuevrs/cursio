@@ -99,6 +99,12 @@ mod held_tests;
 #[cfg(all(test, windows))]
 mod leftover_windows_tests;
 #[cfg(test)]
+mod held_roots_tests;
+#[cfg(test)]
+mod halt_output_tests;
+#[cfg(all(test, windows))]
+mod held_stage_tests;
+#[cfg(test)]
 mod late_look_tests;
 #[cfg(test)]
 mod prefix_tests;

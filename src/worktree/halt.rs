@@ -109,6 +109,13 @@ impl Leftover {
     pub fn admin(&self) -> &Path {
         &self.admin
     }
+
+    /// Whether the Worktree was made in the repository of `project`: the first worktree of the repository is one place by its words (`same_place`). Where the system does not tell a capital letter
+    /// from a small one, a project whose folder was renamed in its case since the making was held (`C:\Work\app` is `C:\Work\App` now) is still the one the Worktree was made for, and a project of the
+    /// same name on another root (`D:\Work\App`) is not.
+    pub fn is_of(&self, project: &Project) -> bool {
+        same_place(&self.plan.project.main, &project.main)
+    }
 }
 
 /// Why a Worktree was not made, and the Worktree that git made whole before it came to that, where there is one.
@@ -346,7 +353,8 @@ pub fn rows_of(text: &str, lines: usize, width: usize) -> Vec<String> {
 }
 
 /// The last `lines` lines of what a step said, from the log that it wrote (`Setup::Failed::log`): the end of the file only is read, a line is at most `width` wide and has nothing in
-/// it that a terminal would act on, and the line that begins the log (`$ command`, which the Thread says in its own place) is left out. Where the log cannot be read there are none.
+/// it that a terminal would act on, and the line that begins the log (`$ command`, which the Thread says in its own place) is left out. A line that is not UTF-8 is read in the OEM page of
+/// a Windows computer, where a program printed it. Where the log cannot be read there are none.
 pub fn output_of(log: &Path, lines: usize, width: usize) -> Vec<String> {
     use std::io::{Read as _, Seek as _, SeekFrom};
     let Ok(mut file) = fs::File::open(log) else { return Vec::new() };
@@ -359,8 +367,11 @@ pub fn output_of(log: &Path, lines: usize, width: usize) -> Vec<String> {
     if file.take(OUTPUT_READ).read_to_end(&mut bytes).is_err() {
         return Vec::new();
     }
-    let text = String::from_utf8_lossy(&bytes);
-    let mut all: Vec<&str> = text.lines().collect();
+    // What a program of Windows prints on a console is in the OEM page of the computer (866 on a Russian one), and read as UTF-8 it is only replacement characters. Each line is read as
+    // `acp::program_text` reads a program's words, by itself: the line that Cursio wrote (UTF-8) stands beside the lines of the program (the page), and a read that began in the middle of a letter
+    // harms the line that it cut and no other.
+    let read: Vec<String> = bytes.split(|byte| *byte == b'\n').map(crate::acp::program_text).collect();
+    let mut all: Vec<&str> = read.iter().map(String::as_str).collect();
     // Where the file was read from its middle, the first line is the end of one; where it was read whole, it is the command that was run.
     if !all.is_empty() && (cut || all[0].starts_with("$ ")) {
         all.remove(0);
