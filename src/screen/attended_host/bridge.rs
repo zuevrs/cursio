@@ -151,6 +151,16 @@ fn rect_of(rect: attended::Rect) -> ui::Rect {
     ui::Rect::new(rect.x, rect.y, rect.w, rect.h)
 }
 
+/// What the look at the window after a step came to, as the strip tells it.
+fn came_of(came: attended::Came) -> ui::Came {
+    match came {
+        attended::Came::Changed => ui::Came::Changed,
+        attended::Came::Unchanged => ui::Came::Unchanged,
+        attended::Came::Gone => ui::Came::Gone,
+        attended::Came::Unseen => ui::Came::Unseen,
+    }
+}
+
 /// What an element is called to the person: its name, or what kind of element it is where it has none.
 fn label_of(target: &attended::Target) -> String {
     let name = target.name.trim();
@@ -228,16 +238,17 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
                 strip.apply(ui::Event::Unmarked);
             }
         },
-        // The platform answered that the step was carried out (the controller says it only then): the person is told what was done and to what. What the panels over the screen ring goes with it, and the
+        // The platform answered that the step was carried out (the controller says it only then): the person is told what was done and to what, and what the window came to after it (`came`, which is not
+        // the same thing: a press that went out may have done nothing). What the panels over the screen ring goes with it, and the
         // picture on the Voice screen keeps its ring as the record of the step (`ui::Event::Worked`), but only where it is over the element that was worked: where the window changed under the ring and
         // another element was worked, the ring is taken off.
-        Heard::Worked { target, kind, .. } => {
+        Heard::Worked { target, kind, came, .. } => {
             asks.ring = None;
             let over_it = strip.live().and_then(|live| live.marking.as_ref()).zip(target.rect).is_some_and(|(ring, rect)| ring.rect == rect_of(rect));
             if !over_it {
                 strip.apply(ui::Event::Unmarked);
             }
-            strip.apply(ui::Event::Worked(ui::Done { label: label_of(target), action: (*kind).to_string() }));
+            strip.apply(ui::Event::Worked(ui::Done { label: label_of(target), action: (*kind).to_string(), came: (*came).map(came_of) }));
         }
         Heard::Approval { id, target, kind, .. } => {
             let number = asks.put(thread, id);

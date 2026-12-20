@@ -220,8 +220,6 @@ pub const VOLUME_OFF: &str = "cursio/volume-off.svg";
 pub const VOLUME_UP: &str = "cursio/volume-up.svg";
 /// Five upright lines of different heights, as a sound wave drawn: the line of the pane's menu that sets whether a scene has its ambience.
 pub const AUDIO_LINES: &str = "cursio/audio-lines.svg";
-/// Two upright bars: the way that pauses a spoken conversation, in its strip over the field (`chat_ui/call_strip.rs`).
-pub const PAUSE: &str = "cursio/pause.svg";
 /// A handset that is put down, with an arrow under it: the way that ends a spoken conversation, in its strip, in the ink of a danger.
 pub const CALL_END: &str = "cursio/call-end.svg";
 /// Three lines, each with a slider on it: the General page in the list of the settings (`settings_ui::Page::icon`). The bar's gear (`SETTINGS`)
@@ -348,7 +346,6 @@ const ICONS: &[(&str, &str)] = &[
     icon_file!("volume-off"),
     icon_file!("volume-up"),
     icon_file!("audio-lines"),
-    icon_file!("pause"),
     icon_file!("call-end"),
     icon_file!("sliders-horizontal"),
     icon_file!("palette"),

@@ -125,12 +125,6 @@ impl ChatView {
         offered
     }
 
-    /// Whether the reader is above the end of the Thread: what the pill asks of the numbers of the list (`pill`), for the other things that stand for the way back to the latest. A list that does
-    /// not follow its end is not above it while the end is within `RETAKE` of its box: the page that a sent message stands at the top of, with the room for the answer under it, is the latest.
-    pub(super) fn is_above_the_latest(&self, cx: &App) -> bool {
-        pill(Self::look_at_list(self.list.read(cx)))
-    }
-
     /// How far the end of what was said last is below the box and how tall it is, as the frame before drew it (`Spans::end_of`): none while that row was not drawn.
     fn end_of_last(&self) -> Option<(f32, f32)> {
         last_drawn(&self.slots).and_then(|last| self.spans.borrow().end_of(last))

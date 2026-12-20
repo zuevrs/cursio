@@ -1,11 +1,12 @@
-//! The exchange of the strip of a spoken conversation: what the person said and what the agent answered, in two rows under the head (`call_strip.rs`).
+//! The transcript of the strip of a spoken conversation: what the person said into it and what the agent answered, in rows under the head (`call_strip.rs`), opened and shut by the picture of lines.
 //!
-//! The person's row holds the words as they were handed to the Thread, and the agent's what the voice was asked to read of the reply, with a mark before it that is lit while it is read. The engine knows
-//! when the voice was asked and when it ended or failed, and nothing more of what is heard (`voice::turns::Last`), so the mark says no more than that. The exchange is the latest turn that the Thread
-//! took: it stands aside while words of a newer turn are in the line under the head (what is heard, what is about to go, what did not go), so that the same words are never said twice and an old
-//! answer never stands beside new words, and it comes back when those words are gone or taken.
+//! It is not a second copy of the conversation: the rows are read from the Thread's own (`ChatLog::spoken_exchanges_in`), the messages that the call handed over and the last thing the agent said to
+//! each, so that what stands here is what stands in the Thread and goes when the Thread is cleared. The person's row holds the words as they were handed over, and the agent's a plain, short reading of
+//! its reply (no code, table or marks of Markdown; the Thread has the whole), with a mark before it that is lit while the voice reads it. The engine knows when the voice was asked and when it ended or
+//! failed, and nothing more of what is heard (`voice::turns::Last`), so the mark says no more than that. Only the newest few turns stand here, each cut to two lines; the rest are the Thread's, and
+//! `Show in Thread` goes to where the conversation's words begin.
 //!
-//! What it is made of is a plain value (`exchange_of`) that a test reads; `element` draws it.
+//! What it is made of is a plain value (`transcript_of`) that a test reads; `element` draws it.
 
 use super::*;
 
@@ -13,8 +14,10 @@ use super::*;
 const LETTER: f32 = 6.4;
 /// The most letters of the agent's name that its row has room for before the name is cut.
 const NAME_ROOM: usize = 12;
+/// The most turns the transcript shows: a card that grows with the conversation would push the Thread away.
+pub(super) const MOST: usize = 4;
 
-/// One row of the exchange: as far as the strip's plan reaches, which holds the rows.
+/// One row of the transcript: as far as the strip's plan reaches, which holds the rows.
 #[derive(Debug, PartialEq)]
 pub(in crate::chat_ui) struct Line {
     /// Who said it: the person (`You`), or the agent by its name.
@@ -24,29 +27,45 @@ pub(in crate::chat_ui) struct Line {
     pub(super) voice: Option<bool>,
 }
 
-/// Whether the line under the head says words of the person's own turn now: what is heard, what is about to go and what is on its way, and what did not go and waits to be sent again or written over.
-fn words_stand_under_the_head(snapshot: &Snapshot) -> bool {
-    snapshot.kept.is_some() || (matches!(snapshot.phase, Phase::Listening | Phase::Finalizing | Phase::Pending | Phase::Sending) && !snapshot.words.trim().is_empty())
+/// What an agent's reply says in running words: the lines of code, the rows of a table and the rules are left to the Thread, and the marks of headings, lists, quotes, bold and code are taken off
+/// what is left, so that a row holds a sentence and no markup. Lines are joined by a space; where nothing but code was said there is nothing here.
+pub(super) fn plain(reply: &str) -> String {
+    let mut fenced = false;
+    let mut words: Vec<String> = Vec::new();
+    for line in reply.lines() {
+        let bare = line.trim();
+        if bare.starts_with("```") || bare.starts_with("~~~") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced || bare.starts_with('|') {
+            continue;
+        }
+        let bare = bare.trim_start_matches(['#', '>', '-', '*', '+', ' ']).replace("**", "").replace('`', "");
+        let bare = bare.trim();
+        if !bare.is_empty() {
+            words.push(bare.to_string());
+        }
+    }
+    words.join(" ")
 }
 
-/// Whether the exchange stands under the head now: there is a turn that the Thread took, the message is not being put together (its field is the place of words then), and no newer words stand in the
-/// line under the head. `said_of` asks too, so that the reply that is read is in one place and never in both.
-pub(super) fn shown(snapshot: &Snapshot) -> bool {
-    snapshot.last.is_some() && !matches!(snapshot.phase, Phase::Ended(_) | Phase::Editing) && !words_stand_under_the_head(snapshot)
-}
-
-/// The rows of the exchange for this conversation at this width: what the person said, and what the agent answered where it has. None where it stands aside.
-pub(super) fn exchange_of(model: &Model, snapshot: &Snapshot, width: f32) -> Vec<Line> {
-    let Some(last) = snapshot.last.as_ref().filter(|_| shown(snapshot)) else { return Vec::new() };
+/// The rows of the transcript for this conversation at this width: for each of the newest turns, what the person said and, where the agent has answered, a plain reading of the answer. `voicing`
+/// is whether the voice reads a reply now, and it is the newest turn's that is read.
+pub(super) fn transcript_of(agent: &str, exchanges: &[Exchange], voicing: bool, width: f32) -> Vec<Line> {
     let you = tr!("You").to_string();
-    let agent = crate::graphemes::head(&model.agent, NAME_ROOM).trim_end().to_string();
+    let agent = crate::graphemes::head(agent, NAME_ROOM).trim_end().to_string();
     // What a row holds is two lines of the card's width, less the rail of the mark, the name of who said it and the room round them.
     let named = you.chars().count().max(agent.chars().count()) as f32 * LETTER;
     let line = width - 2.0 * thread_card::SIDE - thread_card::SIGN - 2.0 * thread_card::GAP - named;
     let room = 2.0 * line.max(0.0);
-    let mut lines = vec![Line { label: you, text: cut(&last.said, room), voice: None }];
-    if let Some(reply) = last.reply.as_deref().filter(|reply| !reply.trim().is_empty()) {
-        lines.push(Line { label: agent, text: cut(reply, room), voice: Some(last.voicing) });
+    let newest = exchanges.len().saturating_sub(1);
+    let mut lines = Vec::new();
+    for (at, exchange) in exchanges.iter().enumerate().skip(exchanges.len().saturating_sub(MOST)) {
+        lines.push(Line { label: you.clone(), text: cut(&exchange.said, room), voice: None });
+        if let Some(reply) = exchange.reply.as_deref().map(plain).filter(|reply| !reply.is_empty()) {
+            lines.push(Line { label: agent.clone(), text: cut(&reply, room), voice: Some(voicing && at == newest) });
+        }
     }
     lines
 }
@@ -74,8 +93,19 @@ fn row(line: &Line, named: f32, theme: Theme) -> AnyElement {
     crate::probe::named(row, move || name.to_string()).into_any_element()
 }
 
-/// The exchange as a card draws it: a row for each line, under one another.
+/// The transcript as a card draws it: a row for each line, under one another; where nothing has been said, one quiet line that says so, for an opened transcript that shows nothing looks broken.
 pub(super) fn element(lines: &[Line], theme: Theme) -> AnyElement {
+    if lines.is_empty() {
+        let quiet = div()
+            .w_full()
+            .min_w_0()
+            .pl(px(thread_card::SIGN + thread_card::GAP))
+            .text_size(px(thread_card::FIGURE))
+            .line_height(px(thread_card::LINE))
+            .text_color(theme.text_faint)
+            .child(tr!("Nothing said yet"));
+        return crate::probe::named(quiet, || "chat-call-empty".to_string()).into_any_element();
+    }
     let named = lines.iter().map(|line| line.label.chars().count()).max().unwrap_or(0) as f32 * LETTER;
     let rows: Vec<AnyElement> = lines.iter().map(|line| row(line, named, theme)).collect();
     crate::probe::named(div().w_full().min_w_0().flex().flex_col().gap(px(S1)).children(rows), || "chat-call-lines".to_string()).into_any_element()

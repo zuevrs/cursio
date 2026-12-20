@@ -98,6 +98,20 @@ impl Target {
     }
 }
 
+/// What the look at the window after a step came to, for the person: the agent is told the same four things (`evidence.result.status`) with the tree of that look, and the person is
+/// shown these words and no tree. A step that the platform carried out is not yet a step that did something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Came {
+    /// The window is not as it was before the step.
+    Changed,
+    /// The window is as it was: the step went out and may have done nothing.
+    Unchanged,
+    /// The window is not there any more, or is another one now.
+    Gone,
+    /// The window could not be seen after the step: nothing is known of what it came to.
+    Unseen,
+}
+
 /// What happened to the person's window, as the host's own parts are told. Nothing typed is in one.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -107,8 +121,8 @@ pub enum Event {
     Looked { thread: String },
     /// The agent points at an element. It is highlighted; nothing is touched. `frame` is the screen the point named, which is the one the highlight is drawn for.
     Pointed { thread: String, target: Target, frame: Option<String> },
-    /// The agent worked an element: the one action that was done, by its kind.
-    Worked { thread: String, target: Target, kind: &'static str },
+    /// The agent worked an element: the one action that was done, by its kind, and what the look at the window after it came to (`None` where no look is made after a step).
+    Worked { thread: String, target: Target, kind: &'static str, came: Option<Came> },
     /// The lease is held back; only the person lets it go on.
     Held { thread: String, why: Pause },
     /// The person let it go on.

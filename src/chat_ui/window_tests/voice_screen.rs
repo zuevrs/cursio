@@ -44,7 +44,7 @@ fn point(frame: &str) -> share::Event {
 }
 
 fn clicked_add() -> share::Event {
-    share::Event::Worked(share::Done { label: "Add one".into(), action: "click".into() })
+    share::Event::Worked(share::Done { label: "Add one".into(), action: "click".into(), came: None })
 }
 
 /// What the share holds for the Thread now.

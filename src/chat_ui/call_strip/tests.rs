@@ -69,8 +69,10 @@ fn a_hands_free_conversation_can_be_paused_dropped_or_ended_and_asks_to_listen_w
     let mut idle = snapshot(Phase::Idle);
     idle.mode = Mode::HandsFree;
     let at_rest = plan(&model(idle.clone()), 780.0);
-    // MENDED TO THE NEW FACT: no second switch for the way of talking stands in the strip (the gear's list of modes is the one place), so the ways are the pause, the microphone and the end.
-    assert_eq!(probes(&at_rest), ["call-pause", "call-main", "call-end"]);
+    // MENDED TO THE NEW FACT: no second switch for the way of talking stands in the strip (the gear's list of modes is the one place), and the pause is a row of the gear and no picture here
+    // (`call_gear::plan`; the strip holds the microphone and the end, and the pictures that are added), so the ways are the microphone and the end, and the conversation can still be paused.
+    assert_eq!(probes(&at_rest), ["call-main", "call-end"]);
+    assert!(pausable(&idle), "the pause is there to be asked, in the gear");
     assert_eq!(way(&at_rest, "call-main").event, Some(CallPanelEvent::Listen));
     let mut pending = snapshot(Phase::Pending);
     pending.mode = Mode::HandsFree;
@@ -104,11 +106,13 @@ fn plan_without_way(phase: Phase, probe: &str) -> bool {
 
 #[test]
 fn a_paused_conversation_says_why_in_a_warning_and_goes_on_by_a_press_and_never_by_itself() {
-    let plan = plan(&model(snapshot(Phase::Paused(Pause::Inactive))), 780.0);
+    let paused = snapshot(Phase::Paused(Pause::Inactive));
+    let plan = plan(&model(paused.clone()), 780.0);
     assert!(plan.warn, "the reason is a warning, not a hint");
     assert_eq!(plan.said, call_panel::pause_words(Pause::Inactive, "Codex"));
     assert_eq!(way(&plan, "call-main").event, Some(CallPanelEvent::Resume));
-    assert!(plan.ways.iter().all(|way| way.probe != "call-pause"), "what stands still is not paused again");
+    // MENDED TO THE NEW FACT: the pause is no way of the strip now but a row of the gear, so that what stands still is not paused again is held where the gear asks (`pausable`).
+    assert!(!pausable(&paused), "what stands still is not paused again");
 }
 
 #[test]
@@ -248,23 +252,27 @@ fn a_person_who_asked_to_cut_in_by_speaking_is_told_what_holds_under_the_words_t
     let why = call_panel::cut_in_words(&speaking.cut_in).unwrap_or_default();
     assert!(held.said.starts_with("The suite is green.") && held.said.ends_with(&why) && !why.is_empty(), "{:?}", held.said);
     assert!(!held.warn, "it is not a warning: the voice goes on and the button stops it");
+    // MENDED TO THE NEW FACT: where cutting in by speaking works nothing is said of it (the wave and the microphone show that it listens), and a reply that is read stands in the transcript and
+    // the Thread, so what is said under the head of a call that works is what the voice says that is no reply.
     speaking.cut_in = CutIn::On(Way::Isolated);
-    let on = call_panel::cut_in_words(&speaking.cut_in).unwrap_or_default();
-    assert!(!on.is_empty() && plan(&model(speaking), 780.0).said.contains(&on));
+    assert_eq!(plan(&model(speaking), 780.0).said, "The suite is green.", "it works, and nothing is added to the words that are read");
 }
 
+// MENDED TO THE NEW FACT: a call that goes is one row like Cursor's voice tray: the head (the stage, `Voice chat` and the time), the wave and the pictures, with nothing explained under it. A stage
+// that waits used to say what it waited for and a hands-free one that it listens by itself; the stage word, the wave and the ways say it now, and the words under the head are for what a person has to
+// know or may act on (what did not go, why it stands still, what waits on the screen, the words heard or about to go), which the tests of those hold.
 #[test]
-fn a_young_talk_with_no_words_shows_what_to_do_and_not_an_empty_line() {
+fn a_young_talk_with_no_words_is_one_row_that_names_its_stage_and_explains_nothing_under_the_head() {
     for phase in [Phase::Idle, Phase::Listening, Phase::Finalizing, Phase::Waiting, Phase::Sending] {
-        let plan = plan(&model(snapshot(phase)), 780.0);
-        assert!(!plan.title.trim().is_empty(), "{phase:?} names the stage");
-        // Changed on purpose: a call that is ready and is talked to by a held key or button is one row, with nothing under its head (the stage and the held button say what to do, and the
-        // explanation of the first call named the key); each stage that waits for something still says what it waits for.
-        assert_eq!(plan.said.trim().is_empty(), phase == Phase::Idle, "{phase:?} says something under the head, but a call that is ready");
+        for mode in [Mode::PushToTalk, Mode::HandsFree] {
+            let mut shot = snapshot(phase);
+            shot.mode = mode;
+            let plan = plan(&model(shot.clone()), 780.0);
+            assert_eq!(plan.title, call_panel::stage_word(&shot), "{phase:?} {mode:?} names the stage");
+            assert!(plan.said.trim().is_empty(), "{phase:?} {mode:?} explains nothing under the head: {:?}", plan.said);
+            assert!(plan.ways.iter().all(|way| way.probe != "call-pause"), "{phase:?} {mode:?}: the pause is a row of the gear");
+        }
     }
-    let mut hands_free = snapshot(Phase::Idle);
-    hands_free.mode = Mode::HandsFree;
-    assert!(!plan(&model(hands_free), 780.0).said.trim().is_empty(), "a hands-free call that is ready says that it listens by itself");
 }
 
 #[test]
@@ -278,18 +286,21 @@ fn the_explanation_names_the_key_that_talks_where_there_is_one() {
     assert!(!keyless.contains('{'), "a call with no key says it without one, and leaves no hole in the words: {keyless:?}");
 }
 
+// MENDED TO THE NEW FACT: the head of a call that goes said the agent, the Thread and the computer; the Thread in front is the one that is spoken to and its field names the agent, so the head says
+// what the call is (`Voice chat`), the computer where it is not this Mac, and how long it has gone, in Cursor's order. The cut of a long Thread name went with the name (`place_of` is the first call's).
 #[test]
-fn the_head_names_the_agent_and_the_thread_and_the_computer_where_it_is_not_this_mac() {
+fn the_head_says_what_the_call_is_and_the_computer_where_it_is_not_this_mac_and_names_no_agent() {
     let mut here = model(snapshot(Phase::Idle));
-    here.thread = "fix-parser".into();
-    let plan_here = plan(&here, 780.0);
-    assert!(plan_here.note.contains("Codex") && plan_here.note.contains("fix-parser"), "{:?}", plan_here.note);
-    here.computer = "macmini".into();
-    let plan_there = plan(&here, 780.0);
-    assert!(plan_there.note.contains("macmini"), "the computer is told: {:?}", plan_there.note);
     here.thread = "a-very-long-name-of-a-thread-that-goes-on-and-on".into();
-    let cut = plan(&here, 780.0);
-    assert!(cut.note.contains('\u{2026}') && cut.note.contains("macmini"), "a long name is cut and the computer is not: {:?}", cut.note);
+    here.elapsed = Some(std::time::Duration::from_secs(48));
+    let voice_chat = tr!("Voice chat");
+    let plan_here = plan(&here, 780.0);
+    assert_eq!(plan_here.note, format!("{voice_chat} \u{b7} 0:48"));
+    assert!(!plan_here.note.contains("Codex") && !plan_here.note.contains("a-very-long"), "neither the agent nor the Thread is said: {:?}", plan_here.note);
+    here.computer = "macmini".into();
+    assert_eq!(plan(&here, 780.0).note, format!("{voice_chat} \u{b7} macmini \u{b7} 0:48"), "the computer is told where it is not this Mac");
+    here.elapsed = None;
+    assert_eq!(plan(&here, 780.0).note, format!("{voice_chat} \u{b7} macmini"), "and no clock stands before the call has begun");
 }
 
 fn intro(place: crate::voice::turns::Place, hands_free: bool) -> Model {

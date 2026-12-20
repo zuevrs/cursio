@@ -3513,6 +3513,12 @@ pub struct Server {
     attended: bool,
 }
 
+/// What a stream of the door was last told of the tool of the window: whether it was listed (`Server::watch_window`).
+#[derive(Debug)]
+pub struct WindowWatch {
+    told: bool,
+}
+
 /// The pane the environment says this program runs in.
 fn own_pane() -> Option<u32> {
     std::env::var("CURSIO_PANE").ok()?.trim().parse().ok()
@@ -3679,6 +3685,23 @@ impl Server {
         }
         *locked(&self.last_window) = Some(now);
         true
+    }
+
+    /// What one stream of the door says of the tool of the window (`window_moved`): it begins from what the last list that a client was sent showed, so that a grant that came between that list and the
+    /// stream's opening is said at once, and where no list was sent yet from what is so now. Each stream keeps its own, for `check_window_changed` is the one line of the stdio server and says a change
+    /// once to whoever asks first.
+    pub fn watch_window(&self) -> WindowWatch {
+        WindowWatch { told: (*locked(&self.last_window)).unwrap_or_else(|| self.window_listed()) }
+    }
+
+    /// Whether the tool of the window is listed now and was not when `watch` last said so (or began), or the other way round; the watch then holds what is so now. It asks the window each time, and it
+    /// says nothing of any change but this one: the client that is told asks for the list again, and what the list says is what the window says then (`window_listed`).
+    pub fn window_moved(&self, watch: &mut WindowWatch) -> bool {
+        if self.window.is_none() {
+            return false;
+        }
+        let now = self.window_listed();
+        std::mem::replace(&mut watch.told, now) != now
     }
 
     /// The same, as if it were run in this pane (none: in no pane), whatever the environment says.

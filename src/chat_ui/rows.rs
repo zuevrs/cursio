@@ -651,6 +651,12 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
             forget_named(&format!("chat-said-{ix}"));
             forget_named(&format!("msg-row-{ix}"));
         }
+        // A message that a line stands for (the words of a spoken call, `call_fold.rs`) has no row either, and leaves no name behind for a script to press.
+        if matches!((item, slot.shown), (Item::User { .. }, Shown::Hidden)) {
+            for name in ["msg-row", "msg-box", "msg-card", "msg-fold"] {
+                crate::probe::forget_exact(&format!("{name}-{ix}"));
+            }
+        }
         // A thought that has no row (the Thread is set not to show them) leaves no name behind for a script to press.
         if matches!((item, slot.shown), (Item::Thought(_), Shown::Hidden)) {
             for name in ["chat-thought", "chat-thought-chevron", "chat-thought-body", "chat-thought-line"] {

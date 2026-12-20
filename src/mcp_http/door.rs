@@ -3,6 +3,11 @@
 //! Each connection is one request and one answer (`wire::respond` ends it), read on a thread of its own, so that a tool that waits (a pane
 //! that is waited for, a question that a person is asked) holds one connection and nothing else. The tools are the ones `cursio mcp` serves:
 //! the message goes to `mcp::Server::answer`, the same function that serves the stdio server, so every refusal that holds there holds here.
+//!
+//! The one exception is the stream that the protocol lets a client open with a GET for events (`stream_notices`): the door says on it, and only
+//! on it, that its list of tools changed (`notifications/tools/list_changed`), which is how a client that was lent a window after it began, or
+//! had it taken back, asks for the list again without being told by a person. It is asked of who knocks as every request is, it carries no
+//! tool, no answer and no word of what is lent, and it gives a client no right that a call does not already have to be given.
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -13,7 +18,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::access::{Access, Key, Verdict};
-use super::wire::{self, Refused};
+use super::wire::{self, Has, Head, Refused};
 use crate::mcp::ask::Asker;
 use crate::mcp::window::{Lent, held_until};
 use crate::mcp::{Cancel, Options, Runner, Server, Spawner};
@@ -36,8 +41,21 @@ pub const MOST_LIVE: usize = 32;
 /// who knocks (the host, no origin, the key, the bounds of the body, the 32 connections): it only decides when an answer is written.
 pub const HOLD: Duration = Duration::from_secs(50);
 
-/// How often a call that waits looks whether the door was closed and whether the client is still there.
+/// How often a call that waits, and a stream that is open, look whether the door was closed and whether the client is still there.
 const LOOK_EVERY: Duration = Duration::from_millis(100);
+
+/// How many streams of events a door keeps open at once: a client opens one, and one that opens another each time it connects again does not take the places of the calls.
+pub const MOST_STREAMS: usize = 4;
+
+/// How often an open stream asks the window whether it is lent: as often as the stdio server does (`mcp::WINDOW_LOOK_EVERY`), often enough that a client has the tool soon after the person said Go in the
+/// Thread, and seldom enough that the window's process, which is asked nothing else, is not kept busy by every door that is open.
+pub const WATCH_EVERY: Duration = Duration::from_secs(2);
+
+/// How long an open stream says nothing before it says a comment, so that a client that is gone is found out by the write that fails, and a client that waits is told that the door is there.
+const KEEP_ALIVE: Duration = Duration::from_secs(20);
+
+/// What an open stream says when the list of tools changed: the notification that the protocol names, and nothing in it of what changed.
+const LIST_CHANGED: &str = r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#;
 
 /// The hold that a door is given: `HOLD`, or what `CURSIO_DOOR_HOLD_MS` says in milliseconds, for a script that must not wait fifty seconds for a
 /// long question (never over `HOLD` and never under 50 ms). The ONE place that reads the variable, once for the process, as
@@ -129,11 +147,13 @@ pub struct Limits {
     pub most_live: usize,
     /// How long a call waits before it ends with the result that says it is still going (`hold`).
     pub hold: Duration,
+    /// How often an open stream asks the window whether it is lent (`WATCH_EVERY`): never oftener than the door looks at its streams (`LOOK_EVERY`).
+    pub watch_every: Duration,
 }
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { read_within: READ_WITHIN, most_body: MOST_BODY, most_live: MOST_LIVE, hold: hold() }
+        Limits { read_within: READ_WITHIN, most_body: MOST_BODY, most_live: MOST_LIVE, hold: hold(), watch_every: WATCH_EVERY }
     }
 }
 
@@ -160,6 +180,8 @@ struct Shared {
     closed: Arc<AtomicBool>,
     /// How many connections are being served.
     live: AtomicUsize,
+    /// How many of them are streams of events that are open (`MOST_STREAMS`).
+    streams: AtomicUsize,
     /// The calls that are being worked on, by the id the client gave each, to take back one that the client cancels.
     working: Mutex<HashMap<String, Cancel>>,
 }
@@ -316,6 +338,7 @@ pub(crate) fn open_with_window(wish: Wish, runner: Box<dyn Runner>, limits: Limi
     // The window's process knows the Thread by its pane and not by its session, so a connection that this door took and that speaks after the door was shut, and after the window was lent to the
     // Thread's next session, would be given what was lent to that one: the door asks for the window only while it is open (`mcp::window::held_until`).
     let window = window.map(|window| held_until(Arc::clone(&closed), window));
+    // What `initialize` says of `tools.listChanged` is so here: a client that opens the stream of events (`stream_notices`) is told when the list changes, and one that does not asks for the list again.
     let server = Server::new(&options, runner).in_pane(wish.pane).with_asker(wish.asker).with_hold(Some(limits.hold)).with_window(window);
     let shared = Arc::new(Shared {
         server,
@@ -324,6 +347,7 @@ pub(crate) fn open_with_window(wish: Wish, runner: Box<dyn Runner>, limits: Limi
         limits,
         closed,
         live: AtomicUsize::new(0),
+        streams: AtomicUsize::new(0),
         working: Mutex::new(HashMap::new()),
     });
     let listening = Arc::clone(&shared);
@@ -423,9 +447,13 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
     if incoming.head.target != PATH {
         return wire::respond(&mut stream, 404, None, &[], b"");
     }
-    // The tools are asked for by POST. A GET would open a stream that the server speaks on its own; this one never does.
+    // The tools are asked for by POST. A GET that asks for events opens the one stream that the door speaks on by itself (`stream_notices`); any other GET, and any other method, is the
+    // protocol's answer for a server that takes no more: 405, with what it does take.
+    if incoming.head.method == "GET" && asks_for_stream(&incoming.head) {
+        return stream_notices(&mut stream, shared);
+    }
     if incoming.head.method != "POST" {
-        return wire::respond(&mut stream, 405, None, &[("Allow", "POST")], b"");
+        return wire::respond(&mut stream, 405, None, &[("Allow", "GET, POST")], b"");
     }
     let body = match incoming.body(shared.limits.most_body) {
         Ok(body) => body,
@@ -448,6 +476,81 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
         // What was only told to the server, or answered an answer of its own: accepted, with nothing to say.
         None => wire::respond(&mut stream, 202, None, &[], b""),
     }
+}
+
+/// Whether a request asks for a stream of events: it has one `Accept` that lists `text/event-stream` (as the protocol makes a client's GET for the stream do), and not with a weight of nothing. `*/*`
+/// does not ask for one: a program that takes anything (a `curl`) is not made to wait on a stream.
+fn asks_for_stream(head: &Head) -> bool {
+    let Has::One(accept) = head.header("accept") else { return false };
+    accept.split(',').any(|range| {
+        let mut parts = range.split(';');
+        let kind = parts.next().unwrap_or_default().trim();
+        let nothing = parts.any(|parameter| parameter.trim().strip_prefix("q=").is_some_and(|weight| weight.trim().parse::<f32>().is_ok_and(|weight| weight <= 0.0)));
+        kind.eq_ignore_ascii_case("text/event-stream") && !nothing
+    })
+}
+
+/// A stream's place among the `MOST_STREAMS`, given back when this is dropped.
+struct Kept<'a>(&'a Shared);
+
+impl<'a> Kept<'a> {
+    /// A place, or none where `MOST_STREAMS` are open.
+    fn take(shared: &'a Shared) -> Option<Kept<'a>> {
+        if shared.streams.fetch_add(1, Ordering::SeqCst) >= MOST_STREAMS {
+            shared.streams.fetch_sub(1, Ordering::SeqCst);
+            return None;
+        }
+        Some(Kept(shared))
+    }
+}
+
+impl Drop for Kept<'_> {
+    fn drop(&mut self) {
+        self.0.streams.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// The stream of events that a client opens with a GET, for as long as the door is open and the client reads it. The door says on it, and nothing else, that the list of tools changed: the tool of a window
+/// is listed while one is lent to the Thread, so a person's Go, and the person's Stop, change what a client that listed the tools earlier has, and the client is told to ask again. What it is told carries
+/// no tool and no word of the window, and a call that it then makes is asked of the window as any call is (the lease that it is lent under, and the door that must still be open): a stream gives no right.
+/// A door that is shut ends its streams, and says nothing on them after, so a client of a session that is over is told nothing of the next session's grant. A client that hangs up is found out within
+/// `LOOK_EVERY`, and its place is given back.
+fn stream_notices(stream: &mut TcpStream, shared: &Shared) {
+    // A door that was shut is the door of a session that is over (see `serve`).
+    if shared.is_closed() {
+        return wire::respond(stream, 503, None, &[], b"");
+    }
+    let Some(_kept) = Kept::take(shared) else {
+        return wire::respond(stream, 503, None, &[("Retry-After", "5")], b"");
+    };
+    if !wire::open_stream(stream) {
+        return;
+    }
+    let mut watch = shared.server.watch_window();
+    let (mut looked, mut said) = (Instant::now(), Instant::now());
+    loop {
+        std::thread::sleep(LOOK_EVERY);
+        if shared.is_closed() || gone(stream) {
+            break;
+        }
+        if looked.elapsed() >= shared.limits.watch_every {
+            looked = Instant::now();
+            // The window is asked of only while the door is open, and what it says is told only if the door is still open when it is said.
+            if shared.server.window_moved(&mut watch) && !shared.is_closed() {
+                if !wire::event(stream, LIST_CHANGED) {
+                    break;
+                }
+                said = Instant::now();
+            }
+        }
+        if said.elapsed() >= KEEP_ALIVE {
+            if !wire::comment(stream, "keep-alive") {
+                break;
+            }
+            said = Instant::now();
+        }
+    }
+    wire::end_stream(stream);
 }
 
 /// The answer to a message, or to each of a batch of them; none when there is nothing to answer.

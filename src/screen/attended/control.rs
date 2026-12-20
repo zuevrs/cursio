@@ -908,8 +908,9 @@ impl Controller {
                         self.keep_step(&asker.thread, selector, &target, action);
                     }
                     let thread = asker.thread.clone();
+                    let came = after.as_ref().map(|after| after.came());
                     self.announce(match intent {
-                        Intent::Work(action) => Event::Worked { thread, target, kind: action.kind() },
+                        Intent::Work(action) => Event::Worked { thread, target, kind: action.kind(), came },
                         Intent::Point | Intent::Look => {
                             let marked = done.evidence.as_ref().and_then(|evidence| evidence.get("target"));
                             Event::Pointed { thread, target: target.marked_by(marked), frame: request.frame.clone() }

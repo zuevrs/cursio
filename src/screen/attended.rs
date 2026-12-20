@@ -245,7 +245,7 @@ pub use ears::{Ears, Hearing, Told, thread_name};
 pub use lease::{Ended, Pause};
 pub use link::{Door, Mac, Picked};
 pub use live::{AgentPort, Consent, Live, PausedBy, Peek, Platform, Standing, live};
-pub use route::{Event, Rect, Target};
+pub use route::{Came, Event, Rect, Target};
 pub use state::{Asking, Doing, Lent, State};
 
 /// The version of the boundary, the `v` of every request and reply.

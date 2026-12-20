@@ -24,6 +24,15 @@ pub(super) const MOST_KEPT: usize = 64;
 /// What a telling again of the session takes through it: the agent and the session that the messages were said to, and the places of the ones that were said into a call.
 pub(crate) type Through = (String, Option<String>, Vec<usize>);
 
+/// One turn of a call, as its transcript shows it (`spoken_exchanges_in`): what was said and the last words of the agent's after it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Exchange {
+    /// The message that the call handed to the Thread.
+    pub said: String,
+    /// The last of the agent's words before the person's next message, where it has said any.
+    pub reply: Option<String>,
+}
+
 impl ChatLog {
     /// Notes that the messages that stand at `places` were said into a call. A place is a number among the messages of the person's that the agent has been told, from 1, counted as
     /// `send_policy::Shown::users` counts them: the row that the window put for what was said before the agent was up is not one of them. A place that no row stands at is let be.
@@ -68,6 +77,34 @@ impl ChatLog {
             return None;
         }
         (from..self.items.len()).find(|&at| matches!(self.items.get(at), Some(Item::User { .. })) && self.is_spoken_in(at, call))
+    }
+
+    /// What the call with the number `call` said, from the row `from` on, and what the agent answered to each, in order: a message that the call handed over (by the rule of `first_spoken_row_in`: a
+    /// typed message and one that another call or none said are not of it) and the last of the agent's words before the person's next message, whoever's. A message that was said and has no words of
+    /// the agent's after it yet has none. It reads the rows and keeps nothing, so the transcript of a call is what the Thread shows and goes where the Thread's rows go.
+    pub(crate) fn spoken_exchanges_in(&self, call: u64, from: usize) -> Vec<Exchange> {
+        let mut found: Vec<Exchange> = Vec::new();
+        if self.spoken_in.is_empty() {
+            return found;
+        }
+        let mut ours = false;
+        for at in from..self.items.len() {
+            match self.items.get(at) {
+                Some(Item::User { text, .. }) => {
+                    ours = self.is_spoken_in(at, call);
+                    if ours {
+                        found.push(Exchange { said: text.clone(), reply: None });
+                    }
+                }
+                Some(Item::Said(words)) if ours => {
+                    if let Some(last) = found.last_mut() {
+                        last.reply = Some(words.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+        found
     }
 
     /// Whether the row at `at` is of a message that the call with the number `call` said.

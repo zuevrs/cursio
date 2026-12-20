@@ -627,6 +627,7 @@ mod call_strip;
 mod call_gear;
 mod call_screen;
 mod call_field;
+mod call_fold;
 mod voice_call;
 pub(crate) use voice_call::voice_agent_of;
 // What one reply that was written for several Threads asks of this Thread, and the one way it is handed over (`reply_group`, `workspace/reply_sheet.rs`).
@@ -1978,12 +1979,18 @@ pub struct ChatView {
     call_focus_pending: bool,
     /// The explanation before a first call is open: it is behind a press on `Details`, and one row without it.
     call_details: bool,
+    /// The transcript of the conversation that is on is open under the head: it is behind a press on the picture of lines, and one row without it (`call_strip::lines`).
+    call_transcript: bool,
     /// What the gear of the strip is drawn from, while a conversation that has begun is on (`call_gear`).
     call_gear: Option<crate::call_panel::Gear>,
     /// Where the words of the conversation that is on can begin: after the row that the Thread ended with when the conversation began (`Some(None)`: it had none), named so that it is still that row
     /// when others are put in before it. The text begins at the first message that the conversation itself said after it (what an earlier conversation said and the agent told late is not it).
     /// None where no conversation that has begun is tied to this Thread (`call_text_row`).
     call_from: Option<Option<crate::chat::filed_rows::RowId>>,
+    /// The numbers of the items that the list was last set without, because a line stands for them: the words of a spoken call (`call_fold.rs`, `ChatLog::call_talk`). None in a Thread that has no call.
+    talk: Vec<usize>,
+    /// The calls whose words the person asked for among the rows, which are not left out for as long as the Thread is open.
+    call_shown: Vec<u64>,
     /// When the words of the field last changed: a Backspace on the empty field that comes at once after the one that emptied it is the repeat of that held key, and does not
     /// take a chip off the row (`take_back_chip`).
     last_typed: Option<Instant>,
@@ -2687,7 +2694,9 @@ impl ChatView {
         let folder = if local { terminal.read(cx).cwd.clone() } else { None };
         let (tools_level, tools, plain_tools) = initial_chat_tools(folder.as_deref(), &who);
         let history = terminal.read(cx).chat().map_or(0, |log| log.history);
-        let slots = terminal.read(cx).chat().map(|log| slots_hiding(hide_calls, thought_rows, calls, history, &log.items, &heads, &tree, 0, &[], None)).unwrap_or_default();
+        // A Thread that is made over a conversation that has spoken calls in it has their words behind the lines that stand for them from the first frame (`call_fold.rs`): only a call that ended has such a line yet.
+        let talk = terminal.read(cx).chat().map(|log| log.call_talk(None, &[])).unwrap_or_default();
+        let slots = terminal.read(cx).chat().map(|log| slots_hiding_talk(hide_calls, thought_rows, calls, history, &log.items, &heads, &tree, &talk, 0, &[], None)).unwrap_or_default();
         let sigs = terminal.read(cx).chat().map(|log| signatures_from_with_tree(log, &slots, from, &tree)).unwrap_or_default();
         let render_summary = terminal.read(cx).chat().map(|log| RenderSummary::compute(log, &tree)).unwrap_or_default();
         let said_blocks = SaidCache::default();
@@ -2955,8 +2964,11 @@ impl ChatView {
             call_field: None,
             call_focus_pending: false,
             call_details: false,
+            call_transcript: false,
             call_gear: None,
             call_from: None,
+            talk,
+            call_shown: Vec::new(),
             last_typed: None,
             field_as_text: false,
             fold_refused: false,

@@ -30,7 +30,7 @@ fn pointed_in(thread: &str, frame: Option<&str>, target: &attended::Target) -> a
 }
 
 fn worked(thread: &str) -> attended::Event {
-    attended::Event::Worked { thread: thread.to_string(), target: save(on_save()), kind: "click" }
+    attended::Event::Worked { thread: thread.to_string(), target: save(on_save()), kind: "click", came: None }
 }
 
 fn lent(thread: &str, authority: Authority) -> attended::Event {
@@ -97,10 +97,26 @@ fn a_step_the_platform_confirmed_is_told_with_what_it_was_done_to_and_its_ring_s
     told.hear(&pointed_in(THREAD, Some("f1"), &save(on_save())));
     told.hear(&worked(THREAD));
     let shown = told.voice();
-    assert_eq!(shown.done, Some(ui::Done { label: "Save".to_string(), action: "click".to_string() }));
+    assert_eq!(shown.done, Some(ui::Done { label: "Save".to_string(), action: "click".to_string(), came: None }));
     assert_eq!(shown.ring.map(|ring| (ring.place, ring.doing)), Some((ui::Rect::new(0.25, 0.25, 0.25, 0.25), false)), "the element that was worked stays rung on the picture");
     assert!(told.strip.live().is_some_and(|live| live.marking.is_none()), "the panels over the screen ring nothing: the step was taken");
     assert!(shown.frame.is_some(), "what the agent saw is still what it saw");
+}
+
+/// A step that was carried out and a step that did something are told apart to the person: what the window came to after the step goes along with it, as the controller said it.
+#[test]
+fn what_the_window_came_to_after_a_step_goes_along_with_it_to_the_strip() {
+    let came = [
+        (attended::Came::Changed, ui::Came::Changed),
+        (attended::Came::Unchanged, ui::Came::Unchanged),
+        (attended::Came::Gone, ui::Came::Gone),
+        (attended::Came::Unseen, ui::Came::Unseen),
+    ];
+    for (said, shown) in came {
+        let mut told = Told::going(THREAD);
+        told.hear(&attended::Event::Worked { thread: THREAD.to_string(), target: save(on_save()), kind: "click", came: Some(said) });
+        assert_eq!(told.voice().done, Some(ui::Done { label: "Save".to_string(), action: "click".to_string(), came: Some(shown) }), "{said:?}");
+    }
 }
 
 #[test]
@@ -109,9 +125,9 @@ fn a_step_taken_on_another_element_than_the_one_rung_takes_the_ring_off() {
     told.strip.apply(ui::Event::Seen(picture("f1")));
     told.hear(&pointed_in(THREAD, Some("f1"), &save(on_save())));
     let cancel = attended::Target { role: "AXButton".to_string(), name: "Cancel".to_string(), secure: false, rect: Some(attended::Rect { x: 300.0, y: 150.0, w: 100.0, h: 50.0 }) };
-    told.hear(&attended::Event::Worked { thread: THREAD.to_string(), target: cancel, kind: "click" });
+    told.hear(&attended::Event::Worked { thread: THREAD.to_string(), target: cancel, kind: "click", came: None });
     let shown = told.voice();
-    assert_eq!(shown.done, Some(ui::Done { label: "Cancel".to_string(), action: "click".to_string() }));
+    assert_eq!(shown.done, Some(ui::Done { label: "Cancel".to_string(), action: "click".to_string(), came: None }));
     assert_eq!(shown.ring, None, "the window changed under the ring: it points at what is not the step");
 }
 

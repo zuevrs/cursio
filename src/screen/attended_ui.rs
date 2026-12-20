@@ -30,7 +30,7 @@ use std::sync::Arc;
 mod voice;
 // What the Thread's window reads of a share: a build without the window has no reader for most of it.
 #[allow(unused_imports)]
-pub use voice::{Command, Done, Frame, Phase, Ring, Voice, command, voice};
+pub use voice::{Came, Command, Done, Frame, Phase, Ring, Voice, command, voice};
 
 /// The version of the boundary that [`handle`] speaks.
 pub const VERSION: u64 = 1;

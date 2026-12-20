@@ -624,6 +624,7 @@ mod page_keys;
 mod jump_glide;
 mod jump_inset;
 mod call_end_row;
+mod call_fold;
 mod thread_rubber_band;
 mod reflow_ease;
 // The scenes a Thread lives through, drawn frame by frame, and what the detector of a flash says of each (`flash_frames`).

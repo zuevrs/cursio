@@ -53,7 +53,7 @@ fn pointed(thread: &str, target: &attended::Target) -> attended::Event {
 }
 
 fn worked(thread: &str, target: &attended::Target) -> attended::Event {
-    attended::Event::Worked { thread: thread.to_string(), target: target.clone(), kind: "click" }
+    attended::Event::Worked { thread: thread.to_string(), target: target.clone(), kind: "click", came: None }
 }
 
 fn held(thread: &str, why: attended::Pause) -> attended::Event {

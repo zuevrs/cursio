@@ -30,6 +30,17 @@ pub struct Done {
     pub label: String,
     /// What was done to it (`press`, `type`, ...).
     pub action: String,
+    /// What the look at the window after the step came to, where one was made: a step that was carried out is not yet a step that did something, and only this says which it was.
+    pub came: Option<Came>,
+}
+
+/// What the window came to after a step, as the person is told (`attended::Came` is what the controller says).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Came {
+    Changed,
+    Unchanged,
+    Gone,
+    Unseen,
 }
 
 /// A ring over the picture shown: the element that the agent points at or is about to work.

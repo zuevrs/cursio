@@ -124,6 +124,11 @@ pub(super) fn plan(snapshot: &Snapshot, gear: &Gear) -> Vec<Row> {
         },
         Row::Rule,
     ];
+    // The pause is a row here and no picture of the strip, which holds the four that a person needs at hand (the microphone, this gear, the transcript and the end): it is there where the
+    // conversation can be paused (`call_strip::pausable`), and a click on it asks the window as the strip's own press did.
+    if super::call_strip::pausable(snapshot) {
+        rows.push(Row::Choice(action("pause", tr!("Pause").to_string(), true, None, CallPanelEvent::Pause)));
+    }
     rows.push(Row::Choice(action(
         "hear",
         tr!("Hear the voice").to_string(),

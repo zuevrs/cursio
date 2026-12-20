@@ -1,11 +1,11 @@
 //! What the tests of the door share: a runner that runs nothing, a door with it, and a small client that speaks the transport the way the
 //! agent's client does (one request on a connection, the answer read to its end).
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -215,6 +215,98 @@ pub(super) fn post_within(door: &Door, message: &Value, wait: Duration) -> Said 
     let mut stream = connect(door);
     stream.write_all(&request("POST", "/mcp", &usual(door), &message.to_string())).unwrap();
     read_answer_within(&mut stream, wait)
+}
+
+/// A stream of events that a client opened with a GET: the head that came with it, and then what the door says on it, one event at a time. The connection is the client's own, read as it comes and not to its
+/// end (a stream that is open has none), and it is let go of when this is dropped, which is how a client hangs up.
+pub(super) struct Stream {
+    reader: BufReader<TcpStream>,
+    pub(super) status: u16,
+    /// The headers of the answer, names in lower case.
+    pub(super) headers: Vec<(String, String)>,
+    /// The line that has come in part.
+    line: String,
+    /// The `data` lines of the event that is being read.
+    data: Vec<String>,
+    /// Whether the door ended the stream (its end of file came).
+    pub(super) ended: bool,
+}
+
+impl Stream {
+    pub(super) fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(have, _)| have == name).map(|(_, value)| value.as_str())
+    }
+
+    /// The next event that the door says, as the JSON-RPC message in it: none where `wait` goes by with no event, and none where the stream ends (`ended`). Comments are read, and are no events.
+    pub(super) fn next_event(&mut self, wait: Duration) -> Option<Value> {
+        let until = Instant::now() + wait;
+        loop {
+            let left = until.checked_duration_since(Instant::now()).filter(|left| !left.is_zero())?;
+            let _ = self.reader.get_ref().set_read_timeout(Some(left));
+            match self.reader.read_line(&mut self.line) {
+                Ok(0) => {
+                    self.ended = true;
+                    return None;
+                }
+                Ok(_) if self.line.ends_with('\n') => {
+                    let line = std::mem::take(&mut self.line);
+                    let line = line.trim_end_matches(['\r', '\n']);
+                    if line.is_empty() {
+                        // The blank line ends an event; after a comment it ends nothing.
+                        if self.data.is_empty() {
+                            continue;
+                        }
+                        let data = std::mem::take(&mut self.data).join("\n");
+                        return Some(serde_json::from_str(&data).unwrap_or_else(|error| panic!("an event that is not JSON ({error}): {data:?}")));
+                    }
+                    if let Some(data) = line.strip_prefix("data:") {
+                        self.data.push(data.trim_start().to_string());
+                    }
+                }
+                // A part of a line: the rest of it comes.
+                Ok(_) => {}
+                Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => return None,
+                Err(_) => {
+                    self.ended = true;
+                    return None;
+                }
+            }
+        }
+    }
+}
+
+/// Sends a GET with these headers and reads the head of the answer. Where the answer is a stream the door goes on speaking on it (`next_event`); where it is a refusal its `status` and its `headers` are all
+/// that there is to read.
+pub(super) fn stream_with(door: &Door, headers: &[(String, String)]) -> Stream {
+    let mut stream = connect(door);
+    stream.write_all(&request("GET", "/mcp", headers, "")).unwrap();
+    // A door that turns a client away lets go of it with a reset, and a Mac refuses to set an option on a socket that is reset: what is then read is nothing, which is `status` 0.
+    let _ = stream.set_read_timeout(Some(crate::testkit::slack_for(Duration::from_secs(15))));
+    let mut reader = BufReader::new(stream);
+    let mut lines = Vec::new();
+    loop {
+        let mut line = String::new();
+        match reader.read_line(&mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {
+                let line = line.trim_end().to_string();
+                if line.is_empty() {
+                    break;
+                }
+                lines.push(line);
+            }
+        }
+    }
+    let status = lines.first().and_then(|line| line.split(' ').nth(1)).and_then(|word| word.parse().ok()).unwrap_or(0);
+    let headers = lines.iter().skip(1).filter_map(|line| line.split_once(':')).map(|(name, value)| (name.trim().to_ascii_lowercase(), value.trim().to_string())).collect();
+    Stream { reader, status, headers, line: String::new(), data: Vec::new(), ended: false }
+}
+
+/// A GET for the stream of events, as the agent's client makes it: the name, the key, and `Accept` for what the protocol says it lists.
+pub(super) fn open_stream(door: &Door) -> Stream {
+    let mut headers = usual(door);
+    headers.push(("Accept".to_string(), "text/event-stream".to_string()));
+    stream_with(door, &headers)
 }
 
 /// The answer to a request, as JSON.

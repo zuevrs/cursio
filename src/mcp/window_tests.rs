@@ -565,6 +565,27 @@ fn a_change_of_what_is_lent_is_told_once_and_only_to_a_client_that_was_sent_a_li
     assert!(server.check_window_changed(), "lent again");
 }
 
+#[test]
+fn each_stream_of_the_door_is_told_of_a_change_once_and_apart_from_the_others_and_from_the_stdio_line() {
+    let stand = Stand::new(false, Ok(looked()));
+    let server = server_of(&stand);
+    // A list was sent while nothing was lent: a stream begins from that.
+    assert!(!listed_names(&server).iter().any(|name| name == window::NAME));
+    let (mut first, mut second) = (server.watch_window(), server.watch_window());
+    assert!(!server.window_moved(&mut first), "nothing changed");
+    stand.lend(true);
+    assert!(server.window_moved(&mut first), "lent after the stream opened");
+    assert!(!server.window_moved(&mut first), "told once");
+    assert!(server.window_moved(&mut second), "the other stream has its own: it was not told by the first");
+    assert!(server.check_window_changed(), "and the one line of the stdio server is not used up by the streams");
+    // A client listed the tools while the window was lent, it was taken back, and only then did its stream open: it is told what its list lacks.
+    assert!(listed_names(&server).iter().any(|name| name == window::NAME));
+    stand.lend(false);
+    let mut late = server.watch_window();
+    assert!(server.window_moved(&mut late), "a grant taken back between the last list and the stream is told as the stream begins");
+    assert!(!server.window_moved(&mut late), "once");
+}
+
 /// What a server wrote, as a test reads it.
 #[derive(Clone, Default)]
 struct Sink(Arc<Mutex<Vec<u8>>>);

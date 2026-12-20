@@ -37,9 +37,10 @@
 //!                     shape), read again at each look at them, so that the file may change between the card and the press; `recall off` is no notes
 //! callgear [PHASE] [nogear]   the strip of a spoken conversation put into the Thread in front, with the gear that a conversation gives it (or without, `nogear`), for a script cannot hold
 //!                     the conversation, which needs a microphone (an offscreen build): PHASE is `ready`, `speaking` or `paused`, or `off`, which puts the strip away as the end of a conversation does.
-//!                     The rows of the gear's menu then ask a window that has no conversation, which does nothing; `ctl call-settings` opens the menu and `key escape` puts it away. The text of
-//!                     the conversation (`ctl call-text`) is the first message that the conversation itself said, after the last row that the Thread had when the strip was first put, and the press
-//!                     goes to it and back; a script cannot say one by voice, so there the press moves nothing, and only the way back to the latest works, where the Thread is away from it
+//!                     The rows of the gear's menu then ask a window that has no conversation, which does nothing; `ctl call-settings` opens the menu and `key escape` puts it away. The transcript
+//!                     of the conversation (`ctl call-text`) opens under the head and shuts again with a second press; it holds what the conversation itself said after the last row that the Thread
+//!                     had when the strip was first put, and `ctl call-text-show` (offered while it is open) takes the Thread to the first of it; a script cannot say one by voice, so there the
+//!                     transcript says that nothing was said (`chat-call-empty`) and `call-text-show` is not offered
 //! callend 192 3 5     the line that a spoken conversation leaves in the Thread in front when it ends (3:12, three messages said in it, the first of them the fifth message of the person's
 //!                     in the Thread), put as its end puts it, for a script cannot hold the conversation, which needs a microphone (an offscreen build); `callend 65 0` is one that said
 //!                     nothing, and `callend 192 3` one that has no message to go back to (the button of its words is not there, as where a Thread was told again)
@@ -49,7 +50,7 @@
 //!                     Thread's bar is drawn and a Go is answered as the station answers it; `share_stand_in.rs` has the rest of what follows
 //! shareevent paused typing   what the lease would say, one event to a line: `granted [X Y W H]`, `moved X Y W H`, `paused person|typing|speaking|away|changed|agent`, `resumed`,
 //!                     `reach look|work`, `marked X Y W H LABEL SAYS [doing]`, `unmarked`, `asks ID KIND LABEL ACTION X Y W H`, `unasked ID`, `listening yes|no`, `ended window_gone`,
-//!                     and for the Voice screen `seen ID [X Y W H]`, `pointed ID X Y W H LABEL SAYS [doing]`, `worked LABEL ACTION`
+//!                     and for the Voice screen `seen ID [X Y W H]`, `pointed ID X Y W H LABEL SAYS [doing]`, `worked LABEL ACTION [changed|unchanged|gone|unseen]`
 //! sharepress pause    a press of the strip, as its own button makes it: `pause`, `resume`, `stop`, `escape`, `allow ID`, `refuse ID`, `listen yes|no`
 //! sharepanel strip /tmp/s.png [backdrop]   a picture of the panel of the strip, or of the marks (`marks`), while a share goes on, drawn as `qtermshot` draws the quick terminal's
 //! sharelog /tmp/l.txt   what the person's presses asked of the controller of the run, a line to a request, oldest first

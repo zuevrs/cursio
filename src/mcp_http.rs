@@ -6,7 +6,8 @@
 //!
 //! This is the other way. A Thread that runs such an agent opens ONE door for itself, hosted by the program that runs the Thread
 //! (`cursio acp`): a listener on the loopback address of this computer, on a port the system picks, that speaks the MCP "streamable HTTP"
-//! transport (one POST with a JSON-RPC message, one JSON answer, `202` for what is only told to the server). The tools are the very ones
+//! transport (one POST with a JSON-RPC message, one JSON answer, `202` for what is only told to the server; and the one stream of events that a
+//! GET opens, on which the door says, and says nothing else, that its list of tools changed). The tools are the very ones
 //! that `cursio mcp` serves: the message goes to `mcp::Server::answer`, so every refusal of the stdio server holds here (the tools that type
 //! into, answer or end the pane that the Thread is in; the session server's cap on a helper's power, which the commands that run a tool
 //! meet as ever; the level of tools the person set, which decides whether there is a door at all).

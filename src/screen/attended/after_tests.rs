@@ -4,7 +4,7 @@
 
 use super::fake::{Element, Fake};
 use super::rig::Rig;
-use super::{Authority, Event, Grant};
+use super::{Authority, Came, Event, Grant};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -224,6 +224,39 @@ fn the_look_after_a_step_is_not_a_look_of_the_agents_and_is_not_counted_or_annou
     assert_eq!(after.trees, before.trees, "no tree was given to the agent by it: what the adapter reads of it is not given on");
     let looked = rig.told().iter().filter(|event| matches!(event, Event::Looked { .. })).count();
     assert_eq!(looked, 1, "only the look that the agent asked for is told to the person");
+}
+
+/// What the person was told that the steps came to, oldest first: the word of the `Worked` event that the strip shows.
+fn came_of(rig: &Rig) -> Vec<Option<Came>> {
+    rig.told()
+        .iter()
+        .filter_map(|event| match event {
+            Event::Worked { came, .. } => Some(*came),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_person_is_told_what_a_step_came_to_by_the_same_word_that_the_agent_gets() {
+    let (rig, grant, frame) = lent(Fake::new("Fixture"));
+    saying_saved_after_a_press(&rig);
+    assert_eq!(status(&rig.click(THREAD, &grant, &frame, "Save")), "changed");
+    assert_eq!(came_of(&rig), [Some(Came::Changed)]);
+    let (rig, grant, frame) = lent(Fake::new("Fixture"));
+    assert_eq!(status(&rig.click(THREAD, &grant, &frame, "Save")), "unchanged");
+    assert_eq!(came_of(&rig), [Some(Came::Unchanged)], "a press that did nothing is not told as one that did");
+    let (rig, grant, frame) = lent(Fake::new("Fixture"));
+    let fake = rig.fake.clone();
+    rig.fake.after("act", move || fake.close());
+    assert_eq!(status(&rig.click(THREAD, &grant, &frame, "Save")), "gone");
+    assert_eq!(came_of(&rig), [Some(Came::Gone)]);
+    // Where nothing is looked at after a step, nothing is said of what it came to.
+    let rig = Rig::new();
+    let grant = rig.grant_for(THREAD, Authority::Do, 600_000);
+    let frame = rig.look(THREAD, &grant)["frame"].clone();
+    assert_eq!(rig.click(THREAD, &grant, &frame, "Save")["ok"], true);
+    assert_eq!(came_of(&rig), [None]);
 }
 
 #[test]

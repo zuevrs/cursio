@@ -3,12 +3,14 @@
 //! after. No real agent is run here: this is its traffic, written down.
 //!
 //! The order is `POST initialize` (protocol 2025-11-25), `POST notifications/initialized`, then `GET /mcp` with the key, to open the stream that
-//! a server may speak on by itself, and then `POST tools/list`. The door answers that GET `405` with `Allow: POST`, which the client's own rules
-//! read as "this server has no stream" and go on. So the `405` is the door's answer on purpose and must never become an event stream.
+//! a server may speak on by itself, and then `POST tools/list`. The door used to answer that GET `405` with `Allow: POST`, which the client's own
+//! rules read as "this server has no stream" and go on; it now opens the stream (`200`, `text/event-stream`), the one way that it can tell a client
+//! that its list of tools changed when a window was lent or taken back, and the `405` stays for a GET that does not ask for one. What the client
+//! does after the GET goes on as it did: the stream holds up nothing.
 
 use serde_json::{Value, json};
 
-use super::kit::{door, post, raw, request, usual};
+use super::kit::{door, post, raw, request, stream_with, usual};
 use crate::mcp_http::Wish;
 
 fn wish() -> Wish {
@@ -31,8 +33,10 @@ fn dsh_headers(door: &crate::mcp_http::Door, accept: &str) -> Vec<(String, Strin
     headers
 }
 
+// MENDED TO THE NEW FACT: the GET of the client was answered 405 on purpose and was never to become an event stream. It is now answered with the stream, so that a client that was lent a window after it
+// began is told that its list changed; what the client does after it is what this test has always pinned.
 #[test]
-fn what_dsh_sends_is_taken_in_the_order_it_sends_it_and_the_405_of_its_get_is_not_the_end_of_it() {
+fn what_dsh_sends_is_taken_in_the_order_it_sends_it_and_the_stream_that_its_get_opens_holds_up_nothing() {
     let Some((door, _)) = door(wish()) else { return };
     let post_headers = dsh_headers(&door, "application/json, text/event-stream");
     let say = |body: Value, headers: &[(String, String)]| raw(&door, &request("POST", "/mcp", headers, &body.to_string()));
@@ -56,15 +60,14 @@ fn what_dsh_sends_is_taken_in_the_order_it_sends_it_and_the_405_of_its_get_is_no
     let up = say(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}), &post_headers);
     assert_eq!((up.status, up.body.as_str()), (202, ""), "{up:?}");
 
-    // 3. the GET that asks for a stream that the server could speak on by itself: refused, in the one way that the client goes on after.
+    // 3. the GET that asks for a stream that the server speaks on by itself: opened, with no length (it ends when the connection does), and kept open.
     let get_headers = dsh_headers(&door, "text/event-stream");
-    let stream = raw(&door, &request("GET", "/mcp", &get_headers, ""));
-    assert_eq!(stream.status, 405, "{stream:?}");
-    assert_eq!(stream.header("allow"), Some("POST"), "{stream:?}");
-    assert!(stream.header("content-type").is_none_or(|kind| !kind.contains("event-stream")), "never a stream: {stream:?}");
-    assert!(stream.body.is_empty(), "{stream:?}");
+    let stream = stream_with(&door, &get_headers);
+    assert_eq!(stream.status, 200, "{:?}", stream.headers);
+    assert_eq!(stream.header("content-type"), Some("text/event-stream"), "{:?}", stream.headers);
+    assert!(stream.header("content-length").is_none(), "{:?}", stream.headers);
 
-    // 4. and the tools are listed after it, on a door that was not harmed by the refusal.
+    // 4. and the tools are listed after it, on a connection of its own while the stream is open: nothing was held up.
     let list = say(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &post_headers);
     assert_eq!(list.status, 200, "{list:?}");
     let tools = list.json();
@@ -72,18 +75,26 @@ fn what_dsh_sends_is_taken_in_the_order_it_sends_it_and_the_405_of_its_get_is_no
     assert!(names.contains(&"pane_list"), "{names:?}");
 }
 
+// MENDED TO THE NEW FACT: the door answered every GET with the key 405 and `Allow: POST`, whatever it accepted. A GET that lists `text/event-stream` among what it accepts now opens the stream; every
+// other GET is still 405, and says what the door takes now (`Allow: GET, POST`).
 #[test]
-fn a_get_with_the_key_is_405_with_allow_post_whatever_it_accepts_and_the_door_never_opens_a_stream() {
+fn a_get_with_the_key_opens_the_stream_only_when_it_asks_for_one_and_any_other_is_405_with_what_the_door_takes() {
     let Some((door, _)) = door(wish()) else { return };
-    for accept in ["text/event-stream", "application/json, text/event-stream", "*/*"] {
-        let said = raw(&door, &request("GET", "/mcp", &dsh_headers(&door, accept), ""));
-        assert_eq!(said.status, 405, "{accept}: {said:?}");
-        assert_eq!(said.header("allow"), Some("POST"), "{accept}: {said:?}");
-        assert!(said.header("content-type").is_none_or(|kind| !kind.contains("event-stream")), "{accept}: {said:?}");
-        // The answer ends the connection: a stream that is held open would never be read to its end.
-        assert!(said.body.is_empty(), "{accept}: {said:?}");
+    let mut open = Vec::new();
+    for accept in ["text/event-stream", "application/json, text/event-stream", "TEXT/EVENT-STREAM;q=0.5"] {
+        let stream = stream_with(&door, &dsh_headers(&door, accept));
+        assert_eq!(stream.status, 200, "{accept}: {:?}", stream.headers);
+        assert_eq!(stream.header("content-type"), Some("text/event-stream"), "{accept}: {:?}", stream.headers);
+        open.push(stream);
     }
-    // The refusal is no harm to the door: a call after it is taken as before.
+    // What does not ask for one: a program that takes anything (a `curl` is not to wait on a stream), a type that is no stream, a stream that is said to be unwanted, and a page.
+    for accept in ["*/*", "application/json", "text/event-stream;q=0", "text/html"] {
+        let said = stream_with(&door, &dsh_headers(&door, accept));
+        assert_eq!(said.status, 405, "{accept}: {:?}", said.headers);
+        assert_eq!(said.header("allow"), Some("GET, POST"), "{accept}: {:?}", said.headers);
+        assert!(said.header("content-type").is_none_or(|kind| !kind.contains("event-stream")), "{accept}: {:?}", said.headers);
+    }
+    // The streams that are open and the refusals are no harm to the door: a call after them is taken as before.
     let said = post(&door, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
     assert_eq!(said.status, 200, "{said:?}");
 }

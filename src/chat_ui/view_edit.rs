@@ -520,11 +520,11 @@ impl ChatView {
     }
 
     /// The last message of the person that can be edited where it stands now (`edit_box::editable`, the condition of the arrow back under it): none where the agent is down or at work,
-    /// or where nothing was said that can be taken back.
+    /// or where nothing was said that can be taken back. A message that a line stands for (the words of a spoken call, `call_fold.rs`) has no row to open a box in, so it is not one of them.
     pub(super) fn last_editable(&self, cx: &App) -> Option<usize> {
         let log = self.terminal.read(cx).chat()?;
         let now = chat_msgs::Now::of(log);
-        log.items.iter().rposition(|item| edit_box::editable(item, &now))
+        log.items.iter().enumerate().rposition(|(at, item)| self.talk.binary_search(&at).is_err() && edit_box::editable(item, &now))
     }
 
     /// Escape twice on the empty field of a Thread whose agent has no window of its own to go back with (the double Escape of Claude Code and of Cursor): the last message of the

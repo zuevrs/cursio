@@ -162,6 +162,32 @@ fn the_voice_is_heard_only_when_it_can_be_and_the_row_says_why_not() {
 }
 
 #[test]
+fn the_pause_is_a_row_of_the_menu_where_the_call_can_be_paused_and_nowhere_else() {
+    // The strip holds four pictures and none of them is the pause; the menu is where it is asked, and it asks the window as the strip's own press did.
+    for (phase, mode, offered) in [
+        (Phase::Speaking, Mode::PushToTalk, true),
+        (Phase::Waiting, Mode::PushToTalk, true),
+        (Phase::Pending, Mode::HandsFree, true),
+        (Phase::Idle, Mode::HandsFree, true),
+        (Phase::Idle, Mode::PushToTalk, false),
+        (Phase::Listening, Mode::PushToTalk, false),
+        (Phase::Editing, Mode::HandsFree, false),
+        (Phase::Paused(Pause::Person), Mode::HandsFree, false),
+        (Phase::Ended(End::Person), Mode::HandsFree, false),
+    ] {
+        let rows = plan(&snapshot(phase, mode), &gear());
+        let pause = rows.iter().find_map(|row| match row {
+            Row::Choice(choice) if choice.name == "pause" => Some(choice),
+            _ => None,
+        });
+        assert_eq!(pause.is_some(), offered, "{phase:?} {mode:?}");
+        if let Some(pause) = pause {
+            assert_eq!((pause.event.clone(), pause.enabled, pause.ticked), (CallPanelEvent::Pause, true, None), "{phase:?} {mode:?}: a row that acts, with no mark");
+        }
+    }
+}
+
+#[test]
 fn a_row_asks_the_window_for_what_it_says_and_for_nothing_else() {
     let rows = plan(&snapshot(Phase::Idle, Mode::PushToTalk), &gear());
     let asked = |name: &str, of: &str| list(&rows, of).iter().find(|choice| choice.name == name).unwrap_or_else(|| panic!("{name}")).event.clone();

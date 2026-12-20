@@ -59,17 +59,33 @@ pub(super) fn access_of(voice: &share::Voice) -> Access {
     Access { words: words.to_string(), dot }
 }
 
-/// What a step that the platform confirmed says, in the words of what was done to what.
+/// What a step that the platform confirmed says, in the words of what was done to what, and then what the window came to after it where it was looked at: a step that was carried out is not
+/// yet a step that did something, and a window that changed says nothing more than the step does.
 pub(super) fn done_words(done: &share::Done) -> String {
     let label = done.label.trim();
     let what = if label.is_empty() { tr!("an element").to_string() } else { label.to_string() };
-    match done.action.as_str() {
+    let said = match done.action.as_str() {
         "click" | "press" => tr_f!("Clicked {what}", what = what),
         "type" => tr_f!("Typed in {what}", what = what),
         "key" => tr_f!("Pressed a key in {what}", what = what),
         "scroll" => tr_f!("Scrolled {what}", what = what),
         "focus" => tr_f!("Focused {what}", what = what),
         other => tr_f!("Did {action} on {what}", action = other, what = what),
+    };
+    match done.came {
+        None | Some(share::Came::Changed) => said,
+        Some(share::Came::Unchanged) => format!("{said} \u{b7} {}", tr!("the window did not change")),
+        Some(share::Came::Gone) => format!("{said} \u{b7} {}", tr!("the window is gone")),
+        Some(share::Came::Unseen) => format!("{said} \u{b7} {}", tr!("not checked afterwards")),
+    }
+}
+
+/// The picture before the words of a step: a check where the step is known to have done something (or where nothing was looked at after it, as before), and the sign of a fact where the window
+/// did not change, is gone, or could not be seen: those are no check.
+fn done_glyph(done: &share::Done) -> &'static str {
+    match done.came {
+        None | Some(share::Came::Changed) => assets::CHECK,
+        Some(share::Came::Unchanged | share::Came::Gone | share::Came::Unseen) => assets::INFORMATION_CIRCLE,
     }
 }
 
@@ -343,7 +359,7 @@ impl ChatView {
                 .gap(px(S2))
                 .text_size(px(THREAD_META))
                 .text_color(dim)
-                .child(glyph(assets::CHECK, crate::controls::ICON_SMALL, dim))
+                .child(glyph(done_glyph(done), crate::controls::ICON_SMALL, dim))
                 .child(SharedString::from(done_words(done)));
             middle = middle.child(named(line, || "voice-done".to_string()));
         }

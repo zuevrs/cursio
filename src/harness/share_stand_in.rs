@@ -12,7 +12,8 @@
 //! `asks ID KIND LABEL ACTION X Y W H` (KIND is `target`, `send`, `delete`, `permission`, `payment`, `password`, `protected` or `work`), `unasked ID`, `listening yes|no` and
 //! `ended person|escape|window_gone|thread_closed|quit|agent|refused:WORDS|lost:WORDS`. Rectangles are in the points of the one screen that a scripted run is told of (1440 by 900).
 //! What the agent saw and did, for the Voice screen of a Thread: `seen ID [X Y W H]` is a made-up picture of the window handed to the agent (the rectangle is where the window stood),
-//! `pointed ID X Y W H LABEL SAYS [doing]` a place in the picture of that name, and `worked LABEL ACTION` a step that the platform confirmed.
+//! `pointed ID X Y W H LABEL SAYS [doing]` a place in the picture of that name, and `worked LABEL ACTION [changed|unchanged|gone|unseen]` a step that the platform confirmed, with what the
+//! window came to after it where that is said.
 //! `sharepress` takes `pause`, `resume`, `stop`, `escape`, `allow ID`, `refuse ID` and `listen yes|no`.
 
 use crate::chat_ui::screen_script::{self as windows, Panel};
@@ -177,6 +178,17 @@ fn end_of(name: &str) -> Result<share::EndWhy, String> {
     })
 }
 
+/// What the window came to after a step that a line says was done.
+fn came_of(name: &str) -> Result<share::Came, String> {
+    Ok(match name {
+        "changed" => share::Came::Changed,
+        "unchanged" => share::Came::Unchanged,
+        "gone" => share::Came::Gone,
+        "unseen" => share::Came::Unseen,
+        other => return Err(format!("`{other}` is no word for what a window came to")),
+    })
+}
+
 fn kind_of(name: &str) -> Result<share::AskKind, String> {
     Ok(match name {
         "target" => share::AskKind::Target,
@@ -226,7 +238,11 @@ fn event_of(words: &[String]) -> Result<share::Event, String> {
                 doing: words.get(8).is_some_and(|last| last == "doing"),
             },
         },
-        "worked" => share::Event::Worked(share::Done { label: word(words, 1, "the name of the element")?.to_string(), action: word(words, 2, "the action")?.to_string() }),
+        "worked" => share::Event::Worked(share::Done {
+            label: word(words, 1, "the name of the element")?.to_string(),
+            action: word(words, 2, "the action")?.to_string(),
+            came: words.get(3).map(|came| came_of(came)).transpose()?,
+        }),
         "asks" => {
             let ask = id(words, 1)?;
             share::Event::Asks(share::Ask {
@@ -309,7 +325,10 @@ mod tests {
         let share::Event::Pointed { highlight, .. } = event_of(&line("pointed f1 160 140 80 24 Add click doing")).unwrap() else { panic!("not a point") };
         assert!(highlight.doing, "a point that says doing is a step that is on its way");
         let worked = event_of(&line("worked Add click")).unwrap();
-        assert_eq!(worked, share::Event::Worked(share::Done { label: "Add".to_string(), action: "click".to_string() }));
+        assert_eq!(worked, share::Event::Worked(share::Done { label: "Add".to_string(), action: "click".to_string(), came: None }));
+        let checked = event_of(&line("worked Add click unchanged")).unwrap();
+        assert_eq!(checked, share::Event::Worked(share::Done { label: "Add".to_string(), action: "click".to_string(), came: Some(share::Came::Unchanged) }), "what the window came to may be said after the action");
+        assert!(event_of(&line("worked Add click sideways")).unwrap_err().contains("sideways"), "a word that is none of the four is said back");
         for (text, inside) in [("seen", "the name of the picture"), ("pointed f1 1 2 3", "the height"), ("pointed f1 1 2 3 4 Add", "what is said"), ("worked Add", "the action")] {
             let said = event_of(&line(text)).unwrap_err();
             assert!(said.contains(inside), "{text:?} said {said:?}");

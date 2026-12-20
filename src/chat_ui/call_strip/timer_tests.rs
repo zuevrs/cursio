@@ -1,5 +1,5 @@
-//! What the head of the strip of a spoken conversation says of whom it is with and how long it has gone (`call_strip::plan`), as plain values: the clock of a conversation that goes, none before
-//! it has begun, and the name of an assistant in place of the agent and the Thread. No window is drawn here.
+//! What the head of the strip of a spoken conversation says of how long it has gone (`call_strip::plan`), as plain values: the clock of a conversation that goes, none before it has begun, and,
+//! before a first call, the name of an assistant in place of the agent and the Thread. No window is drawn here.
 
 use super::*;
 use crate::voice::turns::{Agent, Binding, Call, CutIn};
@@ -48,7 +48,6 @@ fn a_conversation_that_goes_says_how_long_in_its_head_and_goes_on_saying_it() {
     for (secs, said) in [(0, "0:00"), (15, "0:15"), (75, "1:15"), (3599, "59:59"), (3725, "1:02:05")] {
         let shown = plan(&call("Codex", "fix-parser", Phase::Listening, Some(secs)), 780.0);
         assert!(shown.note.ends_with(said), "{secs} s is said as {said}: {:?}", shown.note);
-        assert!(shown.note.starts_with("Codex"), "whom it is with comes first: {:?}", shown.note);
     }
 }
 
@@ -61,9 +60,7 @@ fn a_conversation_that_is_over_keeps_the_time_it_went_and_one_that_has_not_begun
 }
 
 #[test]
-fn the_thread_of_an_assistant_is_the_assistant_and_has_no_second_name_in_the_head() {
-    let shown = plan(&call("ada", "", Phase::Speaking, Some(40)), 780.0);
-    assert_eq!(shown.note, format!("ada \u{b7} 0:40"), "the assistant, and how long: nothing else stands beside the name");
+fn the_row_before_a_first_call_names_the_assistant_and_has_no_second_name_beside_where_the_voice_goes() {
     let first = Model {
         agent: "ada".into(),
         thread: String::new(),

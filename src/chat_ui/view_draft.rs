@@ -1343,8 +1343,12 @@ impl ChatView {
         if log.ready && !log.over {
             self.restarting = false;
         }
+        // The words of a spoken call that a line stands for have no row (`call_fold.rs`): which they are is read off the log each time, so that a mark that was just put on a message (`sends_follow`), a call that
+        // began or ended and a call whose words were asked for all show here, with no change in what the agent told.
+        let talk = self.talk_now(log);
+        let talk_moved = talk != self.talk;
         // A step of the pace of the answer that is being written changes what is in view with no change in the log (see `reveal`).
-        if log.told == self.told && !std::mem::take(&mut self.reveal.dirty) {
+        if log.told == self.told && !talk_moved && !std::mem::take(&mut self.reveal.dirty) {
             return;
         }
         let told = log.told;
@@ -1378,7 +1382,8 @@ impl ChatView {
         let grew_cleanly = log.items.len() >= self.slots.len() && self.waiting == 0;
         // The slots of the turns that were kept are of the history that they were set with: when the Thread is told that more of its first items
         // were told again (`Event::Resumed` comes after them), the turns that were set as ones that go on are set again, from the first.
-        let turn_cut = if grew_cleanly && !self.slots.is_empty() && log.history == self.history {
+        // The turns before the last are as they were only where the same words are left out of them: a change of that sets all of the slots again, as a change of the history does.
+        let turn_cut = if grew_cleanly && !self.slots.is_empty() && log.history == self.history && !talk_moved {
             let last = log.items[..self.slots.len()].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).unwrap_or(0);
             // The turn is set from the message that opened it: a message that was steered into a turn that goes on is a part of it (b5053), and the calls that its permissions are paired
             // with, and the tasks that its end counts, may stand before it.
@@ -1397,8 +1402,9 @@ impl ChatView {
         #[cfg(test)]
         counted::switch(Phase::Slots);
         let mut slots = std::mem::take(&mut self.slots);
-        let was = slots_hiding_in(self.hide_calls, self.thought_rows, self.calls, log.history, &log.items, &self.heads, &self.tree, turn_cut, &mut slots, self.read_mark);
+        let was = slots_hiding_in_talk(self.hide_calls, self.thought_rows, self.calls, log.history, &log.items, &self.heads, &self.tree, &talk, turn_cut, &mut slots, self.read_mark);
         self.history = log.history;
+        self.talk = talk;
         #[cfg(test)]
         counted::switch(Phase::Signs);
         let prev_last_plan = self.render_summary.last_plan;

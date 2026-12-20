@@ -48,11 +48,29 @@ fn the_access_control_says_how_far_the_agent_reaches_and_a_pause_or_a_question_c
 #[test]
 fn a_step_that_was_taken_names_what_it_was_done_to_whichever_way_it_was_taken() {
     for action in ["click", "press", "type", "key", "scroll", "focus", "drag"] {
-        let said = done_words(&share::Done { label: "Add one".to_string(), action: action.to_string() });
+        let said = done_words(&share::Done { label: "Add one".to_string(), action: action.to_string(), came: None });
         assert!(said.contains("Add one"), "{action}: {said}");
     }
-    let nameless = done_words(&share::Done { label: "  ".to_string(), action: "click".to_string() });
+    let nameless = done_words(&share::Done { label: "  ".to_string(), action: "click".to_string(), came: None });
     assert!(!nameless.trim().is_empty() && !nameless.contains("{what}"), "an element with no name is still said: {nameless}");
+}
+
+/// A step that was carried out is not yet a step that did something: what the window came to after it is told apart, and a window that changed says no more than the step does.
+#[test]
+fn a_step_says_what_the_window_came_to_after_it_and_only_a_window_that_changed_is_checked() {
+    let step = |came| share::Done { label: "Add one".to_string(), action: "click".to_string(), came };
+    let plain = done_words(&step(None));
+    assert_eq!(done_words(&step(Some(share::Came::Changed))), plain, "a window that changed says nothing more than the step");
+    let told = [share::Came::Unchanged, share::Came::Gone, share::Came::Unseen].map(|came| done_words(&step(Some(came))));
+    for said in &told {
+        assert!(said.starts_with(&plain) && said.len() > plain.len() && !said.contains('{'), "the step first, then what it came to: {said}");
+    }
+    assert_eq!(told.iter().collect::<std::collections::HashSet<_>>().len(), told.len(), "each of the three says its own thing: {told:?}");
+    assert_eq!(done_glyph(&step(None)), assets::CHECK);
+    assert_eq!(done_glyph(&step(Some(share::Came::Changed))), assets::CHECK);
+    for came in [share::Came::Unchanged, share::Came::Gone, share::Came::Unseen] {
+        assert_ne!(done_glyph(&step(Some(came))), assets::CHECK, "{came:?} is no check");
+    }
 }
 
 #[test]

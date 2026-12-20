@@ -1,6 +1,7 @@
 //! The line that a spoken call leaves in its Thread when it ends (`chat::call_note`): `The call ended · 3:12 · 4 messages` and, where the call said something and the Thread can say for certain which row
-//! its words begin at, ONE plain button, `Replies`, which takes the list to that row. The words of the call are the Thread's own rows and stay where they were: this row only points at them, and the
-//! pill that the list shows once it is away from its end (`Back to the latest`) is the way back. A call that said nothing is the words alone, for there is nothing for the button to go to, and so is a
+//! its words begin at, ONE plain button, `Replies`, which brings the words back among the rows and takes the list to the first of them. The line stands for them (`call_fold.rs`): the rows of the Thread
+//! keep every word of the call, and the list leaves the phrases out until the button is pressed; a second press, `Hide replies`, puts them behind the line again, and the pill that the list shows once it
+//! is away from its end (`Back to the latest`) is the way back. A call that said nothing is the words alone, for there is nothing for the button to go to, and so is a
 //! call whose first message the Thread cannot tell from another (it was told again from its session and the rows are not as they were counted, a message of the same words stands twice after the same
 //! words): a button that could take the reader to a message that the call did not say is not drawn. The row is `button.rs`'s.
 
@@ -10,8 +11,10 @@ use crate::chat_ui::context_switch::DOT;
 
 /// What the line says first: the call is over (the words that the strip has for it).
 const ENDED: &str = tr_const!("The call ended");
-/// The button that goes to what was said in the call.
+/// The button that brings back what was said in the call, and goes to it.
 const REPLIES: &str = tr_const!("Replies");
+/// The same button once the words are among the rows: it puts them away again.
+const HIDE_REPLIES: &str = tr_const!("Hide replies");
 /// The key under which a Thread keeps what it found of where a call's words begin, for as long as its rows do not change (`Rows::memo_for`).
 const CALL_START: &str = "call_start";
 
@@ -28,12 +31,17 @@ pub(in crate::chat_ui) fn words(ended: Ended) -> String {
 /// The row of the note number `ix`, which `chat::call_note::read` says is the end of a call.
 pub(super) fn row(ix: usize, ended: Ended, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let line = words(ended);
-    // The way to the words is offered where the Thread can say which row they begin at; where it cannot, the words are all there is.
-    let goes = ended.messages > 0 && view.read_with(cx, |this, cx| this.call_start(ix, cx).is_some()).unwrap_or(false);
+    // The way to the words is offered where the Thread can say which row they begin at; where it cannot, the words are all there is. It says what a press does: the words are brought back, or put away.
+    let (goes, shown) = if ended.messages > 0 {
+        view.read_with(cx, |this, cx| this.call_start(ix, cx).map(|first| this.call_words_shown(first, cx))).ok().flatten().map_or((false, false), |shown| (true, shown))
+    } else {
+        (false, false)
+    };
     if !goes {
         return button::plain_row(ix, &line, "chat-call-ended", theme, view);
     }
-    let offer = button::Offer { label: tr!(REPLIES), words: "chat-call-ended", button: "chat-call-replies", bad: false, press: |this, ix, cx| this.show_call_words(ix, cx) };
+    let label = if shown { tr!(HIDE_REPLIES) } else { tr!(REPLIES) };
+    let offer = button::Offer { label, words: "chat-call-ended", button: "chat-call-replies", bad: false, press: |this, ix, cx| this.show_call_words(ix, cx) };
     button::row(ix, &line, offer, theme, view, cx)
 }
 
@@ -56,10 +64,14 @@ impl ChatView {
         *log.items.memo_for(CALL_START, (ix, opening), |rows| call_note::first_row(rows, ix, opening))
     }
 
-    /// `Replies`: the list goes to the first message of the call that the note number `ix` ends (`call_start`), as it goes to a Find hit, and `Back to the latest` brings it back. A Thread that
-    /// cannot say where that is (the rows are not the ones that the call was counted in) has nowhere to go, and nothing moves.
+    /// `Replies`: the words of the call that the note number `ix` ends come back among the rows, and the list goes to the first message of the call (`call_start`), as it goes to a Find hit, and
+    /// `Back to the latest` brings it back. Once they are back, the same button puts them behind the line again (`Hide replies`). A Thread that cannot say where the call began (the rows are not the
+    /// ones that the call was counted in) has nowhere to go, and nothing moves.
     pub(super) fn show_call_words(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if let Some(first) = self.call_start(ix, cx) {
+        let Some(first) = self.call_start(ix, cx) else { return };
+        if self.call_words_shown(first, cx) {
+            self.hide_call_words(first, cx);
+        } else {
             self.glide_to(first, cx);
         }
     }
@@ -84,5 +96,6 @@ mod tests {
         let forms: Vec<String> = [1, 3, 5].into_iter().map(|messages| words(Ended { secs: 192, messages })).collect();
         assert!(forms[0] != forms[1] && forms[1] != forms[2] && forms[0] != forms[2], "a count takes the form of its own: {forms:?}");
         assert_ne!(tr!(REPLIES), "Replies", "the button has its word");
+        assert_ne!(tr!(HIDE_REPLIES), "Hide replies", "and so has the same button once the words are back among the rows");
     }
 }

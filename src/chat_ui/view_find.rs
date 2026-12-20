@@ -80,6 +80,8 @@ impl ChatView {
         if ix < self.from {
             self.widen_to(ix.saturating_sub(chat_msgs::STEP), cx);
         }
+        // A place in the words of a spoken call, which a line stands for, is a row of its own once those words are brought back among the rows (`call_fold.rs`).
+        self.unfold_talk_at(ix, cx);
         let run = match self.slots.get(ix).copied() {
             Some(Slot { shown: Shown::Run(count), shut, .. }) => Some((ix, count, shut)),
             Some(Slot { shown: Shown::Inside(first), .. }) => {

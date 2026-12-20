@@ -45,7 +45,7 @@ fn point(frame: &str, rect: Rect) -> Event {
 }
 
 fn saved() -> Done {
-    Done { label: "Save".to_string(), action: "press".to_string() }
+    Done { label: "Save".to_string(), action: "press".to_string(), came: None }
 }
 
 fn voice_of(ui: &Ui) -> Voice {

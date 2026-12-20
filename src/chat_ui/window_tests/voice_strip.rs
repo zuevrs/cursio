@@ -245,6 +245,39 @@ fn words_that_no_conversation_is_known_to_have_said_are_no_text_of_the_one_that_
     assert_eq!(text_row(cx, &view), row_saying(cx, &terminal, "said by the conversation"), "and the conversation's own first message is where the text begins");
 }
 
+/// The transcript under the head reads the rows by the rule of the text's place: what THIS conversation said and the last words that the agent answered to each, and none of the late words of the
+/// conversation before it. It is behind the picture of lines, and `Show in Thread` stands beside it only while it is open.
+#[gpui_kit::test]
+fn the_transcript_holds_what_this_conversation_said_and_was_answered_and_not_the_late_words_of_the_one_before(cx: &mut TestAppContext) {
+    use crate::chat::spoken_rows::Exchange;
+    let _link = crate::terminal::pretend_link_up();
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("call-transcript");
+    let (_guard, handle, terminal, view) = thread_with_rows(cx, "Claude Code");
+    show(cx, handle, &view, Some(model("Claude Code", snapshot(Phase::Idle))));
+    cx.update(|cx| view.update(cx, |view, cx| view.say_by_voice_in("said in the first conversation", false, Call(1), cx))).expect("the words went");
+    show(cx, handle, &view, None);
+    show(cx, handle, &view, Some(model("Claude Code", Snapshot { call: Call(2), ..snapshot(Phase::Idle) })));
+    the_thread_is_told(cx, handle, &terminal, &view, &a_turn_for("said in the first conversation"));
+    assert!(view.read_with(cx, |view, cx| view.call_exchanges(cx)).is_empty(), "the late words of the first conversation are not the second's, and it has said nothing");
+    cx.update(|cx| view.update(cx, |view, cx| view.say_by_voice_in("said in the second conversation", false, Call(2), cx))).expect("the words went");
+    the_thread_is_told(cx, handle, &terminal, &view, &a_turn_for("said in the second conversation"));
+    let said = view.read_with(cx, |view, cx| view.call_exchanges(cx));
+    assert_eq!(said, [Exchange { said: "said in the second conversation".into(), reply: Some("Heard.".into()) }]);
+    // One row at rest; a press on the picture of lines opens the transcript, and the way into the Thread stands beside it.
+    let shut = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
+    assert!(!shut.contains_key("chat-call-lines") && !shut.contains_key("call-text-show"), "{:?}", names_with(&shut, "chat-call"));
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "call-text")).unwrap();
+    let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
+    for name in ["chat-call-lines", "chat-call-you", "chat-call-reply", "call-text-show"] {
+        assert!(open.contains_key(name), "{name} is drawn with the transcript: {:?}", names_with(&open, "chat-call"));
+    }
+    // The next conversation begins as one row again.
+    show(cx, handle, &view, None);
+    show(cx, handle, &view, Some(model("Claude Code", Snapshot { call: Call(3), ..snapshot(Phase::Idle) })));
+    let next = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
+    assert!(!next.contains_key("chat-call-lines") && !next.contains_key("chat-call-empty"), "{:?}", names_with(&next, "chat-call"));
+}
+
 #[gpui_kit::test]
 fn the_keyboard_reaches_every_way_and_holds_the_button_that_talks_with_space_and_lets_go_when_the_key_comes_up(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = thread_with_rows(cx, "Claude Code");

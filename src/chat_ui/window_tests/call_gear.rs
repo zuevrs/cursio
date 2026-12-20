@@ -428,7 +428,9 @@ fn the_menu_is_made_of_what_the_call_is_when_it_opens(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_text_of_the_conversation_stands_between_the_gear_and_the_end_and_a_press_on_it_asks_nothing_and_leaves_the_draft_the_caret_and_the_keyboard_where_they_were(cx: &mut TestAppContext) {
+fn the_transcript_of_the_conversation_stands_between_the_gear_and_the_end_and_a_press_on_it_opens_it_under_the_head_and_asks_nothing_and_leaves_the_draft_the_caret_and_the_keyboard_where_they_were(
+    cx: &mut TestAppContext,
+) {
     let (_guard, handle, _terminal, view, asked) = with_the_gear(cx, Phase::Idle, true);
     with_a_draft(cx, handle, &view);
     let before = field(cx, handle, &view);
@@ -436,11 +438,18 @@ fn the_text_of_the_conversation_stands_between_the_gear_and_the_end_and_a_press_
     for name in ["call-main", "call-settings", "call-text", "call-end"] {
         assert!(open.contains_key(name), "{name} is drawn: {:?}", open.keys().collect::<Vec<_>>());
     }
+    assert!(!open.contains_key("call-pause") && !open.contains_key("chat-call-empty"), "the strip is one row at rest, with the four pictures and no transcript");
     let (gear, text, end) = (at(&open, "call-settings"), at(&open, "call-text"), at(&open, "call-end"));
-    assert!(gear.0 < text.0 && text.0 < end.0, "the text stands between the gear and the end: {gear:?} {text:?} {end:?}");
+    assert!(gear.0 < text.0 && text.0 < end.0, "the transcript stands between the gear and the end: {gear:?} {text:?} {end:?}");
+    // MENDED TO THE NEW FACT: the picture of lines took the Thread to the call's first row; it opens the transcript under the head now (one quiet line where nothing has been said), and a second press
+    // shuts it. The press asks the window nothing and the draft, the caret and the keyboard stay, as they did.
     cx.update_window(handle, |_, window, cx| click_on(window, cx, "call-text")).unwrap();
-    assert!(asked.borrow().is_empty(), "the Thread goes to its own rows and asks the window nothing: {:?}", asked.borrow());
+    assert!(asked.borrow().is_empty(), "the transcript opens in the strip and asks the window nothing: {:?}", asked.borrow());
     assert_eq!(field(cx, handle, &view), before, "the draft, the caret and the keyboard are where they were");
+    assert!(drawn(cx, handle).contains_key("chat-call-empty"), "the transcript is open and says that nothing was said");
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "call-text")).unwrap();
+    assert!(!drawn(cx, handle).contains_key("chat-call-empty"), "a second press shuts it");
+    assert_eq!(field(cx, handle, &view), before, "and the field is still as it was");
     show(cx, handle, &view, None, None);
-    assert!(!drawn(cx, handle).contains_key("call-text"), "no conversation, no text of it");
+    assert!(!drawn(cx, handle).contains_key("call-text"), "no conversation, no transcript of it");
 }

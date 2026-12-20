@@ -132,12 +132,14 @@ fn what_is_not_json_is_told_so_and_what_is_json_and_no_request_is_answered_as_th
     assert_eq!(number.json(), stdio_says(&["--panes"], None, &json!(7)).unwrap());
 }
 
+// MENDED TO THE NEW FACT: a GET was refused with `Allow: POST` and the door took a POST and nothing else. It now takes the GET that asks for its stream of events too (`stream_notices`), so what it says it
+// takes is `GET, POST`; a GET with no word of events in what it accepts (these have none) is still refused, as is every other method.
 #[test]
-fn only_a_post_to_the_one_path_is_taken() {
+fn only_a_post_and_the_get_of_the_stream_to_the_one_path_are_taken() {
     let Some((door, _)) = door(wish(&["--panes"], None)) else { return };
     for method in ["GET", "DELETE", "PUT", "HEAD", "OPTIONS"] {
         let said = raw(&door, &request(method, "/mcp", &usual(&door), ""));
-        assert_eq!((said.status, said.header("allow")), (405, Some("POST")), "{method}: {said:?}");
+        assert_eq!((said.status, said.header("allow")), (405, Some("GET, POST")), "{method}: {said:?}");
     }
     for path in ["/", "/mcp/", "/mcp?x=1", "/mcp/../mcp", "/MCP", "/sse"] {
         let said = raw(&door, &request("POST", path, &usual(&door), "{}"));

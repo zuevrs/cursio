@@ -5032,11 +5032,16 @@ pub mod queue_join;
 mod queue_join_tests;
 
 /// Which messages of the person's in a Thread were said into a call, kept by the names of their rows, and whether the turn that goes on began from one.
-mod spoken_rows;
+pub(crate) mod spoken_rows;
 #[cfg(test)]
 mod spoken_rows_tests;
 #[cfg(test)]
 mod spoken_first_row_tests;
+
+/// The words of a spoken call that the list leaves out while a line stands for them: the messages that the call said and the agent's short answer to each, and nothing of what was done, asked or typed.
+mod call_talk;
+#[cfg(test)]
+mod call_talk_tests;
 
 /// The texts that name a Thread's folder, and a path said from it (the rows of the calls, b777).
 pub mod folder_forms;

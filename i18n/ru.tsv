@@ -7967,6 +7967,9 @@ Pressed a key in {what}	Нажата клавиша в {what}
 Scrolled {what}	Прокручено: {what}
 Focused {what}	Выбрано: {what}
 Did {action} on {what}	Выполнено «{action}»: {what}
+the window did not change	окно не изменилось
+the window is gone	окна больше нет
+not checked afterwards	после этого не проверено
 {agent} has not looked at {what} yet	{agent} ещё не смотрел на {what}
 Show another window to {agent}	Показать агенту {agent} другое окно
 What {agent} may do	Что может делать {agent}
@@ -11239,6 +11242,7 @@ The call ended. The words stay in the Thread	Звонок завершён. Сл
 The Thread was closed, so the call ended	Тред закрыли, поэтому звонок завершён
 The call ended	Звонок завершён
 Replies	Реплики
+Hide replies	Скрыть реплики
 {n} message	{n} сообщение	{n} сообщения	{n} сообщений
 Paused. Nothing is heard or sent	Пауза. Ничего не слушается и не отправляется
 Paused while this Thread is not in front	Пауза, пока этот Тред не на переднем плане
@@ -12642,7 +12646,10 @@ Microphone and speech access	Доступ к микрофону и распоз�
 The voice can be heard when you have finished talking	Голос можно послушать, когда вы договорите
 Search voices	Поиск голосов
 No voice found	Голос не найден
-Text of the call	Текст звонка
+Voice chat	Голосовой чат
+Hide transcript	Скрыть стенограмму
+Show in Thread	Показать в Треде
+Nothing said yet	Пока ничего не сказано
 Take its card off, or attach the file again	Уберите его карточку или прикрепите файл снова
 Discard the unsent message of the voice call with {agent}? Do it again to confirm	Отбросить неотправленное сообщение голосового звонка с {agent}? Повторите, чтобы подтвердить
 Discard the dictated words kept in {n} pane? Insert them first, or do it again to confirm	Отбросить надиктованные слова, оставшиеся в {n} панели? Сначала подставьте их или повторите, чтобы подтвердить	Отбросить надиктованные слова, оставшиеся в {n} панелях? Сначала подставьте их или повторите, чтобы подтвердить	Отбросить надиктованные слова, оставшиеся в {n} панелях? Сначала подставьте их или повторите, чтобы подтвердить

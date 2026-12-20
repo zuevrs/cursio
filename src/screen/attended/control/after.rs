@@ -7,6 +7,7 @@
 //! sent and a window that was not checked after it, and never as a step that went well.
 
 use super::{Adapter, Asker, Code, Controller, Host, Intent, Lease, Refusal, Request, Response, budget, forwarded};
+use crate::screen::attended::Came;
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -75,6 +76,16 @@ impl Controller {
 }
 
 impl After {
+    /// What the look came to, for the person: the same four things that `evidence.result.status` tells the agent, and none of the tree.
+    pub(super) fn came(&self) -> Came {
+        match self {
+            After::Gone => Came::Gone,
+            After::Unseen { .. } => Came::Unseen,
+            After::Seen { changed: true, .. } => Came::Changed,
+            After::Seen { changed: false, .. } => Came::Unchanged,
+        }
+    }
+
     /// The words of what the look came to, for `evidence.result` of the answer to the step.
     fn result(&self) -> Value {
         match self {

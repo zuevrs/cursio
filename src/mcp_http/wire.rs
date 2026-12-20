@@ -1,8 +1,9 @@
 //! The HTTP side of the door: one request read from a connection within a time and within sizes, and one answer written.
 //!
 //! Only what the door needs of HTTP/1.1 is here: a request line, headers, a body that is given by `Content-Length` or in chunks, and an
-//! answer that ends the connection. A client that sends anything else is told no, short and plain, or is cut. Nothing here knows what a
-//! tool is, or what the key is: that is the door's (`door.rs`) and access's (`access.rs`).
+//! answer that ends the connection (but for the one stream of events, which goes on until the door or the client ends it). A client that sends
+//! anything else is told no, short and plain, or is cut. Nothing here knows what a tool is, or what the key is: that is the door's
+//! (`door.rs`) and access's (`access.rs`).
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};
@@ -325,6 +326,33 @@ pub(super) fn respond(stream: &mut TcpStream, status: u16, content_type: Option<
     let _ = stream.flush();
     let _ = stream.shutdown(Shutdown::Write);
     let_go(stream);
+}
+
+/// Begins the one answer that goes on until the door or the client ends it, the stream of events that the protocol lets a client open with a GET: the head of `text/event-stream`, with no length
+/// (it ends when the connection does), and a comment after it that says nothing but that the stream is open. Whether it was written.
+pub(super) fn open_stream(stream: &mut TcpStream) -> bool {
+    let _ = stream.set_write_timeout(Some(WRITE_WITHIN));
+    say(stream, "HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Type: text/event-stream\r\n\r\n: open\n\n")
+}
+
+/// One event of an open stream, `data` being the JSON-RPC message that it carries. Whether it was written.
+pub(super) fn event(stream: &mut TcpStream, data: &str) -> bool {
+    say(stream, &format!("event: message\ndata: {data}\n\n"))
+}
+
+/// A comment of an open stream, which a client reads as nothing. A write to a client that is gone fails, so this is how the door finds out that nobody reads the stream any more.
+pub(super) fn comment(stream: &mut TcpStream, words: &str) -> bool {
+    say(stream, &format!(": {words}\n\n"))
+}
+
+/// Ends an open stream: the connection is closed, and nothing that the client may still send is read.
+pub(super) fn end_stream(stream: &mut TcpStream) {
+    let _ = stream.shutdown(Shutdown::Both);
+}
+
+/// Writes `text` whole and flushes it. Whether it was.
+fn say(stream: &mut TcpStream, text: &str) -> bool {
+    stream.write_all(text.as_bytes()).and_then(|()| stream.flush()).is_ok()
 }
 
 /// Reads what the client is still sending, and throws it away, until it ends its side, or `LINGER` or `LINGER_BYTES` is used up; then closes.

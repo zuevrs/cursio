@@ -96,7 +96,9 @@ impl ChatView {
         let heads = heads::of(log);
         let tree = log.tree();
         let history = log.history;
-        let slots = slots_hiding(self.hide_calls, self.thought_rows, self.calls, history, &log.items, &heads, &tree, 0, &[], None);
+        // The words of a spoken call that a line stands for are left out of the new list as they were of the old (`call_fold.rs`).
+        let talk = self.talk_now(log);
+        let slots = slots_hiding_talk(self.hide_calls, self.thought_rows, self.calls, history, &log.items, &heads, &tree, &talk, 0, &[], None);
         let sigs = signatures_from_with_tree(log, &slots, from, &tree);
         let summary = RenderSummary::compute(log, &tree);
         self.said_blocks.borrow_mut().clear();
@@ -118,6 +120,7 @@ impl ChatView {
         self.who = log.who.clone();
         self.from = from;
         self.heads = heads;
+        self.talk = talk;
         self.tree = tree;
         self.history = history;
         self.slots = slots;

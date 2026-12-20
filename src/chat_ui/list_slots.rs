@@ -412,6 +412,8 @@ pub(super) fn turn_opening(items: &[Item], history: usize, at: usize) -> usize {
 /// are over though none has a footer: `ChatLog::history`): a Thread that is told otherwise sets all of it again, from `0`.
 /// `hide` is the choice `Hide calls` (`hidden_calls::hides_call`): a call that has no row is nothing to the rows round it, as a thought that is not shown is, so it begins no run
 /// of work, goes on inside one and does not stay at the end of one; `answers` leaves the thoughts out too, whatever `thoughts` says. `prev` was set with the same `hide`.
+/// The window sets its slots with `slots_hiding_talk`, which this is for a Thread that has no spoken call: what the tests that set slots by hand ask.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn slots_hiding(
     hide: HideCalls,
@@ -425,8 +427,28 @@ pub(super) fn slots_hiding(
     prev: &[Slot],
     read_mark: Option<usize>,
 ) -> Vec<Slot> {
+    slots_hiding_talk(hide, thoughts, calls, history, items, heads, tree, &[], from, prev, read_mark)
+}
+
+/// `slots_hiding` for a Thread that has spoken calls: `talk` are the numbers of the items, from the first and in order, that have no row because a line stands for them, the words of a spoken
+/// call (`ChatLog::call_talk`). Such an item is nothing to the rest, as a call that is left out is: it takes no room and leaves none, and the rows round it are what they would be had it never
+/// been said. `prev` was set with the same `talk`: a Thread whose `talk` changed sets all of it again, from `0`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn slots_hiding_talk(
+    hide: HideCalls,
+    thoughts: Thoughts,
+    calls: Calls,
+    history: usize,
+    items: &[Item],
+    heads: &[usize],
+    tree: &chat_tools::Tree,
+    talk: &[usize],
+    from: usize,
+    prev: &[Slot],
+    read_mark: Option<usize>,
+) -> Vec<Slot> {
     let mut slots = prev.to_vec();
-    slots_hiding_in(hide, thoughts, calls, history, items, heads, tree, from, &mut slots, read_mark);
+    slots_hiding_in_talk(hide, thoughts, calls, history, items, heads, tree, talk, from, &mut slots, read_mark);
     slots
 }
 
@@ -452,6 +474,8 @@ pub(super) struct WasFrom {
 
 /// `slots_hiding`, which sets `slots` where they stand: the slots before `from` are not copied, so that a word that streams into the last answer of a Thread costs its turn and not every
 /// row that came before it. What stood from the place it began at is given back (`WasFrom`) for the readers that look at what changed.
+/// The window sets its slots with `slots_hiding_in_talk`, which this is for a Thread that has no spoken call.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn slots_hiding_in(
     hide: HideCalls,
@@ -465,11 +489,29 @@ pub(super) fn slots_hiding_in(
     slots: &mut Vec<Slot>,
     read_mark: Option<usize>,
 ) -> WasFrom {
+    slots_hiding_in_talk(hide, thoughts, calls, history, items, heads, tree, &[], from, slots, read_mark)
+}
+
+/// `slots_hiding_in` for a Thread that has spoken calls (`slots_hiding_talk`).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn slots_hiding_in_talk(
+    hide: HideCalls,
+    thoughts: Thoughts,
+    calls: Calls,
+    history: usize,
+    items: &[Item],
+    heads: &[usize],
+    tree: &chat_tools::Tree,
+    talk: &[usize],
+    from: usize,
+    slots: &mut Vec<Slot>,
+    read_mark: Option<usize>,
+) -> WasFrom {
     let fresh_before = slots[..from.min(slots.len())].iter().enumerate().filter(|(_, slot)| slot.fresh).map(|(at, _)| at).collect();
     let at = if prefix_stays(items, history, heads, from, slots.len()) { from } else { 0 };
     let was = slots.split_off(at);
     let prefix = std::mem::take(slots);
-    *slots = slots_over(hide, thoughts, calls, history, items, heads, tree, from, prefix, read_mark);
+    *slots = slots_over(hide, thoughts, calls, history, items, heads, tree, talk, from, prefix, read_mark);
     WasFrom { at, slots: was, fresh_before }
 }
 
@@ -483,6 +525,7 @@ fn slots_over(
     items: &[Item],
     heads: &[usize],
     tree: &chat_tools::Tree,
+    talk: &[usize],
     from: usize,
     prev: Vec<Slot>,
     read_mark: Option<usize>,
@@ -492,6 +535,8 @@ fn slots_over(
     let count = items.len();
     // `answers` is the thoughts that have no row, as the switch `Show thinking` makes them.
     let thoughts = if hides_thoughts(hide) { Thoughts::Off } else { thoughts };
+    // The words of a spoken call that a line stands for have no row: they are never inside a run of work, and no room is kept for them.
+    let in_talk = |at: usize| talk.binary_search(&at).is_ok();
     if prefix_stays(items, history, heads, from, prev.len()) {
         let tail_len = count - from;
         let mut shown = vec![Shown::Plain; tail_len];
@@ -532,6 +577,7 @@ fn slots_over(
                 || folds[offset] == chat::Fold::Again
                 || crate::chat_states::is_ended_item(items, at)
                 || left_out(at)
+                || in_talk(at)
             {
                 shown[offset] = Shown::Hidden;
             }
@@ -665,6 +711,7 @@ fn slots_over(
             || folds[at] == chat::Fold::Again
             || crate::chat_states::is_ended_item(items, at)
             || left_out(at)
+            || in_talk(at)
         {
             shown[at] = Shown::Hidden;
         }

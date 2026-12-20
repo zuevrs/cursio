@@ -478,7 +478,8 @@ fn scan(file: &str, source: &str) -> Vec<Hit> {
 /// glossary's `worktree of` would send them to the word that the question was about.
 /// 26 since A1107a: one marker for the line under the row `Show agents that run outside Cursio` (`settings_ui/rail_page.rs`, `outside_about`), which says `Chats of Cursor`: the word of
 /// Cursor's own product for what it shows, and the owner's own words for the row (the line is written once and the row and the search both read it).
-const WORDS_ALLOW_CAP: usize = 26;
+/// 27 since A1726: one marker for the head of a spoken call (`chat_ui/call_strip.rs`, `head_note`), which says `Voice chat` as the owner's example of Cursor's voice tray does.
+const WORDS_ALLOW_CAP: usize = 27;
 const WORDS_ALLOW_TAG: &str = "// words-allow:";
 
 /// Extracts the reason after `// words-allow:` on `line`, if present.

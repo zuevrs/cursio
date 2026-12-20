@@ -2,10 +2,12 @@
 //!
 //! The conversation is the window's (`shell/call.rs`; the engine is `voice::turns`) and a Thread is only shown what it says of itself (`ChatView::set_call`), as it is shown a dictation
 //! (`dictation_bar.rs`): one card of the foot's family (`foot_card.rs`), docked in the flow over the field where the Thread has a list to give it room, and hung from the field's top edge where
-//! the field stands in the middle (an empty Thread), in the place of the row of the folder and the model, which is not drawn while the strip is up. It says what stage the conversation is at and
-//! whom it is with (the agent, the Thread, and the computer where that is not this Mac), the words that are heard or read in a line under, what was said and answered in the turn that the Thread took
-//! last (`lines.rs`), and the few things a person does with it: talk, show a window, pause, stop the voice, stop the task, end. It stands in the Thread it is tied to and in no other, so that the
-//! Thread that is spoken to is always the one in front of the person.
+//! the field stands in the middle (an empty Thread), in the place of the row of the folder and the model, which is not drawn while the strip is up. It is one row at rest, as Cursor's voice tray is: the
+//! wave of the microphone, the stage the conversation is at, `Voice chat` and how long it has gone, and four pictures (the microphone, the gear, the transcript and the end; the pause is a row of the
+//! gear, and the screen stands beside the microphone only where a window can be shown). Nothing is said under the head that a person has no need of: what did not go, why the conversation stands still,
+//! what waits on the screen and the words that are heard or about to go are, and no explanation of what a stage is for. What was said and answered stands in the transcript (`lines.rs`), which the
+//! picture of lines opens and shuts, and is read from the Thread's own rows. It stands in the Thread it is tied to and in no other, so that the Thread that is spoken to is always the one in front
+//! of the person.
 //!
 //! Nothing here decides anything: a press asks the window (`ChatEvent::Call`), which asks the conversation. What the strip is made of is a plain value (`plan`) that a test reads.
 
@@ -13,11 +15,11 @@ use super::dictation_bar::{self, latest};
 use super::foot_card::{FootCard, Sign, Way, letters_in};
 use super::thread_card;
 use super::*;
-use self::lines::{Line, exchange_of};
 use crate::call_panel::{self, CallChoice, CallPanelEvent, Model, What};
+use crate::chat::spoken_rows::Exchange;
 use crate::os_words::by_system;
 use crate::voice::call::{self, Main};
-use crate::voice::turns::{Fix, Lack, Mode, Notice, Pause, Phase, Place as Where, Snapshot};
+use crate::voice::turns::{CutIn, Fix, Lack, Mode, Notice, Pause, Phase, Place as Where, Snapshot};
 
 /// How many bars the chart of the microphone has before the stage: as wide at the first word as at the last, so that nothing beside it moves.
 const BARS: usize = 10;
@@ -47,7 +49,8 @@ pub(super) struct Plan {
     pub(super) sign: Sign,
     /// The sentence of the head: the stage the conversation is at.
     pub(super) title: String,
-    /// The quiet line after it: whom the conversation is with. A head that says what went wrong has none: its words and its ways have the room, and the agent is named in the field beside it.
+    /// The quiet line after it: what the conversation is (`Voice chat`), the computer where that is not this Mac, and how long it has gone. A head that says what went wrong has none: its words and its
+    /// ways have the room, and the agent is named in the field beside it.
     pub(super) note: String,
     /// The line under the head: what is heard, what is read, what did not go, or what to do now. Empty for a call that is ready and is talked to by a held key or button: one row.
     pub(super) said: String,
@@ -59,8 +62,6 @@ pub(super) struct Plan {
     pub(super) live: bool,
     /// The message that the person puts together is shown in a field under the head (`call_field.rs`).
     pub(super) field: bool,
-    /// What was said and answered in the turn that the Thread took last, in rows under the head: none while the line under it has newer words to say (`lines::shown`).
-    pub(super) lines: Vec<Line>,
 }
 
 /// The Thread a conversation is held in, as the head says it: its name (cut where it is long), and the computer where that is not this Mac. A Thread that is an assistant's has no name of its
@@ -81,12 +82,13 @@ fn clock(elapsed: std::time::Duration) -> String {
     if secs >= 3600 { format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60) } else { format!("{}:{:02}", secs / 60, secs % 60) }
 }
 
-/// Whom a conversation is with, as the head says it: the agent, the Thread it is held in, and how long it has gone.
-fn whom(model: &Model) -> String {
-    let mut parts = vec![model.agent.clone()];
-    let place = place_of(model);
-    if !place.is_empty() {
-        parts.push(place);
+/// What the head says after the stage of a conversation that goes: what it is, the computer where that is not this Mac (the voice goes to an agent that runs there), and how long it has gone.
+/// The agent and the Thread are not said: the Thread that is spoken to is the one in front, and its field names the agent.
+fn head_note(model: &Model) -> String {
+    // words-allow: the owner's own words for the head of a call, from his example of Cursor's voice tray (`Voice chat`), where the glossary's word for a conversation is Thread
+    let mut parts = vec![tr!("Voice chat").to_string()];
+    if !model.computer.is_empty() {
+        parts.push(model.computer.clone());
     }
     parts.extend(model.elapsed.map(clock));
     parts.join(" \u{b7} ")
@@ -119,8 +121,8 @@ fn cut(words: &str, room: f32) -> String {
 }
 
 /// Whether the conversation may be paused by the person now: not where it stands still already or is over, and not where nothing but the held key is going on (a push to talk that is idle
-/// or listens is let go of by letting go of the key).
-fn pausable(snapshot: &Snapshot) -> bool {
+/// or listens is let go of by letting go of the key). The pause is a row of the gear (`call_gear::plan`) and has no picture of its own in the strip.
+pub(super) fn pausable(snapshot: &Snapshot) -> bool {
     match snapshot.phase {
         Phase::Paused(_) | Phase::Ended(_) | Phase::Editing => false,
         Phase::Speaking | Phase::Sending | Phase::Waiting | Phase::Pending => true,
@@ -181,9 +183,6 @@ fn ways_of(snapshot: &Snapshot) -> Vec<Pressing> {
     }
     if call::can_stop_task(snapshot) {
         ways.push(way("call-stop-task", tr!("Stop task"), CallPanelEvent::StopTask));
-    }
-    if pausable(snapshot) {
-        ways.push(way("call-pause", tr!("Pause"), CallPanelEvent::Pause));
     }
     // A conversation that may not listen offers the way to where it is allowed, beside the one that tries again.
     if snapshot.phase == Phase::Paused(Pause::Permission) {
@@ -255,7 +254,14 @@ fn with_kept(reason: String, snapshot: &Snapshot, width: f32) -> String {
     }
 }
 
-/// The line under the head of a conversation that goes, and whether it is a warning.
+/// Why cutting in on a reply by speaking is not so, for a person who asked for it: exactly what holds it back. Where it is on there is nothing to say, for the wave and the microphone show that it listens.
+fn why_not_cut_in(cut_in: &CutIn) -> Option<String> {
+    if matches!(cut_in, CutIn::Held(_)) { call_panel::cut_in_words(cut_in) } else { None }
+}
+
+/// The line under the head of a conversation that goes, and whether it is a warning. A stage that goes on by itself (hands-free listens, the agent is at work, the words are on their way) says nothing
+/// here: its stage word, its wave and its ways say it, and what each is for was told with the first call. What stands here is what a person has to know or may act on: what did not go, why the
+/// conversation stands still, what waits on the screen, the words that are heard, about to go or kept, and why a message cannot go.
 fn said_of(model: &Model, snapshot: &Snapshot, width: f32) -> (String, bool) {
     let agent = model.agent.as_str();
     // What did not go, why the conversation stands still, and what the agent asks on the screen are what the person has to know first. A conversation that stands still says why before any notice that
@@ -268,9 +274,9 @@ fn said_of(model: &Model, snapshot: &Snapshot, width: f32) -> (String, bool) {
     if let Phase::Paused(why) = snapshot.phase {
         return (with_kept(call_panel::pause_words(why, agent), snapshot, width), true);
     }
-    let hint = call_panel::hint_words(snapshot, agent, &model.key, model.toggles);
+    let hint = || call_panel::hint_words(snapshot, agent, &model.key, model.toggles);
     if call::needs_the_screen(snapshot) && !matches!(snapshot.phase, Phase::Ended(_)) {
-        return (hint, true);
+        return (hint(), true);
     }
     // The message is in the field: under it, the words that are being heard (they are not part of it until they are final), or why it cannot go now.
     if snapshot.phase == Phase::Editing {
@@ -280,7 +286,7 @@ fn said_of(model: &Model, snapshot: &Snapshot, width: f32) -> (String, bool) {
         if let Some(why) = &snapshot.message_blocked {
             return (call_panel::blocked_words(why, agent), true);
         }
-        return if snapshot.listening { (hint, false) } else { (String::new(), false) };
+        return (String::new(), false);
     }
     if call_panel::text_is_kept(snapshot) {
         let kept = snapshot.kept.as_ref().map(|kept| kept.text.as_str()).unwrap_or_default();
@@ -288,22 +294,22 @@ fn said_of(model: &Model, snapshot: &Snapshot, width: f32) -> (String, bool) {
     }
     match snapshot.phase {
         Phase::Speaking => match snapshot.saying.as_deref().filter(|said| !said.trim().is_empty()) {
-            // A person who asked to cut in by speaking is told what holds: that the microphone listens, or exactly why it does not. The reply that is read stands in the exchange above as the
-            // agent's own row, and is not said twice: what is left of it here is only how it can be cut in on.
-            Some(saying) => match (call_panel::cut_in_words(&snapshot.cut_in), lines::shown(snapshot) && snapshot.last.as_ref().is_some_and(|last| last.voicing)) {
-                (cut, true) => (cut.unwrap_or_default(), false),
-                (Some(cut), false) => (format!("{}\n{}", read(saying, width), cut), false),
-                (None, false) => (read(saying, width), false),
+            // The reply that is read is in the Thread and in the transcript, and is not said a third time here. What the voice says that is no reply (a sentence to hear it by, what a helper had to tell)
+            // is, for no row of the Thread holds it. A person who asked to cut in by speaking is told exactly why it does not work, where it does not.
+            Some(saying) => match (snapshot.last.as_ref().is_some_and(|last| last.voicing), why_not_cut_in(&snapshot.cut_in)) {
+                (true, why) => (why.unwrap_or_default(), false),
+                (false, Some(why)) => (format!("{}\n{}", read(saying, width), why), false),
+                (false, None) => (read(saying, width), false),
             },
-            None => (hint, false),
+            None => (String::new(), false),
         },
-        // The phrase that is about to go is shown with what the person may do with it.
-        Phase::Pending if !snapshot.words.trim().is_empty() => (format!("{}\n{}", heard(&snapshot.words, width), hint), false),
+        // The phrase that is about to go is shown with what the person may do with it: nothing but a press or the time lets it through.
+        Phase::Pending if !snapshot.words.trim().is_empty() => (format!("{}\n{}", heard(&snapshot.words, width), hint()), false),
         Phase::Listening | Phase::Finalizing | Phase::Pending | Phase::Sending if !snapshot.words.trim().is_empty() => (heard(&snapshot.words, width), false),
-        // A call that is ready and is talked to by holding a key or the button has nothing to add under its head: the stage and the button that is held say what to do, and the key was told with
-        // the explanation of the first call. Hands-free has a thing to say here: it listens by itself.
-        Phase::Idle if snapshot.mode != Mode::HandsFree => (String::new(), false),
-        _ => (hint, false),
+        // A call that is over says that its words stay in the Thread.
+        Phase::Ended(_) => (hint(), false),
+        // Every other stage is told by its head, its wave and its ways.
+        _ => (String::new(), false),
     }
 }
 
@@ -418,7 +424,6 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                     levels: Vec::new(),
                     live: false,
                     field: false,
-                    lines: Vec::new(),
                 };
             }
             // A conversation that cannot begin offers no button that does nothing: the line says why, the thing that mends it where a button can (`Fix`, and Cursio's own settings where they mend it
@@ -444,7 +449,7 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                     ways.push(Pressing { probe: "call-retry", label: tr!("Try again"), event: Some(CallPanelEvent::Retry), main: true, danger: false });
                 }
                 ways.push(not_now(!again, tr!("Close")));
-                return Plan { sign: Sign::Warn, title: tr_f!("Talk with {agent}", agent = model.agent), note: place_of(model), said, warn: true, ways, levels: Vec::new(), live: false, field: false, lines: Vec::new() };
+                return Plan { sign: Sign::Warn, title: tr_f!("Talk with {agent}", agent = model.agent), note: place_of(model), said, warn: true, ways, levels: Vec::new(), live: false, field: false };
             }
             Plan {
                 sign: Sign::Wave,
@@ -459,7 +464,6 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 levels: Vec::new(),
                 live: false,
                 field: false,
-                lines: Vec::new(),
             }
         }
         What::Call { snapshot } => {
@@ -481,27 +485,16 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                     Some((head, _)) => head,
                     None => call_panel::stage_word(snapshot).to_string(),
                 },
-                note: if troubled { String::new() } else { whom(model) },
+                note: if troubled { String::new() } else { head_note(model) },
                 said,
                 warn,
                 ways: ways_of(snapshot),
                 levels: snapshot.levels.clone(),
                 live: snapshot.listening && !snapshot.muted,
                 field: snapshot.message.is_some(),
-                lines: exchange_of(model, snapshot, width),
             }
         }
     }
-}
-
-/// The order that the ways are drawn in: the pause stands beside the end, at the right of the pictures, and the others keep the order that the stage gave them (`ways_of`).
-fn drawn_order(mut ways: Vec<Pressing>) -> Vec<Pressing> {
-    if let Some(at) = ways.iter().position(|way| way.probe == "call-pause") {
-        let pause = ways.remove(at);
-        let end = ways.iter().position(|way| way.probe == "call-end").unwrap_or(ways.len());
-        ways.insert(end, pause);
-    }
-    ways
 }
 
 /// Whether the model is a conversation whose main button is held to talk.
@@ -524,6 +517,15 @@ impl ChatView {
         if !matches!(model.as_ref().map(|model| &model.what), Some(What::Intro { .. })) {
             self.call_details = false;
         }
+        // The transcript is open for that call only, too: the next one begins as one row, as Cursor's tray does, and so does the strip that a call that ended leaves.
+        let number = |model: Option<&Model>| match model.map(|model| &model.what) {
+            Some(What::Call { snapshot }) => Some(snapshot.call.0),
+            _ => None,
+        };
+        let call_moved = number(model.as_ref()) != number(self.call.as_ref());
+        if call_moved {
+            self.call_transcript = false;
+        }
         let begun = |model: Option<&Model>| matches!(model.map(|model| &model.what), Some(What::Call { .. }));
         let begins = begun(model.as_ref()) && !begun(self.call.as_ref());
         self.call = model;
@@ -544,36 +546,55 @@ impl ChatView {
             self.call_gear = None;
             self.call_from = None;
         }
+        // The strip is the one line that stands for the words of the conversation while it is on, so the words are left out of the rows from the moment it is up, and the line that it leaves
+        // when it ends takes its place (`call_fold.rs`).
+        if call_moved {
+            self.words_follow_call(cx);
+        }
         cx.notify();
     }
 
-    /// The text of the conversation that is on, as a way of the strip beside the gear: a picture of lines. A press takes the Thread to the row where the conversation's first message stands, as the
-    /// line that the call leaves takes it there (`show_call_words`), with the strip, the field and what is typed in it where they were; where the Thread is away from its latest the same
-    /// press is the way back to it (the list's own `Back to the latest` does the same), and the picture is lit while it is away, where the pill is offered (`is_above_the_latest`). It is a stop of the Tab key like the words beside it.
-    /// A conversation in which nothing has been said has no first message yet, and the press moves nothing: what was written in the Thread, or run by the agent, before the person spoke is no text of it.
+    /// The transcript of the conversation that is on, as a way of the strip beside the gear: a picture of lines. A press opens what was said and answered under the head, and a press on it again
+    /// shuts it; it is lit while it is open. It is a stop of the Tab key like the words beside it, and asks nothing of the window: the strip, the field, what is typed in it and the keyboard stay as
+    /// they were. The Thread is not moved by it: `Show in Thread` (`call_text_pressed`) is the way into the rows, offered while the transcript is open.
     pub(super) fn call_text_way(&self, cx: &mut Context<Self>) -> Option<Way> {
         match self.call.as_ref().map(|model| &model.what) {
             Some(What::Call { snapshot }) if !matches!(snapshot.phase, Phase::Ended(_)) => {}
             _ => return None,
         }
-        let away = self.is_above_the_latest(cx);
+        let open = self.call_transcript;
         let view = cx.entity().downgrade();
-        let tip = if away { tr!("Back to the latest") } else { tr!("Text of the call") };
-        let way = Way::icon("call-text", assets::LIST, tip, move |_: &ClickEvent, window, cx| {
-            view.update(cx, |this, cx| this.call_text_pressed(window, cx)).ok();
+        let tip = if open { tr!("Hide transcript") } else { tr!("Transcript") };
+        let way = Way::icon("call-text", assets::LIST, tip, move |_: &ClickEvent, _, cx| {
+            view.update(cx, |this, cx| {
+                this.call_transcript = !this.call_transcript;
+                cx.notify();
+            })
+            .ok();
         });
-        Some(way.stop(self.stop_handle("call-text", cx)).lit(away))
+        Some(way.stop(self.stop_handle("call-text", cx)).lit(open))
     }
 
-    /// The press on the text of the conversation: the Thread goes back to its latest row where it is away from it, and else to where the conversation's words begin. The keyboard stays where it was:
-    /// in the field, where a draft is typed, or on the way if the press was made with a key.
+    /// Whether the transcript stands open under the head now: the person opened it, and the conversation is one that is on (the picture that opens it is not offered to one that is over).
+    pub(super) fn call_transcript_open(&self) -> bool {
+        self.call_transcript && matches!(self.call.as_ref().map(|model| &model.what), Some(What::Call { snapshot }) if !matches!(snapshot.phase, Phase::Ended(_)))
+    }
+
+    /// The press on `Show in Thread`: the Thread goes to where the conversation's words begin, as the line that the call leaves does (`show_call_words`). The words are behind the strip while it is
+    /// up, so they come back among the rows first (`call_fold.rs`). The keyboard stays where it was: in the
+    /// field, where a draft is typed, or on the way if the press was made with a key.
     pub(super) fn call_text_pressed(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_above_the_latest(cx) {
-            self.list.update(cx, |list, cx| list.glide_to_end(cx));
-            return;
-        }
         if let Some(first) = self.call_text_row(cx) {
             self.glide_to(first, cx);
+        }
+    }
+
+    /// Where the rows of the conversation that is on may begin in a Thread's log: the one after the row that the Thread ended with when it began. None where no conversation is tied to the Thread,
+    /// or where that row is gone: no place is guessed.
+    fn call_rows_from(&self, log: &crate::chat::ChatLog) -> Option<usize> {
+        match self.call_from? {
+            None => Some(0),
+            Some(after) => Some(log.items.place_of(after)? + 1),
         }
     }
 
@@ -586,11 +607,18 @@ impl ChatView {
     pub(crate) fn call_text_row(&self, cx: &App) -> Option<usize> {
         let Some(What::Call { snapshot }) = self.call.as_ref().map(|model| &model.what) else { return None };
         let log = self.terminal.read(cx).chat()?;
-        let first = match self.call_from? {
-            None => 0,
-            Some(after) => log.items.place_of(after)? + 1,
-        };
-        log.first_spoken_row_in(snapshot.call.0, first)
+        log.first_spoken_row_in(snapshot.call.0, self.call_rows_from(log)?)
+    }
+
+    /// What the conversation that is on has said and been answered, read from the Thread's own rows (`ChatLog::spoken_exchanges_in`), by the same rule that the text's place is: none where nothing
+    /// has been said, and none where no place can be told.
+    pub(super) fn call_exchanges(&self, cx: &App) -> Vec<Exchange> {
+        let Some(What::Call { snapshot }) = self.call.as_ref().map(|model| &model.what) else { return Vec::new() };
+        let Some(log) = self.terminal.read(cx).chat() else { return Vec::new() };
+        match self.call_rows_from(log) {
+            Some(from) => log.spoken_exchanges_in(snapshot.call.0, from),
+            None => Vec::new(),
+        }
     }
 
     /// Whether the Thread is in a conversation: the wave beside the microphone is lit and ends it.
@@ -642,16 +670,17 @@ impl ChatView {
             "chat-call-body",
             "chat-call-chart",
             "call-main",
-            "call-pause",
             "call-settings",
             "call-end",
             "call-screen",
             "chat-call-lines",
+            "chat-call-empty",
             "chat-call-you",
             "chat-call-reply",
             "chat-call-voicing",
             "call-stop-task",
             "call-text",
+            "call-text-show",
             "call-resend",
             "call-discard",
             "call-open-access",
@@ -672,7 +701,7 @@ impl ChatView {
         let model = self.call.as_ref()?;
         let theme = self.theme;
         let width = self.foot_width();
-        let Plan { sign, title, note, said, warn, ways, levels, live, field, lines: exchange } = plan(model, width);
+        let Plan { sign, title, note, said, warn, ways, levels, live, field } = plan(model, width);
         // Before a first call the row says whom it is with and where the voice goes, and has one way on; the rest of the explanation is one press away, under `Details`. Where the voice cannot be
         // recognized, or the system is still being read, the words are the whole of the card and are shown.
         let ready_to_begin = matches!(&model.what, What::Intro { place, .. } if !matches!(place, Where::Checking | Where::Nowhere));
@@ -696,9 +725,8 @@ impl ChatView {
                 .ok();
             })
         });
-        let ways = drawn_order(ways);
-        // The pause and the end stand last; the pictures that are added stand before them.
-        let tail = ways.iter().rev().take_while(|way| matches!(way.probe, "call-pause" | "call-end")).count();
+        // The end stands last; the pictures that are added stand before it.
+        let tail = ways.iter().rev().take_while(|way| way.probe == "call-end").count();
         let mut ways: Vec<Way> = details
             .into_iter()
             .chain(ways.into_iter().map(|pressing| {
@@ -711,12 +739,11 @@ impl ChatView {
                         let say = tell(event);
                         return Way::icon(pressing.probe, assets::CLOSE, pressing.label, move |_: &ClickEvent, window, cx| say(window, cx));
                     }
-                    // The pause and the end of a conversation that goes on are pictures beside the microphone, and say what they do when they are rested on; the end is in the danger's ink (`danger`).
-                    Some(event) if pressing.probe == "call-pause" || (pressing.probe == "call-end" && event == CallPanelEvent::End) => {
-                        let icon = if pressing.probe == "call-pause" { assets::PAUSE } else { assets::CALL_END };
+                    // The end of a conversation that goes on is a picture beside the microphone, and says what it does when it is rested on; it is in the danger's ink (`danger`).
+                    Some(event) if pressing.probe == "call-end" && event == CallPanelEvent::End => {
                         let stop = self.stop_handle(pressing.probe, cx);
                         let say = tell(event);
-                        Way::icon(pressing.probe, icon, pressing.label, move |_: &ClickEvent, window, cx| say(window, cx)).stop(stop)
+                        Way::icon(pressing.probe, assets::CALL_END, pressing.label, move |_: &ClickEvent, window, cx| say(window, cx)).stop(stop)
                     }
                     // The microphone that talks is held, as the button was: the key goes down on the press and up on the release, once each, by the pointer or by Space and Return.
                     None if mic => {
@@ -742,11 +769,23 @@ impl ChatView {
                 }
             }))
             .collect();
-        // The pictures stand together after the microphone and before the pause and the end: the screen that is shown to the agent, the gear and the text of the conversation.
+        // The pictures stand together after the microphone and before the end: the screen that is shown to the agent, the gear and the transcript.
         let pictures = self.call_screen_way(cx).into_iter().chain(self.call_gear_way(cx)).chain(self.call_text_way(cx));
         let at = ways.len().saturating_sub(tail);
         for (more, picture) in pictures.enumerate() {
             ways.insert(at + more, picture);
+        }
+        // The transcript is open: the way into the Thread, where the same words stand with the rest, is a word before the end.
+        let transcript = self.call_transcript_open();
+        if transcript && self.call_text_row(cx).is_some() {
+            let view = view.clone();
+            let at = ways.len().saturating_sub(tail);
+            ways.insert(
+                at,
+                Way::new("call-text-show", tr!("Show in Thread"), move |_: &ClickEvent, window, cx| {
+                    view.update(cx, |this, cx| this.call_text_pressed(window, cx)).ok();
+                }),
+            );
         }
         // The chart of the microphone is for a call that is on: the explanation before the first one has nothing to measure, and the room it would take goes to its words.
         let on = matches!(model.what, What::Call { .. });
@@ -766,9 +805,10 @@ impl ChatView {
         if let Some(chart) = chart {
             card = card.before(chart);
         }
-        // What was said and what the agent answered, under the head, before the message and the line.
-        if !exchange.is_empty() {
-            card = card.lines(lines::element(&exchange, theme));
+        // What was said and what the agent answered, under the head, before the message and the line, where the person has opened it.
+        if let (true, What::Call { snapshot }) = (transcript, &model.what) {
+            let voicing = snapshot.last.as_ref().is_some_and(|last| last.voicing);
+            card = card.lines(lines::element(&lines::transcript_of(&model.agent, &self.call_exchanges(cx), voicing, width), theme));
         }
         // The message that is put together stands under the head, where the words of the head begin.
         if field && let Some(field) = self.call_field.as_ref() {

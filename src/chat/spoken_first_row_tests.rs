@@ -2,7 +2,7 @@
 //! written, work that the agent did before the person spoke, or a message that an earlier call said and the agent told only after this one began. The answer comes from the names of the rows of what
 //! was said and the number of the call that said each (`spoken_rows.rs`); a row whose call is not known is the words of no call.
 
-use super::spoken_rows::MOST_KEPT;
+use super::spoken_rows::{Exchange, MOST_KEPT};
 use super::*;
 use crate::testkit::small::{log_of, said_event, user};
 
@@ -183,4 +183,27 @@ fn only_the_newest_rows_keep_their_call() {
     }
     assert_eq!(log.spoken_in.len(), MOST_KEPT, "no more than are of use");
     assert_eq!(log.first_spoken_row_in(THIS, 0), Some(row_of(&log, "said 7")), "the six oldest have let go of their call, and the newest are found");
+}
+
+#[test]
+fn what_a_call_said_and_the_last_words_the_agent_answered_to_each_are_read_from_the_rows_and_nothing_typed_is_taken_for_it() {
+    let mut log = log_of(vec![hello()]);
+    let began = log.items.len();
+    tell(&mut log, [user("typed first"), Event::Started, said_event("Sure."), done()]);
+    // Said into this call; the agent says something on the way and then what it found, and the last words are the reply.
+    tell(&mut log, [user("check the notes"), Event::Started, said_event("Looking."), said_event("The notes are fine."), done()]);
+    tell(&mut log, [user("typed in the middle"), Event::Started, said_event("Typed answer."), done()]);
+    // Said into this call and not answered yet; and said into the call before it, whose answer is told late.
+    tell(&mut log, [user("and the lexer"), Event::Started]);
+    tell(&mut log, [user("said before"), Event::Started, said_event("Late."), done()]);
+    log.keep_spoken_in(&[(2, THIS), (4, THIS), (5, EARLIER)]);
+    let said = |words: &str, reply: Option<&str>| Exchange { said: words.into(), reply: reply.map(str::to_string) };
+    assert_eq!(
+        log.spoken_exchanges_in(THIS, began),
+        [said("check the notes", Some("The notes are fine.")), said("and the lexer", None)],
+        "a typed message, the answer to it and a message of another call are no part of it"
+    );
+    assert_eq!(log.spoken_exchanges_in(EARLIER, began), [said("said before", Some("Late."))], "the call before it has its own, wherever the agent told it");
+    assert!(log.spoken_exchanges_in(THIS + 1, began).is_empty(), "a call that said nothing has none");
+    assert!(log.spoken_exchanges_in(THIS, log.items.len()).is_empty(), "and none stands after the last row");
 }

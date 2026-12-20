@@ -71,7 +71,8 @@ fn a_call_that_is_ready_has_no_trouble_in_its_head_and_one_that_failed_says_what
     let ready = plan(&model(snapshot(Phase::Idle, None)), 780.0);
     assert_eq!(ready.title, call_panel::stage_word(&snapshot(Phase::Idle, None)));
     assert!(!probes(&ready).contains(&"call-check-mic"));
-    assert!(ready.note.contains("Codex") && ready.note.contains("ada"), "a call that is ready says whom it is with and where: {:?}", ready.note);
+    // MENDED TO THE NEW FACT: the head of a call that is ready no longer names the agent and the Thread (it says `Voice chat`, `call_strip::head_note`); it still has its note, where one in trouble has none.
+    assert!(!ready.note.is_empty(), "a call that is ready has its note beside the stage: {:?}", ready.note);
     let failed = plan(&model(snapshot(Phase::Idle, Some(Notice::Failed("Speech recognition is not available just now".into())))), 780.0);
     assert_eq!(failed.title, tr!("Listening failed"));
     assert_eq!(failed.said, "Speech recognition is not available just now", "the system's own words, under the head and not in it");
