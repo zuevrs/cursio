@@ -14,6 +14,7 @@ fn thread(pane: u32, session: Option<&str>) -> Candidate {
         how: String::new(),
         stand: Stand::Free,
         takes: Takes { here: true, pictures: true },
+        far: None,
     }
 }
 

@@ -105,7 +105,7 @@ const WINDOW: &[&str] = &[
     // The reads of a folder that may stand still, made on another thread so that the window keeps drawing: it takes the window's background executor (`gpui_kit`), and is built only with a window.
     "read_later",
     "reason", "recent_paths", "recovery", "region", "region_ui", "remark_picture", "remark_ui", "replay",
-    "replay_ui", "reply_group", "resize_settle", "restart_impact", "row_verbs", "runs_inbox", "scale", "scroll_direction", "search", "secure_input", "selection_look",
+    "replay_ui", "reply_far", "reply_group", "resize_settle", "restart_impact", "row_verbs", "runs_inbox", "scale", "scroll_direction", "search", "secure_input", "selection_look",
     "services", "session", "session_notes", "session_snooze", "settings_search", "settings_ui", "shell", "sidebar", "sidebar_nest",
     // The sheet that moves some of the settings to another computer or from one: Settings opens it and nothing outside the window asks for it, so it stands beside `settings_ui`.
     "settings_transfer",

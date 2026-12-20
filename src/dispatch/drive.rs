@@ -41,6 +41,27 @@ impl Told {
     }
 }
 
+/// What came of typing a Manager's reply into the pane of a worker on another Computer (`Computers::reply`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Replied {
+    /// The pane took the words: they were typed there, once.
+    Taken,
+    /// The Computer said no and nothing was typed (why): the pane is not the one that was aimed at, or its Computer would not take it.
+    Refused(String),
+    /// No answer came (the connection broke, the time ran out): the words may or may not have arrived.
+    Lost(String),
+}
+
+/// The pane that a reply is for, exactly as the Manager's ledger bound it: a Computer, a pane of that Computer's session server, and the run of that server and the process of that pane. A pane's
+/// number is its own only within one run of its server, and a server that was started again gives the numbers to other panes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Aim {
+    pub computer: String,
+    pub pane: u32,
+    pub server: u64,
+    pub pid: u32,
+}
+
 /// What a Computer is asked about.
 pub struct Ask<'a> {
     /// The project folders to look at (empty: none).
@@ -79,6 +100,16 @@ pub trait Computers: Sync {
     /// Computer was made (`send_held`). None where the server cannot be asked: not knowing is not another run.
     fn session_run(&self) -> Option<u64> {
         None
+    }
+    /// Whether this world can type a reply into a worker's pane on another Computer (`reply`). A window offers such a worker to a reply only where it can, so that nothing is listed that cannot be told.
+    fn can_reply(&self) -> bool {
+        false
+    }
+    /// Types `text` into the pane `aim` and says what came of it. It is asked only for a pane that was just looked at and found to be that worker's, and it confirms that again on the very conversation
+    /// that carries the words: where the run of the session server there, or the process of the pane, is not the one in `aim`, nothing is typed and the answer is `Replied::Refused`. It is made once
+    /// for one try: what it does not answer is never asked for again by itself (a reply that may have arrived is the person's to look at, never sent again from here).
+    fn reply(&self, _aim: &Aim, _text: &str) -> Replied {
+        Replied::Refused("this world types nothing into a pane of another Computer".to_string())
     }
 }
 

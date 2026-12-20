@@ -20,6 +20,11 @@ const WORDS: &str = "use the new name from now on";
 #[path = "reply_sheet_receipts_window_tests.rs"]
 mod receipts;
 
+// A reply that also goes to the workers that a Manager started on other Computers: who is listed and ticked, what the sheet says before anything is sent, which pane gets the words, and what becomes of a
+// worker that cannot take them.
+#[path = "reply_sheet_far_window_tests.rs"]
+mod far_workers;
+
 /// A Thread of a window: the tab that holds it, its pane, its agent, its folder and the name of its conversation.
 #[derive(Clone, Copy)]
 struct Spec {

@@ -34,6 +34,8 @@ pub(super) struct State {
     go: Option<Task<()>>,
     /// The rows as the last look found them, and how the file stood then.
     pub(super) rows: Vec<shown::Row>,
+    /// The workers on other Computers that the last look found (`shown::helpers_of`), for a reply to the helpers of a Manager (`reply_sheet`).
+    pub(super) helpers: Vec<shown::Helper>,
     mark: Option<shown::Mark>,
     /// How many beats ago the starts that wait were last gone through; none if they never were, so that the first go is at the first beat that finds something waiting.
     since_go: Option<u32>,
@@ -173,6 +175,13 @@ impl Workspace {
         {
             self.dispatch.rows = rows;
             cx.notify();
+        }
+        // A sheet that writes a reply to the helpers of a Manager reads the workers on other Computers again: what the person ticked and wrote stays as it was.
+        if let Some(helpers) = looked.helpers
+            && helpers != self.dispatch.helpers
+        {
+            self.dispatch.helpers = helpers;
+            self.reply_refresh(cx);
         }
     }
 

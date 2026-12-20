@@ -7,6 +7,7 @@ mod claim_identity;
 mod closed;
 mod competing;
 mod freed;
+mod helpers;
 mod hosts;
 mod judging;
 mod manager_pane;

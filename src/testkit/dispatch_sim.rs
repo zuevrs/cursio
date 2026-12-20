@@ -1,6 +1,6 @@
 //! Computers that fail the way real ones do, one at a time: down, full, at another commit, without the agent, refusing a start, or making a start and losing the answer.
 
-use crate::dispatch::drive::{Ask, Computers, Sent, Told};
+use crate::dispatch::drive::{Aim, Ask, Computers, Replied, Sent, Told};
 use crate::dispatch::facts::{AgentFacts, Doing, Facts, Folder, Need, Project, Seen, Standing, Worker};
 use crate::dispatch::judge::Allowance;
 use crate::dispatch::ledger::{Order, Request, Sending, Store};
@@ -16,6 +16,19 @@ pub enum Start {
     /// It is refused, and nothing begins.
     Refuses(String),
     /// It begins, and the answer is lost on the way back.
+    LosesAnswer,
+    /// It never arrives, and no answer comes.
+    NeverArrives,
+}
+
+/// What a reply that is typed into a pane of a simulated Computer does, once the pane is confirmed to be the one that was aimed at.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Replying {
+    /// It is typed, and the answer comes.
+    Takes,
+    /// The Computer says no, and nothing is typed.
+    Refuses(String),
+    /// It is typed, and the answer is lost on the way back.
     LosesAnswer,
     /// It never arrives, and no answer comes.
     NeverArrives,
@@ -45,6 +58,10 @@ pub struct Host {
     pub sent: Vec<String>,
     /// How many times it was looked at.
     pub looked: u32,
+    /// What a reply does there, every reply that was asked for (the pane and the words, whatever came of it), and the words that really were typed into a pane.
+    pub replying: Replying,
+    pub replies_asked: Vec<(u32, String)>,
+    pub typed: Vec<(u32, String)>,
     next: u32,
 }
 
@@ -72,6 +89,9 @@ impl Host {
             began: Vec::new(),
             sent: Vec::new(),
             looked: 0,
+            replying: Replying::Takes,
+            replies_asked: Vec::new(),
+            typed: Vec::new(),
             next: 10,
         }
     }
@@ -248,6 +268,41 @@ impl Computers for Sim {
         let came = self.tells.lock().unwrap().pop_front().or(refused).unwrap_or(Told::Delivered);
         self.handed.lock().unwrap().push((manager, text.to_string(), came.clone()));
         came
+    }
+
+    fn can_reply(&self) -> bool {
+        true
+    }
+
+    /// A reply is typed only into the pane that the conversation confirms to be the one aimed at: the run of the session server that is there now and the process of the pane are the ones in `aim`.
+    /// Anything else is refused whole, and nothing is typed anywhere, whatever other Computer or pane has that number.
+    fn reply(&self, aim: &Aim, text: &str) -> Replied {
+        let mut hosts = self.hosts.lock().unwrap();
+        let Some(host) = host_named(&mut hosts, Some(aim.computer.as_str())) else { return Replied::Refused("no such Computer".to_string()) };
+        host.replies_asked.push((aim.pane, text.to_string()));
+        if !host.up {
+            return Replied::Refused(host.why_down.clone());
+        }
+        if !host.confirmed || host.server != aim.server {
+            return Replied::Refused("the session server there is another run now".to_string());
+        }
+        match host.workers.iter().find(|worker| worker.pane == aim.pane) {
+            None => return Replied::Refused("there is no such pane".to_string()),
+            Some(worker) if worker.pid != aim.pid => return Replied::Refused("another program runs in that pane now".to_string()),
+            Some(_) => {}
+        }
+        match host.replying.clone() {
+            Replying::Takes => {
+                host.typed.push((aim.pane, text.to_string()));
+                Replied::Taken
+            }
+            Replying::Refuses(why) => Replied::Refused(why),
+            Replying::LosesAnswer => {
+                host.typed.push((aim.pane, text.to_string()));
+                Replied::Lost("the connection broke".to_string())
+            }
+            Replying::NeverArrives => Replied::Lost("the connection broke".to_string()),
+        }
     }
 
     fn send(&self, sending: &Sending) -> Sent {

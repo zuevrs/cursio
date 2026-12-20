@@ -8,10 +8,16 @@
 //! (`send_policy::Standing`), and the Thread's rows say whether a message that it shows waits for its turn or has had it, read by the name that the Thread gave the row of that message (`Seat`); this
 //! file only reads the two into the words that the sheet says (`delivery_seen`). The window's side is `workspace/reply_sheet.rs` and `chat_ui/reply_say.rs`; neither holds any of these rules itself.
 //!
+//! A worker of the Manager that runs on another Computer is a row of the same list (`Far`). It is never ticked until the person ticks it, it is told by its assignment and never by the number of its pane
+//! (that number is a pane of this window, and of every other Computer, too), `Group::preview` says where each ticked row goes exactly and which ticked row is left out and why, and `far_refresh` reads how
+//! each stands again, without touching a tick, as the ledger of its Manager changes. The words reach it only through `reply_far::pass`, which looks at its Computer once more just before and says the words
+//! into no pane but the one that look confirmed.
+//!
 //! What it never does: it sends nothing, it makes no second way to say a message again (a row that did not leave is tried again by a press of the person on that row, through the same
 //! road as the first try, and a row that may have arrived is never offered one), and it never lets text stand for an answer (a Thread that is asked something is not written to).
 
 use crate::chat::filed_rows::RowId;
+use crate::dispatch::relay::Bound;
 use crate::send_policy::{Moved, Standing, Who};
 use crate::session::Attempt;
 
@@ -51,6 +57,9 @@ pub enum Block {
     NotThread,
     /// The Thread is not there any more.
     Gone,
+    /// A worker on another Computer whose pane nothing confirms as its own (the link did not say which run of the session server answered, or no look has found its process yet): the number may be
+    /// another pane's there, and nothing is typed into a pane that may not be the one.
+    Unconfirmed,
 }
 
 impl Block {
@@ -69,6 +78,7 @@ impl Block {
             Block::Busy => tr!("It cannot take a message while it works"),
             Block::NotThread => tr!("Not a Thread"),
             Block::Gone => tr!("It was closed"),
+            Block::Unconfirmed => tr!("Not confirmed: it may be another agent there"),
         }
     }
 }
@@ -174,6 +184,8 @@ pub enum Why {
     NeverLeft,
     /// The words are not for a reply (`Problem`).
     Text(Problem),
+    /// The Computer of a worker said no, in its own words: nothing was typed there.
+    Said(String),
 }
 
 impl Why {
@@ -189,6 +201,7 @@ impl Why {
             Why::Files(trouble) => trouble.words(),
             Why::NeverLeft => tr!("It did not leave: the connection broke first").to_string(),
             Why::Text(problem) => problem.words().to_string(),
+            Why::Said(said) => said.clone(),
         }
     }
 
@@ -277,6 +290,28 @@ pub fn delivery_seen(way: Way, standing: Option<Standing>, seat: Option<Seat>, w
     }
 }
 
+/// A worker of the Manager that runs on another Computer, as the Manager's ledger holds it. It has no Thread in this window: where it is is told by the assignment that started it, the Computer, its
+/// pane there and (once a look found them) the run of that Computer's session server and the process of the pane. A pane number alone is nobody's: the same number is a pane of this window, and of
+/// every other Computer, and a reply never goes by it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Far {
+    /// The assignment's id: what the row is, whatever number its pane has.
+    pub id: String,
+    /// What a look bound to the assignment; none while nothing says that the pane is this worker's.
+    pub bound: Option<Bound>,
+}
+
+/// What became of the words that went to a worker on another Computer, as the pass that made them says it (`reply_far::pass`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FarEnd {
+    /// The pane took them, the way `Way` says it would (at work: behind the turn).
+    Taken(Way),
+    /// Known not to have arrived, and why.
+    Refused(Why),
+    /// The answer did not come: they may have arrived.
+    Lost,
+}
+
 /// A Thread offered as an addressee, as the window read it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Candidate {
@@ -295,11 +330,17 @@ pub struct Candidate {
     pub how: String,
     pub stand: Stand,
     pub takes: Takes,
+    /// Set for a worker on another Computer (`Far`), none for a Thread of this window. A worker of that kind is never ticked until the person ticks it.
+    pub far: Option<Far>,
 }
 
 /// Whether two candidates are one conversation: on the same computer and the same pane, or the same conversation of the same agent on the same account. Two tabs that carry one
-/// name, or two Threads of one agent in one folder, are two. A Thread that has not yet named its conversation is told by its pane alone.
+/// name, or two Threads of one agent in one folder, are two. A Thread that has not yet named its conversation is told by its pane alone. A worker on another Computer is itself by its assignment
+/// (`Far::id`) and never by its pane: two with one number there are two, and none is a Thread of this window.
 pub fn same_thread(one: &Candidate, other: &Candidate) -> bool {
+    if one.far.as_ref().map(|far| &far.id) != other.far.as_ref().map(|far| &far.id) {
+        return false;
+    }
     if one.who.host != other.who.host {
         return false;
     }
@@ -497,7 +538,7 @@ pub struct Group {
 
 impl Group {
     /// The list for these candidates, in the order given: one row for each conversation (`same_thread`), the first of its kind kept. A Thread that can take a reply is ticked, and one that
-    /// cannot is listed, unticked, with its reason.
+    /// cannot is listed, unticked, with its reason. A worker on another Computer is never ticked here, whatever it can take: it gets the reply only where the person ticked it.
     pub fn gather(candidates: Vec<Candidate>) -> Group {
         let mut kept: Vec<Candidate> = Vec::new();
         let mut merged = 0;
@@ -512,7 +553,7 @@ impl Group {
         let rows = kept
             .into_iter()
             .zip(labels)
-            .map(|(cand, label)| Row { ticked: cand.stand.is_open(), cand, label, delivery: Delivery::Waiting, attempt: None, way: None, place: None, pin: None, ended: false, again: false, tries: 0 })
+            .map(|(cand, label)| Row { ticked: cand.far.is_none() && cand.stand.is_open(), cand, label, delivery: Delivery::Waiting, attempt: None, way: None, place: None, pin: None, ended: false, again: false, tries: 0 })
             .collect();
         Group { rows, merged, phase: Phase::Writing }
     }
@@ -587,6 +628,86 @@ impl Group {
         row.delivery = Delivery::Unknown;
         row.ended = true;
         true
+    }
+
+    /// Whether any row is a worker on another Computer.
+    pub fn has_far(&self) -> bool {
+        self.rows.iter().any(|row| row.cand.far.is_some())
+    }
+
+    /// How the workers on other Computers stand now, as the Manager's ledger holds them (`now`, every worker it holds, each read by `reply_far::candidate_of`). A row is matched to its worker by its
+    /// assignment and by nothing else, and the person's ticks stay as they were. A row whose worker is not in the ledger any more, or is in another pane or on another Computer, or is bound to
+    /// another process now, is not followed to the new place: it says it was closed, and nothing is told to the one that has the place now. A row that was listed before a look found its process is
+    /// bound once one has. A Thread of this window is not read here. Whether anything changed.
+    pub fn far_refresh(&mut self, now: &[Candidate]) -> bool {
+        let mut changed = false;
+        for row in self.rows.iter_mut() {
+            let Some(far) = row.cand.far.clone() else { continue };
+            let kept = now.iter().find(|cand| cand.far.as_ref().is_some_and(|other| other.id == far.id)).filter(|cand| {
+                cand.pane == row.cand.pane
+                    && cand.who.host == row.cand.who.host
+                    && match (&far.bound, cand.far.as_ref().and_then(|other| other.bound.as_ref())) {
+                        (Some(listed), Some(found)) => listed == found,
+                        _ => true,
+                    }
+            });
+            let (stand, bound) = match kept {
+                Some(cand) => (cand.stand, cand.far.as_ref().and_then(|other| other.bound.clone()).or_else(|| far.bound.clone())),
+                None => (Stand::Blocked(Block::Gone), far.bound.clone()),
+            };
+            if row.cand.stand != stand {
+                row.cand.stand = stand;
+                changed = true;
+            }
+            if far.bound != bound {
+                if let Some(held) = row.cand.far.as_mut() {
+                    held.bound = bound;
+                }
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// The reply to the worker of row `at` is on its way (a look at its Computer, and then the words, away from the window): no book of any Thread follows it, and the word starts at `Sending`.
+    pub fn far_sending(&mut self, at: usize) {
+        if let Some(row) = self.rows.get_mut(at) {
+            row.attempt = None;
+            row.way = None;
+            row.place = None;
+            row.pin = None;
+            row.ended = false;
+            row.again = false;
+            row.tries = row.tries.saturating_add(1);
+            row.delivery = Delivery::Sending;
+        }
+    }
+
+    /// What became of the words that were on their way to the worker of row `at`. Only a row that is on its way is moved: an answer that comes for a row that is not (the sheet was left and opened again,
+    /// a second answer) says nothing. Whether anything changed.
+    pub fn far_ended(&mut self, at: usize, end: FarEnd) -> bool {
+        let Some(row) = self.rows.get_mut(at).filter(|row| row.delivery == Delivery::Sending) else { return false };
+        row.delivery = match end {
+            FarEnd::Taken(Way::Queue) => Delivery::Queued,
+            FarEnd::Taken(_) => Delivery::Acknowledged,
+            FarEnd::Refused(why) => Delivery::Refused(why),
+            FarEnd::Lost => Delivery::Unknown,
+        };
+        true
+    }
+
+    /// Where the reply would go as the sheet stands: each row that is ticked by its name and its exact place (the Computer and the pane there), and each ticked row that cannot take it now, with why.
+    /// Nothing is sent in the place of a row that cannot: when Send is pressed each ticked row is looked at again, and one that cannot take it then is refused alone, with its reason.
+    pub fn preview(&self) -> Preview {
+        let mut preview = Preview::default();
+        for row in self.rows.iter().filter(|row| row.ticked) {
+            let who = format!("{} ({} #{})", row.label, row.cand.computer, row.cand.pane);
+            match row.cand.stand {
+                Stand::Blocked(block) => preview.left_out.push((who, block.words().to_string())),
+                _ => preview.goes.push(who),
+            }
+        }
+        preview
     }
 
     /// The reply is sent: the rows that are ticked are the ones to try, in the order of the list, and the others are left out. Once only: a second call (a key held down, a double click)
@@ -759,6 +880,37 @@ impl Counts {
     }
 }
 
+/// Where the reply would go as the sheet stands (`Group::preview`): the rows that are ticked and can take it, each by its name and its exact place, and the rows that are ticked and cannot take it now, with why.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Preview {
+    pub goes: Vec<String>,
+    pub left_out: Vec<(String, String)>,
+}
+
+impl Preview {
+    /// The line that says who gets the reply; none where nobody does.
+    pub fn goes_words(&self) -> Option<String> {
+        if self.goes.is_empty() {
+            return None;
+        }
+        let list = self.goes.join("; ");
+        Some(tr_f!("Goes to: {list}", list = list))
+    }
+
+    /// The line that says who is ticked and cannot take the reply now, and why; none where nobody is.
+    pub fn left_words(&self) -> Option<String> {
+        if self.left_out.is_empty() {
+            return None;
+        }
+        let list = self.left_out.iter().map(|(who, why)| format!("{who}: {why}")).collect::<Vec<_>>().join("; ");
+        Some(tr_f!("Cannot take it now: {list}", list = list))
+    }
+}
+
 #[cfg(test)]
 #[path = "reply_group_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "reply_far_group_tests.rs"]
+mod far_group_tests;

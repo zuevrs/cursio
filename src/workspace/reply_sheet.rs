@@ -5,6 +5,12 @@
 //! has both. Nothing else opens it, and nothing of a Thread changes when it opens: no draft, queue, file, selection, scroll position, mark of what was read, model, effort or permission is
 //! read for the words or touched.
 //!
+//! WORKERS ON OTHER COMPUTERS: the sheet of a Manager also lists the workers that it started on other Computers and that its ledger holds (`reply_far`), where this window's world can type words into
+//! a pane there (`Computers::can_reply`); where it cannot, none is listed. Such a row is never ticked for the person. While the words are written, the line under the list says where they go exactly
+//! (each ticked row by its Computer and pane) and which ticked row cannot take it now, and why. When Send is pressed each ticked worker is looked at once more, and told only if that look confirms the pane to be
+//! the one that was listed (its Computer, its pane, the run of its session server and the process of the pane: a number alone is nobody's); a worker that cannot take it is refused alone, with its
+//! reason, and the words go into no other pane or Computer instead. What the person ticked stays as it was while the rows are read again.
+//!
 //! WHAT IT SHOWS BEFORE ANYTHING IS SAID: a text area of its own (the kit's, as every field of the window is), the files that were added HERE and only those, and one row for each CONVERSATION that
 //! the chosen tabs or helpers hold (two tabs that show one conversation are one row, and two tabs that carry one name are two, told apart by their folders): its name, its agent, folder,
 //! computer, the model and effort it runs on, and how it stands (free, at work and what the reply would do beside the turn, or why it cannot take a reply now). Each row can be left out; a Thread that
@@ -24,8 +30,11 @@ use crate::chat::filed_rows::RowId;
 use crate::chat_ui::{reply_file, ReplyHandover};
 use crate::controls::{self, FieldState};
 use crate::design::{self, card as anatomy, Tone};
+use crate::dispatch::drive::Computers;
+use crate::dispatch::shown;
 use crate::keymap::modes;
-use crate::reply_group::{self, Added, Block, Candidate, Declined, Delivery, Group, Ink, Phase, Row, Seat, Way, Why};
+use crate::reply_far;
+use crate::reply_group::{self, Added, Block, Candidate, Declined, Delivery, FarEnd, Group, Ink, Phase, Row, Seat, Way, Why};
 use crate::send_policy::{KeptFile, Standing};
 use crate::session::Attempt;
 use crate::whole_letters::WholeLetters as _;
@@ -196,12 +205,28 @@ impl Workspace {
         (panes, skipped)
     }
 
-    /// How many Threads a reply to the helpers of `manager` would be for: none for a pane that is no Manager.
+    /// Whether a reply may go to a worker on another Computer from this window: only in a window of this Computer (the ledger of another Computer is its own window's), and only where its world can type
+    /// words into a pane there (`Computers::can_reply`). Where it cannot, such a worker is not listed at all: a row that nothing could tell would promise what the sheet cannot do.
+    fn reply_far_ready(&self) -> bool {
+        self.machine.is_none() && self.dispatch.world.as_ref().is_some_and(|world| world.can_reply())
+    }
+
+    /// The workers of the Manager in `manager` that run on other Computers, as rows to reply to: the ones that the ledger holds as that Manager's, of the run of the session server that it is a pane of now
+    /// (`shown::helpers_for`). None where a reply cannot go to one (`reply_far_ready`). They are never ticked for the person (`Group::gather`).
+    fn reply_far_of_helpers(&self, manager: PaneId) -> Vec<Candidate> {
+        if !self.reply_far_ready() {
+            return Vec::new();
+        }
+        let run = Some(self.session.server_id()).filter(|run| *run != 0);
+        shown::helpers_for(&self.dispatch.helpers, manager, run).map(reply_far::candidate_of).collect()
+    }
+
+    /// How many Threads a reply to the helpers of `manager` would be for, the workers on other Computers among them: none for a pane that is no Manager.
     pub(super) fn reply_helper_count(&self, manager: PaneId, cx: &gpui_kit::App) -> usize {
         if !self.session.is_manager(manager) {
             return 0;
         }
-        self.reply_panes_of_helpers(manager, cx).0.len()
+        self.reply_panes_of_helpers(manager, cx).0.len() + self.reply_far_of_helpers(manager).len()
     }
 
     /// How many Threads a reply to the tabs `ids` would be for.
@@ -227,28 +252,31 @@ impl Workspace {
             how: view.reply_settings(cx),
             stand: view.reply_stand(first_choice, with_files, cx),
             takes: view.reply_takes(cx),
+            far: None,
         })
     }
 
     /// The sheet for the chosen tabs `ids`.
     pub(super) fn open_reply_for_tabs(&mut self, ids: &[u64], window: &mut Window, cx: &mut Context<Self>) {
         let (panes, skipped) = self.reply_panes_of_tabs(ids, cx);
-        self.open_reply(panes, skipped, window, cx);
+        self.open_reply(panes, skipped, Vec::new(), window, cx);
     }
 
-    /// The sheet for the helpers that the Manager in `manager` started.
+    /// The sheet for the helpers that the Manager in `manager` started: its Threads in this window, and the workers on other Computers that its ledger holds (listed, and ticked only by the person).
     pub(super) fn open_reply_for_helpers(&mut self, manager: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let (panes, skipped) = self.reply_panes_of_helpers(manager, cx);
-        self.open_reply(panes, skipped, window, cx);
+        let far = self.reply_far_of_helpers(manager);
+        self.open_reply(panes, skipped, far, window, cx);
     }
 
-    /// Opens the sheet over `panes`, which are all Threads. One that is open already keeps the window: a second door finds it there.
-    fn open_reply(&mut self, panes: Vec<PaneId>, skipped: usize, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the sheet over `panes`, which are all Threads, and `far`, the workers on other Computers. One that is open already keeps the window: a second door finds it there.
+    fn open_reply(&mut self, panes: Vec<PaneId>, skipped: usize, far: Vec<Candidate>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(sheet) = self.reply.as_ref() {
             window.focus(&sheet.focus, cx);
             return;
         }
-        let candidates: Vec<Candidate> = panes.iter().filter_map(|pane| self.reply_candidate(*pane, false, cx)).collect();
+        let mut candidates: Vec<Candidate> = panes.iter().filter_map(|pane| self.reply_candidate(*pane, false, cx)).collect();
+        candidates.extend(far);
         if candidates.is_empty() {
             self.say_here(tr!("There is no Thread there to write to").to_string(), true, cx);
             return;
@@ -274,6 +302,10 @@ impl Workspace {
         });
         let mut watching = Vec::new();
         for row in group.rows() {
+            // A worker on another Computer is no pane of this window, whatever number it has there: no pane here is watched for it.
+            if row.cand.far.is_some() {
+                continue;
+            }
             if let Some(found) = self.panes.get(&row.cand.pane) {
                 watching.push(cx.observe(&found.terminal, |this, _, cx| this.reply_refresh(cx)));
                 if let Some(chat) = &found.chat {
@@ -344,13 +376,17 @@ impl Workspace {
     }
 
     /// Looks at the Threads again: how each stands as one to write to, and what each Thread's book says of the message that was handed to it. Whether the sheet is drawn again is whether
-    /// anything changed. A Thread that was closed is told of too: what was not yet heard of there is not known now, and is never taken for received.
+    /// anything changed. A Thread that was closed is told of too: what was not yet heard of there is not known now, and is never taken for received. A worker on another Computer is read from the
+    /// ledger of its Manager (`Group::far_refresh`), by its assignment, and never from a pane of this window that has its number; what the person ticked is left as it is.
     pub(super) fn reply_refresh(&mut self, cx: &mut Context<Self>) {
         let Some(sheet) = self.reply.as_ref() else { return };
         let with_files = !sheet.files.is_empty();
         let sent = !sheet.writing();
         let mut looks: Vec<(usize, Option<Look>)> = Vec::new();
         for (at, row) in sheet.group.rows().iter().enumerate() {
+            if row.cand.far.is_some() {
+                continue;
+            }
             let pane = row.cand.pane;
             let Some(found) = self.panes.get(&pane) else {
                 looks.push((at, None));
@@ -371,8 +407,10 @@ impl Workspace {
                 .flatten();
             looks.push((at, Some(Look { stand, standing, seen, moved })));
         }
+        let far: Vec<Candidate> = if sheet.group.has_far() { self.dispatch.helpers.iter().map(reply_far::candidate_of).collect() } else { Vec::new() };
         let mut changed = false;
         let Some(sheet) = self.reply.as_mut() else { return };
+        changed |= sheet.group.far_refresh(&far);
         for (at, look) in looks {
             match look {
                 None => changed |= sheet.group.closed(at),
@@ -514,8 +552,9 @@ impl Workspace {
         match &row.delivery {
             Delivery::Waiting | Delivery::Refused(_) => {}
             _ => {
+                // A worker on another Computer has no Thread here to go to: a pane of this window that has its number is another Thread.
                 let pane = row.cand.pane;
-                if self.panes.contains_key(&pane) {
+                if row.cand.far.is_none() && self.panes.contains_key(&pane) {
                     self.leave_reply(window, cx);
                     self.reveal(pane, window, cx);
                 }
@@ -563,12 +602,72 @@ impl Workspace {
         sheet.words_sent = typed.trim().to_string();
         sheet.files_sent = sheet.files.iter().map(|held| held.file.clone()).collect();
         sheet.note = None;
-        for at in rows {
-            self.reply_hand(at, cx);
-        }
+        self.reply_hand_all(rows, cx);
         self.reply_go_to(Stop::Cancel, window, cx);
         self.reply_refresh(cx);
         cx.notify();
+    }
+
+    /// Hands the reply to each of the rows `rows`, in the order of the list: a Thread of this window is asked at once (`reply_hand`), and a worker on another Computer is told away from the window
+    /// (`reply_hand_far`), after the Threads. Neither is held up by the other, and a refusal of one never stops the rest.
+    fn reply_hand_all(&mut self, rows: Vec<usize>, cx: &mut Context<Self>) {
+        let far: Vec<usize> = match self.reply.as_ref() {
+            Some(sheet) => rows.iter().copied().filter(|at| sheet.group.row(*at).is_some_and(|row| row.cand.far.is_some())).collect(),
+            None => Vec::new(),
+        };
+        for at in rows.iter().copied().filter(|at| !far.contains(at)) {
+            self.reply_hand(at, cx);
+        }
+        self.reply_hand_far(far, cx);
+    }
+
+    /// Tells the workers of the rows `rows` that run on other Computers: each row is `Sending` at once, and one pass away from the window's thread (`reply_far::pass`) looks at each worker's Computer just
+    /// before its words go, and says what became of each (`reply_far_ended`). The words go into the pane that look confirmed and into no other; a window whose world cannot type into a pane there
+    /// (`reply_far_ready`) refuses them all, with nothing typed anywhere.
+    fn reply_hand_far(&mut self, rows: Vec<usize>, cx: &mut Context<Self>) {
+        if rows.is_empty() {
+            return;
+        }
+        let world = if self.reply_far_ready() { self.dispatch.world.clone() } else { None };
+        let Some(sheet) = self.reply.as_mut() else { return };
+        let Some(world) = world else {
+            for at in rows {
+                sheet.group.refused(at, Why::Block(Block::Offline));
+            }
+            return;
+        };
+        let words = sheet.words_sent.clone();
+        let mut jobs: Vec<reply_far::Job> = Vec::new();
+        for at in rows {
+            let Some(row) = sheet.group.row(at) else { continue };
+            match reply_far::Job::of(at, row) {
+                Ok(job) => {
+                    sheet.group.far_sending(at);
+                    jobs.push(job);
+                }
+                Err(why) => sheet.group.refused(at, why),
+            }
+        }
+        if jobs.is_empty() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let ended = cx.background_executor().spawn(async move { reply_far::pass(world.as_ref(), &jobs, &words) }).await;
+            this.update(cx, |this, cx| this.reply_far_ended(ended, cx)).ok();
+        })
+        .detach();
+    }
+
+    /// What became of the words that were told to workers on other Computers, row by row. A row that is not on its way any more (the sheet was left, or opened again) says nothing.
+    fn reply_far_ended(&mut self, ended: Vec<(usize, FarEnd)>, cx: &mut Context<Self>) {
+        let Some(sheet) = self.reply.as_mut() else { return };
+        let mut changed = false;
+        for (at, end) in ended {
+            changed |= sheet.group.far_ended(at, end);
+        }
+        if changed {
+            cx.notify();
+        }
     }
 
     /// `Send again`: the rows that the person picked, each known not to have arrived, are asked once more with the words and files as they were sent. Nothing else is: a row that may have arrived is
@@ -590,9 +689,7 @@ impl Workspace {
             }
         };
         sheet.note = None;
-        for at in rows {
-            self.reply_hand(at, cx);
-        }
+        self.reply_hand_all(rows, cx);
         self.reply_refresh(cx);
         cx.notify();
     }
@@ -883,6 +980,12 @@ impl Workspace {
         if sheet.skipped > 0 {
             after.push(note(tr_n!(sheet.skipped, "{n} more is no Thread here and is left out", "{n} more are no Threads here and are left out"), theme.text_dim));
         }
+        // Where the words go exactly, said before anything is sent, wherever a worker on another Computer is among the rows: its Computer and its pane, and which ticked row cannot take it now, with why.
+        if writing && sheet.group.has_far() {
+            let preview = sheet.group.preview();
+            after.extend(preview.goes_words().map(|words| note(words, theme.text_dim)));
+            after.extend(preview.left_words().map(|words| note(words, theme.warn)));
+        }
         if let Some((words, fault)) = &sheet.note {
             after.push(note(words.clone(), if *fault { theme.warn } else { theme.text_dim }));
         }
@@ -980,6 +1083,8 @@ pub(super) struct Seen {
     pub panes: Vec<PaneId>,
     /// What the line that sums the sheet up counts.
     pub counts: reply_group::Counts,
+    /// Where the reply would go as the sheet stands, and who is ticked and left out (`Group::preview`).
+    pub preview: reply_group::Preview,
 }
 
 #[cfg(test)]
@@ -996,6 +1101,7 @@ impl Workspace {
             skipped: sheet.skipped,
             panes: sheet.group.rows().iter().map(|row| row.cand.pane).collect(),
             counts: sheet.group.counts(),
+            preview: sheet.group.preview(),
         })
     }
 

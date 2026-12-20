@@ -12361,6 +12361,7 @@ Words of yours wait in it	В нём ждут ваши слова
 It cannot take a message while it works	Он не принимает сообщений, пока работает
 Not a Thread	Не Тред
 It was closed	Он закрыт
+Not confirmed: it may be another agent there	Не подтверждено: там может быть другой агент
 Cannot take the files	Не принимает файлы
 Files cannot go to another computer	Файлы нельзя отправить на другой компьютер
 Its agent takes no pictures: {name}	Его агент не принимает картинки: {name}
@@ -12380,6 +12381,8 @@ Look in its Thread before sending this again	Посмотрите в его Тр
 {n} not sent	{n} не отправлено
 {n} may not have arrived	{n}: возможно, не дошло
 {n} left out	{n} исключено
+Goes to: {list}	Получат: {list}
+Cannot take it now: {list}	Сейчас не примут: {list}
 it is a folder	это папка
 it is a kind of picture that has to be made first	это картинка такого вида, которую сначала нужно подготовить
 {first}; and one more was not added	{first}; ещё один не добавлен
