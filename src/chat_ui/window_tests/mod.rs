@@ -173,6 +173,8 @@ mod restart_waiting;
 mod restart_pictures;
 // The same, where the files of the messages that waited are more than a message carries: the field takes what a message carries and the rest are put aside in the order they were sent, none let go of.
 mod restart_files;
+// The slot of the draft with more files than a message carries (the case above, seventeen files in three messages): the files past the most stay in it and come with the next messages, each once.
+mod stash_overflow;
 // The field of a Thread whose first message waits for a worktree: what was written in it after the press goes on with the Thread, and the words that were pressed do not.
 mod first_message_field;
 // The files of that first message: the ones that were pressed go with it, and one that was dropped on the field after the press is the person's still.

@@ -1,7 +1,8 @@
 //! A draft put aside with Control-S in the field of a Thread, whatever agent the Thread is of (the key began as Claude Code's own, `chat:stash`): the words, the chips in them, where the caret or
 //! the selection stood, the files that stand with them and the pictures that were offered as their paths go into ONE slot and the field is empty, so that what has to be said first can be said.
 //! The draft comes back into the field once that message is sent, or at Control-S on an empty field, as it was put aside. The slot has no control of its own and draws nothing: a person who put a
-//! draft aside knows it.
+//! draft aside knows it. Its files can be more than a message carries (the files of messages that waited come into it past the most, `ChatView::attach_what_fits`): the field takes what it has room for and the
+//! rest stays in the slot, to come at the next message that is sent, so that however many were put aside, every one reaches the field in its turn.
 //!
 //! Three things wait for words in a Thread and none of them is another's. The slot is the person's own draft. A message that the line lost after the field had let go of it waits in the pane's book
 //! and comes back by the Up arrow in an empty field (`send_recovery`). A queued message or a goal that is being changed has the field to itself while it is (`edit_session`, `edit_apart`):
@@ -136,7 +137,8 @@ impl ChatView {
     }
 
     /// What is in the slot comes back into the field, with its chips, its files, its pictures and its caret or selection as they stood. Where the keyboard is it stays. A file that is gone since is
-    /// not put back as a chip of no size (the agent could not read it): it is told in the words that attaching a file that is gone has. Whether there was something to bring.
+    /// not put back as a chip of no size (the agent could not read it): it is told in the words that attaching a file that is gone has. The files past what a message carries stay in the slot
+    /// (`stash_files_back`), so that none is let go of for want of room and the slot is empty only once every file has been in the field. Whether there was something to bring.
     pub(super) fn stash_bring(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(Stash { text, chips, files, selected, offers }) = self.stash.take() else { return false };
         self.let_go_of_chip_marks();
@@ -158,10 +160,14 @@ impl ChatView {
     }
 
     /// The files that were put aside join the files of the field in their order, each as it was (a chip of an `@` mention keeps its pill). What is gone since, or cannot be opened, is not put
-    /// back and is told as attaching it would tell it (the first few by name, the rest counted), and the files past what a message carries are told as attaching them would tell it. A file whose folder does not
+    /// back and is told as attaching it would tell it (the first few by name, the rest counted). The files that the field has no room for (a message carries `MOST_FILES`, the elements their own
+    /// most) are not let go of: they are told as attaching them would tell it, and they stay in the slot, in their order, with no words of their own (the words are in the field now), to come
+    /// into the field once the message that is written is sent, as the rest of the draft did. A file that the field has already is one, and takes no second place. A file whose folder does not
     /// answer in a moment (`metadata_in_time`) is not known to be gone: it was attached once, and it comes back as it was put aside, so that a share that is away does not cost the draft its files.
     fn stash_files_back(&mut self, files: Vec<Attached>, cx: &mut Context<Self>) {
         let (mut said, mut more, mut no_room, mut no_room_elements) = (0, 0, 0, 0);
+        // What the field has no room for waits here: the slot was taken for this transfer, so these files are in no other place until it is done.
+        let mut left: Vec<Attached> = Vec::new();
         for file in files {
             if self.files.iter().any(|kept| kept.path == file.path) {
                 continue;
@@ -187,11 +193,21 @@ impl ChatView {
                 // It is there: no card of a file that was not is left standing for it (`draft_missing`).
                 self.missing.forget(&file.path);
                 self.files.push(file);
-            } else if crate::browser::annotate::is_file(&file.path, &crate::chat::context_dir()) {
-                no_room_elements += 1;
             } else {
-                no_room += 1;
+                if crate::browser::annotate::is_file(&file.path, &crate::chat::context_dir()) {
+                    no_room_elements += 1;
+                } else {
+                    no_room += 1;
+                }
+                left.push(file);
             }
+        }
+        if !left.is_empty() {
+            let waits = Stash { files: left, ..Stash::default() };
+            self.stash = Some(match self.stash.take() {
+                Some(older) => older.then(waits),
+                None => waits,
+            });
         }
         if more > 0 {
             let words = tr_n!(more, "{shown} more file was not attached", "{shown} more files were not attached", shown = crate::diff::thousands(more));

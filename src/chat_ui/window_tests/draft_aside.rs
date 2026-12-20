@@ -401,7 +401,7 @@ fn numbered_files(label: &str, count: usize) -> Vec<PathBuf> {
 
 /// A draft of `put_aside` files is put aside, and one file more is written after it. First the newer draft is sent as the reply, with its file alone: the older draft is back whole, and every file of it has
 /// room, for the reply took its own away. Then the newer draft is put aside with the older one, the slot has `put_aside + 1` files, the older draft's first, and a short reply is sent: the files come back
-/// up to the most that a message carries, in the order of the slot, and the one that has no room is told, as attaching it would tell it.
+/// up to the most that a message carries, in the order of the slot, and the one that has no room is told, as attaching it would tell it, and stays aside for the next message.
 fn one_file_more_than_was_put_aside(cx: &mut TestAppContext, put_aside: usize, label: &str) {
     let files = numbered_files(label, put_aside + 1);
     let all: Vec<&PathBuf> = files.iter().collect();
@@ -432,7 +432,10 @@ fn one_file_more_than_was_put_aside(cx: &mut TestAppContext, put_aside: usize, l
     let told = if all.len() > room { vec![format!("1 file was not attached: a message can carry up to {MOST_FILES} files")] } else { Vec::new() };
     assert_eq!(all_notes(&terminal, cx), told, "the file that has no room is told, once, and no other");
     assert_eq!(field(cx, &view), "the older draft\n\nthe newer draft", "the words of both come back, the older first");
-    assert_eq!(aside(cx, &view), None, "the slot is empty");
+    // MENDED to the NEW fact: this said `None` for every size, for the file that had no room was let go of. It is told and it stays aside, in the slot, with no words of its own (they are in the field),
+    // and comes with the next message that is sent; where every file had room the slot is empty as it was.
+    assert_eq!(aside_files(cx, &view), paths(&all[room..]), "the files that had no room are still aside, in the order of the slot");
+    assert_eq!(aside(cx, &view), (all.len() > room).then(String::new), "with no words of their own: the slot is empty where every file had room");
 }
 
 /// The older draft is aside with `put_aside` files and the newer one, with a file more, is in the field when the window ends. The window that comes after it reads the saved draft (`with_stash`: the slot first,
