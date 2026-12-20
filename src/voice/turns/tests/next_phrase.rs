@@ -10,7 +10,7 @@ use crate::speech::{Heard, MIC_GONE};
 use std::time::Duration;
 
 /// A hands-free conversation that listens, and the recognizer that it opened.
-fn listening() -> (Bench, CaptureId) {
+pub(super) fn listening() -> (Bench, CaptureId) {
     let mut b = Bench::new(hands_free_config());
     b.at(0, Input::Listen);
     let id = b.id();
@@ -18,7 +18,7 @@ fn listening() -> (Bench, CaptureId) {
 }
 
 /// A phrase that the recognizer said in full by itself, so that it waits to go, and the recognizer that was begun for what the person says next.
-fn waiting() -> (Bench, CaptureId, CaptureId) {
+pub(super) fn waiting() -> (Bench, CaptureId, CaptureId) {
     let (mut b, first) = listening();
     b.at(500, words(first, "open the settings"));
     let fx = b.at(1500, said(first, "Open the settings."));
@@ -27,11 +27,11 @@ fn waiting() -> (Bench, CaptureId, CaptureId) {
     (b, first, second)
 }
 
-fn failed(capture: CaptureId, why: &str) -> Input {
+pub(super) fn failed(capture: CaptureId, why: &str) -> Input {
     Input::Heard { capture, heard: Heard::Failed(why.into()) }
 }
 
-fn gone() -> String {
+pub(super) fn gone() -> String {
     tr!(MIC_GONE).to_string()
 }
 
@@ -58,7 +58,7 @@ fn when(asked: &[(u64, Effect)], is: impl Fn(&Effect) -> bool) -> Option<u64> {
     asked.iter().find(|(_, effect)| is(effect)).map(|(at, _)| *at)
 }
 
-fn goes(fx: &[Effect], last: CaptureId, text: &str) -> bool {
+pub(super) fn goes(fx: &[Effect], last: CaptureId, text: &str) -> bool {
     matches!(fx, [Effect::Cancel(id), Effect::Submit { text: sent, .. }] if *id == last && sent == text)
 }
 
@@ -216,16 +216,20 @@ fn a_failure_of_the_recognizer_that_was_begun_does_not_take_the_phrase_that_was_
 }
 
 #[test]
-fn a_microphone_that_goes_while_a_phrase_waits_to_go_sends_the_phrase_and_is_told() {
+fn a_microphone_that_goes_while_a_phrase_waits_to_go_keeps_the_phrase_and_is_told() {
     // The Mac says it as a microphone that was lost, and Windows as a failure that has those words.
     let ways: [fn(CaptureId) -> Input; 2] = [|capture| Input::MicLost { capture, why: gone() }, |capture| failed(capture, &gone())];
     for way in ways {
         let (mut b, _, second) = waiting();
         let fx = b.at(2000, way(second));
-        assert!(goes(&fx, second, "Open the settings."), "what was said in full was said, and goes: {fx:?}");
+        // MENDED TO THE NEW FACT: what was said in full is kept for the person and no longer goes over a microphone that went (`keep_what_was_said_in_full`).
+        assert_eq!(fx, vec![Effect::Cancel(second)], "{fx:?}");
         assert_eq!(b.phase(), Phase::Paused(Pause::Device));
-        assert_eq!(b.snap(2000).notice, Some(Notice::Failed(gone())));
+        let shown = b.snap(2000);
+        assert_eq!(shown.notice, Some(Notice::Failed(gone())));
+        assert_eq!(shown.kept, Some(Kept { text: "Open the settings.".into(), why: KeptWhy::NotSent(Refusal::Declined(gone())) }));
         assert!(b.at(9000, Input::Tick).is_empty(), "nothing is opened in its place");
+        assert!(b.submitted().is_empty());
     }
 }
 

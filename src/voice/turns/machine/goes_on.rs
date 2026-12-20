@@ -9,7 +9,12 @@
 //! puts the end off while it lasts and a moment after it, for at most `SOUND_WAIT` from the last words, so that a room that is never quiet does not hold a phrase for ever. A hum that stays one
 //! level is the room, and is not waited for.
 //!
-//! A microphone that went is no quiet room: it is told, and a phrase that was said in full goes before it is.
+//! A microphone that went, that another part of the app took, or a leave to listen that was withdrawn is no quiet room: it is told, and a phrase that was said in full is not lost with it. It is kept
+//! (`keep_what_was_said_in_full`) and is not sent, nothing listens over it, and it goes once, when the person says so.
+//!
+//! On a Mac the speech layer begins the recognizer again by itself inside one talk (`speech::restart`) and says the talk's last words only when it cannot go on. What ends a capture there is the
+//! end of that talk, and the one new talk that is begun here is the only restart made here: a capture that is no more than a second old is not gone on over, a failure of the new talk begins
+//! nothing (the phrase goes when its grace period is out), and a loss that the old capture names after the new one began is let go of with it.
 
 use super::super::onset::Talking;
 use super::held::WELL_BEGUN;
@@ -134,23 +139,26 @@ impl Machine {
         }
     }
 
-    /// The microphone went, or was refused, while a phrase that was said in full waits to go (or is being asked for its last words): the phrase is whole and the person's, and goes now, before the
-    /// loss is told. Only what the recognizer had of anything after it was partial, and is let go of with the talk.
-    pub(super) fn send_what_was_said_in_full(&mut self, now: Instant, fx: &mut Vec<Effect>) {
-        if self.mode != Mode::HandsFree || !matches!(self.phase, Phase::Listening | Phase::Pending | Phase::Finalizing) {
+    /// What a person said in full that a loss must not take away: the last words of a recognizer that said them for a phrase that waits to go, or what the recognizers before the open one said in full
+    /// (`Cap::before`). What the open one has made of anything after that is partial, and is no phrase.
+    fn said_in_full(&self) -> Option<String> {
+        let cap = self.cap.as_ref()?;
+        let said = if cap.over { cap.last.as_deref() } else { Some(cap.before.as_str()) };
+        said.filter(|said| !said.trim().is_empty()).map(str::to_string)
+    }
+
+    /// The microphone went, was taken, or the leave to listen was withdrawn, while a phrase that was said in full waits to go (or is being asked for its last words): the phrase is whole and the
+    /// person's. It is not sent, because what it waited out its grace period for, a moment to cancel it in, is cut short by the loss and nothing is sent after a leave is withdrawn; and it is not let go
+    /// of either: it is kept as words that did not go are (`Kept`), and the person sends it again, writes it over or lets it go once the call can listen. `why` is the system's own words for what went,
+    /// where it has any, and the person is told by the notice of the loss. Nothing is listened over kept words, and what is said after them takes their place, so that a phrase that is said
+    /// again is not sent twice.
+    pub(super) fn keep_what_was_said_in_full(&mut self, why: &str) {
+        if self.mode != Mode::HandsFree || self.edit.is_some() || !matches!(self.phase, Phase::Listening | Phase::Pending | Phase::Finalizing) {
             return;
         }
-        let said = match self.cap.as_ref() {
-            Some(cap) if cap.over => cap.last.clone(),
-            Some(cap) if !cap.before.is_empty() => Some(cap.before.clone()),
-            _ => None,
-        };
-        let Some(said) = said else { return };
-        if let Some(cap) = self.cap.as_mut() {
-            cap.over = true;
-            cap.last = Some(said);
+        if let Some(text) = self.said_in_full() {
+            self.kept = Some(Kept { text, why: KeptWhy::NotSent(Refusal::Declined(why.to_string())) });
         }
-        self.finished(now, fx);
     }
 }
 

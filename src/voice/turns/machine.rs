@@ -1002,7 +1002,8 @@ impl Machine {
             return;
         }
         self.adopted_failed(id, &why);
-        self.send_what_was_said_in_full(now, fx);
+        // A phrase that waits to go is not sent over a leave that the system will not give: it is kept for the person.
+        self.keep_what_was_said_in_full(&why);
         self.tell(Notice::Failed(why), now);
         self.pause(Pause::Permission, now, fx);
     }
@@ -1012,7 +1013,8 @@ impl Machine {
             self.ignored += 1;
             return;
         }
-        // The system asks the person; nothing was opened, and the key has to be pressed again once the answer is given.
+        // The system asks the person; nothing was opened, and the key has to be pressed again once the answer is given. What was said in full before the question is kept.
+        self.keep_what_was_said_in_full("");
         self.cap = None;
         self.armed = false;
         self.tell(Notice::AccessAsked, now);
@@ -1028,8 +1030,8 @@ impl Machine {
             return;
         }
         self.adopted_failed(id, &why);
-        // A phrase that was said in full and waits to go is whole: it goes before the loss is told, and only what came after it is let go of.
-        self.send_what_was_said_in_full(now, fx);
+        // A phrase that was said in full and waits to go is whole: it is kept for the person, and only what came after it is let go of with the talk.
+        self.keep_what_was_said_in_full(&why);
         self.drop_capture(fx);
         self.tell(Notice::Failed(why), now);
         if self.mode == Mode::HandsFree {
@@ -1042,6 +1044,8 @@ impl Machine {
     fn mic_taken(&mut self, taken: bool, now: Instant, fx: &mut Vec<Effect>) {
         self.mic_taken = taken;
         if taken && matches!(self.phase, Phase::Listening | Phase::Finalizing | Phase::Pending | Phase::Editing) {
+            // What was said in full is the person's still, though the microphone is not theirs to use now: it is kept.
+            self.keep_what_was_said_in_full("");
             self.drop_capture(fx);
             self.tell(Notice::MicTaken, now);
             self.rest(now, Duration::ZERO);
@@ -1052,6 +1056,8 @@ impl Machine {
         match answer {
             Ok(()) => self.tell(Notice::AccessGiven, now),
             Err(why) => {
+                // A leave that is taken back sends nothing: a phrase that waits to go is kept for the person, and the call stands still.
+                self.keep_what_was_said_in_full(&why);
                 self.tell(Notice::Failed(why), now);
                 if self.cap.is_some() || self.armed {
                     self.pause(Pause::Permission, now, fx);

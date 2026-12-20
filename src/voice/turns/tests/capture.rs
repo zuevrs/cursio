@@ -800,19 +800,78 @@ fn a_microphone_that_went_and_said_so_as_a_failure_is_told_and_not_begun_again_a
 }
 
 #[test]
-fn a_microphone_that_goes_while_a_finished_phrase_waits_to_go_sends_the_phrase_and_the_call_stands_still() {
+fn a_microphone_that_goes_while_a_finished_phrase_waits_to_go_keeps_the_phrase_and_the_call_stands_still() {
     let mut stage = Stage::hands_free(Ears { ends_by_itself: Some(700), ..Ears::default() });
     stage.says(&[(PRIVET, 500, 1100)]);
     stage.run_to(2200);
     assert_eq!(stage.opened(), 2, "the phrase waits to go, with a microphone open behind it");
     stage.unplug(2400, 1);
     stage.run_to(2800);
-    assert_eq!(stage.texts(), vec![PRIVET.to_string()], "what was said in full goes");
+    // MENDED TO THE NEW FACT: what was said in full is kept for the person and no longer goes over a microphone that went (`keep_what_was_said_in_full`).
+    assert!(stage.texts().is_empty(), "what was said in full is not sent over a microphone that went");
     let shown = stage.snapshot();
-    assert_eq!((shown.phase, shown.notice), (Phase::Paused(Pause::Device), Some(Notice::Failed(gone()))), "and the person is told that the microphone went");
+    assert_eq!((shown.phase, shown.notice), (Phase::Paused(Pause::Device), Some(Notice::Failed(gone()))), "the person is told that the microphone went");
+    assert_eq!(shown.kept.map(|kept| kept.text), Some(PRIVET.to_string()), "and the words wait for them");
     stage.run_to(12_000);
     assert_eq!(stage.opened(), 2, "nothing was opened in its place");
-    assert_eq!(stage.texts().len(), 1);
+    assert!(stage.texts().is_empty());
+}
+
+#[test]
+fn a_leave_that_is_taken_back_while_a_finished_phrase_waits_to_go_keeps_the_phrase_and_nothing_listens_until_the_person_says_so() {
+    let mut stage = Stage::hands_free(Ears { ends_by_itself: Some(700), ..Ears::default() });
+    stage.says(&[(PRIVET, 500, 1100)]);
+    stage.run_to(1500);
+    assert_eq!(stage.opened(), 1);
+    // The leave is taken back in System Settings while the recognizer waits for the end of the phrase: the microphone that the call asks for next is refused.
+    let why = "Microphone access is off in System Settings".to_string();
+    stage.room.borrow_mut().access = Access::Refused(why.clone());
+    stage.run_to(2600);
+    let shown = stage.snapshot();
+    assert_eq!((shown.phase, shown.notice), (Phase::Paused(Pause::Permission), Some(Notice::Failed(why))), "the call stands still where the leave can be given");
+    assert_eq!(shown.kept.map(|kept| kept.text), Some(PRIVET.to_string()), "what was said in full is kept for the person");
+    assert!(stage.texts().is_empty(), "and it is not sent over a leave that was taken back");
+    assert_eq!(stage.opened(), 1, "nothing was opened in its place");
+    stage.run_to(20_000);
+    assert_eq!((stage.opened(), stage.texts().len()), (1, 0), "nothing listens and nothing goes behind the person's back");
+    // The leave is given again and the call is resumed: the words still wait, nothing listens over them, and they go once, when the person says so.
+    stage.room.borrow_mut().access = Access::Ready;
+    stage.resume(21_000);
+    stage.run_to(30_000);
+    assert_eq!((stage.snapshot().phase, stage.opened(), stage.texts().len()), (Phase::Idle, 1, 0));
+    let at = stage.at(30_000);
+    if let Some(submission) = stage.turns.resend(at) {
+        stage.took(submission);
+    }
+    stage.run_to(30_600);
+    assert_eq!(stage.texts(), vec![PRIVET.to_string()], "the phrase goes");
+    let at = stage.at(30_600);
+    assert!(stage.turns.resend(at).is_none(), "and goes once");
+}
+
+#[test]
+fn a_microphone_that_dictation_takes_while_a_finished_phrase_waits_to_go_keeps_the_phrase_until_the_person_sends_it() {
+    let mut stage = Stage::hands_free(Ears { ends_by_itself: Some(700), ..Ears::default() });
+    stage.says(&[(PRIVET, 500, 1100)]);
+    stage.run_to(2200);
+    assert_eq!(stage.opened(), 2, "the phrase waits to go, with a microphone open behind it");
+    stage.run_to(2400);
+    let at = stage.at(2400);
+    assert!(stage.turns.mic_taken(true, at).is_none(), "nothing is sent by it");
+    stage.run_to(2600);
+    assert!(stage.all_shut(), "the microphone is let go of for the dictation");
+    stage.run_to(10_000);
+    let at = stage.at(10_000);
+    assert!(stage.turns.mic_taken(false, at).is_none());
+    stage.run_to(20_000);
+    assert_eq!((stage.opened(), stage.texts().len()), (2, 0), "nothing was sent, and nothing listens over words that wait");
+    assert_eq!(stage.snapshot().kept.map(|kept| kept.text), Some(PRIVET.to_string()));
+    let at = stage.at(20_000);
+    if let Some(submission) = stage.turns.resend(at) {
+        stage.took(submission);
+    }
+    stage.run_to(20_600);
+    assert_eq!(stage.texts(), vec![PRIVET.to_string()], "they go once, when the person says so");
 }
 
 #[test]
