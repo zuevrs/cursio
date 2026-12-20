@@ -7,7 +7,7 @@
 //!
 //! Here a picture of a kind that GPUI decodes as one frame (PNG and JPEG) that is drawn in a box is not given to GPUI: it is read by `read_small`, which decodes it and, where its header says that it is worth
 //! shrinking for its box (`shrunk_size_of`), shrinks it as soon as it has been decoded; the picture of the whole file is gone when that is over, never drawn, never given to the graphics card and never copied. No more than
-//! `MOST_READS` of them run at once and no more than `READ_BUDGET` bytes of pictures are being decoded at once, and the next to begin is the one that a frame drew last, if a frame drew it lately: what a reader has
+//! `most_reads` of them run at once and no more than `READ_BUDGET` bytes of pictures are being decoded at once, and the next to begin is the one that a frame drew last, if a frame drew it lately: what a reader has
 //! gone past for long while it waited is not decoded at all, and the rows that a list lays out round its box are read before he comes to them. A file that the reading does not take (another kind of picture, one that
 //! cannot be decoded here) is loaded by GPUI as it always was, and says its own error.
 
@@ -19,8 +19,23 @@ use image::{DynamicImage, Frame, ImageDecoder as _, ImageFormat, RgbaImage};
 
 use super::lean::{self, Layout};
 
-/// How many reads run at once at the most.
-pub(super) const MOST_READS: usize = 3;
+/// How many reads run at once at the most, on a machine that has cores to give them. A list that is moved fast asks for pictures faster than three reads can make them, so that the picture of a row came after the
+/// row had gone by (the load of GPUI, which held every picture whole, ran as many decodes as there were cores); what the reads hold is still bound by `READ_BUDGET`.
+pub(super) const MOST_READS: usize = 6;
+
+/// How many reads run at once at the fewest, on a machine with few cores: the reads must not take the cores that the window is drawn with.
+pub(super) const FEWEST_READS: usize = 3;
+
+/// How many reads may run at once on a machine of `cores` cores: all but two of them, which the window and the rest of the program keep, and between `FEWEST_READS` and `MOST_READS`.
+pub(super) fn reads_for(cores: usize) -> usize {
+    cores.saturating_sub(2).clamp(FEWEST_READS, MOST_READS)
+}
+
+/// How many reads run at once on this machine (`reads_for` its cores).
+pub(super) fn most_reads() -> usize {
+    static MOST: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *MOST.get_or_init(|| reads_for(std::thread::available_parallelism().map_or(1, |cores| cores.get())))
+}
 
 /// How many bytes of decoded pictures the reads that run at once may come to between them (`cost_of`): one read that costs more than that runs alone.
 pub(super) const READ_BUDGET: usize = 160 << 20;
@@ -33,10 +48,15 @@ pub(super) fn cost_of(size: (u32, u32)) -> usize {
     (size.0 as usize).saturating_mul(size.1 as usize).saturating_mul(4)
 }
 
-/// Whether a read that costs `cost` may begin while the reads that cost `running` are running: the first one always may, and the others while there are not `MOST_READS` and the pictures that they and this one decode
+/// Whether a read that costs `cost` may begin while the reads that cost `running` are running: the first one always may, and the others while there are not `most_reads` and the pictures that they and this one decode
 /// together are within the `READ_BUDGET`.
 pub(super) fn may_begin(running: &[usize], cost: usize) -> bool {
-    running.is_empty() || (running.len() < MOST_READS && running.iter().fold(cost, |sum, held| sum.saturating_add(*held)) <= READ_BUDGET)
+    may_begin_with(most_reads(), running, cost)
+}
+
+/// `may_begin` where `most` reads may run at once.
+pub(super) fn may_begin_with(most: usize, running: &[usize], cost: usize) -> bool {
+    running.is_empty() || (running.len() < most && running.iter().fold(cost, |sum, held| sum.saturating_add(*held)) <= READ_BUDGET)
 }
 
 /// Which of the pictures that wait to be read begins next: the one that was drawn last, of those that are wanted. `waiting` is one entry for each picture, the one drawn longest ago first, and says whether it is

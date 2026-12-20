@@ -1,6 +1,6 @@
 //! The pictures that are read in one step (`reads`): which of them begin and how many at once, and that what is read is the picture that the load of GPUI and the shrink after it made.
 
-use super::reads::{MOST_READS, READ_BUDGET, cost_of, may_begin, next_to_begin, read_cost, read_small};
+use super::reads::{FEWEST_READS, MOST_READS, READ_BUDGET, cost_of, may_begin, may_begin_with, most_reads, next_to_begin, read_cost, read_small, reads_for};
 use super::*;
 use image::{DynamicImage, ImageDecoder as _};
 
@@ -10,8 +10,19 @@ fn the_first_read_begins_alone_whatever_it_costs_and_the_others_within_the_room_
     assert!(!may_begin(&[1], READ_BUDGET * 4), "and nothing runs beside it");
     assert!(may_begin(&[READ_BUDGET - 10], 10), "up to the room");
     assert!(!may_begin(&[READ_BUDGET - 10], 11), "and not past it");
-    assert!(may_begin(&[1; MOST_READS - 1], 1), "while there are fewer than the most");
-    assert!(!may_begin(&[1; MOST_READS], 1), "and no more at once than the most");
+    assert!(may_begin(&[1; MOST_READS][..most_reads() - 1], 1), "while there are fewer than the most");
+    assert!(!may_begin(&[1; MOST_READS][..most_reads()], 1), "and no more at once than the most");
+    assert!(may_begin_with(4, &[1; 3], 1) && !may_begin_with(4, &[1; 4], 1), "the most is the one that is given");
+}
+
+#[test]
+fn a_machine_gives_the_reads_all_its_cores_but_two_within_a_fewest_and_a_most() {
+    assert_eq!(reads_for(1), FEWEST_READS, "a machine with one core still runs the fewest");
+    assert_eq!(reads_for(4), FEWEST_READS, "and one with four, which has only two to spare");
+    assert_eq!(reads_for(6), 4, "two are the window's");
+    assert_eq!(reads_for(8), MOST_READS, "eight cores run the most");
+    assert_eq!(reads_for(64), MOST_READS, "and no machine runs more");
+    assert!((FEWEST_READS..=MOST_READS).contains(&most_reads()), "this one: {}", most_reads());
 }
 
 #[test]

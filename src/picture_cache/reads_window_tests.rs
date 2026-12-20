@@ -1,7 +1,7 @@
-//! A picture that a window draws in a small box is read in one step (`reads`): nothing of the picture of its whole file is held while it is read, no more than `MOST_READS` are read at once, a picture that waits
+//! A picture that a window draws in a small box is read in one step (`reads`): nothing of the picture of its whole file is held while it is read, no more than `most_reads` are read at once, a picture that waits
 //! for its turn is not read once its row was scrolled past, and what a read that ended late says is heard only by the entry that began it.
 
-use super::reads::{LOST_AFTER, MOST_READS};
+use super::reads::{LOST_AFTER, most_reads};
 use super::*;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, TestAppContext, div, img, px};
@@ -94,14 +94,14 @@ fn a_picture_in_a_small_box_is_read_in_one_step_and_the_whole_of_it_is_never_hel
 #[gpui_kit::test]
 fn no_more_than_the_most_reads_run_at_once_and_a_read_that_ends_lets_the_next_begin(cx: &mut TestAppContext) {
     let _guard = crate::probe::lock_window();
-    let files: Vec<PathBuf> = (0..MOST_READS * 2 + 2).map(|n| picture(&format!("picture-cache-read-many-{n}"))).collect();
+    let files: Vec<PathBuf> = (0..most_reads() * 2 + 2).map(|n| picture(&format!("picture-cache-read-many-{n}"))).collect();
     let frame = window(cx, false);
     frame(cx, files.clone());
     cx.update(|cx| {
         let pictures = cx.global::<Pictures>();
         assert_eq!(pictures.held.len(), files.len(), "every picture that the frame drew is held");
-        assert_eq!(pictures.held.iter().filter(|held| is_running(&held.fitting)).count(), MOST_READS, "the most that may run at once run, and the others wait");
-        assert_eq!(pictures.running.len(), MOST_READS);
+        assert_eq!(pictures.held.iter().filter(|held| is_running(&held.fitting)).count(), most_reads(), "the most that may run at once run, and the others wait");
+        assert_eq!(pictures.running.len(), most_reads());
     });
     for _ in 0..3 {
         cx.run_until_parked();
@@ -125,7 +125,7 @@ fn a_read_that_has_run_for_very_long_keeps_no_other_read_from_beginning(cx: &mut
             cx.set_global(Pictures::default());
         }
         let began = crate::widgets::now() - LOST_AFTER - Duration::from_secs(1);
-        for token in 100..100 + MOST_READS as u64 {
+        for token in 100..100 + most_reads() as u64 {
             cx.global_mut::<Pictures>().running.push(Running { token, cost: 1, began });
         }
     });
@@ -133,13 +133,13 @@ fn a_read_that_has_run_for_very_long_keeps_no_other_read_from_beginning(cx: &mut
     cx.update(|cx| {
         let pictures = cx.global::<Pictures>();
         assert!(is_running(fitting_of(pictures, &path)), "they are taken for reads that will not end, and the picture is read");
-        assert_eq!(pictures.running.len(), MOST_READS + 1);
+        assert_eq!(pictures.running.len(), most_reads() + 1);
     });
     cx.run_until_parked();
     cx.update(|cx| {
         let pictures = cx.global::<Pictures>();
         assert!(matches!(fitting_of(pictures, &path), Fitting::Small(_)), "and it is held when it has been read");
-        assert_eq!(pictures.running.len(), MOST_READS, "the places of the reads that did not end are not given back by this one");
+        assert_eq!(pictures.running.len(), most_reads(), "the places of the reads that did not end are not given back by this one");
     });
 }
 
@@ -149,8 +149,8 @@ fn a_read_that_has_run_for_very_long_keeps_no_other_read_from_beginning(cx: &mut
 #[gpui_kit::test]
 fn a_picture_that_waits_for_its_read_is_not_read_once_the_reader_has_gone_past_its_row_for_long(cx: &mut TestAppContext) {
     let _guard = crate::probe::lock_window();
-    let files: Vec<PathBuf> = (0..MOST_READS + 3).map(|n| picture(&format!("picture-cache-read-past-{n}"))).collect();
-    let (past, last) = (files[..MOST_READS + 2].to_vec(), files[MOST_READS + 2].clone());
+    let files: Vec<PathBuf> = (0..most_reads() + 3).map(|n| picture(&format!("picture-cache-read-past-{n}"))).collect();
+    let (past, last) = (files[..most_reads() + 2].to_vec(), files[most_reads() + 2].clone());
     let frame = window(cx, true);
     // The first frame draws rows that more than may be read at once: the first begin and the others wait. The list goes on for long, and the next frame draws a row of its own.
     frame(cx, past.clone());
@@ -159,10 +159,10 @@ fn a_picture_that_waits_for_its_read_is_not_read_once_the_reader_has_gone_past_i
     cx.run_until_parked();
     cx.update(|cx| {
         let pictures = cx.global::<Pictures>();
-        for path in &past[..MOST_READS] {
+        for path in &past[..most_reads()] {
             assert!(matches!(fitting_of(pictures, path), Fitting::Small(_)), "a read that had begun ends: {}", path.display());
         }
-        for path in &past[MOST_READS..] {
+        for path in &past[most_reads()..] {
             assert!(matches!(fitting_of(pictures, path), Fitting::Reading(reading) if !reading.running), "a row that was scrolled past is not read: {}", path.display());
         }
         assert!(matches!(fitting_of(pictures, &last), Fitting::Small(_)), "the row that the list is at is read when there is room");
@@ -170,11 +170,11 @@ fn a_picture_that_waits_for_its_read_is_not_read_once_the_reader_has_gone_past_i
     });
     // The reader comes back to them, and they are read.
     crate::widgets::advance_clock(Duration::from_millis(50));
-    frame(cx, past[MOST_READS..].to_vec());
+    frame(cx, past[most_reads()..].to_vec());
     cx.run_until_parked();
     cx.update(|cx| {
         let pictures = cx.global::<Pictures>();
-        for path in &past[MOST_READS..] {
+        for path in &past[most_reads()..] {
             assert!(matches!(fitting_of(pictures, path), Fitting::Small(_)), "read when it is drawn again: {}", path.display());
         }
     });
@@ -492,8 +492,8 @@ fn listed(cx: &mut TestAppContext, files: Vec<PathBuf>) -> Hand {
 #[gpui_kit::test]
 fn a_picture_that_the_next_frame_does_not_draw_again_is_read_while_it_was_drawn_lately(cx: &mut TestAppContext) {
     let _guard = crate::probe::lock_window();
-    let files: Vec<PathBuf> = (0..MOST_READS + 3).map(|n| picture(&format!("picture-cache-read-round-{n}"))).collect();
-    let (round, last) = (files[..MOST_READS + 2].to_vec(), files[MOST_READS + 2].clone());
+    let files: Vec<PathBuf> = (0..most_reads() + 3).map(|n| picture(&format!("picture-cache-read-round-{n}"))).collect();
+    let (round, last) = (files[..most_reads() + 2].to_vec(), files[most_reads() + 2].clone());
     let frame = window(cx, true);
     frame(cx, round.clone());
     crate::widgets::advance_clock(Duration::from_millis(50));
@@ -520,7 +520,8 @@ fn every_picture_that_a_list_lays_out_round_its_box_is_read_though_it_asks_for_t
     hand.to_the_end(cx);
     cx.update(|cx| {
         let pictures = cx.global::<Pictures>();
-        assert!(pictures.held.len() > MOST_READS * 2, "the pictures of the rows in the box and round it are asked for: {}", pictures.held.len());
+        // More than may run at once, so that some wait for their turn (the list asks for ten here, which was twice the reads at once when three ran).
+        assert!(pictures.held.len() > most_reads(), "the pictures of the rows in the box and round it are asked for: {}", pictures.held.len());
         assert!(pictures.held.len() < files.len(), "and the rows that the list never laid out are not: {}", pictures.held.len());
         for held in &pictures.held {
             assert!(matches!(held.fitting, Fitting::Small(_)), "every picture that was asked for is read: {}", held.path.display());
