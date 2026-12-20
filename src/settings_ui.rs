@@ -259,6 +259,9 @@ mod pc_setup_page;
 mod permissions_capture;
 // The icon of Cursio that a person drags into the list of System Settings, where Screen Recording and Accessibility do not have Cursio yet (b5210).
 mod permissions_drag;
+// What stands behind a no of macOS to Screen Recording, as a new program of the same code is told it: a screen that is on and waits for Cursio to be opened again is no refusal. The page of the
+// permissions and the row under `Also the screen` of the Tools page both say it, in the words that the list of the screen button of a Thread says it in.
+mod screen_behind;
 // What the scenes of a plugin add to the row `Empty Thread background`, a preview before each name, and the row of the steps under it (b2700).
 mod scene_rows;
 mod plugin_surfaces;
@@ -1448,6 +1451,10 @@ pub struct SettingsView {
     /// What macOS has let Cursio do of the screen (Screen Recording, Accessibility): read when the Tools page opens or its level changes
     /// and when the window comes back to the front, and told under the row `Also the screen` while something is missing.
     screen_access: crate::screen::Access,
+    /// What stands behind a no of macOS to the screen, as far as a new program of the same code is told it (`screen_behind`): read with `screen_access`, and never taken for a yes.
+    screen_behind: screen_behind::Behind,
+    /// The look that tells it, as this window runs it: one at a time, and what a look that began before the window came back to the front finds is let go.
+    screen_look: screen_behind::Asking,
     /// What macOS has let Cursio do of all four things that the page `macOS permissions` tells, as the page last read it: when it opened, when the window came back to
     /// the front, after a press of a button (`permissions_page.rs`).
     permissions: permissions_page::Standings,
@@ -1692,6 +1699,8 @@ impl SettingsView {
         // extension may have been put in, is a reason for the Agents page to read its files again.
         let screen_back = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
+                // What a new program of the same code said of the screen is not trusted: the person may have been in System Settings, and the reads below ask it again.
+                this.forget_behind_the_no();
                 this.read_screen_access(cx);
                 // The permissions and the row of Dictation that says what macOS said of the microphone: the person may have been in System Settings, switching it on.
                 this.refresh_access(cx);
@@ -1766,6 +1775,8 @@ impl SettingsView {
             } else {
                 crate::screen::Access::ALL
             },
+            screen_behind: screen_behind::Behind::default(),
+            screen_look: screen_behind::Asking::default(),
             permissions: if initial_page == Page::Permissions { permissions_page::Standings::read(&mut permissions_page::Mac) } else { permissions_page::Standings::unread() },
             permissions_system: permissions_page::this_system(),
             events: notify_events::Live::default(),

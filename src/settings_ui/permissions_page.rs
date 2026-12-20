@@ -11,6 +11,7 @@
 //! macOS is never asked in a test. The page talks to the system through `System`, and a test puts `Fake` in its place.
 
 use super::permissions_capture::capture_searchable;
+use super::screen_behind::Behind;
 use super::*;
 use crate::screen::{MICROPHONE_PANE, NOTIFICATIONS_PANE, Need, SPEECH_PANE};
 use crate::speech;
@@ -119,6 +120,9 @@ pub(super) enum Standing {
     Revoked,
     /// This copy of Cursio is not one that macOS lets ask (only an app with a bundle may), so there is nothing to ask for and nothing in the pane to switch.
     Unsupported,
+    /// Screen Recording is on in System Settings, and macOS gives it only to a copy of Cursio that is opened after it was allowed (`Behind::Reopen`): the one step is to reopen Cursio. It is no refusal, and
+    /// never a yes for the copy that runs: nothing that stands on the leave is lit by it.
+    Reopen,
 }
 
 impl Standing {
@@ -132,6 +136,8 @@ impl Standing {
             Standing::Restricted => tr!("Restricted"),
             Standing::Revoked => tr!("Switched off"),
             Standing::Unsupported => tr!("Not available"),
+            // The words that the list of the screen button of a Thread says for the same thing.
+            Standing::Reopen => tr!("Reopen Cursio to use Screen Recording"),
         }
     }
 
@@ -145,6 +151,7 @@ impl Standing {
             Standing::Restricted => "restricted",
             Standing::Revoked => "revoked",
             Standing::Unsupported => "unsupported",
+            Standing::Reopen => "reopen",
         }
     }
 }
@@ -161,8 +168,8 @@ pub(super) fn open_system_settings() -> &'static str {
 pub(super) fn button_of(which: Permission, standing: Standing) -> Option<(&'static str, Kind)> {
     let pane = open_system_settings();
     match (which, standing) {
-        // Nothing to open for what is allowed, and nothing in any pane for what this copy of Cursio cannot ask for.
-        (_, Standing::Allowed | Standing::Unsupported) | (Permission::Notifications, Standing::NotAsked) => None,
+        // Nothing to open for what is allowed, and nothing in any pane for what this copy of Cursio cannot ask for. Nor for the screen that is on and waits for Cursio to be opened again: there is nothing left to switch.
+        (_, Standing::Allowed | Standing::Unsupported | Standing::Reopen) | (Permission::Notifications, Standing::NotAsked) => None,
         (Permission::Microphone | Permission::SpeechRecognition, Standing::NotAsked) => Some((tr!("Allow\u{2026}"), Kind::Secondary)),
         (_, Standing::Unknown | Standing::Restricted) => Some((pane, Kind::Quiet)),
         _ => Some((pane, Kind::Secondary)),
@@ -183,6 +190,17 @@ pub(super) fn banners_standing(status: Option<isize>) -> Standing {
 pub(super) trait System {
     /// Whether macOS has let Cursio see the screen and work the mouse and the keyboard.
     fn screen(&self) -> crate::screen::Access;
+    /// What stands behind a no of macOS to Screen Recording, as far as what is kept says it (`screen::no_kept`): nothing is asked and nothing is waited for, so the window's thread may read it. `Looking`
+    /// where nothing is kept yet, and the look is to be made (`look_behind_the_no`). A system that says no to no program (a PC) has the plain refusal.
+    fn behind_the_no(&self) -> Behind {
+        Behind::Refused
+    }
+    /// The look that tells it, to be made off the window's thread: a new program of the same code is started and waited for (`screen::no_told`).
+    fn look_behind_the_no(&self) -> Box<dyn FnOnce() -> Behind + Send> {
+        Box::new(|| Behind::Refused)
+    }
+    /// What was kept of what the new program said is not trusted any more: the window came back to the front, and the person may have been in System Settings (`screen::forget_leave`).
+    fn forget_behind_the_no(&self) {}
     /// The microphone and speech recognition: what Dictation says of its leave.
     fn microphone(&self) -> speech::Access;
     /// The same, each of the two by itself (`speech::standing`): which of them is off says which pane of System Settings to open.
@@ -261,6 +279,18 @@ impl System for Mac {
     fn screen(&self) -> crate::screen::Access {
         crate::screen::access()
     }
+    #[cfg(any(not(windows), test))]
+    fn behind_the_no(&self) -> Behind {
+        crate::screen::no_kept().map_or(Behind::Looking, |leave| Behind::of(&leave))
+    }
+    #[cfg(any(not(windows), test))]
+    fn look_behind_the_no(&self) -> Box<dyn FnOnce() -> Behind + Send> {
+        Box::new(|| Behind::of(&crate::screen::no_told()))
+    }
+    #[cfg(any(not(windows), test))]
+    fn forget_behind_the_no(&self) {
+        crate::screen::forget_leave();
+    }
     fn microphone(&self) -> speech::Access {
         speech::access()
     }
@@ -334,6 +364,9 @@ impl System for Mac {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Standings {
     pub(super) screen: crate::screen::Access,
+    /// What stands behind a no of macOS to Screen Recording: as far as a new program of the same code is told (`screen_behind`). Read only where the system said no, and no yes of the system is ever
+    /// taken back by it.
+    pub(super) behind: Behind,
     /// The microphone and the speech recognition, each by itself, and whether this copy of Cursio is one that macOS lets ask for them at all (`speech::standing`).
     pub(super) voice: speech::Standing,
     pub(super) banners: Option<isize>,
@@ -346,6 +379,7 @@ impl Standings {
     pub(super) fn unread() -> Standings {
         Standings {
             screen: crate::screen::Access::default(),
+            behind: Behind::Looking,
             voice: speech::Standing { microphone: speech::Grant::NotAsked, speech: speech::Grant::NotAsked, can_ask: true },
             banners: None,
             was: Vec::new(),
@@ -353,7 +387,10 @@ impl Standings {
     }
 
     pub(super) fn read(system: &mut dyn System) -> Standings {
-        let mut now = Standings { screen: system.screen(), voice: system.voice(), banners: system.banners(), was: Vec::new() };
+        let screen = system.screen();
+        // What stands behind a no is asked only of a no: where the system says yes to this copy there is nothing behind it.
+        let behind = if screen.recording { Behind::Looking } else { system.behind_the_no() };
+        let mut now = Standings { screen, behind, voice: system.voice(), banners: system.banners(), was: Vec::new() };
         now.remember();
         now
     }
@@ -394,11 +431,15 @@ impl Standings {
         }
     }
 
-    /// How macOS stands towards one thing: what it says now, and where that is a no for a thing that this window saw allowed, that it was switched off.
+    /// How macOS stands towards one thing: what it says now, and where that is a no for a thing that this window saw allowed, that it was switched off. A no to the screen that a new program of the same
+    /// code is let for waits for Cursio to be opened again (whether or not this window saw the screen allowed before), and a no that could not be looked into is not told as one. A yes is never
+    /// changed by what stands behind a no, and the mouse and the keyboard are no part of it.
     pub(super) fn of(&self, which: Permission) -> Standing {
-        match self.said(which) {
-            Standing::NotAllowed if self.was.contains(&which) => Standing::Revoked,
-            standing => standing,
+        match (which, self.said(which)) {
+            (Permission::ScreenRecording, Standing::NotAllowed) if self.behind == Behind::Reopen => Standing::Reopen,
+            (Permission::ScreenRecording, Standing::NotAllowed) if self.behind == Behind::Unchecked => Standing::Unknown,
+            (_, Standing::NotAllowed) if self.was.contains(&which) => Standing::Revoked,
+            (_, standing) => standing,
         }
     }
 
@@ -465,7 +506,7 @@ impl SettingsView {
         let standing = self.permissions.of(which);
         let tone = match standing {
             Standing::Allowed => theme.ok,
-            Standing::NotAllowed | Standing::Revoked | Standing::Restricted => theme.warn,
+            Standing::NotAllowed | Standing::Revoked | Standing::Restricted | Standing::Reopen => theme.warn,
             Standing::NotAsked | Standing::Unknown | Standing::Unsupported => theme.text_dim,
         };
         let status = named(div().flex_none().text_size(px(12.0)).text_color(tone).child(standing.shown()), move || format!("{id}-standing"));
@@ -537,6 +578,10 @@ impl SettingsView {
         if now != self.permissions {
             self.permissions = now;
             cx.notify();
+        }
+        // The system says no to the screen and nothing is told of why: a new program of the same code is asked, off this thread, and the page says what it found when it is told.
+        if self.permissions.behind.is_to_ask(self.permissions.screen.recording) {
+            self.look_behind_the_no(cx);
         }
     }
 
@@ -651,6 +696,19 @@ pub(super) struct Fake {
     pub(super) cancels: Rc<std::cell::Cell<usize>>,
     /// The addresses that this Mac does not take: it says no when it is asked to open one, as a macOS that has no such pane does.
     pub(super) refuses: Vec<String>,
+    /// What a new program of the same code is told where the system says no to the screen: a plain refusal while a test says nothing. What a look found is kept as `screen::leave` keeps it (`kept`),
+    /// and how many looks were made is `looks`.
+    pub(super) behind: Behind,
+    pub(super) kept: std::sync::Arc<std::sync::Mutex<Kept>>,
+    pub(super) looks: usize,
+}
+
+/// What the look at the new program kept, as `screen::leave` keeps it: the answer, and how many times it was forgotten, which a look that began before a forgetting is told by and does not keep what it found.
+#[cfg(test)]
+#[derive(Default)]
+pub(super) struct Kept {
+    pub(super) told: Option<Behind>,
+    pub(super) forgotten: usize,
 }
 
 /// A microphone that is no microphone: it counts what it is told.
@@ -697,6 +755,9 @@ impl Fake {
             stops: Rc::new(std::cell::Cell::new(0)),
             cancels: Rc::new(std::cell::Cell::new(0)),
             refuses: Vec::new(),
+            behind: Behind::Refused,
+            kept: std::sync::Arc::default(),
+            looks: 0,
         }))
     }
 }
@@ -707,6 +768,28 @@ impl System for Rc<RefCell<Fake>> {
         let fake = self.borrow();
         fake.looked.set(fake.looked.get() + 1);
         fake.screen
+    }
+    fn behind_the_no(&self) -> Behind {
+        self.borrow().kept.lock().unwrap().told.unwrap_or(Behind::Looking)
+    }
+    fn look_behind_the_no(&self) -> Box<dyn FnOnce() -> Behind + Send> {
+        let mut fake = self.borrow_mut();
+        fake.looks += 1;
+        let (kept, told) = (fake.kept.clone(), fake.behind);
+        let began = kept.lock().unwrap().forgotten;
+        Box::new(move || {
+            let mut kept = kept.lock().unwrap();
+            if kept.forgotten == began {
+                kept.told = Some(told);
+            }
+            told
+        })
+    }
+    fn forget_behind_the_no(&self) {
+        let fake = self.borrow();
+        let mut kept = fake.kept.lock().unwrap();
+        kept.told = None;
+        kept.forgotten += 1;
     }
     fn microphone(&self) -> speech::Access {
         self.borrow().microphone.clone()

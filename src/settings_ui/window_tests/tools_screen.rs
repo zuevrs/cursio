@@ -22,6 +22,9 @@ fn at(set: config::ToolsSet) -> Config {
 /// against `look` 314; settled, 40 runs of 40 pass).
 fn page(cx: &mut TestAppContext, set: config::ToolsSet, access: Access) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     crate::testkit::screen::pretend_access(Some(access));
+    // MENDED to the NEW fact (a no of macOS to the screen is looked into by a new program of the same code, `screen_behind`): here that program is not let either, so the row says what it always
+    // said. A test that does not say so has a new program that cannot be asked, and the row says that the check could not be made (`tools_screen_behind` has those).
+    crate::testkit::screen::pretend_second(Some(false));
     let opened = tools_window(cx, &at(set));
     drawn(cx, opened.1);
     crate::widgets::advance_clock(std::time::Duration::from_millis(500));

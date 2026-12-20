@@ -7,6 +7,7 @@
 //! The levels' sentences are written by hand and guarded against what the level really gives (`ToolsSet::options`, `Options::can`) by
 //! the tests of `tests/tools_calm.rs`: a level that gains a power its sentence does not say fails there.
 
+use super::screen_behind::{self, Behind};
 use super::*;
 use crate::mcp::Options;
 use crate::vendors::VendorId;
@@ -659,25 +660,40 @@ impl SettingsView {
             return;
         }
         let access = if self.config.tools.set == config::ToolsSet::Screen { crate::screen::access() } else { crate::screen::Access::ALL };
-        if access != self.screen_access {
+        // What stands behind a no to the screen (a leave that waits for Cursio to be opened again, or a check that could not be made) is what a new program of the same code is told, as the list of
+        // the screen button of a Thread tells it (`screen_behind`). It is read only where the system said no, and what is not kept yet is asked off this thread.
+        let behind = if access.recording { Behind::Looking } else { self.permissions_system.behind_the_no() };
+        if access != self.screen_access || behind != self.screen_behind {
             self.screen_access = access;
+            self.screen_behind = behind;
             cx.notify();
+        }
+        if behind.is_to_ask(access.recording) {
+            self.look_behind_the_no(cx);
         }
     }
 
-    /// The sentence under the row `Also the screen`: there only while that is the level and macOS has not let Cursio do both things.
-    fn screen_access_said(&self) -> Option<&'static str> {
+    /// The sentence under the row `Also the screen`: there only while that is the level and macOS has not let Cursio do both things, or the screen is on and waits for Cursio to be opened again.
+    fn screen_access_said(&self) -> Option<String> {
         if self.card_level() != Some(config::ToolsSet::Screen) {
             return None;
         }
-        self.screen_access.sentence()
+        screen_behind::tools_said(self.screen_access, self.screen_behind)
     }
 
     /// Under the row `Also the screen`, while macOS has not let Cursio read the screen and work the mouse and keyboard: what is missing in
-    /// one sentence, and the one button that asks. Nothing at all when the level is another, or when both are allowed.
+    /// one sentence, and the one button that asks. Nothing at all when the level is another, or when both are allowed. Where the screen is on and waits for Cursio to be opened again that is the
+    /// sentence, and the button is there only if the mouse and the keyboard are missing too: there is nothing left to switch for the screen.
     fn screen_access_row(&self, cx: &mut Context<Self>) -> Option<Div> {
         let said = self.screen_access_said()?;
         let theme = self.theme;
+        let allow = (screen_behind::to_allow(self.screen_access, self.screen_behind) != crate::screen::Access::ALL).then(|| {
+            named(
+                widgets::button("tools-screen-allow", tr!("Allow in System Settings"), Kind::Secondary, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.allow_screen(cx))),
+                || "tools-screen-access-allow".to_string(),
+            )
+        });
         Some(
             div()
                 .flex_none()
@@ -691,14 +707,10 @@ impl SettingsView {
                 .pt(px(controls::XS))
                 .pb(px(controls::MD))
                 .child(named(
-                    div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(said),
+                    div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(said)),
                     || "tools-screen-access-note".to_string(),
                 ))
-                .child(named(
-                    widgets::button("tools-screen-allow", tr!("Allow in System Settings"), Kind::Secondary, theme)
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.allow_screen(cx))),
-                    || "tools-screen-access-allow".to_string(),
-                )),
+                .children(allow),
         )
     }
 
@@ -706,7 +718,8 @@ impl SettingsView {
     /// `cursio screen check --ask` has it ask) and opens the pane of System Settings where that is switched on. What the person allowed
     /// there is read when the window comes back to the front.
     fn allow_screen(&mut self, cx: &mut Context<Self>) {
-        if let Some(pane) = crate::screen::ask_access(self.screen_access) {
+        // A screen that is on and waits for Cursio to be opened again is not asked for: macOS has let a copy that is opened now, and the pane has nothing to switch for it.
+        if let Some(pane) = crate::screen::ask_access(screen_behind::to_allow(self.screen_access, self.screen_behind)) {
             crate::links::open(pane.pane_address(), cx);
         }
         self.read_screen_access(cx);

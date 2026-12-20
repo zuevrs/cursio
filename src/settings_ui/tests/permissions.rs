@@ -4,6 +4,7 @@
 use super::*;
 use crate::screen::{Access, Need};
 use crate::settings_ui::permissions_page::{banners_standing, button_of, Permission, Standing, Standings};
+use crate::settings_ui::screen_behind::Behind;
 use crate::speech::{self, Grant};
 
 fn voice(microphone: Grant, speech: Grant) -> speech::Standing {
@@ -28,11 +29,11 @@ fn the_systems_word_about_banners_is_one_of_four_standings_and_a_word_it_does_no
 #[test]
 fn each_of_the_five_is_what_its_own_source_says() {
     // MENDED to the NEW fact (a row for the microphone and one for the speech recognition): `Standings` holds the voice as the two grants that macOS gives, and the page has five rows.
-    let all = Standings { screen: Access::ALL, voice: speech::Standing::GIVEN, banners: Some(2), was: Vec::new() };
+    let all = Standings { screen: Access::ALL, behind: Behind::Looking, voice: speech::Standing::GIVEN, banners: Some(2), was: Vec::new() };
     for which in Permission::ALL {
         assert_eq!(all.of(which), Standing::Allowed, "{which:?}");
     }
-    let none = Standings { screen: NONE, voice: voice(Grant::Refused, Grant::Refused), banners: Some(1), was: Vec::new() };
+    let none = Standings { screen: NONE, behind: Behind::Refused, voice: voice(Grant::Refused, Grant::Refused), banners: Some(1), was: Vec::new() };
     for which in Permission::ALL {
         assert_eq!(none.of(which), Standing::NotAllowed, "{which:?}");
     }
@@ -93,7 +94,7 @@ fn the_five_buttons_open_five_different_panes_of_system_settings_each_the_one_it
 
 #[test]
 fn the_dump_names_each_by_a_word_that_is_not_translated_and_says_how_macos_stands() {
-    let standings = Standings { screen: Access { recording: true, accessibility: false }, voice: voice(Grant::NotAsked, Grant::NotAsked), banners: Some(2), was: Vec::new() };
+    let standings = Standings { screen: Access { recording: true, accessibility: false }, behind: Behind::Looking, voice: voice(Grant::NotAsked, Grant::NotAsked), banners: Some(2), was: Vec::new() };
     // MENDED to the NEW fact: the line has a word for the recognizer, between the microphone and the notifications.
     assert_eq!(
         standings.line(),

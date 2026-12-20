@@ -78,6 +78,8 @@ mod agents_calm;
 mod projects_calm;
 mod tools_calm;
 mod tools_screen;
+// The same row where macOS says no to the copy that runs and a new program of the same code is let: the screen waits for Cursio to be opened again, and is no refusal.
+mod tools_screen_behind;
 mod tools_cost;
 mod released;
 // Settings that stay open until they are put away, and are where they were left when they are opened again (his A1145d).
@@ -1094,6 +1096,8 @@ mod about_official_row;
 mod permissions_drag;
 // A row for the microphone and one for the speech recognition, and how each stands: refused, kept off by a profile, switched off while Cursio ran, or out of reach of this copy.
 mod permission_states;
+// The same page where macOS says no to Screen Recording for the copy that runs: a leave that waits for a reopen, a refusal, a check that could not be made, and an answer that comes late.
+mod permission_screen_behind;
 // The page of the updates asks the window to look again when it is opened with no answer on it.
 mod updates_look_again;
 // The page of the updates asks the window to read the versions of the agents again each time it is opened.

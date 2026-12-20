@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn only_the_screen_and_the_mouse_and_keyboard_have_the_icon_and_only_while_they_are_not_allowed() {
         for which in Permission::ALL {
-            for standing in [Standing::Allowed, Standing::NotAllowed, Standing::NotAsked, Standing::Unknown, Standing::Restricted, Standing::Revoked, Standing::Unsupported] {
+            for standing in [Standing::Allowed, Standing::NotAllowed, Standing::NotAsked, Standing::Unknown, Standing::Restricted, Standing::Revoked, Standing::Unsupported, Standing::Reopen] {
                 let want = matches!(which, Permission::ScreenRecording | Permission::Accessibility) && matches!(standing, Standing::NotAllowed | Standing::NotAsked | Standing::Revoked);
                 assert_eq!(has_drag_icon(which, standing), want, "{which:?} {standing:?}");
             }

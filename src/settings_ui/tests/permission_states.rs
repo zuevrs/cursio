@@ -4,6 +4,7 @@
 
 use crate::screen::Access;
 use crate::settings_ui::permissions_page::{Permission, Standing, Standings, button_of};
+use crate::settings_ui::screen_behind::Behind;
 use crate::speech::{self, Grant};
 use crate::widgets::Kind;
 
@@ -13,7 +14,7 @@ fn voice(microphone: Grant, speech: Grant) -> speech::Standing {
 
 /// A look at the Mac, as the page makes it: what is allowed in it is kept.
 fn looked(screen: Access, voice: speech::Standing, banners: Option<isize>) -> Standings {
-    let mut look = Standings { screen, voice, banners, was: Vec::new() };
+    let mut look = Standings { screen, behind: Behind::Looking, voice, banners, was: Vec::new() };
     look.remember();
     look
 }
@@ -92,6 +93,7 @@ fn every_standing_has_a_word_to_read_and_a_word_for_a_script_of_its_own() {
         Standing::Restricted,
         Standing::Revoked,
         Standing::Unsupported,
+        Standing::Reopen,
     ];
     let (mut shown, mut words): (Vec<&str>, Vec<&str>) = (all.iter().map(|standing| standing.shown()).collect(), all.iter().map(|standing| standing.word()).collect());
     for word in &words {
