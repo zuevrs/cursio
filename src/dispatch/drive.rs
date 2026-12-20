@@ -7,7 +7,7 @@
 //! everything that waits). They may run at the same moment, on the same ledger: a place is taken by one of them and a start is made by one of them.
 
 use super::facts::Facts;
-use super::judge::Allowance;
+use super::judge::{Allowance, Target};
 use super::ledger::{Assignment, Fault, Inputs, Looks, RESTARTED_DURING_START, Rechecked, Request, Reserved, Sending, State, Store, candidates, random_id, same_computer, same_run};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -187,9 +187,16 @@ fn current(store: &Store, id: &str) -> Result<Placed, Fault> {
 
 /// What this Computer and each Computer that was allowed say, asked at the same time.
 fn look_everywhere(world: &dyn Computers, allowed: &[Allowance], item: &Assignment, now: u64, seen: &mut Seen) -> Looks {
+    // Each candidate brings its own folders: a Computer is not found again by its name, which the settings may write in other capitals than an entry does.
     let wanted: Vec<(Option<&str>, &[String])> = candidates(allowed)
         .into_iter()
-        .map(|(name, _)| (name, allowed.iter().find(|allowance| Some(allowance.name.as_str()) == name).map_or(&[][..], |allowance| allowance.folders.as_slice())))
+        .map(|(name, target)| {
+            let folders = match target {
+                Target::Here => &[][..],
+                Target::There(allowance) => allowance.folders.as_slice(),
+            };
+            (name, folders)
+        })
         .collect();
     let agent = item.need.agent.as_str();
     let fresh = |name: Option<&str>| seen.by_computer.get(&(name.map(str::to_string), agent.to_string())).filter(|facts| now.saturating_sub(facts.at) <= RECHECK_AFTER).cloned();

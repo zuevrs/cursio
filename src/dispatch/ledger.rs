@@ -636,9 +636,16 @@ impl Ledger {
     }
 }
 
-/// This Computer, then each that the person allowed, in the order of the file: the order that a decision looks in.
+/// This Computer, then each that the person allowed, in the order of the file: the order that a decision looks in. A Computer is one candidate however many entries name it, in whatever capitals
+/// (`same_computer`): the first entry stands, as `real::allowances` keeps it, so that one limit counts for its places, one list of folders is looked in, and it is looked at once.
 pub fn candidates(allowed: &[Allowance]) -> Vec<(Option<&str>, Target<'_>)> {
-    std::iter::once((None, Target::Here)).chain(allowed.iter().map(|allowance| (Some(allowance.name.as_str()), Target::There(allowance)))).collect()
+    let mut found: Vec<(Option<&str>, Target<'_>)> = vec![(None, Target::Here)];
+    for allowance in allowed {
+        if !found.iter().any(|(name, _)| same_computer(*name, Some(allowance.name.as_str()))) {
+            found.push((Some(allowance.name.as_str()), Target::There(allowance)));
+        }
+    }
+    found
 }
 
 /// The id of the assignment that `manager` made with `key`: the same every time, so that what a lost file forgot is found again by the key.
