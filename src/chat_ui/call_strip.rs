@@ -614,6 +614,7 @@ impl ChatView {
             "call-begin",
             "call-details",
             "call-check-mic",
+            "call-choose-input",
             "call-not-now",
             "call-edit",
             "call-send",
