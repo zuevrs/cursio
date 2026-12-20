@@ -11,7 +11,7 @@
 //! when it is said and by none that came or went before. A Thread is called by the host (`thread_name`): the same name it gives `thread_began`, so that what is heard is heard for the
 //! Thread whose lease it is.
 
-use super::{Adapter, Controller, Heard, Mic, Signal};
+use super::{Adapter, Controller, Heard, Mic};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
@@ -149,7 +149,15 @@ impl Ears {
     /// waited for their yes is not waited for any more, as it is for words (`Controller::hear`). Nothing is taken and nothing is told.
     pub fn talked(&self) {
         let Some(controller) = self.controller() else { return };
-        controller.signal(Signal::Question { thread: self.thread.clone() });
+        controller.talked(&self.thread);
+    }
+
+    /// Says whether the agent of this Thread is at work now, as the window knows it (a turn is running, or a message waits for one): the person's words are held against a lease only where an
+    /// agent may be in motion, and the first words of an order to one that is at rest are not what stops it (`Controller::agent_works`). A window that does not say leaves every word as talk.
+    pub fn agent_works(&self, working: bool) {
+        if let Some(controller) = self.controller() {
+            controller.agent_works(&self.thread, working);
+        }
     }
 
     fn carry(&self, said: &Value, mic: Option<&Mic>) -> Hearing {

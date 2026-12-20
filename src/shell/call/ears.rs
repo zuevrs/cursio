@@ -75,6 +75,17 @@ impl Shell {
         Some(Box::new(ScreenEars { ears: Ears::following(thread_name(thread)), thread, overheard }))
     }
 
+    /// The screen control of the Thread in `pane` is told whether its agent is at work, as the look at the Thread that the beat has just made has it. Where the agent is at rest, what the person says
+    /// is the order that sets it to work, and holds nothing back; where it may be in motion, a person who speaks over it holds its window back (`attended::Controller::agent_works`). A look that
+    /// found no Thread says nothing, and what is not said is taken as at work.
+    pub(super) fn call_works(&self, workspace: &Entity<Workspace>, pane: PaneId, look: &Look, cx: &App) {
+        if look.binding.is_none() {
+            return;
+        }
+        let Some((chat, _)) = workspace.read(cx).voice_chat_to_say(pane, cx) else { return };
+        Ears::following(thread_name(chat.entity_id().as_u64())).agent_works(look.facts.working || look.facts.queued > 0);
+    }
+
     /// The Thread of the conversation in `pane` is told what the screen control made of the words it heard there since the last beat: a line of what was done or why not, and the question on the screen
     /// that words which wait for the person's hand ask (`ChatView::screen_heard`). Only the Thread whose ears heard the words is told.
     pub(super) fn call_told(&mut self, workspace: &Entity<Workspace>, pane: PaneId, cx: &mut Context<Self>) {

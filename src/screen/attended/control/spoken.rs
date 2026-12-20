@@ -5,7 +5,9 @@
 //! work a window or the yes to one step). It asks and never does. Here it is asked as the person, with the facts of the lease that only the controller holds, and what it asks
 //! is carried out only as far as a word goes: to look, to point, to hold back, to go on and to stop. A word never works a window and never repeats steps, whatever the front says,
 //! and what it asks is checked as an agent's request would be: the Thread, the lease and the frame against what the host holds. Words that are talk to the agent hold the lease
-//! back, since the person is talking to it while it works; words that tell it to go on or to work leave the lease as it is.
+//! back, since the person is talking to it while it works; words that tell it to go on or to work leave the lease as it is. Two kinds of talk hold nothing, because nothing is in
+//! motion to be spoken over: talk to an agent that the host says is at rest (`agent_works`: the first words of the person's order are what sets it to work), and the rest of the
+//! talk that the person's own go on was said over (`went_on_ms`: going on is the person's newest word, and the sentence that held the lease back does not undo it).
 
 use super::{Adapter, Asker, Caller, Code, Controller, Host, Signal, Talk, Target};
 use crate::unpoisoned::Locked as _;
@@ -56,7 +58,7 @@ impl Controller {
         let person = Asker::new(thread, Caller::Person);
         let mut looked: Option<Value> = None;
         for round in 0..ROUNDS {
-            let Some(said) = self.ask_front(front, thread, utterance, mic, looked.as_ref()) else { return self.talk(thread) };
+            let Some(said) = self.ask_front(front, thread, utterance, mic, looked.as_ref()) else { return self.talk(thread, mic) };
             let ok = said["ok"].as_bool() == Some(true);
             match (said["route"].as_str().unwrap_or_default(), ok) {
                 ("ignore", true) => return Heard::Ignore,
@@ -69,7 +71,7 @@ impl Controller {
                     return Heard::Pass;
                 }
                 ("ask", true) => {}
-                _ => return self.talk(thread),
+                _ => return self.talk(thread, mic),
             }
             let Some(request) = said.get("request").filter(|request| request.is_object()) else { return needs(&said) };
             let op = request["op"].as_str().unwrap_or_default();
@@ -114,6 +116,10 @@ impl Controller {
                 plain["voice"] = Value::Object(voice.clone());
             }
             voice.insert("can_replay".to_string(), json!(kept));
+            if desk.is_at_rest(thread, now) {
+                // Nothing is in motion: the front does not take the first words of an order for a person who speaks over the agent at work. What the host did not say is not said here either.
+                voice.insert("working".to_string(), json!(false));
+            }
             let mut full = plain.clone();
             if let Some(lease) = lease {
                 let asking = desk.slate.pending.as_ref().filter(|pending| pending.lease == lease.id && pending.expires_ms > now);
@@ -168,10 +174,55 @@ impl Controller {
         }
     }
 
+    /// The host says whether the agent of `thread` is at work now: a turn is running, or a message waits for one. It is said at every look the window makes at the Thread, and a word that is
+    /// not repeated is not believed for long (`AT_REST_FRESH_MS`). Only a Thread that is open is told of, and what is not said is taken as at work, which is the careful way. It holds nothing, lends
+    /// nothing and tells nobody: it only says what the person's words are spoken over.
+    pub fn agent_works(&self, thread: &str, working: bool) {
+        let now = self.now();
+        let mut desk = self.desk.locked();
+        if !desk.threads.contains(thread) {
+            return;
+        }
+        if working {
+            desk.at_rest.remove(thread);
+        } else {
+            desk.at_rest.insert(thread.to_string(), now);
+        }
+    }
+
+    /// A message that is no words for the screen to read, one with files in it, is the person talking to the agent as words are: the lease that the Thread holds is held back by it, unless
+    /// nothing is in motion (`talk`). It says whether the lease was held.
+    pub fn talked(&self, thread: &str) -> bool {
+        if self.is_no_interruption(thread, None) {
+            return false;
+        }
+        self.signal(Signal::Question { thread: thread.to_string() })
+    }
+
     /// Words that are talk to the agent: the person is talking to it while it works the window, so the lease is held back until they say to go on.
-    fn talk(&self, thread: &str) -> Heard {
-        self.signal(Signal::Question { thread: thread.to_string() });
+    fn talk(&self, thread: &str, mic: Option<&Mic>) -> Heard {
+        if !self.is_no_interruption(thread, mic) {
+            self.signal(Signal::Question { thread: thread.to_string() });
+        }
         Heard::Pass
+    }
+
+    /// Whether talk to `thread` interrupts nothing, so that it holds the lease back from nobody. It is when the host said a moment ago that the agent is at rest: the person is giving it its
+    /// work, and a lease that waited for them to say go on to an order that they have just given would never let it do the order. And it is when the words are the rest of a talk that began
+    /// before the person's go on: the go on is the newest word, and the sentence that held the lease back, said on, does not hold it back a second time. A talk that begins after the go on, and
+    /// words typed after it, are new, and hold as they would have. Where the words are not known to be of the talk, or of the Thread, nothing is taken for granted.
+    fn is_no_interruption(&self, thread: &str, mic: Option<&Mic>) -> bool {
+        let now = self.now();
+        let desk = self.desk.locked();
+        if desk.is_at_rest(thread, now) {
+            return true;
+        }
+        let went_on = desk.lease.as_ref().filter(|lease| lease.thread == thread).and_then(|lease| lease.went_on_ms);
+        match (went_on, mic, desk.talks.get(thread)) {
+            // A talk that opened in the very millisecond of the go on is a new one: when the order is not known, the person's words hold the lease back.
+            (Some(went_on), Some(mic), Some(talk)) => talk.capture == mic.capture && talk.opened_ms < went_on,
+            _ => false,
+        }
     }
 }
 

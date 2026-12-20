@@ -116,7 +116,8 @@
 //! the front the facts that only it holds (the Thread, the person, the clock, the lease, whether steps are kept to be repeated, the one step that waits for a yes, the last
 //! tree the agent was given) and carries out what the front asks as the person's own, but only as far as a word goes: `preview`, `show`, `pause`, `resume` and `stop`, never
 //! `act` or `replay`. The answer is `Heard`: `Pass` (not for the screen: the words go to the agent; where they are talk to it a lease the Thread holds is held back, since
-//! the person is talking to it, and where they tell it to go on or to work it is left as it is), `Ignore` (a partial, or old), `Asked` (what the controller answered;
+//! the person is talking to it, and where they tell it to go on or to work it is left as it is; talk holds nothing back from an agent that the host says is at rest, whose work
+//! the words are, nor where it is the rest of a talk that the person's go on was said over), `Ignore` (a partial, or old), `Asked` (what the controller answered;
 //! `consume` says the words are not also a message to the agent; where the words wait for the person's hand, the authority to work one window or the yes to one step,
 //! nothing was done and `reply.evidence.needs` says what to ask on the screen, and the host hears the same words again once it was given) or `Refused`. A front that fails or
 //! answers oddly is no word for the screen, and talk. A word is never the yes: it is told where the yes is said.
@@ -132,7 +133,8 @@
 //! - the person's words: `hear(front, thread, utterance, mic)`; the front only asks. The window's speech does not call it by hand but through `Ears::shared(thread_name(n))`, the
 //!   ears of one Thread: a spoken conversation (`Turns::overhear`) and a dictation hold them for the Thread where the talk began, and every word of the talk goes through them
 //!   before it is a message or is typed. `Hearing::Taken` says the screen took the words, so they are not also sent; any other is the agent's, as it always was. With no controller
-//!   installed there are no ears, and nothing is changed;
+//!   installed there are no ears, and nothing is changed. The window also says, at each look it makes at a Thread, whether its agent is at work (`Ears::agent_works`); what it has not
+//!   said in the last moments is taken as at work, so that only the host's own word lets the words of an order to an agent at rest hold nothing back;
 //! - the person's hands: `signal(Signal)` from the monitors of the native layers; `grant`, `resume`, `approve` and `decline` from the strip, which are the person's alone;
 //! - the strip: `subscribe(listener)` for `Event`s, `state(thread)` for what to draw when it opens, and `State::apply` to keep it up to date;
 //! - the Threads: `thread_began` and `thread_ended`, from the window that owns them;
@@ -227,6 +229,8 @@ mod signal_tests;
 mod spoken_tests;
 #[cfg(test)]
 mod state_tests;
+#[cfg(test)]
+mod talk_hold_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

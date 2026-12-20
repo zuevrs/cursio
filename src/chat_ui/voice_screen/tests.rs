@@ -64,6 +64,16 @@ fn where_the_agent_has_seen_nothing_the_middle_says_whether_it_has_not_looked_or
 }
 
 #[test]
+fn a_share_that_stands_still_says_why_in_the_middle_and_each_reason_is_its_own() {
+    let why = [share::PauseWhy::Person, share::PauseWhy::Typing, share::PauseWhy::Speaking, share::PauseWhy::Away, share::PauseWhy::Changed, share::PauseWhy::Agent];
+    let said: Vec<String> = why.into_iter().map(|why| waiting_words(&voice(share::Reach::Work, Some(why), None))).collect();
+    assert!(said.iter().all(|words| !words.trim().is_empty() && !words.contains('{')), "every reason says something whole: {said:?}");
+    assert_eq!(said.iter().collect::<std::collections::HashSet<_>>().len(), said.len(), "and no two reasons say the same: {said:?}");
+    let waits = waiting_words(&voice(share::Reach::Work, None, None));
+    assert!(said.iter().all(|words| *words != waits), "a pause is not a look that has not come yet: {said:?}");
+}
+
+#[test]
 fn the_picture_is_drawn_as_large_as_the_window_was_and_no_larger_and_fits_its_room_in_its_own_proportions() {
     let at = Some(share::Rect::new(100.0, 100.0, 400.0, 200.0));
     // Room enough: the size of the window, in points, whatever the pixels of the picture are.

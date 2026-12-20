@@ -51,6 +51,14 @@ impl ChatView {
         self.facts_with(self.isolation_now(cx).is_some_and(|isolation| isolation.worktree || isolation.making.is_some()), cx)
     }
 
+    /// Whether the agent of this Thread is at work: a turn is running, or a message waits for one (the same two things `facts_with` counts as working and queued). It is what the screen
+    /// control is told (`attended::Ears::agent_works`), so that a person who speaks over an agent in motion holds its window back, and one who gives an agent at rest its order does not.
+    /// A Thread that has no agent's log says nothing, and what is not said is taken as at work.
+    pub(crate) fn agent_at_work(&self, cx: &App) -> Option<bool> {
+        let log = self.terminal.read(cx).chat().filter(|log| !log.agentless)?;
+        Some(log.working.is_some() || waiting_at_end(log) + self.held.len() > 0)
+    }
+
     /// `voice_facts` for a caller that has read already whether the first message of this Thread waits for a choice of where its work goes (`first_choice`). A window that asks many Threads
     /// from inside one of its own updates cannot have each of them read it again: `isolation_now` reads the window.
     pub(crate) fn facts_with(&self, first_choice: bool, cx: &App) -> Facts {

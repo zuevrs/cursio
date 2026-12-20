@@ -893,6 +893,8 @@ impl Shell {
         let due = self.talk.seat.as_ref().is_some_and(|seat| seat.looked.is_none_or(|at| now.saturating_duration_since(at) >= LOOK_EVERY));
         if here && (due || asked_for_a_look) {
             let look: Look = workspace.read(cx).voice_look(pane, cx);
+            // The screen control hears what is said in this beat after this look, and is told by it whether anything is in motion to be spoken over.
+            self.call_works(&workspace, pane, &look, cx);
             if let Some(seat) = self.talk.seat.as_mut() {
                 seat.looked = Some(now);
             }

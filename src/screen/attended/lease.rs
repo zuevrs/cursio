@@ -119,6 +119,9 @@ pub(super) struct Lease {
     pub pause: Option<Pause>,
     /// When the hold that stands began, on the controller's clock: what was said before it is older than it and does not let the lease go on. Nothing while `pause` is none.
     pub held_ms: u64,
+    /// When the person last let the lease go on, on the controller's clock. A talk that began before then is the one that they went on over: the rest of its words hold nothing again
+    /// (`Controller::talk`), so that going on is not undone by the very sentence that held the lease back. A talk that begins after it is a new one. Nothing until the person goes on.
+    pub went_on_ms: Option<u64>,
     /// How much of its looks and pictures the yes has used.
     pub used: Used,
     /// The last tree that was handed out, and the frame it was of.
@@ -213,7 +216,14 @@ pub(super) struct Desk {
     pub recipes: BTreeMap<String, Recipe>,
     /// The newest opening of the microphone that each open Thread's ears listen to.
     pub talks: BTreeMap<String, Talk>,
+    /// When the host last said that the agent of each open Thread is at rest: no turn at work and no message waiting for one (`Controller::agent_works`). A Thread that is not here, or whose word
+    /// is old (`AT_REST_FRESH_MS`), is taken as at work, which is the careful way: the person's words hold a lease back from an agent that may be in motion.
+    pub at_rest: BTreeMap<String, u64>,
 }
+
+/// How long the host's word that an agent is at rest is believed. The window says it at every look it makes at the Thread, which is more often than this while a conversation goes on, so a word that
+/// is older than this is from a window that stopped looking, and what it said is not known any more.
+pub const AT_REST_FRESH_MS: u64 = 3_000;
 
 impl Desk {
     /// A Thread is over: it is not open any more, and the lease that was for it ends with it.
@@ -222,7 +232,14 @@ impl Desk {
         self.stats.remove(thread);
         self.recipes.remove(thread);
         self.talks.remove(thread);
+        self.at_rest.remove(thread);
         if self.lease.as_ref().is_some_and(|lease| lease.thread == thread) { self.end(Ended::ThreadEnded) } else { None }
+    }
+
+    /// Whether the host said, within `AT_REST_FRESH_MS` before `now_ms`, that the agent of `thread` is at rest: nothing is in motion that the person's words could be spoken over.
+    pub fn is_at_rest(&self, thread: &str, now_ms: u64) -> bool {
+        // A clock that was turned back makes a word look newer than now: it is not believed, as a lease that was given in the future is not.
+        self.at_rest.get(thread).is_some_and(|said| now_ms >= *said && now_ms - *said <= AT_REST_FRESH_MS)
     }
 
     /// Ends the lease if its time is out, or if the clock was turned back to before it was given: a lease does not hold longer for that.

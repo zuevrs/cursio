@@ -191,6 +191,9 @@ impl ChatView {
     pub(super) fn hear_typed(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         use crate::screen::attended::{Ears, thread_name};
         let Some(ears) = Ears::shared(thread_name(cx.entity_id().as_u64())) else { return false };
+        if let Some(working) = self.agent_at_work(cx) {
+            ears.agent_works(working);
+        }
         let hearing = ears.typed(text);
         if !hearing.goes_on() {
             self.leave_the_command(window, cx);
@@ -203,6 +206,9 @@ impl ChatView {
     pub(super) fn talked_typed(&mut self, cx: &mut Context<Self>) {
         use crate::screen::attended::{Ears, thread_name};
         if let Some(ears) = Ears::shared(thread_name(cx.entity_id().as_u64())) {
+            if let Some(working) = self.agent_at_work(cx) {
+                ears.agent_works(working);
+            }
             ears.talked();
         }
     }

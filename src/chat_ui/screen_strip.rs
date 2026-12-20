@@ -143,7 +143,7 @@ pub(super) fn strip_height(asking: bool) -> f64 {
 // ---- the words of the strip -------------------------------------------------------------------------------------------------
 
 /// Why a share stands still, in a few words that follow `Paused:`.
-fn pause_words(why: share::PauseWhy, agent: &str) -> String {
+pub(super) fn pause_words(why: share::PauseWhy, agent: &str) -> String {
     match why {
         share::PauseWhy::Person => tr!("you paused it").to_string(),
         share::PauseWhy::Typing => tr!("you are typing").to_string(),

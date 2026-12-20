@@ -342,6 +342,7 @@ impl Controller {
             expires_ms: now.saturating_add(ttl),
             pause: None,
             held_ms: 0,
+            went_on_ms: None,
             used: Used::default(),
             seen: None,
         };
@@ -563,6 +564,8 @@ impl Controller {
             Some(live) if live.id == lease.id && desk.epoch == epoch => {
                 live.pause = None;
                 live.held_ms = 0;
+                // The person's go on is newer than the talk that is being said: its rest holds nothing back again (`Controller::talk`).
+                live.went_on_ms = Some(now);
                 // The screen was the person's meanwhile: what the agent saw is not what is there.
                 live.frame = None;
                 desk.epoch += 1;
