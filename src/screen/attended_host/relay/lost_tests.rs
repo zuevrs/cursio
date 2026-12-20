@@ -36,7 +36,7 @@ fn relay_of(scene: &Scene) -> Arc<Relay> {
 }
 
 /// The Threads of `others` are open beside the one that the person gave the window and the right to work it, and the relay its agent's tool speaks to.
-fn working(others: &[&str]) -> (Scene, Arc<Relay>) {
+pub(super) fn working(others: &[&str]) -> (Scene, Arc<Relay>) {
     let scene = scene();
     scene.thread(THREAD);
     for other in others {
@@ -50,25 +50,25 @@ fn working(others: &[&str]) -> (Scene, Arc<Relay>) {
     (scene, relay)
 }
 
-fn preview() -> String {
+pub(super) fn preview() -> String {
     json!({ "op": "preview" }).to_string()
 }
 
-fn told(answer: &str) -> (Value, bool) {
+pub(super) fn told(answer: &str) -> (Value, bool) {
     said(&serde_json::from_str(answer).expect("an answer is one JSON line"))
 }
 
 /// The call that presses Save in the tree that `looked` is the answer with.
-fn press_in(looked: &Value) -> String {
+pub(super) fn press_in(looked: &Value) -> String {
     let save = looked["tree"]["root"]["children"].as_array().and_then(|nodes| nodes.iter().find(|node| node["name"] == "Save")).expect("Save is in the tree").clone();
     json!({ "op": "act", "frame": looked["tree"]["frame"].clone(), "selector": { "id": save["id"] }, "action": { "kind": "press" } }).to_string()
 }
 
-fn acts(scene: &Scene) -> usize {
+pub(super) fn acts(scene: &Scene) -> usize {
     scene.machine.asked.locked().iter().filter(|request| request["op"] == "act").count()
 }
 
-fn calls_told(answer: &Value) -> Vec<Value> {
+pub(super) fn calls_told(answer: &Value) -> Vec<Value> {
     answer["evidence"]["earlier"]["calls"].as_array().cloned().unwrap_or_default()
 }
 
@@ -170,25 +170,30 @@ fn envelope(answer: &Value) -> Value {
     json!({ "content": [{ "type": "text", "text": answer.to_string() }], "isError": answer["ok"] != true })
 }
 
+/// The yes of the person that these notes were made under: the id of a lease. A note is kept under one and told under it alone (`session_tests`).
+const GRANT: &str = "lease-1";
+
+// The five tests below are mended to the new fact that what a Thread missed is kept under the yes of the person that the step was made under: `keep`, `put_back` and `take` say it, and
+// what they assert of the notes is as it was.
 #[test]
 fn a_step_that_went_out_is_kept_in_the_agents_own_words_with_what_it_came_to() {
     let missed = Missed::default();
     let answer = json!({ "ok": true, "reason": "done", "evidence": { "result": { "status": "changed" } } });
-    missed.keep("thread-1", &act_call(), &envelope(&answer));
-    let kept = missed.take("thread-1");
+    missed.keep("thread-1", GRANT, &act_call(), &envelope(&answer));
+    let kept = missed.take("thread-1", GRANT);
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0]["call"], json!({ "op": "act", "action": "press", "element": { "id": "b1", "role": "button", "name": "Save" } }));
     assert_eq!((kept[0]["ok"].clone(), kept[0]["reason"].clone(), kept[0]["result"]["status"].clone()), (json!(true), json!("done"), json!("changed")));
-    assert!(missed.take("thread-1").is_empty(), "it is told once");
-    assert!(missed.take("thread-2").is_empty(), "it is that Thread's alone");
+    assert!(missed.take("thread-1", GRANT).is_empty(), "it is told once");
+    assert!(missed.take("thread-2", GRANT).is_empty(), "it is that Thread's alone");
 }
 
 #[test]
 fn a_step_that_was_sent_and_not_checked_is_kept_too_with_the_code_of_what_lapsed() {
     let missed = Missed::default();
     let answer = json!({ "ok": false, "reason": "the lease ended while this was being done", "evidence": { "sent": true, "code": "revoked" } });
-    missed.keep("thread-1", &act_call(), &envelope(&answer));
-    let kept = missed.take("thread-1");
+    missed.keep("thread-1", GRANT, &act_call(), &envelope(&answer));
+    let kept = missed.take("thread-1", GRANT);
     assert_eq!(kept.len(), 1);
     assert_eq!((kept[0]["ok"].clone(), kept[0]["code"].clone()), (json!(false), json!("revoked")));
 }
@@ -198,12 +203,12 @@ fn what_was_no_step_that_went_out_is_not_kept() {
     let missed = Missed::default();
     let refused = json!({ "ok": false, "reason": "the person said no", "evidence": { "code": "denied" } });
     let done = json!({ "ok": true, "reason": "done" });
-    missed.keep("thread-1", &act_call(), &envelope(&refused));
-    missed.keep("thread-1", &json!({ "op": "preview" }), &envelope(&done));
-    missed.keep("thread-1", &json!({ "op": "show", "frame": "f1", "selector": { "id": "b1" } }), &envelope(&done));
-    missed.keep("thread-1", &act_call(), &json!({ "content": [{ "type": "text", "text": "not json" }] }));
-    missed.keep("thread-1", &act_call(), &json!("not an envelope"));
-    assert!(missed.take("thread-1").is_empty());
+    missed.keep("thread-1", GRANT, &act_call(), &envelope(&refused));
+    missed.keep("thread-1", GRANT, &json!({ "op": "preview" }), &envelope(&done));
+    missed.keep("thread-1", GRANT, &json!({ "op": "show", "frame": "f1", "selector": { "id": "b1" } }), &envelope(&done));
+    missed.keep("thread-1", GRANT, &act_call(), &json!({ "content": [{ "type": "text", "text": "not json" }] }));
+    missed.keep("thread-1", GRANT, &act_call(), &json!("not an envelope"));
+    assert!(missed.take("thread-1", GRANT).is_empty());
 }
 
 #[test]
@@ -214,8 +219,8 @@ fn what_a_step_typed_is_not_in_what_is_kept_of_it_and_the_agents_words_are_cut()
         "selector": { "id": "f1", "role": "textfield", "name": "n".repeat(500) },
         "action": { "kind": "set_value", "value": "hunter2 is the password" },
     });
-    missed.keep("thread-1", &call, &envelope(&json!({ "ok": true, "reason": "done" })));
-    let kept = missed.take("thread-1");
+    missed.keep("thread-1", GRANT, &call, &envelope(&json!({ "ok": true, "reason": "done" })));
+    let kept = missed.take("thread-1", GRANT);
     assert_eq!(kept.len(), 1);
     assert!(!kept[0].to_string().contains("hunter2"), "{}", kept[0]);
     assert!(kept[0]["call"]["element"]["name"].as_str().is_some_and(|name| name.chars().count() <= 80), "{}", kept[0]);
@@ -225,14 +230,14 @@ fn what_a_step_typed_is_not_in_what_is_kept_of_it_and_the_agents_words_are_cut()
 fn a_thread_keeps_the_newest_few_and_only_a_few_threads_are_kept() {
     let missed = Missed::default();
     for n in 0..8 {
-        missed.put_back("thread-1", vec![json!({ "n": n })]);
+        missed.put_back("thread-1", GRANT, vec![json!({ "n": n })]);
     }
-    let kept = missed.take("thread-1");
+    let kept = missed.take("thread-1", GRANT);
     assert_eq!(kept.iter().map(|note| note["n"].clone()).collect::<Vec<_>>(), [json!(3), json!(4), json!(5), json!(6), json!(7)], "the newest five, oldest first");
     for n in 0..20 {
-        missed.put_back(&format!("thread-{n}"), vec![json!({ "n": n })]);
+        missed.put_back(&format!("thread-{n}"), GRANT, vec![json!({ "n": n })]);
     }
-    let held = (0..20).filter(|n| !missed.take(&format!("thread-{n}")).is_empty()).count();
+    let held = (0..20).filter(|n| !missed.take(&format!("thread-{n}"), GRANT).is_empty()).count();
     assert_eq!(held, 16, "the Threads that went and never called again are let go of, oldest first");
 }
 

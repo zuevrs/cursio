@@ -7,7 +7,7 @@
 //! no sender is refused before its words are looked at.
 
 use super::station::Station;
-use crate::screen::attended::Code;
+use crate::screen::attended::{self, Code};
 use crate::screen::attended_agent::mcp::says_a_host_key;
 use missed::Missed;
 use serde_json::{Value, json};
@@ -65,12 +65,18 @@ fn refused(code: Code, reason: &str) -> String {
     json!({ "content": [{ "type": "text", "text": answer.to_string() }], "isError": true }).to_string()
 }
 
+/// The yes of the person that `thread` holds now, by the id of its lease: none where it holds none, and none where no assembly is open. A lease is of one yes and its id is never made
+/// again, so what is kept under it is for that yes alone. After a stop, a replaced agent, a lapse or a new yes the Thread holds another lease, or none.
+fn grant_of(thread: &str) -> Option<String> {
+    attended::live()?.controller().lease_of(thread)
+}
+
 /// What answers the calls that come to the window's process.
 pub struct Relay {
     station: Arc<Station>,
     kin: Arc<dyn Kin>,
     seats: Arc<dyn Seats>,
-    /// What steps came to whose answer could not be written back, for the Thread whose they were (see `missed`).
+    /// What steps came to whose answer could not be written back, for the Thread and the yes whose they were (see `missed`).
     missed: Missed,
 }
 
@@ -83,12 +89,15 @@ pub struct Answered {
     /// The answer as the tool made it, and what earlier answers it carries.
     envelope: Value,
     carried: Vec<Value>,
+    /// The yes of the person that the call was answered under (the id of the Thread's lease): the one that the Thread held when the call came and still held when it was answered. None
+    /// where it held none, where the call was no call of the agent's, or where the yes changed while the call was made: such an answer is nobody's to tell what was missed, and it keeps nothing.
+    grant: Option<String>,
 }
 
 impl Answered {
     /// A refusal of the relay's own: no Thread made the call, or its words were not read.
     fn refusal(text: String) -> Answered {
-        Answered { envelope: serde_json::from_str(&text).unwrap_or(Value::Null), text, call: None, carried: Vec::new() }
+        Answered { envelope: serde_json::from_str(&text).unwrap_or(Value::Null), text, call: None, carried: Vec::new(), grant: None }
     }
 }
 
@@ -104,7 +113,8 @@ impl Relay {
         self.answer_for(peer, line).text
     }
 
-    /// The same, with what is needed to say that the answer was never written back (`undelivered`). An answer that goes to a Thread that was missed earlier carries what it missed.
+    /// The same, with what is needed to say that the answer was never written back (`undelivered`). An answer to a Thread that missed a step earlier carries what it missed, when it is made
+    /// under the same yes of the person that the step was: the Thread that was stopped and lent a window again, or whose agent was replaced, is another recipient and is told none of it.
     pub fn answer_for(&self, peer: Option<u32>, line: &str) -> Answered {
         let thread = match sender_of(peer, self.kin.as_ref(), self.seats.as_ref()) {
             Ok(thread) => thread,
@@ -113,23 +123,37 @@ impl Relay {
         let Ok(arguments @ Value::Object(_)) = serde_json::from_str::<Value>(line.trim()) else {
             return Answered::refusal(refused(Code::BadRequest, "a call is one JSON object: the arguments of the tool"));
         };
-        let mut envelope = self.station.relay(&thread, &arguments);
         // A server of tools asks whether a window is lent before it lists its tool and around each call (`attended_agent::mcp::PROBE`), and a call that says a word of the host's is refused whole:
         // neither is a call of the agent's, and what was missed waits for the agent's own next call, which would otherwise find it spent on an answer that nobody reads it from.
-        let mut carried = if says_a_host_key(&arguments) { Vec::new() } else { self.missed.take(&thread) };
-        if !carried.is_empty() && !missed::carry(&mut envelope, &carried) {
-            // An answer that cannot take them is not the one to be told in: they wait for the next.
-            self.missed.put_back(&thread, std::mem::take(&mut carried));
+        let agents_own = !says_a_host_key(&arguments);
+        let before = if agents_own { grant_of(&thread) } else { None };
+        let mut envelope = self.station.relay(&thread, &arguments);
+        // The answer is of the yes that the Thread held when the call came and holds still. A call that lived through a stop, a replaced agent, a lapse or a new yes is of no one yes: what was
+        // missed under the one that went is over with it and is let go of, and none of it goes into an answer that another yes is given.
+        let grant = before.filter(|before| grant_of(&thread).as_deref() == Some(before.as_str()));
+        if agents_own && grant.is_none() {
+            self.missed.forget(&thread);
         }
-        Answered { text: envelope.to_string(), call: Some((thread, arguments)), envelope, carried }
+        let mut carried = Vec::new();
+        // A call that the window did not serve (nothing is open for the Thread, or the task is about to end) is answered with none of it: it waits for an answer that the yes itself gives.
+        if let Some(grant) = grant.as_deref().filter(|_| !missed::unserved(&envelope)) {
+            carried = self.missed.take(&thread, grant);
+            if !carried.is_empty() && !missed::carry(&mut envelope, &carried) {
+                // An answer that cannot take them is not the one to be told in: they wait for the next.
+                self.missed.put_back(&thread, grant, std::mem::take(&mut carried));
+            }
+        }
+        Answered { text: envelope.to_string(), call: Some((thread, arguments)), envelope, carried, grant }
     }
 
-    /// The answer `told` could not be written back: the program that asked was gone, or did not wait. What it carried, and what it says of a step that went out, are kept for the
-    /// Thread whose call it was, so that the next answer to that Thread says what the step came to and the agent does not make it twice.
+    /// The answer `told` could not be written back: the program that asked was gone, or did not wait. What it carried, and what it says of a step that went out, are kept for the Thread
+    /// whose call it was and for the yes that it was made under, so that the next answer under that yes says what the step came to and the agent does not make it twice. Where that yes is
+    /// not the Thread's any more (it was stopped, replaced or run out before this was found out), there is no agent left to tell, and the one that came after must not be told what another missed.
     pub fn undelivered(&self, told: Answered) {
         let Some((thread, arguments)) = &told.call else { return };
-        self.missed.put_back(thread, told.carried.clone());
-        self.missed.keep(thread, arguments, &told.envelope);
+        let Some(grant) = told.grant.as_deref().filter(|grant| grant_of(thread).as_deref() == Some(*grant)) else { return };
+        self.missed.put_back(thread, grant, told.carried.clone());
+        self.missed.keep(thread, grant, arguments, &told.envelope);
     }
 }
 
@@ -141,3 +165,5 @@ mod builds;
 mod lost_tests;
 #[cfg(test)]
 mod new_build_tests;
+#[cfg(test)]
+mod session_tests;
