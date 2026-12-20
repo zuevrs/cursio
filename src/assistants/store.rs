@@ -29,6 +29,16 @@ pub fn is_home(root: &str) -> bool {
     Path::new(root).parent().and_then(Path::parent).and_then(Path::file_name).is_some_and(|name| name == std::ffi::OsStr::new(HOMES))
 }
 
+/// The assistant that the folder of its own at `root` was made for. Its id is the folder above the leaf (`Store::home_of`); the leaf is only the name the assistant had when the folder was made, and a rename leaves
+/// the folder where it is (an agent keeps its conversations by the place of the folder), so the leaf says whose folder it is no longer, and two folders can have one. None where `root` is no such folder or what
+/// stands where the id should is not the shape of one.
+pub fn owner_of_home(root: &str) -> Option<AssistantId> {
+    if !is_home(root) {
+        return None;
+    }
+    AssistantId::parse(Path::new(root).parent()?.file_name()?.to_str()?)
+}
+
 /// A handle on the file of the assistants. It holds no copy of what is in it: every call reads the file, so a window that was opened long ago sees what another changed since.
 #[derive(Clone, Debug)]
 pub struct Store {

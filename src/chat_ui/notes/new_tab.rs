@@ -151,11 +151,12 @@ fn cut(words: &str, most: usize) -> String {
 }
 
 /// The one quiet line that says where the window opened a session: `Opened in a new tab: <title> (<folder>)`. The title is the session's own on one line (`Untitled session`
-/// where it has none, as the Sessions panel says it), the folder the last name of the one the session was made in; a session that names no folder has no brackets.
+/// where it has none, as the Sessions panel says it), the folder the last name of the one the session was made in, or what the assistant is called now where it is the folder that Cursio made for
+/// one assistant alone (`sessions::folder_name_here`); a session that names no folder has no brackets.
 fn opened_words(past: &Past) -> String {
     let flat = past.title.split_whitespace().collect::<Vec<_>>().join(" ");
     let title = if flat.is_empty() { crate::asked::UNTITLED.to_string() } else { cut(&flat, TITLE_LETTERS) };
-    let folder = cut(&crate::sessions::folder_name(&past.cwd), FOLDER_LETTERS);
+    let folder = cut(&crate::sessions::folder_name_here(&past.cwd), FOLDER_LETTERS);
     if folder.is_empty() { tr_f!("Opened in a new tab: {title}", title = title) } else { tr_f!("Opened in a new tab: {title} ({folder})", title = title, folder = folder) }
 }
 

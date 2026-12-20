@@ -50,8 +50,29 @@ pub fn folder_name(folder: &Path) -> String {
     folder.file_name().map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned())
 }
 
+/// `folder_name`, called by what an assistant is called now where the folder is the one that Cursio made for that assistant alone (`assistants::store::Store::home_of`). The folder keeps on the disk the name
+/// the assistant had when it was made, which a rename leaves as it was (the agents keep their sessions by the folder's place), so the last part of its path says whose it is no longer: the id in the path does
+/// (`Snapshot::home_name`). The file of the assistants is read for such a folder only, which is rare in any list, and a folder whose assistant is not in it (it was let go, or the folder is another computer's)
+/// is called by its last part, as it always was.
+pub fn folder_name_here(folder: &Path) -> String {
+    folder_name_in(folder, &crate::assistants::store::Store::here())
+}
+
+/// `folder_name_here` for the assistants that `store` keeps.
+pub(crate) fn folder_name_in(folder: &Path, store: &crate::assistants::store::Store) -> String {
+    if folder.to_str().is_some_and(crate::assistants::store::is_home)
+        && let Some(name) = store.read().home_name(folder)
+    {
+        return name.to_string();
+    }
+    folder_name(folder)
+}
+
 #[cfg(test)]
 mod stuck_tests;
+
+#[cfg(test)]
+mod home_name_tests;
 
 #[cfg(test)]
 mod tests {

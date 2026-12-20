@@ -140,12 +140,13 @@ impl Workspace {
             };
             let place = if view.by.reads_places() {
                 // What the head of a group of a project says is the name that the file gives the project (`Config::project_label`), put over the one that the memo of the card keeps for the
-                // folder, so that a name that was just changed in Settings is the one drawn. The group of a folder says the folder's own name.
+                // folder, so that a name that was just changed in Settings is the one drawn. The group of a folder says the folder's own name. Where the folder was made for one assistant alone,
+                // both say what the assistant is called now (`folder_label`, `home_name_of`), put over the memo in the same way: the memo is kept by the folder, and a rename leaves the folder as it was.
                 let mut place = card.place_of(&item.cwd, home.as_deref());
-                place.project_name = self.config.project_label(Path::new(&place.project));
+                place.project_name = self.folder_label(Path::new(&place.project));
                 place
             } else {
-                session_groups::folder_of(&item.cwd)
+                session_groups::folder_of_named(&item.cwd, self.home_name_of(&item.cwd))
             };
             Row { at, updated: item.at, agent: item.agent.clone(), phase, place, mine: mine_of(at) }
         };

@@ -433,7 +433,9 @@ impl Workspace {
         let role = Some(one.role.trim().to_string()).filter(|role| !role.is_empty());
         let project = self.panes.get(&pane)?.terminal.read(cx).cwd.as_deref().map(|cwd| {
             let root = self.memory_key_of(Some(cwd)).unwrap_or_else(|| cwd.to_path_buf());
-            self.config.project_label(&root)
+            // The folder that Cursio made for this assistant alone keeps on the disk the name the assistant had when it was made, which is not the name it has now once it was renamed, and it is no Project that
+            // anyone named: the line says what the folder is, in the words that the chip over the Thread says it in (`chat_ui::newroom::folder_of`).
+            if root.to_str().is_some_and(crate::assistants::store::is_home) { super::assistant_notes::own_folder_words() } else { self.config.project_label(&root) }
         });
         Some(crate::chat_ui::Addressee { name, role, project })
     }

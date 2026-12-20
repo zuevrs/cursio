@@ -52,10 +52,18 @@ pub(super) enum FolderLine {
     Choose,
 }
 
+/// `folder_lines_named` for the lists where no folder is the own folder of an assistant.
+#[cfg(test)]
+pub(super) fn folder_lines(recent: &[PathBuf], current: Option<&Path>, home: Option<&Path>, local: bool) -> Vec<FolderLine> {
+    folder_lines_named(recent, current, home, local, |_| None)
+}
+
 /// The list of folders for a chip whose folder is `current`, from the ones that were worked in lately (`recent`, the latest first): each folder once, the chip's own first and
 /// ticked, at most `FOLDERS_MOST`, the home folder as `~`; and, where the folder can be chosen with the chooser of this Mac (`local`), a hairline and `Choose folder…` under them.
-/// A Computer's list has the folders of that Computer only and no such line.
-pub(super) fn folder_lines(recent: &[PathBuf], current: Option<&Path>, home: Option<&Path>, local: bool) -> Vec<FolderLine> {
+/// A Computer's list has the folders of that Computer only and no such line. `home_name` says what the assistant whose folder of its own a folder is, is called now
+/// (`Workspace::home_name_of`): the line is called by that name and not by the last part of the folder, which is the name the assistant had when the folder was made, and two such folders
+/// are told apart by what their assistants are called. None for any other folder, and for one whose assistant is gone: the line says what the disk calls it then.
+pub(super) fn folder_lines_named(recent: &[PathBuf], current: Option<&Path>, home: Option<&Path>, local: bool, home_name: impl Fn(&Path) -> Option<String>) -> Vec<FolderLine> {
     // A path is compared by its parts, so that one with a slash at its end is the same folder as the one with none.
     let mut dirs: Vec<&Path> = Vec::new();
     for dir in current.into_iter().chain(recent.iter().map(PathBuf::as_path)) {
@@ -68,7 +76,11 @@ pub(super) fn folder_lines(recent: &[PathBuf], current: Option<&Path>, home: Opt
         .into_iter()
         .map(|dir| {
             let is_home = home == Some(dir);
-            let name = if is_home { "~".to_string() } else { crate::thread_scratch::display_name(dir).unwrap_or_else(|| projects::name_of(dir)) };
+            let name = if is_home {
+                "~".to_string()
+            } else {
+                home_name(dir).or_else(|| crate::thread_scratch::display_name(dir)).unwrap_or_else(|| projects::name_of(dir))
+            };
             let parent = if is_home { String::new() } else { dir.parent().map(|parent| projects::shown(parent, home)).unwrap_or_default() };
             FolderLine::Folder { dir: dir.to_path_buf(), name, parent, ticked: current == Some(dir) }
         })
@@ -334,7 +346,7 @@ impl Workspace {
         };
         // The chip's folder may be written another way than the list's (a link, a slash): it is the one of the list that is the same folder, so that it is ticked and listed once.
         let current = current.map(|dir| if local { recent.iter().find(|known| projects::same_folder_in_time(known, &dir)).cloned().unwrap_or(dir) } else { dir });
-        folder_lines(&recent, current.as_deref(), home.as_deref(), local)
+        folder_lines_named(&recent, current.as_deref(), home.as_deref(), local, |dir| self.home_name_of(dir))
     }
 
     /// The lines of the list of places now: This Mac, the Computers the person has (open or not) in the order Settings keeps them in, and the way to add one.
@@ -486,6 +498,10 @@ mod scratch_tests;
 #[cfg(test)]
 #[path = "page_picker_alike_tests.rs"]
 mod alike_tests;
+
+#[cfg(test)]
+#[path = "page_picker_home_tests.rs"]
+mod home_tests;
 
 #[cfg(test)]
 mod tests {

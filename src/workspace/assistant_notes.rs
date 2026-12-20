@@ -80,9 +80,9 @@ impl Place {
     }
 }
 
-/// What the card, the chip over a Thread (`chat_ui::newroom::folder_of`) and the head of its pane (`pane_view::place_beside`) call the folder that Cursio made for one assistant alone: what it is,
-/// and not the name it has on the disk.
-fn own_folder_words() -> String {
+/// What the card, the chip over a Thread (`chat_ui::newroom::folder_of`), the head of its pane (`pane_view::place_beside`) and the line over the Thread (`Workspace::addressee_of`) call the folder that Cursio made
+/// for one assistant alone: what it is, and not the name it has on the disk.
+pub(super) fn own_folder_words() -> String {
     tr!("Its own folder").to_string()
 }
 

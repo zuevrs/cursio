@@ -409,6 +409,8 @@ impl Workspace {
             no_words,
             text_in,
             labels,
+            // What the assistants are called now, so that a Thread found in the folder of one of them says its name and not the leaf that the folder was made with (`Sources::project_name`).
+            homes: self.home_names(),
             carried,
             reading,
             scope: self.words_scope(),
@@ -753,7 +755,7 @@ impl Workspace {
         let now = sessions::wall_now();
         // A session whose whole talk a tab of this window has (the Thread was continued there with another agent) is that tab's work, not an earlier one.
         let carried = self.sessions_carried(cx);
-        session_entries_without(heard, &carried, |past| self.given_in_the_panel(past), |root| self.config.project_label(root), now)
+        session_entries_without(heard, &carried, |past| self.given_in_the_panel(past), |root| self.folder_label(root), now)
     }
 
     /// What the Sessions panel keeps of a session that the search lists: the name (the marks first, then the names an older layout
@@ -1123,7 +1125,7 @@ fn elsewhere(known: &[Heard], listed: &[PathBuf], homes: &sessions::Homes, most:
 /// was, or, for a session that was put away, `Archived` in that place. The sessions that were put away come after the others, so that of
 /// two that match as well it is the one in the list that is first (the ranking keeps the order of those that tie).
 ///
-/// `label` says what the project of a session is called where it is drawn (`Config::project_label`).
+/// `label` says what the project of a session is called where it is drawn (`Workspace::folder_label`: `Config::project_label`, and for the folder of one assistant's own what the assistant is called now).
 ///
 /// The window asks `session_entries_without`, which also leaves out the sessions that a tab carries; the tests that have no tab ask this one.
 #[cfg(test)]

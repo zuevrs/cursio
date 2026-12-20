@@ -238,7 +238,7 @@ impl ChatView {
         let folder = self.thread_folder(cx).unwrap_or_default();
         let home = crate::procinfo::home();
         let now = sessions::wall_now();
-        let empty = resume::props(&[], &[], Scope::Folder, None, now, home.as_deref(), &sessions::folder_name(&folder));
+        let empty = resume::props(&[], &[], Scope::Folder, None, now, home.as_deref(), &sessions::folder_name_here(&folder));
         let (theme, mono) = (self.theme, self.mono.clone());
         let words = words.to_string();
         let sheet = cx.new(|cx| PickerSheet::new(theme, mono, RESUME, empty, Load::Reading, Scope::Folder, &words, window, cx));
@@ -381,7 +381,7 @@ impl ChatView {
         let open = self.picker_sheet.as_ref()?;
         let folder = self.thread_folder(cx).unwrap_or_default();
         let current = self.terminal.read(cx).session().map(str::to_string);
-        Some(resume::props(&open.pasts, &open.facts, scope, current.as_deref(), open.now, crate::procinfo::home().as_deref(), &sessions::folder_name(&folder)))
+        Some(resume::props(&open.pasts, &open.facts, scope, current.as_deref(), open.now, crate::procinfo::home().as_deref(), &sessions::folder_name_here(&folder)))
     }
 
     /// A part of the list came. The newest rows are what the sheet lists at once, and can be picked; the older ones are added after them when the whole list is read. A part of a reading that is

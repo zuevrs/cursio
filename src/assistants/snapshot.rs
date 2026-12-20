@@ -81,6 +81,13 @@ impl Snapshot {
         self.assistants.iter().find(|one| &one.id == id)
     }
 
+    /// What the assistant whose folder of its own is `root` is called now, archived or not: found by the id in the path (`owner_of_home`), never by the leaf, which is the name it had when the folder was made.
+    /// None where `root` is no such folder, and where this file holds no assistant of that id (it was let go, or the folder came from another file): the folder is all that is left of it then.
+    pub fn home_name(&self, root: &std::path::Path) -> Option<&str> {
+        let id = super::store::owner_of_home(root.to_str()?)?;
+        self.get(&id).map(|one| one.name.as_str())
+    }
+
     /// Makes the assistant that `draft` says, in the moment `now`, and says its id. Nothing is made when anything of the draft is refused.
     pub fn create(&mut self, draft: Draft, now: u64) -> Result<AssistantId, Fault> {
         if self.assistants.len() >= MOST_ASSISTANTS {

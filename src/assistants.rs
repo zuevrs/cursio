@@ -84,6 +84,8 @@ pub(crate) mod fixtures;
 #[cfg(test)]
 mod handover_tests;
 #[cfg(test)]
+mod home_names_tests;
+#[cfg(test)]
 mod home_refused_tests;
 #[cfg(test)]
 mod journey_tests;

@@ -140,6 +140,10 @@ mod pane_rows_tests;
 #[cfg(test)]
 mod scratch_name_tests;
 
+// What a row of the one search calls the folder that was made for one assistant alone: the name that assistant has now.
+#[cfg(test)]
+mod home_name_tests;
+
 // The word that a person types to clone a repository.
 #[cfg(test)]
 mod clone_word_tests;
@@ -4484,6 +4488,9 @@ pub struct Sources {
     /// What the projects that were given a name or a logo are called where they are drawn, by their folders (`Config::project_label`); a project that was given neither is not here and
     /// is its folder's name (`project_name`).
     pub labels: Arc<Vec<(PathBuf, String)>>,
+    /// What each assistant is called now, by its id: a Thread found in the folder that Cursio made for one assistant alone is said to be of the assistant by this name, found by the id that stands in the
+    /// folder's path (`assistants::store::owner_of_home`), and not by the last part of the path, which is the name the assistant had when the folder was made (`project_name`).
+    pub homes: Arc<Vec<(String, String)>>,
     /// The ids of the sessions whose whole talk a tab of the window has, because the Thread was continued there with another agent: what was said in them is not found again as a Thread
     /// of its own while that tab is open (`Workspace::sessions_carried`).
     pub carried: Arc<Vec<String>>,
@@ -4524,12 +4531,18 @@ impl Looked {
 
 impl Sources {
     /// What the project at `folder` is called in a row of the palette: the words that were given it, else the name of its folder, and for the folder that was made for a Thread with no project, which
-    /// keeps its date and id on the disk, the two words that its chip and its tab say (`thread_scratch::display_name`).
+    /// keeps its date and id on the disk, the two words that its chip and its tab say (`thread_scratch::display_name`), and for the folder that was made for one assistant alone the name that assistant has now.
     pub fn project_name(&self, folder: &Path) -> String {
         match self.labels.iter().find(|(root, _)| crate::os_fs::same_place(root, folder)) {
             Some((_, label)) => label.clone(),
-            None => crate::thread_scratch::display_name(folder).unwrap_or_else(|| crate::projects::name_of(folder)),
+            None => self.home_name(folder).or_else(|| crate::thread_scratch::display_name(folder)).unwrap_or_else(|| crate::projects::name_of(folder)),
         }
+    }
+
+    /// What the assistant whose folder of its own is `folder` is called now: none for any other folder, and for one whose assistant the window does not know (it was let go), which is called by what the disk says.
+    fn home_name(&self, folder: &Path) -> Option<String> {
+        let id = crate::assistants::store::owner_of_home(folder.to_str()?)?;
+        self.homes.iter().find(|(have, _)| have == id.as_str()).map(|(_, name)| name.clone())
     }
 }
 

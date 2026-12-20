@@ -256,9 +256,10 @@ impl Workspace {
             if share > 0.0
                 && let Some(mut block) = self.past_block(root, next_ix, cx)
             {
-                // A project that has no group of its own in the list has its rows after the last group's tabs: the sign says whose they are.
+                // A project that has no group of its own in the list has its rows after the last group's tabs: the sign says whose they are (the folder that Cursio made for one assistant alone is called
+                // what the assistant is called now: `folder_label`).
                 if place.is_none() {
-                    let sign = border_sign(block.rows.len().max(usize::from(block.away)), false, &self.config.project_label(root));
+                    let sign = border_sign(block.rows.len().max(usize::from(block.away)), false, &self.folder_label(root));
                     block = block.with_sign(sign);
                 }
                 block.share = share;
@@ -489,7 +490,7 @@ impl Workspace {
             None => "  past: on | none\n".to_string(),
         };
         for block in blocks.iter().filter(|block| !block.front) {
-            out.push_str(&format!("  past of {}: {} rows{}\n", self.config.project_label(&block.root), block.rows.len(), tail(block)));
+            out.push_str(&format!("  past of {}: {} rows{}\n", self.folder_label(&block.root), block.rows.len(), tail(block)));
         }
         out
     }

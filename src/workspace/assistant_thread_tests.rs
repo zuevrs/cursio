@@ -7,7 +7,7 @@ use super::profile_tab::NoProgramsOnPath;
 use super::*;
 use crate::assistants::record::Draft;
 use crate::projects::Recents;
-use crate::testkit::assistants::{of_project, seat};
+use crate::testkit::assistants::{of_project, personal, seat};
 use crate::wire::AgentState;
 use gpui_kit::TestAppContext;
 
@@ -167,4 +167,46 @@ fn a_conversation_with_the_thread_of_an_assistant_is_with_the_assistant_by_name(
     let plain = ws.read_with(cx, |ws, cx| ws.voice_target(PLAIN, cx)).expect("and with the Thread that is nobody's");
     assert_eq!(plain.agent, "Claude Code", "a Thread that is no assistant's is the agent's, as it always was");
     assert!(!plain.thread.is_empty(), "and has the name that tells it from another");
+}
+
+#[gpui_kit::test]
+fn the_thread_of_a_helper_in_its_own_folder_says_the_name_it_has_now_and_what_the_folder_is_and_not_the_name_the_folder_has_on_the_disk(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "addressee-own", &[(BLANK, "one"), (HELD, "two")]);
+    let (_guard, _handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude"]);
+    let id = store.create(personal("Mira")).expect("made");
+    assert_eq!(crate::assistants::sheet::settle_home(&store, &id), Ok(true), "its folder of its own is made");
+    let home = store.read().get(&id).expect("kept").allowed[0].root.clone();
+    tie(&store, &id, std::path::Path::new(&home), "claude", "conv-addressee-own");
+    pane_says(cx, &ws, HELD, "conv-addressee-own", AgentState::Done);
+    cx.update(|cx| {
+        let terminal = ws.read(cx).panes[&HELD].terminal.clone();
+        terminal.update(cx, |terminal, _| terminal.cwd = Some(std::path::PathBuf::from(&home)));
+    });
+    changed(cx, &ws);
+    let told = ws.read_with(cx, |ws, cx| ws.addressee_of(HELD, cx)).expect("the Thread that holds its conversation is its own");
+    assert_eq!((told.name.as_str(), told.project.as_deref()), ("Mira", Some(tr!("Its own folder"))), "it says what its folder is, as the chip over the Thread does, and not the name on the disk");
+    // The word that a tab says of its folder, where the strip tells two tabs of one title apart: the folder's last part for any folder, and for this one what the assistant is called.
+    let word = |cx: &mut TestAppContext| ws.read_with(cx, |ws, cx| ws.folder_word_of(ws.panes[&HELD].terminal.read(cx)));
+    assert_eq!(word(cx).as_deref(), Some("Mira"), "as the folder was made");
+
+    // Renamed: the folder is where it was and ends in the old name, and the line says the new one for the assistant and still no name for the folder.
+    store.rename(&id, "Robin", store.read().get(&id).expect("kept").revision).expect("renamed");
+    changed(cx, &ws);
+    let told = ws.read_with(cx, |ws, cx| ws.addressee_of(HELD, cx)).expect("the Thread is still its own");
+    assert_eq!((told.name.as_str(), told.project.as_deref()), ("Robin", Some(tr!("Its own folder"))), "the name that it has now");
+    assert_eq!(word(cx).as_deref(), Some("Robin"), "the tab says the name that the assistant has now, and not the last part of its folder");
+    assert!(std::path::Path::new(&home).ends_with("Mira"), "the folder itself is as it was");
+
+    // Any other folder is told by its last part, as it was; so is this one when its assistant is let go of.
+    cx.update(|cx| ws.read(cx).panes[&HELD].terminal.clone().update(cx, |terminal, _| terminal.cwd = Some(std::path::PathBuf::from("/work/api"))));
+    assert_eq!(word(cx).as_deref(), Some("api"));
+    cx.update(|cx| ws.read(cx).panes[&HELD].terminal.clone().update(cx, |terminal, _| terminal.cwd = Some(std::path::PathBuf::from(&home))));
+    let revision = store.read().get(&id).expect("kept").revision;
+    store.archive(&id, revision).expect("put away");
+    let revision = store.read().get(&id).expect("kept").revision;
+    store.let_go(&id, revision).expect("let go of");
+    changed(cx, &ws);
+    assert_eq!(word(cx).as_deref(), Some("Mira"), "nobody is left to ask: the folder says what the disk says");
 }

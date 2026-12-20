@@ -123,7 +123,7 @@ pub(super) struct Place {
 
 impl Place {
     /// `found` is what was found for the pane (`projects::find_in`), `folder` the folder that its files are shown for, `label` what a project is called where it is drawn
-    /// (`Config::project_label`). Nothing when the window has neither.
+    /// (`Workspace::folder_label`: `Config::project_label`, and for the folder that Cursio made for one assistant alone what that assistant is called now). Nothing when the window has neither.
     pub(super) fn of(found: Option<&projects::Found>, folder: Option<&Path>, label: impl Fn(&Path) -> String) -> Option<Place> {
         match (found, folder) {
             (Some(found), _) => Some(Place { name: label(&found.root), repository: found.kind == projects::Kind::Git }),
@@ -162,7 +162,7 @@ impl Workspace {
     /// has none yet; and `nothing` where there is no folder to show.
     fn project_name(&self, nothing: &str) -> String {
         match (&self.machine, self.files.tree.as_ref()) {
-            (_, Some(tree)) => self.config.project_label(tree.root()),
+            (_, Some(tree)) => self.folder_label(tree.root()),
             (Some(machine), None) => machine.clone(),
             (None, None) => nothing.to_string(),
         }
@@ -170,7 +170,7 @@ impl Workspace {
 
     /// The place that the pane in front is in, as the panels at its sides name it (`Place`).
     pub(super) fn place(&self) -> Option<Place> {
-        Place::of(self.focused_pane().and_then(|pane| pane.project.as_ref()), self.files.tree.as_ref().map(|tree| tree.root()), |root| self.config.project_label(root))
+        Place::of(self.focused_pane().and_then(|pane| pane.project.as_ref()), self.files.tree.as_ref().map(|tree| tree.root()), |root| self.folder_label(root))
     }
 
     /// What the panels call the place of the pane in front, as text for a scripted run: the project that the sessions are of (the sessions have no head of their own since his A1089a; the

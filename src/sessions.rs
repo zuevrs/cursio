@@ -186,7 +186,7 @@ pub use cli::command;
 // stays, for its tests walk the cards against the engine's own rule).
 mod opening;
 #[allow(unused_imports)]
-pub use opening::{Opening, folder_name};
+pub use opening::{Opening, folder_name, folder_name_here};
 
 /// The most of a file that is read to find what was asked first in it.
 pub(crate) const HEAD: u64 = 384 * 1024;

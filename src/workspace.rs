@@ -1620,6 +1620,8 @@ mod list_limits;
 mod list_limits_window_tests;
 // The standing agents at the foot of the tab list, a line `Talk to NAME` for each Automation that starts an agent, made as the strip of the limits is: its rule and the action of a press.
 mod standing_strip;
+// What the lists call the folder that Cursio made for one assistant alone: the assistant, by the name it has now.
+mod assistant_folder_names;
 // The assistants a person keeps (`crate::assistants`): what the window holds of them, the lines under the tabs, and what a press on one does; the sheet that makes or changes one; the strip that lists them.
 mod assistant_allow;
 mod assistant_models;
@@ -4024,7 +4026,7 @@ impl Workspace {
         }
         let project = self
             .tab_root_at(self.active)
-            .map(|root| self.config.project_label(&root))
+            .map(|root| self.folder_label(&root))
             .or_else(|| {
                 let name = self.sessions_project_name("");
                 (!name.is_empty() && name != projects::NO_PROJECT).then_some(name)

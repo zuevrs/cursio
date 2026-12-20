@@ -3,11 +3,14 @@
 //! name it has on the disk, which is the name the assistant had when the folder was made and is not moved when it is renamed (its agent keeps its conversations by the place). That holds when the
 //! assistant was just made, once it was renamed, when it is brought back after the app was closed and opened again, and where a Project that it had was taken back. A real window of GPUI's test
 //! platform with stand-in panes; the assistants and their decisions are kept in files of the test's own and no agent is started.
+//! The lists that name a folder by its last part (the Sessions, the search, the list of folders of the chip) call it what the assistant is called now (`assistant_folder_names.rs`).
 
 use super::assistant_notes::{View, nothing_kept_words};
 use super::assistant_notes_background::{add_words, first_talk_words};
 use super::assistants::Act;
 use super::assistants_tests::{changed, counts, found_agents, project_folder, scene, tie, with};
+use super::goto::Heard;
+use super::page_pickers::FolderLine;
 use super::pane_view::place_beside;
 use super::profile_tab::NoProgramsOnPath;
 use super::tab_list_rows_tests::open;
@@ -277,4 +280,107 @@ fn the_lines_of_the_card_that_name_the_place_say_the_folder_of_its_own_for_what_
     }
     assert!(add_words(false, "alpha").contains("alpha"), "a Project is named by its folder, as it was");
     assert!(!add_words(true, "alpha").contains("alpha"), "and the folder of its own is not");
+}
+
+/// A session of an agent in `folder`, as the search was told of it.
+fn heard_in(folder: &str) -> Heard {
+    let past = crate::sessions::Past {
+        product: crate::sessions::Product::Claude,
+        id: "own-lists-session".into(),
+        title: "Write the release notes".into(),
+        cwd: std::path::PathBuf::from(folder),
+        at: std::time::SystemTime::now(),
+        file: None,
+        named: false,
+        archived: false,
+    };
+    Heard { past, root: std::path::PathBuf::from(folder) }
+}
+
+/// What the lists of the window call `folder`, where the Thread in `pane` works and the search was told of a session: the Sessions (`folder_label`), what a row of the search says of its place, and the chip's own line of the list of folders.
+fn lists_call(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, folder: &str, pane: PaneId) -> (String, String, String) {
+    let heard = heard_in(folder);
+    with(cx, handle, ws, move |ws, _, _| ws.goto.set_test_heard(vec![heard]));
+    let sessions = ws.read_with(cx, |ws, _| ws.folder_label(Path::new(folder)));
+    let search = ws.read_with(cx, |ws, cx| ws.session_entries(cx).first().and_then(|entry| entry.detail.clone())).unwrap_or_default();
+    let picker = ws
+        .read_with(cx, |ws, cx| ws.folder_plan(Some(pane), cx).into_iter().find_map(|line| if let FolderLine::Folder { name, ticked: true, .. } = line { Some(name) } else { None }))
+        .unwrap_or_default();
+    (sessions, search, picker)
+}
+
+#[gpui_kit::test]
+fn a_helper_that_is_renamed_is_called_by_its_new_name_in_the_sessions_the_search_and_the_list_of_folders_and_a_project_that_is_taken_back_and_put_again_is_called_what_it_is(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "own-lists", &[(TAB, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude"]);
+    no_projects(cx, &ws);
+    let _memory = kept_in(cx, &ws, "own-lists");
+    let root = project_folder("own-lists");
+    let wren = store.create(Draft { allowed: of_project("Wren", &root.to_string_lossy()).allowed, ..personal("Wren") }).expect("made");
+    changed(cx, &ws);
+    let project = ws.read_with(cx, |ws, _| ws.config.project_label(&root));
+    let project_is_called = |cx: &mut TestAppContext| ws.read_with(cx, |ws, _| ws.folder_label(&root));
+    assert_eq!(project_is_called(cx), project, "the premise: a Project is called by its own name, and no assistant has a say in it");
+
+    // The sheet takes the Project back and leaves none: the folder of its own is made, and the Thread that it opens in is there.
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(Some(wren.clone()), window, cx));
+    with(cx, handle, &ws, |ws, _, _| ws.assistants.sheet.as_mut().expect("the sheet is open").fields.folders.clear());
+    press_save(cx, handle, &ws);
+    let (_, roots) = the_one_named(&store, "Wren");
+    assert!(roots.len() == 1 && is_home(&roots[0]), "allowed in its folder of its own alone: {roots:?}");
+    let home = roots[0].clone();
+    let said = with(cx, handle, &ws, |ws, window, cx| ws.talk_to_assistant(wren.as_str(), window, cx));
+    assert!(matches!(said, Said::Opened), "its Thread opens");
+    let pane = ws.read_with(cx, |ws, _| ws.front_pane_for_test()).expect("its Thread is in front");
+    let (sessions, search, picker) = lists_call(cx, handle, &ws, &home, pane);
+    assert_eq!((sessions.as_str(), picker.as_str()), ("Wren", "Wren"), "made as Wren: the folder ends in its name, and the lists say it");
+    assert!(search.contains(" \u{b7} Wren \u{b7} "), "{search}");
+    assert_eq!(project_is_called(cx), project, "the Project that was taken back is called what it is");
+
+    // Renamed by the sheet: the folder is where it was and ends in the old name, and no list says that name now.
+    rename(cx, handle, &ws, &wren, "Robin");
+    let (id, roots) = the_one_named(&store, "Robin");
+    assert_eq!((id, roots), (wren.clone(), vec![home.clone()]), "the same assistant, allowed in the same folder and no other");
+    let leaves = std::fs::read_dir(Path::new(&home).parent().expect("the folder of its id")).expect("there").count();
+    assert_eq!(leaves, 1, "no second folder was made for the new name");
+    let (sessions, search, picker) = lists_call(cx, handle, &ws, &home, pane);
+    assert_eq!((sessions.as_str(), picker.as_str()), ("Robin", "Robin"), "the Sessions and the list of folders say the name it has now");
+    assert!(search.contains(" \u{b7} Robin \u{b7} ") && !search.contains("Wren"), "{search}");
+    is_called_its_own_folder(cx, handle, &ws, &wren, pane, "renamed and listed");
+    assert_eq!(project_is_called(cx), project, "and the Project is called what it is");
+
+    // The Project is put back: the folder of its own stays beside it (a change of the Projects leaves it) and keeps the sessions that were made in it, called by the name now, and the Project is called what it is.
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(Some(wren.clone()), window, cx));
+    let again = root.clone();
+    with(cx, handle, &ws, move |ws, _, _| ws.assistants.sheet.as_mut().expect("the sheet is open").fields.folders = vec![again]);
+    press_save(cx, handle, &ws);
+    assert!(ws.read_with(cx, |ws, _| ws.assistants.sheet.is_none()), "the sheet goes");
+    let (id, roots) = the_one_named(&store, "Robin");
+    assert_eq!(id, wren, "the same assistant");
+    assert!(roots.len() == 2 && roots.contains(&home), "allowed in the Project and in the folder of its own: {roots:?}");
+    let (sessions, search, picker) = lists_call(cx, handle, &ws, &home, pane);
+    assert_eq!((sessions.as_str(), picker.as_str()), ("Robin", "Robin"), "the folder is still called by the name it has now");
+    assert!(search.contains(" \u{b7} Robin \u{b7} "), "{search}");
+    assert_eq!(project_is_called(cx), project, "and the Project that is put back is called what it is, and not by the assistant");
+    let leaves = std::fs::read_dir(Path::new(&home).parent().expect("the folder of its id")).expect("there").count();
+    assert_eq!(leaves, 1, "still the one folder");
+}
+
+#[gpui_kit::test]
+fn the_window_of_another_computer_calls_no_folder_by_an_assistant_of_this_mac(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "own-lists-remote", &[(TAB, "one")]);
+    let (_guard, _handle, ws, _clock) = opened;
+    let id = store.create(personal("Mira")).expect("made");
+    assert_eq!(crate::assistants::sheet::settle_home(&store, &id), Ok(true), "its folder of its own is made");
+    let home = store.home_of(&id, "Mira");
+    store.rename(&id, "Robin", store.read().get(&id).expect("kept").revision).expect("renamed");
+    changed(cx, &ws);
+    assert_eq!(ws.read_with(cx, |ws, _| (ws.home_name_of(&home), ws.home_names().len())), (Some("Robin".to_string()), 1), "this Mac's window knows whose folder it is");
+    cx.update(|cx| ws.update(cx, |ws, _| ws.machine = Some("far".to_string())));
+    changed(cx, &ws);
+    let (name, known, label) = ws.read_with(cx, |ws, _| (ws.home_name_of(&home), ws.home_names().len(), ws.folder_label(&home)));
+    assert_eq!((name, known), (None, 0), "the assistants are this Mac's: another Computer's window has none to name a folder by");
+    assert_eq!(label, "Mira", "a folder that it lists is called as it is on the disk");
 }

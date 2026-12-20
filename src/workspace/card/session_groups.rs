@@ -195,6 +195,16 @@ pub(super) fn folder_of(cwd: &Path) -> Where {
     Where { folder: cwd.to_string_lossy().into_owned(), folder_name, ..Where::default() }
 }
 
+/// `folder_of`, where `home_name` is what the assistant is called now when the folder is the one that was made for it alone: the group is called by that name, and not by the last part of the
+/// folder, which is the name the assistant had when the folder was made. The folder itself, which is what the group is kept under, is as it was.
+pub(super) fn folder_of_named(cwd: &Path, home_name: Option<String>) -> Where {
+    let mut place = folder_of(cwd);
+    if let Some(name) = home_name {
+        place.folder_name = name;
+    }
+    place
+}
+
 /// Where a session ran, with its project and what kind of place the folder is, read from the disk: a worktree is in the project that it belongs to
 /// (a copy that was archived is found by the folder it was made in), a folder that is no git project is a project of its own.
 pub(super) fn place_of(cwd: &Path, home: Option<&Path>) -> Where {
@@ -508,6 +518,10 @@ mod scratch_tests;
 #[cfg(test)]
 #[path = "session_group_alike_tests.rs"]
 mod alike_tests;
+
+#[cfg(test)]
+#[path = "session_group_home_tests.rs"]
+mod home_tests;
 
 #[cfg(test)]
 mod text_folding_tests;
