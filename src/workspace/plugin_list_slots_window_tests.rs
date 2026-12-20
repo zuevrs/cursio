@@ -1,8 +1,10 @@
 //! The rows of a plugin's list at the side with the icons and the menu lines that other plugins add to them (`plugin_list_slots.rs`), in a window: the room that the list leaves is filled only by the
-//! plugins that the person put into the lists, each add-on stands on its own, one that fails takes only its own icon and line, and the list that its author made is the same before and after. Everything is
+//! plugins that the person put into the lists, each add-on stands on its own, one that fails takes only its own icon and line, and the list that its author made is the same before and after. Plugins that go
+//! in one update take each only its own, and a list that failed is not asked again for the sake of a plugin that is none of its own. Everything is
 //! inert: the plugins are plain summaries, what they put in the places is plain data, the list's document is an answer of the shape that the guide gives put into the window's hands, and no plugin code, thread
 //! or agent runs. The press on an icon or a line asks a plugin for a command, which has no server to answer here (`asked_lately` says what was asked).
 
+use super::returned::{answer, only, plugin_runs_with, questions, stands, windows_list_alone};
 use super::*;
 use crate::plugin_list::document;
 use crate::plugin_list::provider::Provider;
@@ -260,4 +262,108 @@ fn while_the_windows_own_list_is_drawn_the_add_ons_add_nothing(cx: &mut TestAppC
     assert!(icons(cx, handle).is_empty(), "no icon on the window's own rows");
     open_menu(cx, &opened, 1);
     assert!(menu_lines(cx, handle).is_empty(), "no line in the menu of the window's own rows");
+}
+
+/// Why each list that failed says it did: nothing for a list that stands or is asked for.
+fn faults(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Vec<String> {
+    cx.update(|cx| view.read(cx).plugin_state.lists.providers.values().filter_map(|provider| provider.fault().map(|fault| fault.why.clone())).collect())
+}
+
+/// Whether the strip under the rows offers `Try again`, which it does where the plugin of a list that failed runs.
+fn offers_try_again(cx: &mut TestAppContext, handle: AnyWindowHandle) -> bool {
+    names(cx, handle, "plugin-list-").contains(&"plugin-list-again".to_string())
+}
+
+#[gpui_kit::test]
+fn a_list_that_failed_is_not_asked_again_for_a_plugin_that_is_not_its_own_and_is_when_its_own_plugin_changes(cx: &mut TestAppContext) {
+    let opened = four(cx);
+    let (handle, view) = (opened.1, opened.2.clone());
+    let room = ["icon", "menu"];
+    let list_of = |b: PluginStatus| vec![owner(PluginStatus::Running, &room), add_on("b", b), add_on("c", PluginStatus::Running)];
+    let inbox = plugin_runs_with(cx, handle, &view, list_of(PluginStatus::Running));
+    arrange(cx, &opened, list_of(PluginStatus::Running), &["b", "c"]);
+    assert!(questions(&inbox).is_empty(), "the list stands for the picture that the window shows, so nothing is asked");
+
+    // The plugin of the list fails: the window's own list is drawn at once, with the strip that says why and offers `Try again`.
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |ws, cx| {
+            for provider in ws.plugin_state.lists.providers.values_mut() {
+                provider.refused("it broke".into());
+            }
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+    frames(cx, handle);
+    assert_eq!(faults(cx, &view), ["it broke"], "the list failed, for its own words");
+    assert_eq!(stock_order(cx, handle), [0, 1, 2, 3], "the window's own list is drawn");
+    assert!(offers_try_again(cx, handle), "with the strip that says why: {:?}", names(cx, handle, "plugin-list-"));
+
+    // Other plugins fail, come back and go, one update after the other. None of them is the plugin of the list, so what it failed at stands, its strip stays, and nothing asks it again.
+    let others = [
+        vec![owner(PluginStatus::Running, &room), add_on("b", PluginStatus::Failed("it broke".into())), add_on("c", PluginStatus::Running)],
+        vec![owner(PluginStatus::Running, &room), add_on("b", PluginStatus::Running), add_on("c", PluginStatus::Failed("it broke".into()))],
+        vec![owner(PluginStatus::Running, &room), add_on("c", PluginStatus::Running)],
+        vec![owner(PluginStatus::Running, &room)],
+    ];
+    for (n, list) in others.into_iter().enumerate() {
+        plugins_now(cx, &opened, list);
+        assert_eq!(faults(cx, &view), ["it broke"], "after the update {n}: the list still stands failed");
+        assert!(offers_try_again(cx, handle), "after the update {n}: and its strip still stands");
+        assert_eq!(stock_order(cx, handle), [0, 1, 2, 3], "after the update {n}: the window's own list is still what is drawn");
+        assert!(questions(&inbox).is_empty(), "after the update {n}: the plugin of the list is not asked again for the change of another plugin");
+    }
+
+    // Its own plugin is written again and approved as other code, which starts its code afresh: what it failed at is forgiven, and it is asked once for the picture as it stands.
+    let other_code = PluginSummary { pin: Some("manifest-2:code-2".into()), ..owner(PluginStatus::Running, &room) };
+    plugins_now(cx, &opened, vec![other_code, add_on("b", PluginStatus::Running), add_on("c", PluginStatus::Running)]);
+    assert!(faults(cx, &view).is_empty(), "the failure is forgiven");
+    assert!(!offers_try_again(cx, handle), "the strip is gone while the plugin is asked");
+    only(questions(&inbox));
+}
+
+#[gpui_kit::test]
+fn plugins_that_go_in_one_update_take_each_only_its_own_and_what_is_left_comes_back_with_the_list(cx: &mut TestAppContext) {
+    let opened = four(cx);
+    let (handle, view) = (opened.1, opened.2.clone());
+    let room = ["icon", "menu"];
+    let running = || vec![owner(PluginStatus::Running, &room), add_on("b", PluginStatus::Running), add_on("c", PluginStatus::Running)];
+    let inbox = plugin_runs_with(cx, handle, &view, running());
+    let order = arrange(cx, &opened, running(), &["b", "c"]);
+    assert!(questions(&inbox).is_empty(), "the list stands for the picture that the window shows, so nothing is asked");
+    let before = authors_words(cx, handle);
+    assert_eq!(icons(cx, handle), expected_icons(&order, &["b", "c"]), "each add-on has its icon in each row");
+
+    // Both add-ons fail in one update: both sets of icons go, and the list and its author's words stand as they stood.
+    plugins_now(cx, &opened, vec![owner(PluginStatus::Running, &room), add_on("b", PluginStatus::Failed("it broke".into())), add_on("c", PluginStatus::Failed("it broke".into()))]);
+    assert!(icons(cx, handle).is_empty(), "both went, so no icon is left");
+    assert_eq!(authors_words(cx, handle), before, "the list's own rows, order, badge and note are what they were");
+    assert!(stock_order(cx, handle).is_empty(), "the plugin's list is still what is drawn: the failure was not the list's");
+
+    // The code of the list's plugin stops in the same update as an add-on fails, and the other add-on runs: the window's own list is whole and has nothing of anybody's on its rows or in their menu.
+    stands(
+        cx,
+        &opened,
+        vec![owner(PluginStatus::Running, &room), add_on("b", PluginStatus::Failed("it broke".into())), add_on("c", PluginStatus::Running)],
+        Some(PluginStatus::Failed("its code stopped".into())),
+    );
+    windows_list_alone(cx, handle, "the plugin of the list and an add-on went in one update");
+    let says = names(cx, handle, "plugin-list-");
+    assert!(says.contains(&"plugin-list-says".to_string()) && !says.contains(&"plugin-list-again".to_string()), "the strip says that the plugin is not running, with no `Try again`: {says:?}");
+    assert!(icons(cx, handle).is_empty(), "no icon on the window's own rows, though one add-on runs");
+    open_menu(cx, &opened, 1);
+    assert!(menu_lines(cx, handle).is_empty(), "no line in the menu of the window's own rows");
+    close_menu(cx, &opened);
+
+    // The plugin of the list is back and the add-on that failed is not: the window asks afresh, and the answer brings the list back with the icons of the add-on that runs and none of the other.
+    stands(cx, &opened, vec![owner(PluginStatus::Running, &room), add_on("b", PluginStatus::Failed("it broke".into())), add_on("c", PluginStatus::Running)], None);
+    let (token, told) = only(questions(&inbox));
+    windows_list_alone(cx, handle, "while the plugin that is back has not answered");
+    answer(cx, &opened, token, &told);
+    assert_eq!(plugin_order(cx, handle), [3, 2, 1, 0], "its answer brings the list's rows back");
+    assert_eq!(icons(cx, handle), expected_icons(&order, &["c"]), "the add-on that runs has its icons and the one that failed has none");
+
+    // The add-on that failed is back: both stand again.
+    plugins_now(cx, &opened, running());
+    assert_eq!(icons(cx, handle), expected_icons(&order, &["b", "c"]));
 }

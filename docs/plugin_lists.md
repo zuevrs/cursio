@@ -140,7 +140,7 @@ The limits: 600 lines, 4 levels of groups and stacks, 80 letters in a group's ti
 
 ## When the plugin fails
 
-The window's own list is drawn again in the very frame that a plugin's list cannot be: it errors, it does not answer in 4 seconds, its document is refused, it is turned off, it crashes or it is taken away. A strip under the list says so and offers `Try again` and `Use the standard list`; the second takes the choice out of the file. A plugin that is started again is trusted again.
+The window's own list is drawn again in the very frame that a plugin's list cannot be: it errors, it does not answer in 4 seconds, its document is refused, it is turned off, it crashes or it is taken away. A strip under the list says so and offers `Try again` and `Use the standard list`; the second takes the choice out of the file. A plugin that is started again is trusted again. Another plugin that goes, comes back or fails does not make the window ask a list again that has failed: only `Try again`, or a change of the list's own plugin, does.
 
 A section whose plugin fails is a tray with one quiet line that says why and `Try again`. The Board is what it was.
 

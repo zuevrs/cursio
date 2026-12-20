@@ -3,10 +3,11 @@
 //! shows the card (the preview) of what it made of such words. Every window is
 //! told, as the server tells them all, and in each of them the asking and the card are put away at once with one quiet line, an answer that comes after finds nobody, the person's Cancel finds nothing to cancel,
 //! the words that nobody sent are still in the field, and the list at the side is the window's own, whole, until the plugin is back. A plugin that is back is asked afresh, for its list and for every line, under
-//! tickets and tokens of its own, and what the old code answers late is nobody's.
+//! tickets and tokens of its own, and what the old code answers late is nobody's. A second plugin that has a line of its own out beside it is no part of that: it keeps its asking and its card, in either window,
+//! until it goes itself (the last test), and a menu that stood open holds a line of each plugin that is called, or refused, for its own sake.
 //!
 //! Nothing runs and nothing is sent: the half of each window is a stand-in that nothing serves (`Half::unserved`), what the window asks of the plugin stays in an inbox that the test reads, and what the plugin
-//! would answer is put into the window's hands by the ticket or the token of the question, as the half does when it hears it. The plugin is synthetic: a name, one list and one line, and no code.
+//! would answer is put into the window's hands by the ticket or the token of the question, as the half does when it hears it. The plugins are synthetic: a name, one list and one line, or one line alone, and no code.
 
 use super::returned::{answer, choose, chosen, held, only, plugin_runs_with, questions, stands, windows_list_alone};
 use super::*;
@@ -34,6 +35,22 @@ fn planner(status: PluginStatus, pin: &str) -> PluginSummary {
         approved: status == PluginStatus::Running,
         pin: Some(pin.into()),
         ..lister(status)
+    }
+}
+
+/// A second plugin, `other`, that gives no list: it adds one line of its own to the menu of the selected words of an answer of the agent, beside the one of the plugin `lister`.
+fn other_plugin(status: PluginStatus, pin: &str) -> PluginSummary {
+    PluginSummary {
+        id: "other".into(),
+        name: "Other".into(),
+        kind: PluginKind::Luau,
+        enabled: status == PluginStatus::Running,
+        approved: status == PluginStatus::Running,
+        status,
+        pin: Some(pin.into()),
+        capabilities: vec![actions::PERMISSION.into()],
+        message_actions: vec![PluginMessageActionSpec { id: "plan".into(), title: "Make a plan".into(), on: Vec::new(), roles: vec!["agent".into()], to: "new_thread".into() }],
+        ..PluginSummary::default()
     }
 }
 
@@ -128,9 +145,9 @@ fn menu_line(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> ActLine 
     cx.update(|cx| workspace.read(cx).act_lines_for(ActWhat::Message(OnMessage::Selection, Role::Agent)).pop().expect("the plugin's line is offered for the selected words"))
 }
 
-/// The person picks `line` in the menu of the words `WORDS` selected in the answer `Answer 1.` of the Thread in `pane`: the window checks the line once more, and where it is still the plugin's the plugin's
-/// code is called under a ticket. The tickets of the calls that were made are returned: none where the window refused.
-fn pick_line(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, line: &ActLine, inbox: &Receiver<Order>) -> Vec<u64> {
+/// The person picks `line` of plugin `who` in the menu of the words `WORDS` selected in the answer `Answer 1.` of the Thread in `pane`: the window checks the line once more, and where it is still the plugin's the
+/// plugin's code is called under a ticket. The tickets of the calls that were made are returned: none where the window refused.
+fn pick_line_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, who: &str, line: &ActLine, inbox: &Receiver<Order>) -> Vec<u64> {
     let chat = chat_of(cx, workspace, pane);
     let row = row_of(cx, workspace, pane, "Answer 1.");
     cx.update(|cx| chat.update(cx, |chat, cx| chat.plugin_act_pick(line, row, Some(WORDS.to_string()), cx)));
@@ -139,7 +156,7 @@ fn pick_line(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneI
         .try_iter()
         .filter_map(|order| match order {
             Order::Act { plugin, ticket, .. } => {
-                assert_eq!(plugin, "lister", "only the plugin of the line is called");
+                assert_eq!(plugin, who, "only the plugin of the line is called");
                 Some(ticket)
             }
             _ => None,
@@ -147,11 +164,37 @@ fn pick_line(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneI
         .collect()
 }
 
+/// `pick_line_of` for the plugin `lister`, which is the one that most of the tests here have.
+fn pick_line(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, line: &ActLine, inbox: &Receiver<Order>) -> Vec<u64> {
+    pick_line_of(cx, workspace, pane, "lister", line, inbox)
+}
+
 /// The line is picked in a menu that is opened now, and the plugin's code is called once, under the ticket that is returned.
 fn pick(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, inbox: &Receiver<Order>) -> u64 {
     let line = menu_line(cx, workspace);
     let mut called = pick_line(cx, workspace, pane, &line, inbox);
     assert_eq!(called.len(), 1, "the plugin's code is called once, under a ticket: {called:?}");
+    called.remove(0)
+}
+
+/// The line of plugin `who` as the menu of selected words of an answer of the agent holds it now: the menu holds the lines of every plugin that runs and offers one.
+fn menu_line_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, who: &str) -> ActLine {
+    cx.update(|cx| {
+        let lines = workspace.read(cx).act_lines_for(ActWhat::Message(OnMessage::Selection, Role::Agent));
+        lines.into_iter().find(|line| line.offer.provider.plugin == who).expect("the plugin's line is offered for the selected words")
+    })
+}
+
+/// The plugins that have a line in the menu of selected words of an answer of the agent now, in the order of the menu.
+fn offered_by(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<String> {
+    cx.update(|cx| workspace.read(cx).act_lines_for(ActWhat::Message(OnMessage::Selection, Role::Agent)).into_iter().map(|line| line.offer.provider.plugin).collect())
+}
+
+/// The line of plugin `who` is picked in a menu that is opened now, and that plugin's code is called once, under the ticket that is returned.
+fn pick_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, who: &str, inbox: &Receiver<Order>) -> u64 {
+    let line = menu_line_of(cx, workspace, who);
+    let mut called = pick_line_of(cx, workspace, pane, who, &line, inbox);
+    assert_eq!(called.len(), 1, "the code of {who} is called once, under a ticket: {called:?}");
     called.remove(0)
 }
 
@@ -302,4 +345,103 @@ fn a_plugin_whose_manifest_changed_while_a_line_of_it_is_out_is_withdrawn_in_bot
     // The first window is told that the plugin waits for a yes again; the second hears only that it runs as other code (a window that was not told what came between), which withdraws the line too.
     let (waits_for_a_yes, other_code) = (planner(PluginStatus::NeedsApproval, "manifest-2:code-1"), planner(PluginStatus::Running, "manifest-2:code-1"));
     the_plugin_goes_while_a_line_of_it_is_out_in_two_windows(cx, "plugin-withdrawn-changed", (vec![waits_for_a_yes], vec![other_code.clone()]), (vec![other_code.clone()], vec![other_code]));
+}
+
+/// The plugin of the list goes while a second plugin has a line of its own out beside it, and then the second goes as the plugin of the list comes back, in one update. The plugin `lister` has its list at the
+/// side of the first window, where its line has made a card; the plugin `other` is at work on selected words in the second window. Every window is told, as the server tells them all.
+#[gpui_kit::test]
+fn the_plugin_of_the_list_goes_with_its_card_while_a_second_plugin_keeps_its_asking_and_its_card_until_it_goes_itself(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("plugin-withdrawn-two");
+    let one = four(cx);
+    let (_guard, handle_one, first, _clock) = &one;
+    let (handle_two, elsewhere) = another_window(cx);
+    thread_in(cx, first, ALPHA, "two-first");
+    thread_in(cx, &elsewhere, LEFT, "two-second");
+    settle(cx, *handle_one);
+    settle(cx, handle_two);
+    let (chat_one, chat_two) = (chat_of(cx, first, ALPHA), chat_of(cx, &elsewhere, LEFT));
+
+    // What the server lists: whether the plugin of the list runs, and whether the other one does.
+    let status = |runs: bool| if runs { PluginStatus::Running } else { PluginStatus::Off };
+    let both = |list: bool, other: bool| vec![planner(status(list), "manifest-1:code-1"), other_plugin(status(other), "manifest-1:code-1")];
+    let inbox_one = plugin_runs_with(cx, *handle_one, first, both(true, true));
+    let inbox_two = plugin_runs_with(cx, handle_two, &elsewhere, both(true, true));
+    assert_eq!(offered_by(cx, first), ["lister", "other"], "both plugins have their line in the menu of the first window");
+    assert_eq!(offered_by(cx, &elsewhere), ["lister", "other"], "and in the menu of the second");
+
+    // The first window has the plugin's list at the side, and the plugin has answered it.
+    choose(cx, &one);
+    let (token, told) = only(questions(&inbox_one));
+    answer(cx, &one, token, &told);
+    assert_eq!(plugin_order(cx, *handle_one), [3, 2, 1, 0], "the plugin's list is what is drawn at the side of the first window");
+
+    // The person has written words that nobody sent, in both Threads.
+    type_into(cx, *handle_one, &chat_one, "words nobody sent, first window");
+    type_into(cx, handle_two, &chat_two, "words nobody sent, second window");
+
+    // The plugin of the list made a card from selected words in the first window, and the other plugin is at work on such words in the second. Menus that were opened before keep the lines for later.
+    let made_one = pick_of(cx, first, ALPHA, "lister", &inbox_one);
+    answer_act(cx, *handle_one, first, made_one, "Task: made by the plugin of the list");
+    let waiting_two = pick_of(cx, &elsewhere, LEFT, "other", &inbox_two);
+    assert!(card_stands(&standing(cx, &chat_one)), "the first window shows a card: {:?}", standing(cx, &chat_one));
+    assert!(waits(&standing(cx, &chat_two)), "the second window waits for the other plugin: {:?}", standing(cx, &chat_two));
+    let (old_of_the_list, old_of_the_other) = (menu_line_of(cx, first, "lister"), menu_line_of(cx, first, "other"));
+
+    // The plugin of the list goes. Its card is taken down, and the other plugin has not changed, so what it has out is as it was.
+    stands(cx, &one, both(false, true), None);
+    plugins_stand(cx, handle_two, &elsewhere, both(false, true));
+    assert!(standing(cx, &chat_one).is_empty(), "the card of the plugin that went was taken down: {:?}", standing(cx, &chat_one));
+    assert!(notes(cx, first, ALPHA).iter().any(|note| note.contains("not on any more")), "{:?}", notes(cx, first, ALPHA));
+    assert!(waits(&standing(cx, &chat_two)), "what the other plugin has out is as it was: {:?}", standing(cx, &chat_two));
+    assert!(notes(cx, &elsewhere, LEFT).iter().all(|note| !note.contains("not on any more")), "nothing is said of a plugin that did not go: {:?}", notes(cx, &elsewhere, LEFT));
+    assert_eq!(offered_by(cx, first), ["other"], "only the plugin that runs has its line in the menu");
+    assert_eq!(offered_by(cx, &elsewhere), ["other"]);
+    windows_list_alone(cx, *handle_one, "the frame after the plugin of the list went");
+    assert_eq!(held(cx, first), None, "the window holds nothing for the plugin that went");
+    assert_eq!(chosen(cx, first), 1, "the choice stays in the file, so that the list comes back with the plugin");
+    assert_eq!(asked_since(&inbox_one) + asked_since(&inbox_two), 0, "the going of a plugin asks nothing of the other");
+
+    // What the plugin of the list answers late is nobody's, and the answer of the other plugin is still its own and makes its card, under the words that nobody sent.
+    answer_act(cx, *handle_one, first, made_one, "Task: from the plugin that went");
+    assert!(standing(cx, &chat_one).is_empty(), "a late answer makes no card");
+    assert!(!cancel(cx, *handle_one, &chat_one), "Cancel finds nothing to cancel in the first window");
+    answer_act(cx, handle_two, &elsewhere, waiting_two, "Task: made by the other plugin");
+    assert!(card_stands(&standing(cx, &chat_two)), "the answer of the plugin that stayed makes its card: {:?}", standing(cx, &chat_two));
+    assert_eq!(draft_of(cx, &chat_one), "words nobody sent, first window");
+    assert_eq!(draft_of(cx, &chat_two), "words nobody sent, second window");
+
+    // The lines of a menu that was opened before the plugin went: the one of the plugin that went is refused, and the one of the other plugin is an asking of its own.
+    let refused = pick_line_of(cx, first, ALPHA, "lister", &old_of_the_list, &inbox_one);
+    assert!(refused.is_empty(), "the code of the plugin that went is not called: {refused:?}");
+    assert!(standing(cx, &chat_one).is_empty(), "and nothing waits for it");
+    let kept = pick_line_of(cx, first, ALPHA, "other", &old_of_the_other, &inbox_one);
+    assert_eq!(kept.len(), 1, "the other plugin is called once, as its line was picked: {kept:?}");
+    assert!(waits(&standing(cx, &chat_one)), "{:?}", standing(cx, &chat_one));
+
+    // The plugin of the list comes back and the other goes, in one update: the first window asks the plugin of the list afresh, and what the other plugin had out is put away in both windows.
+    stands(cx, &one, both(true, false), None);
+    plugins_stand(cx, handle_two, &elsewhere, both(true, false));
+    assert!(standing(cx, &chat_one).is_empty(), "the asking of the plugin that went was put away: {:?}", standing(cx, &chat_one));
+    assert!(standing(cx, &chat_two).is_empty(), "so was its card: {:?}", standing(cx, &chat_two));
+    assert!(notes(cx, &elsewhere, LEFT).iter().any(|note| note.contains("not on any more")), "{:?}", notes(cx, &elsewhere, LEFT));
+    assert_eq!(offered_by(cx, first), ["lister"], "only the plugin that runs has its line in the menu, whichever it is");
+    assert_eq!(offered_by(cx, &elsewhere), ["lister"]);
+    let (fresh, told_fresh) = only(questions(&inbox_one));
+    assert_ne!(fresh, token, "the question to the plugin that is back is a new one");
+    windows_list_alone(cx, *handle_one, "while the plugin that is back has not answered");
+    answer(cx, &one, fresh, &told_fresh);
+    assert_eq!(plugin_order(cx, *handle_one), [3, 2, 1, 0], "its own answer brings its list back");
+    answer_act(cx, handle_two, &elsewhere, waiting_two, "Task: from the plugin that went");
+    answer_act(cx, *handle_one, first, kept[0], "Task: from the plugin that went");
+    assert!(standing(cx, &chat_one).is_empty() && standing(cx, &chat_two).is_empty(), "the answers that were out find nobody");
+    assert_eq!(draft_of(cx, &chat_one), "words nobody sent, first window");
+    assert_eq!(draft_of(cx, &chat_two), "words nobody sent, second window");
+
+    // Both are back: the line is an asking of its own, and what the old code answers late is nobody's, even where another asking waits.
+    stands(cx, &one, both(true, true), None);
+    plugins_stand(cx, handle_two, &elsewhere, both(true, true));
+    let again_two = pick_of(cx, &elsewhere, LEFT, "other", &inbox_two);
+    assert_ne!(again_two, waiting_two, "every asking has a ticket of its own");
+    answer_act(cx, handle_two, &elsewhere, waiting_two, "Task: from the old code");
+    assert!(waits(&standing(cx, &chat_two)), "the old answer was not taken for the asking that waits now: {:?}", standing(cx, &chat_two));
 }

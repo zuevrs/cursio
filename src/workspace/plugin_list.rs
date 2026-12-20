@@ -19,7 +19,7 @@ use crate::plugin_host::{board_sections, sidebar_list};
 use crate::plugin_list::document;
 use crate::plugin_list::provider::{Fault, Kind, Next, PATIENCE, Provider};
 use crate::plugin_list::snapshot::{self, PaneFact, Snapshot, State, ThreadFact};
-use crate::plugin_proto::PluginStatus;
+use crate::plugin_proto::{PluginStatus, PluginSummary};
 use crate::rail::Look;
 use crate::sidebar::{self as model, Row};
 
@@ -310,19 +310,22 @@ impl Workspace {
     }
 
     /// The plugin's state changed (it was turned off or on, it failed or was started again, the file changed): a plugin that is not running has no list, so the window's own rows are drawn at once, and
-    /// one that runs again is asked afresh. The choice stays in the file whatever happens here.
-    pub(super) fn plugin_lists_changed(&mut self, cx: &mut Context<Self>) {
+    /// one that runs again is asked afresh. The choice stays in the file whatever happens here. `before` is the list of plugins that the window held until now.
+    pub(super) fn plugin_lists_changed(&mut self, before: &[PluginSummary], cx: &mut Context<Self>) {
         let up: Vec<String> = self.plugins.iter().filter(|plugin| plugin.status == PluginStatus::Running).map(|plugin| plugin.id.clone()).collect();
+        // The plugins whose own entry is not what it was. A list that failed is forgiven for a change of its own plugin and for no other: a second plugin that goes, comes back or fails (an add-on in the rows,
+        // a line of its own in a Thread) is no news of the code that failed, and asking that code again for it would run what nobody said to run again.
+        let changed: Vec<String> = self.plugins.iter().filter(|now| before.iter().find(|old| old.id == now.id).is_none_or(|old| old != *now)).map(|now| now.id.clone()).collect();
         let lists = &mut self.plugin_state.lists;
-        let before = lists.providers.len();
+        let held = lists.providers.len();
         lists.providers.retain(|place, _| up.iter().any(|id| id == place.plugin()));
         lists.tokens.retain(|_, place| up.iter().any(|id| id == place.plugin()));
-        if before != lists.providers.len() {
+        if held != lists.providers.len() {
             cx.notify();
         }
         // A plugin whose code started again (the breaker did it, or a person turned it off and on) is not trusted with what the code before it said, and what it failed at is no reason to stay away.
-        for provider in lists.providers.values_mut() {
-            if provider.fault().is_some() {
+        for (place, provider) in lists.providers.iter_mut() {
+            if provider.fault().is_some() && changed.iter().any(|id| id == place.plugin()) {
                 provider.restarted();
             }
         }

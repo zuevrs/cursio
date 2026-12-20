@@ -964,7 +964,7 @@ impl Workspace {
         self.plugin_panels_follow(cx);
         self.plugin_composers_follow(cx);
         self.plugin_acts_follow(&before, cx);
-        self.plugin_lists_changed(cx);
+        self.plugin_lists_changed(&before, cx);
         cx.emit(WorkspaceEvent::PluginsChanged);
         cx.notify();
     }
