@@ -331,3 +331,6 @@ mod light_tests;
 
 #[cfg(test)]
 mod picture_clock_tests;
+
+#[cfg(test)]
+mod reconnect_tests;

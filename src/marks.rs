@@ -19,7 +19,7 @@
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::{Dimensions as _, Grid, Scroll};
 use alacritty_terminal::index::{Column, Line};
-use alacritty_terminal::term::cell::{Cell, Hyperlink};
+use alacritty_terminal::term::cell::{Cell, Flags, Hyperlink};
 use alacritty_terminal::term::{Term, TermMode};
 use std::fmt::Write as _;
 
@@ -310,6 +310,59 @@ pub fn any(grid: &Grid<Cell>, from: Line, to: Line) -> bool {
 pub fn marks<T: EventListener>(term: &Term<T>) -> Vec<Mark> {
     let grid = term.grid();
     scan(grid, grid.topmost_line(), grid.bottommost_line())
+}
+
+/// The mark of a row and the cell that it is on: the first cell where there is one, else the first of the others that holds one.
+fn placed(grid: &Grid<Cell>, line: Line, columns: usize) -> Option<(usize, Mark)> {
+    let row = &grid[line];
+    let at = |column: usize| -> Option<Mark> {
+        let cell = &row[Column(column)];
+        cell.extra.as_ref()?;
+        let link = cell.hyperlink()?;
+        is_mark(&link).then(|| Mark::parse(line, link.id()))
+    };
+    if let Some(mark) = at(0) {
+        return Some((0, mark));
+    }
+    (1..columns).find_map(|column| at(column).map(|mark| (column, mark)))
+}
+
+/// Puts the marks back where their prompts are after the rows were wrapped again at another width. A mark is the link on the first cell of the row a prompt ended on, and its `column` says where
+/// on that row the command begins. The emulator takes the cells with their text: a row that is joined to the one above it carries its first cell into the middle of the longer row, where
+/// `scan` does not look, and a row that is cut puts the place where the command began past its end, on a row below. Each mark is found wherever on its row it is and written again on the
+/// first cell of the row where its command begins now, counted from there; one that is where it belongs is left alone. A first cell that holds a link of a program's own has no room for a mark,
+/// and neither has a row that does not run into the ones below it as far as the command went: those stay as they are.
+pub fn settle<T: EventListener>(term: &mut Term<T>) {
+    // The screen of a program that has one of its own is not the one that holds the prompts, and the one behind it cannot be reached without clearing the one in front.
+    if term.mode().contains(TermMode::ALT_SCREEN) {
+        return;
+    }
+    let grid = term.grid_mut();
+    let columns = grid.columns();
+    let (top, bottom) = (grid.topmost_line(), grid.bottommost_line());
+    for number in top.0..=bottom.0 {
+        let line = Line(number);
+        let Some((at, mut mark)) = placed(grid, line, columns) else { continue };
+        let (mut row, mut column) = (line, at + usize::from(mark.column));
+        while column >= columns && row < bottom && grid[row][grid.last_column()].flags.contains(Flags::WRAPLINE) {
+            column -= columns;
+            row = Line(row.0 + 1);
+        }
+        if column >= columns || (row == line && at == 0) || grid[row][Column(0)].hyperlink().is_some() {
+            continue;
+        }
+        grid[line][Column(at)].set_hyperlink(None);
+        mark.line = row;
+        mark.column = u16::try_from(column).unwrap_or(u16::MAX);
+        write(grid, &mark);
+    }
+}
+
+/// The terminal was given another size, and had `was` columns: where the width is not the same the rows were wrapped again, and the marks are put where their prompts are (`settle`).
+pub fn resized<T: EventListener>(term: &mut Term<T>, was: usize) {
+    if term.columns() != was {
+        settle(term);
+    }
 }
 
 /// Scrolls the view so that this row is at its top, as far as the history goes, and says whether that moved it.

@@ -2682,6 +2682,7 @@ impl Terminal {
                 }
                 crate::cede::Step::Flip => {}
             }
+            let was = term.columns();
             crate::osc::fit_history(&mut term, self.history_wanted(), cols as usize);
             #[cfg(windows)]
             crate::os_pty::resize_grid(&mut term, cols as usize, rows as usize);
@@ -2690,6 +2691,7 @@ impl Terminal {
                 cols: cols as usize,
                 rows: rows as usize,
             });
+            crate::marks::resized(&mut term, was);
             self.sink.found.changed();
             resized = true;
             self.sent = None;
@@ -2698,6 +2700,7 @@ impl Terminal {
             self.cede.reset(self.sink.restores());
             let mut term = self.term.lock();
             if term.columns() != cols as usize || term.screen_lines() != rows as usize {
+                let was = term.columns();
                 crate::osc::fit_history(&mut term, self.history_wanted(), cols as usize);
                 #[cfg(windows)]
                 crate::os_pty::resize_grid(&mut term, cols as usize, rows as usize);
@@ -2706,6 +2709,7 @@ impl Terminal {
                     cols: cols as usize,
                     rows: rows as usize,
                 });
+                crate::marks::resized(&mut term, was);
                 self.sink.found.changed();
                 resized = true;
             }

@@ -396,7 +396,8 @@ fn a_pane_that_is_shown_between_the_beginning_and_the_end_of_a_prompt_is_given_t
                     told += usize::from(without_sign(pending.clone()).len() != pending.len());
                 }
             }
-            // The test can tell: a window that is sent what it was before the sign (`Taps::pending`) has no mark for a prompt that was open at the picture, and ends with the marks of the server at no cut that leaves one.
+            // The test can tell: a window that is sent what it was before the sign (`Taps::pending`) has no mark for a prompt of another shell than Cursio's that was open at the picture, and for one of Cursio's own a mark
+            // that does not say how many lines the prompt had (`Taps::after_picture`): it ends with the marks of the server at no cut that leaves one.
             let (window, far, _) = marked(&stream, cut, false, false);
             missed_without += usize::from(!marks_same(&window, &far));
         }
@@ -407,7 +408,7 @@ fn a_pane_that_is_shown_between_the_beginning_and_the_end_of_a_prompt_is_given_t
 }
 
 #[test]
-fn a_window_is_told_of_the_prompt_that_has_begun_and_of_none_that_has_ended_or_asks_for_the_rest_of_a_command() {
+fn a_window_is_told_of_the_prompt_that_has_begun_and_of_none_that_has_ended() {
     let says = |bytes: &[u8]| {
         let mut far = Holder::new();
         far.print(bytes);
@@ -417,7 +418,10 @@ fn a_window_is_told_of_the_prompt_that_has_begun_and_of_none_that_has_ended_or_a
     assert_eq!(says(b"\x1b]133;A\x07~/p\r\n"), b"\x1b]133;A;up=1\x07".to_vec(), "one line feed since it began");
     assert_eq!(says(b"\x1b]133;A;cursio\x07~/p\r\n"), b"\x1b]133;A;cursio;up=1\x07".to_vec(), "Cursio's own shell says so, and the window takes the marks of it");
     assert!(says(b"\x1b]133;A\x07$ \x1b]133;B\x07").is_empty(), "ended");
-    assert!(says(b"\x1b]133;A;k=s\x07> ").is_empty(), "the prompt that asks for the rest of a command is not marked");
+    // MENDED to the new fact: the prompt that asks for the rest of a command is not marked, and is said to be that one, for a window that heard nothing of it takes the end of it for the end of one that is marked (`Taps::after_picture`).
+    assert_eq!(says(b"\x1b]133;A;k=s\x07> "), b"\x1b]133;A;k=s\x07".to_vec(), "the prompt that asks for the rest of a command is not marked, and the window is told so");
+    let more = b"\x1b]133;A;cursio\x07$ \x1b]133;B;cursio\x07\x1b]133;A;k=c;cursio\x07> ";
+    assert_eq!(says(more), b"\x1b]133;A;k=s;cursio\x07".to_vec(), "Cursio's own shell says so, and the window takes the marks of it");
     assert!(says(b"$ ").is_empty(), "none has begun");
     let ours = b"\x1b]133;A;cursio\x07$ \x1b]133;B;cursio\x07ls\r\n\x1b]133;C;cursio\x07\x1b]133;D;0;cursio\x07\x1b]133;A\x07~/p\r\n";
     assert!(says(ours).is_empty(), "the prompt of another shell than the one whose marks are taken is not told");

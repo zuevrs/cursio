@@ -1,0 +1,498 @@
+//! The lines of a quote, looked for again after the pane was cut off from its server and was sent the picture of it again (`Sink::restore`), where something else had changed on the way: the width of the pane or
+//! of the server's, lines that the output says more than once, history that was let go of, a run that was half done at the cut, a prompt that was open, or a server of a build before the sign that a prompt has
+//! begun (`Taps::pending_for`). `picture_clock_tests` has the two clocks and `light_tests` a pane that let go of its older lines; this is the same lookup with the whole of what a reconnect does to the rows.
+//! The server is a model of the pane (its emulator, its parser and its taps, `snapshot::snapshot` for the picture) and the window is the real `Sink`, which puts the picture in and hears the shell after it as
+//! it does. Each hears the shell by a clock of its own, a little apart. No pane, window or server runs.
+
+use super::*;
+use crate::osc::{self, Taps};
+use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+use futures::channel::mpsc::UnboundedReceiver;
+
+const PROMPT_BEGINS: &str = "\x1b]133;A;cursio\x07";
+const PROMPT_ENDS: &str = "\x1b]133;B;cursio\x07";
+const OUTPUT_BEGINS: &str = "\x1b]133;C;cursio\x07";
+
+/// A prompt that fits in any pane of these tests, and one that is longer than the narrow ones.
+const SHORT: &str = "~/p % ";
+const LONG: &str = "~/work/app main % ";
+
+struct Quiet;
+impl EventListener for Quiet {}
+
+/// What a server of a build before the sign that a prompt has begun sends after its picture: what the terminal is in the middle of, and not that sign.
+fn without_the_sign(mut after: Vec<u8>) -> Vec<u8> {
+    if after.starts_with(b"\x1b]133;A")
+        && let Some(end) = after.iter().position(|&byte| byte == 0x07)
+    {
+        after.drain(..=end);
+    }
+    after
+}
+
+/// The pane as the session server holds it: the emulator, the parser that feeds it and the taps that keep what a read ended in the middle of.
+struct Server {
+    term: Term<Quiet>,
+    parser: Processor<StdSyncHandler>,
+    taps: Taps,
+    /// Whether it is a build before the sign that a prompt has begun.
+    old: bool,
+}
+
+impl Server {
+    fn new(cols: usize, rows: usize, history: usize, old: bool) -> Server {
+        let term = Term::new(osc::emulator(history, Osc52::OnlyCopy), &GridSize { cols, rows }, Quiet);
+        Server { term, parser: Processor::new(), taps: Taps::default(), old }
+    }
+
+    fn hear(&mut self, at: Option<u64>, text: &str) {
+        self.taps.now = at;
+        osc::advance(&mut self.parser, &mut self.term, &mut self.taps, None, text.as_bytes());
+    }
+
+    fn resize(&mut self, cols: usize, rows: usize) {
+        let was = self.term.columns();
+        self.term.resize(GridSize { cols, rows });
+        crate::marks::resized(&mut self.term, was);
+    }
+
+    /// The same for a build that wrapped its rows again and left the marks where the emulator put them.
+    fn resize_as_before(&mut self, cols: usize, rows: usize) {
+        self.term.resize(GridSize { cols, rows });
+    }
+
+    /// What a window that asks for the pane is sent (`Server::attach`): its size, the picture, and after it what the terminal is in the middle of.
+    fn attach(&mut self) -> (u16, u16, Vec<u8>, Vec<u8>) {
+        let picture = crate::snapshot::snapshot(&mut self.term, None);
+        let after = self.taps.pending_for(&self.parser);
+        let after = if self.old { without_the_sign(after) } else { after };
+        (self.term.columns() as u16, self.term.screen_lines() as u16, picture, after)
+    }
+}
+
+/// The window's side of the pane: the real sink and its terminal, and what the sink tells the window.
+struct Window {
+    sink: Arc<Sink>,
+    term: Arc<FairMutex<Term<Proxy>>>,
+    _heard: UnboundedReceiver<Incoming>,
+}
+
+impl Window {
+    fn new(cols: usize, rows: usize, history: usize) -> Window {
+        let (tx, heard) = unbounded();
+        let proxy = Proxy::new(tx, Arc::new(AtomicBool::new(false)));
+        let term = Arc::new(FairMutex::new(Term::new(osc::emulator(history, Osc52::OnlyCopy), &GridSize { cols, rows }, proxy.clone())));
+        let sink = Sink::new(term.clone(), proxy);
+        sink.keeps(history);
+        Window { sink, term, _heard: heard }
+    }
+
+    fn hear(&self, at: Option<u64>, text: &[u8]) {
+        self.sink.hear_clock_for_test(at);
+        self.sink.feed(text);
+    }
+
+    /// The picture of the server comes (`Reply::Screen`), and the bytes after it (`Reply::Output`).
+    fn is_sent(&self, picture: &(u16, u16, Vec<u8>, Vec<u8>)) {
+        self.sink.restore_for_test(picture.0, picture.1, &picture.2);
+        self.hear(None, &picture.3);
+    }
+
+    /// The pane is given another size, as the window does when its space changes (`Terminal::set_size`).
+    fn resize(&self, cols: usize, rows: usize) {
+        let mut term = self.term.lock();
+        let was = term.columns();
+        term.resize(GridSize { cols, rows });
+        crate::marks::resized(&mut term, was);
+        drop(term);
+        self.sink.found.changed();
+    }
+
+    /// What was typed for the run that began at one of `stamps`, where the rows hold it.
+    fn command_of(&self, stamps: &[u64]) -> Option<String> {
+        let term = self.term.lock();
+        let blocks = Blocks::of(&*term);
+        stamps.iter().find_map(|stamp| blocks.started_at(*stamp)).map(|block| block.command_text(&*term))
+    }
+
+    /// The first row of line `nth` (from 0) of what the run that began at one of `stamps` printed.
+    fn row_of(&self, stamps: &[u64], nth: usize) -> i32 {
+        let term = self.term.lock();
+        let blocks = Blocks::of(&*term);
+        let block = stamps.iter().find_map(|stamp| blocks.started_at(*stamp)).expect("the rows hold the run");
+        rows_of(term.grid(), block.output_range.expect("it printed something"), nth, 1).expect("the line is there").0.0
+    }
+
+    /// Lines `first` to `last` (from 0) of what the run that began at one of `stamps` printed, selected whole and quoted at `at`.
+    fn quote(&self, stamps: &[u64], first: usize, last: usize, at: u64) -> Capture {
+        let mut term = self.term.lock();
+        let blocks = Blocks::of(&*term);
+        let block = stamps.iter().find_map(|stamp| blocks.started_at(*stamp)).expect("the rows hold the run");
+        let span = block.output_range.expect("it printed something");
+        let top = rows_of(term.grid(), span, first, 1).expect("the first line is there").0;
+        let bottom = rows_of(term.grid(), span, last, 1).expect("the last line is there").1;
+        select_lines(&mut *term, top.0, bottom.0);
+        capture_in(&*term, &blocks, 7, None, at).expect("a quote")
+    }
+
+    /// Where the quote stands in the pane now, as the press on it asks (`Terminal::excerpt_standing`).
+    fn standing(&self, capture: &Capture) -> Standing {
+        let term = self.term.lock();
+        let blocks = Blocks::of(&*term);
+        standing_by(&*term, &blocks, &capture.record, &capture.text, apart_for(capture.record.at, self.sink.restored_at()))
+    }
+
+    /// The press on the quote finds its lines `top` to `bottom`, at the rows that the `nth` line of the run that began at one of `stamps` is on.
+    fn assert_here(&self, capture: &Capture, stamps: &[u64], nth: usize, what: &str) {
+        let standing = self.standing(capture);
+        let Standing::Here { top, bottom } = standing else { panic!("{what}: the quote does not stand in the rows: {standing:?}") };
+        assert_eq!(top, self.row_of(stamps, nth), "{what}: the first of its lines");
+        assert!(bottom >= top, "{what}");
+    }
+}
+
+/// When a run began, by the clock of each of the two that heard it.
+#[derive(Clone, Copy, Debug)]
+struct Stamps {
+    server: u64,
+    window: u64,
+}
+
+impl Stamps {
+    fn both(&self) -> [u64; 2] {
+        [self.server, self.window]
+    }
+}
+
+/// A shell that says where its commands are, heard by the server and by the window as long as the line between them is up.
+struct World {
+    server: Server,
+    window: Window,
+    connected: bool,
+    /// How much later by the window's clock than by the server's the shell is heard.
+    skew: i64,
+    /// When the next command's output begins, by the server's clock.
+    clock: u64,
+    /// How long after a command ended the next one begins.
+    pause: u64,
+    prompt: String,
+    /// The prompt that waits for a command is drawn: the one that follows a command is not drawn twice.
+    prompted: bool,
+}
+
+impl World {
+    fn new(cols: usize, rows: usize, history: usize, old: bool, skew: i64) -> World {
+        World {
+            server: Server::new(cols, rows, history, old),
+            window: Window::new(cols, rows, history),
+            connected: true,
+            skew,
+            clock: 10_000,
+            pause: 1_000,
+            prompt: SHORT.to_string(),
+            prompted: false,
+        }
+    }
+
+    /// The shell says `text` at `at` by the server's clock; the window hears it, by its own, while the line is up.
+    fn say(&mut self, at: Option<u64>, text: &str) {
+        self.server.hear(at, text);
+        if self.connected {
+            self.window.hear(at.map(|at| at.saturating_add_signed(self.skew)), text.as_bytes());
+        }
+    }
+
+    /// The prompt, as the shell draws it where a command is to be typed.
+    fn prompt(&mut self) {
+        if !self.prompted {
+            let text = format!("{PROMPT_BEGINS}{}{PROMPT_ENDS}", self.prompt);
+            self.say(None, &text);
+            self.prompted = true;
+        }
+    }
+
+    /// The prompt is begun and its end is not said yet.
+    fn open_prompt(&mut self) {
+        let text = format!("{PROMPT_BEGINS}{}", self.prompt);
+        self.say(None, &text);
+    }
+
+    fn close_prompt(&mut self) {
+        self.say(None, PROMPT_ENDS);
+        self.prompted = true;
+    }
+
+    /// The command is typed and run, and its output begins: the moment that each of the two heard it.
+    fn begin(&mut self, command: &str) -> Stamps {
+        self.prompt();
+        self.say(None, &format!("{command}\r\n"));
+        self.prompted = false;
+        let began = self.clock;
+        self.say(Some(began), OUTPUT_BEGINS);
+        Stamps { server: began, window: began.saturating_add_signed(self.skew) }
+    }
+
+    fn print(&mut self, lines: &[&str]) {
+        for line in lines {
+            self.say(None, &format!("{line}\r\n"));
+        }
+    }
+
+    fn end(&mut self, exit: i32) {
+        self.say(Some(self.clock + 50), &format!("\x1b]133;D;{exit};cursio\x07"));
+        self.clock += self.pause;
+    }
+
+    /// A whole run, and the prompt that follows it.
+    fn run(&mut self, command: &str, output: &[&str], exit: i32) -> Stamps {
+        let stamps = self.begin(command);
+        self.print(output);
+        self.end(exit);
+        self.prompt();
+        stamps
+    }
+
+    /// The line breaks: what the shell says now the window does not hear.
+    fn cut(&mut self) {
+        self.connected = false;
+    }
+
+    /// The line is mended: the window asks for the pane and is sent the picture of it.
+    fn mend(&mut self) {
+        let picture = self.server.attach();
+        self.window.is_sent(&picture);
+        self.connected = true;
+    }
+
+    /// The pane is given another size, in the window and in the server.
+    fn resize(&mut self, cols: usize, rows: usize) {
+        self.server.resize(cols, rows);
+        self.window.resize(cols, rows);
+    }
+}
+
+const LINES: [&str; 5] = [
+    "compiling a crate with a name that is longer than twenty cells",
+    "ok",
+    "warning: a second line, wider than twenty cells as well",
+    "ok",
+    "done",
+];
+
+#[test]
+fn a_quote_is_found_after_the_server_and_the_window_were_given_other_widths_around_the_reconnect() {
+    for (window, server) in [(40, 100), (100, 40), (40, 20), (20, 40), (30, 30)] {
+        let mut world = World::new(window, 12, 400, false, 120);
+        world.run("make", &LINES, 0);
+        let second = world.run("make", &LINES, 0);
+        world.run("make", &LINES, 0);
+        let at = now_ms();
+        // The first of its lines that the run says twice and the long one after it (more rows than one in a narrow pane), and the long one alone.
+        let two = world.window.quote(&[second.window], 1, 2, at);
+        let one = world.window.quote(&[second.window], 2, 2, at);
+        world.cut();
+        world.server.resize(server, 12);
+        world.mend();
+        world.window.resize(window, 12);
+        let what = format!("pane {window}, server {server}");
+        world.window.assert_here(&two, &second.both(), 1, &what);
+        world.window.assert_here(&one, &second.both(), 2, &what);
+        // And once more, when the line breaks again and the pane is the width that it asked for.
+        world.cut();
+        world.mend();
+        world.window.assert_here(&two, &second.both(), 1, &what);
+    }
+}
+
+#[test]
+fn a_prompt_longer_than_the_pane_keeps_its_command_at_every_width() {
+    for first in [100, 12] {
+        let mut world = World::new(first, 12, 400, false, 0);
+        world.prompt = LONG.to_string();
+        let ls = world.run("ls", &["a.txt", "b.txt"], 0);
+        let make = world.run("make", &["built", "ok"], 0);
+        let at = now_ms();
+        let quote = world.window.quote(&[ls.window], 1, 1, at);
+        for width in [30, 12, 100, 20, 100, 12] {
+            world.resize(width, 12);
+            let what = format!("begun at {first} columns, now {width}");
+            assert_eq!(world.window.command_of(&ls.both()).as_deref(), Some("ls"), "{what}");
+            assert_eq!(world.window.command_of(&make.both()).as_deref(), Some("make"), "{what}");
+            world.window.assert_here(&quote, &ls.both(), 1, &what);
+        }
+        // The picture that the server sends of rows that it wrapped again at this width.
+        world.cut();
+        world.mend();
+        world.window.assert_here(&quote, &ls.both(), 1, "after a picture at 12 columns");
+        world.window.resize(100, 12);
+        world.window.assert_here(&quote, &ls.both(), 1, "after a picture at 12 columns and 100 in the window");
+        assert_eq!(world.window.command_of(&make.both()).as_deref(), Some("make"));
+    }
+}
+
+#[test]
+fn a_picture_of_rows_that_a_server_of_an_earlier_build_wrapped_again_has_its_marks_put_back_by_the_window() {
+    let mut world = World::new(12, 12, 400, true, 0);
+    world.prompt = LONG.to_string();
+    let ls = world.run("ls", &["a.txt", "b.txt"], 0);
+    let quote = world.window.quote(&[ls.window], 0, 0, now_ms());
+    world.cut();
+    world.server.resize_as_before(100, 12);
+    world.mend();
+    world.window.assert_here(&quote, &ls.both(), 0, "the window was sent rows that were joined");
+    assert_eq!(world.window.command_of(&ls.both()).as_deref(), Some("ls"));
+}
+
+#[test]
+fn a_quote_of_a_line_that_the_output_says_again_is_found_in_its_own_run_and_at_its_own_place() {
+    let lines = ["ok", "ok", "ok", "built", "ok", "ok"];
+    for skew in [-200, 0, 120, 249] {
+        let mut world = World::new(40, 12, 400, false, skew);
+        world.run("make", &lines, 0);
+        let second = world.run("make", &lines, 0);
+        world.cut();
+        let third = world.run("make", &lines, 0);
+        let at = now_ms();
+        let line = world.window.quote(&[second.window], 1, 1, at);
+        let built = world.window.quote(&[second.window], 3, 3, at);
+        let several = world.window.quote(&[second.window], 4, 5, at);
+        world.mend();
+        let what = format!("skew {skew}");
+        // Said three times in a row, the second of them, and in the run between two that say the same.
+        world.window.assert_here(&line, &second.both(), 1, &what);
+        world.window.assert_here(&built, &second.both(), 3, &what);
+        world.window.assert_here(&several, &second.both(), 4, &what);
+        assert_ne!(world.window.row_of(&second.both(), 1), world.window.row_of(&third.both(), 1), "{what}: the runs are on other rows");
+    }
+}
+
+#[test]
+fn a_run_that_began_within_the_reach_of_two_clocks_of_another_is_never_taken_for_it() {
+    let mut world = World::new(40, 12, 400, false, 120);
+    world.pause = 100;
+    let first = world.run("date", &["Sun Dec 20", "10:00:01"], 0);
+    let second = world.run("date", &["Sun Dec 20", "10:00:01"], 0);
+    let quote = world.window.quote(&[first.window], 1, 1, now_ms());
+    world.cut();
+    world.mend();
+    // Two runs of one command whose moments are nearer than the clocks may be apart: the lines are in the first or are not said to be anywhere.
+    match world.window.standing(&quote) {
+        Standing::Gone => {}
+        Standing::Here { top, .. } => assert_eq!(top, world.window.row_of(&first.both(), 1), "the other run is on row {}", world.window.row_of(&second.both(), 1)),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn lines_that_the_history_let_go_of_are_gone_and_never_found_in_a_run_that_says_the_same() {
+    let lines = ["a1", "a2", "a3", "a4"];
+    let mut world = World::new(30, 6, 24, false, 0);
+    let first = world.run("make", &lines, 0);
+    world.run("make", &lines, 0);
+    world.run("make", &lines, 0);
+    let old = world.window.quote(&[first.window], 2, 2, now_ms());
+    let mut last = first;
+    for _ in 0..8 {
+        last = world.run("make", &lines, 0);
+    }
+    let new = world.window.quote(&[last.window], 2, 2, now_ms());
+    for connected in [true, false] {
+        if !connected {
+            world.cut();
+            world.mend();
+        }
+        assert_eq!(world.window.standing(&old), Standing::Gone, "connected {connected}");
+        world.window.assert_here(&new, &last.both(), 2, &format!("connected {connected}"));
+    }
+}
+
+#[test]
+fn a_command_that_is_marked_by_a_picture_taken_while_its_prompt_was_open_is_the_one_quoted_from() {
+    for old in [false, true] {
+        let mut world = World::new(40, 12, 400, old, 0);
+        world.begin("ls");
+        world.print(&["a.txt", "b.txt"]);
+        world.end(0);
+        // The window is sent the picture while the prompt is being drawn: it heard its beginning from no one, and a server of an earlier build does not say that it has begun.
+        world.cut();
+        world.open_prompt();
+        world.mend();
+        world.close_prompt();
+        let make = world.run("make", &["built", "ok"], 0);
+        let what = format!("server of an earlier build: {old}");
+        assert_eq!(world.window.command_of(&make.both()).as_deref(), Some("make"), "{what}");
+        let quote = world.window.quote(&make.both(), 0, 0, now_ms());
+        let run = quote.record.run.clone().expect("a run");
+        assert_eq!((run.digest, run.first), (crate::excerpt::digest("make"), 1), "{what}");
+        world.window.assert_here(&quote, &make.both(), 0, &what);
+        world.cut();
+        world.mend();
+        world.window.assert_here(&quote, &make.both(), 0, &format!("{what}, after another picture"));
+    }
+}
+
+#[test]
+fn a_run_that_was_half_done_at_the_cut_is_found_by_the_lines_quoted_before_it_and_after_it() {
+    let mut world = World::new(40, 12, 400, false, 120);
+    world.run("ls", &["a.txt"], 0);
+    let long = world.begin("make");
+    world.print(&["compiling", "linking"]);
+    let early = world.window.quote(&[long.window], 0, 0, now_ms());
+    world.cut();
+    world.print(&["linked", "ok"]);
+    world.mend();
+    world.print(&["after"]);
+    world.end(0);
+    world.window.assert_here(&early, &long.both(), 0, "quoted before the cut");
+    let at = world.window.sink.restored_at().expect("a picture came") + 1_000;
+    let late = world.window.quote(&long.both(), 4, 4, at);
+    world.window.assert_here(&late, &long.both(), 4, "quoted after the picture");
+    world.cut();
+    world.mend();
+    world.window.assert_here(&early, &long.both(), 0, "quoted before the cut, after a second picture");
+    world.window.assert_here(&late, &long.both(), 4, "quoted after the first picture, after a second");
+}
+
+#[test]
+fn a_width_that_wraps_the_rows_again_takes_the_mark_off_the_first_cell_of_its_row_and_settle_puts_it_back() {
+    // The prompt is longer than twelve cells and shorter than a hundred: at twelve its end is on the second row of it, at a hundred in the middle of the only one.
+    for (from, to) in [(12, 100), (100, 12)] {
+        let mut server = Server::new(from, 12, 400, false);
+        server.hear(None, &format!("{PROMPT_BEGINS}{LONG}{PROMPT_ENDS}ls\r\n"));
+        server.hear(Some(10_000), OUTPUT_BEGINS);
+        server.hear(None, "a.txt\r\n");
+        server.resize_as_before(to, 12);
+        let typed = |server: &Server| Blocks::of(&server.term).started_at(10_000).map(|block| block.command_text(&server.term));
+        assert_ne!(typed(&server).as_deref(), Some("ls"), "{from} to {to}: where the emulator leaves the mark it does not say where the command is");
+        crate::marks::settle(&mut server.term);
+        assert_eq!(typed(&server).as_deref(), Some("ls"), "{from} to {to}");
+        let once = crate::marks::marks(&server.term);
+        crate::marks::settle(&mut server.term);
+        assert_eq!(crate::marks::marks(&server.term), once, "{from} to {to}: put back once, and left where it is after");
+    }
+}
+
+#[test]
+fn the_end_of_a_prompt_that_began_before_the_picture_is_marked_for_cursios_shell_and_for_no_other() {
+    let heard = |mut taps: Taps, bytes: &str| taps.hear(bytes.as_bytes()).into_iter().map(|(_, tap)| tap).collect::<Vec<_>>();
+    assert!(heard(Taps::default(), PROMPT_ENDS).is_empty(), "where the scanner was given no picture, an end with no beginning has no prompt that it could mark");
+    assert_eq!(heard(Taps::after_picture(), PROMPT_ENDS), [osc::Tap::PromptEnd { up: 0 }]);
+    assert!(heard(Taps::after_picture(), "\x1b]133;B\x07").is_empty(), "the end of a prompt of another shell may be the end of one that asks for the rest of a command");
+    let mut taps = Taps::after_picture();
+    assert_eq!(taps.hear(PROMPT_ENDS.as_bytes()).len(), 1);
+    assert!(taps.hear(PROMPT_ENDS.as_bytes()).is_empty(), "only the first end: the next has no beginning either");
+    let mut taps = Taps::after_picture();
+    assert_eq!(taps.hear(format!("{PROMPT_BEGINS}{SHORT}{PROMPT_ENDS}").as_bytes()).len(), 1);
+    assert!(taps.hear(PROMPT_ENDS.as_bytes()).is_empty(), "a beginning that was heard is the picture's answer: an end that has none is not marked");
+}
+
+#[test]
+fn a_window_is_told_that_the_prompt_open_at_its_picture_asks_for_the_rest_of_a_command_and_does_not_mark_its_end() {
+    let mut server = Server::new(40, 12, 400, false);
+    server.hear(None, &format!("{PROMPT_BEGINS}{SHORT}{PROMPT_ENDS}echo \"one\r\n\x1b]133;A;k=s;cursio\x07> "));
+    let told = server.taps.pending_for(&server.parser);
+    assert_eq!(told, b"\x1b]133;A;k=s;cursio\x07".to_vec());
+    let mut window = Taps::after_picture();
+    assert!(window.hear(&told).is_empty());
+    assert!(window.hear(PROMPT_ENDS.as_bytes()).is_empty(), "the end of a prompt that asks for the rest of a command is not marked");
+}

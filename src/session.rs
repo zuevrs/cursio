@@ -479,6 +479,12 @@ impl Sink {
         self.restore(cols, rows, bytes);
     }
 
+    /// What time the marks of the commands that this pane hears say it is, for a test (`Taps::now`): the clock of a window, set apart from the server's.
+    #[cfg(test)]
+    pub fn hear_clock_for_test(&self, now: Option<u64>) {
+        lock(&self.taps).now = now;
+    }
+
     /// How many pictures of the pane have been put in so far.
     pub fn restores(&self) -> u64 {
         self.restores.load(Ordering::Acquire)
@@ -625,7 +631,7 @@ impl Sink {
     fn restore(&self, cols: u16, rows: u16, bytes: &[u8]) {
         let mut parser = lock(&self.parser);
         *parser = Processor::new();
-        *lock(&self.taps) = osc::Taps::default();
+        *lock(&self.taps) = osc::Taps::after_picture();
         // What the readers of the pane's words and pictures held of a sequence is as old as what the picture replaces, and the output after the picture begins with what the terminal was in the middle
         // of (`Taps::pending_for`): a notice or a picture that was half heard before it is not finished by what follows it.
         *lock(&self.scanner) = Scanner::with_limit(osc::REPORT_LIMIT);
@@ -651,6 +657,8 @@ impl Sink {
             parser.advance(&mut *term, piece);
             crate::scrollback_kept::keep(&mut term);
         }
+        // A server of an earlier build sends its rows as a change of width left them, and the marks of prompts that were joined or cut by it are not on the first cell of their rows.
+        crate::marks::settle(&mut self.term.lock());
         self.found.changed();
         // Said before the wake, so that the frame that the wake asks for finds the pane loaded.
         self.first_screen.store(true, Ordering::Release);

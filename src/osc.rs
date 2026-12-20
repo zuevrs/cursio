@@ -431,6 +431,8 @@ pub struct Taps {
     prompt: Option<u16>,
     /// The prompt that began is the one that asks for the rest of a command (`k=s` or `k=c`), which is not marked.
     continuation: bool,
+    /// This is the scanner of a window that was just sent the picture of a pane (`after_picture`) and has heard no prompt begin since: the first end of a prompt that it hears is of one that was open at the picture.
+    joined: bool,
     /// How far the command at the last marked prompt has been written into its mark (see `Marking`).
     marking: Marking,
     /// Whether the marks that were last heard were said on the screen of its own that a program can go to.
@@ -485,6 +487,13 @@ fn is_the_probe_so_far(command: &[u8]) -> bool {
 const TSP_KEPT: usize = 16_384;
 
 impl Taps {
+    /// The scanner of a window that is sent the picture of a pane (`Sink::restore`). A server of an earlier build does not say that a prompt had begun before the picture (`open_prompt`), and the end of
+    /// such a prompt, which comes after, would find none that it could mark: the command typed at it would have no mark, and would be taken for part of the run before it. So the first end of one of Cursio's
+    /// own prompts that this hears with no beginning before it is marked, with the lines that the prompt had had before the picture not known (`up` 0).
+    pub fn after_picture() -> Self {
+        Taps { joined: true, ..Taps::default() }
+    }
+
     /// The bytes that begin what the reads so far left unfinished, from the `ESC` of a sequence or a string that has not ended (and the `ESC` that a read ended in, which the guard holds back) or
     /// from the first byte of a letter that has some of its bytes to come; none where they ended whole. A window that is shown the pane is sent them right after the picture of it, so that the
     /// reads that come after the picture end what the terminal was in the middle of (`pane_tail`).
@@ -526,16 +535,20 @@ impl Taps {
 
     /// The sign that a prompt of the shell has begun (`OSC 133 ; A`) with the lines it has had so far, whose own end (`OSC 133 ; B`) has not come: what a scanner that never heard the beginning needs to
     /// mark the prompt when the end comes. The lines are said as `up=` and are those of before `after`, which is what the scanner is sent next and has line feeds of its own that it counts when it hears
-    /// them. A prompt that asks for the rest of a command (`k=s`, `k=c`) is not marked, and none is said of it. Where the marks heard were Cursio's own, so is this one: the scanner takes the marks of
-    /// whichever shell it heard first, and the ones that come after must be of the same.
+    /// them. A prompt that asks for the rest of a command (`k=s`, `k=c`) is not marked, and is said to be that one, with no lines. Where the marks heard were Cursio's own, so is this one: the scanner takes
+    /// the marks of whichever shell it heard first, and the ones that come after must be of the same.
     fn open_prompt(&self, after: &[u8]) -> Vec<u8> {
-        let Some(lines) = self.prompt.filter(|_| !self.continuation) else {
+        let Some(lines) = self.prompt else {
             return Vec::new();
         };
+        let own = if self.origin == Some(true) { ";cursio" } else { "" };
+        if self.continuation {
+            // Not marked, and said so: a window that was told nothing would take the end of it for the end of a prompt that began before the picture (`after_picture`).
+            return format!("\x1b]133;A;k=s{own}\x07").into_bytes();
+        }
         let mut counting = Taps { prompt: Some(0), ..Taps::default() };
         counting.hear(after);
         let before = lines.saturating_sub(counting.prompt.unwrap_or(0));
-        let own = if self.origin == Some(true) { ";cursio" } else { "" };
         format!("\x1b]133;A{own};up={before}\x07").into_bytes()
     }
 
@@ -748,15 +761,21 @@ impl Taps {
                 let had = params().find_map(|param| std::str::from_utf8(param.strip_prefix(b"up=")?).ok()?.parse().ok());
                 self.prompt = Some(had.unwrap_or(0));
                 self.continuation = continuation;
+                self.joined = false;
             }
             Some(b'B') => {
                 if self.origin.is_some_and(|origin| origin != ours) {
                     return;
                 }
-                if let Some(up) = self.prompt.take()
-                    && !self.continuation
-                {
-                    found.push((end, Tap::PromptEnd { up }));
+                let joined = std::mem::take(&mut self.joined);
+                if let Some(up) = self.prompt.take() {
+                    if !self.continuation {
+                        found.push((end, Tap::PromptEnd { up }));
+                    }
+                } else if joined && ours {
+                    // The beginning of this prompt came before the picture that the window was sent, from a server that does not say so (Cursio's own shells mark no other kind of prompt than the one that is marked).
+                    self.origin.get_or_insert(ours);
+                    found.push((end, Tap::PromptEnd { up: 0 }));
                 }
             }
             Some(b'C') if self.origin.is_none_or(|origin| origin == ours) => found.push((end, Tap::CommandStart)),

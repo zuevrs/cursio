@@ -6493,12 +6493,15 @@ fn resize(pane: &Pane, inner: &mut PaneInner, size: Size) {
         inner.wake();
         inner.used_now();
         // The history is allowed what the new width costs (`osc::rows_kept`) before its rows are wrapped again.
+        let was = inner.term.columns();
         osc::fit_history(&mut inner.term, inner.scrollback, size.cols as usize);
         // A console of Windows paints its screen again at a new size, over the lines of the history that a taller grid would show (`os_pty::resize_grid`).
         #[cfg(windows)]
         crate::os_pty::resize_grid(&mut inner.term, size.cols as usize, size.rows as usize);
         #[cfg(not(windows))]
         inner.term.resize(GridSize(size.cols as usize, size.rows as usize));
+        // The picture that a window is sent next has the marks of the prompts where the new width leaves them.
+        crate::marks::resized(&mut inner.term, was);
     }
     inner.size = size;
     if cells_changed {
