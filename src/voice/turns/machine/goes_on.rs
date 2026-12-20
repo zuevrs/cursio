@@ -10,7 +10,8 @@
 //! level is the room, and is not waited for.
 //!
 //! A microphone that went, that another part of the app took, or a leave to listen that was withdrawn is no quiet room: it is told, and a phrase that was said in full is not lost with it. It is kept
-//! (`keep_what_was_said_in_full`) and is not sent, nothing listens over it, and it goes once, when the person says so.
+//! (`keep_what_was_said_in_full`) and is not sent, nothing listens over it, and it goes once, when the person says so. A talk by the key that loses its microphone keeps what it said in full the same
+//! way (`held`).
 //!
 //! On a Mac the speech layer begins the recognizer again by itself inside one talk (`speech::restart`) and says the talk's last words only when it cannot go on. What ends a capture there is the
 //! end of that talk, and the one new talk that is begun here is the only restart made here: a capture that is no more than a second old is not gone on over, a failure of the new talk begins
@@ -141,7 +142,7 @@ impl Machine {
 
     /// What a person said in full that a loss must not take away: the last words of a recognizer that said them for a phrase that waits to go, or what the recognizers before the open one said in full
     /// (`Cap::before`). What the open one has made of anything after that is partial, and is no phrase.
-    fn said_in_full(&self) -> Option<String> {
+    pub(super) fn said_in_full(&self) -> Option<String> {
         let cap = self.cap.as_ref()?;
         let said = if cap.over { cap.last.as_deref() } else { Some(cap.before.as_str()) };
         said.filter(|said| !said.trim().is_empty()).map(str::to_string)

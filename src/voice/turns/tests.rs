@@ -7,7 +7,8 @@
 //! spoken turn with each of the three agents, and what must not disturb it (a late end of the first reading, a stopped turn, an agent that is started again), is `second_turn`.
 //! What a conversation that lets a person speak over the voice does where it ends, when the system says nothing of the route, for a short word and for the button is `cut_in_ends`.
 //! What a hands-free talk does with a phrase that was said in full and waits to go, while the person goes on speaking over its end, is `next_phrase`, and what it does with the same phrase when the
-//! microphone, or the leave to listen, is lost while it waits is `kept_in_a_loss`.
+//! microphone, or the leave to listen, is lost while it waits is `kept_in_a_loss`. What a talk by the key does with the words that were said in full when the microphone is lost under it before the key
+//! is let go is `held_in_a_loss`.
 
 mod acoustic;
 mod adapters;
@@ -27,6 +28,7 @@ mod interplay;
 mod kept_in_a_loss;
 mod follow_up;
 mod held;
+mod held_in_a_loss;
 mod news;
 mod next_phrase;
 mod local_choice;

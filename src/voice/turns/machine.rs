@@ -8,7 +8,8 @@
 //!   ends under it the talk goes on over another: the finals of all of them, in order, are the one message (`held`). Hands-free does the same while a phrase waits to go: when its recognizer ends by
 //!   itself, what the person says in the grace period is heard by another, and the whole is one message (`goes_on`).
 //! - The end of a phrase is not taken while a person is speaking: the words of a recognizer come after the voice, so the levels of the microphone put the end off, for a time that is bounded
-//!   (`goes_on`). A microphone that went is told and the call stands still; it is never begun again as the quiet that a recognizer gave up on is, and what was said in full goes before it is told.
+//!   (`goes_on`). A microphone that went is told and a hands-free call stands still; it is never begun again as the quiet that a recognizer gave up on is, and what was said in full is kept for the person and
+//!   not sent, hands-free or by the key (`goes_on`, `held`).
 //! - Nothing that a callback says counts unless it names what is open now. Captures, speeches and turns are numbered for the conversation
 //!   (`ids`), so that what comes late, after a retry, a switch or the end, is let go of and counted (`ignored`).
 //! - The microphone is open only after the person asked for it (a key held, or hands-free switched on) and never while a reply is said, while the
@@ -955,9 +956,9 @@ impl Machine {
             return;
         };
         let (open, words_empty) = (now.saturating_duration_since(cap.opened), cap.words.is_empty());
-        // A microphone that went, as Windows says it (the Mac's adapter says it as `Input::MicLost`), is no quiet room and no failure of the recognizer: it is told, and the call stands still where
-        // the way back is in view.
-        if self.mode == Mode::HandsFree && is_mic_gone(&why) {
+        // A microphone that went, as Windows says it (the Mac's adapter says it as `Input::MicLost`), is no quiet room and no failure of the recognizer, hands-free or by the key: it is told, what was
+        // said in full is kept and not sent (`mic_lost`), and the call stands still where the way back is in view.
+        if is_mic_gone(&why) {
             return self.mic_lost(id, why, now, fx);
         }
         let kind = Trouble::told(&why);
@@ -1030,8 +1031,10 @@ impl Machine {
             return;
         }
         self.adopted_failed(id, &why);
-        // A phrase that was said in full and waits to go is whole: it is kept for the person, and only what came after it is let go of with the talk.
+        // What a talk had said in full is whole and the person's, whether it is a phrase that waits to go or the words that a key holds: it is kept for them and not sent, and only what came after it is
+        // let go of with the talk.
         self.keep_what_was_said_in_full(&why);
+        self.keep_what_was_said_under_the_key(&why);
         self.drop_capture(fx);
         self.tell(Notice::Failed(why), now);
         if self.mode == Mode::HandsFree {

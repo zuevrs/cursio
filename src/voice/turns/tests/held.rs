@@ -15,7 +15,7 @@ fn failed(capture: CaptureId, why: &str) -> Input {
 }
 
 /// A talk that is a few seconds old under a key that is held, whose recognizer said its last words: the bench, the first capture, and the one that took over from it.
-fn gone_on() -> (Bench, CaptureId, CaptureId) {
+pub(super) fn gone_on() -> (Bench, CaptureId, CaptureId) {
     let mut b = Bench::new(Config::default());
     b.at(0, down());
     let first = b.id();

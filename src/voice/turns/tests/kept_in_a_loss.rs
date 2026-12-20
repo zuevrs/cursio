@@ -18,7 +18,7 @@ fn kept(why: &str) -> Option<Kept> {
 }
 
 /// The conversation is looked at every five seconds from `from` on, for a minute: it opens no microphone and hands nothing to the Thread.
-fn stands_by(b: &mut Bench, from: u64) {
+pub(super) fn stands_by(b: &mut Bench, from: u64) {
     for at in (from..from + 60_000).step_by(5000) {
         let fx = b.at(at, Input::Tick);
         assert!(fx.is_empty(), "at {at}: {fx:?}");
@@ -26,7 +26,7 @@ fn stands_by(b: &mut Bench, from: u64) {
 }
 
 /// How many times a microphone was asked for, in all.
-fn opened(b: &Bench) -> usize {
+pub(super) fn opened(b: &Bench) -> usize {
     b.log.iter().filter(|effect| matches!(effect, Effect::Open { .. })).count()
 }
 
