@@ -648,3 +648,6 @@ fn with_several_threads_and_none_beside_the_shell_the_quote_is_offered_to_the_li
     assert_eq!(attached(cx, first).len() + attached(cx, second).len(), 1, "the quote went to one Thread");
     assert_eq!(attached(cx, listed[1]).len(), 1, "and it is the one that was picked");
 }
+
+/// A chip pressed after the shell spent its time in a tab behind the Thread.
+mod hidden;
