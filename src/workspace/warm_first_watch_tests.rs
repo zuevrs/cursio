@@ -144,6 +144,23 @@ fn it_is_the_agent_used_last_that_is_held_for_whichever_it_is_and_not_the_slowes
     }
 }
 
+/// A window that may lend a window to a Thread of Claude Code (window control is offered to it and the strip is joined) holds no adapter for its first Thread of that agent: the Thread would
+/// not take it, and starts its own. An agent that window control is not offered to is held for as it was, and so is Claude Code's where the strip is not joined.
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn a_window_that_may_lend_a_window_to_a_thread_holds_no_adapter_for_its_first_thread_of_that_agent_and_one_for_another(cx: &mut TestAppContext) {
+    let _front = Front::is_here();
+    for (last, held_for) in [(Product::Claude, Vec::new()), (Product::OpenCode, vec![(Product::OpenCode, false)])] {
+        let (_guard, handle, workspace) = shell_window(cx, Some(last));
+        workspace.update(cx, |ws, _| ws.warm.join_strip(true));
+        let [_, _, after_the_wait] = looked_at_for_the_first_thread(cx, handle, &workspace);
+        assert_eq!(after_the_wait.0, held_for, "the agent used last was {last:?}");
+    }
+    let (_guard, handle, workspace) = shell_window(cx, Some(Product::Claude));
+    let [_, _, after_the_wait] = looked_at_for_the_first_thread(cx, handle, &workspace);
+    assert_eq!(after_the_wait.0, [(Product::Claude, false)], "no door stands for the tool's calls: nothing can be lent, and an adapter is held for the first Thread as it was");
+}
+
 #[gpui_kit::test]
 fn a_press_in_another_folder_or_of_another_agent_does_not_take_what_is_held_and_it_stays_for_the_one_it_was_held_for(cx: &mut TestAppContext) {
     let _front = Front::is_here();

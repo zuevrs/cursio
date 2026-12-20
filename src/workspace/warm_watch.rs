@@ -10,6 +10,11 @@
 //!
 //! Time is the window's own clock (`widgets::clock_elapsed`), as in `asleep_watch`, and the look is made by the timer that looks for quiet agents
 //! (`look_for_quiet`, at most once a second), so a test that moves the clock never waits for the seconds of the rule.
+//!
+//! No holder is held for an agent that a person may lend a window to, and no Thread takes one (`lends_a_window`). The programs that a taken adapter starts run under its holder,
+//! which is a child of this window and not of any pane, so the relay that answers the agent's calls for the window finds no Thread above them and refuses every one
+//! (`screen::attended_host::relay::identity`). A Thread of such an agent starts its own adapter, before its first use, as every Thread does that takes none: the half second that
+//! Claude Code's adapter takes to answer `initialize` is paid after the press, and the person's yes lends the window as it does in any Thread that began cold.
 
 use super::kept_stamp::kept_stamp;
 use super::warm::{self, Action, First, Front, Held, Last, Pane as Shown, Shows, State, Why, World};
@@ -42,6 +47,10 @@ pub(super) struct Warm {
     /// What the system last said of the machine's memory (`read_machine`), and when it was asked, by the window's clock: it is asked at most once in `warm::READ_EVERY` (`machine_at`).
     machine: warm::Machine,
     read_at: Option<Duration>,
+    /// What a test says of the strip of window control (`strip_is_joined`): the one controller of a process is shared by every test, and what another test left in it must not change what a
+    /// warm test sees.
+    #[cfg(test)]
+    strip_joined: bool,
 }
 
 /// Where the window is on the way to its first Thread (`warm::First`).
@@ -287,7 +296,27 @@ fn may_hold(_agent: &[String]) -> bool {
     true
 }
 
+/// Whether a Thread of `product` that this window starts may be lent a window by its person: window control is offered to its agent on this computer (`attended_agent::capabilities::offered_here`)
+/// and the strip is joined, so that the screen button is in its Threads. Where it may, no holder is held for the agent and none is lent to its Thread. The programs that a taken adapter starts
+/// run under its holder, which this window started and no pane did, so the relay finds no Thread above them and refuses every call that they make for the window (`relay::identity`); an
+/// adapter that the Thread's own engine starts runs under the Thread's pane, and its calls are answered.
+fn lends_a_window(product: Product, strip_joined: bool) -> bool {
+    strip_joined && crate::screen::attended_agent::capabilities::offered_here(product.spec().id)
+}
+
 impl Warm {
+    /// Whether the strip of window control is joined to this process (`screen::attended_ui::connected`), which the app does at its start where the door for the tool's calls stands: not in a
+    /// run that a script drives, and not in a second copy of the app beside one that answers already.
+    #[cfg(not(test))]
+    fn strip_is_joined(&self) -> bool {
+        crate::screen::attended_ui::connected()
+    }
+
+    #[cfg(test)]
+    fn strip_is_joined(&self) -> bool {
+        self.strip_joined
+    }
+
     /// Whether this window keeps a held adapter at all, as the holders and the lent ones say: the look has nothing to do where neither is there and the setting is off.
     fn is_quiet(&self) -> bool {
         self.slots.is_empty() && self.lent.is_empty()
@@ -412,7 +441,9 @@ impl Workspace {
                 }
             })
             .collect();
-        let card = |product: Product| product.spec().acp_quirks.warm_initialize();
+        // An agent that a person may lend a window to has no card to be held by (`lends_a_window`): none is started for a screen, for the Thread after the last or for the first Thread.
+        let strip_joined = self.warm.strip_is_joined();
+        let card = |product: Product| if lends_a_window(product, strip_joined) { None } else { product.spec().acp_quirks.warm_initialize() };
         let on_screen = |product: Product| product.spec().acp_quirks.warm_on_screen();
         let stamp_now = |product: Product, folder: &Path| stamp_now_of(&stamps, &held, product, folder);
         let front = match self.warm.away {
@@ -577,7 +608,8 @@ impl Workspace {
     }
 
     /// The line that starts a Thread, for a pane that is made for it by a switch: where a holder of the same agent in the same folder is ready and the line is the one
-    /// it was started for (the same but for the session), the line says to take it. The holder is the Thread's from then on. Any other line is as it was.
+    /// it was started for (the same but for the session), the line says to take it. The holder is the Thread's from then on. Any other line is as it was, and so is the line of a Thread that
+    /// may be lent a window (`lends_a_window`): it starts its own adapter, and a holder that stands for its agent is left to go as the rule lets it.
     pub(super) fn warm_take(&mut self, input: String, cwd: Option<&Path>) -> String {
         if !self.warm_on() {
             return input;
@@ -586,6 +618,9 @@ impl Workspace {
         let tools = self.tools_for_line(Some(cwd), &input);
         let Some(wanted) = thread_line(&input, tools) else { return input };
         let Some(at) = self.warm.slots.iter().position(|slot| slot.ready.is_some() && slot.folder == cwd && slot.line == wanted) else { return input };
+        if lends_a_window(self.warm.slots[at].product, self.warm.strip_is_joined()) {
+            return input;
+        }
         let said = with_warm_take(&input, &self.warm.slots[at].socket);
         if said == input {
             return input;
@@ -667,5 +702,10 @@ impl Warm {
 
     pub(super) fn is_cool(&self, product: Product) -> bool {
         self.cooling.iter().any(|(cooled, _)| *cooled == product)
+    }
+
+    /// The strip of window control is joined to the process, or it is not, as far as this window's warm adapters are told (`strip_is_joined`): not, in a window that no test has said anything of.
+    pub(super) fn join_strip(&mut self, joined: bool) {
+        self.strip_joined = joined;
     }
 }

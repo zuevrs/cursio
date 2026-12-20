@@ -9,6 +9,7 @@ use crate::acp::warm as hold;
 #[cfg(unix)]
 use crate::chat::Event;
 use crate::config::ChatTools;
+use crate::screen::attended_host::relay::{self, Kin, Kind};
 use crate::sessions::Product;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::window;
@@ -319,6 +320,28 @@ fn the_holder_is_let_go_of_a_minute_after_the_window_left_the_front_and_not_befo
     crate::notify::pretend_active(None);
 }
 
+/// No adapter is held for the screen of an agent that a person may lend a window to (window control is offered to it and the strip is joined), however long the screen has been quiet:
+/// the Thread that the screen switches to would not take it (`a_thread_that_may_be_lent_a_window_is_not_told_to_take_a_holder_and_is_where_none_can_be_lent`). The screen of an agent
+/// that no window is offered to is held for as it was, and so is Claude Code's where the strip is not joined (a script's window, a second copy of the app).
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn no_adapter_is_held_for_the_screen_of_an_agent_that_may_be_lent_a_window_and_one_is_for_another_agents(cx: &mut TestAppContext) {
+    let _front = Front::is_here();
+    let (_guard, handle, workspace) = screens(cx, &[(91, "claude", "/w/one"), (92, "opencode", "/w/two")]);
+    workspace.update(cx, |ws, _| ws.warm.join_strip(true));
+    for pane in [91, 92] {
+        age(cx, &workspace, pane, Duration::from_secs(3));
+    }
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace), (vec![(Product::OpenCode, false)], Vec::new()), "OpenCode's screen has its adapter started, and Claude Code's, quiet for as long, has none");
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace).0.len(), 1, "and none is started at a later look");
+    // No door stands for the tool's calls any more (the controller is gone): nothing can be lent, and Claude Code's screen is held for as it was.
+    workspace.update(cx, |ws, _| ws.warm.join_strip(false));
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace).0.len(), 2, "the next look holds one for it as well");
+}
+
 // ---- the Thread that takes one
 
 #[cfg(unix)]
@@ -398,6 +421,41 @@ fn a_switch_that_is_not_to_the_same_agent_in_the_same_folder_with_the_same_line_
     assert_eq!(held(cx, &workspace).0, [(Product::Claude, true)], "nothing of it was lent");
     // The holder is still there for the line it was held for.
     assert!(typed(cx, &workspace, CLAUDE, Some("/w/one")).contains("--warm-take"));
+}
+
+/// A Thread that a person may lend a window to (window control is offered to its agent and the strip is joined) is not told to take a holder: the programs of a taken adapter run under the
+/// holder, which no pane started, and window control refuses every call that they make (`the_programs_of_an_adapter_that_a_thread_took_have_no_thread_above_them_and_those_of_one_it_started_have`).
+/// Its line is its own and so is its adapter. Where no door stands for the calls (the strip is not joined: a script's window, a second copy of the app) nothing can be lent, and the holder is
+/// taken as it was.
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn a_thread_that_may_be_lent_a_window_is_not_told_to_take_a_holder_and_is_where_none_can_be_lent(cx: &mut TestAppContext) {
+    let (_guard, _handle, workspace) = screens(cx, &[(91, "claude", "/w/one")]);
+    seed(cx, &workspace, Product::Claude, "/w/one", true);
+    workspace.update(cx, |ws, _| ws.warm.join_strip(true));
+    let resumes = r#""$CURSIO_BIN" acp --name "Claude Code" --resume s1 -- npx -y @agentclientprotocol/claude-agent-acp@0.99.0"#;
+    assert_eq!(typed(cx, &workspace, resumes, Some("/w/one")), resumes, "a switch to a Thread goes back to its session with an adapter of its own");
+    assert_eq!(new_thread(cx, &workspace, CLAUDE, "/w/one"), held_line(), "and a new Thread has the line that no holder was started for, and no word that takes one");
+    assert_eq!(held(cx, &workspace), (vec![(Product::Claude, true)], Vec::new()), "nothing was lent: the holder that stands is let go of as any that nobody takes");
+    workspace.update(cx, |ws, _| ws.warm.join_strip(false));
+    assert!(typed(cx, &workspace, CLAUDE, Some("/w/one")).contains("--warm-take"), "no door stands for the tool's calls: nothing can be lent, and the holder is taken");
+    assert_eq!(held(cx, &workspace), (Vec::new(), vec![Product::Claude]), "and it is the Thread's");
+}
+
+/// An agent that window control is not offered to takes its holder though the strip is joined: nothing is lent to its Thread, so no call of it is refused.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_thread_of_an_agent_that_no_window_is_offered_to_takes_a_holder_though_the_strip_is_joined(cx: &mut TestAppContext) {
+    let (_guard, _handle, workspace) = screens(cx, &[(91, "opencode", "/w/one")]);
+    workspace.update(cx, |ws, _| {
+        ws.warm.join_strip(true);
+        let now = widgets::clock_elapsed();
+        let line = thread_line(OPENCODE, crate::config::Config::default().chat_tools()).expect("a Thread's line");
+        ws.warm.seed(Product::OpenCode, Path::new("/w/one"), &line, Path::new(SOCKET), now, Some(now));
+    });
+    let said = typed(cx, &workspace, OPENCODE, Some("/w/one"));
+    assert!(said.contains("--warm-take"), "{said}");
+    assert_eq!(held(cx, &workspace), (Vec::new(), vec![Product::OpenCode]), "the holder is the Thread's now");
 }
 
 #[gpui_kit::test]
@@ -529,6 +587,25 @@ fn the_second_thread_in_a_row_takes_the_adapter_that_was_held_for_it_while_the_f
     widgets::advance_clock(Duration::from_secs(3));
     look(cx, handle, &workspace);
     assert_eq!(held(cx, &workspace).0, [(Product::Claude, false)], "a new one is held for the Thread after it");
+}
+
+/// The Thread after one of an agent that a person may lend a window to is not waited for with a held adapter: it would not take it, and starts its own. The Thread opened is the one opened
+/// last all the same, and where the strip is not joined the adapter is held for the next Thread as it was.
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn no_adapter_is_held_for_the_thread_after_one_of_an_agent_that_may_be_lent_a_window(cx: &mut TestAppContext) {
+    let _front = Front::is_here();
+    let (_guard, handle, workspace) = screens(cx, &[(91, "zsh", "/w/one"), (92, "claude", "/w/one")]);
+    workspace.update(cx, |ws, _| ws.warm.join_strip(true));
+    hear(cx, &workspace, 92, &a_thread(92));
+    new_thread(cx, &workspace, CLAUDE, "/w/one");
+    assert_eq!(last_thread(cx, &workspace), Some((Product::Claude, PathBuf::from("/w/one"))), "it is still the Thread opened last");
+    widgets::advance_clock(Duration::from_secs(3));
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace), (Vec::new(), Vec::new()), "no adapter is held for the Thread after it, though that Thread is waited for");
+    workspace.update(cx, |ws, _| ws.warm.join_strip(false));
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace).0, [(Product::Claude, false)], "no door stands for the tool's calls: one is held for the next Thread as it was");
 }
 
 /// Only a line that starts a Thread is the Thread opened last; one that goes back to a session counts, and the adapter held after it is for a new Thread.
@@ -747,6 +824,70 @@ fn the_adapter_held_for_an_opencode_screen_that_nobody_took_is_let_go_of_after_t
     look(cx, handle, &workspace);
     assert_eq!(held(cx, &workspace), (Vec::new(), Vec::new()), "nobody took it, and the screen has been quiet for as long: it is let go of, and none is started in its place");
     assert!(!cool(cx, &workspace, Product::OpenCode));
+}
+
+// ---- why no holder is held for an agent that a person may lend a window to
+
+/// What the system says of the programs of a window, as a table: who started each, when it began, and what it is (`relay::Kin`). A test starts no program.
+#[derive(Clone, Default)]
+struct Programs(std::collections::HashMap<u32, (u32, relay::Facts)>);
+
+impl Programs {
+    fn run(&mut self, pid: u32, parent: u32, began: u64, kind: Kind) {
+        self.0.insert(pid, (parent, relay::Facts { began: Some(began), kind }));
+    }
+}
+
+impl Kin for Programs {
+    fn parent(&self, pid: u32) -> Option<u32> {
+        self.0.get(&pid).map(|(parent, _)| *parent)
+    }
+
+    fn facts(&self, pid: u32) -> Option<relay::Facts> {
+        self.0.get(&pid).map(|(_, facts)| facts.clone())
+    }
+
+    fn started_by(&self, pid: u32) -> Vec<u32> {
+        let mut started: Vec<u32> = self.0.iter().filter(|(_, (parent, _))| *parent == pid).map(|(child, _)| *child).collect();
+        started.sort_unstable();
+        started
+    }
+}
+
+/// The one Thread of the window, whose pane is the program that it is made with.
+struct PaneOf(u32);
+
+impl relay::Seats for PaneOf {
+    fn thread_at(&self, pid: u32) -> Option<String> {
+        (pid == self.0).then(|| "thread".to_string())
+    }
+}
+
+/// The premise of `lends_a_window`, through window control's own rule of who a call comes from (`relay::sender_of`): the tool server of an adapter that the Thread's engine started has the
+/// Thread's pane above it, and the tool server of an adapter that the Thread took from a holder does not (the holder is a program of the window, which no pane started), so its call is
+/// refused. If this ever says otherwise, the rule is no longer needed, and the adapter of such an agent can be held and taken again.
+#[test]
+fn the_programs_of_an_adapter_that_a_thread_took_have_no_thread_above_them_and_those_of_one_it_started_have() {
+    // The window (3000) and the pane of the Thread, a shell (4001) that it started.
+    let mut window = Programs::default();
+    window.run(3000, 1, 10, Kind::Plain);
+    window.run(4001, 3000, 50, Kind::Plain);
+    // A Thread that began cold: its engine (5001) started the adapter (5002) and, beside it, the holder of the adapter's group (5009); the adapter started the tool server (5003).
+    let mut cold = window.clone();
+    cold.run(5001, 4001, 100, Kind::Engine);
+    cold.run(5002, 5001, 101, Kind::Plain);
+    cold.run(5009, 5001, 101, Kind::Holder(5002));
+    cold.run(5003, 5002, 101, Kind::Plain);
+    assert_eq!(relay::sender_of(Some(5003), &cold, &PaneOf(4001)), Ok("thread".to_string()), "a call of the tool server that the Thread's own adapter started is the Thread's");
+    // A Thread that took a held adapter: the holder (6001, which is an engine's own words, `cursio acp --warm`) is a program of the window, and started the adapter (6002) and the holder of
+    // its group (6009); the Thread's engine (5001) started nothing, and the tool server (6003) is under the holder.
+    let mut taken = window;
+    taken.run(5001, 4001, 100, Kind::Engine);
+    taken.run(6001, 3000, 90, Kind::Engine);
+    taken.run(6002, 6001, 90, Kind::Plain);
+    taken.run(6009, 6001, 90, Kind::Holder(6002));
+    taken.run(6003, 6002, 90, Kind::Plain);
+    assert!(relay::sender_of(Some(6003), &taken, &PaneOf(4001)).is_err(), "a call of the tool server of a taken adapter has no Thread above it, and no sender");
 }
 
 // ---- the machine
