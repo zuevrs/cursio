@@ -32,9 +32,10 @@ pub(crate) fn offer_window() {
     window::run(facts);
 }
 
-/// What a window of a safe start says once (`safe::notice`), and the end of its own folder (`safe::remove_own`): only the window asks for them.
+/// What a window of a safe start says once (`safe::notice`), the end of its own folder (`safe::remove_own`), whether a program is that window or runs in a pane of it (`safe::here`) and the home of the
+/// person's own Cursio that it was told of (`safe::persons_home`): only a build with a window asks for them.
 #[cfg(feature = "gui")]
-pub(crate) use safe::{notice as safe_notice, remove_own as end_safe_start};
+pub(crate) use safe::{here as in_a_safe_start, notice as safe_notice, persons_home, remove_own as end_safe_start};
 
 /// Offers the way out for a build whose last starts did not get to a working window, and says what the start does next. A card that cannot be shown or crashes leaves the usual start.
 pub(crate) fn offer(offer: Offer) -> Then {

@@ -62,6 +62,18 @@ fn the_agents_door_runs_the_four_steps_about_the_agents_and_the_mac_door_every_s
     assert_eq!(AGENT_STEPS, 4, "hooks, the skill link, the tools and Claude Code's status line");
 }
 
+#[test]
+fn the_sheet_says_that_the_login_item_is_on_only_where_it_is_this_installs_to_take_away() {
+    use uninstall::Login;
+    let says = |login| ahead_lines(&Ahead { links: Vec::new(), login, server: uninstall::Server::NotRunning, in_a_pane: false }, uninstall::LOGIN_AT);
+    assert_eq!(says(Login::On), [tr!("On now")]);
+    assert_eq!(says(Login::WaitingForApproval), [tr!("On now")]);
+    // A login item that starts another install is not this one's to take away, and the sheet does not promise it: it says nothing under the step, as for one that is off or that it cannot read.
+    for login in [Login::Off, Login::CannotTell, Login::Another, Login::NotHere] {
+        assert!(says(login).is_empty(), "{login:?}: {:?}", says(login));
+    }
+}
+
 // ---- the steps, on a home of the test's own -----------------------------------------------------------------------------------------
 
 /// A home that is the test's own, with these agents set up in it as the page sets them up (`Set up`).

@@ -6,7 +6,7 @@
 //! The folder goes with the window. A window that is killed leaves it, and the next start of Cursio takes away every such folder that is a day old or more (`sweep_in`): only a folder whose name has
 //! the shape that this makes, and nothing that a link names, is ever removed.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -19,6 +19,11 @@ const STALE_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 /// The variable that tells a window that it is a safe start, and the word it says.
 pub(crate) const MARK: &str = "CURSIO_RECOVERY";
 pub(crate) const SAFE: &str = "safe";
+
+/// The variable that tells a safe start which folder the person's own Cursio keeps its state in, when that one had a `CURSIO_HOME` of its own. The window of a safe start has `CURSIO_HOME` at its empty
+/// folder, so a command typed in a pane of it (`cursio uninstall`) could not otherwise tell the folder of the person's state from the usual one. It is not set when the person had no home of their own (the
+/// usual folder is theirs then), and it is never the folder of a safe start.
+pub(crate) const PERSONS_HOME: &str = "CURSIO_PERSONS_HOME";
 
 /// The folder of the safe start of the process `process` at the time `unix`, under `base`.
 pub(crate) fn scratch_in(base: &Path, process: u32, unix: u64) -> PathBuf {
@@ -78,7 +83,24 @@ pub(crate) fn sweep_in(base: &Path, now: SystemTime) -> usize {
 /// Where the new program starts, this does not come back on a Unix; the words are what went wrong, and nothing was started then.
 pub(crate) fn start() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|error| crate::io_words::why(&error))?;
-    start_in(&exe, &crate::os_paths::temp_dir(), std::process::id(), SystemTime::now(), crate::welcome::seen(), &run)
+    let persons_home = persons_home_to_hand_on(std::env::var_os("CURSIO_HOME"), std::env::var_os(PERSONS_HOME), here());
+    let run_with_home = |command: &mut std::process::Command| run(hand_on(command, persons_home.as_deref()));
+    start_in(&exe, &crate::os_paths::temp_dir(), std::process::id(), SystemTime::now(), crate::welcome::seen(), &run_with_home)
+}
+
+/// The home of the person's own Cursio that a safe start started from this program is to be told of: this program's own `CURSIO_HOME` (`own`) when it is not in a safe start, the one that it was told of
+/// (`told`) when it is, because its own is then the folder of that safe start and never the person's. None when there is none, or when it is empty.
+fn persons_home_to_hand_on(own: Option<OsString>, told: Option<OsString>, in_a_safe_start: bool) -> Option<OsString> {
+    (if in_a_safe_start { told } else { own }).filter(|home| !home.is_empty())
+}
+
+/// Tells the program that is made ready of the person's home (`PERSONS_HOME`), or takes the word of one away from it where there is none, so that a safe start started from a safe start does not go on with the
+/// first one's.
+fn hand_on<'a>(command: &'a mut std::process::Command, persons_home: Option<&OsStr>) -> &'a mut std::process::Command {
+    match persons_home {
+        Some(home) => command.env(PERSONS_HOME, home),
+        None => command.env_remove(PERSONS_HOME),
+    }
 }
 
 /// `start` for the program, the temporary folder, the process, the time and the welcome that the caller gives, and its own way of starting the program (`run` is the real one): a test's writes down the
@@ -134,6 +156,29 @@ pub(crate) fn notice() -> Option<&'static str> {
 /// Whether `dir` is the folder of a safe start under `temp`: a folder directly in it whose name has the shape that `scratch_in` makes.
 pub(crate) fn is_scratch_of(dir: &Path, temp: &Path) -> bool {
     dir.parent() == Some(temp) && dir.file_name().and_then(|name| name.to_str()).is_some_and(is_scratch_name)
+}
+
+/// Whether this program is the window of a safe start, or runs in a pane of it (a pane's program has the environment of its window): the window was told so (`notice`) and the data folder that it has
+/// is one that `scratch_in` makes under the temporary folder. Both are asked, as `remove_own` asks them, so that a program that has the word and a folder of the person's own, or a folder that is only named
+/// like one, is not taken for it. A command typed in such a pane reads its folders from the environment, which is that of the empty folder of the window and not the person's: it asks this to know.
+pub(crate) fn here() -> bool {
+    is_here(notice().is_some(), &crate::config::data_dir(), &crate::os_paths::temp_dir())
+}
+
+/// `here` for what the environment says, given: whether the window was told, the data folder that it has, and the temporary folder.
+fn is_here(told: bool, data: &Path, temp: &Path) -> bool {
+    told && is_scratch_of(data, temp)
+}
+
+/// The `CURSIO_HOME` of the person's own Cursio that this safe start was told of (`PERSONS_HOME`), for a program that is in a safe start (`here`) that was told of one. None for any other program, whatever
+/// it has of that variable, and for a person who had no home of their own: their state is in the usual folder then.
+pub(crate) fn persons_home() -> Option<OsString> {
+    persons_home_told(here(), std::env::var_os(PERSONS_HOME))
+}
+
+/// `persons_home` for what the environment says, given: whether the program is in a safe start, and the home that it was told of.
+fn persons_home_told(in_a_safe_start: bool, told: Option<OsString>) -> Option<OsString> {
+    told.filter(|home| in_a_safe_start && !home.is_empty())
 }
 
 /// The window of the safe start ends: its folder goes with it. Nothing else is ever removed here.
@@ -243,5 +288,66 @@ mod tests {
     fn only_a_window_that_was_told_so_says_it_is_a_safe_start() {
         // The test process was not started by the offer: it has no word of it.
         assert_eq!(notice(), None);
+        assert!(!here(), "and no program of this test is one that runs in a pane of it");
+    }
+
+    #[test]
+    fn a_program_is_in_a_safe_start_by_the_word_and_by_a_data_folder_of_the_shape_of_one_and_by_neither_alone() {
+        let temp = Path::new("/var/tmp");
+        let scratch = scratch_in(temp, 4242, 1_797_552_543);
+        assert!(is_here(true, &scratch, temp));
+        assert!(!is_here(false, &scratch, temp), "a folder of that name is no word of a safe start");
+        assert!(!is_here(true, Path::new("/home/me/.local/state/cursio"), temp), "the word with the person's own folder is not it: there is no scratch to take for theirs");
+        assert!(!is_here(true, &Path::new("/elsewhere").join(scratch.file_name().unwrap()), temp), "nor is a folder of that name that is not under the temporary folder");
+    }
+
+    #[test]
+    fn what_a_safe_start_gives_its_programs_is_what_a_program_in_its_pane_reads_to_know_that_it_is_in_one() {
+        let temp = Path::new("/var/tmp");
+        let env = environment(&scratch_in(temp, 7, 9));
+        let told = env.iter().any(|(name, value)| *name == MARK && value == SAFE);
+        let data = env.iter().find(|(name, _)| *name == "CURSIO_HOME").map(|(_, value)| PathBuf::from(value)).expect("a safe start has a data folder of its own");
+        assert!(is_here(told, &data, temp), "the word and the folder that the safe start gives are the ones that `here` reads");
+    }
+
+    #[test]
+    fn a_safe_start_is_told_of_the_home_the_person_has_and_never_of_the_folder_of_a_safe_start() {
+        let some = |text: &str| Some(OsString::from(text));
+        // Started from a window of the usual kind: its own home, when it has one.
+        assert_eq!(persons_home_to_hand_on(some("/data/ann"), None, false), some("/data/ann"));
+        assert_eq!(persons_home_to_hand_on(None, None, false), None, "a person who has no home of their own is told of none: the usual folder is theirs");
+        assert_eq!(persons_home_to_hand_on(some(""), None, false), None, "an empty home is none");
+        // Started from a safe start: its own home is the folder of that one, and what it was told of is the person's.
+        assert_eq!(persons_home_to_hand_on(some("/tmp/cursio-safe-1-2"), some("/data/ann"), true), some("/data/ann"));
+        assert_eq!(persons_home_to_hand_on(some("/tmp/cursio-safe-1-2"), None, true), None, "the folder of the first safe start is never handed on for the person's");
+        // What a program that is not in a safe start has of that variable is not the person's home.
+        assert_eq!(persons_home_to_hand_on(None, some("/data/other"), false), None);
+    }
+
+    #[test]
+    fn a_program_in_a_safe_start_has_the_home_that_it_was_told_of_and_no_other_program_has_one() {
+        let some = |text: &str| Some(OsString::from(text));
+        assert_eq!(persons_home_told(true, some("/data/ann")), some("/data/ann"));
+        assert_eq!(persons_home_told(false, some("/data/ann")), None, "a program that is not in a safe start has no home of a person's to take, whatever the variable says");
+        assert_eq!(persons_home_told(true, None), None);
+        assert_eq!(persons_home_told(true, some("")), None);
+        // The test process was not started by the offer, and has no word of it.
+        assert_eq!(persons_home(), None);
+    }
+
+    #[test]
+    fn the_home_that_a_safe_start_is_told_of_is_the_one_that_a_program_in_its_pane_reads() {
+        let temp = Path::new("/var/tmp");
+        let mut command = plan(Path::new("cursio"), &scratch_in(temp, 7, 9));
+        hand_on(&mut command, Some(OsStr::new("/data/ann")));
+        let env = |command: &std::process::Command, name: &str| command.get_envs().find(|(key, _)| *key == name).map(|(_, value)| value.map(OsStr::to_os_string));
+        // What a program in the pane has is what its window was given: the environment of the safe start, and the home that it was told of.
+        let told = env(&command, MARK) == Some(Some(OsString::from(SAFE)));
+        let data = PathBuf::from(env(&command, "CURSIO_HOME").flatten().expect("a safe start has a data folder of its own"));
+        assert_eq!(env(&command, PERSONS_HOME), Some(Some(OsString::from("/data/ann"))));
+        assert_eq!(persons_home_told(is_here(told, &data, temp), env(&command, PERSONS_HOME).flatten()), Some(OsString::from("/data/ann")));
+        // Where the program that starts it has no home to tell of, the word is taken away and not left to be inherited from it.
+        hand_on(&mut command, None);
+        assert_eq!(env(&command, PERSONS_HOME), Some(None));
     }
 }

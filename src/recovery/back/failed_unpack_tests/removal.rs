@@ -51,6 +51,10 @@ impl Disk for NoLink {
 /// What a take-out reaches beyond the files: the login item and the session server, in memory, and what each was asked to do, in order. No verb of the command line is run and no agent is asked.
 struct Machine {
     login_on: Cell<bool>,
+    /// The value of the login item starts the launcher of a second install, not of this one: it is on, and it is not this install's to take away.
+    login_is_another: Cell<bool>,
+    /// A second install writes its launcher over the value right after the next look at it.
+    another_writes_after_look: Cell<bool>,
     server_up: Cell<bool>,
     server_will_not_end: Cell<bool>,
     asked: RefCell<Vec<&'static str>>,
@@ -59,7 +63,14 @@ struct Machine {
 impl Machine {
     /// A person who has the login item on and a session server up with two panes.
     fn new() -> Machine {
-        Machine { login_on: Cell::new(true), server_up: Cell::new(true), server_will_not_end: Cell::new(false), asked: RefCell::new(Vec::new()) }
+        Machine {
+            login_on: Cell::new(true),
+            login_is_another: Cell::new(false),
+            another_writes_after_look: Cell::new(false),
+            server_up: Cell::new(true),
+            server_will_not_end: Cell::new(false),
+            asked: RefCell::new(Vec::new()),
+        }
     }
 }
 
@@ -90,11 +101,26 @@ impl Outside for Machine {
     }
 
     fn login_item(&self) -> Login {
-        if self.login_on.get() { Login::On } else { Login::Off }
+        let seen = if self.login_is_another.get() {
+            Login::Another
+        } else if self.login_on.get() {
+            Login::On
+        } else {
+            Login::Off
+        };
+        if self.another_writes_after_look.take() {
+            self.login_is_another.set(true);
+            self.login_on.set(true);
+        }
+        seen
     }
 
+    /// Switches the login item off as the program does: while it is this install's, and in no other case.
     fn login_item_off(&self) -> Result<Login, String> {
         self.asked.borrow_mut().push("switch the login item off");
+        if self.login_is_another.get() {
+            return Ok(Login::Another);
+        }
         self.login_on.set(false);
         Ok(Login::Off)
     }
@@ -221,4 +247,32 @@ fn the_steps_read_the_login_item_and_the_server_again_when_they_run_and_a_try_ag
     assert!(uninstall::omitted(&ticks, &machine.agents_have()).is_empty());
     assert_eq!(*machine.asked.borrow(), ["end the server", "end the server"], "a server that had ended was not asked to end again");
     assert_eq!(snapshot(&w.base), files, "the tries wrote nothing either");
+}
+
+#[test]
+fn a_login_item_that_a_second_install_took_over_after_the_card_was_read_is_left_and_the_rest_of_the_take_out_goes_on() {
+    let (w, install) = recovered("removal-login-of-a-second-install");
+    let host = host_of(&w, &install);
+    let machine = Machine::new();
+    let (card, files) = (uninstall::stays(&host), snapshot(&w.base));
+
+    // The card says that the login item is on: it starts this install. Then the person turns Open Cursio at login on in a second install of Cursio, whose switch writes its own launcher over the value.
+    assert_eq!(uninstall::ahead(&host, &machine).login, Login::On);
+    machine.another_writes_after_look.set(true);
+    let runner = Runner::new(&host, &machine);
+    let mut ticks = vec![Ran { came: Came::Nothing, trouble: Vec::new(), lines: Vec::new() }; uninstall::LINK_AT];
+    ticks.extend((uninstall::LINK_AT..uninstall::titles().len()).map(|at| runner.step(at, &[])));
+
+    // The step looked and it was this install's. The switch-off read it again and it was the second install's, so it took nothing: the value is where the second install put it, and on.
+    assert_eq!(ticks[uninstall::LOGIN_AT].came, Came::Skipped, "{:?}", ticks[uninstall::LOGIN_AT]);
+    assert!(ticks[uninstall::LOGIN_AT].lines.last().is_some_and(|line| line.contains("left as it is")), "{:?}", ticks[uninstall::LOGIN_AT].lines);
+    assert_eq!((machine.login_item(), machine.login_on.get()), (Login::Another, true), "the login item of the second install is still on");
+    // The rest of the take-out went on, and a step that was left to the person is not one that failed, so there is nothing to try again.
+    assert_eq!(ticks[uninstall::SERVER_AT].came, Came::Done);
+    assert_eq!(*machine.asked.borrow(), ["switch the login item off", "end the server"]);
+    assert!(uninstall::omitted(&ticks, &machine.agents_have()).is_empty());
+    assert_eq!(snapshot(&w.base), files, "no step of a PC writes a file of the profile or of the install");
+    assert_eq!(uninstall::stays(&host), card, "the card says the same after the steps as before the press");
+    // A sheet that is made again does not say that this login item is on for this install to take away.
+    assert_eq!(uninstall::ahead(&host, &machine).login, Login::Another);
 }

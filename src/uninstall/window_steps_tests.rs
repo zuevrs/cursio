@@ -35,7 +35,7 @@ impl Disk for Nowhere {
     }
 }
 
-fn host() -> Host {
+pub(super) fn host() -> Host {
     Host {
         gathered: Gathered { binary: None, path: Some(Vec::new()), home: PathBuf::from("/nowhere/home") },
         disk: Box::new(Nowhere),
@@ -57,11 +57,31 @@ struct Stand {
     code: i32,
     server: Server,
     in_a_pane: bool,
+    /// The program is the window of a safe start or runs in a pane of it.
+    safe: bool,
+    /// How the login item stands when a step looks at it, and how when the step has asked for it to be switched off and the value is read again.
+    login: Login,
+    login_then: Login,
 }
 
 impl Stand {
     fn new(own_hands: bool) -> Stand {
-        Stand { events: RefCell::new(Vec::new()), own_hands, trouble: Vec::new(), code: 0, server: Server::NotRunning, in_a_pane: false }
+        Stand {
+            events: RefCell::new(Vec::new()),
+            own_hands,
+            trouble: Vec::new(),
+            code: 0,
+            server: Server::NotRunning,
+            in_a_pane: false,
+            safe: false,
+            login: Login::NotHere,
+            login_then: Login::NotHere,
+        }
+    }
+
+    /// A stand-in whose login item stands as `now` for a look and as `then` once a switch-off has read the value again.
+    fn with_login(now: Login, then: Login) -> Stand {
+        Stand { login: now, login_then: then, ..Stand::new(true) }
     }
 
     fn events(&self) -> Vec<String> {
@@ -93,12 +113,18 @@ impl Outside for Stand {
         self.in_a_pane
     }
 
+    fn in_a_safe_start(&self) -> bool {
+        self.safe
+    }
+
     fn login_item(&self) -> Login {
-        Login::NotHere
+        self.events.borrow_mut().push("login read".to_string());
+        self.login
     }
 
     fn login_item_off(&self) -> Result<Login, String> {
-        Ok(Login::NotHere)
+        self.events.borrow_mut().push("login off".to_string());
+        Ok(self.login_then)
     }
 
     fn agents_step(&self, at: usize, plan: &[Has]) -> Option<Vec<Trouble>> {
@@ -223,6 +249,105 @@ fn the_session_server_is_ended_by_the_last_step_only_where_this_program_is_not_i
     assert_eq!(ran.came, Came::Skipped, "{ran:?}");
     assert!(inside.events().is_empty(), "nothing was ended");
     assert!(!ran.lines.is_empty() && ran.lines.iter().all(|line| !line.trim().is_empty()), "the step says what the person is to do: {:?}", ran.lines);
+}
+
+/// What the command line says for the step `at` alone, as a plan (`dry`) or for real, and how many steps could not be done.
+fn said_by(stand: &Stand, at: usize, dry: bool) -> (String, usize) {
+    let host = host();
+    let ctx = Ctx { host: &host, outside: stand, fpath: &[] };
+    let mut out = Vec::new();
+    let failed = go_through(&ctx, &STEPS[at..=at], dry, &mut out);
+    (String::from_utf8(out).expect("the steps say text"), failed)
+}
+
+#[test]
+fn a_login_item_that_starts_another_install_is_left_as_it_is_and_the_plan_the_run_and_the_window_say_so() {
+    let at = step_of("Settings, General");
+    let host = host();
+    // The window: the step looks, the value is not this install's, and nothing is asked to take it away (the stand-in would have answered `Off`).
+    let stand = Stand::with_login(Login::Another, Login::Off);
+    assert_eq!(ahead(&host, &stand).login, Login::Another, "the sheet reads it the same way before the press");
+    let ran = Runner::new(&host, &stand).step(at, &[]);
+    assert_eq!(ran.came, Came::Skipped, "{ran:?}");
+    assert_eq!(stand.events(), ["login read", "login read"], "it was looked at, for the sheet and for the step, and no call was made to switch it off");
+    let [line] = ran.lines.as_slice() else { panic!("one line says it, and the window shows the last of them: {:?}", ran.lines) };
+    assert!(line.contains("left as it is"), "{line}");
+    assert!(!line.contains("would be switched off") && !line.starts_with("Switched"), "{line}");
+    // The command line, as a plan and for real: the same, and no step is counted as not done.
+    for dry in [true, false] {
+        let stand = Stand::with_login(Login::Another, Login::Off);
+        let (said, failed) = said_by(&stand, at, dry);
+        assert_eq!(failed, 0, "dry {dry}: {said}");
+        assert!(said.contains("left as it is"), "dry {dry}: {said}");
+        assert!(!said.contains("would be switched off") && !said.contains("Switched Open Cursio at login off"), "dry {dry}: {said}");
+        assert_eq!(stand.events(), ["login read"], "dry {dry}: nothing was asked to be switched off");
+    }
+}
+
+#[test]
+fn a_login_item_that_another_install_wrote_after_the_look_is_left_where_the_switch_off_reads_it_again() {
+    let at = step_of("Settings, General");
+    let host = host();
+    // The step looked, and the value was this install's and on. By the time of the switch-off it is read again and it starts another install: it is left, and that is not a failure.
+    let stand = Stand::with_login(Login::On, Login::Another);
+    let ran = Runner::new(&host, &stand).step(at, &[]);
+    assert_eq!(ran.came, Came::Skipped, "{ran:?}");
+    assert_eq!(stand.events(), ["login read", "login off"], "it was looked at and asked to be switched off, and what that read again was another's");
+    assert!(ran.lines.last().is_some_and(|line| line.contains("left as it is")), "{:?}", ran.lines);
+    assert!(ran.lines.iter().all(|line| !line.starts_with("Switched")), "it does not say that it switched anything off: {:?}", ran.lines);
+    let stand = Stand::with_login(Login::On, Login::Another);
+    let (said, failed) = said_by(&stand, at, false);
+    assert_eq!(failed, 0, "{said}");
+    assert!(said.contains("left as it is") && !said.contains("Switched Open Cursio at login off"), "{said}");
+}
+
+#[test]
+fn a_login_item_that_is_this_installs_is_switched_off_and_a_plan_says_it_would_be_and_asks_for_nothing() {
+    let at = step_of("Settings, General");
+    let host = host();
+    for on in [Login::On, Login::WaitingForApproval] {
+        let stand = Stand::with_login(on, Login::Off);
+        let ran = Runner::new(&host, &stand).step(at, &[]);
+        assert_eq!(ran.came, Came::Done, "{on:?}: {ran:?}");
+        assert_eq!(stand.events(), ["login read", "login off"], "{on:?}");
+        let plan = Stand::with_login(on, Login::Off);
+        let (said, failed) = said_by(&plan, at, true);
+        assert_eq!(failed, 0, "{on:?}: {said}");
+        assert!(said.contains("would be switched off") && !said.contains("left as it is"), "{on:?}: {said}");
+        assert_eq!(plan.events(), ["login read"], "{on:?}: a plan asks for nothing to be switched off");
+    }
+}
+
+#[test]
+fn a_safe_start_has_no_session_server_of_its_own_and_leaves_the_servers_of_the_person_to_them_without_saying_that_none_runs() {
+    let at = step_of("cursio --kill-server");
+    // The folder of a safe start is an empty one: whatever the stand-in says of a server there, the step does not take it for the person's own. It ends none, says what the person can do, and is no failure.
+    for server in [Server::NotRunning, Server::Running { panes: 2 }] {
+        for dry in [true, false] {
+            let mut stand = Stand::new(true);
+            stand.server = server.clone();
+            stand.safe = true;
+            let (said, failed) = said_by(&stand, at, dry);
+            assert_eq!(failed, 0, "{server:?}, dry {dry}: {said}");
+            assert!(said.contains("--kill-server"), "{server:?}, dry {dry}: it says what the person can do: {said}");
+            assert!(!said.contains("No session server runs here") && !said.contains("told to end"), "{server:?}, dry {dry}: {said}");
+            assert!(stand.events().is_empty(), "{server:?}, dry {dry}: no server was ended: {:?}", stand.events());
+        }
+    }
+    // What the window shows under the step is that line, in the ink of what is left to the person.
+    let host = host();
+    let mut stand = Stand::new(true);
+    stand.safe = true;
+    let ran = Runner::new(&host, &stand).step(at, &[]);
+    assert_eq!(ran.came, Came::Skipped, "{ran:?}");
+    assert!(ran.lines.last().is_some_and(|line| line.contains("--kill-server")), "{:?}", ran.lines);
+    // Anywhere else it is as it was: a server that runs is ended, and where none runs that is said.
+    let mut usual = Stand::new(true);
+    usual.server = Server::Running { panes: 2 };
+    assert_eq!(Runner::new(&host, &usual).step(at, &[]).came, Came::Done);
+    assert_eq!(usual.events(), ["end server"]);
+    let none = Stand::new(true);
+    assert_eq!(Runner::new(&host, &none).step(at, &[]).came, Came::Nothing);
 }
 
 #[test]

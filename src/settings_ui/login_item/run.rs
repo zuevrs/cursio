@@ -15,8 +15,13 @@
 //! without removing it, by a note of its own in `StartupApproved\Run`. A value that the person turned off there does not start the program, so the row says off
 //! (`RequiresApproval`, as a Mac says it when System Settings holds the item back), and the switch, pressed on, takes that note away with the write of the value:
 //! the person who presses the switch has asked for the program to start.
+//!
+//! A Remove of this install (`cursio uninstall`, and the sheet of Settings, About) switches the login item off as well, and there the value is no switch of the person's but the entry of whichever install
+//! wrote it last: a person who has two installs turns it on in the second one, and it then starts the launcher of the second. The Remove of the first takes the value away only while it starts the launcher
+//! of the first (`switch_off_if_ours`), reads it again at the moment of taking and not from a look that was made before the press, and leaves what it cannot read as its own (`starts`), saying so (`Whose`).
+//! The switch of the row on the General page is the person's own press on what the row shows, and is not held to this.
 
-use super::LoginItemStatus;
+use super::{LoginItemStatus, Whose};
 use std::path::Path;
 
 /// Where Windows reads what starts at sign-in, below `HKEY_CURRENT_USER`: the key of the person's own, which is the one that a program that is installed for one person writes.
@@ -70,6 +75,50 @@ pub(super) fn set_enabled(run: &mut dyn Run, launcher: Option<&Path>, enable: bo
         run.remove()?;
     }
     Ok(status(run, Some(launcher)))
+}
+
+/// Whether `command`, the text that the value holds, starts the launcher `launcher` and nothing besides it. Cursio writes the launcher in quotes (`command_for`), and the same file without them is as
+/// much this install's. The two places are read as Windows reads a place, with no regard to the case of a letter and with `/` for `\`. A value with a word after the program, one that names the
+/// launcher by a variable (`%LOCALAPPDATA%`) or by a short name, one whose quote is not closed and one that holds nothing are not read as this install's: what is not known to be this install's is another's.
+pub(super) fn starts(command: &str, launcher: &Path) -> bool {
+    let command = command.trim();
+    let program = match command.strip_prefix('"') {
+        Some(quoted) => match quoted.split_once('"') {
+            Some((program, "")) => program,
+            _ => return false,
+        },
+        None => command,
+    };
+    let place = |text: &str| text.trim().replace('/', "\\").to_lowercase();
+    let program = place(program);
+    !program.is_empty() && program == place(launcher.to_string_lossy().as_ref())
+}
+
+/// How the login item stands for a Remove of the install whose launcher is `launcher`: as `status` says where the value is this install's, where there is none and where the registry would not say, and
+/// `Another` where the value is there and starts something else. It reads and nothing else, and a Cursio that has no launcher makes no call (it cannot say what is its own).
+pub(super) fn whose(run: &dyn Run, launcher: Option<&Path>) -> Whose {
+    let Some(launcher) = launcher else { return Whose::This(LoginItemStatus::NotFound) };
+    match run.command() {
+        Ok(Some(command)) if !starts(&command, launcher) => Whose::Another,
+        _ => Whose::This(status(run, Some(launcher))),
+    }
+}
+
+/// What a Remove of the install whose launcher is `launcher` does with the login item: it takes the value away while the value starts that launcher, and in no other case. The value is read here, at the
+/// moment of taking, and what an earlier look said of it is not trusted: another install of the person's may have written its own launcher over it since (`Run::put` writes over whatever is there, and
+/// that entry is the other's), and then it is left as it is and `Another` says so. A value that is not there is gone already; one that the registry would not say is a failure, and nothing is taken.
+/// What stands afterwards is read back and not assumed. The registry has no call that takes a value only if it still holds what was read, so an install that wrote its launcher between the read and
+/// the taking, which are two calls of the system one after the other, is not seen.
+pub(super) fn switch_off_if_ours(run: &mut dyn Run, launcher: Option<&Path>) -> Result<Whose, String> {
+    let Some(launcher) = launcher else { return Ok(Whose::This(LoginItemStatus::NotFound)) };
+    match run.command()? {
+        None => Ok(Whose::This(LoginItemStatus::NotRegistered)),
+        Some(command) if starts(&command, launcher) => {
+            run.remove()?;
+            Ok(whose(run, Some(launcher)))
+        }
+        Some(_) => Ok(Whose::Another),
+    }
 }
 
 /// The registry of the person, by the calls of `advapi32`. Reads and writes the two keys that it was made for (`persons_own` makes it for the real ones), and the value of
@@ -378,6 +427,131 @@ mod tests {
         assert_eq!(set_enabled(&mut run, Some(&launcher), false), Err("the registry said no (access is denied)".to_string()));
         assert_eq!(set_enabled(&mut run, Some(&launcher), true), Err("the registry said no (access is denied)".to_string()));
         assert_eq!(run.ours(), Some(command_for(&launcher).as_str()), "what a refused call was to change is left as it was");
+    }
+
+    /// The launcher of a second install of the person's: another folder, the same file.
+    fn second_launcher() -> PathBuf {
+        Path::new("Programs").join("Cursio Second").join("cursio-launch.exe")
+    }
+
+    /// A registry that holds the value as it is written for `launcher`, and the entry of another program.
+    fn written_for(launcher: &Path) -> Memory {
+        let mut run = Memory::with_another_program();
+        run.values.push((VALUE.to_string(), command_for(launcher)));
+        run
+    }
+
+    #[test]
+    fn a_remove_takes_away_the_value_that_starts_the_launcher_of_this_install_and_nothing_else() {
+        let launcher = launcher();
+        let mut run = written_for(&launcher);
+        assert_eq!(whose(&run, Some(&launcher)), Whose::This(LoginItemStatus::Enabled), "the look before the press: it is this install's, and on");
+        assert_eq!(switch_off_if_ours(&mut run, Some(&launcher)), Ok(Whose::This(LoginItemStatus::NotRegistered)));
+        assert_eq!(run.ours(), None, "the value of this install is taken away");
+        assert_eq!(run.values, [("Other".to_string(), "\"C:\\Other\\other.exe\" --quiet".to_string())], "and the entry of another program is where it was");
+    }
+
+    #[test]
+    fn a_value_that_another_install_wrote_since_the_look_is_left_where_it_is_and_the_remove_says_so() {
+        let launcher = launcher();
+        let mut run = written_for(&launcher);
+        // The sheet looked: the value is this install's, and on.
+        assert_eq!(whose(&run, Some(&launcher)), Whose::This(LoginItemStatus::Enabled));
+        // The person turns Open at login on in a second install, whose switch writes its own launcher over the value.
+        let second = second_launcher();
+        run.put(&command_for(&second)).unwrap();
+        run.calls.borrow_mut().clear();
+        // The press: the value is read again, and it is the second install's.
+        assert_eq!(switch_off_if_ours(&mut run, Some(&launcher)), Ok(Whose::Another));
+        assert_eq!(run.ours(), Some(command_for(&second).as_str()), "the entry of the second install is left as it wrote it");
+        assert_eq!(run.calls(), ["command"], "the press read the value and took nothing away: {:?}", run.calls());
+        assert_eq!(whose(&run, Some(&launcher)), Whose::Another, "and a look at it now says so");
+    }
+
+    #[test]
+    fn a_value_that_is_not_known_to_start_this_installs_launcher_is_left_where_it_is() {
+        let launcher = launcher();
+        let own = command_for(&launcher);
+        let odd = [
+            ("the launcher of another install", command_for(&second_launcher())),
+            ("another program", "\"C:\\Other\\other.exe\" --quiet".to_string()),
+            ("a word after the program", format!("{own} --minimized")),
+            ("a quote that is not closed", format!("\"{}", launcher.display())),
+            ("a variable in the place", "%LOCALAPPDATA%\\Programs\\Cursio\\cursio-launch.exe".to_string()),
+            ("the name of the file alone", "cursio-launch.exe".to_string()),
+            ("another program of this install's folder", format!("\"{}\"", launcher.with_file_name("cursio.exe").display())),
+            ("the same file name in another folder", format!("\"{}\"", Path::new("Programs").join("Cursio").join("cursio-launch.exe").display())),
+            ("a way round that this does not resolve", format!("\"{}\"", Path::new("Programs").join("Cursio Install").join("..").join("Cursio Install").join("cursio-launch.exe").display())),
+            ("nothing", String::new()),
+            ("blanks", "   ".to_string()),
+            ("two quotes", "\"\"".to_string()),
+        ];
+        for (what, value) in odd {
+            let mut run = Memory::with_another_program();
+            run.values.push((VALUE.to_string(), value.clone()));
+            assert!(!starts(&value, &launcher), "{what}: {value:?}");
+            assert_eq!(whose(&run, Some(&launcher)), Whose::Another, "{what}: the look says it is not this install's");
+            assert_eq!(switch_off_if_ours(&mut run, Some(&launcher)), Ok(Whose::Another), "{what}");
+            assert_eq!(run.ours(), Some(value.as_str()), "{what}: it is left as it was");
+            assert!(!run.calls().iter().any(|call| call == "remove"), "{what}: nothing was taken away: {:?}", run.calls());
+        }
+    }
+
+    #[test]
+    fn what_the_switch_writes_is_read_back_as_this_installs_in_the_spellings_that_windows_reads_as_one_file() {
+        for launcher in [launcher(), PathBuf::from(r"C:\Users\Анна Ли\AppData\Local\Programs\Cursio Install\cursio-launch.exe")] {
+            let command = command_for(&launcher);
+            assert!(starts(&command, &launcher), "what the switch writes is this install's: {command}");
+            for spelled in [command.to_uppercase(), command.to_lowercase(), command.replace('\\', "/"), command.trim_matches('"').to_string(), format!("  {command}\t")] {
+                assert!(starts(&spelled, &launcher), "{spelled:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_value_that_the_person_turned_off_in_settings_is_this_installs_too_and_goes_with_it() {
+        let launcher = launcher();
+        let mut run = Memory { off: true, ..written_for(&launcher) };
+        assert_eq!(whose(&run, Some(&launcher)), Whose::This(LoginItemStatus::RequiresApproval));
+        assert_eq!(switch_off_if_ours(&mut run, Some(&launcher)), Ok(Whose::This(LoginItemStatus::NotRegistered)));
+        assert_eq!(run.ours(), None);
+    }
+
+    #[test]
+    fn a_registry_that_will_not_say_whose_the_value_is_is_a_failure_and_takes_nothing() {
+        let launcher = launcher();
+        let mut run = written_for(&launcher);
+        run.refuses = Some("the registry said no (access is denied)");
+        assert_eq!(whose(&run, Some(&launcher)), Whose::This(LoginItemStatus::Failed));
+        assert_eq!(switch_off_if_ours(&mut run, Some(&launcher)), Err("the registry said no (access is denied)".to_string()));
+        assert!(!run.calls().iter().any(|call| call == "remove"), "{:?}", run.calls());
+        run.refuses = None;
+        assert_eq!(run.ours(), Some(command_for(&launcher).as_str()), "what was there is left");
+    }
+
+    #[test]
+    fn a_value_that_is_not_there_is_off_already_and_a_cursio_with_no_launcher_reads_and_changes_nothing() {
+        let launcher = launcher();
+        let mut run = Memory::with_another_program();
+        assert_eq!(whose(&run, Some(&launcher)), Whose::This(LoginItemStatus::NotRegistered));
+        assert_eq!(switch_off_if_ours(&mut run, Some(&launcher)), Ok(Whose::This(LoginItemStatus::NotRegistered)));
+        assert_eq!(run.values.len(), 1, "the entry of another program is where it was");
+
+        let mut registry = written_for(&launcher);
+        assert_eq!(whose(&registry, None), Whose::This(LoginItemStatus::NotFound));
+        assert_eq!(switch_off_if_ours(&mut registry, None), Ok(Whose::This(LoginItemStatus::NotFound)));
+        assert!(registry.calls().is_empty(), "no call is made for a Cursio that cannot say what is its own: {:?}", registry.calls());
+        assert_eq!(registry.ours(), Some(command_for(&launcher).as_str()));
+    }
+
+    #[test]
+    fn the_switch_of_the_row_is_the_persons_own_press_and_still_takes_the_value_away_wherever_it_points() {
+        // The row shows on for a value of the name, whichever install wrote it, and the press that turns it off is the person's: only a Remove of an install asks whose the value is.
+        let launcher = launcher();
+        let mut run = written_for(&second_launcher());
+        assert_eq!(status(&run, Some(&launcher)), LoginItemStatus::Enabled);
+        assert_eq!(set_enabled(&mut run, Some(&launcher), false), Ok(LoginItemStatus::NotRegistered));
+        assert_eq!(run.ours(), None);
     }
 
     // The real registry is read, on keys that no one has, to see that its calls are declared as the system has them and that a key that is not there is an answer. It is never written to

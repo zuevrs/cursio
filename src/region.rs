@@ -328,8 +328,15 @@ pub const KEEP_BYTES: u64 = 200 << 20;
 /// Where the pictures are put. A place without spaces in its name, for the
 /// path to be typed as it is (the support directory of an app has one).
 pub fn directory() -> PathBuf {
-    if std::env::var_os("CURSIO_HOME").is_some() {
-        return crate::config::data_dir().join("points");
+    directory_in(std::env::var_os("CURSIO_HOME"))
+}
+
+/// `directory` for the home of Cursio that is given (`CURSIO_HOME`, or none where the person has not moved it). A card of what stays that is made in a pane of a safe start gives the home of the person's
+/// own Cursio that the window was told of, or none, whatever the environment of the pane says, so that it names the folder of the person's own pictures and not the one under the empty folder of that
+/// window (`uninstall::persons_folders`).
+pub fn directory_in(cursio_home: Option<std::ffi::OsString>) -> PathBuf {
+    if let Some(home) = cursio_home {
+        return PathBuf::from(home).join("points");
     }
     // With no `HOME` it is the password file's home, never `/tmp` (anyone's: `config::home_of`).
     let home = crate::config::home_of(crate::os_paths::home_var());
@@ -750,5 +757,11 @@ mod tests {
             let _ = std::fs::remove_file(&path);
             assert!(String::from_utf8_lossy(&said.stdout).contains("pixelWidth: 1"), "{said:?}");
         }
+    }
+
+    #[test]
+    fn the_pictures_are_under_the_home_that_is_given_and_not_under_the_one_that_the_environment_has() {
+        // A card made in a pane of a safe start is given the home of the person's own Cursio, and the environment of that pane has the folder of the window at `CURSIO_HOME`: the card names the first.
+        assert_eq!(directory_in(Some(std::ffi::OsString::from("/data/ann"))), PathBuf::from("/data/ann").join("points"));
     }
 }

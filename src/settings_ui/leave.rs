@@ -1051,7 +1051,8 @@ fn ahead_lines(ahead: &Ahead, at: usize) -> Vec<String> {
     } else if at == LOGIN_AT {
         match ahead.login {
             Login::On | Login::WaitingForApproval => vec![tr!("On now").to_string()],
-            Login::Off | Login::CannotTell | Login::NotHere => Vec::new(),
+            // A login item that is another install's is not on for this one to take away: the sheet does not say it is on, and the step says after the press that it was left.
+            Login::Off | Login::CannotTell | Login::Another | Login::NotHere => Vec::new(),
         }
     } else if at == SERVER_AT {
         match &ahead.server {

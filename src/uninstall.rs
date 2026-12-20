@@ -29,6 +29,8 @@ mod stays_tests;
 #[cfg(test)]
 mod steps_tests;
 #[cfg(test)]
+mod real_host_tests;
+#[cfg(test)]
 mod window_steps_tests;
 // What the last button of the sheet of a PC does with the program that is left: the uninstaller of Setup, or the folder to the Recycle Bin once the program has ended (`settings_ui/leave.rs`).
 #[cfg(any(feature = "gui", test))]
@@ -308,27 +310,83 @@ impl Host {
         let gathered = Gathered::of_this_app().with_own_path();
         let home = gathered.home.clone();
         let app = std::env::current_exe().ok().and_then(|exe| exe.ancestors().find(|folder| folder.extension().is_some_and(|ext| ext == "app")).map(Path::to_path_buf));
+        let cursio_home = std::env::var_os("CURSIO_HOME");
+        let (data, pictures_home) = persons_folders(cursio_home.clone(), crate::config::data_dir(), in_a_safe_start(), persons_home(), persons_data_dir);
         Host {
             gathered,
             disk: Box::new(RealDisk),
-            data: crate::config::data_dir(),
+            data,
             settings: crate::os_paths::config_dir().join("cursio"),
-            pane_bin: command_link::panes::bin_in(std::env::var_os("CURSIO_HOME").as_deref(), Some(&home)),
-            pictures: Self::pictures_here(),
+            // The folder of the panes' own link is the one that is on the PATH of this pane, whichever home it was given: the step of the link leaves it alone by that (`link_path`).
+            pane_bin: command_link::panes::bin_in(cursio_home.as_deref(), Some(&home)),
+            pictures: Self::pictures_here(pictures_home),
             app,
         }
     }
 
     #[cfg(feature = "gui")]
-    fn pictures_here() -> Option<PathBuf> {
-        Some(crate::region::directory())
+    fn pictures_here(cursio_home: Option<std::ffi::OsString>) -> Option<PathBuf> {
+        Some(crate::region::directory_in(cursio_home))
     }
 
     /// The headless build draws nothing on a screen, so it has no pictures.
     #[cfg(not(feature = "gui"))]
-    fn pictures_here() -> Option<PathBuf> {
+    fn pictures_here(_cursio_home: Option<std::ffi::OsString>) -> Option<PathBuf> {
         None
     }
+}
+
+/// The state folder, and the home that the pictures are found from, as a card of what stays names them. They are what the environment says (`CURSIO_HOME`, and `config::data_dir`, which it moves), except in a
+/// safe start (`recovery::safe`): its window and the panes of it have `CURSIO_HOME` at an empty folder of their own under the temporary folder, which goes with the window. A command typed in one of those panes
+/// would name that folder as the state that stays, with the line that deletes it, and say nothing of the person's history, layout and drafts, which stay where a Cursio of theirs keeps them: in the home that
+/// the safe start was told of (`persons_home`: the `CURSIO_HOME` of the Cursio that it was started from) and, where it was told of none, in the usual folder (`usual`).
+fn persons_folders(
+    cursio_home: Option<std::ffi::OsString>,
+    data: PathBuf,
+    safe: bool,
+    persons_home: Option<std::ffi::OsString>,
+    usual: impl FnOnce() -> PathBuf,
+) -> (PathBuf, Option<std::ffi::OsString>) {
+    match (safe, persons_home) {
+        (true, Some(home)) => (PathBuf::from(&home), Some(home)),
+        (true, None) => (usual(), None),
+        // Anywhere else it is what the environment says: a home that a program that is not in a safe start happens to be told of is not the person's.
+        (false, _) => (data, cursio_home),
+    }
+}
+
+/// Whether this program is the window of a safe start or runs in a pane of it. A build with no window has no safe start.
+#[cfg(feature = "gui")]
+fn in_a_safe_start() -> bool {
+    crate::recovery::in_a_safe_start()
+}
+
+#[cfg(not(feature = "gui"))]
+fn in_a_safe_start() -> bool {
+    false
+}
+
+/// The `CURSIO_HOME` of the person's own Cursio that this safe start was told of, if it is one and was told of one.
+#[cfg(feature = "gui")]
+fn persons_home() -> Option<std::ffi::OsString> {
+    crate::recovery::persons_home()
+}
+
+#[cfg(not(feature = "gui"))]
+fn persons_home() -> Option<std::ffi::OsString> {
+    None
+}
+
+/// The folder that a Cursio of the person's has for its state when it has no `CURSIO_HOME` of its own: where `config::data_dir` goes when `CURSIO_HOME` says nothing (`Places::keeps_apart` takes it to be the person's own).
+#[cfg(not(test))]
+fn persons_data_dir() -> PathBuf {
+    crate::os_paths::data_dir()
+}
+
+/// A test has no person's folder, and `os_paths::data_dir` is not there for it: none that a test builds asks it (`persons_folders` is given the folder by the test).
+#[cfg(test)]
+fn persons_data_dir() -> PathBuf {
+    crate::config::data_dir()
 }
 
 /// How the session server stands.
@@ -354,6 +412,10 @@ pub enum Login {
     /// The system does not say (Cursio is not run from an app in Applications).
     #[cfg(any(feature = "gui", test))]
     CannotTell,
+    /// There is a login item, and it starts something else than this install: another install of Cursio on the same PC, or an entry that this one cannot read as its own. It is not this
+    /// install's to take away, so a Remove of this one leaves it.
+    #[cfg(any(feature = "gui", test))]
+    Another,
     /// This build or this system has no login item.
     NotHere,
 }
@@ -369,6 +431,11 @@ pub trait Outside {
     fn end_server(&self) -> Result<(), String>;
     /// Whether this program runs in a pane of the server, which an end of the server would end with it.
     fn in_a_pane(&self) -> bool;
+    /// Whether this program is the window of a safe start or runs in a pane of it. That window keeps to an empty folder of its own, which has no session server, so the server of the person's own
+    /// Cursio is not where this program looks for one: the step of the server leaves it to the person and does not say that none runs. A stand-in that is not asked is in none.
+    fn in_a_safe_start(&self) -> bool {
+        false
+    }
     fn login_item(&self) -> Login;
     /// Switches the login item off, and says how it stands then.
     fn login_item_off(&self) -> Result<Login, String>;
@@ -426,6 +493,10 @@ impl Outside for Real {
         ["CURSIO_PANE", "CURSIO_SOCK"].iter().any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
     }
 
+    fn in_a_safe_start(&self) -> bool {
+        in_a_safe_start()
+    }
+
     #[cfg(feature = "gui")]
     fn login_item(&self) -> Login {
         // Only a Mac and a PC have the entry that the switch in Settings writes.
@@ -455,13 +526,14 @@ impl Outside for Real {
 }
 
 #[cfg(feature = "gui")]
-fn login_of(status: crate::settings_ui::login_item::LoginItemStatus) -> Login {
-    use crate::settings_ui::login_item::LoginItemStatus as Status;
-    match status {
-        Status::Enabled => Login::On,
-        Status::NotRegistered => Login::Off,
-        Status::RequiresApproval => Login::WaitingForApproval,
-        Status::NotFound | Status::Failed => Login::CannotTell,
+fn login_of(whose: crate::settings_ui::login_item::Whose) -> Login {
+    use crate::settings_ui::login_item::{LoginItemStatus as Status, Whose};
+    match whose {
+        Whose::Another => Login::Another,
+        Whose::This(Status::Enabled) => Login::On,
+        Whose::This(Status::NotRegistered) => Login::Off,
+        Whose::This(Status::RequiresApproval) => Login::WaitingForApproval,
+        Whose::This(Status::NotFound | Status::Failed) => Login::CannotTell,
     }
 }
 
@@ -604,6 +676,13 @@ fn the_command_link(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, S
 #[cfg(any(feature = "gui", test))]
 const SWITCH_OFF_BY_HAND: &str = if cfg!(windows) { "switch it off in Cursio's Settings, General" } else { "switch it off in System Settings, General, Login Items" };
 
+/// What is said of a login item that starts something else than this install: a Remove of this install leaves it, so it is said in the words of what stands and not of what would be done, and
+/// the same line serves the plan and the run. The switch of Settings turns off whatever the item starts, so the person who wants it off has the same way as for one that could not be read.
+#[cfg(any(feature = "gui", test))]
+fn login_is_anothers() -> String {
+    format!("Open Cursio at login starts something other than this install of Cursio (another install, perhaps), so it is left as it is. If you want it off, {SWITCH_OFF_BY_HAND}.")
+}
+
 fn the_login_item(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, String> {
     #[cfg(not(any(feature = "gui", test)))]
     let _ = dry;
@@ -611,6 +690,11 @@ fn the_login_item(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, Str
         Login::NotHere => {
             let _ = writeln!(out, "This build has no login item.");
             Ok(Told::Nothing)
+        }
+        #[cfg(any(feature = "gui", test))]
+        Login::Another => {
+            let _ = writeln!(out, "{}", login_is_anothers());
+            Ok(Told::Skipped)
         }
         #[cfg(any(feature = "gui", test))]
         Login::Off => {
@@ -633,12 +717,26 @@ fn the_login_item(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, Str
                 let _ = writeln!(out, "Switched Open Cursio at login off.");
                 Ok(Told::Done)
             }
+            // It was this install's when the step looked, and it was read again at the moment of taking: another install wrote it in between, so it is left.
+            Login::Another => {
+                let _ = writeln!(out, "{}", login_is_anothers());
+                Ok(Told::Skipped)
+            }
             _ => Err(format!("it is still on; {SWITCH_OFF_BY_HAND}")),
         },
     }
 }
 
+/// What is said where the server is not asked for because this is a safe start: its folder has none, and one that the person opened the usual way keeps its socket in their own folder, which this program does not
+/// open. The line is the plan's and the run's, and the window shows it under the step as it shows the other lines that leave a step to the person.
+const SERVER_IN_A_SAFE_START: &str = "This Cursio was started without plugins or your saved tabs. It keeps to a folder of its own and has no session server, so the server of a Cursio that you opened the usual way \
+     was not looked for. If one is open, quit it with Quit and End All Panes, or run `cursio --kill-server` in a terminal that is not in Cursio.";
+
 fn the_server(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, String> {
+    if ctx.outside.in_a_safe_start() {
+        let _ = writeln!(out, "{SERVER_IN_A_SAFE_START}");
+        return Ok(Told::Skipped);
+    }
     match ctx.outside.server() {
         Server::NotRunning => {
             let _ = writeln!(out, "No session server runs here.");

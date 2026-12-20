@@ -5,7 +5,8 @@
 //! scripted runs never register a login item on the machine they run on.
 //!
 //! Windows keeps it in one value of the person's own `Run` key (`run.rs`, `build300_win_long_tail_window_place`, item 3), written only when the person presses the
-//! switch of this row; the seam keeps the tests and the offscreen and scripted runs off it there too.
+//! switch of this row, or takes it away when the person removes this install (`switch_off`, and then only a value that starts the launcher of this install); the seam keeps
+//! the tests and the offscreen and scripted runs off it there too.
 
 use super::*;
 #[cfg(not(test))]
@@ -349,14 +350,48 @@ fn status_by(place: &std::path::Path, ask: impl FnOnce() -> LoginItemStatus + st
     crate::stuck_disk::within(place, crate::stuck_disk::PATIENCE_ASKED, ask).unwrap_or(kept)
 }
 
-/// How the login item stands, for `cursio uninstall`: what the row of Settings reads, through the same seam (so a test or an offscreen run reads the fake).
-pub(crate) fn status_now() -> LoginItemStatus {
-    current_status()
+/// Whose the login item is, as a Remove of this install asks it (`cursio uninstall` and the sheet of Settings, About).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Whose {
+    /// This install's, or no one's: it stands as the status says (off, or on, or waiting for the person's approval), and a Remove of this install may switch it off.
+    This(LoginItemStatus),
+    /// There is a value, and it starts something else than the launcher of this install: the launcher of another install of the person's, or an entry that this one cannot read as its own. A Remove of this
+    /// install leaves it as it is (`run::switch_off_if_ours`). Only on a PC do the installs of a person share one value under one name, and only there is this said.
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
+    Another,
 }
 
-/// Switches the login item off for `cursio uninstall`, as the switch of the row does, and says how it stands afterwards; an error is the words of the refusal.
-pub(crate) fn switch_off() -> Result<LoginItemStatus, String> {
-    (active_seam().set_enabled)(false)
+/// How the login item stands, for `cursio uninstall`: what the row of Settings reads, through the same seam (so a test or an offscreen run reads the fake). On a PC it also says whose the value is.
+pub(crate) fn status_now() -> Whose {
+    if fake_seam_in_use() { Whose::This(current_status()) } else { system_whose() }
+}
+
+/// Switches the login item off for `cursio uninstall` and says how it stands afterwards; an error is the words of the refusal. The switch of the row turns off whatever the row shows on; this one does
+/// not take what is not this install's (`Whose::Another`), and the value is read again at the moment of taking, not trusted from the look that the sheet made.
+pub(crate) fn switch_off() -> Result<Whose, String> {
+    if fake_seam_in_use() { (active_seam().set_enabled)(false).map(Whose::This) } else { system_switch_off() }
+}
+
+fn system_whose() -> Whose {
+    #[cfg(windows)]
+    {
+        run::whose(&run::Registry::persons_own(), launcher().as_deref())
+    }
+    #[cfg(not(windows))]
+    {
+        Whose::This(system_status())
+    }
+}
+
+fn system_switch_off() -> Result<Whose, String> {
+    #[cfg(windows)]
+    {
+        run::switch_off_if_ours(&mut run::Registry::persons_own(), launcher().as_deref())
+    }
+    #[cfg(not(windows))]
+    {
+        system_set_enabled(false).map(Whose::This)
+    }
 }
 
 pub(super) fn apply_login_item(enable: bool, seam: LoginItemSeam) -> LoginItemStatus {
