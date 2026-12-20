@@ -585,6 +585,18 @@ pub struct Transcript {
     /// What the user said, as the agent tells it again (see `Draw::Asked`): in pieces, until it is whole. Its id, its words and the files
     /// of its pictures.
     asked: Option<(Option<String>, String, Vec<String>)>,
+    /// Where each picture of that message came among its words, as the agent told it, where the agent keeps the order of the blocks it saved (`keeps_order`): how many bytes of words came
+    /// before it, and which of the files it is. `whole_asked` puts the labels back where the pictures stood (`inline_media::put_back`).
+    asked_pictures: Vec<(usize, usize)>,
+    /// How many bytes of the words of that message come before the end of the last of the person's own words: the lines that an adapter writes for a file that came along are no words
+    /// (`inline_media::is_file_text`).
+    asked_words_end: usize,
+    /// Each block of passages that this computer sent as chips (`cited::sent`) as it came: how many bytes of words and how many of those pictures were before it. The engine puts such a block right
+    /// after the pictures that stand in the words of its message, and the files that only came along after the block.
+    asked_blocks: Vec<(usize, usize)>,
+    /// Whether the agent that tells this transcript keeps the order of the blocks of a message as it saved them (`dialect::interleaves_media`). The engine says so before each piece of what the
+    /// user said, for the program of a session can change; a transcript that is read back or made by a test does not, and puts no picture back in the words of a message.
+    pub(super) keeps_order: bool,
     /// Whether the chunks of what the user said that this transcript was told are the replay of a saved session by an agent that writes a context of its own at the head of its sessions: that record
     /// was among them (`VendorAcpQuirks::is_replay_preamble`, which Gemini CLI's card says). That program tells each record of a session as ONE chunk and gives none an id, so after it a chunk with no id
     /// is a message of its own and not the next piece of the one before.
@@ -1770,7 +1782,12 @@ impl Transcript {
         let picture = content.is_some_and(|content| text(content, "type") == Some("image"));
         let room = self.asked.as_ref().map_or(0, |(_, _, files)| files.len()) < MOST_ASKED_PICTURES;
         if picture && room && let Some(file) = content.and_then(kept_picture).and_then(|path| path.to_str().map(str::to_string)) {
-            self.asked.get_or_insert((id, String::new(), Vec::new())).2.push(file);
+            let (_, said, files) = self.asked.get_or_insert((id, String::new(), Vec::new()));
+            files.push(file);
+            // Where an agent keeps the order of the blocks, the words that came before this one are where it stood among them.
+            if self.keeps_order {
+                self.asked_pictures.push((said.len(), files.len() - 1));
+            }
             return draws;
         }
         let piece = if picture && !room { "[image]".to_string() } else { block_text(content) };
@@ -1785,7 +1802,11 @@ impl Transcript {
         let mut chips = Vec::new();
         if words && let Some(back) = crate::cited::sent::restore(&piece, &crate::chat::context_dir()) {
             if back.words.trim().is_empty() {
-                add_files(&mut self.asked.get_or_insert((id, String::new(), Vec::new())).2, back.files);
+                let (_, said, files) = self.asked.get_or_insert((id, String::new(), Vec::new()));
+                add_files(files, back.files);
+                if self.keeps_order {
+                    self.asked_blocks.push((said.len(), self.asked_pictures.len()));
+                }
                 return draws;
             }
             piece = back.words;
@@ -1841,11 +1862,16 @@ impl Transcript {
             upto -= 1;
         }
         said.push_str(&piece[..upto]);
+        // Where the person's own words end: a line that an adapter wrote for a file that came along is not among them (`inline_media::is_file_text`).
+        if words && !piece.trim().is_empty() && !crate::inline_media::is_file_text(&piece) {
+            self.asked_words_end = said.len();
+        }
         draws
     }
 
     /// What the user said, as far as it was told, as one message.
     pub fn whole_asked(&mut self) -> Vec<Draw> {
+        let (stood, words_end, blocks) = (std::mem::take(&mut self.asked_pictures), std::mem::take(&mut self.asked_words_end), std::mem::take(&mut self.asked_blocks));
         match self.asked.take() {
             Some((_, said, mut files)) if !said.trim().is_empty() || !files.is_empty() => {
                 // A block that was told in pieces, so that no one chunk held all of it, is the chips again as well (`user_chunk`): the files that a chunk gave already are not given twice.
@@ -1863,6 +1889,9 @@ impl Transcript {
                     let context = crate::chat::context_dir();
                     files.sort_by_key(|file| crate::cited::is_file(file, &context));
                 }
+                // An agent that keeps the order of the blocks it saved told the pictures where they stood among the words (`Engine::blocks_of` cut the words at their labels), with no label of any: each
+                // picture that the words or a block of passages after it place goes back to the paragraph it was in, and a picture whose place the record does not tell stays a file of the message.
+                let said = crate::inline_media::put_back(&said, &stood, words_end, &blocks, files.len()).unwrap_or(said);
                 // A new turn begins: drop ended tools from prior turns so a long session replay
                 // does not hit the per-turn MOST_TOOLS cap across the whole conversation.
                 self.tools.retain(|_, tool| !tool.ended);

@@ -12,6 +12,8 @@
 //!   agent the labels stay in the words and the files follow, in the order that the labels count.
 //! - `back_to_draft` is the way back, for a message that is taken back to be changed.
 //! - `in_order` counts the labels again for a message whose paragraphs changed places while its words were edited, so that each picture stays with the paragraph it stood in.
+//! - `put_back` writes the labels again into the words of a message that an agent told from its record of it, where that agent keeps the order of the blocks: each picture goes back to the
+//!   paragraph it stood in, and a picture whose place the record does not tell stays a file of the message.
 //! - `Anchors` keeps where a picture that is still on its way is to go, through whatever is typed meanwhile.
 
 use std::ops::Range;
@@ -274,6 +276,54 @@ pub fn in_order(text: &str, files: &[String]) -> Option<Said> {
     let mut ordered: Vec<String> = named.iter().map(|file| files[*file].clone()).collect();
     ordered.extend(files.iter().enumerate().filter(|(file, _)| !named.contains(file)).map(|(_, path)| path.clone()));
     Some(Said { text: out, files: ordered, placed: named.len() })
+}
+
+/// Whether a piece of text that an agent tells of a message is what its adapter writes for a file that came along (the link `[@name](file:///path)`, the text of the file under its
+/// address `<context ref="...">`, or the link and the text together), and so is no word of the person's: a picture that only such text follows has no words after it.
+pub fn is_file_text(piece: &str) -> bool {
+    let piece = piece.trim();
+    let link = |part: &str| part.starts_with("[@") && part.contains("](") && part.ends_with(')') && !part.contains('\n');
+    let context = |part: &str| part.starts_with("<context ref=\"") && part.ends_with("</context>");
+    match piece.split_once('\n') {
+        Some((head, rest)) if link(head) => context(rest.trim_start()),
+        _ => link(piece) || context(piece),
+    }
+}
+
+/// The words of a message that an agent which keeps the order of the blocks it was given (`dialect::interleaves_media`) told again from the record that it kept, with the label of each picture put
+/// back where the picture stood among them. `stood` has the pictures in the order they came: how many bytes of `words` came before each and which of the message's `files` it is (from 0, in the order
+/// the files came, the label counts from 1). `words_end` is how many bytes of `words` come before the last of the person's own words (`is_file_text` is none). `blocks` has each block of passages that was
+/// sent from this computer (`cited::sent`) as it came: how many bytes of `words` and how many of the pictures came before it. The engine puts such a block right after the pictures that stand in the
+/// words of its message, and the files that only came along after the block, so that a block is where a picture is told to have stood or to have come along.
+///
+/// A picture stood in the words where words come after it, or where a block comes after it with no word between. A picture that comes right after a block, before any word, came along and is a file
+/// of the message, whatever words follow. A picture that comes last, with neither, may as well have been attached after the words as placed at their end, and it stays a file: where the record
+/// does not tell, nothing is said. (Two messages that were sent as one request, the first with a file attached and no passages, cannot be told from one message with the picture in its words:
+/// the blocks are the same, and the picture is put where the words of the second begin.) None where nothing is put back: the words hold labels of their own, no picture stood in them, or the places do
+/// not go (one before the place of the picture before it, one inside a letter, a file that goes back, one that the message does not have).
+pub fn put_back(words: &str, stood: &[(usize, usize)], words_end: usize, blocks: &[(usize, usize)], files: usize) -> Option<String> {
+    if stood.is_empty() || !labels(words).is_empty() {
+        return None;
+    }
+    let mut out = String::with_capacity(words.len() + 16 * stood.len());
+    let (mut at, mut next, mut put) = (0, 0, 0);
+    for (n, &(offset, file)) in stood.iter().enumerate() {
+        let at_block = |came_before: bool| blocks.iter().any(|&(spot, pictures)| spot == offset && (pictures <= n) == came_before);
+        if at_block(true) || (offset >= words_end && !at_block(false)) {
+            continue;
+        }
+        if file < next || file >= files || offset < at || !words.is_char_boundary(offset) {
+            return None;
+        }
+        out.push_str(&words[at..offset]);
+        out.push_str(&label(file + 1));
+        (at, next, put) = (offset, file + 1, put + 1);
+    }
+    if put == 0 {
+        return None;
+    }
+    out.push_str(&words[at..]);
+    Some(out)
 }
 
 /// A message taken back into the field: the words with a chip's words in the place of each label, and where the chips stand.
@@ -591,6 +641,75 @@ mod tests {
         assert_eq!(back.places.iter().map(|place| place.path.as_str()).collect::<Vec<_>>(), ["/b.png", "/a.png"], "the picture of the first paragraph is the one that stood in it");
         // Said again from the field it is the same words and the same files.
         assert_eq!(said(&back.text, &back.places, &put.files), put);
+    }
+
+    #[test]
+    fn words_told_again_get_a_label_at_each_picture_that_words_come_after() {
+        // What the prompt of `Now:`, a picture, `Wanted:`, a picture and `Which?` tells again: the pieces of words run together, and each picture knows how much of them came before it.
+        let told = "Now:\n\n\n\nWanted:\n\n\n\nWhich?";
+        let put = put_back(told, &[(6, 0), (17, 1)], told.len(), &[], 2).unwrap();
+        assert_eq!(put, "Now:\n\n[Attachment 1]\n\nWanted:\n\n[Attachment 2]\n\nWhich?");
+        // The labels count the files as the words say them, so that said again they are the message that was sent.
+        let back = back_to_draft(&put, &files(&["/a.png", "/b.png", "/p.json"]));
+        assert_eq!(back.places.iter().map(|place| place.path.as_str()).collect::<Vec<_>>(), ["/a.png", "/b.png"]);
+        // A picture before the first word and two pictures in one place keep the order they came in.
+        assert_eq!(put_back("go", &[(0, 0), (0, 1)], 2, &[], 2).as_deref(), Some("[Attachment 1][Attachment 2]go"));
+    }
+
+    #[test]
+    fn a_picture_that_comes_last_is_only_put_back_where_the_passages_that_came_after_it_say_it_stood() {
+        let told = "Look at this: ";
+        // No word after it and no passages: it may as well have been attached after the words. Nothing is said.
+        assert_eq!(put_back(told, &[(14, 0)], 14, &[], 1), None);
+        // The passages were sent after the pictures that stand in the words, so a picture right before them stood there.
+        assert_eq!(put_back(told, &[(14, 0)], 14, &[(14, 1)], 1).as_deref(), Some("Look at this: [Attachment 1]"));
+        // A picture right after the passages is one that came along.
+        assert_eq!(put_back("Look", &[(4, 0), (4, 1)], 4, &[(4, 1)], 2).as_deref(), Some("Look[Attachment 1]"));
+        // Words that follow only some of the pictures put back those.
+        assert_eq!(put_back("a b", &[(1, 0), (3, 1)], 3, &[], 2).as_deref(), Some("a[Attachment 1] b"));
+    }
+
+    #[test]
+    fn two_messages_that_were_told_as_one_have_each_picture_in_its_paragraph_by_the_number_of_its_file() {
+        // `Now:`, a picture, its passages, `Wanted:`, a picture, its passages: the files are the pictures and the chips of the passages, in the order they came in.
+        let told = "Now:\n\nWanted:\n\n";
+        assert_eq!(put_back(told, &[(6, 0), (15, 2)], 15, &[(6, 1), (15, 2)], 4).as_deref(), Some("Now:\n\n[Attachment 1]Wanted:\n\n[Attachment 3]"));
+        // A file that came along with the first message, right after its passages, is not put back though words follow it. The picture of the second message is.
+        assert_eq!(put_back(told, &[(6, 0), (6, 2), (15, 3)], 15, &[(6, 1), (15, 3)], 5).as_deref(), Some("Now:\n\n[Attachment 1]Wanted:\n\n[Attachment 4]"));
+        // Taken back to the field, each picture is the chip of its paragraph, and said again the passages follow the pictures, as `said` puts the files of any field.
+        let put = put_back(told, &[(6, 0), (15, 2)], 15, &[(6, 1), (15, 2)], 4).unwrap();
+        let all = files(&["/a.png", "/one.json", "/b.png", "/two.json"]);
+        let back = back_to_draft(&put, &all);
+        assert_eq!(back.places.iter().map(|place| place.path.as_str()).collect::<Vec<_>>(), ["/a.png", "/b.png"]);
+        assert_eq!(said(&back.text, &back.places, &all[..]).files, files(&["/a.png", "/b.png", "/one.json", "/two.json"]));
+    }
+
+    #[test]
+    fn nothing_is_put_back_where_the_words_or_the_places_do_not_say_where_it_was() {
+        // Words that hold a label of their own are not guessed at, and no picture is no label.
+        assert_eq!(put_back("see [Attachment 1] and go", &[(4, 0)], 25, &[], 1), None);
+        assert_eq!(put_back("words", &[], 5, &[(5, 0)], 1), None);
+        // A place that goes back, a file that goes back, a file that is not there, a place inside a letter.
+        assert_eq!(put_back("one two", &[(4, 0), (2, 1)], 7, &[], 2), None);
+        assert_eq!(put_back("one two", &[(2, 1), (3, 0)], 7, &[], 2), None);
+        assert_eq!(put_back("one two", &[(2, 0)], 7, &[], 0), None);
+        assert_eq!(put_back("a\u{e9}b", &[(2, 0)], 4, &[], 1), None);
+        // A place that is past the words is no place.
+        assert_eq!(put_back("one", &[(9, 0)], 12, &[], 1), None);
+    }
+
+    #[test]
+    fn the_text_an_adapter_writes_for_a_file_that_came_along_is_no_word_of_the_person() {
+        for piece in [
+            "[@notes.txt](file:///work/notes.txt)",
+            "\n<context ref=\"file:///work/notes.txt\">\nthe notes\n</context>",
+            "[@notes.txt](file:///work/notes.txt)\n<context ref=\"file:///work/notes.txt\">\nthe notes\n</context>",
+        ] {
+            assert!(is_file_text(piece), "{piece}");
+        }
+        for piece in ["Which?", "", "  ", "see [@notes.txt](file:///work/notes.txt) now", "[Attachment 1]", "[notes.txt]", "<context>x</context>", "[@a](b)\nand words"] {
+            assert!(!is_file_text(piece), "{piece}");
+        }
     }
 
     #[test]

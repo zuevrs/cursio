@@ -969,6 +969,10 @@ impl Engine {
         }
         // Only the plan that an agent tells with the ACP `plan` update is kept from shrinking while it works (`plan_hold`).
         self.plan_hold.mark_plan_update(text(update, "sessionUpdate") == Some("plan"));
+        // An agent that tells the blocks of a message in the order it saved them lets the transcript put the pictures back in the paragraphs they stood in (`Transcript::whole_asked`).
+        if text(update, "sessionUpdate") == Some("user_message_chunk") {
+            self.transcript.keeps_order = dialect::interleaves_media(&self.opts.command);
+        }
         for mut draw in self.transcript.update(update) {
             self.helper_card_told(&mut draw, fact.as_deref());
             self.show(draw, out);

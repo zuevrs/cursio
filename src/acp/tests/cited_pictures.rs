@@ -11,6 +11,8 @@ use super::*;
 use crate::cited::{self, Whose};
 use crate::inline_media::{self, Place};
 
+mod replay;
+
 /// What the messages of these tests are made of: two pictures (of one name, in two folders), two passages with a comment each and the chips of their files.
 struct Fixture {
     dir: PathBuf,
