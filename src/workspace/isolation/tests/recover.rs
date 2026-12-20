@@ -12,8 +12,10 @@ use crate::worktree::halt::held::{checked_in, found_in};
 /// The first message of the Thread, as its field holds it.
 const WORDS: &str = "fix the build";
 
-/// The field of the Thread in `pane` holds `text`, as typing leaves it.
-fn write(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, text: &str) {
+/// The field of the Thread in `pane` holds `text`, as typing leaves it, and nothing is let run yet. A Thread that asks the window to look at its folder when it is drawn has it looked at as soon as
+/// anything runs, and the Threads of a window that is opened again hold their words from the moment that they are made (a Thread restores its draft then): where a test sets the words of several
+/// Threads, each is `put` before any is let run, so that the first look finds them all (`write` lets it run).
+fn put(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, text: &str) {
     let (_, handle, workspace) = scene;
     handle
         .update(cx, |_, window, cx| {
@@ -21,6 +23,11 @@ fn write(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, text: &str) {
             chat.update(cx, |chat, cx| chat.composer.update(cx, |input, cx| input.set_value(text, window, cx)));
         })
         .expect("the window is open");
+}
+
+/// The field of the Thread in `pane` holds `text`, as typing leaves it, and what the window had in hand runs.
+fn write(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, text: &str) {
+    put(cx, scene, pane, text);
     cx.run_until_parked();
 }
 
@@ -43,6 +50,15 @@ fn begin_again(cx: &mut TestAppContext, before: Scene, app: &Path, tasks: &Path,
 /// How many records of held makings the project at `app` has in git's folders for its Worktrees.
 fn records(app: &Path) -> usize {
     found_in(app).len()
+}
+
+/// A person switches the Worktree that was left to a branch of their own, as they would in a terminal of theirs. The `post-checkout` hook of the project fails on purpose (`git_resume::failing_hook`):
+/// git gives the status of a hook as the status of a switch, so the switch would be reported as failed, and the hook would write a second line in the record that the test reads to see that the
+/// making ran it only once. The switch is made where git is told of a folder of hooks that holds none.
+fn switch_without_hooks(dir: &Path, worktree: &Path, branch: &str) {
+    let none = dir.join("no-hooks");
+    std::fs::create_dir_all(&none).expect("a folder that holds no hook");
+    git(worktree, &["-c", &format!("core.hooksPath={}", none.display()), "switch", "-q", "-c", branch]);
 }
 
 /// Whether `done` comes true, within a little while: what a press lets go of is taken away from the disk by a look that is asked within a blink.
@@ -304,11 +320,12 @@ fn a_making_found_again_and_the_making_of_another_thread_go_on_side_by_side_each
     let (dir, app, tasks, first, folder) = held_once(cx, "recover-side", 91, &command);
     drop(first);
     super::super::halt::begin_again();
-    // The window is opened again with two Threads: the one in front holds other words, and the one beside it the words of the making that was held.
+    // The window is opened again with two Threads: the one in front holds other words, and the one beside it the words of the making that was held. Both hold them from the first, as the Threads
+    // of a window do that restores what its fields held (`put`, not `write`): the look at the folder, which the Threads ask for when they are drawn, is not to be over before the second is written.
     let second = scene_of(cx, &[92, 93], &app, &tasks);
     config_says(cx, &second, &command);
-    write(cx, &second, 92, "the other thing");
-    write(cx, &second, 93, WORDS);
+    put(cx, &second, 92, "the other thing");
+    put(cx, &second, 93, WORDS);
     ask(cx, &second, 92, IsolationChoice::Look);
     ask(cx, &second, 93, IsolationChoice::Look);
     assert!(held(cx, &second, 92).is_none() && held(cx, &second, 93).is_some(), "the making is held for the Thread that holds its words, whichever Thread is in front");
@@ -372,7 +389,7 @@ fn a_making_that_git_stopped_on_is_refused_where_the_worktree_it_left_has_moved_
     let Some(_) = first_press(cx, &first, 97, "recover-git-moved") else { return };
     let left = worktree_of(&app);
     // A person has worked in the Worktree that was left, on another branch.
-    git(&left, &["switch", "-q", "-c", "elsewhere"]);
+    switch_without_hooks(&dir, &left, "elsewhere");
 
     let second = begin_again(cx, first, &app, &tasks, 98, "", WORDS);
     let halt = stopped(cx, &second, 98).expect("held again, with the reason on the card");
