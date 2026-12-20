@@ -3,14 +3,16 @@
 //! Undo can take back are left as they were, a Cancel that comes after finds nothing to cancel, and a line that is picked again is an asking of its own. Where two plugins have a line out in one Thread,
 //! the one that goes takes only its own: the asking or the card of the other, its yes and the rewrite that Undo can take back are whole, an asking that a newer line took the place of is not heard again
 //! for the going of either, and the Thread's own question (a permission that the agent asks) keeps the place over the field through all of it, and gives it back to the card of the plugin that stayed.
-//! What goes along with the draft (the chip in its words, a quote, a file) and what Cursio itself said (a red note) are the person's and the window's, not the plugin's: the last test gives the plugin up
-//! and its answer comes late, while all of them stand, and none is touched.
+//! What goes along with the draft (the chip in its words, a quote, a file) and what Cursio itself said (a red note) are the person's and the window's, not the plugin's: the last two tests give the plugin up
+//! and its answer comes late, while all of them stand, and none is touched. In the last, the selection of the words moves as well, and the Thread says one thing: the going of the plugin
+//! where it went before its answer came, and the move of the selection where the answer came first.
 //! No plugin runs here: the answers are made by hand, which is all that the Thread ever sees of one.
 
-use super::format_keys::{say, selected_words, undo, words};
+use super::format_keys::{say, select, selected_words, undo, words};
 use super::plugin_acts::{Heard, chips, describe, draw, hear, message_line, quiet_notes, rewrite_line, say_yes, window};
 use super::plugin_acts_late::{ask_for, attached, cite_by_the_bar, kinds, marks, put_on, put_on_a_terminal_quote, put_the_chip_in};
 use super::*;
+use crate::plugin_action::bind::Stale;
 use crate::plugin_host::actions::{OnDraft, OnMessage, Target};
 use crate::plugin_message::Role;
 use serde_json::json;
@@ -523,4 +525,84 @@ fn a_plugin_that_goes_after_a_cancel_leaves_the_draft_its_chip_the_quotes_the_fi
     assert_eq!(held(cx), at_first, "one Undo puts the words and the chip back, and every quote, file and note is still there");
     assert_eq!(heard.borrow().new_threads, ["Task: do it"], "nothing more was made in a new Thread");
     assert!(said_so().is_empty(), "nothing was sent");
+}
+
+#[gpui_kit::test]
+fn a_plugin_that_goes_before_its_answer_is_said_and_a_selection_that_moved_is_not_and_the_other_way_round_with_the_quote_the_file_and_the_red_note_standing(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("plugin-withdrawn-moved");
+    let (_guard, handle, view, heard) = draft_window(cx, "alpha beta gamma", 6..10);
+    let (_planner_on, notes_on) = switches(cx, &view);
+    put_on(cx, &view, "withdrawn-moved-file.txt");
+    cite_by_the_bar(cx, handle, &view, "Answer 0.");
+    // Cursio itself says that something went wrong: the words are the window's own.
+    program_says(cx, handle, &view, vec![Event::Note { text: "Could not save the file".into(), bad: true }]);
+
+    // All that is the person's or the window's: the words, the file and the quote that go along, and the red note.
+    let held = |cx: &mut TestAppContext| (words(&view, cx), attached(cx, &view), kinds(cx, &view), warnings(cx, &view));
+    let at_first = held(cx);
+    assert_eq!(at_first.2, [None, Some(context::Kind::Citation)], "a file and a quote go along");
+    assert_eq!(at_first.3, ["Could not save the file"], "the note is the window's");
+    // How often the going of a plugin and the move of the selection were said.
+    let said = |cx: &mut TestAppContext| {
+        let quiet = quiet_notes(cx, &view);
+        let times = |why: Stale| quiet.iter().filter(|note| note.contains(&why.words())).count();
+        (times(Stale::Plugin), times(Stale::Selection))
+    };
+    assert_eq!(said(cx), (0, 0), "nothing was said yet");
+
+    // The selection moves while the selected words are asked for, and then the plugin goes before it answers: the asking is put away with the line about the plugin, and what it answers late finds nobody, so
+    // the move is not said.
+    let ask = ask_selected(cx, &view, &heard);
+    assert_eq!(ask.argument["text"], "beta", "only the selected words are given");
+    cx.update(|cx| select(&view, 0..5, cx));
+    notes_on.set(false);
+    assert!(withdraw(cx, &view, &["notes"]), "the plugin went, so the asking was put away");
+    assert!(!hear(cx, &view, ask.ticket, Ok(json!("BETA!"))), "the answer that comes after finds nobody");
+    draw(cx, handle);
+    assert!(describe(cx, &view).is_empty(), "and makes no card");
+    assert_eq!(said(cx), (1, 0), "the going is said, and the move of the selection is not");
+    assert_eq!(held(cx), at_first, "the words, the file, the quote and the red note are as they were");
+    assert_eq!(field_now(cx, &view), ("alpha beta gamma".to_string(), "alpha".to_string()), "the words are selected where the person put the selection");
+
+    // The plugin is back and the new selection is asked for. The selection moves again, and the answer comes while the plugin still stands: the move is said, and the plugin that goes after that has nothing
+    // out, so it says nothing more.
+    notes_on.set(true);
+    let ask = ask_selected(cx, &view, &heard);
+    assert_eq!(ask.argument["text"], "alpha", "the words that are selected now are given");
+    cx.update(|cx| select(&view, 6..10, cx));
+    assert!(hear(cx, &view, ask.ticket, Ok(json!("ALPHA"))), "the answer is this Thread's");
+    draw(cx, handle);
+    assert!(describe(cx, &view).is_empty(), "no card for words that are not the ones that were selected");
+    notes_on.set(false);
+    assert!(!withdraw(cx, &view, &["notes"]), "nothing of the plugin that went is out");
+    assert_eq!(said(cx), (1, 1), "the move of the selection is said once, and the going adds nothing");
+    assert_eq!(held(cx), at_first, "the words, the file, the quote and the red note are as they were");
+
+    // The plugin is back once more, and goes first: the going is said again for this asking, and the selection that moves after it is not, for its answer finds nobody.
+    notes_on.set(true);
+    let ask = ask_selected(cx, &view, &heard);
+    assert_eq!(ask.argument["text"], "beta");
+    notes_on.set(false);
+    assert!(withdraw(cx, &view, &["notes"]), "the plugin went, so the asking was put away");
+    cx.update(|cx| select(&view, 0..5, cx));
+    assert!(!hear(cx, &view, ask.ticket, Ok(json!("BETA!"))), "the answer that comes after finds nobody");
+    draw(cx, handle);
+    assert!(describe(cx, &view).is_empty(), "and makes no card");
+    assert_eq!(said(cx), (2, 1), "the going is said for this asking, and the move of the selection is not");
+    assert_eq!(held(cx), at_first, "the words, the file, the quote and the red note are as they were");
+
+    // The plugin is back for good and the words that are selected now are asked for afresh: what it makes replaces those words alone, and one Undo takes it back, with the file, the quote and the note where they were.
+    notes_on.set(true);
+    let ask = ask_selected(cx, &view, &heard);
+    assert_eq!(ask.argument["text"], "alpha");
+    assert!(hear(cx, &view, ask.ticket, Ok(json!("ALPHA"))), "the answer is this Thread's");
+    draw(cx, handle);
+    say_yes(cx, handle);
+    assert_eq!(words(&view, cx), "ALPHA beta gamma", "only the selected words were replaced");
+    let after = held(cx);
+    assert_eq!((&after.1, &after.2, &after.3), (&at_first.1, &at_first.2, &at_first.3), "the yes touched no file, no quote and no red note");
+    undo(cx, handle);
+    assert_eq!(held(cx), at_first, "one Undo puts the words back, and the file, the quote and the note are still there");
+    assert_eq!(said(cx), (2, 1), "and nothing more was said");
+    assert!(heard.borrow().new_threads.is_empty() && said_so().is_empty(), "nothing was made in a new Thread and nothing was sent");
 }
