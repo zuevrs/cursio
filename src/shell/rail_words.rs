@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::rail::words::{Typed, typed_for};
+use crate::workspace::notify_actions::Declined;
 
 impl Shell {
     /// What typed words are on the card of `key` now: read from the card's own menu and the queue's ask for the pane, as the card read them to offer its field.
@@ -20,13 +21,27 @@ impl Shell {
         }
     }
 
+    /// Whether the card of `key` still shows the ask that the queue holds for its pane. The queue is put in order on its own as well (an answer from a banner, the quick entry opening) and the open
+    /// card is drawn again a moment after (`keep_card_current`): words that are sent in that moment were written beside the question that the card showed, and not the one that has come since,
+    /// and they would be the answer to a question that was not read. A reply that comes from no card of this agent (a script) has nothing that was shown to be held against.
+    fn card_shows_the_ask(&self, key: &rail::Key, cx: &App) -> bool {
+        let shown = self.rail.state.read(cx).card.as_ref().filter(|card| &card.agent.key == key).map(|card| card.stack.ask.clone());
+        shown.is_none_or(|shown| shown == self.asks.of_pane(key).map(|waiting| waiting.id.clone()))
+    }
+
     /// The words typed on the card of the agent at `key` on this computer are sent. They go once, as what they are for the agent (a message, or the answer it asks in words); where they are
-    /// words at a choice, where the Thread or the program does not take them, or where the ask was answered a moment ago, nothing is sent and the person has them back with the reason.
+    /// words at a choice, where the Thread or the program does not take them, or where the ask was answered or replaced a moment ago, nothing is sent and the person has them back with the reason.
     pub(super) fn rail_reply(&mut self, key: &rail::Key, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(workspace) = self.workspace_of(&key.0) else {
             self.give_words_back(key, text, tr!("That agent is not there any more").to_string(), window, cx);
             return;
         };
+        // The card is drawn again with what is asked now when the words come back, and the next press is for that.
+        if !self.card_shows_the_ask(key, cx) {
+            let why = if self.asks.of_pane(key).is_some() { Declined::Changed } else { Declined::Gone };
+            self.give_words_back(key, text, why.words().to_string(), window, cx);
+            return;
+        }
         let typed = self.typed_on_card(key, cx);
         let asked = self.asked_of(key);
         match workspace.update(cx, |workspace, cx| workspace.say_card_words(key.1, text, typed, asked, cx)) {

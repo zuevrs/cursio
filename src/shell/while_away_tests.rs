@@ -414,8 +414,8 @@ fn a_press_on_a_row_whose_thread_moved_on_after_it_was_drawn_does_nothing_and_sa
     open_list(cx, &o);
     let drawn = card_of(cx, &o).expect("the card is open").runs[0].run;
 
-    // The Thread asks something before the card was drawn again: the row that the person presses is not the row of the Thread any more.
-    says(cx, &o, pane, AgentState::Working, "");
+    // The Thread asks something before the card was drawn again: the row that the person presses is not the row of the Thread any more. It is not sent back to work first: a Thread at work
+    // is nothing to tell, so the list is empty for that moment, and a list with nothing in it puts its card away (`refresh_rail`): the press would be for a card that is not there.
     asks(cx, &o, pane, 1);
     assert!(waits(cx, &o, pane));
     press(cx, &o, RailEvent::ReadRun((None, AWAY), drawn));

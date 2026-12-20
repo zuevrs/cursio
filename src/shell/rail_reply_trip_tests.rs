@@ -14,6 +14,7 @@ use crate::rail_ui::{offered, replies};
 use crate::session::Session;
 use crate::terminal::TerminalEvent;
 use crate::theme::Appearance;
+use crate::while_away::AWAY;
 use crate::wire::{AgentState, PaneStatus};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, MouseButton, TestAppContext, px};
@@ -96,6 +97,27 @@ fn asks_which(id: u64, free: bool) -> Vec<Event> {
         offers: vec!["Postgres".into(), "SQLite".into()],
         shape: Shape { free: free.then(|| "Other".to_string()), ..Shape::default() },
     }]
+}
+
+/// The agent asks something that wants words: no choice is offered, so the card has nothing to tell this question from the next but the queue's name for it.
+fn asks_name(id: u64) -> Vec<Event> {
+    vec![Event::Ask { id, what: AskKind::Question, title: "Which name?".into(), details: Vec::new(), offers: Vec::new(), shape: Shape::default() }]
+}
+
+/// The Thread in `pane` asks which name, as its question `id`, and the server says that it waits.
+fn asks_for_a_name(cx: &mut TestAppContext, o: &Opened, pane: u32, id: u64) {
+    hear(cx, o, pane, asks_name(id));
+    says(cx, o, pane, AgentState::Waiting, "Which name?");
+    sync(cx, o);
+}
+
+/// The Thread in `pane` has its question `answered` answered in its own field and asks again, in the same words, as its question `id`.
+fn asks_again(cx: &mut TestAppContext, o: &Opened, pane: u32, answered: u64, id: u64) {
+    let mut events = vec![Event::Answered { id: answered, label: None, ok: true }];
+    events.extend(asks_name(id));
+    hear(cx, o, pane, events);
+    sync(cx, o);
+    refresh(cx, o);
 }
 
 /// The pane is made in a tab called `tab` (what the rail says the project is), and its program tells these.
@@ -337,6 +359,40 @@ fn open_card_of(cx: &mut TestAppContext, o: &Opened) -> Option<rail::Key> {
     o.shell.read_with(cx, |shell, _| shell.rail_card.clone())
 }
 
+/// The ask that the open card shows as its own, in the queue's name for it.
+fn ask_shown(cx: &mut TestAppContext, o: &Opened) -> Option<crate::waiting::Id> {
+    card_of(cx, o).and_then(|card| card.stack.ask)
+}
+
+/// The card is as it was drawn before the queue came to hold the ask that it holds now: it shows `ask` as its own. This is the moment between the queue being put in order (an answer from a
+/// banner, the quick entry opening) and the open card being drawn again, which the next look at the rail ends.
+fn drawn_for(cx: &mut TestAppContext, o: &Opened, ask: Option<crate::waiting::Id>) {
+    o.shell.update(cx, |shell, cx| {
+        shell.rail.state.update(cx, |state, _| {
+            if let Some(card) = state.card.as_mut() {
+                card.stack.ask = ask;
+            }
+        })
+    });
+}
+
+/// The person asks for the list of what happened while the window was away, as the palette row does.
+fn open_list(cx: &mut TestAppContext, o: &Opened) {
+    o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.show_while_away(window, cx))).expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// The panes of the rows that the list has now, in its order.
+fn listed(cx: &mut TestAppContext, o: &Opened) -> Vec<u32> {
+    o.shell.read_with(cx, |shell, cx| shell.away_list(cx).items.iter().map(|item| item.key.1).collect())
+}
+
+/// The number that the row of the Thread in `pane` has on the list now, which is what a press on the row says.
+fn row_of(cx: &mut TestAppContext, o: &Opened, pane: u32) -> u64 {
+    let rows = o.shell.read_with(cx, |shell, cx| shell.away_list(cx).items.iter().map(|item| (item.key.1, item.row.run)).collect::<Vec<_>>());
+    rows.iter().find(|(thread, _)| *thread == pane).map(|(_, run)| *run).unwrap_or_else(|| panic!("no row for pane {pane}; rows are of {rows:?}"))
+}
+
 #[gpui_kit::test]
 fn a_reply_begun_on_one_card_survives_a_choice_on_another_and_a_late_error_and_goes_on_into_its_own_thread_unsent(cx: &mut TestAppContext) {
     fresh();
@@ -576,4 +632,108 @@ fn words_written_to_an_agent_of_another_computer_that_could_not_be_sent_are_kept
     press(cx, &o, RailEvent::Undo);
     assert!(card_of(cx, &o).is_some_and(|card| card.pending.is_none()), "the note is put away");
     assert!(field_has_words(cx, &o), "the field has the words again");
+}
+
+#[gpui_kit::test]
+fn words_written_for_a_question_are_held_when_its_thread_asks_again_in_the_same_words_and_go_once_to_that_thread_when_sent_again(cx: &mut TestAppContext) {
+    fresh();
+    let _link = crate::terminal::pretend_link_up();
+    let o = opened(cx, 0.0);
+    // Two Threads in tabs of one name ask for a name in the same words, with no choice on either: only the pane and the number of the question tell them apart.
+    begin(cx, &o, FIRST, "main", told(FIRST));
+    begin(cx, &o, SECOND, "main", told(SECOND));
+    asks_for_a_name(cx, &o, FIRST, 11);
+    asks_for_a_name(cx, &o, SECOND, 21);
+    show(cx, &o, FIRST);
+    let first_ask = ask_shown(cx, &o).expect("the card of a Thread that asks knows which ask it shows");
+    type_on_card(cx, &o, "Ada");
+
+    // The first Thread has its question answered in its own field and asks again in the same words, with the answer half written: the words are for the question before.
+    asks_again(cx, &o, FIRST, 11, 12);
+    assert_ne!(ask_shown(cx, &o), Some(first_ask), "the card is drawn for the question that is asked now");
+    click(cx, &o, "rail-send");
+    assert!(said_to(cx, &o, FIRST).is_empty() && said_to(cx, &o, SECOND).is_empty(), "the words were for the question before: {:?} {:?}", said_to(cx, &o, FIRST), said_to(cx, &o, SECOND));
+    assert!(field_has_words(cx, &o), "the first press is let go of and the words are still in the field");
+    assert_eq!(kept(cx, &o, FIRST).as_deref(), Some("Ada"));
+    assert!(waits(cx, &o, FIRST) && waits(cx, &o, SECOND), "both questions are still open");
+
+    // The next press is the person's, who has seen the question that is asked now: the words go once, as the answer to it, and to the Thread of the same name that did not ask it nothing goes.
+    click(cx, &o, "rail-send");
+    assert_eq!(said_to(cx, &o, FIRST), vec![Input::Reply { ask: 12, text: "Ada".into() }]);
+    assert!(said_to(cx, &o, SECOND).is_empty(), "nothing was said to the other Thread of the same name: {:?}", said_to(cx, &o, SECOND));
+    assert!(!waits(cx, &o, FIRST) && waits(cx, &o, SECOND), "the question that was answered is answered, and the other still waits for its own answer");
+    assert_eq!(refused(cx, &o), None, "{:?}", refused(cx, &o));
+}
+
+#[gpui_kit::test]
+fn words_sent_before_the_card_is_drawn_for_the_question_that_replaced_theirs_are_given_back_and_go_to_it_when_sent_again(cx: &mut TestAppContext) {
+    fresh();
+    let _link = crate::terminal::pretend_link_up();
+    let o = opened(cx, 0.0);
+    begin(cx, &o, FIRST, "main", told(FIRST));
+    begin(cx, &o, SECOND, "main", told(SECOND));
+    asks_for_a_name(cx, &o, FIRST, 11);
+    asks_for_a_name(cx, &o, SECOND, 21);
+    show(cx, &o, FIRST);
+    let before = ask_shown(cx, &o);
+    type_on_card(cx, &o, "Ada");
+
+    // The queue holds the question that is asked now and the open card has not been drawn again: it shows what the words were written beside, which is not asked any more.
+    asks_again(cx, &o, FIRST, 11, 12);
+    drawn_for(cx, &o, before.clone());
+    click(cx, &o, "rail-send");
+    assert!(said_to(cx, &o, FIRST).is_empty() && said_to(cx, &o, SECOND).is_empty(), "the words were for the question before: {:?} {:?}", said_to(cx, &o, FIRST), said_to(cx, &o, SECOND));
+    assert!(voice(cx, &o).is_some(), "the person is told that they were not sent");
+    assert!(waits(cx, &o, FIRST) && waits(cx, &o, SECOND), "the questions that are asked are still open");
+    assert_ne!(ask_shown(cx, &o), before, "the card is drawn again with what is asked now");
+    assert!(field_has_words(cx, &o), "and the words are in its field again, as they were written");
+    assert_eq!(kept(cx, &o, FIRST).as_deref(), Some("Ada"));
+
+    // The person has seen the question that is asked now: the next press sends them, once, to it.
+    click(cx, &o, "rail-send");
+    assert_eq!(said_to(cx, &o, FIRST), vec![Input::Reply { ask: 12, text: "Ada".into() }]);
+    assert!(said_to(cx, &o, SECOND).is_empty() && waits(cx, &o, SECOND), "the other Thread of the same name has nothing said to it and still waits");
+}
+
+#[gpui_kit::test]
+fn words_left_on_the_card_of_a_row_of_the_list_of_what_was_missed_stay_with_their_thread_and_its_row_goes_when_the_question_is_answered_elsewhere(cx: &mut TestAppContext) {
+    fresh();
+    let _link = crate::terminal::pretend_link_up();
+    let o = opened(cx, 0.0);
+    // Two Threads in tabs of one name wait for a name while the window is away, and the two rows of the list read alike.
+    begin(cx, &o, FIRST, "main", told(FIRST));
+    begin(cx, &o, SECOND, "main", told(SECOND));
+    asks_for_a_name(cx, &o, FIRST, 11);
+    asks_for_a_name(cx, &o, SECOND, 21);
+    open_list(cx, &o);
+    assert_eq!(open_card_of(cx, &o), Some((None, AWAY)));
+    assert_eq!(card_of(cx, &o).map(|card| card.runs.len()), Some(2), "a row for each Thread, though they are called alike");
+
+    // The row of the second is pressed: its card is open, and the words begun on it are its own, whichever row was drawn first.
+    let row = row_of(cx, &o, SECOND);
+    press(cx, &o, RailEvent::OpenRun((None, AWAY), row));
+    assert_eq!(open_card_of(cx, &o), Some((None, SECOND)), "the row opened the card of the Thread that it is of");
+    type_on_card(cx, &o, "blue");
+
+    // The list is asked for again before the words are sent: they wait where they were begun, and nothing has gone to either Thread.
+    open_list(cx, &o);
+    assert_eq!(open_card_of(cx, &o), Some((None, AWAY)));
+    assert_eq!(kept(cx, &o, SECOND).as_deref(), Some("blue"), "the words are kept for the Thread that they were begun for");
+    assert_eq!(kept(cx, &o, FIRST), None, "and are no part of the other's reply");
+    assert!(said_to(cx, &o, FIRST).is_empty() && said_to(cx, &o, SECOND).is_empty(), "nothing is sent by going back to the list: {:?} {:?}", said_to(cx, &o, FIRST), said_to(cx, &o, SECOND));
+
+    // The question of the second is answered in its own field while the list is open: the next list is made without it, and the card of the list is drawn again without its row.
+    hear(cx, &o, SECOND, vec![Event::Answered { id: 21, label: None, ok: true }]);
+    sync(cx, &o);
+    refresh(cx, &o);
+    assert_eq!(listed(cx, &o), vec![FIRST], "a question that was answered elsewhere is not on the list");
+    assert_eq!(card_of(cx, &o).map(|card| card.runs.len()), Some(1), "and its row is not on the card that is open");
+    assert_eq!(open_card_of(cx, &o), Some((None, AWAY)), "the card of the list stays, for the question that is left");
+
+    // The card of the second, opened from its tile, has the words that were begun for it, and nothing was sent to either Thread.
+    press(cx, &o, RailEvent::Pick((None, SECOND)));
+    assert_eq!(open_card_of(cx, &o), Some((None, SECOND)));
+    assert!(field_has_words(cx, &o), "its field has them");
+    assert!(said_to(cx, &o, FIRST).is_empty() && said_to(cx, &o, SECOND).is_empty(), "{:?} {:?}", said_to(cx, &o, FIRST), said_to(cx, &o, SECOND));
+    assert!(waits(cx, &o, FIRST), "the other Thread still waits for its own answer");
 }

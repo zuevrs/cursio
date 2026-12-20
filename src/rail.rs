@@ -1497,6 +1497,10 @@ impl Tally {
     pub fn of(agents: &[Agent]) -> Tally {
         let mut tally = Tally::default();
         for agent in agents {
+            // The entry of the list of what happened while away stands for Threads that are counted on their own: it is counted as none of them.
+            if agent.key.1 == crate::while_away::AWAY {
+                continue;
+            }
             if agent.is_muted() {
                 tally.idle += 1;
                 continue;
@@ -1614,6 +1618,9 @@ pub struct Stack {
     pub others: Vec<Queued>,
     /// The place of the card's own ask in the queue, and how many ask in all: `(2, 3)` is "2 of 3". None when it does not ask.
     pub place: Option<(usize, usize)>,
+    /// The queue's name for the card's own ask (`waiting::Id`): what tells it from the next question of the same agent, which may be asked in the same words and with the same choices
+    /// (or none, where it takes words only). Words that are written on the card are for the ask that stood then. None when it does not ask.
+    pub ask: Option<crate::waiting::Id>,
 }
 
 /// How many of the other asks the card lists, and how tall a line of them is: the one height of a row of a list in a card (`KID_ROW`, `anatomy::ROW`).
@@ -1624,6 +1631,7 @@ pub const STACK_ROW: f64 = KID_ROW;
 pub fn stack_of(queue: &crate::waiting::Queue, own: &Key) -> Stack {
     let all = queue.ordered();
     let place = all.iter().position(|waiting| &waiting.key == own).map(|at| (at + 1, all.len()));
+    let ask = all.iter().find(|waiting| &waiting.key == own).map(|waiting| waiting.id.clone());
     let others = all
         .iter()
         .filter(|waiting| &waiting.key != own)
@@ -1633,7 +1641,7 @@ pub fn stack_of(queue: &crate::waiting::Queue, own: &Key) -> Stack {
             Queued { key: waiting.key.clone(), kind: waiting.kind, who: who.join(" \u{b7} "), title: waiting.title.clone() }
         })
         .collect();
-    Stack { others, place }
+    Stack { others, place, ask }
 }
 
 /// How tall what the card says of the queue is: a title, and a line for each ask it lists and for the ones it does not.
@@ -4750,6 +4758,13 @@ The folder is /tmp \u{b7} not a banner
     }
 
     #[test]
+    fn the_entry_of_the_list_of_what_was_missed_is_counted_as_none_of_the_agents() {
+        let list = Agent { key: (None, crate::while_away::AWAY), ..agent(0, Look::Idle) };
+        let working = agent(1, Look::Working);
+        assert_eq!(Tally::of(&[list, working.clone()]), Tally::of(&[working]), "its Threads are counted, once, and it adds none of its own");
+    }
+
+    #[test]
     fn an_answer_on_its_way_to_another_computer_says_so_and_a_failed_one_says_why() {
         let sent = |stage: Stage| Pending {
             key: (Some("devbox".to_string()), 4),
@@ -4992,6 +5007,10 @@ The folder is /tmp \u{b7} not a banner
         // The card of an agent that does not ask lists all of them, and is not in the queue.
         let outside = stack_of(&queue, &(None, 9));
         assert_eq!((outside.place, outside.others.len()), (None, 3));
+        // The card knows its own ask by the queue's name for it, which is not another agent's; an agent that does not ask has none.
+        let own = queue.of_pane(&(None, 2)).map(|waiting| waiting.id.clone());
+        assert!(own.is_some() && stack.ask == own && stack_of(&queue, &(None, 3)).ask != own, "{:?}", stack.ask);
+        assert_eq!(outside.ask, None);
         // A step goes along the queue, and stops at its ends, where the rail's own order goes on.
         let order: Vec<Key> = queue.ordered().iter().map(|waiting| waiting.key.clone()).collect();
         assert_eq!(step_queue(&order, &(None, 3), 1), Some((None, 2)));

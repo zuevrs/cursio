@@ -71,6 +71,26 @@ fn wanting_words(pane: u32, question: &str) -> Card {
     card
 }
 
+/// The queue's names for two asks, which are two: each is the ask of an agent of its own.
+fn two_asks() -> (crate::waiting::Id, crate::waiting::Id) {
+    use crate::waiting::{Item, Kind as AskKind, Queue, Route, Source};
+    let ask = |pane: u32| {
+        let key: Key = (None, pane);
+        Item::new(key.clone(), Source::Status, AskKind::Question, "Which name?", Route::Keys { pane: key })
+    };
+    let mut queue = Queue::default();
+    let _ = queue.sync(vec![ask(1), ask(2)], std::time::Instant::now());
+    let id = |pane: u32| queue.of_pane(&(None, pane)).map(|waiting| waiting.id.clone()).expect("the ask is in the queue");
+    (id(1), id(2))
+}
+
+/// A card of the agent in `pane` that asks `question` in words only, with no choices to draw, as the queue knows the ask by `ask`.
+fn asking_in_words(pane: u32, question: &str, ask: &crate::waiting::Id) -> Card {
+    let mut card = plain_card(Agent { message: Some(question.into()), ..agent(pane, Look::Waiting) });
+    card.stack.ask = Some(ask.clone());
+    card
+}
+
 /// A press on the middle of what was drawn under `name`, with no pointer movement and no frame before it: what a click is that comes before the card has been drawn again.
 fn press_at(window: &mut Window, cx: &mut App, name: &str) {
     use gpui_kit::InputEvent as _;
@@ -175,6 +195,88 @@ fn words_for_the_question_that_still_stands_are_sent_by_the_first_press(cx: &mut
     show(cx, &scene, Some(asked));
     send(cx, &scene);
     assert_eq!(replies_sent(&heard), vec![((None, 1), "Ada".to_string())]);
+}
+
+#[gpui_kit::test]
+fn words_written_for_a_question_that_takes_words_only_are_not_sent_to_the_one_asked_in_its_place(cx: &mut TestAppContext) {
+    let _turn = one_at_a_time();
+    fresh();
+    let (before, after) = two_asks();
+    // Asked in the same words, with no choices on either: the card has nothing to tell the one from the other but the queue's name for the ask.
+    let (first, second) = (asking_in_words(1, "Which name?", &before), asking_in_words(1, "Which name?", &after));
+    let scene = scene(cx, &first.agent, vec![first.agent.clone()]);
+    let heard = listen(cx, &scene);
+    show(cx, &scene, Some(first));
+    type_in(cx, &scene, "Ada");
+
+    // The agent asks again, in the same words, while they are being written: the first press is let go of, and the words stay in the field.
+    show(cx, &scene, Some(second));
+    send(cx, &scene);
+    assert!(replies_sent(&heard).is_empty(), "the words were for the question before: {:?}", heard.borrow());
+    assert_eq!(said(cx, &scene), "Ada", "and they are still in the field");
+
+    // The next press is the person's, who has seen the question that is asked now.
+    send(cx, &scene);
+    assert_eq!(replies_sent(&heard), vec![((None, 1), "Ada".to_string())]);
+    assert_eq!(said(cx, &scene), "", "the field is emptied as it sends");
+}
+
+#[gpui_kit::test]
+fn words_for_the_same_ask_drawn_again_in_other_words_are_sent_by_the_first_press(cx: &mut TestAppContext) {
+    let _turn = one_at_a_time();
+    fresh();
+    let (ask, _) = two_asks();
+    let (asked, again) = (asking_in_words(1, "Which name?", &ask), asking_in_words(1, "Which name, please?", &ask));
+    let scene = scene(cx, &asked.agent, vec![asked.agent.clone()]);
+    let heard = listen(cx, &scene);
+    show(cx, &scene, Some(asked));
+    type_in(cx, &scene, "Ada");
+    // The ask is the queue's one still: what the agent said of it was reworded, and the person has no other question to answer.
+    show(cx, &scene, Some(again));
+    send(cx, &scene);
+    assert_eq!(replies_sent(&heard), vec![((None, 1), "Ada".to_string())]);
+}
+
+#[gpui_kit::test]
+fn words_begun_where_nothing_was_asked_are_not_sent_as_the_answer_to_a_question_that_comes(cx: &mut TestAppContext) {
+    let _turn = one_at_a_time();
+    fresh();
+    let (ask, _) = two_asks();
+    let quiet = plain_card(agent(1, Look::Done));
+    let scene = scene(cx, &quiet.agent, vec![quiet.agent.clone()]);
+    let heard = listen(cx, &scene);
+    show(cx, &scene, Some(quiet));
+    type_in(cx, &scene, "use the small model");
+
+    // The agent asks something in words before they are sent: they were not written for it, and are not its answer until the person has seen it beside them.
+    show(cx, &scene, Some(asking_in_words(1, "Which name?", &ask)));
+    send(cx, &scene);
+    assert!(replies_sent(&heard).is_empty(), "words that were begun for nothing were sent as the answer: {:?}", heard.borrow());
+    assert_eq!(said(cx, &scene), "use the small model");
+    send(cx, &scene);
+    assert_eq!(replies_sent(&heard), vec![((None, 1), "use the small model".to_string())]);
+}
+
+#[gpui_kit::test]
+fn words_that_come_back_with_a_card_are_held_to_what_that_card_asks_and_not_to_the_card_that_left(cx: &mut TestAppContext) {
+    let _turn = one_at_a_time();
+    fresh();
+    let (one, two) = two_asks();
+    let (first, second) = (asking_in_words(1, "Which name?", &one), asking_in_words(2, "Which colour?", &two));
+    let scene = scene(cx, &first.agent, vec![first.agent.clone(), second.agent.clone()]);
+    let heard = listen(cx, &scene);
+
+    // A reply is begun for the second agent and left, another for the first, and the card goes back to the second, whose words are in the field in place of the first's.
+    show(cx, &scene, Some(second.clone()));
+    type_in(cx, &scene, "blue");
+    show(cx, &scene, Some(first));
+    type_in(cx, &scene, "Ada");
+    show(cx, &scene, Some(second));
+    assert_eq!(said(cx, &scene), "blue");
+
+    // They are the reply to what the card asks as they come back, which the person sees beside them: the question of the card that left is none of theirs.
+    send(cx, &scene);
+    assert_eq!(replies_sent(&heard), vec![((None, 2), "blue".to_string())]);
 }
 
 #[gpui_kit::test]

@@ -1166,9 +1166,9 @@ pub struct CardView {
     /// Whose reply the field holds now (`replies::field_target`): none while it is for an answer of the user's own, or while the card shows no field. What the field holds is
     /// read before it is changed (`turn_field`), and kept for this agent, so that a card that goes to another agent's, or shuts, takes nothing with it.
     field_of: Option<Target>,
-    /// What the card asked when the words in its field were begun: none while the field is empty, and `Some(None)` where no question stood on the card. Words that were written for one
-    /// question are not sent as the answer to another (`send`): the agent may have gone on to its next while they were being written.
-    written_against: Option<Option<crate::menu::Menu>>,
+    /// What the card asked when the words in its field were begun: none while the field is empty. Words that were written for one question are not sent as the answer to another (`send`): the
+    /// agent may have gone on to its next while they were being written.
+    written_against: Option<Asked>,
     /// The card that was drawn last, and how much of it showed: what a hand-over fades out when the card goes to another agent's (`rail::hand_over`). Kept only where cards are handed over.
     shown: Option<(Card, f32)>,
     /// The card that stood, and since when it goes, while the card of another agent comes in its place: what is drawn until it is gone, and how much of it showed when it began to go.
@@ -1287,7 +1287,13 @@ impl CardView {
         self.field_of = to;
         match turn {
             Turn::Stay => {}
-            Turn::Set(reply) => self.field.update(cx, |field, cx| field.restore(reply.text(), reply.caret(), window, cx)),
+            Turn::Set(reply) => {
+                // Words that come back were written for the question that stood on another card, or when this one was left: they are bound to what this card asks as they return, which is
+                // what the person sees them beside, and not to what the card that was in the field a moment ago asked.
+                self.written_against = None;
+                self.field.update(cx, |field, cx| field.restore(reply.text(), reply.caret(), window, cx));
+                self.keep_reply(cx);
+            }
             Turn::Clear => self.field.update(cx, |field, cx| field.clear(window, cx)),
         }
     }
@@ -1319,9 +1325,11 @@ impl CardView {
         }
     }
 
-    /// What the card of the agent asks now, as it stands in the state.
-    fn question_now(&self, cx: &App) -> Option<crate::menu::Menu> {
-        self.state.read(cx).card.as_ref().and_then(|card| card.menu.clone())
+    /// What the card of the agent asks now, as it stands in the state: the choices it draws and the queue's name for its ask.
+    fn question_now(&self, cx: &App) -> Asked {
+        let state = self.state.read(cx);
+        let card = state.card.as_ref();
+        Asked { menu: card.and_then(|card| card.menu.clone()), ask: card.and_then(|card| card.stack.ask.clone()) }
     }
 
     /// The card of the agent with `key` is to be shown. Where cards are handed over (a window that the system moves, and motion wanted) the card that is drawn goes first and this one comes after,
@@ -1505,10 +1513,11 @@ impl CardView {
         if text.is_empty() {
             return;
         }
-        // The agent went on to another question while the words were being written: they are for the one that stood then, and are not sent as the answer to this. They stay in the
-        // field, and the card shows what it asks now; the next press sends them to it, as the person has seen it.
+        // The agent went on to another question while the words were being written (or asked its own after they were begun): they are for the one that stood then, and are not sent as the
+        // answer to this, though it be asked in the same words and with the same choices, or with none. They stay in the field, and the card shows what it asks now; the next press sends
+        // them to it, as the person has seen it.
         let now = self.question_now(cx);
-        let stale = self.written_against.as_ref().is_some_and(|then| !same_question(then.as_ref(), now.as_ref()));
+        let stale = self.written_against.as_ref().is_some_and(|then| !then.is_still(&now));
         if stale {
             self.written_against = Some(now);
             cx.notify();
@@ -1864,6 +1873,22 @@ fn same_ask(drawn: &crate::menu::Menu, now: Option<&crate::menu::Menu>) -> bool 
             && drawn.options.len() == now.options.len()
             && drawn.options.iter().zip(&now.options).all(|(one, other)| words(one) == words(other))
     })
+}
+
+/// What a card asks, as far as words that are written on it can be held to it: the choices it draws, and the queue's name for the ask (`rail::Stack::ask`). A question that takes words only
+/// draws no choices, and the one that comes after it may be asked in the same words, so the choices alone cannot tell the two apart.
+#[derive(Clone, Debug, PartialEq)]
+struct Asked {
+    menu: Option<crate::menu::Menu>,
+    ask: Option<crate::waiting::Id>,
+}
+
+impl Asked {
+    /// Whether the card asks now what it asked then: the same ask of the queue, drawing the same choices (`same_question`). Where the queue knows no ask of the card, as it does not for a
+    /// question that is only read off a screen, the choices are all there is to tell by.
+    fn is_still(&self, now: &Asked) -> bool {
+        self.ask == now.ask && same_question(self.menu.as_ref(), now.menu.as_ref())
+    }
 }
 
 /// The answers the agent offers, a row for each. What is being held for this agent is shown made, and the others step
