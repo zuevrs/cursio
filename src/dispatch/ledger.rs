@@ -10,6 +10,8 @@
 //!   waiting, because nothing was sent.
 //! - A place is counted for as long as an assignment may be using it: reserved, sent, started and not known to be over, or held for the person (`Unknown`). A Computer that does not say how its
 //!   panes stand keeps every started worker counted.
+//! - What a Computer said of its Threads at work is true of the moment it was asked: a place held, a start on its way, or a worker that began after that look is counted with it (`judged`), so
+//!   that two requests that come together do not both take the last place of a Computer that is at its limit.
 //! - A file of a newer build, or one that cannot be read, is left as it is and nothing is written over it.
 
 use super::drive::Sent;
@@ -424,12 +426,41 @@ impl Ledger {
                 reasons.push((name.map(str::to_string), Why::Unsaid { what: "anything: it was not asked".to_string() }));
                 continue;
             };
-            match judge(target, facts, &item.need, self.ours_on(name, Some(&item.id)), inputs.now) {
+            match self.judged(target, facts, item, name, inputs.now) {
                 Verdict::Fits { folder } => return (Vec::new(), Some((name.map(str::to_string), folder))),
                 Verdict::Not(why) => reasons.push((name.map(str::to_string), why)),
             }
         }
         (reasons, None)
+    }
+
+    /// Whether `item` fits `computer` (none: this one), as it said of itself in `facts`, with the starts that this ledger made there since it was asked counted among its Threads at work: what it
+    /// said was true when it said it, and the work that was sent after that is not in it. Without them, work that comes while another start is on its way, or that waits in the same pass, finds the
+    /// last place of a Computer that is at its limit free again and is sent there too.
+    fn judged(&self, target: Target<'_>, facts: &Facts, item: &Assignment, computer: Option<&str>, now: u64) -> Verdict {
+        let ours = self.ours_on(computer, Some(&item.id));
+        let unseen = self.unseen_on(computer, &item.id, facts.at);
+        if unseen == 0 {
+            return judge(target, facts, &item.need, ours, now);
+        }
+        let mut counted = facts.clone();
+        counted.working = counted.working.map(|working| working.saturating_add(unseen));
+        judge(target, &counted, &item.need, ours, now)
+    }
+
+    /// How many workers of the assignments other than `apart` are on `computer` that a Computer which was asked at `asked` cannot have counted among its Threads at work: a place that is held, a start
+    /// that is sent and not answered, and a worker that began at or after that look. A Thread takes a place there when its turn begins, which is later than its start, so these are the ones that the
+    /// ledger knows to be missing from what the Computer said; it does not guess at the ones that began before.
+    fn unseen_on(&self, computer: Option<&str>, apart: &str, asked: u64) -> u32 {
+        self.items
+            .iter()
+            .filter(|item| item.id != apart)
+            .filter(|item| match &item.state {
+                State::Reserved { computer: there, .. } | State::Sent { computer: there, .. } => same_computer(there.as_deref(), computer),
+                State::Started { computer: there, at, .. } => *at >= asked && same_computer(there.as_deref(), computer),
+                _ => false,
+            })
+            .count() as u32
     }
 
     /// Looks again at the place that is held for `id`, with what its Computer says now and what the person allows now: the start is only sent when it still fits. `inputs.looks` is what the caller
@@ -450,7 +481,7 @@ impl Ledger {
         } else {
             match self.target_of(computer.as_deref(), inputs.allowed) {
                 None => Verdict::Not(Why::NotAllowed),
-                Some(target) => judge(target, facts, &item.need, self.ours_on(computer.as_deref(), Some(&item.id)), inputs.now),
+                Some(target) => self.judged(target, facts, item, computer.as_deref(), inputs.now),
             }
         };
         let item = &mut self.items[at];

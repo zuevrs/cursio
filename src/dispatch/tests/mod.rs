@@ -5,6 +5,7 @@
 mod allowance_rename;
 mod claim_identity;
 mod closed;
+mod competing;
 mod freed;
 mod hosts;
 mod judging;
