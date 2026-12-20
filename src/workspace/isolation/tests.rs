@@ -448,3 +448,5 @@ mod git_stop;
 mod git_resume;
 #[cfg(unix)]
 mod recover;
+#[cfg(unix)]
+mod restart_process;

@@ -48,7 +48,7 @@ fn begin_again(cx: &mut TestAppContext, before: Scene, app: &Path, tasks: &Path,
 }
 
 /// How many records of held makings the project at `app` has in git's folders for its Worktrees.
-fn records(app: &Path) -> usize {
+pub(super) fn records(app: &Path) -> usize {
     found_in(app).len()
 }
 
@@ -62,7 +62,7 @@ fn switch_without_hooks(dir: &Path, worktree: &Path, branch: &str) {
 }
 
 /// Whether `done` comes true, within a little while: what a press lets go of is taken away from the disk by a look that is asked within a blink.
-fn soon(mut done: impl FnMut() -> bool) -> bool {
+pub(super) fn soon(mut done: impl FnMut() -> bool) -> bool {
     let until = std::time::Instant::now() + crate::testkit::slack_for(std::time::Duration::from_secs(5));
     while std::time::Instant::now() < until {
         if done() {

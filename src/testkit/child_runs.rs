@@ -28,10 +28,10 @@ pub const AGENT_VARIABLES: [&str; 12] = [
     "CURSIO_CONFIG",
 ];
 
-/// Runs the test with the whole path `test` again, alone, as a child process of this test binary with `folder` for its folder (`child_folder`),
-/// `HOME` at `home`, none of the variables that agents read, and the ones that the test names. Panics, with what the child printed, when it did
-/// not pass: the test that is run says `if let Some(folder) = child_folder() { ...; return; }` first.
-pub fn run_child_with(test: &str, folder: &Path, home: &Path, envs: &[(&str, &Path)]) {
+/// The command that runs the test with the whole path `test` again, alone, as a child process of this test binary with `folder` for its folder
+/// (`child_folder`), `HOME` at `home`, none of the variables that agents read, and the ones that the test names. `run_child_with` runs it and waits;
+/// a test that must end the child itself, as a crash would, starts it from here.
+pub fn child_command(test: &str, folder: &Path, home: &Path, envs: &[(&str, &Path)]) -> std::process::Command {
     let exe = std::env::current_exe().expect("the test binary");
     let mut command = std::process::Command::new(exe);
     command.args([test, "--exact", "--nocapture", "--test-threads=1"]).env(CHILD, folder).env("HOME", home);
@@ -45,7 +45,13 @@ pub fn run_child_with(test: &str, folder: &Path, home: &Path, envs: &[(&str, &Pa
     for (name, value) in envs {
         command.env(name, value);
     }
-    let out = command.output().expect("the child starts");
+    command
+}
+
+/// Runs the test with the whole path `test` again (`child_command`) and waits for it. Panics, with what the child printed, when it did
+/// not pass: the test that is run says `if let Some(folder) = child_folder() { ...; return; }` first.
+pub fn run_child_with(test: &str, folder: &Path, home: &Path, envs: &[(&str, &Path)]) {
+    let out = child_command(test, folder, home, envs).output().expect("the child starts");
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success(), "the child failed:\n{stdout}\n{stderr}");
     assert!(stdout.contains("1 passed"), "the child did not run the test: {stdout}");
