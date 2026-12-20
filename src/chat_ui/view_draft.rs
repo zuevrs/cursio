@@ -397,6 +397,17 @@ impl ChatView {
         self.put_text(text, true, window, cx);
     }
 
+    /// `add_text` for what the Browser's page gave (a part of it, its console errors, an element that has no chip to stand in): the words end the line they are on, so that a comment that is typed or said
+    /// after them has a line of its own and is not the tail of their last one, which is the page's address more often than not. A spoken comment has no Return to begin a line with. The box that edits an
+    /// earlier message takes the words as they are: what is written there is one message's, and it is not where a comment on a page is made.
+    pub fn add_page_words(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing.is_some() || text.is_empty() || text.ends_with('\n') {
+            self.add_text(text, window, cx);
+        } else {
+            self.add_text(&format!("{text}\n"), window, cx);
+        }
+    }
+
     /// `add_text` for words that come late, after the person went on to write in another pane (a Thread that was started for them, `Workspace::put_on_line_when_up`): they are put in the
     /// same place and the same way, but the field is not given the keyboard, which stays where it is.
     pub fn add_text_apart(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -495,7 +506,7 @@ impl ChatView {
     /// element is in the field afterwards (see `add_context`).
     pub fn add_element(&mut self, element: &PickedElement, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.editing.is_some() || !self.local {
-            self.add_text(&element.text(), window, cx);
+            self.add_page_words(&element.text(), window, cx);
             return true;
         }
         let shot = self.keep_element_shot(element, cx);

@@ -75,7 +75,7 @@ pub(super) struct Seat {
     /// The question that waited for an answer when the talk began, if one did: a send is the answer that lets the question go, so a question that came or went since is no place for it.
     asked: Option<u64>,
     editor: Editor,
-    /// The keyboard was in a pane beside this Thread and not in it (the Browser, with an element of its page picked for this draft): the words are a comment on that element and nothing the person
+    /// The keyboard was in a pane beside this Thread and not in it (the Browser, with something of its page picked for this draft): the words are a comment on that and nothing the person
     /// sees go into the field they are in, so a send word is no command there and the setting that sends every dictation does not send them.
     beside: bool,
 }
@@ -120,9 +120,9 @@ impl ChatView {
         self.dictation_seat = Some(Seat { talk, who: self.dictation_who(cx), files: self.files.clone(), asked: self.question_waiting(cx), editor, beside: false });
     }
 
-    /// A talk begins with the keyboard in a pane beside this Thread, the Browser, while an element of its page is picked for this draft (`Workspace::annotate_holder`): the words are a comment on that
-    /// element, and they go into the field of THIS Thread, at the place the caret is at now (after what is selected: a comment never writes over words the person selected), beside the chip. They are
-    /// written only while the keyboard has not left that pane, as every talk's are, and kept over this field when it has. Nothing sends them (`Seat::beside`).
+    /// A talk begins with the keyboard in a pane beside this Thread, the Browser, while something of its page is picked for this draft, or on its way to it (`Workspace::browser_note_for`): the words are a
+    /// comment on that, and they go into the field of THIS Thread, at the place the caret is at now (after what is selected: a comment never writes over words the person selected), beside the chip or the
+    /// part of the page. They are written only while the keyboard has not left that pane, as every talk's are, and kept over this field when it has. Nothing sends them (`Seat::beside`).
     pub(crate) fn dictation_begins_beside(&mut self, talk: u64, cx: &mut Context<Self>) {
         let editor = {
             let field = self.composer.read(cx);

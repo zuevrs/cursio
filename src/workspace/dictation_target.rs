@@ -8,11 +8,14 @@
 //! began on a program's own screen, over that screen (`screen_words.rs`); where there is nothing to keep them in (a Browser, a pane that is closed) they are let go of. They are never typed or pasted
 //! into another pane, and never into a program's screen that they were not said for: no byte of them reaches it, a Return least of all.
 //!
-//! The Browser's pane has no screen to type on, but it is where the keyboard is after a person points at an element of the page, and what they say next is a comment on that element. Where an element
-//! was picked for the draft of a Thread of the tab (`annotate_holder`), a talk that begins with the keyboard in the Browser is for that draft (`Form::Picked`): its words are written in the field of that
-//! Thread, beside the chip, or kept over it when the keyboard has gone elsewhere by the time they come, as every Thread's are, and nothing sends them. With no such element the Browser is as it was: nowhere.
+//! The Browser's pane has no screen to type on, but it is where the keyboard is after a person points at the page (Select an element, Inspect, Area), and what they say next is a comment on what they pointed at.
+//! Where a draft of a Thread of the tab holds something that the page gave it (`browser_note_for`), a talk that begins with the keyboard in the Browser is for that draft (`Form::Picked`): its words are
+//! written in the field of that Thread, beside the chip or the part of the page, or kept over it when the keyboard has gone elsewhere by the time they come, as every Thread's are, and nothing sends them.
+//! Where nothing is in a draft yet but a pick is on its way (one of the pickers waits for its click, or the click was made and the pick has not come), the words are for the Thread that it goes to and are
+//! kept over its field until a pick has come to the draft: a guess is never written into one. With no pick at all the Browser is as it was: nowhere.
 
 use super::*;
+use super::browser_view::Note;
 use crate::chat_ui::{Dictated, Wrote};
 use crate::dictation::terms::Corrections;
 use gpui_kit::{App, EntityId};
@@ -37,8 +40,9 @@ enum Form {
     Screen { program: EntityId },
     /// The Browser's pane, which has no screen to type on.
     Nowhere,
-    /// The Browser's pane while an element of its page is picked for the draft of the Thread `chat`, which the pane `holder` shows: the words are for that draft. The keyboard is in the Browser's pane.
-    Picked { holder: PaneId, chat: EntityId },
+    /// The Browser's pane while something of its page is picked for the draft of the Thread `chat`, which the pane `holder` shows: the words are for that draft. The keyboard is in the Browser's pane.
+    /// `coming` is true where the pick is only on its way to that draft, and the words are kept until it has come.
+    Picked { holder: PaneId, chat: EntityId, coming: bool },
 }
 
 /// What became of the words.
@@ -83,7 +87,7 @@ impl Seat {
     fn keeps_words_in(&self) -> Option<(PaneId, EntityId)> {
         match self.form {
             Form::Thread { chat, .. } => Some((self.pane, chat)),
-            Form::Picked { holder, chat } => Some((holder, chat)),
+            Form::Picked { holder, chat, .. } => Some((holder, chat)),
             Form::Screen { .. } | Form::Nowhere => None,
         }
     }
@@ -100,11 +104,15 @@ impl Workspace {
         if let (Form::Thread { .. }, Some(chat)) = (form, pane.chat.clone()) {
             chat.update(cx, |chat, cx| chat.dictation_begins(talk, window, cx));
         }
-        // The Browser has the keyboard because the person pointed at its page: what they say is a comment on the element that they picked, and it is for the draft that holds that element.
+        // The Browser has the keyboard because the person pointed at its page: what they say is a comment on what they pointed at, and it is for the draft that holds it, or the one that it is on its way to.
         if form == Form::Nowhere
-            && let Some((holder, chat)) = self.annotate_holder(cx)
+            && let Some(note) = self.browser_note_for(cx)
         {
-            form = Form::Picked { holder, chat: chat.entity_id() };
+            let (holder, chat, coming) = match note {
+                Note::Beside(holder, chat) => (holder, chat, false),
+                Note::Coming(holder, chat) => (holder, chat, true),
+            };
+            form = Form::Picked { holder, chat: chat.entity_id(), coming };
             chat.update(cx, |chat, cx| chat.dictation_begins_beside(talk, cx));
         }
         Some(Seat { talk, tab, pane: pane_id, moves: self.nav.trail.moves(), form })
@@ -180,15 +188,19 @@ impl Workspace {
         }
     }
 
-    /// The words of a talk that began in the Browser for the draft of a picked element (`Form::Picked`) have come. They are written in that draft while the keyboard is in the Browser's pane still and never left it,
-    /// and kept over its field when it is not: in the Thread they were said for, though the Browser's pane may be gone or the Thread may stand in another tab by now, and never in another one.
+    /// The words of a talk that began in the Browser for the draft of what was picked on its page (`Form::Picked`) have come. They are written in that draft while the keyboard is in the Browser's pane still and
+    /// never left it, and kept over its field when it is not: in the Thread they were said for, though the Browser's pane may be gone or the Thread may stand in another tab by now, and never in another one.
+    /// Where the pick was only on its way when the talk began, the words are written only if it has come to the draft by now and the keyboard is where it was: Select an element puts its chip in at once, while
+    /// Inspect and Area give the Thread the keyboard when theirs comes, which leaves the words kept over the field to be put in beside the pick.
     fn dictation_arrives_beside(&mut self, seat: &Seat, same_computer: bool, said: &Dictated, window: &mut Window, cx: &mut Context<Self>) -> Arrival {
         let Some((holder, began_in)) = seat.keeps_words_in() else { return Arrival::Gone };
-        let same = same_computer
+        let Some(chat) = self.panes.get(&holder).and_then(|pane| pane.chat.clone()).filter(|held| held.entity_id() == began_in) else { return Arrival::Gone };
+        let come = !matches!(seat.form, Form::Picked { coming: true, .. }) || chat.read(cx).holds_browser_pick();
+        let same = come
+            && same_computer
             && self.tabs.get(self.active).is_some_and(|tab| tab.id == seat.tab && tab.focused == seat.pane)
             && self.panes.get(&seat.pane).is_some_and(|pane| form_of(pane) == Form::Nowhere)
             && self.nav.trail.moves() == seat.moves;
-        let Some(chat) = self.panes.get(&holder).and_then(|pane| pane.chat.clone()).filter(|held| held.entity_id() == began_in) else { return Arrival::Gone };
         let corrections = self.dictation_corrections(holder);
         Self::arrival_of(chat.update(cx, |chat, cx| chat.dictation_arrives(seat.talk, same, said, &corrections, window, cx)))
     }

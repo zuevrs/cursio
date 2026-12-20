@@ -22,9 +22,9 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 pub(super) type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, mpsc::Receiver<Cmd>, std::os::unix::net::UnixStream);
 
 /// The page's window is 900 by 600 and the picture's place is that size, 100 points down from the top of the window: a point of the window is
-/// the same point of the page, 100 higher.
+/// the same point of the page, 100 higher. A draw of the window measures the place anew, so it is aimed again before each event that depends on it.
 #[cfg(unix)]
-fn aim(ws: &mut Workspace) {
+pub(super) fn aim(ws: &mut Workspace) {
     ws.browser.asked = (900, 600);
     ws.browser.wanted = (900, 600);
     ws.browser.area.set((0.0, 100.0, 900.0, 600.0));

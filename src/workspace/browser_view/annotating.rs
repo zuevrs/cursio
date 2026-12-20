@@ -117,6 +117,11 @@ impl Annotating {
     pub(super) fn numbers(&self) -> Vec<u32> {
         self.placed.iter().map(|placed| placed.n).collect()
     }
+
+    /// The Thread that the last pick went to.
+    pub(super) fn target(&self) -> Option<PaneId> {
+        self.target
+    }
 }
 
 /// How the button stands in the bar of the card.
@@ -215,8 +220,8 @@ impl Workspace {
         })
     }
 
-    /// The Thread for the next pick: the one the last pick went to while it is still a Thread of this tab, else the front one.
-    fn annotate_find(&mut self) -> Option<(PaneId, Entity<ChatView>)> {
+    /// The Thread for the next pick: the one the last pick went to while it is still a Thread of this tab, else the front one. Nothing is kept of the choice (`annotate_find` keeps it).
+    pub(super) fn annotate_peek(&self) -> Option<(PaneId, Entity<ChatView>)> {
         let front = self.annotate_thread()?;
         let kept = self.browser.annotate.target.filter(|id| *id != front.0).and_then(|id| {
             let tab = self.tabs.get(self.active)?;
@@ -226,24 +231,14 @@ impl Workspace {
             let held = self.panes.get(&id)?;
             if held.shows_chat() { held.chat.clone().map(|chat| (id, chat)) } else { None }
         });
-        let found = kept.unwrap_or(front);
-        self.browser.annotate.target = Some(found.0);
-        Some(found)
+        Some(kept.unwrap_or(front))
     }
 
-    /// The Thread whose draft holds an element that was picked in the Browser's page, for the words that are said about it (`Workspace::dictation_begins`): the one the last pick went to while it is a
-    /// Thread of this tab and holds the chip of an element, and, when the page has moved on (which lets go of the pick but leaves the chips in their drafts), the first Thread of the tab that holds
-    /// one, from the pane that has the keyboard on. None where no draft of the tab holds an element.
-    pub(in crate::workspace) fn annotate_holder(&self, cx: &gpui_kit::App) -> Option<(PaneId, Entity<ChatView>)> {
-        let tab = self.tabs.get(self.active)?;
-        let leaves = self.float.panes(tab);
-        let at = leaves.iter().position(|id| *id == tab.focused).unwrap_or(0);
-        let last = self.browser.annotate.target.filter(|id| leaves.contains(id));
-        last.into_iter().chain((0..leaves.len()).map(|step| leaves[(at + step) % leaves.len()])).find_map(|id| {
-            let held = self.panes.get(&id).filter(|held| held.shows_chat())?;
-            let chat = held.chat.clone()?;
-            (!chat.read(cx).annotation_numbers().is_empty()).then_some((id, chat))
-        })
+    /// The Thread for the next pick, as `annotate_peek` finds it, and the one the last pick went to from now on.
+    fn annotate_find(&mut self) -> Option<(PaneId, Entity<ChatView>)> {
+        let found = self.annotate_peek()?;
+        self.browser.annotate.target = Some(found.0);
+        Some(found)
     }
 
     /// What the agent of a pane is called, for the line that says a chip was added.
@@ -402,6 +397,7 @@ impl Workspace {
                 annotate.about(&self.browser.at);
                 annotate.placed.retain(|placed| placed.n != n);
                 annotate.placed.push(Placed { n, outline: outline.bounded() });
+                self.browser.handing.handed(pane, chat.entity_id());
                 self.annotate_prune(cx);
                 let said = tr_f!("Added annotation {n} to the prompt ({agent})", n = n, agent = self.annotate_agent_name(pane, cx));
                 self.browser_say(said.clone(), Notice::Info, cx);

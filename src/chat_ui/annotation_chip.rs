@@ -89,6 +89,13 @@ impl ChatView {
         numbers
     }
 
+    /// Whether the field holds an element that the Browser's page gave it: one picked with Select an element (`Annotation N`) or one inspected (a chip named by the element). What is said while the
+    /// keyboard is in the Browser is a comment on what was pointed at, so a Thread that holds one is where those words go (`Workspace::browser_note_for`).
+    pub fn holds_browser_pick(&self) -> bool {
+        let dir = context_dir();
+        self.files.iter().any(|file| annotate::is_file(&file.path, &dir) || super::context::kind_of_file(&file.path, &dir) == Some(Kind::Element))
+    }
+
     /// Whether an element may be added now, and when it may not, why, in the words that the browser says in its foot. The box that edits an
     /// earlier message has the words of one message and no chips of its own; a Thread on another computer cannot read a file of this one; and
     /// a message holds `annotate::MOST_PICKS` elements.

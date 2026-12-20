@@ -27,8 +27,11 @@ mod native_pane;
 // The width a page is laid out at (a phone's, a tablet's, one typed): the lines of the `...` and the card that takes a number.
 mod page_width;
 mod pane;
+// Where a comment goes that is said while the Browser has the keyboard: the Thread that a pick of its page went, or is going, to.
+mod pick_note;
 mod start;
 mod tab_chip;
+pub(super) use pick_note::Note;
 #[cfg(test)]
 mod pc_keys_tests;
 // What the address at rest keeps of the address, and which stretch of it is the host.
@@ -71,6 +74,12 @@ mod head_fade_tests;
 // What the picker's button, its line of the `...` and the foot say in each state.
 #[cfg(all(test, feature = "offscreen"))]
 mod annotate_states_tests;
+// What is said about an element that was picked in the page: the words are a comment for the draft that holds the chip.
+#[cfg(all(test, feature = "offscreen"))]
+mod annotate_spoken_tests;
+// The same for what Inspect and Area hand over: while it is on its way, after it came, and when the talk is cut short.
+#[cfg(all(test, feature = "offscreen"))]
+mod pick_note_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod unreachable_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -424,6 +433,8 @@ pub(super) struct Browser {
     pick: Pick,
     /// The Annotate button: whether the viewer is a picker of elements, the outline under the pointer, and the numbered outlines of what was picked.
     annotate: annotating::Annotating,
+    /// What was handed to a Thread of what the page showed, and what is on its way: where a comment said with the keyboard in the Browser goes (`pick_note.rs`).
+    handing: pick_note::Handing,
     /// The cursor shape reported by the page under the pointer (`"default"`, `"pointer"`, `"text"`, ...).
     cursor: String,
     /// The page's recent JS runtime exceptions and console errors (bounded to the last 20).
@@ -487,6 +498,7 @@ impl Browser {
             inspect_hover: None,
             pick: Pick::Off,
             annotate: annotating::Annotating::default(),
+            handing: pick_note::Handing::default(),
             cursor: "default".to_string(),
             errors: Vec::new(),
             deliver_tx: None,
@@ -1115,6 +1127,7 @@ impl Workspace {
             return;
         };
         self.browser.pick = Pick::Off;
+        self.browser.handing.ask();
         let (url, title, errors) = (self.browser.at.url.clone(), self.browser.at.title.clone(), self.browser.errors.clone());
         // The window the picture is of, as the picture says it, and the width that was chosen for it where the picture is of that: what the page looked like to the person is what the agent reads the part against,
         // and a choice that the browser has not laid the page out at yet is not told with the size of a window that has another width.
@@ -1180,20 +1193,7 @@ impl Workspace {
             return;
         }
         cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-        let (leaves, focused) = self
-            .tabs
-            .get(self.active)
-            .map(|tab| (self.float.panes(tab), tab.focused))
-            .unwrap_or_else(|| (Vec::new(), 1));
-        let agents: Vec<(PaneId, String, bool)> = self
-            .agents(cx)
-            .into_iter()
-            .map(|a| {
-                let is_chat = self.panes.get(&a.key.1).is_some_and(|p| p.shows_chat());
-                (a.key.1, a.name, is_chat)
-            })
-            .collect();
-        let targets = browser_target_agents(focused, &leaves, &agents);
+        let targets = self.browser_deliver_targets(cx);
         for (pane_id, agent_name) in &targets {
             if let Some(held) = self.panes.get(pane_id)
                 && held.shows_chat()
@@ -1204,11 +1204,15 @@ impl Workspace {
                 self.reveal(pane_id, window, cx);
                 let added = chat.update(cx, |chat, cx| match &handed {
                     Handed::Words(text) => {
-                        chat.add_text(text, window, cx);
+                        chat.add_page_words(text, window, cx);
                         true
                     }
                     Handed::Element(element) => chat.add_element(element, window, cx),
                 });
+                if added {
+                    // The words said about the page from now on are a comment for this Thread (`pick_note.rs`).
+                    self.browser.handing.handed(pane_id, chat.entity_id());
+                }
                 let delivered = format!("{} ({agent_name})", if added { notice } else { tr!(ELEMENT_NO_ROOM) });
                 browser::viewer::cursio_log(format!(
                     "browser_deliver: target=chat pane={} agent={:?} notice={:?}",
@@ -2048,6 +2052,7 @@ impl Workspace {
         };
         self.browser.inspect_mode = false;
         self.browser.inspect_hover = None;
+        self.browser.handing.ask();
         browser::viewer::cursio_log(format!("inspect_pick_key: enter at ({x:.1}, {y:.1})"));
         self.browser_send(Cmd::InspectAt { x, y });
         self.browser_say(tr!("Inspecting element\u{2026}").to_string(), Notice::Info, cx);
@@ -2078,6 +2083,7 @@ impl Workspace {
             let Some((x, y)) = self.browser_point(event.position, true) else { return };
             self.browser.inspect_mode = false;
             self.browser.inspect_hover = None;
+            self.browser.handing.ask();
             browser::viewer::cursio_log(format!("inspect_pick_click: ({x:.1}, {y:.1})"));
             self.browser_send(Cmd::InspectAt { x, y });
             self.browser_say(tr!("Inspecting element\u{2026}").to_string(), Notice::Info, cx);
