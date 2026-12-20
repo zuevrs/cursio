@@ -2278,6 +2278,10 @@ pub struct ChatLog {
     /// clock of the turn, a setting and a note are none, so a count that stands still is an agent that said nothing (the live line says so when
     /// it has been quiet for a minute, `live_line::QUIET_FROM`). It is kept across `Reset`, so that a session told again never counts back.
     pub news: u64,
+    /// How many times the session was told again from its beginning (`Event::Reset`), counted by the log that each telling made new. Every telling takes the rows that the window made for the
+    /// Thread (`ChatLog::put`) out with the agent's own, so a count that went up is a Thread that has to be looked at for what it showed (`Workspace::delegate_restore_results`). It is kept
+    /// across `Reset`, as `news` is, and begins again from nothing with a Thread that is made anew.
+    pub replays: u32,
     /// What `doing` found out at the count `told` was at, so that every frame does not read the last turn again.
     pub(crate) doing_memo: std::cell::RefCell<Option<(u64, crate::activity::Doing)>>,
     /// The two lists of item numbers that the strip at the side of a Thread keeps, as they were last made, and how far they are right (see `listed`).
@@ -2848,6 +2852,7 @@ impl ChatLog {
                     spoken_again,
                     told: self.told,
                     news: self.news,
+                    replays: self.replays.wrapping_add(1),
                     // The rows that were shown are gone, and the list that was built of them is built again.
                     swaps: self.swaps + u64::from(self.preview.is_some()),
                     can_fork: self.can_fork,

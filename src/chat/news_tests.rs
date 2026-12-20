@@ -76,3 +76,23 @@ fn the_count_is_kept_when_the_session_is_told_again_from_its_beginning() {
     log.apply(Event::Reset);
     assert_eq!(log.news, before, "a count that went back to nought could meet the count that a frame saw before and be taken for no news");
 }
+
+#[test]
+fn each_telling_of_the_session_from_its_beginning_is_counted_and_a_log_made_anew_begins_from_none() {
+    let mut log = at_work();
+    assert_eq!(log.replays, 0, "a Thread that was not told again");
+    for telling in 1..=3 {
+        log.apply(Event::Reset);
+        assert_eq!(log.replays, telling, "each telling from the beginning is one more");
+    }
+    assert_eq!(ChatLog::default().replays, 0, "a Thread that is made anew begins from none");
+}
+
+#[test]
+fn a_row_that_the_window_made_for_the_thread_goes_with_the_telling_of_the_session() {
+    let mut log = at_work();
+    log.put(Item::Report { pane: 7, name: "Check the parser".into(), state: crate::wire::AgentState::Done, said: "Two inputs fail.".into() });
+    assert!(log.items.iter().any(|item| matches!(item, Item::Report { .. })), "the row of the window stands");
+    log.apply(Event::Reset);
+    assert!(!log.items.iter().any(|item| matches!(item, Item::Report { .. })), "the session that is told again has no such row, so what made it has to make it again");
+}

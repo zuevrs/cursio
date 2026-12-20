@@ -35,6 +35,15 @@ fn report_key(helper: PaneId, state: crate::wire::AgentState, name: &str, said: 
     hasher.finish()
 }
 
+/// What the words of a report are known by, of whichever helper they are of: rows that say the same are told apart by their place among them, and the first of them are the ones that the window put back
+/// after the Thread was told again (`Workspace::delegate_put_back`).
+fn words_key(state: crate::wire::AgentState, name: &str, said: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (state as u8, name, said).hash(&mut hasher);
+    hasher.finish()
+}
+
 /// The words that a spoken conversation holds and has not sent, as the window that asks before something drops them was last told (`Workspace::voice_hold_unsent`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Unsent {
@@ -210,16 +219,25 @@ impl Workspace {
         if let Some(log) = self.panes.get(&pane).and_then(|found| found.terminal.read(cx).chat()) {
             // The same helper that ends the same way in the same words again is one more event: it is the next of its kind that the Thread holds, and has a key after the first one's.
             let mut repeats: std::collections::HashMap<u64, u64> = std::collections::HashMap::new();
+            // How many rows before this one say the same words, of whichever helper: the rows that the window put back after the Thread was told again (`delegate_restore_results`) are the first of them.
+            let mut alike: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
             for item in log.items.iter() {
                 let crate::chat::Item::Report { pane: helper, name, state, said } = item else { continue };
                 let same = report_key(*helper, *state, name, said);
                 let before = repeats.entry(same).or_insert(0);
                 let key = same.wrapping_add(before.wrapping_mul(0x9E37_79B9_7F4A_7C15));
                 *before += 1;
+                let earlier = alike.entry(words_key(*state, name, said)).or_insert(0);
+                let nth = *earlier;
+                *earlier += 1;
                 if known.contains(&key) {
                     continue;
                 }
                 known.push(key);
+                // A result that the window put back is as old as the result: what it tells was told in the Thread before it was told again, and is never news of the conversation that went through the telling or began after it.
+                if nth < self.delegate_put_back(pane, log.replays, name, *state, said) {
+                    continue;
+                }
                 news.extend(crate::voice::turns::announcement(name, *state, said).map(|words| (key, words)));
             }
         }

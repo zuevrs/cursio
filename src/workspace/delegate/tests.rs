@@ -28,6 +28,7 @@ mod withdraw;
 mod spoken_turn;
 mod spoken;
 mod spoken_news;
+mod restored;
 
 // Numbers that no other test gives a pane: what the window knows of what an agent does is kept for each pane number for the whole run.
 const MINE: PaneId = 9881;
@@ -331,6 +332,35 @@ impl Workspace {
             text: text.to_string(),
             cut: false,
             link: Link { host: task.host.clone(), agent: task.executor.agent.clone(), thread },
+        };
+        self.delegate_tell_here(&job, cx)
+    }
+
+    /// The Thread of the task `op` ends its turn well and says `words`, as the look at that Thread finds it (`delegate_look_after`) and the records are told (`delegate_report`): the result is kept, and the
+    /// Thread that handed the task out is told it through the doors, which here only write it down.
+    pub(crate) fn delegate_ended_for_test(&mut self, op: &str, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let id = OperationId::try_from(op.to_string()).expect("the id of a task");
+        let Some(task) = self.delegate.stores.tasks.read().get(&id).cloned() else { return };
+        let Some(child) = task.child.as_ref() else { return };
+        let link = Link { host: task.host.clone(), agent: task.executor.agent.clone(), thread: child.native.clone() };
+        self.delegate_report(vec![(link, DelegateEvent::Ended { how: Ending::Done, words: words.to_string() })], window, cx);
+    }
+
+    /// The result that the records keep of the task `op`, as the window's door shows it in the Thread that handed the task out (`delegate_tell_here`): under the key that a notice of it has (`OperationId::report_key`),
+    /// which is what the same notice that comes again is known by.
+    pub(crate) fn delegate_row_for_test(&mut self, op: &str, cx: &mut Context<Self>) -> Result<String, Failed> {
+        let id = OperationId::try_from(op.to_string()).expect("the id of a task");
+        let task = self.delegate.stores.tasks.read().get(&id).cloned().expect("the task is kept");
+        let report = task.report.clone().expect("the task has a result");
+        let job = TellJob {
+            to: task.caller.clone(),
+            task: id.clone(),
+            title: task.title.clone(),
+            key: id.report_key(task.round),
+            kind: report.kind,
+            text: report.text,
+            cut: report.cut,
+            link: report.link,
         };
         self.delegate_tell_here(&job, cx)
     }

@@ -55,6 +55,12 @@ const WINDOW_WAIT: Duration = Duration::from_secs(10);
 /// How often the Threads that were begun are looked at while any is there.
 const WATCH_EVERY: Duration = Duration::from_millis(700);
 
+/// How many looks (`WATCH_EVERY` apart) a Thread whose session was told again may go on changing before its results are put back as the Thread stands: a Thread that keeps working does not stand still.
+const MOST_SETTLING_LOOKS: u8 = 6;
+
+/// How many results are put back in a Thread whose rows were told again, the newest of the ones that its records say were told in it: a Thread that handed out work over weeks does not get all of it back at once.
+const MOST_RESTORED: usize = 12;
+
 /// What a rule that is offered would hold: how many times, and for how many days. It is the person's to take back at any time, and it is never longer than a rule may be.
 const KEEP_USES: u32 = 5;
 const KEEP_DAYS: u32 = 7;
@@ -414,6 +420,14 @@ struct Seen {
     by_pane: HashMap<PaneId, Rc<Delegation>>,
 }
 
+/// A Thread whose session was told again, waiting for its rows to stand still before the results of its tasks are put back (`Workspace::delegate_settle_results`).
+struct Settling {
+    pane: PaneId,
+    /// How many rows the Thread had at the look before, none before the first.
+    rows: Option<usize>,
+    looks: u8,
+}
+
 /// What the window keeps of the handoffs of its assistants.
 pub(super) struct Delegate {
     pub(super) stores: Stores,
@@ -439,6 +453,13 @@ pub(super) struct Delegate {
     stopped: HashSet<String>,
     /// Whether the tasks were looked at once since this window began, as they are when Cursio starts again.
     restored: bool,
+    /// How many times each Thread (by its Terminal) had been told from its beginning when it was last said to be there (`ChatLog::replays`): a higher count now is a replay.
+    replayed: HashMap<gpui_kit::EntityId, u32>,
+    /// The Threads whose rows were told again and whose results are to be put back once those stand still.
+    settling: Vec<Settling>,
+    /// What was put back in the Thread of each pane after its session was told again, as the words of the rows, under the count of tellings (`ChatLog::replays`) that had taken them out: a
+    /// conversation that was begun after that, and the next telling, do not count them as news (`delegate_put_back`).
+    put_back: HashMap<PaneId, (u32, Vec<(String, crate::wire::AgentState, String)>)>,
     bridge: Option<Arc<Bridge>>,
     /// What a test puts in the place of the window's own doors.
     #[cfg(test)]
@@ -466,6 +487,9 @@ impl Delegate {
             evidence: evidence::Looked::default(),
             stopped: HashSet::new(),
             restored: false,
+            replayed: HashMap::new(),
+            settling: Vec::new(),
+            put_back: HashMap::new(),
             bridge: None,
             #[cfg(test)]
             doors: None,
@@ -486,6 +510,28 @@ fn ask_key(task: &str, seq: u32) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     (task, seq).hash(&mut hasher);
     hasher.finish()
+}
+
+/// What the row of a result says of itself, as the Thread shows it (`Workspace::delegate_tell_here`): its state, and its words with what must not be shown taken out of them. Words that were cut to a bound
+/// before they came here end in the mark that there is more of them in the Thread. A row that stands in a Thread is told from a result by these (`Workspace::delegate_restore_results`).
+fn row_words(kind: ReportKind, text: &str, cut: bool) -> (crate::wire::AgentState, String) {
+    let state = match kind {
+        ReportKind::Result => crate::wire::AgentState::Done,
+        ReportKind::Blocker => crate::wire::AgentState::Waiting,
+    };
+    let said = crate::report::redact(text);
+    (state, if cut { format!("{said}\u{2026}") } else { said })
+}
+
+/// The rows of a Thread that tell a result or a helper's end (`Item::Report`), each as its name, its state and its words, in the order of the Thread.
+fn standing_reports(log: &chat::ChatLog) -> Vec<(String, crate::wire::AgentState, String)> {
+    log.items
+        .iter()
+        .filter_map(|item| match item {
+            chat::Item::Report { name, state, said, .. } => Some((name.clone(), *state, said.clone())),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The first lines of a text, as many as a card carries.
@@ -1181,16 +1227,10 @@ impl Workspace {
             return Err(Failed::Nothing(tr!("The Thread that handed it over is not open here").to_string()));
         };
         let child = self.delegate.live.iter().find(|one| one.op == job.task).map(|one| one.pane).or_else(|| self.delegate_pane_of(&job.link.thread, cx)).unwrap_or_default();
-        let state = match job.kind {
-            ReportKind::Result => crate::wire::AgentState::Done,
-            ReportKind::Blocker => crate::wire::AgentState::Waiting,
-        };
         let Some(terminal) = self.panes.get(&parent).map(|pane| pane.terminal.clone()) else {
             return Err(Failed::Nothing(tr!("The Thread that handed it over is not open here").to_string()));
         };
-        let said = crate::report::redact(&job.text);
-        // What the Thread said was cut to a bound before it came here: the row ends in the mark that there is more of it in the Thread.
-        let said = if job.cut { format!("{said}\u{2026}") } else { said };
+        let (state, said) = row_words(job.kind, &job.text, job.cut);
         terminal.update(cx, |terminal, cx| terminal.chat_put(chat::Item::Report { pane: child, name: job.title.clone(), state, said: said.clone() }, cx));
         let receipt = format!("row-{parent}-{}", job.key);
         self.delegate.shown.insert(job.key.clone(), receipt.clone());
@@ -1316,7 +1356,8 @@ impl Workspace {
         if !events.is_empty() {
             self.delegate_report(events, window, cx);
         }
-        let more = !self.delegate.starting.is_empty() || self.delegate.live.iter().any(|one| !one.ended);
+        self.delegate_settle_results(cx);
+        let more = !self.delegate.starting.is_empty() || self.delegate.live.iter().any(|one| !one.ended) || !self.delegate.settling.is_empty();
         if !more {
             self.delegate.watching = false;
         }
@@ -1361,12 +1402,25 @@ impl Workspace {
     pub(super) fn delegate_thread_told(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) else { return };
         let entity = terminal.entity_id();
-        let session = match terminal.read(cx).session() {
-            Some(session) if self.delegate.told.get(&entity).map(String::as_str) != Some(session) => session.to_string(),
-            _ => return,
+        let (said, replays) = {
+            let heard = terminal.read(cx);
+            (heard.session().map(str::to_string), heard.chat().map_or(0, |log| log.replays))
         };
+        let Some(session) = said else { return };
+        // A session that is told again from its beginning (the link to the pane was found again) is the same conversation, and has none of the rows that the window made for it: the results of its tasks that
+        // were told in it are put back once its rows stand still (`delegate_restore_results`).
+        let replayed = self.delegate.replayed.insert(entity, replays).is_some_and(|before| before != replays);
+        if self.delegate.told.get(&entity) == Some(&session) {
+            if replayed && self.delegate_restore_later(pane, cx) {
+                self.delegate_watch(window, cx);
+            }
+            return;
+        }
         self.delegate.told.insert(entity, session.clone());
-        if self.delegate_relink(&session, pane, cx) {
+        let mut watch = self.delegate_relink(&session, pane, cx);
+        // A Thread that is made anew for the conversation (Cursio started again, a tab was opened again) has only what the session tells: the same is done for the results that were told in it.
+        watch |= self.delegate_restore_later(pane, cx);
+        if watch {
             self.delegate_watch(window, cx);
         }
         let first = !std::mem::replace(&mut self.delegate.restored, true);
@@ -1398,6 +1452,110 @@ impl Workspace {
             .ok();
         })
         .detach();
+    }
+
+    /// The results that the records say were told in the Thread of `pane` (`Delivery::Delivered`), the oldest first and no more than `MOST_RESTORED` of the newest: the results of the tasks that its own assistant
+    /// handed out from the very conversation that it holds, as the records tie that conversation to the assistant now. A task of another assistant, of another conversation or of another Computer is none of
+    /// them, and a second Thread that holds the same conversation has none (the results are told in the first, `delegate_pane_of`). Nothing is written here: the records are only read.
+    fn delegate_held(&self, pane: PaneId, cx: &gpui_kit::App) -> Vec<TellJob> {
+        let Ok((owner, caller)) = self.delegate_caller(pane, cx) else { return Vec::new() };
+        if self.delegate_pane_of(&caller.thread, cx) != Some(pane) {
+            return Vec::new();
+        }
+        let book = self.delegate.stores.tasks.read();
+        let mut held: Vec<(u64, TellJob)> = book
+            .all()
+            .iter()
+            .filter(|task| task.owner == owner && task.caller.host == caller.host && task.caller.thread == caller.thread)
+            .filter(|task| task.phase == Phase::Ended && matches!(task.delivery, Delivery::Delivered { .. }))
+            .filter_map(|task| {
+                let report = task.report.as_ref()?;
+                let job = TellJob {
+                    to: task.caller.clone(),
+                    task: task.id.clone(),
+                    title: task.title.clone(),
+                    key: task.id.report_key(task.round),
+                    kind: report.kind,
+                    text: report.text.clone(),
+                    cut: report.cut,
+                    link: report.link.clone(),
+                };
+                Some((report.at, job))
+            })
+            .collect();
+        held.sort_by_key(|(at, _)| *at);
+        let older = held.len().saturating_sub(MOST_RESTORED);
+        held.drain(..older);
+        held.into_iter().map(|(_, job)| job).collect()
+    }
+
+    /// The Thread of `pane` was told its session again, or was made anew for it: its results are put back when its rows stand still (`delegate_settle_results`). Says whether there is any to wait for.
+    fn delegate_restore_later(&mut self, pane: PaneId, cx: &gpui_kit::App) -> bool {
+        if self.delegate_held(pane, cx).is_empty() {
+            return false;
+        }
+        self.delegate.settling.retain(|one| one.pane != pane);
+        self.delegate.settling.push(Settling { pane, rows: None, looks: 0 });
+        true
+    }
+
+    /// One look at the Threads that wait for their rows to stand still. A telling of a session has no end of its own (`Engine::window_resend` says the rows one after the other), so a Thread that has some rows and
+    /// the same number as at the look before is taken to have been told them all, and gets its results back. A Thread that goes on changing is not waited for beyond `MOST_SETTLING_LOOKS`: it is one that works.
+    fn delegate_settle_results(&mut self, cx: &mut Context<Self>) {
+        for mut one in std::mem::take(&mut self.delegate.settling) {
+            let Some(rows) = self.panes.get(&one.pane).and_then(|found| found.terminal.read(cx).chat().map(|log| log.items.len())) else { continue };
+            one.looks += 1;
+            if (rows > 0 && one.rows == Some(rows)) || one.looks >= MOST_SETTLING_LOOKS {
+                self.delegate_restore_results(one.pane, cx);
+            } else {
+                one.rows = Some(rows);
+                self.delegate.settling.push(one);
+            }
+        }
+    }
+
+    /// Puts back, in the Thread of `pane`, the results that the records say were told in it and that it does not show: a session that is told again from its beginning is the agent's own history, and the rows that
+    /// the window made for the Thread were never in it (`ChatLog::put`), so a reconnect or a start of Cursio took every result out. Each is told again as the notice that first told it was, through the same door, so it stands
+    /// at the end of the Thread, once, with the line that says what its task changed. A result that the Thread shows is not made again, and a notice that comes late with the key of one that was put back is that row.
+    /// Nothing is said aloud of what is put back (`delegate_put_back`). Says how many rows were put.
+    fn delegate_restore_results(&mut self, pane: PaneId, cx: &mut Context<Self>) -> usize {
+        let held = self.delegate_held(pane, cx);
+        let Some(terminal) = self.panes.get(&pane).map(|found| found.terminal.clone()) else { return 0 };
+        let Some((replays, mut standing)) = terminal.read(cx).chat().map(|log| (log.replays, standing_reports(log))) else { return 0 };
+        let mut put = Vec::new();
+        for job in held {
+            let (state, said) = row_words(job.kind, &job.text, job.cut);
+            // A row that stands is counted off, so that two results that say the same are two rows, and one that stands is not made again.
+            if let Some(at) = standing.iter().position(|(name, was, words)| *name == job.title && *was == state && *words == said) {
+                standing.swap_remove(at);
+                self.delegate.shown.entry(job.key.clone()).or_insert_with(|| format!("row-{pane}-{}", job.key));
+                continue;
+            }
+            // The row went with the telling: the notice that was shown stands for no row now, and the one that comes again is told as it was the first time.
+            self.delegate.shown.remove(&job.key);
+            if self.delegate_tell_here(&job, cx).is_ok() {
+                put.push((job.title.clone(), state, said));
+            }
+        }
+        let count = put.len();
+        if count > 0 {
+            let marks = self.delegate.put_back.entry(pane).or_insert_with(|| (replays, Vec::new()));
+            if marks.0 != replays {
+                *marks = (replays, Vec::new());
+            }
+            marks.1.extend(put);
+        }
+        count
+    }
+
+    /// How many of the rows in the Thread of `pane` that say `said` of `name` in `state` were put back (`delegate_restore_results`) after its session was told for the `replays`th time. They are as old as the
+    /// results that they tell, so a conversation that began between the telling and their return, or went on through them, does not take them for news (`voice_helper_news`).
+    pub(super) fn delegate_put_back(&self, pane: PaneId, replays: u32, name: &str, state: crate::wire::AgentState, said: &str) -> usize {
+        let Some((at, rows)) = self.delegate.put_back.get(&pane) else { return 0 };
+        if *at != replays {
+            return 0;
+        }
+        rows.iter().filter(|(was, how, words)| was == name && *how == state && words == said).count()
     }
 
     /// The Threads of the tasks that the conversation `session` is a part of, as far as they are open here, are tied again, and those that were at work are looked after again. The Thread in `pane` is

@@ -11,6 +11,7 @@ use super::handover::{ASKS, YES, assistant_in, begin_at, card_in, press_card, pr
 use super::*;
 use crate::assistant_hand::Status;
 use crate::assistant_tasks::phase::{Outcome as TaskOutcome, Phase as TaskPhase};
+use crate::assistant_tasks::record::Delivery;
 use crate::chat::Item;
 use crate::open_door::Said;
 use crate::shell::settings_window_tests::settle;
@@ -48,6 +49,32 @@ fn the_end_is_told(s: &Scene, cx: &mut TestAppContext, op: &str, key: &str, word
 /// Whether the Thread in `pane` holds a row of the end of the task named `title`, with all of `words`.
 fn has_the_end(s: &Scene, cx: &mut TestAppContext, pane: PaneId, title: &str, words: &str) -> bool {
     s.rows(cx, pane).iter().any(|item| matches!(item, Item::Report { name, said, .. } if name == title && said == words))
+}
+
+/// How many rows of the end of the task named `title`, with all of `words`, the Thread in `pane` holds.
+fn the_ends_held(s: &Scene, cx: &mut TestAppContext, pane: PaneId, title: &str, words: &str) -> usize {
+    s.rows(cx, pane).iter().filter(|item| matches!(item, Item::Report { name, said, .. } if name == title && said == words)).count()
+}
+
+/// The Thread of the task `op` ends its turn well and says `words`: the window looks at it, the records keep the result and say that the conversation that handed the task out has it (the doors of the work
+/// are stand-ins that take what they are told).
+fn the_task_ends(s: &Scene, cx: &mut TestAppContext, op: &str, words: &str) {
+    let (op, words) = (op.to_string(), words.to_string());
+    ask(cx, &s.o, move |shell, window, cx| {
+        shell.local().update(cx, |workspace, cx| workspace.delegate_ended_for_test(&op, &words, window, cx));
+    });
+    // The records are written in the background, and the window makes its copy of them again once they are.
+    settle(cx, &s.o);
+}
+
+/// The result that the records keep of the task `op` is shown in the Thread that handed it out, as the door of the window shows it: one row, under the key of its notice, and the same notice again is that row.
+fn the_result_is_shown(s: &Scene, cx: &mut TestAppContext, op: &str) {
+    let op = op.to_string();
+    ask(cx, &s.o, move |shell, _, cx| {
+        shell.local().update(cx, |workspace, cx| {
+            let _ = workspace.delegate_row_for_test(&op, cx);
+        });
+    });
 }
 
 #[gpui_kit::test]
@@ -250,4 +277,67 @@ fn what_a_handed_over_task_asks_and_ends_with_is_said_once_in_the_call_with_the_
     assert_eq!(s.draft_in(cx, PANE), draft, "the draft stands whole");
     assert_eq!((s.answers_told(), s.stops_told()), (0, 0));
     assert_eq!(task_of(&s, cx, &a).phase, TaskPhase::NeedsAnswer, "the question still waits for the person's answer in the Thread of the task");
+}
+
+#[gpui_kit::test]
+fn a_result_that_goes_from_the_thread_with_a_telling_of_its_session_comes_back_from_the_task_and_no_call_says_it_again(cx: &mut TestAppContext) {
+    let s = scene(cx, "Claude Code", true);
+    let root = project("return-again");
+    records_in(&s, cx);
+    assistant_in(&s, cx, PANE, "Mira", &root, None);
+    s.begin(cx, false);
+    let Said::Offered(a) = the_tool_asks(&s, cx, PANE, &root, "Check the parser in A") else { panic!("a request that waits for a press is offered") };
+    press_card(&s, cx, "chat-delegate-go");
+    assert!(task_of(&s, cx, &a).child.is_some(), "the press began it");
+    let before = s.heard_aloud().len();
+
+    // The work ends: the records keep the result and say that the conversation has it, the Thread shows it as one row, and the call says it once.
+    let whole = "Two inputs fail: the empty one and the long one. The odd one reads fine.";
+    the_task_ends(&s, cx, &a, whole);
+    let kept = task_of(&s, cx, &a);
+    assert_eq!(kept.phase, TaskPhase::Ended, "the task is over");
+    assert!(matches!(kept.delivery, Delivery::Delivered { .. }), "and the conversation that handed it out has the result: {:?}", kept.delivery);
+    the_result_is_shown(&s, cx, &a);
+    assert!(has_the_end(&s, cx, PANE, "Check the parser in A", whole), "the Thread shows the whole answer");
+    s.at(cx, 1000);
+    s.at(cx, 1700);
+    let told = s.heard_aloud();
+    assert_eq!(told.len(), before + 1, "{told:?}");
+    assert!(told[before].starts_with("Check the parser in A") && told[before].contains("Two inputs fail"), "{:?}", told[before]);
+    assert_eq!(s.phase(cx), Phase::Speaking);
+    s.voice_ends(cx, 2600);
+    s.at(cx, 3200);
+    assert_eq!(s.heard_aloud().len(), before + 1, "once");
+
+    // The session of the Thread is told again from its beginning, as it is when the window finds the link to its pane again: the row that the window made is no part of what the agent tells.
+    s.agent_says(cx, PANE, vec![Event::Reset, hello(&s.who, s.number * 10 + PANE)]);
+    assert_eq!(s.seat_is(cx), Some(PANE), "the conversation goes through the telling");
+    assert!(!has_the_end(&s, cx, PANE, "Check the parser in A", whole), "the telling has no row that the window made");
+    s.at(cx, 4000);
+    for _ in 0..8 {
+        settle(cx, &s.o);
+    }
+    assert_eq!(the_ends_held(&s, cx, PANE, "Check the parser in A", whole), 1, "the result is back with all of its words, once, from what the task kept");
+    s.at(cx, 5000);
+    s.at(cx, 5700);
+    assert_eq!(s.heard_aloud().len(), before + 1, "a result that comes back is not said again in the call that heard it: {:?}", s.heard_aloud());
+    assert_eq!(task_of(&s, cx, &a).delivery, kept.delivery, "the records are what they were: nothing was told to the conversation again");
+
+    // The notice that told it the first time comes again, late: it is the row that stands, and it is not said.
+    the_result_is_shown(&s, cx, &a);
+    s.at(cx, 6400);
+    s.at(cx, 7100);
+    assert_eq!(the_ends_held(&s, cx, PANE, "Check the parser in A", whole), 1, "a notice that comes late adds no row");
+    assert_eq!(s.heard_aloud().len(), before + 1, "and is not said");
+
+    // A conversation that takes the place of this one begins with the result in the Thread, and does not say it either.
+    s.press(cx, 8000, CallPanelEvent::End);
+    assert_eq!(s.seat_is(cx), None, "the first conversation is over");
+    begin_at(&s, cx, PANE, false, 20_000);
+    s.at(cx, 20_700);
+    s.at(cx, 21_300);
+    assert_eq!(s.heard_aloud().len(), before + 1, "nothing was said when it began");
+
+    // None of it answered anything or stopped the work.
+    assert_eq!((s.answers_told(), s.stops_told()), (0, 0));
 }
