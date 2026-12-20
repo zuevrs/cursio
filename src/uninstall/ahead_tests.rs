@@ -37,6 +37,24 @@ fn what_it_says_is_what_the_steps_then_take_away() {
 }
 
 #[test]
+fn a_link_that_became_another_program_after_the_sheet_said_it_would_go_is_left_where_it_is() {
+    let (_scratch, host, link) = world("uninstall-ahead-changed");
+    let stand = Stand::new(&link);
+    assert_eq!(ahead(&host, &stand).links, ["~/.local/bin/cursio"], "the sheet says that the link would be taken away");
+    // While the sheet is up the name becomes a link to a program of the person's own: what the press finds is not what the sheet showed.
+    let other = host.home().join("tools").join("other");
+    std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+    crate::testkit::stage::executable(&other, "#!/bin/sh\nexit 0\n");
+    std::fs::remove_file(&link).unwrap();
+    crate::os_fs::symlink(&other, &link).unwrap();
+    let ran = Runner::new(&host, &stand).step(LINK_AT, &[]);
+    assert_eq!(ran.came, Came::Nothing, "the press looks at the name again and finds none of Cursio's: {ran:?}");
+    assert_eq!(std::fs::read_link(&link).unwrap(), other, "what the person made is as it was");
+    assert_eq!(first_run::read(&host.data), None, "nothing was taken away, so no mark of a removal is kept");
+    assert!(stand.events.borrow().is_empty(), "nothing that changes was asked of the machine: {:?}", stand.events.borrow());
+}
+
+#[test]
 fn with_nothing_left_it_says_nothing_for_the_link_and_the_two_that_are_off() {
     let (_scratch, host, link) = world("uninstall-ahead-none");
     std::fs::remove_file(&link).unwrap();

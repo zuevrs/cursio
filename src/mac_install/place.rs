@@ -266,7 +266,8 @@ fn take_stage(out: &Outside) -> Result<download::Lock, Stop> {
     }
 }
 
-/// Puts this Cursio where the plan says, after the checks above. On `Err` nothing that stood in the target was changed and the copy that was begun is taken away.
+/// Puts this Cursio where the plan says, after the checks above. On `Err` nothing that stood in the target was changed and the copy that was begun is taken away. On `Ok` the folder of the copy is taken away too, unless
+/// the old Cursio that the exchange left in it could not be moved to where the way back is kept: that is the way back (`Placed::kept` says where), and the next move or update takes it away.
 pub fn carry_out(out: &Outside, plan: &Plan, agreed: Agreed) -> Result<Placed, Stop> {
     if plan.replaces.is_some() && agreed != Agreed::Replace {
         return Err(Stop::NotAgreed);
@@ -286,7 +287,9 @@ pub fn carry_out(out: &Outside, plan: &Plan, agreed: Agreed) -> Result<Placed, S
     cancelled(out).map_err(after)?;
     recheck(out, plan).map_err(after)?;
     let kept = commit(out, plan, &version).map_err(after)?;
-    discard(out.root, &version);
+    if !kept.as_deref().is_some_and(|kept| kept.starts_with(stage_dir(out.root).join(&version))) {
+        discard(out.root, &version);
+    }
     Ok(Placed { app: plan.target.clone(), kept, checked })
 }
 

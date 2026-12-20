@@ -232,16 +232,20 @@ pub(crate) fn go(back: &Back) -> Result<(), String> {
     go_recorded(back, &|app| mac_install::open_again(&mac_install::Programs::system(), app), &win_install::beside::start, &crate::launch_record::path())
 }
 
-/// `go_with` where the record of the starts is the file at `record`: on a Windows the build that is gone back to is no longer named there as one that works (`launch_record::unproven_at`), so that its own starts
-/// are counted and a way out is offered when it does not get to a window either. The record changes just before the small program is started, so that the start finds it so, and is put back where that start is
-/// not made. A Mac's record is left alone (`reopen`).
+/// `go_with` where the record of the starts is the file at `record`: the build that is gone back to is no longer named there as one that works (`launch_record::unproven_at`), so that its own starts are counted and a
+/// way out is offered when it does not get to a window either. A Windows changes the record just before the small program is started, so that the start finds it so, and puts it back where that start is not made. A
+/// Mac changes it once the earlier app is in place and before it is opened, and keeps it so where it cannot be opened: the next open of Cursio is that app all the same.
 pub(crate) fn go_recorded(
     back: &Back,
     reopen: &dyn Fn(&Path) -> Result<(), String>,
     start: &dyn Fn(&Install) -> Result<(), String>,
     record: &Path,
 ) -> Result<(), String> {
-    go_with(back, reopen, &|install| {
+    let reopen_unproven = |app: &Path| {
+        let _ = crate::launch_record::unproven_at(record);
+        reopen(app)
+    };
+    go_with(back, &reopen_unproven, &|install| {
         let before = crate::launch_record::unproven_at(record);
         let started = start(install);
         if started.is_err()
@@ -261,9 +265,12 @@ pub(crate) fn go_with(back: &Back, reopen: &dyn Fn(&Path) -> Result<(), String>,
     }
 }
 
-/// A Mac: the two apps change places (the one that was kept comes back to the place of the app, and this one is kept in its stage), and the earlier app is opened once this process has ended. Where the places
-/// cannot change, nothing has changed and the words say why (`mac_install::undo`). Where the app cannot be opened for the person, it is in place all the same, and the next time that they open Cursio it is that one.
+/// A Mac: the place of the app is looked at once more, since the card may have been up a while and the person may have moved the app, put a copy of their own in its place or made a link of it, and what stands there
+/// then is not the build that failed and is not Cursio's to exchange (`mac_install::still_stands`, the look that an update takes too). Then the two apps change places (the one that was kept comes back to the place of
+/// the app, and this one is kept in its stage), and the earlier app is opened once this process has ended. Where the place is not the app's or the places cannot change, nothing has changed and the words say why
+/// (`mac_install::undo`). Where the app cannot be opened for the person, it is in place all the same, and the next time that they open Cursio it is that one.
 fn back_app(root: &Path, app: &Path, previous: &Path, here: &str, reopen: &dyn Fn(&Path) -> Result<(), String>) -> Result<(), String> {
+    mac_install::still_stands(app, here)?;
     mac_install::undo(root, app, here, &Replaced { previous: previous.to_path_buf() })?;
     if let Err(words) = reopen(app) {
         crate::window_log::note(&format!("the earlier version is in place but was not opened: {words}"));
@@ -298,3 +305,5 @@ mod tests;
 mod windows_tests;
 #[cfg(test)]
 mod failed_unpack_tests;
+#[cfg(all(test, unix))]
+mod mac_story_tests;

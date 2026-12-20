@@ -125,6 +125,30 @@ fn an_agreed_replacement_keeps_the_old_app_for_a_way_back() {
 }
 
 #[test]
+fn an_old_app_that_could_not_be_moved_to_where_the_way_back_is_kept_stays_in_the_stage_and_is_told() {
+    // An account that can write everywhere takes away what this test makes it unable to take away, so there is nothing to show.
+    // SAFETY: `geteuid` only reads the account's number.
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt as _;
+    let rig = rig("place_way_back_stuck");
+    put_app(&rig.world.system, "Cursio.app", OLD, WIRE);
+    let plan = rig.plan(&rig.world.system, true);
+    // What the update before this one kept has a part that cannot be taken away (a folder that cannot be written, with a file in it), so the old app cannot be moved to the name that it is kept under.
+    let held = previous_of(&rig.root, &plan.target).unwrap().join("Contents").join("held");
+    std::fs::create_dir_all(&held).unwrap();
+    std::fs::write(held.join("file"), "kept by an earlier update").unwrap();
+    std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let placed = rig.go(&plan, Agreed::Replace);
+    std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let placed = placed.expect("the new app is in place all the same");
+    assert_eq!(rig.version_at(&plan.target).as_deref(), Some(VERSION));
+    let kept = placed.kept.expect("the old app is told where it is");
+    assert_eq!(rig.version_at(&kept).as_deref(), Some(OLD), "the old app is whole where it is told to be: it is the way back, and the folder of the copy did not take it away");
+}
+
+#[test]
 fn a_name_that_was_taken_after_the_offer_is_left_as_it_is() {
     let rig = rig("place_taken_later");
     let plan = rig.plan(&rig.world.system, false);

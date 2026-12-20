@@ -319,6 +319,62 @@ fn dry_run_wins_over_yes() {
     assert!(still_there(&link) && stand.verbs().iter().all(|verb| verb.ends_with("--dry-run")));
 }
 
+/// A reader whose first read is the moment that the person is asked: it does what `meanwhile` says to the disk, and then it answers. A person reads the plan, and the disk is what it is when they answer.
+#[cfg(unix)]
+struct AnsweredAfter<'a> {
+    meanwhile: Option<Box<dyn FnOnce() + 'a>>,
+    answer: &'static [u8],
+}
+
+#[cfg(unix)]
+impl io::Read for AnsweredAfter<'_> {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        if let Some(meanwhile) = self.meanwhile.take() {
+            meanwhile();
+        }
+        let some = self.answer.len().min(into.len());
+        into[..some].copy_from_slice(&self.answer[..some]);
+        self.answer = &self.answer[some..];
+        Ok(some)
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_that_became_the_persons_own_while_the_plan_was_read_is_left_where_it_is_and_the_rest_goes_on() {
+    for becomes in ["a link to another program", "a file", "nothing"] {
+        let (_scratch, host, link) = world("uninstall-changed-while-asked");
+        let stand = Stand::new(&link);
+        let stranger = host.home().join("stranger");
+        let change = || {
+            std::fs::remove_file(&link).unwrap();
+            match becomes {
+                "a link to another program" => {
+                    crate::testkit::stage::executable(&stranger, "#!/bin/sh\nexit 0\n");
+                    crate::os_fs::symlink(&stranger, &link).unwrap();
+                }
+                "a file" => std::fs::write(&link, "the person's own file").unwrap(),
+                _ => {}
+            }
+        };
+        let mut input = io::BufReader::new(AnsweredAfter { meanwhile: Some(Box::new(change)), answer: b"yes\n" });
+        let mut out = Vec::new();
+        let code = run_steps(&steps(), &host, &stand, ASK, &mut input, &mut out);
+        let said = String::from_utf8(out).unwrap();
+        assert_eq!(code, 0, "{becomes}: {said}");
+        let planned = said.find("Would take away the link ~/.local/bin/cursio").unwrap_or_else(|| panic!("{becomes}: the plan did not name the link:\n{said}"));
+        assert!(planned < said.find("Taking Cursio out, in this order:").unwrap(), "{becomes}: the plan comes before the steps: {said}");
+        assert!(said.contains("There is no link of Cursio's to take away."), "{becomes}: the step looks at the name again and finds none of Cursio's: {said}");
+        match becomes {
+            "a link to another program" => assert_eq!(std::fs::read_link(&link).unwrap(), stranger, "{becomes}: the link of the person's own is as it was"),
+            "a file" => assert_eq!(std::fs::read_to_string(&link).unwrap(), "the person's own file", "{becomes}: the file is as it was"),
+            _ => assert!(!still_there(&link), "{becomes}: nothing was put there"),
+        }
+        assert_eq!(first_run::read(&host.data), None, "{becomes}: nothing was taken away, so no mark of a removal is kept");
+        assert_eq!(stand.login.get(), Login::Off, "{becomes}: the steps after the link were done: {said}");
+    }
+}
+
 // ---- a step that cannot be done ---------------------------------------------------------------------------------------------------
 
 #[cfg(unix)]
