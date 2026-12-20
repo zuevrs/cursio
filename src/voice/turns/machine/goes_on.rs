@@ -71,6 +71,22 @@ impl Sounding {
         self.read();
         self.seen.is_some_and(|seen| now.saturating_duration_since(seen) < SOUND_HOLD)
     }
+
+    /// The last moment at which a person was taken to be speaking, if one was.
+    pub(super) fn last(&mut self) -> Option<Instant> {
+        self.read();
+        self.seen
+    }
+}
+
+impl Cap {
+    /// When the phrase of this talk goes if nothing more is said and it is not cancelled. The grace period is counted from the last that the person was heard to say or to sound, the later of the
+    /// recognizer's last change of words and the last stretch of sound, so that the quiet that ended the phrase is inside it and no second wait follows it. A phrase that is found out late (a
+    /// recognizer that says its last words by itself after a long quiet) goes as soon as it is found, and never before `now`.
+    pub(super) fn goes_at(&mut self, now: Instant, grace: Duration) -> Instant {
+        let last = self.sound.last().map_or(self.words_at, |sound| sound.max(self.words_at));
+        (last + grace).max(now)
+    }
 }
 
 impl Machine {

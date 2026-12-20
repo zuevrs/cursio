@@ -329,7 +329,8 @@ impl Turns {
         if matches!(event, Event::Said { .. }) {
             self.pace.told(now);
         }
-        if seen.iter().any(|seen| matches!(seen, Seen::Replied { .. })) {
+        // The first phrase of a reply that is told ahead of the end of the turn is a reply ready to be read: what is counted from here is how soon the voice is asked for it.
+        if seen.iter().any(|seen| matches!(seen, Seen::Replied { .. } | Seen::Early { .. })) {
             self.pace.ready(now);
         }
         self.run(seen.into_iter().map(Input::Saw), now)

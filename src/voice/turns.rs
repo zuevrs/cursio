@@ -7,8 +7,8 @@
 //!   (`Binding`). Nothing that happens to the window moves it: another Thread in front, another agent, a new login or a restart pauses it, and
 //!   its words and its recording are never carried to another agent.
 //! - By default the person holds a key to talk and the words go when it is let go (push to talk). Hands-free is for those who switched it on:
-//!   the microphone opens by itself between replies, the end of a phrase starts a visible grace period that can be cancelled, and speech that goes
-//!   on cancels it.
+//!   the microphone opens by itself between replies, the end of a phrase shows a grace period that can be cancelled, and speech that goes on
+//!   cancels it. The period is counted from the last words, with the quiet that ended the phrase inside it, so no second wait follows that quiet.
 //! - Only the recognizer's last words of a talk, if there are any, ever go. A partial result, a fragment that the recognizer did not finish, an
 //!   empty final and a repeated final do not. The send words of ordinary dictation have no meaning here.
 //! - What the person types and pastes while a conversation is on can be one message with what they say (`Message`): they take it into their hands
@@ -21,6 +21,10 @@
 //!   (`Delivery`, `Input::Queue`, `Input::Steer`); where it says nothing the words stay for the person to send when the turn is over.
 //! - Of the agent's turn only its last visible reply is read (`reply`, `clean`): no thought, no call of a tool, no log, no code, nothing told
 //!   twice, nothing told again from the history. A question of the agent that waits on the screen is never answered by voice.
+//! - Where the agent's words come as a stream, the first whole phrase of them is said before the turn is over (`Seen::Early`), once the stream has gone far enough for it to stand: a message that is
+//!   long enough, in several pieces, with no thought, no open call and no question behind it. The rest is said once, in its order, when the turn is over, and the phrase is not said again. What the
+//!   agent does after it (a tool, a thought, a question, another message) takes it back and the voice stops; a stop or a failure of the turn, or the person's own stop, says nothing more. Words that
+//!   come whole in one piece, as Codex tells a message, and an answer that is short are read in full when the turn is over: nothing says that such words are the last.
 //! - One thing speaks or listens at a time: the microphone is shut while a reply is said and for a moment after, and what it hears after that
 //!   is looked at for the voice's own words. Stopping the voice stops the voice and nothing else; the agent is stopped from the Thread.
 //! - The one exception is a wish of the person's (`Config::interrupt_by_voice`, `barge`), off where they set nothing and no way was tried on real equipment (none was yet,

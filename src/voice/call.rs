@@ -158,9 +158,10 @@ pub fn main_of(snapshot: &Snapshot) -> Main {
     }
 }
 
-/// Whether the agent's own work can be stopped from the strip: only while a message of the conversation is with the agent. It is a control apart from the voice's, and from End.
+/// Whether the agent's own work can be stopped from the strip: only while a message of the conversation is with the agent. It is a control apart from the voice's, and from End. That includes the
+/// time that the first phrase of its reply is said before the turn is over: the words that were sent are still in the snapshot then (`Snapshot::words`), and they are gone when the turn is.
 pub fn can_stop_task(snapshot: &Snapshot) -> bool {
-    matches!(snapshot.phase, Phase::Sending | Phase::Waiting)
+    matches!(snapshot.phase, Phase::Sending | Phase::Waiting) || (snapshot.phase == Phase::Speaking && !snapshot.words.is_empty())
 }
 
 /// Whether the person is asked for something on the screen that no word said into the microphone can answer.
@@ -316,6 +317,11 @@ mod tests {
         assert!(can_stop_task(&snapshot(Phase::Waiting)));
         assert!(can_stop_task(&snapshot(Phase::Sending)));
         assert!(!can_stop_task(&snapshot(Phase::Speaking)), "stopping the voice and stopping the task are two things");
+        // The first phrase of a reply is said while the turn is still at work (its words are still the snapshot's): the task is stopped by its own control, as before, and not by the voice's.
+        let mut ahead = snapshot(Phase::Speaking);
+        ahead.words = "fix the parser".into();
+        assert!(can_stop_task(&ahead), "the agent has not finished, whatever the voice is saying");
+        assert_eq!(main_of(&ahead), Main::StopSpeaking, "and the main button still stops the voice and nothing else");
         assert!(!can_stop_task(&snapshot(Phase::Idle)));
     }
 

@@ -11,6 +11,8 @@ pub struct Speakable {
     /// The reply was longer than was asked for and its end is on the screen only.
     pub cut: bool,
     pub left_out: LeftOut,
+    /// The whole of the reply, where `text` is only what follows a first phrase that was said before the turn was over: what the strip shows of the reply while the rest of it is said.
+    pub shown: Option<String>,
 }
 
 /// What was not read.
@@ -69,7 +71,56 @@ pub fn speakable(reply: &str, most: usize) -> Speakable {
 
     let whole = segments.join(" ");
     let (text, cut) = cut_to(&whole, most);
-    Speakable { text, cut, left_out }
+    Speakable { text, cut, left_out, shown: None }
+}
+
+/// How many characters the first phrase of a reply that is still told has at the least: a bare "Sure." or a heading is no phrase to say alone, and the sentence after it goes with it.
+const MIN_PHRASE: usize = 24;
+/// How many characters the first phrase and the sentence after it have between them at the least before the phrase is said ahead of the end of the turn: what an agent says before it calls
+/// a tool is a line or two, and an answer so short is read as quickly when it is over.
+const MIN_LEAD: usize = 100;
+/// The most of a reply that is looked at for its first phrase: more than is ever kept of one (`reply::MOST_KEPT`).
+const MOST_LOOKED_AT: usize = 64 * 1024;
+
+/// The first whole phrase of a reply that is still being told (`partial`, as far as it has come), as it is said aloud, once it is certain that it stands: it is a sentence that has ended with
+/// the sentence after it ended as well and a third begun, so that nothing that is still to come, and no mark of Markdown that is still open, can change it. None until then, and for good
+/// where the reply is short (`MIN_LEAD`). What is said of it is a prefix of what `speakable` makes of the reply once it is told in full, and the rest is what follows it.
+pub fn first_phrase(partial: &str) -> Option<String> {
+    let spoken = speakable(partial, MOST_LOOKED_AT).text;
+    let ends = sentence_ends(&spoken);
+    let upto = |end: usize| spoken[..end].chars().count();
+    let take = ends.iter().position(|end| upto(*end) >= MIN_PHRASE)?;
+    let lead = *ends.get(take + 1)?;
+    (upto(lead) >= MIN_LEAD).then(|| spoken[..ends[take]].trim_end().to_string())
+}
+
+/// Where each sentence of `spoken` ends that has words after it: just after its mark, and after the quote or the bracket that closes with it. The last sentence, which may still be told, has no end here.
+fn sentence_ends(spoken: &str) -> Vec<usize> {
+    let mut ends = Vec::new();
+    for (at, mark) in spoken.char_indices() {
+        if !matches!(mark, '.' | '!' | '?' | '\u{2026}') {
+            continue;
+        }
+        let mark_end = at + mark.len_utf8();
+        let after = spoken[mark_end..].trim_start_matches(['"', '\'', ')', ']', '\u{201d}', '\u{2019}']);
+        // A number (`3.5`), a file (`main.rs`) and a mark with nothing after it yet are no end.
+        if !after.starts_with(char::is_whitespace) || after.trim().is_empty() {
+            continue;
+        }
+        let word = spoken[..mark_end].rsplit(char::is_whitespace).next().unwrap_or_default();
+        if mark == '.' && (spoken[..at].ends_with("..") || is_abbreviation(word)) {
+            continue;
+        }
+        ends.push(spoken.len() - after.len());
+    }
+    ends
+}
+
+/// Whether `word`, which ends in a dot, is a short form or an initial and no end of a sentence.
+fn is_abbreviation(word: &str) -> bool {
+    let word = word.trim_start_matches(['(', '"', '\'', '[']).to_lowercase();
+    matches!(word.as_str(), "e.g." | "i.e." | "etc." | "vs." | "mr." | "mrs." | "ms." | "dr." | "no." | "cf." | "fig." | "approx.")
+        || (word.chars().count() == 2 && word.chars().next().is_some_and(char::is_alphabetic))
 }
 
 /// A reply that an adapter told twice in a row (the same message again, after it was streamed) is read once.
@@ -417,6 +468,67 @@ mod tests {
         assert!(out.cut);
         assert!(out.text.chars().count() <= 50);
         assert!(out.text.ends_with("word") || out.text.ends_with("word."), "{:?}", out.text);
+    }
+
+    const TOLD: &str = "The parser dropped the last token of every line. I found it in the lexer, where the end of the line was never emitted. The fix is one change in the lexer, and the tests that failed now pass. Nothing else needed to change.";
+
+    #[test]
+    fn the_first_phrase_of_a_reply_that_is_still_told_stands_once_the_sentence_after_it_has_ended_and_a_third_has_begun() {
+        let sentence = "The parser dropped the last token of every line.";
+        // Too early: the first sentence has ended, and the second has not; then the second has, and nothing follows it yet.
+        assert_eq!(first_phrase("The parser dropped the last token of every line. I found it in the lex"), None);
+        assert_eq!(first_phrase("The parser dropped the last token of every line. I found it in the lexer, where the end of the line was never emitted."), None);
+        // The third sentence begins: the phrase stands, and it is the same from then on, for every longer part of the reply that is told.
+        let begun = "The parser dropped the last token of every line. I found it in the lexer, where the end of the line was never emitted. T";
+        assert_eq!(first_phrase(begun).as_deref(), Some(sentence));
+        for at in (begun.len()..=TOLD.len()).filter(|at| TOLD.is_char_boundary(*at)) {
+            assert_eq!(first_phrase(&TOLD[..at]).as_deref(), Some(sentence), "told as far as {at}");
+        }
+        assert!(said(TOLD).starts_with(sentence), "and it is what the reply begins with once it is told in full");
+    }
+
+    #[test]
+    fn a_short_message_has_no_first_phrase_and_a_bare_word_goes_with_the_sentence_after_it() {
+        // What an agent says before it calls a tool: a line or two. And an answer that short is read as quickly when it is over.
+        assert_eq!(first_phrase("I will look at the project first. Then I will read the lexer. And then"), None);
+        assert_eq!(first_phrase("The build is green. Two tests were slow. Nothing else changed. Done."), None);
+        // "Sure." is no phrase to say alone.
+        let told = "Sure. The parser dropped the last token of every line. I found it in the lexer, where the end of the line was never emitted. The";
+        assert_eq!(first_phrase(told).as_deref(), Some("Sure. The parser dropped the last token of every line."));
+        // A heading is a sentence of its own, and a short one.
+        let told = "## Summary\nThe parser dropped the last token of every line.\nI found it in the lexer, where the end of the line was never emitted.\nThe fix";
+        assert_eq!(first_phrase(told).as_deref(), Some("Summary. The parser dropped the last token of every line."));
+    }
+
+    #[test]
+    fn a_number_a_short_form_and_an_ellipsis_are_no_end_of_a_sentence_and_what_is_not_read_is_not_in_the_phrase() {
+        let told = "Use e.g. a loop here, version 3.5 or later, so that the lexer emits the end of every line... and the parser sees it. The tests that failed now pass, all of them. Nothing";
+        assert_eq!(first_phrase(told).as_deref(), Some("Use e.g. a loop here, version 3.5 or later, so that the lexer emits the end of every line... and the parser sees it."));
+        let told = "Here is the change:\n```rust\nlet end = line.len();\n```\nIt makes the lexer emit the end of every line. The tests that failed now pass, all of them. Nothing else";
+        assert_eq!(first_phrase(told).as_deref(), Some("Here is the change: It makes the lexer emit the end of every line."));
+        let told = "See [the guide](https://example.com/guide) for **the whole** story of it, which is long. The tests that failed now pass, all of them. Nothing else needed to change. Then";
+        assert_eq!(first_phrase(told).as_deref(), Some("See the guide for the whole story of it, which is long."));
+    }
+
+    #[test]
+    fn a_phrase_that_stood_never_changes_as_the_rest_of_the_reply_is_told_with_marks_of_markdown_in_it() {
+        let replies = [
+            TOLD,
+            "- The parser dropped the last token of every line.\n- I found it in the lexer, where the end of the line was never emitted.\n- The fix is one change, and the tests that failed now pass.\n- Nothing else needed to change.",
+            "The `lexer` dropped the **last** token of every line, which is what [the issue](https://example.com/1) said. I found it where the end of the line was never emitted. The fix is one change, and the tests pass. 3.5 times faster.",
+        ];
+        for reply in replies {
+            let mut stood: Option<String> = None;
+            for at in (1..=reply.len()).filter(|at| reply.is_char_boundary(*at)) {
+                let now = first_phrase(&reply[..at]);
+                match (&stood, now) {
+                    (Some(was), now) => assert_eq!(now.as_ref(), Some(was), "{reply:?}, as far as {at}"),
+                    (None, now) => stood = now,
+                }
+            }
+            let phrase = stood.expect("it stood before the end");
+            assert!(said(reply).starts_with(&phrase), "{reply:?}: the reply, told in full, begins with what stood");
+        }
     }
 
     #[test]

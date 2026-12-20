@@ -301,9 +301,10 @@ pub struct Timing {
     /// How long the recognizer is given for its last words after the key is up. It is long enough for a request that showed words and said none as its last to be asked once more over the sound
     /// that it was given (`speech::restart`), which takes the time of a second request.
     pub finalize: Duration,
-    /// Hands-free: the quiet that ends a phrase.
+    /// Hands-free: the quiet that ends a phrase and shows it as one that waits to go. It lies inside `grace` and is no wait before it.
     pub end_of_speech: Duration,
-    /// Hands-free: how long the phrase is shown, and can be cancelled or gone on with, before it goes.
+    /// Hands-free: how long after the last words the phrase can be cancelled or gone on with before it goes. It is counted from the last words, the quiet that ends the phrase included, so that the
+    /// phrase goes this long after the person stopped and not this long after the quiet was noticed (`Cap::goes_at`).
     pub grace: Duration,
     /// Hands-free: how long it listens with nothing said before it gives up.
     pub silence_limit: Duration,

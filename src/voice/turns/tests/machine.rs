@@ -303,9 +303,12 @@ fn the_end_of_a_phrase_begins_a_grace_period_that_can_be_cancelled() {
     assert_eq!(b.phase(), Phase::Listening);
     assert!(b.at(1700, Input::Tick).is_empty());
     assert_eq!(b.phase(), Phase::Pending);
+    // MENDED TO THE NEW FACT: the grace period is counted from the last words (at 500 ms) and the quiet that ends the phrase is inside it, so 800 ms of it are left when the phrase is shown and 500 ms
+    // at 2000, and not 2000 and 1700.
+    assert_eq!(b.snap(1700).grace_left, Some(std::time::Duration::from_millis(800)));
     let shown = b.snap(2000);
     assert_eq!(shown.words, "open the settings");
-    assert_eq!(shown.grace_left, Some(std::time::Duration::from_millis(1700)));
+    assert_eq!(shown.grace_left, Some(std::time::Duration::from_millis(500)));
     assert_eq!(b.at(2000, Input::Cancel), vec![Effect::Cancel(id)]);
     assert_eq!(b.phase(), Phase::Idle);
     assert!(!b.snap(2000).armed, "a cancelled phrase leaves it listening for nothing");
@@ -321,19 +324,23 @@ fn speech_that_goes_on_takes_the_phrase_back_from_the_grace_period() {
     b.at(500, words(id, "open the settings"));
     b.at(1700, Input::Tick);
     assert_eq!(b.phase(), Phase::Pending);
-    b.at(2500, words(id, "open the settings and the theme"));
+    // MENDED TO THE NEW FACT: the first phrase's grace period runs out at 2500 ms (2000 ms after its last words), so the person goes on a moment before that, and the new phrase's period is counted from
+    // its own last words in the same way.
+    b.at(2300, words(id, "open the settings and the theme"));
     assert_eq!(b.phase(), Phase::Listening);
-    assert_eq!(b.snap(2500).grace_left, None);
+    assert_eq!(b.snap(2300).grace_left, None);
     // The first phrase's time is out, and nothing goes.
-    assert!(b.at(3700, Input::Tick).is_empty());
+    assert!(b.at(2600, Input::Tick).is_empty());
+    assert_eq!(b.phase(), Phase::Listening);
+    assert!(b.at(3500, Input::Tick).is_empty());
     assert_eq!(b.phase(), Phase::Pending);
-    assert_eq!(b.snap(3700).words, "open the settings and the theme");
-    assert!(b.at(5000, Input::Tick).is_empty(), "the new phrase has its own grace period");
-    assert_eq!(b.at(5700, Input::Tick), vec![Effect::Stop(id)]);
-    let fx = b.at(5800, said(id, "Open the settings and the theme."));
+    assert_eq!(b.snap(3500).words, "open the settings and the theme");
+    assert!(b.at(4200, Input::Tick).is_empty(), "the new phrase has its own grace period");
+    assert_eq!(b.at(4300, Input::Tick), vec![Effect::Stop(id)]);
+    let fx = b.at(4400, said(id, "Open the settings and the theme."));
     assert!(matches!(&fx[..], [Effect::Submit { text, .. }] if text == "Open the settings and the theme."));
     // A repeat of the final at the very boundary is one repeat.
-    assert!(b.at(5801, said(id, "Open the settings and the theme.")).is_empty());
+    assert!(b.at(4401, said(id, "Open the settings and the theme.")).is_empty());
     assert_eq!(b.submitted().len(), 1);
 }
 
@@ -346,11 +353,13 @@ fn a_final_that_comes_in_the_grace_period_waits_for_it_to_end() {
     b.at(1700, Input::Tick);
     // MENDED TO THE NEW FACT: the recognizer that said its last words by itself is replaced by one that listens for what the person says while the phrase waits to go (`goes_on`), so the final
     // opens a microphone, and it is that one that is closed with the phrase.
-    let fx = b.at(2500, said(id, "Open the settings."));
+    // MENDED TO THE NEW FACT: the grace period runs out 2000 ms after the last words (2500 ms), and not 2000 ms after the quiet that ends the phrase was noticed, so the final comes inside it at 2000 ms.
+    let fx = b.at(2000, said(id, "Open the settings."));
     let next = b.id();
     assert_eq!(fx, vec![Effect::Cancel(id), Effect::Open { id: next }], "the person can still cancel it, and say more");
     assert_eq!(b.phase(), Phase::Pending);
-    let fx = b.at(3700, Input::Tick);
+    assert!(b.at(2400, Input::Tick).is_empty(), "the phrase waits for its time to end");
+    let fx = b.at(2500, Input::Tick);
     assert_eq!(fx.len(), 2, "{fx:?}");
     assert_eq!(fx[0], Effect::Cancel(next), "the microphone that was left open for the rest is closed");
     assert!(matches!(&fx[1], Effect::Submit { text, .. } if text == "Open the settings."));

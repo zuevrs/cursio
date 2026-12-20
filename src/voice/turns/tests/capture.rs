@@ -756,8 +756,9 @@ fn a_phrase_that_the_recognizer_ended_by_itself_goes_once_and_leaves_no_micropho
 #[test]
 fn a_person_who_goes_on_speaking_past_the_end_of_the_grace_period_is_heard_to_the_end() {
     // The person begins the next word as the grace period of the first is out, the recognizer has no word of it yet, and they go on for a second after the microphone would have been shut on them.
+    // MENDED TO THE NEW FACT: the grace period is counted from the last words (shown at 1400 ms), so it is out at 3400 ms and not at 4600 ms, and the next word begins 200 ms before that, as it did.
     let mut stage = Stage::hands_free(Ears::default());
-    stage.says(&[(PRIVET, 500, 1100), (KAK, 4400, 5000), (DELA, 5100, 6000)]);
+    stage.says(&[(PRIVET, 500, 1100), (KAK, 3200, 3800), (DELA, 3900, 4800)]);
     stage.run_to(14_000);
     assert_eq!(stage.texts(), vec![format!("{PRIVET} {KAK} {DELA}")], "the long answer is not clipped");
 }
@@ -1088,8 +1089,9 @@ fn a_short_first_phrase_and_a_second_after_a_natural_pause_go_as_one_message() {
 #[test]
 fn a_second_phrase_that_begins_as_the_pause_after_the_first_comes_to_its_end_is_not_cut_off() {
     let mut stage = Stage::hands_free(Ears::default());
-    // The first phrase is sent in the end when nothing follows it for two seconds and more; the second begins just before that, and is said into the microphone as it is let go of.
-    stage.says(&[(PRIVET, 700, 1200), (KAK, 4500, 4800), (DELA, 4850, 5300)]);
+    // The first phrase is sent in the end when nothing follows its last words for two seconds and more; the second begins just before that, and is said into the microphone as it is let go of.
+    // MENDED TO THE NEW FACT: the two seconds are counted from the last words (shown at 1500 ms), so the first phrase is out at 3500 ms and not at 4700 ms, and the second begins 200 ms before that, as it did.
+    stage.says(&[(PRIVET, 700, 1200), (KAK, 3300, 3600), (DELA, 3650, 4100)]);
     stage.run_to(12_000);
     assert_eq!(stage.texts(), vec![format!("{PRIVET} {KAK} {DELA}")], "one message, and the whole of it");
     assert!(stage.all_shut());
@@ -1109,7 +1111,8 @@ fn one_phrase_in(noise: &[(u64, u64, f32)]) -> (u64, Vec<String>) {
 fn a_door_that_slams_as_a_phrase_ends_delays_its_end_by_a_moment_and_is_no_word() {
     let (plain, sent) = one_phrase_in(&[]);
     assert_eq!(sent, vec![PRIVET.to_string()]);
-    let (slammed, sent) = one_phrase_in(&[(4850, 5000, 0.9)]);
+    // MENDED TO THE NEW FACT: the phrase is asked for its last words 2000 ms after its last words (shown at 1500 ms) and not 3200 ms, so the door slams 1200 ms earlier than it did, as the phrase ends.
+    let (slammed, sent) = one_phrase_in(&[(3650, 3800, 0.9)]);
     assert_eq!(sent, vec![PRIVET.to_string()], "a noise is no word: what was said goes once, as it was");
     assert!(slammed > plain, "the last of the noise was waited for: {slammed} after {plain}");
     assert!(slammed - plain <= 600, "and for no longer than the most: {slammed} after {plain}");

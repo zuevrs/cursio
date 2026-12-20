@@ -13,9 +13,14 @@
 //! - words that come with no message of ours before them (a turn that the agent begins by itself, a replay of the history) are no reply to us;
 //! - a turn that was stopped or failed has no reply to read.
 //!
+//! Where the words come as a stream that has gone far enough, the first whole phrase of them is told before the turn is over (`Seen::Early`) and taken back
+//! (`Seen::Withdrawn`) if what follows shows that it was a step of the agent's work and no answer: a thought, a tool that is open, a message that begins, a question. It is never told for
+//! words that came whole in one piece (Codex tells a message so, and again as the end of the turn): there nothing says that the message is the last, and the reply is read when the turn is over.
+//!
 //! The tap is armed with the words that were handed to the Thread and tells the turn that follows them, by position and not by text (the Thread may
 //! word what it echoes: a note of instructions goes before the first message of a session), with the words only as a check.
 
+use super::clean;
 use super::ids::TurnId;
 use super::state::How;
 use crate::chat::{Event, How as Ended};
@@ -34,6 +39,11 @@ pub enum Seen {
     Ended { turn: TurnId, how: How },
     /// What was waited for can no longer be told.
     Lost { turn: TurnId, why: Lost },
+    /// The first whole phrase of what the agent is saying, as it is said aloud, told before the turn is over: the words are a stream that has gone far enough for the phrase to stand, and
+    /// nothing of the agent's own work is open. It is told once for a message, and what follows it in the reply is told with the end of the turn (`Replied`).
+    Early { turn: TurnId, text: String },
+    /// What was told as `Early` is no longer the beginning of the reply: the agent went on to a thought, a tool, a question or a message of another kind.
+    Withdrawn { turn: TurnId },
 }
 
 /// Why the reply to a message can no longer be told.
@@ -72,6 +82,14 @@ struct Said {
     text: String,
     /// What it said before something was told beside its words (`aside`): its reply still, until it says something after that.
     before: String,
+    /// In how many pieces the message that is being told has come: one that comes whole, in one, is no stream, and nothing of it is told before the turn is over.
+    pieces: u32,
+    /// The agent thought after it began this message: what it says may be a step of its thinking and no answer.
+    thought: bool,
+    /// The calls that are open (told as begun, not yet as ended), those of helpers and of the agent's to-do list too.
+    tools: BTreeSet<String>,
+    /// The first phrase of the message, as it was told to be said before the turn is over, until it is taken back.
+    offered: Option<String>,
 }
 
 impl Said {
@@ -84,10 +102,13 @@ impl Said {
             // A new message sets the one before it aside: where it has no words (a blank one after the answer, which the Thread draws nothing for) the answer is still the reply.
             self.aside();
             self.text.clear();
+            self.pieces = 0;
+            self.thought = false;
         }
         // Words that come after something told beside them, or after a message that was set aside, are the reply, and what was set aside is not.
         if !piece.trim().is_empty() {
             self.before.clear();
+            self.pieces += 1;
         }
         if self.text.len() < MOST_KEPT {
             self.text.push_str(piece);
@@ -98,6 +119,8 @@ impl Said {
     fn step(&mut self) {
         self.text.clear();
         self.before.clear();
+        self.pieces = 0;
+        self.thought = false;
     }
 
     /// Something was told that the agent did not do: the plan as it stands (the engine tells the one that it held back while the turn was at work only
@@ -106,7 +129,52 @@ impl Said {
     fn aside(&mut self) {
         if !self.text.trim().is_empty() {
             self.before = std::mem::take(&mut self.text);
+            self.pieces = 0;
+            self.thought = false;
         }
+    }
+
+    /// The agent thought. Where it had begun to say something, that was no answer that it was sure of.
+    fn thinks(&mut self) {
+        if !self.text.trim().is_empty() {
+            self.thought = true;
+        }
+    }
+
+    /// The calls that are open, as the agent told them.
+    fn keeps_track_of_calls(&mut self, event: &Event) {
+        match event {
+            Event::ToolBegan { id, .. } => {
+                self.tools.insert(id.clone());
+            }
+            Event::ToolEnded { id, .. } => {
+                self.tools.remove(id);
+            }
+            _ => {}
+        }
+    }
+
+    /// What one more event of the turn means for the first phrase of the reply. The phrase is told once the words have come as a stream that has gone far enough for it to stand (`clean::first_phrase`)
+    /// and the agent has done nothing else since it began them, and is taken back at the first event after which the reply no longer begins with it. A piece that goes on from the words that were
+    /// there changes nothing that was told, and is not looked at for that.
+    fn early(&mut self, turn: TurnId, event: &Event, goes_on: bool) -> Option<Seen> {
+        if let Some(offered) = &self.offered {
+            if goes_on {
+                return None;
+            }
+            let stands = !self.thought && self.tools.is_empty() && clean::speakable(self.reply(), MOST_KEPT).text.starts_with(offered.as_str());
+            if stands {
+                return None;
+            }
+            self.offered = None;
+            return Some(Seen::Withdrawn { turn });
+        }
+        if !matches!(event, Event::Said { .. }) || self.pieces < 2 || self.thought || !self.tools.is_empty() {
+            return None;
+        }
+        let phrase = clean::first_phrase(&self.text)?;
+        self.offered = Some(phrase.clone());
+        Some(Seen::Early { turn, text: phrase })
     }
 
     /// What the turn ended with: the words after the last row beside them, or where there are none, the words before it.
@@ -174,8 +242,11 @@ impl ReplyTap {
             },
             State::Ours { turn, said, asks } => {
                 let turn = *turn;
+                let goes_on = matches!(event, Event::Said { fresh: false, .. }) && !said.text.trim().is_empty();
+                said.keeps_track_of_calls(event);
                 match event {
                     Event::Said { text, fresh } => said.push(text, *fresh),
+                    Event::Thought { .. } => said.thinks(),
                     // Told beside the agent's words and no step of its own: the Thread draws the plan and the helper's card apart from its message, and no row for the to-do call.
                     Event::Plan { .. } | Event::ToolBegan { parent: Some(_), .. } => said.aside(),
                     Event::ToolBegan { title, kind, .. } if crate::activity::is_todo_update(title, kind) => said.aside(),
@@ -197,6 +268,7 @@ impl ReplyTap {
                     Event::User { queued: false, .. } => {
                         self.state = State::Off;
                         seen.push(Seen::Lost { turn, why: Lost::Interleaved });
+                        return seen;
                     }
                     Event::Done { how, .. } => {
                         let end = match how {
@@ -216,9 +288,11 @@ impl ReplyTap {
                         }
                         self.state = State::Off;
                         seen.push(end);
+                        return seen;
                     }
                     _ => {}
                 }
+                seen.extend(said.early(turn, event, goes_on));
             }
         }
         seen

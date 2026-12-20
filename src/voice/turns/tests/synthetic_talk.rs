@@ -331,7 +331,8 @@ fn hands_free_over(source: Source, ways: Ways) -> Stage {
 
 #[test]
 fn a_hands_free_phrase_goes_when_the_recognizer_says_none_as_its_last_after_the_quiet_that_the_call_waits_through() {
-    // The phrase is over at 1700. The pause and the grace of the call, and the tail of the microphone, make more than three seconds of quiet before the recognizer is asked for its last words.
+    // The phrase is over at 1700. The grace of the call (two seconds from the last words, the pause that ends the phrase inside it) and the tail of the microphone make more than the second and a half of
+    // quiet that this recognizer needs to say none of its words, before the recognizer is asked for its last words.
     let source = Source::saying(&[(700, FIRST)], 700 + phrase_ms(FIRST) + 15_000);
     let mut stage = hands_free_over_a_quiet_that_says_none(source, 1500);
     stage.run_to(20_000);
@@ -399,7 +400,7 @@ fn a_phrase_whose_first_words_what_is_heard_again_at_the_stop_misses_is_kept_for
 
 /// The call that a real Mac gave an empty last words on, in the stand-in's numbers: a phrase with a pause inside it said from ten seconds in, shown nine tenths of a second after the words were
 /// said, by a recognizer that never ends a request by itself and says none of its words as its last when what it is given ends in a quiet of a second or more. The conversation waits through
-/// more than three seconds of quiet before it asks the recognizer for its last words. The room, and where the phrase ends.
+/// more than two seconds of quiet before it asks the recognizer for its last words. The room, and where the phrase ends.
 fn slow_showing(timed_words: bool, shows_before_none: bool) -> (Stage, u64) {
     let second_at = 10_000 + phrase_ms(FIRST) + 900;
     let end = second_at + phrase_ms(SECOND);

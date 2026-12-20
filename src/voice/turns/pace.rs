@@ -2,9 +2,9 @@
 //!
 //! A conversation that feels slow can only be mended by what was measured of it. A turn is counted from the person's last words (`Machine::spoke_until`) to four moments: the message handed to
 //! the Thread, the reply ready to be read, the voice asked for it, and the first sound of that voice. The last two are kept apart on purpose. What is asked of the voice is the conversation's own,
-//! and the time that the system then takes to choose a voice and make a sound is the system's (`Speaker::began`): a number that joined them would blame one for the other. The reply is read only when
-//! the turn is over (`reply`), so how long after the agent's last words that was is counted too. Only moments are held here and only numbers are logged, so no word that a person said or an agent
-//! answered goes into a log through it.
+//! and the time that the system then takes to choose a voice and make a sound is the system's (`Speaker::began`): a number that joined them would blame one for the other. The reply is ready when its
+//! first whole phrase is told ahead of the end of the turn (`Seen::Early`), and else when the turn is over (`reply`), so how long after the agent's last words that was is counted too. Only moments
+//! are held here and only numbers are logged, so no word that a person said or an agent answered goes into a log through it.
 
 use super::ids::SpeechId;
 use log::info;

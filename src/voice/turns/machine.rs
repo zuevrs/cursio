@@ -215,6 +215,18 @@ struct Talk {
     kind: Saying,
 }
 
+/// The first whole phrase of a reply that was said before the turn was over (`Seen::Early`). What is said once the turn is over is what follows it, once and in its order; where it was cut short nothing of
+/// the reply is said by itself after it, and where it was said and the turn ends otherwise (stopped, failed) nothing more is said at all.
+struct Early {
+    turn: TurnId,
+    /// The words as they were said.
+    said: String,
+    /// The speech that said them.
+    speech: SpeechId,
+    /// The person cut it short, or the voice never said that it was done: the rest of the reply is on the screen.
+    cut: bool,
+}
+
 /// What a speech of the voice is. There is one speech at a time and the microphone is shut while any of them is said, but the three are not alike. A reply is what the person waited for: it is put
 /// aside for a sentence of the voice and read again after it, and it waits behind any speech that is being said. A sentence that the person asked to hear the voice by (`Input::Sample`) is no
 /// reply: it may be said over a pause and leaves the pause as it was, a mute does not stop it, and what the person stops of it is stopped for good. What a helper had to tell
@@ -285,6 +297,8 @@ pub struct Machine {
     /// The last such words that were given up as a doubt for want of an answer, so that an answer that comes late can still settle it, once.
     doubted: Option<(TurnId, String)>,
     talk: Option<Talk>,
+    /// The first phrase of the reply that is waited for, once it was said ahead of the end of the turn.
+    early: Option<Early>,
     spoken: Option<Spoken>,
     /// What came as a reply while the conversation stood still: said when it goes on.
     held: Option<clean::Speakable>,
@@ -347,6 +361,7 @@ impl Machine {
             side: None,
             doubted: None,
             talk: None,
+            early: None,
             spoken: None,
             held: None,
             notice: None,
@@ -667,6 +682,10 @@ impl Machine {
         // A conversation that stands still says nothing of its helpers, and what waited to be said is not said when it goes on: it is no longer news.
         self.news.clear();
         if self.phase == Phase::Speaking {
+            // A phrase of the reply that a pause cuts is said again from its start, with the rest, when the conversation goes on.
+            if self.early.as_ref().is_some_and(|early| self.talk.as_ref().is_some_and(|talk| talk.id == early.speech)) {
+                self.early = None;
+            }
             self.silence_quietly(now, fx);
         }
         // A window that is left, or a machine that goes to sleep, stands the call still without the person having asked for it, and the talk that was open is not taken away with it without a trace: what
@@ -743,6 +762,7 @@ impl Machine {
         self.armed = false;
         self.reopen_at = None;
         self.held = None;
+        self.early = None;
         self.news.clear();
         self.phase = Phase::Ended(why);
     }
@@ -981,7 +1001,7 @@ impl Machine {
             // Hands-free, by itself: the phrase waits out its grace period like any other, and the talk goes on over a recognizer of its own for what is said in it (`goes_on`).
             Phase::Listening => {
                 if cap.last.is_some() {
-                    cap.grace = Some((now + self.cfg.timing.grace, cap.words.clone()));
+                    cap.grace = Some((cap.goes_at(now, self.cfg.timing.grace), cap.words.clone()));
                     self.phase = Phase::Pending;
                     if !own.is_empty() {
                         self.goes_on(now, fx);
@@ -1238,7 +1258,13 @@ impl Machine {
 
     fn saw(&mut self, seen: Seen, now: Instant, fx: &mut Vec<Effect>) {
         let turn = match &seen {
-            Seen::Took { turn, .. } | Seen::Asks { turn, .. } | Seen::Replied { turn, .. } | Seen::Ended { turn, .. } | Seen::Lost { turn, .. } => *turn,
+            Seen::Took { turn, .. }
+            | Seen::Asks { turn, .. }
+            | Seen::Replied { turn, .. }
+            | Seen::Ended { turn, .. }
+            | Seen::Lost { turn, .. }
+            | Seen::Early { turn, .. }
+            | Seen::Withdrawn { turn } => *turn,
         };
         if self.sent.as_ref().is_none_or(|sent| sent.id != turn) {
             self.ignored += 1;
@@ -1250,7 +1276,17 @@ impl Machine {
             Seen::Replied { text, .. } => {
                 self.took(true, now);
                 self.over_turn();
-                let speakable = clean::speakable(&text, self.cfg.most_spoken);
+                let mut speakable = clean::speakable(&text, self.cfg.most_spoken);
+                if let Some(early) = self.early.take().filter(|early| early.turn == turn) {
+                    self.leave_out_what_was_said(early, &mut speakable, now, fx);
+                    if speakable.text.is_empty() {
+                        // All of it was said before the end of the turn, or the person cut it short and asked for no more: nothing is read now, and the conversation stands where it is once nothing is said.
+                        if !matches!(self.phase, Phase::Paused(why) if why != Pause::Uncertain) && self.talk.is_none() && self.cap.is_none() {
+                            self.rest(now, self.cfg.timing.after_speech);
+                        }
+                        return;
+                    }
+                }
                 if matches!(self.phase, Phase::Paused(why) if why != Pause::Uncertain) || self.cap.is_some() || self.talk.is_some() {
                     // It is said when the person resumes, when the person has finished talking, or when what is being said is over (a sentence that they asked to hear the voice by, or what a helper
                     // had to tell), and not before: the voice never talks over the microphone, and never over itself.
@@ -1262,6 +1298,8 @@ impl Machine {
             Seen::Ended { how, .. } => {
                 self.took(true, now);
                 self.over_turn();
+                // A phrase of a reply that is still said, of a turn that was stopped or failed: nothing more is said, and what is said of it stops.
+                self.drop_early(now, fx);
                 self.tell(Notice::NoReply(how), now);
                 // What a helper had to tell is still being said: the conversation stands where it is until that is over. So it does while the person is talking: the end of the turn that
                 // they spoke over is no end of their talk, and the words of it go when the talk ends as any others do. Where the stage was reset here, the last words of that talk found
@@ -1274,7 +1312,50 @@ impl Machine {
                 self.over_turn();
                 fx.push(Effect::Disarm);
                 self.pause(Pause::ReplyLost, now, fx);
+                self.early = None;
             }
+            Seen::Early { text, .. } => self.say_first_phrase(turn, text, now, fx),
+            // What was said of the reply was a step of the agent's work: it stops, and what comes as the reply is read in full once the turn is over.
+            Seen::Withdrawn { .. } => self.drop_early(now, fx),
+        }
+    }
+
+    /// The first whole phrase of the reply is told while the turn is at work. It is said at once where the conversation only waits for the reply with nothing else going on, and not otherwise: the
+    /// voice is never over the microphone, over itself or over a pause, and what is not said now is read with the reply as it always was, once the turn is over.
+    fn say_first_phrase(&mut self, turn: TurnId, phrase: String, now: Instant, fx: &mut Vec<Effect>) {
+        let quiet = self.phase == Phase::Waiting && self.cap.is_none() && self.talk.is_none() && self.held.is_none() && self.edit.is_none() && self.early.is_none();
+        if !quiet || !self.is_ours() || phrase.is_empty() || phrase.chars().count() > self.cfg.most_spoken {
+            return;
+        }
+        self.say(phrase.clone(), Saying::Reply, now, fx);
+        if let Some(speech) = self.talk.as_ref().map(|talk| talk.id) {
+            self.early = Some(Early { turn, said: phrase, speech, cut: false });
+        }
+    }
+
+    /// What was said of the reply ahead of the end of the turn is no longer to be said: what is still said of it stops, and the conversation stands where it was.
+    fn drop_early(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        let Some(early) = self.early.take() else { return };
+        if self.talk.as_ref().is_some_and(|talk| talk.id == early.speech) {
+            self.silence_quietly(now, fx);
+            self.rest(now, self.cfg.timing.after_cut);
+        }
+    }
+
+    /// The reply is told in full and its first phrase was said before: what is said now is what follows that phrase, once. Where the person cut the phrase short nothing is said of the reply by itself,
+    /// and where the reply does not begin with the words that were said (the Thread worded it afresh) what is still said of them stops and the reply is said whole. The strip shows the reply whole.
+    fn leave_out_what_was_said(&mut self, early: Early, reply: &mut clean::Speakable, now: Instant, fx: &mut Vec<Effect>) {
+        let whole = reply.text.clone();
+        if early.cut {
+            reply.text.clear();
+        } else if let Some(rest) = reply.text.strip_prefix(early.said.as_str()) {
+            reply.text = rest.trim_start().to_string();
+            reply.shown = Some(whole.clone());
+        } else if self.talk.as_ref().is_some_and(|talk| talk.id == early.speech) {
+            self.silence_quietly(now, fx);
+        }
+        if let Some(latest) = self.latest.as_mut() {
+            latest.reply = Some(whole);
         }
     }
 
@@ -1301,13 +1382,18 @@ impl Machine {
         if reply.cut {
             self.tell(Notice::CutShort, now);
         }
-        self.say(reply.text, Saying::Reply, now, fx);
+        self.say_shown(reply.text, reply.shown, Saying::Reply, now, fx);
     }
 
     /// Says `text` aloud, which is the voice's alone from here: the microphone is not opened over it and stays shut for a moment after, what it then hears of it is no one's words
     /// (`is_the_replys_own`, and `is_a_sentence_heard_back` for a sentence), and a reply that comes while it is said waits. `kind` is what it is. A sentence said over a pause
     /// (`Saying::Sample`) leaves the pause as it was.
     fn say(&mut self, text: String, kind: Saying, now: Instant, fx: &mut Vec<Effect>) {
+        self.say_shown(text, None, kind, now, fx);
+    }
+
+    /// `say`, for the end of a reply whose first phrase was said before: the strip shows `shown`, the whole of the reply, and not only what is said now.
+    fn say_shown(&mut self, text: String, shown: Option<String>, kind: Saying, now: Instant, fx: &mut Vec<Effect>) {
         self.speeches += 1;
         let id = SpeechId::new(self.call, self.speeches);
         let t = &self.cfg.timing;
@@ -1316,7 +1402,7 @@ impl Machine {
         if kind == Saying::Reply
             && let Some(latest) = self.latest.as_mut()
         {
-            latest.reply = Some(text.clone());
+            latest.reply = Some(shown.unwrap_or_else(|| text.clone()));
         }
         fx.push(Effect::Speak { id, text: text.clone() });
         self.talk = Some(Talk { id, text, until, kind });
@@ -1452,7 +1538,12 @@ impl Machine {
                 if let Some(talk) = self.talk.as_ref().filter(|talk| talk.kind == Saying::Reply)
                     && self.held.is_none()
                 {
-                    self.held = Some(clean::Speakable { text: talk.text.clone(), cut: false, left_out: clean::LeftOut::default() });
+                    // A phrase of a reply that is still told is not put aside: the reply is read whole when it is told.
+                    if self.early.as_ref().is_some_and(|early| early.speech == talk.id) {
+                        self.early = None;
+                    } else {
+                        self.held = Some(clean::Speakable { text: talk.text.clone(), cut: false, left_out: clean::LeftOut::default(), shown: None });
+                    }
                 }
                 self.silence_quietly(now, fx);
             }
@@ -1491,6 +1582,10 @@ impl Machine {
 
     fn silence_quietly(&mut self, now: Instant, fx: &mut Vec<Effect>) {
         if let Some(talk) = self.talk.take() {
+            // The first phrase of a reply that was said ahead of its end and is cut short here is not made up for with the rest of the reply.
+            if let Some(early) = self.early.as_mut().filter(|early| early.speech == talk.id) {
+                early.cut = true;
+            }
             fx.push(Effect::Silence(talk.id));
         }
         self.heard_over(now);
@@ -1687,8 +1782,9 @@ impl Machine {
                 } else if age >= t.longest {
                     self.finalize(now, fx);
                 } else if spoke && quiet >= t.end_of_speech && !self.sound_holds_the_end(now) {
+                    // The quiet that ended the phrase is inside its grace period, which is counted from the last words (`Cap::goes_at`).
                     if let Some(cap) = self.cap.as_mut() {
-                        cap.grace = Some((now + t.grace, cap.words.clone()));
+                        cap.grace = Some((cap.goes_at(now, t.grace), cap.words.clone()));
                     }
                     self.phase = Phase::Pending;
                 } else if !spoke && self.listening_since.is_some_and(|since| now.saturating_duration_since(since) >= t.silence_limit) {

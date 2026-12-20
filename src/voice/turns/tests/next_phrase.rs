@@ -76,7 +76,8 @@ fn a_hands_free_final_that_comes_by_itself_leaves_a_recognizer_listening_for_wha
     assert_eq!(b.phase(), Phase::Pending);
     let shown = b.snap(1500);
     assert_eq!((shown.words.as_str(), shown.listening), ("Open the settings.", true), "the phrase is what the strip shows, and the microphone is open");
-    assert_eq!(shown.grace_left, Some(Duration::from_millis(2000)));
+    // MENDED TO THE NEW FACT: the grace period is counted from the last words (500 ms), so a second of it is left at 1500 ms and not two.
+    assert_eq!(shown.grace_left, Some(Duration::from_millis(1000)));
 }
 
 #[test]
@@ -85,12 +86,13 @@ fn a_final_that_comes_in_the_grace_period_goes_on_listening_and_the_phrase_goes_
     b.at(500, words(first, "open the settings"));
     b.at(1700, Input::Tick);
     assert_eq!(b.phase(), Phase::Pending);
-    let fx = b.at(2500, said(first, "Open the settings."));
+    // MENDED TO THE NEW FACT: the phrase has until 2500 ms (2000 ms after its last words), so the final comes at 2000 ms, inside it, and 500 ms are left and not 1200.
+    let fx = b.at(2000, said(first, "Open the settings."));
     let second = b.id();
     assert_eq!(fx, vec![Effect::Cancel(first), Effect::Open { id: second }], "{fx:?}");
-    assert_eq!(b.snap(2500).grace_left, Some(Duration::from_millis(1200)), "the time that the phrase had is not given again");
-    assert!(b.at(3600, Input::Tick).is_empty());
-    let fx = b.at(3700, Input::Tick);
+    assert_eq!(b.snap(2000).grace_left, Some(Duration::from_millis(500)), "the time that the phrase had is not given again");
+    assert!(b.at(2400, Input::Tick).is_empty());
+    let fx = b.at(2500, Input::Tick);
     assert!(goes(&fx, second, "Open the settings."), "{fx:?}");
 }
 
@@ -109,8 +111,9 @@ fn what_is_said_while_a_phrase_waits_to_go_is_one_message_with_it_and_goes_once(
     assert_eq!(b.phase(), Phase::Pending);
     assert_eq!(b.snap(3600).words, "Open the settings. And the theme.");
     // Nothing more is said: the whole of it goes once, when the grace period of the last words is out.
-    assert!(b.at(5500, Input::Tick).is_empty());
-    let fx = b.at(5600, Input::Tick);
+    // MENDED TO THE NEW FACT: that is 2000 ms after the last words (at 2400 ms), so at 4400 ms, and not 2000 ms after the final came.
+    assert!(b.at(4300, Input::Tick).is_empty());
+    let fx = b.at(4400, Input::Tick);
     assert!(goes(&fx, third, "Open the settings. And the theme."), "{fx:?}");
     assert!(b.at(9000, Input::Tick).is_empty(), "and it does not go twice");
     assert_eq!(b.submitted().len(), 1);
@@ -119,7 +122,8 @@ fn what_is_said_while_a_phrase_waits_to_go_is_one_message_with_it_and_goes_once(
 #[test]
 fn a_second_phrase_that_begins_as_the_grace_period_of_the_first_runs_out_is_waited_for_and_is_one_message_with_it() {
     let (mut b, _, second) = waiting();
-    let (fx, at) = beats(&mut b, second, 1500, &quiet(1700));
+    // MENDED TO THE NEW FACT: the first phrase has until 2500 ms (2000 ms after its last words, at 500 ms), so the quiet lasts for 700 ms and not 1700.
+    let (fx, at) = beats(&mut b, second, 1500, &quiet(700));
     assert!(fx.is_empty(), "{fx:?}");
     // A person begins to speak a moment before the grace period is out, and the recognizer has made no word of it yet.
     let (fx, at) = beats(&mut b, second, at, &voice(1000));
@@ -300,7 +304,8 @@ fn what_a_cut_began_goes_on_over_another_recognizer_and_cutting_in_stays_on() {
 fn pending_in_a_quiet_room() -> (Bench, CaptureId, u64) {
     let (mut b, id) = listening();
     b.at(500, words(id, "open the settings"));
-    let (fx, at) = beats(&mut b, id, 0, &quiet(3000));
+    // MENDED TO THE NEW FACT: the phrase has until 2500 ms (2000 ms after its last words), so the room is quiet until 2000 ms, where the phrase is shown and still waits, and not until 3000 ms.
+    let (fx, at) = beats(&mut b, id, 0, &quiet(2000));
     assert!(fx.is_empty(), "{fx:?}");
     assert_eq!(b.phase(), Phase::Pending);
     (b, id, at)
@@ -343,6 +348,8 @@ fn a_quiet_room_holds_nothing_and_the_phrase_goes_at_its_time() {
     b.at(500, words(id, "open the settings"));
     let (fx, _) = beats(&mut b, id, 0, &quiet(6000));
     let stop = when(&fx, |effect| *effect == Effect::Stop(id)).expect("the phrase goes");
-    // The quiet that ends a phrase (1.2 s) and its grace period (2 s) after the last words, to the beat of the clock.
-    assert!(stop <= 500 + 1200 + 2000 + 2 * FRAME, "{stop}");
+    // MENDED TO THE NEW FACT: the quiet that ends a phrase (1.2 s) is inside its grace period (2 s), which is counted from the last words, so the phrase goes 2 s after them to the beat of the clock,
+    // and not 3.2 s after them. Not before either: the person has the whole of it.
+    assert!(stop <= 500 + 2000 + 2 * FRAME, "{stop}");
+    assert!(stop >= 500 + 2000, "{stop}");
 }

@@ -449,7 +449,7 @@ fn hands_free_listens_again_only_after_the_reply_was_read() {
     talk.pc.tell(Event::Listening);
     talk.pc.phrase("how did the build go", 1);
     talk.until("the words are on the screen", |snapshot| snapshot.words == "how did the build go");
-    // The person has said it: what was said waits out its pause and its grace, and goes when the recognizer has given its last.
+    // The person has said it: what was said waits out its grace period (two seconds from the last words, the pause that ends the phrase inside it), and goes when the recognizer has given its last.
     talk.pc.when_finished(vec![Event::Ended]);
     talk.jump(1500);
     assert_eq!(talk.look(), None);
@@ -512,7 +512,7 @@ fn a_hands_free_call_waits_through_a_late_voice_a_noise_and_a_pause_and_sends_bo
     assert_eq!(talk.snap().phase, Phase::Listening, "the pause of a person who thinks is no end of what they say");
     talk.pc.phrase("and then commit", 2);
     talk.until("both phrases are on the screen", |snapshot| snapshot.words == "run the tests and then commit");
-    // It ends in a noise and then quiet: what was said waits out its pause and its grace, and goes when the recognizer has given its last.
+    // It ends in a noise and then quiet: what was said waits out its grace period (two seconds from the last words or the noise, the pause that ends the phrase inside it), and goes when the recognizer has given its last.
     talk.pc.tell(Event::Level(0.9));
     talk.pc.when_finished(vec![Event::Ended]);
     talk.jump(1500);
