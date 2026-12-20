@@ -281,6 +281,7 @@ mod history_window;
 mod send_top;
 mod send_recovery;
 mod unsent;
+mod unsent_restart;
 // What a Thread keeps of the words that were said into a call, once the call and the book of messages have let go of them.
 mod spoken_rows;
 mod later_send;

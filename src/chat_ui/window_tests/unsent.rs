@@ -11,17 +11,17 @@ use crate::send_policy::{Origin, Standing, Who};
 use crate::sends_kept::{self, Kept};
 use crate::session::Outcome;
 
-fn user(text: &str) -> Event {
+pub(super) fn user(text: &str) -> Event {
     Event::User { text: text.into(), queued: false, files: Vec::new() }
 }
 
 /// The end of the agent's turn, as the Thread is told of it.
-fn turn_over() -> Event {
+pub(super) fn turn_over() -> Event {
     Event::Done { how: How::Fine, words: String::new(), secs: 1 }
 }
 
 /// The records that the next window finds for this Thread, oldest first.
-fn on_disk(view: &Entity<ChatView>, state: &Path, cx: &App) -> Vec<Kept> {
+pub(super) fn on_disk(view: &Entity<ChatView>, state: &Path, cx: &App) -> Vec<Kept> {
     let keys = view.read(cx).draft_keys_all(cx);
     let mut all: Vec<Kept> = Vec::new();
     for key in keys {
@@ -36,13 +36,13 @@ fn on_disk(view: &Entity<ChatView>, state: &Path, cx: &App) -> Vec<Kept> {
 }
 
 /// What the card would offer in this window, oldest first: its words and where it stands.
-fn offered(terminal: &Entity<Terminal>, view: &Entity<ChatView>, cx: &App) -> Vec<(String, Standing, String)> {
+pub(super) fn offered(terminal: &Entity<Terminal>, view: &Entity<ChatView>, cx: &App) -> Vec<(String, Standing, String)> {
     let now = view.read(cx).who_now(cx);
     terminal.read(cx).sends_for_test().offered(&now).into_iter().map(|sent| (sent.words.clone(), sent.trace.standing, sent.trace.id.clone())).collect()
 }
 
 /// The window comes up, is told by hand what the Thread's rows are, and looks at what the window before it left.
-fn comes_up(cx: &mut TestAppContext, rows: Vec<Event>, up: bool) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+pub(super) fn comes_up(cx: &mut TestAppContext, rows: Vec<Event>, up: bool) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
     forget_told();
     let (guard, handle, terminal, view) = chat_window(cx, up, rows);
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.sync(cx))).unwrap();
