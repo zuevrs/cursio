@@ -318,7 +318,11 @@ fn a_hands_free_call_hears_two_phrases_over_a_pause_as_one_message_by_one_microp
 /// A conversation that was begun hands-free over a recognizer that never ends a request by itself and, told that no more sound comes after `unsaid` milliseconds of quiet, says none of the words that
 /// it showed as its last: what a real Mac was seen to do at the stop of a phrase in a call, and the stand-in for the cause that the talk is built against.
 fn hands_free_over_a_quiet_that_says_none(source: Source, unsaid: u64) -> Stage {
-    let ways = Ways { pause: 600_000, patience: 600_000, unsaid_after: unsaid, ..Ways::default() };
+    hands_free_over(source, Ways { pause: 600_000, patience: 600_000, unsaid_after: unsaid, ..Ways::default() })
+}
+
+/// A conversation that was begun hands-free over a recognizer that is as `ways` say.
+fn hands_free_over(source: Source, ways: Ways) -> Stage {
     let mut stage = Stage::new(Config { language: "ru-RU".into(), hands_free: true, ..Config::default() }, source, ways);
     let at = stage.at(0);
     stage.turns.listen(at);
@@ -357,5 +361,36 @@ fn words_that_the_recognizer_says_none_of_when_they_are_heard_again_are_kept_for
     assert!(stage.texts().is_empty(), "words that were only shown are not sent as if they were said in full: {:?}", stage.texts());
     let kept = stage.snapshot().kept.map(|kept| (kept.text, kept.why));
     assert_eq!(kept, Some((FIRST.to_string(), KeptWhy::Partial)), "they are the person's to take in hand, with their beginning");
+    assert_eq!(stage.requests(0).len(), 2, "they were heard once more, and never a third time");
+}
+
+#[test]
+fn a_phrase_with_a_pause_inside_it_said_after_a_wait_of_twenty_seven_seconds_goes_once_and_whole() {
+    // The call that lost the beginning of a phrase on a real Mac: the person waits twenty-seven seconds, says a phrase with a pause inside it that the call takes for no end of it, and the call waits
+    // through the pause and the grace before it asks the recognizer for its last words.
+    let second_at = 27_000 + phrase_ms(FIRST) + 900;
+    let end = second_at + phrase_ms(SECOND);
+    let source = Source::saying(&[(27_000, FIRST), (second_at, SECOND)], end + 15_000);
+    let room = source.clone();
+    let mut stage = hands_free_over_a_quiet_that_says_none(source, 1500);
+    stage.run_to(end + 12_000);
+    assert_eq!(stage.texts(), vec![both()], "every word of it goes, the first among them, and it goes once");
+    let requests = stage.requests(0);
+    assert_eq!(requests.len(), 2, "one request that showed the words as they were said, and one that heard them again");
+    let places: Vec<usize> = requests[1].given.iter().map(|block| room.position(block).expect("a block of the room")).collect();
+    assert!((0..room.len()).filter(|&at| loud(&room.block(at))).all(|at| places.contains(&at)), "every block of a person's sound was given to the request that heard it again, the pause among them");
+    assert!(places[0] as u64 * synthetic::BLOCK_MS >= 22_000, "and none of the first twenty-two seconds of the wait");
+    assert!(stage.all_shut(), "the microphone is not left open behind the call");
+}
+
+#[test]
+fn a_phrase_whose_first_words_what_is_heard_again_at_the_stop_misses_is_kept_for_the_person_and_none_of_it_is_sent() {
+    // A recognizer that, given sound all at once, makes nothing of its first second: what it says of the phrase lacks its first words, which is less than was said, and it is never sent.
+    let source = Source::saying(&[(300, FIRST)], 300 + phrase_ms(FIRST) + 15_000);
+    let mut stage = hands_free_over(source, Ways { pause: 600_000, patience: 600_000, unsaid_after: 1500, deaf_first: 1000, ..Ways::default() });
+    stage.run_to(12_000);
+    assert!(stage.texts().is_empty(), "less than was said is not sent as if it were all of it: {:?}", stage.texts());
+    let kept = stage.snapshot().kept.map(|kept| (kept.text, kept.why));
+    assert_eq!(kept, Some((FIRST.to_string(), KeptWhy::Partial)), "the words as they were shown, with their beginning, are the person's to take in hand");
     assert_eq!(stage.requests(0).len(), 2, "they were heard once more, and never a third time");
 }

@@ -6,7 +6,8 @@
 //! said, and a stretch that is given to it twice is a word that is said twice. It ends a request where the person pauses and says its words in full a little later, and it hears nothing of what is
 //! given to a request that has ended: that is how `restart` takes the system's recognizer to be, and whether the system's is so on a real Mac is the one thing that nothing here can say. It can also be
 //! one that, told that no more sound comes after a long quiet, says none of the words that it showed (`Ways::unsaid_after`): what a real Mac did in a call, and the stand-in for the cause of it that
-//! the talk is built against. Which cause the system has is not known from here either.
+//! the talk is built against; and one that, given sound all at once, misses its first moments (`Ways::deaf_first`): the stand-in for the beginning of a phrase that a real Mac was seen to lose at the
+//! stop. Which cause the system has is not known from here either.
 //! Time is the test's: the room moves a block at a time when it is told to, and nothing here reads the program's clock or waits.
 
 use super::restart::{Answer, Recognizer, Shared, Told};
@@ -128,11 +129,14 @@ pub struct Ways {
     /// How much sound with nobody in it at the end of what a request was given makes it say none as its last when it is told that no more comes, though it showed words as it went: a recognizer
     /// that takes the quiet for the end of everything and has nothing of what came before it. None for a recognizer that does not (0), which is how the others are.
     pub unsaid_after: u64,
+    /// How much of the sound at the beginning of what a request that was begun closed (`Recognizer::begin_closed`) is given it makes nothing of: a recognizer that is given sound all at once and
+    /// misses its first moments, which is how the first words of a phrase were seen to be lost at the stop. None for a recognizer that does not (0), which is how the others are.
+    pub deaf_first: u64,
 }
 
 impl Default for Ways {
     fn default() -> Self {
-        Ways { pause: 700, lag: 400, partial: 150, end_lag: 500, patience: 5000, unsaid_after: 0 }
+        Ways { pause: 700, lag: 400, partial: 150, end_lag: 500, patience: 5000, unsaid_after: 0, deaf_first: 0 }
     }
 }
 
@@ -169,6 +173,8 @@ struct Request {
     closed: bool,
     /// It shows the words that it makes out as it goes. One that was begun to hear sound again at the stop (`Recognizer::begin_closed`) does not.
     partials: bool,
+    /// It makes nothing of the sound that ends by this moment of what it was given, in milliseconds (`Ways::deaf_first`).
+    deaf_until: u64,
 }
 
 impl Request {
@@ -213,7 +219,7 @@ impl Inner {
             return Err(why.clone());
         }
         let seen = Seen { epoch, given: Vec::new(), dropped: 0, cancelled: false, ended_audio: false };
-        self.requests.push(Request { seen, words: Vec::new(), hearing: None, quiet: 0, loud_until: 0, closed: false, partials: true });
+        self.requests.push(Request { seen, words: Vec::new(), hearing: None, quiet: 0, loud_until: 0, closed: false, partials: true, deaf_until: 0 });
         Ok(self.requests.len() - 1)
     }
 
@@ -221,6 +227,7 @@ impl Inner {
     fn begin_closed(&mut self, epoch: u64, sounds: &[Block]) -> Result<usize, String> {
         let at = self.begin(epoch)?;
         self.requests[at].partials = false;
+        self.requests[at].deaf_until = self.ways.deaf_first;
         for sound in sounds {
             self.append(at, sound);
         }
@@ -237,7 +244,7 @@ impl Inner {
         }
         request.seen.given.push(block.clone());
         let end = request.seen.given.len() as u64 * BLOCK_MS;
-        let level = rms(block);
+        let level = if end <= request.deaf_until { 0.0 } else { rms(block) };
         let mut made_out = false;
         if level >= LOUD {
             request.quiet = 0;
@@ -342,11 +349,6 @@ impl Recognizer for Scripted {
 
     fn allowed(&self) -> Result<(), String> {
         locked(&self.inner).leave.clone()
-    }
-
-    /// On the scale that the system's microphone has: ordinary speech is about half, and a tone of the room is all of it.
-    fn level(&self, sound: &Block) -> f32 {
-        (rms(sound) * 6.0).min(1.0)
     }
 
     fn begin_closed(&mut self, epoch: u64, sounds: &[Block]) -> Result<usize, String> {
@@ -723,7 +725,9 @@ mod tests {
         let places = bench.places();
         assert_eq!(places.len(), 2);
         assert!(places[0].len() > 800, "the first request was given all of the wait");
-        assert!(places[1].len() < 150, "and the one that heard the words again was given a moment of it: {} blocks", places[1].len());
+        // Mended to the new fact: the stretch begins a reach of four seconds before the moment that the first words were shown, and no longer a moment before the first sound of them, so it is more than
+        // it was and a good deal less than the twelve seconds of the wait.
+        assert!(places[1].len() < 300, "and the one that heard the words again was given the few seconds before them that the reach is, and not the wait: {} blocks", places[1].len());
         for at in loud_places(&bench.source) {
             assert!(places[1].contains(&at), "block {at} of a person's sound was not given to the request that heard it again");
         }
@@ -737,5 +741,58 @@ mod tests {
         bench.to(end + 8000);
         assert_eq!(bench.told().last(), Some(&Told::Said(FIRST.to_string())));
         assert_eq!(bench.run.callbacks.requests().len(), 1, "a request that says its last words is the last");
+    }
+
+    #[test]
+    fn a_phrase_with_a_pause_inside_it_said_after_a_wait_of_twenty_seven_seconds_is_said_whole_when_it_is_heard_again() {
+        // The call that lost the beginning of a phrase: the person waits twenty-seven seconds and says a phrase with a pause of two seconds inside it, and the call waits three seconds more.
+        let second_at = 27_000 + phrase_ms(FIRST) + 2000;
+        let end = second_at + phrase_ms(SECOND);
+        let source = Source::saying(&[(27_000, FIRST), (second_at, SECOND)], end + 10_000);
+        let ways = Ways { pause: 600_000, patience: 600_000, unsaid_after: 1500, ..Ways::default() };
+        let mut bench = Bench::open(source, ways);
+        bench.to(end + 3200);
+        bench.run.stop();
+        bench.to(end + 8000);
+        assert_eq!(bench.told().last(), Some(&Told::Said(both())), "every word of it, the first among them, and the words after the pause");
+        let places = bench.places();
+        assert_eq!(places.len(), 2);
+        assert!(places[0].len() > 1300, "the first request was given all of the wait");
+        assert!(places[1].len() < 500, "and the one that heard the words again was given the few seconds around them: {} blocks", places[1].len());
+        for at in loud_places(&bench.source) {
+            assert!(places[1].contains(&at), "block {at} of a person's sound was not given to the request that heard it again, the pause among them");
+        }
+        let begins = places[1][0] as u64 * BLOCK_MS;
+        assert!(begins >= 27_000 - 5000, "none of the first twenty-two seconds of the wait is given: it begins at {begins} ms");
+    }
+
+    #[test]
+    fn a_recognizer_that_misses_the_first_moments_of_what_it_is_given_at_once_says_less_than_was_shown_and_none_of_it_is_the_talks_words() {
+        // The words begin at 300 milliseconds, so what is heard again at the stop is given them from the first block of the talk, and that recognizer makes nothing of its first second.
+        let end = FIRST_AT + phrase_ms(FIRST);
+        let source = Source::saying(&[(FIRST_AT, FIRST)], end + 14_000);
+        let ways = Ways { pause: 600_000, patience: 600_000, unsaid_after: 1500, deaf_first: 1000, ..Ways::default() };
+        let mut bench = Bench::open(source, ways);
+        bench.to(end + 4000);
+        assert_eq!(bench.told().last(), Some(&Told::Words(FIRST.to_string())), "the words were shown, with their beginning");
+        bench.run.stop();
+        bench.to(end + 8000);
+        let told = bench.told();
+        assert_eq!(told.last(), Some(&Told::Said(String::new())), "what it says lacks the first words: nothing is said in full, and the talk ends with none: {told:?}");
+        assert!(told.iter().all(|said| !matches!(said, Told::Said(words) if !words.is_empty())), "and no part of the phrase is sent");
+        assert_eq!(bench.run.callbacks.requests().len(), 2, "it was heard once more, and never a third time");
+    }
+
+    #[test]
+    fn the_same_recognizer_says_every_word_when_what_is_heard_again_begins_in_the_quiet_before_them() {
+        // The words begin twelve seconds in, so the stretch begins four seconds before them, and what the recognizer makes nothing of is the first second of that quiet.
+        let end = 12_000 + phrase_ms(FIRST);
+        let source = Source::saying(&[(12_000, FIRST)], end + 14_000);
+        let ways = Ways { pause: 600_000, patience: 600_000, unsaid_after: 1500, deaf_first: 1000, ..Ways::default() };
+        let mut bench = Bench::open(source, ways);
+        bench.to(end + 4000);
+        bench.run.stop();
+        bench.to(end + 8000);
+        assert_eq!(bench.told().last(), Some(&Told::Said(FIRST.to_string())));
     }
 }

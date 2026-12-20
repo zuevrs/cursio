@@ -1182,11 +1182,6 @@ mod system {
             }
         }
 
-        /// How loud the sound is, on the scale of the level that the tap tells (`loudness`): the talk tells the quiet around what was said from what was said by it.
-        fn level(&self, sound: &Retained<AVAudioPCMBuffer>) -> f32 {
-            loudness(sound)
-        }
-
         /// A request that hears sound that is already there, to say its last words and nothing else: it is given all of it before its task is made, as a request over a recording is, and it is told that
         /// no more comes. It is not asked for the words as it goes, and it has no hint of the kind of speech and no marks of punctuation asked of it: a request of its own beside the live ones, on purpose,
         /// since the live ones were seen to say none of their words as their last.
