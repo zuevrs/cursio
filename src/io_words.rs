@@ -271,15 +271,41 @@ pub fn why_not_run(program: impl Display, error: &Error) -> String {
 /// Windows says `the directory name is invalid` (error 267), which `why` reads as `part of the path is not a folder` after `cannot run cmd:` and sends a person to look at the program, and a
 /// Unix says `No such file or directory` of the folder as it says it of a program, so that the start is taken for one of a program that is not installed. Where `cwd` is no folder the failure is
 /// the folder's, in the words of every start in a folder (`start_folder::is_folder`: `C:\work is not a folder: it is not there`), and of the kind of a path that is no folder, which nothing
-/// takes for a program that was not found. Where it is a folder, or none was named, the failure is the one it was.
+/// takes for a program that was not found. Where it is a folder, or none was named, the failure is the one it was, but for a folder that Windows starts nothing in because of the length of its path
+/// (`too_long_to_start_in`).
 pub fn start_failure_in(cwd: &std::path::Path, error: Error) -> Error {
     if cwd.as_os_str().is_empty() {
         return error;
     }
     match crate::start_folder::is_folder(cwd, &cwd.display().to_string()) {
-        Ok(()) => error,
+        Ok(()) => too_long_to_start_in(cwd, error),
         Err(words) => Error::new(ErrorKind::NotADirectory, words),
     }
+}
+
+/// The most letters (UTF-16, as Windows counts them) of the path of a folder that a program is started in. A start in a longer one is refused whatever the folder is and whatever the computer lets every other call
+/// do with a long path.
+#[cfg(windows)]
+const MOST_LETTERS_TO_START_IN: usize = 258;
+
+/// A folder that is there and that Windows starts no program in for the length of its path says `the directory name is invalid` (`ERROR_DIRECTORY`, 267), which `why` reads as `part of the path is not a folder`
+/// and which sends a person looking for a file where there is a folder. It is told as what it is: a path that is too long (`ERROR_FILENAME_EXCED_RANGE`, which `why` has words for). A failure of a path that is
+/// not longer than that, and any other failure, is the one it was.
+#[cfg(windows)]
+fn too_long_to_start_in(cwd: &std::path::Path, error: Error) -> Error {
+    use std::os::windows::ffi::OsStrExt as _;
+    const ERROR_DIRECTORY: i32 = 267;
+    const ERROR_FILENAME_EXCED_RANGE: i32 = 206;
+    if error.raw_os_error() == Some(ERROR_DIRECTORY) && cwd.as_os_str().encode_wide().count() > MOST_LETTERS_TO_START_IN {
+        return Error::from_raw_os_error(ERROR_FILENAME_EXCED_RANGE);
+    }
+    error
+}
+
+/// Only Windows refuses a start for the length of the path of the folder.
+#[cfg(not(windows))]
+fn too_long_to_start_in(_: &std::path::Path, error: Error) -> Error {
+    error
 }
 
 /// A sentence that says that something is missing or has failed, with the way on after it: `what` is the plain sentence and `next` is what a person does
@@ -628,6 +654,29 @@ mod tests {
             assert_eq!(start_failure_in(std::path::Path::new(""), Error::from(kind)).kind(), kind);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder that is there, and whose path is longer than Windows starts a program in, fails the start as `the directory name is invalid` (267), which was read as a path through a file. It is told as a path
+    /// that is too long; a folder with a short path, a folder that is not there and a failure that is another one are told as they were.
+    #[cfg(windows)]
+    #[test]
+    fn a_start_in_a_folder_that_is_there_and_whose_path_is_too_long_is_told_as_a_path_that_is_too_long() {
+        // The folders are taken off by the guard, so that a failed check does not leave a path that is too long for a person to delete.
+        let scratch = crate::testkit::scratch::Scratch::new("io-words-long");
+        let dir = scratch.path().to_path_buf();
+        let mut long = dir.clone();
+        while long.as_os_str().len() <= 270 {
+            long.push("a-folder-of-some-letters");
+        }
+        std::fs::create_dir_all(&long).unwrap();
+        let invalid = || Error::from_raw_os_error(267);
+        let told = start_failure_in(&long, invalid());
+        assert_eq!(why(&told), "the name is too long");
+        assert_eq!(not_started("tar", &told), "tar did not start: the name is too long");
+        assert_eq!(start_failure_in(&dir, invalid()).raw_os_error(), Some(267), "a path of a short length keeps the failure it had");
+        assert_eq!(start_failure_in(&long, Error::from_raw_os_error(5)).raw_os_error(), Some(5), "so does another failure");
+        let gone = long.join("gone");
+        assert_eq!(why(&start_failure_in(&gone, invalid())), format!("{} is not a folder: it is not there", gone.display()), "a folder that is not there is still told as that");
     }
 
     /// A program built for the other kind of CPU (an Intel-only build on an Apple chip with no Rosetta, or the reverse) is not run by macOS, which

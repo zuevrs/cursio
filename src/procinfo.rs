@@ -1120,11 +1120,18 @@ pub fn started_secs(pid: Pid) -> Option<u64> {
     windows_list::started(pid as u32).map(seconds_since_1970)
 }
 
-/// When the process `pid` began, in the ticks of 100 ns that Windows counts: what a test uses to tell a program from another that was given its number within the
+/// When the process `pid` began, in the ticks of 100 ns that Windows counts: what tells a program from another that was given its number within the
 /// same second, which `started_secs` cannot.
-#[cfg(all(windows, test))]
+#[cfg(windows)]
 pub fn started_ticks(pid: Pid) -> Option<u64> {
     u32::try_from(pid).ok().filter(|pid| *pid > 0).and_then(windows_list::started)
+}
+
+/// When the process `pid` began, as the time since 1970 to the tick that Windows keeps (`started_ticks`), so that it can be set beside the time of a file (`std::fs::Metadata::modified`): none where `started_secs` has none, and
+/// for a time before 1970.
+#[cfg(windows)]
+pub fn started_time(pid: Pid) -> Option<std::time::Duration> {
+    started_ticks(pid).and_then(since_1970)
 }
 
 /// The seconds between the dates that Windows and the other systems count from: 1601-01-01 and 1970-01-01.
@@ -1136,6 +1143,13 @@ const SECONDS_FROM_1601_TO_1970: u64 = 11_644_473_600;
 #[cfg(any(windows, test))]
 fn seconds_since_1970(ticks: u64) -> u64 {
     (ticks / 10_000_000).saturating_sub(SECONDS_FROM_1601_TO_1970)
+}
+
+/// A time as Windows gives it (a `FILETIME`: ticks of 100 ns since 1601-01-01) as the time since 1970-01-01 that every other system counts, to the tick; none for a time before 1970.
+#[cfg(any(windows, test))]
+fn since_1970(ticks: u64) -> Option<std::time::Duration> {
+    let seconds = (ticks / 10_000_000).checked_sub(SECONDS_FROM_1601_TO_1970)?;
+    Some(std::time::Duration::new(seconds, (ticks % 10_000_000) as u32 * 100))
 }
 
 /// Whether the process `pid` has ended and is still there to be asked after: a program that ended is in the system's list for as long as the one that started
@@ -2099,6 +2113,36 @@ mod tests {
         ] {
             assert_eq!(seconds_since_1970(ticks), secs, "{ticks}");
         }
+    }
+
+    #[test]
+    fn a_time_of_windows_is_told_to_the_tick_in_the_time_since_1970_and_a_time_before_it_is_none() {
+        use std::time::Duration;
+        for (ticks, since) in [
+            (116_444_736_000_000_000_u64, Some(Duration::ZERO)),
+            (116_444_736_000_000_001, Some(Duration::from_nanos(100))),
+            (116_444_736_009_999_999, Some(Duration::new(0, 999_999_900))),
+            (116_444_736_010_000_000, Some(Duration::from_secs(1))),
+            (131_000_000_003_000_000, Some(Duration::new(1_455_526_400, 300_000_000))),
+            (116_444_735_999_999_999, None),
+            (0, None),
+            // The last tick that a `FILETIME` can say: the seconds are the whole ones of `seconds_since_1970` and the tick is what is left of the second.
+            (u64::MAX, Some(Duration::new(u64::MAX / 10_000_000 - SECONDS_FROM_1601_TO_1970, 955_161_500))),
+        ] {
+            assert_eq!(since_1970(ticks), since, "{ticks}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn this_program_began_at_a_tick_that_is_its_second_and_is_not_to_come() {
+        let own = Pid::try_from(std::process::id()).unwrap();
+        let time = started_time(own).expect("this program has a time");
+        assert_eq!(Some(time.as_secs()), started_secs(own), "the time is the second that `started_secs` says, and the tick is a part of it");
+        assert_eq!(started_time(own), Some(time), "asked again, it is the same tick");
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+        assert!(time <= now, "began {time:?}, now {now:?}: a program does not begin after the clock of the system");
+        assert_eq!(started_time(0x7fff_fff0), None, "a number that is no program has no time");
     }
 
     /// A program that stays for a minute, a program of the system's that is not a shell and does nothing else.

@@ -184,14 +184,14 @@ fn a_choice_that_did_not_work_is_told_on_the_card_that_follows_and_the_person_ch
 
 /// The story of a number that another program took: the first window (101) is opened twice over (102 is the second window) and fails, the person starts again (103) and that one fails too, and its number is
 /// taken at once by another program, one that began a minute after the line of that start was written and that stays. What `runs` makes of the number 103 is what the third start (104) finds.
-fn taken_number(c: &Computer, table: &Table, runs: impl Fn(Pid, Option<u64>) -> bool) -> Begin {
+fn taken_number(c: &Computer, table: &Table, runs: impl Fn(Pid, Option<Duration>) -> bool) -> Begin {
     let file = c.record_file();
     let build = build_of(NEW);
-    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).expect("a clock after 1970").as_secs();
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).expect("a clock after 1970");
     // The first window began a few seconds before it wrote its start down, and is there when a second one is opened: that is no start.
     assert!(matches!(launch_record::begin_since_at(&file, &build, 101, &runs), Begin::Normal));
     table.begin(101);
-    table.began.borrow_mut().insert(101, now - 5);
+    table.began.borrow_mut().insert(101, now - Duration::from_secs(5));
     assert!(matches!(launch_record::begin_since_at(&file, &build, 102, &runs), Begin::Normal));
     assert_eq!(c.record().attempts, 1, "the second window of a start that still goes counts nothing");
     // The first one fails and ends. The second start of the person (103) fails too, and its number is another program's at once.
@@ -199,17 +199,21 @@ fn taken_number(c: &Computer, table: &Table, runs: impl Fn(Pid, Option<u64>) -> 
     assert!(matches!(launch_record::begin_since_at(&file, &build, 103, &runs), Begin::Normal));
     assert_eq!(c.record().attempts, 2);
     table.begin(103);
-    table.began.borrow_mut().insert(103, now + 60);
+    table.began.borrow_mut().insert(103, now + Duration::from_secs(60));
     launch_record::begin_since_at(&file, &build, 104, &runs)
+}
+
+/// What a start asks of a number that the last line of the record names: is it there, and did it begin no later than the line was written (`launch_record::is_the_window`), as the table of the test has it.
+fn asked(table: &Table) -> impl Fn(Pid, Option<Duration>) -> bool {
+    move |pid, written| launch_record::is_the_window(pid, written, |other| table.runs(other), |other| table.began.borrow().get(&other).copied())
 }
 
 #[test]
 fn a_number_that_another_program_took_does_not_hide_a_start_that_failed() {
     let c = Computer::new("start-reused", &["Cursio"]);
     let table = Table::default();
-    let asked = |pid: Pid, written: Option<u64>| launch_record::is_the_window(pid, written, |other| table.runs(other), |other| table.began.borrow().get(&other).copied());
     // A program that began after the start was written down is not the window that wrote it: the offer is made.
-    match taken_number(&c, &table, asked) {
+    match taken_number(&c, &table, asked(&table)) {
         Begin::Offer(offer) => assert_eq!(offer.failed, FAILED_STARTS),
         Begin::Normal => panic!("a start that failed was taken for a window that still starts, because its number is another program's now: nothing was counted ({:?}) and no way out was offered", c.record()),
     }
@@ -220,9 +224,77 @@ fn asking_only_whether_the_number_is_there_is_what_a_number_that_another_program
     // The question that a start asked of the record before: is the number of the window that wrote it still there? The same story, told with that question, has no end: the person is never offered a way out.
     let c = Computer::new("start-reused-before", &["Cursio"]);
     let table = Table::default();
-    let there = |pid: Pid, _written: Option<u64>| table.runs(pid);
+    let there = |pid: Pid, _written: Option<Duration>| table.runs(pid);
     assert!(matches!(taken_number(&c, &table, there), Begin::Normal), "the third start is taken for a second window");
     assert_eq!(c.record().attempts, 2, "and counts nothing, as does every start after it until the other program ends");
+}
+
+/// Sets the time that the line of the record says it was written at: a file keeps the time that it is given, so the story has a clock of its own.
+fn written_at(c: &Computer, at: Duration) {
+    std::fs::File::options().write(true).open(c.record_file()).unwrap().set_modified(SystemTime::UNIX_EPOCH + at).unwrap();
+}
+
+/// The time since 1970 that is `thousandths` of a second.
+fn millis(thousandths: u64) -> Duration {
+    Duration::from_millis(thousandths)
+}
+
+/// The story of `taken_number` where everything happens within the second 1000 of the story's clock. The first window (101) began 150 ms before it wrote its start down, at 200 ms, and is there when a second one (102) is
+/// opened: that is no start. The first one fails and ends. The second start of the person (103) is counted at 700 ms and fails too, and its number goes to a program that began at `taken`: what `runs` makes of that number is what
+/// the third start (104) finds.
+fn taken_in_the_second(c: &Computer, table: &Table, taken: Duration, runs: impl Fn(Pid, Option<Duration>) -> bool) -> Begin {
+    let (file, build) = (c.record_file(), build_of(NEW));
+    assert!(matches!(launch_record::begin_since_at(&file, &build, 101, &runs), Begin::Normal));
+    written_at(c, millis(1_000_200));
+    table.begin(101);
+    table.began.borrow_mut().insert(101, millis(1_000_050));
+    assert!(matches!(launch_record::begin_since_at(&file, &build, 102, &runs), Begin::Normal));
+    assert_eq!(c.record().attempts, 1, "the second window of a start that still goes counts nothing, although the first began in the second of its line");
+    table.end(101);
+    assert!(matches!(launch_record::begin_since_at(&file, &build, 103, &runs), Begin::Normal));
+    assert_eq!(c.record().attempts, 2);
+    written_at(c, millis(1_000_700));
+    table.begin(103);
+    table.began.borrow_mut().insert(103, taken);
+    launch_record::begin_since_at(&file, &build, 104, &runs)
+}
+
+#[test]
+fn a_number_that_another_program_took_within_the_second_of_the_line_does_not_hide_a_start_that_failed() {
+    let c = Computer::new("start-reused-same-second", &["Cursio"]);
+    let table = Table::default();
+    // The program began 200 ms after the line was written, in the same second, and stays: it is not the window that wrote it, and the offer is made.
+    match taken_in_the_second(&c, &table, millis(1_000_900), asked(&table)) {
+        Begin::Offer(offer) => assert_eq!(offer.failed, FAILED_STARTS),
+        Begin::Normal => panic!("a start that failed was taken for a window that still starts, because its number was taken within the second of its line: nothing was counted ({:?}) and no way out was offered", c.record()),
+    }
+    assert_eq!(c.record().attempts, FAILED_STARTS, "the offer counted no start");
+}
+
+#[test]
+fn the_same_story_told_by_the_second_alone_has_no_end_and_a_window_that_is_there_is_never_passed() {
+    // By the second alone (the time of the line and of the program cut to the whole second, which is what a start was told by before it was told by the tick) the program that took the number is the window that wrote the
+    // line: the third start counts nothing, and the next after it, until that program ends.
+    let c = Computer::new("start-reused-whole-second", &["Cursio"]);
+    let table = Table::default();
+    let by_the_second = |pid: Pid, written: Option<Duration>| {
+        let whole = |at: Duration| Duration::from_secs(at.as_secs());
+        launch_record::is_the_window(pid, written.map(whole), |other| table.runs(other), |other| table.began.borrow().get(&other).copied().map(whole))
+    };
+    assert!(matches!(taken_in_the_second(&c, &table, millis(1_000_900), by_the_second), Begin::Normal), "the third start is taken for a second window");
+    assert_eq!(c.record().attempts, 2);
+
+    // The window that is there is never passed, however near its line it began: 103 began at 500 ms, before its line at 700 ms, and is there, so the start that comes is no start and no offer. The line itself says
+    // 700 ms, and the window is the same window whether it is asked by the tick or by the second. When it ends, the number is nobody's and the offer is made.
+    let c = Computer::new("start-live-same-second", &["Cursio"]);
+    let table = Table::default();
+    assert!(matches!(taken_in_the_second(&c, &table, millis(1_000_500), asked(&table)), Begin::Normal), "the window of 103 is there: a window beside it is no start");
+    let before = c.record();
+    assert_eq!(before.attempts, FAILED_STARTS);
+    assert!(matches!(launch_record::begin_since_at(&c.record_file(), &build_of(NEW), 105, asked(&table)), Begin::Normal), "and again");
+    assert_eq!(c.record(), before, "nothing was counted and nothing was offered while it is there");
+    table.end(103);
+    assert!(matches!(launch_record::begin_since_at(&c.record_file(), &build_of(NEW), 106, asked(&table)), Begin::Offer(Offer { failed: FAILED_STARTS })), "once it has ended the way out is offered");
 }
 
 #[test]

@@ -178,3 +178,9 @@ mod tests {
         assert_eq!(whole("/work/app"), if cfg!(windows) { r"C:\work\app" } else { "/work/app" });
     }
 }
+
+/// The same synthetic release archive for staging and recovery tests.
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) mod release_zip {
+    pub(crate) use crate::win_install::zip_tests::{release, write_zip};
+}

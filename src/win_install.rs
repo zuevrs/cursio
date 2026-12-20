@@ -42,7 +42,7 @@ mod stage_sweep_tests;
 #[cfg(test)]
 mod update_run_tests;
 #[cfg(test)]
-mod zip_tests;
+pub(crate) mod zip_tests;
 #[cfg(test)]
 mod hostile_cuts_tests;
 #[cfg(test)]

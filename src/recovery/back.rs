@@ -296,3 +296,5 @@ fn back_folders(install: &Install, here: &str, before: &str, start: &dyn Fn(&Ins
 mod tests;
 #[cfg(test)]
 mod windows_tests;
+#[cfg(test)]
+mod failed_unpack_tests;

@@ -188,33 +188,41 @@ pub(crate) fn begin() -> Begin {
     if !counted_run(crate::update_check::own_run(), home_moved, safe) {
         return Begin::Normal;
     }
-    begin_since_at(&path(), crate::build_stamp::build(), std::process::id() as Pid, |pid, written| is_the_window(pid, written, crate::os_process::is_alive, began_secs))
+    begin_since_at(&path(), crate::build_stamp::build(), std::process::id() as Pid, |pid, written| is_the_window(pid, written, crate::os_process::is_alive, began_time))
 }
 
-/// Whether the process `pid` is the window that wrote the latest start into the record, which was written at `written` (seconds since 1970): it is there (`alive`), and it did not begin after that
+/// Whether the process `pid` is the window that wrote the latest start into the record, which was written at `written` (the time since 1970 that the file says): it is there (`alive`), and it did not begin after that
 /// (`began`, where the system says when). A Windows gives the number of a process that has ended to the next program that it starts, and soon: the number that a start which failed left in the record is
 /// then a program that has nothing to do with it and that may stay for hours, and a start that took it for the first window that still goes counted nothing, as did each start after it until that
-/// program ended, so that no way out was offered for a build that never got to a window.
-pub(crate) fn is_the_window(pid: Pid, written: Option<u64>, alive: impl Fn(Pid) -> bool, began: impl Fn(Pid) -> Option<u64>) -> bool {
-    alive(pid) && !matches!((began(pid), written), (Some(started), Some(wrote)) if started > wrote)
+/// program ended, so that no way out was offered for a build that never got to a window. The two times are set side by side to the tick that the system keeps (100 ns on a Windows), so that a number that
+/// a program took within the second of the line is told as well as one that it took a minute after it.
+pub(crate) fn is_the_window(pid: Pid, written: Option<Duration>, alive: impl Fn(Pid) -> bool, began: impl Fn(Pid) -> Option<Duration>) -> bool {
+    alive(pid) && !matches!((began(pid), written), (Some(started), Some(wrote)) if began_after(started, wrote))
 }
 
-/// When the process `pid` began, in seconds since 1970, as the system counts it: none where the system will not say.
+/// Whether a program that began at `started` began after the line that was written at `wrote`. At the very tick of the line it did not: the two cannot be told apart, and the window that is there is believed, so
+/// that a second window beside one that runs is never taken for the start of one that failed. A file system that keeps no part of a second (a FAT keeps two seconds) says the line at a whole second, and a program is
+/// then after it only where it began in a later second, as every start was told before the ticks were.
+fn began_after(started: Duration, wrote: Duration) -> bool {
+    if wrote.subsec_nanos() == 0 { started.as_secs() > wrote.as_secs() } else { started > wrote }
+}
+
+/// When the process `pid` began, as the time since 1970 to the tick that the system keeps: none where the system will not say.
 #[cfg(windows)]
-fn began_secs(pid: Pid) -> Option<u64> {
-    crate::procinfo::started_secs(pid)
+fn began_time(pid: Pid) -> Option<Duration> {
+    crate::procinfo::started_time(pid)
 }
 
 /// A Unix gives the number of a process that has ended to another one only after all the others have been given out, so it has no need to ask.
 #[cfg(not(windows))]
-fn began_secs(_: Pid) -> Option<u64> {
+fn began_time(_: Pid) -> Option<Duration> {
     None
 }
 
-/// When the file at `path` was last written, in seconds since 1970: none for a file that is not there or whose time cannot be told.
-fn written_secs(path: &Path) -> Option<u64> {
+/// When the file at `path` was last written, as the time since 1970 that the file system keeps: none for a file that is not there or whose time cannot be told.
+fn written_time(path: &Path) -> Option<Duration> {
     let at = std::fs::metadata(path).and_then(|meta| meta.modified()).ok()?;
-    at.duration_since(std::time::UNIX_EPOCH).ok().map(|since| since.as_secs())
+    at.duration_since(std::time::UNIX_EPOCH).ok()
 }
 
 /// `begin` for the file at `path`, this `build` and this process `own`, where what a test says of a process is only whether it is there: what a test gives its own.
@@ -224,9 +232,9 @@ pub(crate) fn begin_at(path: &Path, build: &str, own: Pid, runs: impl Fn(Pid) ->
 }
 
 /// `begin_at` where `runs` is asked after a process with the time at which the record was written: whether that process is the window that wrote it (`is_the_window`).
-pub(crate) fn begin_since_at(path: &Path, build: &str, own: Pid, runs: impl Fn(Pid, Option<u64>) -> bool) -> Begin {
+pub(crate) fn begin_since_at(path: &Path, build: &str, own: Pid, runs: impl Fn(Pid, Option<Duration>) -> bool) -> Begin {
     let build = token(build);
-    let written = written_secs(path);
+    let written = written_time(path);
     match begin_step(&read_at(path), &build, own, |pid| runs(pid, written)) {
         Step::Leave => Begin::Normal,
         Step::Count(next) => {
@@ -479,19 +487,31 @@ mod tests {
     }
 
     /// What a system says of when a process began: at `at`, whatever its number.
-    fn began_at(at: Option<u64>) -> impl Fn(Pid) -> Option<u64> {
+    fn began_at(at: Option<Duration>) -> impl Fn(Pid) -> Option<Duration> {
         move |_| at
+    }
+
+    /// The time since 1970 that is `millis` thousandths of a second.
+    fn ms(millis: u64) -> Duration {
+        Duration::from_millis(millis)
     }
 
     #[test]
     fn a_number_that_a_program_took_after_the_start_was_written_is_not_the_window_that_wrote_it() {
-        // The line was written at second 1000 by the window of OTHER.
-        assert!(is_the_window(OTHER, Some(1000), everybody, began_at(Some(990))), "it began before the line was written: it is the window that wrote it");
-        assert!(is_the_window(OTHER, Some(1000), everybody, began_at(Some(1000))), "within the second the two cannot be told apart, and the window is believed, as it always was");
-        assert!(!is_the_window(OTHER, Some(1000), everybody, began_at(Some(1001))), "it began after: that window is gone, and its number is another program's");
-        assert!(is_the_window(OTHER, Some(1000), everybody, began_at(None)), "a system that will not say when a process began is believed, as before");
-        assert!(is_the_window(OTHER, None, everybody, began_at(Some(5000))), "so is a file whose time cannot be told");
-        assert!(!is_the_window(OTHER, Some(1000), nobody, began_at(Some(990))), "a program that is not there is no window, whenever it began");
+        // The line was written 300 ms into second 1000 by the window of OTHER.
+        let wrote = Some(ms(1_000_300));
+        assert!(is_the_window(OTHER, wrote, everybody, began_at(Some(ms(990_000)))), "it began before the line was written: it is the window that wrote it");
+        assert!(is_the_window(OTHER, wrote, everybody, began_at(Some(ms(1_000_100)))), "it began in the same second, before the line: it is the window that wrote it, as a window that is slow to write is");
+        assert!(is_the_window(OTHER, wrote, everybody, began_at(Some(ms(1_000_300)))), "at the very tick of the line the two cannot be told apart, and the window is believed, as it always was");
+        assert!(!is_the_window(OTHER, wrote, everybody, began_at(Some(ms(1_000_301)))), "it began after the line, within the same second: that window is gone, and its number is another program's");
+        assert!(!is_the_window(OTHER, wrote, everybody, began_at(Some(ms(1_001_000)))), "it began after, in another second: that window is gone, and its number is another program's");
+        assert!(is_the_window(OTHER, wrote, everybody, began_at(None)), "a system that will not say when a process began is believed, as before");
+        assert!(is_the_window(OTHER, None, everybody, began_at(Some(ms(5_000_000)))), "so is a file whose time cannot be told");
+        assert!(!is_the_window(OTHER, wrote, nobody, began_at(Some(ms(990_000)))), "a program that is not there is no window, whenever it began");
+        // A file system that keeps no part of a second says the line at a whole second (a FAT keeps two of them): a program that began within that second is believed, one that began after it is not.
+        let whole = Some(ms(1_000_000));
+        assert!(is_the_window(OTHER, whole, everybody, began_at(Some(ms(1_000_999)))), "within the second that the file says, the two cannot be told apart");
+        assert!(!is_the_window(OTHER, whole, everybody, began_at(Some(ms(1_001_000)))), "a second after it, they can");
     }
 
     #[test]
@@ -499,29 +519,77 @@ mod tests {
         let scratch = Scratch::new("launch-record-taken");
         let path = scratch.path().join(FILE);
         assert!(matches!(begin_since_at(&path, "b1", OTHER, |_, _| false), Begin::Normal));
-        // Say that the line was written at second 1000 (a file keeps the time that it is given).
-        std::fs::File::options().write(true).open(&path).unwrap().set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1000)).unwrap();
+        // Say that the line was written 300 ms into second 1000 (a file keeps the time that it is given).
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(std::time::UNIX_EPOCH + ms(1_000_300)).unwrap();
         let told = std::cell::Cell::new(None);
-        let there = |pid: Pid, written: Option<u64>| {
+        let there = |pid: Pid, written: Option<Duration>| {
             told.set(written);
-            is_the_window(pid, written, everybody, began_at(Some(990)))
+            is_the_window(pid, written, everybody, began_at(Some(ms(990_000))))
         };
         assert!(matches!(begin_since_at(&path, "b1", OWN, there), Begin::Normal));
-        assert_eq!(told.get(), Some(1000), "the process is asked about with the second in which the line was written");
+        assert_eq!(told.get(), Some(ms(1_000_300)), "the process is asked about with the time at which the line was written, to the tick that the file keeps");
         assert_eq!(read_at(&path).attempts, 1, "the window that began before it is a first window that still goes: nothing is counted");
         // The window of OTHER has ended and its number is now a program that began a minute after the line was written, and stays.
-        let taken = |pid: Pid, written: Option<u64>| is_the_window(pid, written, everybody, began_at(Some(1060)));
+        let taken = |pid: Pid, written: Option<Duration>| is_the_window(pid, written, everybody, began_at(Some(ms(1_060_000))));
         assert!(matches!(begin_since_at(&path, "b1", OWN, taken), Begin::Normal));
         assert_eq!(read_at(&path), Record { healthy: None, trying: Some("b1".into()), attempts: 2, pid: OWN }, "the start is counted: what answers to that number is not the window that wrote the line");
+    }
+
+    #[test]
+    fn a_number_that_a_program_took_within_the_second_of_the_line_does_not_hide_a_failed_start_and_a_window_that_is_there_is_never_passed() {
+        let scratch = Scratch::new("launch-record-same-second");
+        let path = scratch.path().join(FILE);
+        // The window of OTHER counted the second start that did not work and wrote its line 300 ms into second 1000.
+        write_at(&path, &Record { healthy: None, trying: Some("b1".into()), attempts: FAILED_STARTS, pid: OTHER }).unwrap();
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(std::time::UNIX_EPOCH + ms(1_000_300)).unwrap();
+        let before = read_at(&path);
+
+        // That window is there and began 100 ms before it wrote the line, in the same second: it is the first window that still goes, a second one beside it is no start and is offered nothing, and nothing is written.
+        let first = |pid: Pid, written: Option<Duration>| is_the_window(pid, written, everybody, began_at(Some(ms(1_000_200))));
+        assert!(matches!(begin_since_at(&path, "b1", OWN, first), Begin::Normal));
+        assert_eq!(read_at(&path), before);
+        // So it is when it began at the very tick of the line.
+        let same_tick = |pid: Pid, written: Option<Duration>| is_the_window(pid, written, everybody, began_at(Some(ms(1_000_300))));
+        assert!(matches!(begin_since_at(&path, "b1", OWN, same_tick), Begin::Normal));
+        assert_eq!(read_at(&path), before);
+
+        // The window of OTHER ended without a window that worked, and a program that began 300 ms after the line was written, in the same second, was given its number and stays: that is no window of the build, and the
+        // start that comes finds two that failed and is offered the way out, and counts none.
+        let taken = |pid: Pid, written: Option<Duration>| is_the_window(pid, written, everybody, began_at(Some(ms(1_000_600))));
+        assert!(matches!(begin_since_at(&path, "b1", OWN, taken), Begin::Offer(Offer { failed: FAILED_STARTS })));
+        assert_eq!(read_at(&path), before, "the offer counted no start");
+        // Where that program has ended as well the number is nobody's, and the way out is offered all the same.
+        assert!(matches!(begin_since_at(&path, "b1", OWN, |pid, written| is_the_window(pid, written, nobody, began_at(None))), Begin::Offer(_)));
     }
 
     #[cfg(windows)]
     #[test]
     fn windows_tells_when_this_program_began_and_it_is_not_after_the_line_that_it_writes_now() {
         let own = std::process::id() as Pid;
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("a clock after 1970").as_secs();
-        assert!(is_the_window(own, Some(now + 1), crate::os_process::is_alive, began_secs), "a line that this program writes now is one that it is the window of");
-        assert!(!is_the_window(own, Some(1), crate::os_process::is_alive, began_secs), "a line written in 1970 was written before this program began");
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("a clock after 1970");
+        assert!(is_the_window(own, Some(now + Duration::from_secs(1)), crate::os_process::is_alive, began_time), "a line that this program writes now is one that it is the window of");
+        assert!(!is_the_window(own, Some(Duration::from_secs(1)), crate::os_process::is_alive, began_time), "a line written in 1970 was written before this program began");
+        let began = began_time(own).expect("the system says when this program began");
+        assert!(began > Duration::from_secs(1_700_000_000) && began <= now, "began {began:?}, now {now:?}: after 2023 and not to come, by the clock of the system");
+        assert!(is_the_window(own, Some(began), crate::os_process::is_alive, began_time), "a line that was written at the very tick that this program began is believed");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_line_that_this_program_writes_into_a_file_is_not_older_than_this_program_to_the_tick() {
+        // The two clocks that a start sets side by side, the time that the disk keeps for a file and the time that the system keeps for a process, are the same clock: the window that writes its line is its own first window.
+        let scratch = Scratch::new("launch-record-own-line");
+        let path = scratch.path().join(FILE);
+        let own = std::process::id() as Pid;
+        write_at(&path, &Record { healthy: None, trying: Some("b1".into()), attempts: 1, pid: own }).unwrap();
+        let written = written_time(&path).expect("the file has a time");
+        assert!(
+            is_the_window(own, Some(written), crate::os_process::is_alive, began_time),
+            "this program began at {:?} and its line says {written:?}: the line is older than the program that wrote it",
+            began_time(own)
+        );
+        assert!(matches!(begin_since_at(&path, "b1", OTHER, |pid, written| is_the_window(pid, written, crate::os_process::is_alive, began_time)), Begin::Normal));
+        assert_eq!(read_at(&path).attempts, 1, "a window that begins beside this one counts nothing");
     }
 
     #[test]

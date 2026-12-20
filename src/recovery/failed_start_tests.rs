@@ -163,11 +163,11 @@ fn stub_launch(c: &Computer) -> Launch {
     Launch { program: c.install.stub(), args: Vec::new(), cwd: Some(c.install.root().to_path_buf()), env: Vec::new() }
 }
 
-/// The processes of a computer of the test's own: the numbers that are there, and when each began (seconds since 1970). What the system answers of a number is what this says.
+/// The processes of a computer of the test's own: the numbers that are there, and when each began (the time since 1970, to the tick). What the system answers of a number is what this says.
 #[derive(Default)]
 struct Table {
     there: RefCell<BTreeSet<Pid>>,
-    began: RefCell<BTreeMap<Pid, u64>>,
+    began: RefCell<BTreeMap<Pid, Duration>>,
 }
 
 impl Table {
