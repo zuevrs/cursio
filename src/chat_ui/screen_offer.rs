@@ -19,6 +19,7 @@
 //!
 //! What the system says is read in `here`, the one place that asks `attach_window` for it, so that where the windows come from can change and the list stays as it is.
 
+#[cfg(any(not(windows), test))]
 use super::*;
 use crate::screen::Window as Seen;
 #[cfg(any(not(windows), test))]
@@ -127,10 +128,13 @@ pub(super) fn here() -> Here {
     Here { permit, windows, unlisted, outside, why }
 }
 
-/// A PC has no list of windows here (it has no capture of them) and no macOS to say no, so nothing is asked and nothing is refused: what it can show is the screens that its controller names.
+/// A PC lists the windows that window control could lend (`screen::attended_win::offered`): those that a look would be made of, and each with a ticket for its number, so that no other
+/// window can be chosen. It has no capture of windows (`window_capture` is not built for it) and no macOS to say no, so nothing is asked of a system's permission and nothing is refused; what
+/// it cannot list is said as anywhere, with the words of why, and what it can show besides is the screens that its controller names.
 #[cfg(all(windows, not(test)))]
 pub(super) fn here() -> Here {
-    Here { permit: permit_of(true, false), windows: Vec::new(), unlisted: None, outside: None, why: None }
+    let offer = crate::screen::attended_win::offered(MOST_OFFERED);
+    Here { permit: permit_of(true, false), windows: offer.windows, unlisted: offer.unlisted, outside: None, why: None }
 }
 
 /// What stands behind the no of macOS, told by a new program that is started for the purpose and waited for: for a thread that is not the window's (`screen_choose` asks it off the window's thread, where
@@ -145,6 +149,10 @@ pub(super) fn told() -> Why {
 pub(super) fn told() -> Why {
     Why::Plain
 }
+
+/// The most windows that the two rows offer between them, as on a Mac (`attach_window::MOST_OFFERED`, which a PC does not build).
+#[cfg(all(windows, not(test)))]
+const MOST_OFFERED: usize = 13;
 
 /// Whether `screen::access` is the system's own answer: it is where the app asks macOS, and in a test, which says it by hand (`screen::pretend_access`) as the leave of `screen` reads it. An
 /// offscreen run and a system that is not macOS say what is allowed themselves.

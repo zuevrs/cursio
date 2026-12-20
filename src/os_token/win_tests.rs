@@ -8,7 +8,7 @@
 
 use super::tests::aces_of;
 use super::win::{HIGH, MEDIUM, TO_COPY, TOKEN_QUERY, Token, is_elevated, is_elevated_program, reduced_from, reduced_token, spawn_with};
-use super::{ADMINISTRATORS_SID, SYSTEM_SID, Spawned, Way, lets_through, spawn_reduced, start_detached_as};
+use super::{ADMINISTRATORS_SID, Compared, SYSTEM_SID, Spawned, Way, compared_program, lets_through, spawn_reduced, start_detached_as};
 use crate::testkit::scratch::Scratch;
 use std::io::Read as _;
 use std::process::Command;
@@ -313,6 +313,15 @@ fn whether_a_program_is_elevated_can_be_asked_by_its_number_and_a_number_that_is
     for number in [0, 0x7fff_fffc, u32::MAX - 3, u32::MAX] {
         let error = is_elevated_program(number).expect_err("a number that is no program's");
         println!("{number:#x}: {error}");
+    }
+}
+
+#[test]
+fn a_program_is_the_same_persons_and_not_stronger_than_itself_and_a_number_that_is_no_program_is_an_error_and_not_a_no() {
+    let own = compared_program(std::process::id()).expect("this program is compared with itself by its number");
+    assert_eq!(own, Compared { same_user: true, stronger: false }, "it is its own person's, and has no more than it has");
+    for number in [0, 0x7fff_fffc, u32::MAX - 3, u32::MAX] {
+        compared_program(number).expect_err("a number that is no program's is not a comparison");
     }
 }
 

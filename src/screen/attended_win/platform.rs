@@ -1,0 +1,156 @@
+//! The platform that a person is given on Windows: a look at one window that they chose from a list, and nothing that works one.
+//!
+//! `Door` is the door of the adapter; this puts two limits in front of it that the person's side of a lease has no way to get around:
+//! - Only what was offered can be chosen. The list (`offer`) is made of the windows that a look would be made of (`offer::choices`), and each is given a ticket, which is what the strip
+//!   carries as the window's number; the system's own number never leaves this module. A number that is no ticket of a list that is still good is no window at all: the number of a
+//!   window that nobody offered (a window of another program that the person never saw, or one that was named by something that is not the strip) cannot be lent. A ticket is good for a
+//!   few minutes, and the person's taking the lease back (which is also what closing the assembly does, and so what a strip that is disconnected does) tears the table up. The end of a
+//!   lease does not: the host lets go of the platform to lend again, and a person who lends the same window again within the time is asked for nothing more than the yes of the card.
+//! - A ticket names the window as it was when the list was made: the number, the program and when it started, and the thread. A window that was closed since, or whose number another
+//!   window has now, is refused (the number of a closed window is given to the next one that is made).
+//! - It is lent to be looked at. A lease that may act (`arm` with `acts`) is refused, so that nothing here presses, types or moves anything: the one thing that a look does besides
+//!   reading is to ask the adapter, which asks for nothing that works a window.
+//!
+//! A lease ends by itself when its window does: `Door::standing` asks whether the window is still the one that was lent (`Door::watch`), at each of the host's polls.
+
+use super::backend::Backend;
+use super::door::{Boundary, Door, Gate};
+use super::offer::choices;
+use crate::screen::Window;
+use crate::screen::attended::{Picked, Platform, Standing};
+use crate::unpoisoned::Locked as _;
+use serde_json::Value;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// How long a list is good for, in milliseconds. A person who chose a window and was away for longer chooses it again, which is what a window that was moved, replaced or closed since
+/// would ask of them anyway.
+pub(super) const TICKET_MS: u64 = 5 * 60 * 1000;
+
+/// The most tickets that are kept: the windows of the last few lists, and no more than a person reads.
+pub(super) const MOST_TICKETS: usize = 64;
+
+/// What a lease for work is told on a PC: the window is lent to be looked at.
+pub(super) const LOOKS_ONLY: &str = "on this PC an agent is lent a window to look at, and it cannot press, type or move anything in it";
+
+/// What the screen button's list is given: the windows that may be chosen, front to back, and where there are none because they could not be listed, the words of why.
+pub(crate) struct Offer {
+    pub windows: Vec<Window>,
+    pub unlisted: Option<String>,
+}
+
+/// A window of a list, as it was when the list was made.
+struct Offered {
+    ticket: u32,
+    hwnd: u32,
+    token: String,
+    at: u64,
+}
+
+/// The platform of the host on Windows over a gate.
+pub(super) struct Looks<G: Gate> {
+    door: Door<G>,
+    table: Mutex<Vec<Offered>>,
+    tickets: AtomicU32,
+}
+
+impl<G: Gate> Looks<G> {
+    pub(super) fn new(gate: G) -> Self {
+        Looks { door: Door::new(gate), table: Mutex::new(Vec::new()), tickets: AtomicU32::new(0) }
+    }
+
+    /// The list: up to `most` windows of `backend`'s system that may be chosen, each as the strip is told of it, with a ticket for its number. `backend` is the one that the gate's adapter
+    /// stands on, and nothing is read inside any window to make it. The tickets are stamped with the system's own clock, which is the gate's (`door::program_ms`), and the gate is not asked
+    /// for anything here: a caller may be holding the adapter that `backend` is part of.
+    pub(super) fn offer(&self, backend: &impl Backend, most: usize) -> Offer {
+        let at = backend.now();
+        let (found, unlisted) = match choices(backend, most) {
+            Ok(found) => (found, None),
+            Err(why) => (Vec::new(), Some(why)),
+        };
+        let mut table = self.table.locked();
+        table.retain(|offered| at.saturating_sub(offered.at) < TICKET_MS);
+        let windows = found
+            .into_iter()
+            .map(|choice| {
+                let ticket = self.tickets.fetch_add(1, Ordering::Relaxed).wrapping_add(1).max(1);
+                table.push(Offered { ticket, hwnd: choice.hwnd, token: choice.token, at });
+                Window { id: ticket, ..choice.window }
+            })
+            .collect();
+        let over = table.len().saturating_sub(MOST_TICKETS);
+        table.drain(..over);
+        Offer { windows, unlisted }
+    }
+
+    /// The tickets are torn up: nothing that was offered can be chosen again.
+    fn tear_up(&self) {
+        self.table.locked().clear();
+    }
+}
+
+impl<G: Gate> Platform for Looks<G> {
+    fn call(&self, request: &Value) -> Value {
+        self.door.call(request)
+    }
+
+    fn pick(&self, window: u32) -> Result<Picked, String> {
+        let now = self.door.now();
+        let offered = self
+            .table
+            .locked()
+            .iter()
+            .find(|offered| offered.ticket == window && now.saturating_sub(offered.at) < TICKET_MS)
+            .map(|offered| (offered.hwnd, offered.token.clone()));
+        let Some((hwnd, token)) = offered else {
+            return Err("that window is not in the list that was shown: open the list and choose it again".to_string());
+        };
+        let picked = self.door.pick(hwnd)?;
+        if picked.window != token {
+            return Err("that window was closed, or another window has its number now: open the list and choose again".to_string());
+        }
+        Ok(picked)
+    }
+
+    fn arm(&self, thread: &str, lease: &str, picked: &Picked, acts: bool, seconds: u64) -> Result<(), String> {
+        if acts {
+            return Err(LOOKS_ONLY.to_string());
+        }
+        self.door.arm(thread, lease, picked, false, seconds)
+    }
+
+    fn disarm(&self) {
+        self.door.disarm();
+    }
+
+    fn revoke(&self) {
+        self.door.revoke();
+        self.tear_up();
+    }
+
+    fn allow_resume(&self) {
+        self.door.allow_resume();
+    }
+
+    fn standing(&self) -> Standing {
+        self.door.standing()
+    }
+}
+
+/// The one platform of this program: the boundary of the adapter (`ADAPTER`), through a door of a person's own looks.
+static SHIPPED: OnceLock<Arc<Looks<Boundary>>> = OnceLock::new();
+
+fn the_shipped() -> &'static Arc<Looks<Boundary>> {
+    SHIPPED.get_or_init(|| Arc::new(Looks::new(Boundary)))
+}
+
+/// The platform that the station of the program is given.
+pub(crate) fn shipped() -> Arc<dyn Platform> {
+    the_shipped().clone()
+}
+
+/// The list for the screen button, from the system that the program runs on.
+#[cfg(all(windows, not(test)))]
+pub(crate) fn offered(most: usize) -> Offer {
+    the_shipped().offer(&super::system::System, most)
+}

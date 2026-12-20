@@ -1,0 +1,287 @@
+//! What a person is given on a PC, over the fake Windows and the host's own assembly: one window of the list that was offered, lent to be looked at and never worked, and a lease that ends
+//! by itself when its window does.
+//!
+//! The list is the permission: what is not in it cannot be lent, the system's own number of a window is no window to the strip, a ticket names the window as it was when the list was made, and
+//! the person's taking the lease back tears the list up. The lease is for looking: a yes to work is refused where it is made, and the door refuses a press whatever it is asked.
+
+use super::super::platform::{LOOKS_ONLY, Looks, MOST_TICKETS, Offer, TICKET_MS};
+use super::*;
+
+/// The fake Windows behind a gate that says whether the window of a lease is still there, as the shipped one does.
+struct Watching(Arc<World>);
+
+impl Gate for Watching {
+    fn call(&self, request: &Value) -> Value {
+        self.0.call(request)
+    }
+
+    fn name(&self, window: u32) -> Option<Named> {
+        self.0.name(window)
+    }
+
+    fn is_there(&self, window: &str) -> bool {
+        self.0.adapter.locked().is_there(window)
+    }
+
+    fn now(&self) -> u64 {
+        self.0.now()
+    }
+}
+
+/// The assembly, open over the platform that a person is given on a PC and the fake Windows. The one controller of the process is this one until it is dropped.
+struct Looking {
+    live: Arc<Live>,
+    looks: Arc<Looks<Watching>>,
+    world: Arc<World>,
+    _alone: MutexGuard<'static, ()>,
+}
+
+impl Drop for Looking {
+    fn drop(&mut self) {
+        uninstall();
+    }
+}
+
+fn looking(world: World) -> Looking {
+    let alone = ALONE.locked();
+    uninstall();
+    let (world, port) = (Arc::new(world), Arc::new(Port::new()));
+    let looks = Arc::new(Looks::new(Watching(world.clone())));
+    let live = Live::open(Consent::when(true), Some(policy()), looks.clone(), port).expect("it opens");
+    live.thread_began(THREAD, "claude-code", &json!({}), true).expect("the Thread is bound");
+    Looking { live, looks, world, _alone: alone }
+}
+
+impl Looking {
+    /// The list, as the screen button makes it.
+    fn offer(&self) -> Offer {
+        let adapter = self.world.adapter.locked();
+        self.looks.offer(&adapter.backend, 13)
+    }
+
+    /// The ticket that the list gives the window with this title.
+    fn ticket_of(&self, title: &str) -> u32 {
+        self.offer().windows.iter().find(|window| window.title == title).map(|window| window.id).expect("the window is in the list")
+    }
+
+    fn lease(&self) -> Option<String> {
+        self.live.controller().lease_of(THREAD)
+    }
+
+    /// How many requests the adapter has been asked.
+    fn asked(&self) -> usize {
+        self.world.ops().len()
+    }
+}
+
+#[test]
+fn a_window_is_lent_by_its_ticket_and_the_numbers_of_the_system_are_no_windows() {
+    let looking = looking(World::new());
+    let offer = looking.offer();
+    assert_eq!(offer.unlisted, None);
+    assert_eq!(offer.windows.iter().map(|window| window.title.as_str()).collect::<Vec<_>>(), ["Notes", "Mail"]);
+    let notes = offer.windows[0].id;
+    assert!(offer.windows.iter().all(|window| window.id != WINDOW as u32 && window.id != OTHER as u32), "the strip is told a ticket and never the system's number");
+
+    // The system's own number of a window, and a number that nobody offered, are not windows that can be lent.
+    for number in [WINDOW as u32, OTHER as u32, 0x999, notes + 1000, 0] {
+        let refusal = looking.live.share(THREAD, number, Authority::View, 60_000).expect_err("that is no ticket");
+        assert_eq!(refusal.code, Code::Failed, "{number:#x}");
+        assert!(refusal.reason.contains("not in the list"), "{number:#x}: {}", refusal.reason);
+    }
+    assert_eq!(looking.asked(), 0, "the adapter was not asked to look at any of them");
+    assert_eq!(looking.lease(), None);
+
+    // A ticket is lent to be looked at.
+    looking.live.share(THREAD, notes, Authority::View, 60_000).expect("a window of the list is lent");
+    assert!(looking.lease().is_some());
+    assert_eq!(looking.looks.standing(), Standing::Running);
+    assert_eq!(looking.world.ops(), ["preview"], "the one look that makes the adapter's lease");
+    looking.world.nothing_was_done();
+}
+
+#[test]
+fn a_ticket_names_the_window_as_it_was_when_the_list_was_made() {
+    type Change = fn(&mut Fake);
+    let changes: [(&str, Change); 4] = [
+        ("closed", |fake| fake.windows.retain(|window| window.hwnd != WINDOW)),
+        ("its number is another window's now", |fake| fake.window_mut(WINDOW).thread += 1),
+        ("its program was started again", |fake| fake.program_mut(2000).started += 1),
+        ("its program ended", |fake| {
+            fake.programs.remove(&2000);
+        }),
+    ];
+    for (what, change) in changes {
+        let looking = looking(World::new());
+        let notes = looking.ticket_of("Notes");
+        looking.world.fake(change);
+        let refusal = looking.live.share(THREAD, notes, Authority::View, 60_000).expect_err("that window is not the one that was offered");
+        assert_eq!(refusal.code, Code::Failed, "{what}");
+        assert_eq!(looking.lease(), None, "{what}");
+        assert_eq!(looking.asked(), 0, "{what}: the adapter was not asked to look");
+        assert_eq!(looking.looks.standing(), Standing::Idle, "{what}");
+    }
+}
+
+#[test]
+fn a_ticket_is_good_for_a_few_minutes_and_a_list_made_again_gives_new_ones() {
+    let looking = looking(World::new());
+    let notes = looking.ticket_of("Notes");
+    looking.world.fake(|fake| fake.now += TICKET_MS + 1);
+    let refusal = looking.live.share(THREAD, notes, Authority::View, 60_000).expect_err("the list is old");
+    assert!(refusal.reason.contains("not in the list"), "{}", refusal.reason);
+    assert_eq!(looking.asked(), 0);
+    // The list made now is the person's to choose from, and it is good.
+    let notes = looking.ticket_of("Notes");
+    looking.world.fake(|fake| fake.now += TICKET_MS - 1);
+    looking.live.share(THREAD, notes, Authority::View, 60_000).expect("a ticket of a list that is not old is good");
+}
+
+#[test]
+fn only_the_last_lists_are_kept_and_the_oldest_ticket_goes_first() {
+    let looking = looking(World::new());
+    let first = looking.ticket_of("Notes");
+    for _ in 0..MOST_TICKETS {
+        looking.offer();
+    }
+    let refusal = looking.live.share(THREAD, first, Authority::View, 60_000).expect_err("the oldest tickets are let go of");
+    assert!(refusal.reason.contains("not in the list"), "{}", refusal.reason);
+    let last = looking.ticket_of("Notes");
+    looking.live.share(THREAD, last, Authority::View, 60_000).expect("the last list's ticket is good");
+}
+
+#[test]
+fn a_lease_to_work_is_refused_where_it_is_made_and_the_same_window_is_lent_to_look() {
+    let looking = looking(World::new());
+    let notes = looking.ticket_of("Notes");
+    let refusal = looking.live.share(THREAD, notes, Authority::Do, 60_000).expect_err("a PC lends a window to look at");
+    assert_eq!((refusal.code, refusal.reason.as_str()), (Code::Failed, LOOKS_ONLY));
+    assert_eq!(looking.lease(), None, "nothing stays lent");
+    assert_eq!(looking.looks.standing(), Standing::Idle);
+    looking.world.nothing_was_done();
+
+    looking.live.share(THREAD, notes, Authority::View, 60_000).expect("the same window is lent to be looked at");
+    assert!(looking.lease().is_some());
+}
+
+#[test]
+fn a_look_is_not_worked_by_the_door_whatever_it_is_asked() {
+    let looking = looking(World::new());
+    let notes = looking.ticket_of("Notes");
+    looking.live.share(THREAD, notes, Authority::View, 60_000).expect("lent to look");
+    let facts = looking.live.controller().lease_facts(THREAD).expect("lent");
+    let request = |op: &str, more: Value| {
+        let mut request = json!({ "v": 1, "op": op, "thread": THREAD, "lease": facts.id, "window": facts.window, "generation": facts.generation, "scope": "window" });
+        for (key, value) in more.as_object().expect("an object") {
+            request[key] = value.clone();
+        }
+        request
+    };
+    let looked = looking.looks.call(&request("preview", json!({})));
+    assert!(is_ok(&looked), "{looked}");
+    let frame = looked["evidence"]["frame"].as_str().expect("a frame").to_string();
+    for action in ["press", "invoke", "set_value"] {
+        let pressed = looking.looks.call(&request("act", json!({ "frame": frame, "selector": { "ref": 2 }, "action": action })));
+        assert_eq!(code_of(&pressed), "view_only", "{action}: {pressed}");
+    }
+    looking.world.nothing_was_done();
+    assert!(looking.world.fake(|fake| fake.lights.is_empty()), "nothing was framed either");
+}
+
+#[test]
+fn a_window_that_is_closed_ends_the_lease_at_the_next_poll_with_no_request_made_for_it() {
+    type Change = fn(&mut Fake);
+    let changes: [(&str, Change); 4] = [
+        ("closed", |fake| fake.windows.retain(|window| window.hwnd != WINDOW)),
+        ("its number is another window's now", |fake| fake.window_mut(WINDOW).thread += 1),
+        ("its program was started again", |fake| fake.program_mut(2000).started += 1),
+        ("its program ended", |fake| {
+            fake.programs.remove(&2000);
+        }),
+    ];
+    for (what, change) in changes {
+        let looking = looking(World::new());
+        let notes = looking.ticket_of("Notes");
+        looking.live.share(THREAD, notes, Authority::View, 60_000).expect("lent to look");
+        let lease = looking.lease().expect("lent");
+        let before = looking.asked();
+
+        looking.world.fake(change);
+        looking.live.poll();
+
+        assert_eq!(looking.lease(), None, "{what}: the host's lease ended at the poll");
+        assert_eq!(looking.looks.standing(), Standing::Revoked, "{what}");
+        assert_eq!(looking.world.lease(&lease).map(|(state, _)| state), Some("revoked".to_string()), "{what}: the adapter's lease was stopped");
+        // Two lets-go cross and nothing else: the door's own, for the lease that it ended, and the one that the host makes when its controller takes the lease away.
+        let after = looking.world.ops()[before..].to_vec();
+        assert!(!after.is_empty() && after.iter().all(|op| op == "stop"), "{what}: nothing was asked of the window but to let go: {after:?}");
+        looking.world.nothing_was_done();
+    }
+}
+
+#[test]
+fn a_window_that_is_only_hidden_minimized_or_behind_another_does_not_end_the_lease_at_the_poll() {
+    type Change = fn(&mut Fake);
+    let changes: [(&str, Change); 4] = [
+        ("minimized", |fake| fake.window_mut(WINDOW).minimized = true),
+        ("hidden", |fake| fake.window_mut(WINDOW).visible = false),
+        ("on another desktop", |fake| fake.window_mut(WINDOW).cloaked = true),
+        ("behind another", |fake| fake.raise(OTHER)),
+    ];
+    for (what, change) in changes {
+        let looking = looking(World::new());
+        let notes = looking.ticket_of("Notes");
+        looking.live.share(THREAD, notes, Authority::View, 60_000).expect("lent to look");
+        let before = looking.asked();
+
+        looking.world.fake(change);
+        looking.live.poll();
+
+        assert!(looking.lease().is_some(), "{what}: it is still lent");
+        assert_eq!(looking.looks.standing(), Standing::Running, "{what}");
+        assert_eq!(looking.asked(), before, "{what}: the poll asked the adapter nothing");
+    }
+}
+
+#[test]
+fn the_person_takes_the_lease_back_and_the_list_is_torn_up() {
+    let looking = looking(World::new());
+    let notes = looking.ticket_of("Notes");
+    looking.live.share(THREAD, notes, Authority::View, 60_000).expect("lent to look");
+
+    looking.live.take_back();
+    assert_eq!(looking.lease(), None);
+    assert_eq!(looking.looks.standing(), Standing::Revoked);
+    let refusal = looking.live.share(THREAD, notes, Authority::View, 60_000).expect_err("the list that was shown is no more");
+    assert!(refusal.reason.contains("not in the list"), "{}", refusal.reason);
+
+    // A list that is made now is the person's to choose from.
+    let again = looking.ticket_of("Notes");
+    assert_ne!(again, notes, "a ticket is never given twice");
+    looking.live.share(THREAD, again, Authority::View, 60_000).expect("a new list, a new yes");
+    assert!(looking.lease().is_some());
+}
+
+#[test]
+fn lending_the_same_window_again_takes_the_place_of_the_lease_with_the_same_ticket() {
+    let looking = looking(World::new());
+    let notes = looking.ticket_of("Notes");
+    looking.live.share(THREAD, notes, Authority::View, 60_000).expect("lent to look");
+    let first = looking.lease().expect("lent");
+    looking.live.share(THREAD, notes, Authority::View, 60_000).expect("the person says yes again");
+    let second = looking.lease().expect("lent");
+    assert_ne!(first, second, "it is a new lease with its own yes");
+    assert_eq!(looking.looks.standing(), Standing::Running);
+}
+
+#[test]
+fn a_list_that_cannot_be_made_says_why_and_offers_nothing() {
+    let world = World::new();
+    world.fake(|fake| fake.calm = false);
+    let looking = looking(world);
+    let offer = looking.offer();
+    assert!(offer.windows.is_empty());
+    assert!(offer.unlisted.is_some_and(|why| why.contains("locked")), "the words of why are the system's");
+    let refusal = looking.live.share(THREAD, 1, Authority::View, 60_000).expect_err("there is nothing to choose");
+    assert!(refusal.reason.contains("not in the list"), "{}", refusal.reason);
+}

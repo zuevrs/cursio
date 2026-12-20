@@ -16,20 +16,27 @@
 //! - The tree that it told last. The controller finds an element by a look that carries a selector and the frame, before it points or acts; the door answers that look from the tree
 //!   it told, so that no second read is made between the look and the act and the frame that the host holds is the adapter's own.
 //! - Where the lease stands, for the host's `poll`: what the adapter said of its own lease in a refusal (held because the window left the front, ended because the program was
-//!   replaced) is the platform's `standing`.
+//!   replaced) is the platform's `standing`. A window that is gone, or whose number another window has now, ends the lease at the poll with no request made (`watch`).
 //!
 //! The relay's `act` is the act of what was found, and the adapter acts only on what it showed: the door shows the element and acts on it at once. The person's yes for that act is
 //! the host's (its policy asks before the request is made, and the lease must have been lent to act), and a pause or a stop that comes between the two is the adapter's to honour,
 //! as it does.
 
 use super::backend::{Backend, Process};
-use super::identity::Identity;
+use super::identity::{self, Identity};
 use super::{ADAPTER, Adapter, handle, wire};
 use crate::screen::attended::{PausedBy, Picked, Platform, Standing};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Map, Value, json};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
+
+/// Milliseconds since the first time that anyone asked, on the one steady clock of the program: the gate's time (`Boundary::now`) and the system's own (`system::System`) are this, so that a time
+/// that one of them stamped is read by the other as it was.
+pub(super) fn program_ms() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    u64::try_from(START.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
+}
 
 /// The generation word of a lease that was just made. The host names a lease's generation when the window is picked, before any look; the adapter's first one is this
 /// (`Binding::generation_word`, counted from 1), and `arm` has the first look say so.
@@ -42,6 +49,13 @@ pub(super) trait Gate: Send + Sync {
 
     /// What the window with this number is, if the system knows it and the program that owns it.
     fn name(&self, window: u32) -> Option<Named>;
+
+    /// Whether the window that a lease named (`Identity::token`) is still that window: it is there, it is a top-level one, and it is the one of the same program that started when it
+    /// did. A window that is hidden, minimized or behind another is still there. Nothing is looked into. A gate that cannot say takes it to be there, and the adapter says otherwise to
+    /// the next request of the lease.
+    fn is_there(&self, _window: &str) -> bool {
+        true
+    }
 
     /// Milliseconds, never going back.
     fn now(&self) -> u64;
@@ -61,6 +75,11 @@ impl<B: Backend> Adapter<B> {
         let Process::Alive(process) = self.backend.process(facts.pid) else { return None };
         Some(Named { token: Identity::of(&facts, &process).token(), app: app_of(&process.image), title: wire::tidy(&facts.title) })
     }
+
+    /// Whether `token` still names the window that it was made for (`Gate::is_there`).
+    pub(super) fn is_there(&self, token: &str) -> bool {
+        Identity::parse(token).is_ok_and(|named| identity::verify(&self.backend, &named, None).is_ok())
+    }
 }
 
 /// The shipped gate: the boundary of the adapter, which has no backend until one is wired, so that no window can be named and nothing is served.
@@ -75,9 +94,12 @@ impl Gate for Boundary {
         ADAPTER.locked().named(window)
     }
 
+    fn is_there(&self, window: &str) -> bool {
+        ADAPTER.locked().is_there(window)
+    }
+
     fn now(&self) -> u64 {
-        static START: OnceLock<Instant> = OnceLock::new();
-        u64::try_from(START.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
+        program_ms()
     }
 }
 
@@ -550,11 +572,30 @@ impl<G: Gate> Platform for Door<G> {
     }
 
     fn standing(&self) -> Standing {
+        self.watch();
         self.inner.locked().standing
     }
 }
 
 impl<G: Gate> Door<G> {
+    /// Milliseconds on the gate's clock, which never goes back.
+    pub(super) fn now(&self) -> u64 {
+        self.gate.now()
+    }
+
+    /// Ends the lease whose window is gone, or whose number another window has now, at the host's poll: the adapter says so to a request, and a lease that the agent does not ask about
+    /// would hold what it was lent until its time was over. A window that is only hidden, minimized or behind another is not ended: the adapter holds the lease when a request finds it so.
+    fn watch(&self) {
+        let (armed, standing) = {
+            let inner = self.inner.locked();
+            (inner.armed.clone(), inner.standing)
+        };
+        let Some(armed) = armed.filter(|_| standing != Standing::Revoked) else { return };
+        if !self.gate.is_there(&armed.window) {
+            self.end(&armed, Standing::Revoked);
+        }
+    }
+
     /// The end of the lease, by the person or by the host: nothing that was armed or shown outlives it, and the adapter is asked to stop all that it holds, armed or not.
     fn let_go(&self, standing: Standing) {
         let armed = {
@@ -610,7 +651,7 @@ fn word_of(code: &str) -> &'static str {
 }
 
 /// The name of a program without its folder and its `.exe`: what the host's guard knows Cursio's own window by.
-fn app_of(image: &str) -> String {
+pub(super) fn app_of(image: &str) -> String {
     let name = wire::tidy(image);
     let name = name.rsplit(['\\', '/']).next().unwrap_or_default();
     let stem = match name.len().checked_sub(4).filter(|at| name.is_char_boundary(*at)) {

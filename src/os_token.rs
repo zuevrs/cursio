@@ -25,9 +25,9 @@ use std::process::Command;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
-pub(crate) use win::{is_elevated, is_elevated_program, start_detached};
+pub(crate) use win::{compared_program, is_elevated, is_elevated_program, start_detached};
 #[cfg(all(test, windows))]
-pub(crate) use win::{Spawned, spawn_reduced, start_detached_as};
+pub(crate) use win::{Compared, Spawned, spawn_reduced, start_detached_as};
 
 #[cfg(test)]
 mod tests;

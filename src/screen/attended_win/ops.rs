@@ -59,11 +59,28 @@ fn no_lease() -> Refusal {
     Refusal::new("no_lease", "there is no such lease: the window is looked at first")
 }
 
+/// What is said when no backend stands behind the adapter, and by the list of windows that a person may choose from when it has none to ask.
+pub(super) const UNWIRED: &str = "this build has no Windows backend wired in, so nothing can be looked at or done";
+
+/// Every fact that has to hold of a window before anything is told of it or done in it, asked of `backend`. The adapter asks it before each look, show and act (`Adapter::vouch`), and the
+/// list of the windows that a person may choose from asks it of each window before the window is offered, so that a window that a look would end or pause is not one that is offered.
+pub(super) fn vouched(backend: &impl Backend, identity: &Identity, class: Option<&str>, front: bool) -> Result<(Live, Geometry), Trouble> {
+    let live = identity::verify(backend, identity, class).map_err(Trouble::End)?;
+    protect::classify(backend, &live).map_err(Trouble::End)?;
+    presence::shown(backend, &live.window).map_err(Trouble::Hold)?;
+    if front {
+        presence::in_front(backend, identity, &live.window).map_err(Trouble::Hold)?;
+    }
+    geometry::counted(backend).map_err(Trouble::Hold)?;
+    let geometry = Geometry::of(&live.window, backend.monitors()).map_err(Trouble::Hold)?;
+    Ok((live, geometry))
+}
+
 impl<B: Backend> Adapter<B> {
     /// Does what a request asks, or says why not. Nothing is looked at or done unless a backend stands behind this adapter.
     pub(super) fn run(&mut self, request: Request) -> Result<Done, Refusal> {
         if !self.backend.wired() {
-            return Err(Refusal::new("unwired", "this build has no Windows backend wired in, so nothing can be looked at or done"));
+            return Err(Refusal::new("unwired", UNWIRED));
         }
         // What was shown and waited too long is taken off the screen by the next request of any kind, but a call for it finds out for itself that it was too late.
         if !matches!(request, Request::Act(_) | Request::Replay(_)) {
@@ -80,15 +97,7 @@ impl<B: Backend> Adapter<B> {
 
     /// Every fact that has to hold of a window before anything is told of it or done in it.
     fn vouch(&self, identity: &Identity, class: Option<&str>, front: bool) -> Result<(Live, Geometry), Trouble> {
-        let live = identity::verify(&self.backend, identity, class).map_err(Trouble::End)?;
-        protect::classify(&self.backend, &live).map_err(Trouble::End)?;
-        presence::shown(&self.backend, &live.window).map_err(Trouble::Hold)?;
-        if front {
-            presence::in_front(&self.backend, identity, &live.window).map_err(Trouble::Hold)?;
-        }
-        geometry::counted(&self.backend).map_err(Trouble::Hold)?;
-        let geometry = Geometry::of(&live.window, self.backend.monitors()).map_err(Trouble::Hold)?;
-        Ok((live, geometry))
+        vouched(&self.backend, identity, class, front)
     }
 
     /// The tree of the window, read anew.

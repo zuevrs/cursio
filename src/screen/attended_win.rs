@@ -40,14 +40,17 @@
 //! program numbers, so any three of the four can be a different window; they are asked again before every look and every call. A display is looked at as a view: a lease
 //! for a display can neither be moved onto a window nor do anything, and a lease for a window can not be widened to its display.
 //!
-//! Until a backend is wired the adapter has nothing behind it, and every request but a pause or a stop is refused with `unwired`.
+//! Until a backend is wired the adapter has nothing behind it, and every request but a pause or a stop is refused with `unwired`. On a PC the backend is the system (`system`): it
+//! answers the facts that a look at a window asks of Windows, and it neither reads what is inside a window nor does anything in one.
 //!
 //! # The host's door
 //!
 //! The host does not speak this boundary: it drives a `Platform`, and its relay puts the controller's requests into the dialect of the Mac's adapter (the tree is an outline, a
 //! look is found by its frame, the words of a refusal are the relay's). [`door`] is the `Platform` for this adapter: it takes that dialect, holds the person's yes (thread, lease,
-//! window, whether the lease may act, until when) and the generation that the host names, and answers from this boundary. It decides nothing that the adapter does not, and
-//! is not wired to the app until a backend is.
+//! window, whether the lease may act, until when) and the generation that the host names, and answers from this boundary. It decides nothing that the adapter does not.
+//!
+//! What a person is given of it is [`platform`]: one window, chosen from a list of the windows that a look could be made of ([`offer`]), lent to be looked at and never worked. It is
+//! not offered yet (`OFFERED`).
 
 mod backend;
 mod display;
@@ -55,10 +58,14 @@ mod door;
 mod geometry;
 mod identity;
 mod lookup;
+mod offer;
 mod ops;
+mod platform;
 mod presence;
 mod protect;
 mod revoke;
+#[cfg(all(windows, not(test)))]
+mod system;
 mod wire;
 
 #[cfg(test)]
@@ -73,6 +80,8 @@ mod identity_tests;
 mod lookup_tests;
 #[cfg(test)]
 mod matrix_tests;
+#[cfg(test)]
+mod offer_tests;
 #[cfg(test)]
 mod presence_tests;
 #[cfg(test)]
@@ -130,10 +139,30 @@ fn dispatch<B: Backend>(adapter: &mut Adapter<B>, request: &Value) -> Value {
 
 static HALTS: Halts = Halts::new();
 
+/// On a PC the system stands behind the adapter (`system::System`): it answers the facts that a look needs, and it refuses to read inside a window or to do anything in one. Anywhere else,
+/// and in every test, nothing does (`Unwired`), and the tests stand a stand-in of their own behind an adapter that they make.
+#[cfg(all(windows, not(test)))]
+static ADAPTER: Mutex<Adapter<system::System>> = Mutex::new(Adapter::new(system::System, &HALTS));
+
+#[cfg(any(not(windows), test))]
 static ADAPTER: Mutex<Adapter<Unwired>> = Mutex::new(Adapter::new(Unwired, &HALTS));
 
-/// The boundary: one request of version 1 in, one answer out. Nothing here is wired to a real backend yet, so every look and every action is refused with `unwired`;
-/// a pause or a stop is answered. Wiring one is a change of the type in `ADAPTER`.
+/// Whether a person is offered window control on a PC at all. It is not yet: the screen button is not joined to the station of window control (`workspace::attended_front::start`), and the
+/// station is not made (`attended_host::station::start`), so nothing of what is built here can be reached from the program, and a PC behaves as it did before it was built.
+///
+/// What is built, and tested on stand-ins: the list of windows that a person may choose from (`offer`), the platform that lends one window to look at (`platform`), the end of a lease when
+/// its window goes, and the system's side of the adapter (`system`). What is missing, and what the switch waits for, is each of these: a door at which the programs of the Thread's panes are
+/// answered (the Mac has a private socket of a Unix for it, and a PC has none yet), a reader of the inside of a window (`system::System::tree` refuses to read), and a look at a real desktop,
+/// which has not been had: nothing here has been run against one. It is a constant, as the switch of the browser's native window is (`SHOWN` in `browser::native::windows`), so that turning it on
+/// is a change that a person reads and not a setting that a program may be given.
+pub(crate) const OFFERED: bool = false;
+
+pub(crate) use platform::shipped;
+#[cfg(all(windows, not(test)))]
+pub(crate) use platform::{Offer, offered};
+
+/// The boundary: one request of version 1 in, one answer out. On a PC the system stands behind it for the facts of a look and refuses the rest (`ADAPTER`); anywhere else nothing does, and every
+/// look and every action is refused with `unwired`; a pause or a stop is answered.
 pub(crate) fn handle(request: &Value) -> Value {
     // A pause or a stop is counted before it waits for its turn. A request that is being done while it waits sees that it is there, and a request that starts while it
     // waits is refused, so that no look and no call that began after the person said stop is done before the stop is.

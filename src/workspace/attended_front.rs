@@ -115,3 +115,14 @@ pub(crate) fn start(session: &Session) {
         }
     });
 }
+
+/// Window control's one start on a PC: the station and nothing more. A PC has no door yet at which the tool's calls of a Thread's panes are answered (the Mac's is a private socket of a Unix,
+/// `relay_system`), so the strip is not joined to the station here, no screen button is offered that a Go could not be answered for, and nothing is lent. The station itself is made only where
+/// window control is offered on a PC (`attended_win::OFFERED`), which it is not yet: the app begins as it did, with nothing of it running.
+#[cfg(windows)]
+pub(crate) fn start(_session: &Session) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        station::start();
+    });
+}

@@ -350,6 +350,36 @@ pub fn start() -> Option<Arc<Station>> {
     Some(APP.get_or_init(|| station).clone())
 }
 
+/// How often the platform's word of the lease is taken in.
+#[cfg(windows)]
+const POLL_EVERY: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Makes the app's station on a PC, with the platform that lends one window to be looked at (`attended_win::shipped`), and starts the poll that takes the platform's word of the lease in, which is
+/// also where a lease whose window was closed ends. None where window control is not offered on a PC (`attended_win::OFFERED`, which it is not yet), and none where the poll cannot be kept. As on a
+/// Mac it opens nothing and joins nothing: the strip is joined by `plug`, and the Go is what opens.
+#[cfg(windows)]
+pub fn start() -> Option<Arc<Station>> {
+    if !crate::screen::attended_win::OFFERED {
+        return None;
+    }
+    if let Some(station) = APP.get() {
+        return Some(station.clone());
+    }
+    let station = Station::new(crate::screen::attended_win::shipped(), Arc::new(super::AgentAdapter::of_the_program()), Arc::new(super::bridge::Desktop), super::bridge::threads());
+    let ticking = Arc::downgrade(&station);
+    std::thread::Builder::new()
+        .name("window-control-poll".to_string())
+        .spawn(move || {
+            while let Some(station) = ticking.upgrade() {
+                station.poll();
+                drop(station);
+                std::thread::sleep(POLL_EVERY);
+            }
+        })
+        .ok()?;
+    Some(APP.get_or_init(|| station).clone())
+}
+
 #[cfg(test)]
 pub(in crate::screen::attended_host) mod tests;
 #[cfg(test)]
@@ -358,3 +388,5 @@ mod refusal_tests;
 mod screen_tests;
 #[cfg(test)]
 mod target_tests;
+#[cfg(test)]
+mod windows_tests;

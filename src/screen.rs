@@ -18,8 +18,11 @@ use crate::control::Args;
 use std::path::{Path, PathBuf};
 
 mod tree;
-#[cfg(test)]
-mod attended_win;
+// The adapter of window control for Windows (`screen/attended_win.rs`). A PC runs it for the list of the windows that a person may choose from and for the one window that it lends to be looked
+// at; what it has no backend for, and what is not reached from the program yet (`attended_win::OFFERED`), is only read by its tests. Everywhere else it is built for the tests alone.
+#[cfg(any(test, windows))]
+#[cfg_attr(not(test), allow(dead_code, unused_imports))]
+pub(crate) mod attended_win;
 use tree::{AxNode, MOST_TREE_DEPTH, TreeSnapshot};
 // The deny-by-default policy for every action an agent takes on a person's screen (`screen/attended_guard.rs`). The host asks it through `attended_host`; what that does not reach yet is only read by its tests.
 #[cfg_attr(not(test), allow(dead_code, unused_imports))]

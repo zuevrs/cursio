@@ -358,6 +358,33 @@ pub fn is_elevated_program(number: u32) -> io::Result<bool> {
     Token::of(process.as_raw_handle(), TOKEN_QUERY)?.elevated()
 }
 
+/// What another program of this computer is, next to this one, for the one question that a look at a window of it asks: is it the same person's, and has it more than this one has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Compared {
+    /// Its token is of the person that this program runs for.
+    pub same_user: bool,
+    /// It is elevated and this program is not, or its level of integrity is higher than this program's: what such a program shows is not for a program that has less to be given.
+    pub stronger: bool,
+}
+
+/// How the program with this number compares with this one, from the two tokens, each opened for no more than a question (as `is_elevated_program` does). An answer that cannot be had is an
+/// error and never a "no": the number is no program's, or the system does not let this program open the token of the one that has it, and a caller that is to look into a window of it must take
+/// that for a refusal. A level of integrity that is not equal to this program's but is lower is not stronger.
+pub fn compared_program(number: u32) -> io::Result<Compared> {
+    // SAFETY: a plain call that is given numbers and no memory of this program's.
+    let handle = unsafe { OpenProcess(QUERY_LIMITED, 0, number) };
+    if handle.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the handle was just opened, is nobody else's, and is closed once, by the `OwnedHandle`.
+    let process = unsafe { OwnedHandle::from_raw_handle(handle) };
+    let theirs = Token::of(process.as_raw_handle(), TOKEN_QUERY)?;
+    let own = Token::of_this_program(TOKEN_QUERY)?;
+    let (theirs_elevated, own_elevated) = (theirs.elevated()?, own.elevated()?);
+    let stronger = (theirs_elevated && !own_elevated) || theirs.integrity()? > own.integrity()?;
+    Ok(Compared { same_user: theirs.user()? == own.user()?, stronger })
+}
+
 /// A reduced copy of the token of this program, as primary a token as the original: its privileges are gone but one, its groups that make an administrator can only deny, its
 /// level of integrity is the ordinary one, and what it makes is the person's and the system's (`belong_to_the_person`). The group of the administrators, where the token has it, is
 /// named to be made one that can only deny besides what `LUA_TOKEN` does of its own, so that the copy does not depend on what that flag counts as an administrator's. The copy is looked

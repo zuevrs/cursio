@@ -164,7 +164,7 @@ pub fn run() {
     let (session, no_server) = connect_or_inside(persistent, Session::connect);
     crate::start_log::once("server_connected");
     // Window control starts closed (the person's Go in a Thread is what opens it) and never in a scripted run.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     if !scripted {
         crate::workspace::attended_front::start(&session);
     }
