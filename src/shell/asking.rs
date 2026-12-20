@@ -5,6 +5,16 @@ use super::*;
 use crate::waiting::{self, Change, Place, Route};
 use crate::workspace::notify_actions::{Command, Declined};
 
+/// What the queue made of an answer that is to be sent (`Shell::took_ask`).
+pub(super) enum Took {
+    /// It took the answer for this ask.
+    Ask(waiting::Id),
+    /// The queue knows of no ask for the agent (nothing of it is told): the answer goes as it always did.
+    Unknown,
+    /// Nothing is to be sent: the answer was refused, and the person was told.
+    Refused,
+}
+
 impl Shell {
     /// Plays a tone through the notifier, with the person's switch for a Focus of the Mac as it stands now (`notifications.focus_mute`): where it is off the
     /// Mac is not asked whether a Focus is on at all. The volume of the tones (`notifications.sound_volume`, b2025) is told here too, so that every way to a tone has it,
@@ -303,11 +313,23 @@ impl Shell {
     /// was known then (a "yes" held for a moment goes to the permission it was meant for, or to none). False when nothing is to be sent:
     /// it was answered a moment ago, or it is not asked any more.
     pub(super) fn take_ask(&mut self, key: &rail::Key, option: usize, cx: &mut Context<Self>) -> bool {
+        !matches!(self.took_ask(key, option, cx), Took::Refused)
+    }
+
+    /// `take_ask`, saying which ask it took: an answer that goes to a computer ends as that ask's own (`watching::Origin`).
+    pub(super) fn took_ask(&mut self, key: &rail::Key, option: usize, cx: &mut Context<Self>) -> Took {
         // What was picked for is used up with this answer, whichever way it goes.
         let picked_for = self.rail_asked.take().filter(|(asked, _)| asked == key).map(|(_, id)| id);
         let Some(id) = picked_for.or_else(|| self.ask_of(key)) else {
+            // An answer to this agent is on its way to a computer and has not ended: the ask is gone from the queue and what the agent asks next is not in it yet, so
+            // this press has no ask to be refused by. It is refused as any second answer is, and it sends nothing beside the one that is on its way.
+            if let Some(refused) = self.asks.on_its_way(key) {
+                self.voice.notice(refused.words(), Instant::now());
+                self.asks_refused = Some(refused);
+                return Took::Refused;
+            }
             // An agent that the queue does not know of (nothing of it is told): it is answered as it always was.
-            return true;
+            return Took::Unknown;
         };
         match self.asks.answer(&id, Place::Rail, waiting::Pick::Option(option), Instant::now()) {
             Ok(taken) => {
@@ -320,12 +342,12 @@ impl Shell {
                     workspace.update(cx, |workspace, cx| workspace.note_answered_from(pane.1, *ask, Place::Rail.words(), cx));
                 }
                 self.asks_answered += 1;
-                true
+                Took::Ask(id)
             }
             Err(refused) => {
                 self.voice.notice(refused.words(), Instant::now());
                 self.asks_refused = Some(refused);
-                false
+                Took::Refused
             }
         }
     }
@@ -400,7 +422,8 @@ impl Shell {
                 serial: self.rail_answers,
                 stage: rail::Stage::Sending,
             };
-            self.send_far(held, FarJob::Choose { option, label: kept.label }, true, window, cx);
+            // It goes out once, as the answer to the ask it was kept for: how it ends is told to that ask, and the Board never has one kept.
+            self.send_far(held, FarJob::Choose { option, label: kept.label }, true, Origin { board: false, ask: Some(kept.ask) }, window, cx);
             return;
         }
     }

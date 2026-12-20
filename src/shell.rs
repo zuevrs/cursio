@@ -199,7 +199,7 @@ mod remark;
 #[cfg(all(test, feature = "offscreen", unix))]
 mod remark_tests;
 use point_words::{picture_added_to, picture_on_the_line};
-use watching::{FarJob, PageStart, Watching};
+use watching::{FarJob, Origin, PageStart, Watching};
 use crate::design::{Form, Shaped};
 
 /// The frames of a slide of the window: `summon::slide`'s, or the one it ends on where motion is not wanted (Reduce motion, `widgets::moves`), so that
@@ -4103,21 +4103,26 @@ impl Shell {
         let from_board = self.rail_from_board == Some(held.serial);
         // The computer reads what the agent asks as it presses, so what the agent had said when a card of the Board was pressed is of no use over ssh.
         self.rail_said = None;
-        // Through the queue first, as an answer typed into a pane here: a second answer to the same ask is not sent.
-        if !self.take_ask(&held.key, held.option, cx) {
-            if from_board {
-                // The card of the Board that pressed it says why nothing goes, in place of the note of what was to be sent; the rail is left alone.
-                self.rail_from_board = None;
-                let words = self.asks_refused.as_ref().map_or_else(|| tr!("Not sent").to_string(), |refused| refused.words());
-                self.told_the_board(&held.key, &board_answer::Typed::Refused(words), cx);
-            } else if self.rail_card.as_ref() == Some(&held.key) {
-                self.rail_card = None;
+        // Through the queue first, as an answer typed into a pane here: a second answer to the same ask is not sent, nor is one to an agent whose first answer is still on its way.
+        let asked = match self.took_ask(&held.key, held.option, cx) {
+            asking::Took::Refused => {
+                if from_board {
+                    // The card of the Board that pressed it says why nothing goes, in place of the note of what was to be sent; the rail is left alone.
+                    self.rail_from_board = None;
+                    let words = self.asks_refused.as_ref().map_or_else(|| tr!("Not sent").to_string(), |refused| refused.words());
+                    self.told_the_board(&held.key, &board_answer::Typed::Refused(words), cx);
+                } else if self.rail_card.as_ref() == Some(&held.key) {
+                    self.rail_card = None;
+                }
+                return;
             }
-            return;
-        }
+            asking::Took::Ask(ask) => Some(ask),
+            asking::Took::Unknown => None,
+        };
         let job = FarJob::Choose { option: held.option, label: held.label.clone() };
-        // The card of the rail is put away by an answer that went from it, not by one that went from the Board.
-        self.send_far(held, job, !from_board, window, cx);
+        // The card of the rail is put away by an answer that went from it, not by one that went from the Board. What the press was goes with the send: the news of it
+        // can come after another press has taken the shell's own slots.
+        self.send_far(held, job, !from_board, Origin { board: from_board, ask: asked }, window, cx);
     }
 
     /// Sends the answer that is held, if there is one, without waiting for

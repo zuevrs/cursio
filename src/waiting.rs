@@ -442,6 +442,8 @@ pub struct Kept {
     /// What the ask said when it was answered: the answer goes again to that ask and to none other, for "yes" to a question that has
     /// changed since is worse than none.
     pub asked: String,
+    /// The ask it was given to: a send that goes out again for it ends as that ask's (`Queue::delivered`, `Queue::unsent`).
+    pub ask: Id,
     /// Why it did not get there, in a line.
     pub why: String,
 }
@@ -596,29 +598,47 @@ impl Queue {
         Ok(Taken { carry, change })
     }
 
-    /// An answer that went over the connection to a computer got there: from now on it is held as any answer is, counting from now.
-    pub fn delivered(&mut self, key: &Key, now: Instant) {
-        if let Some(done) = self.answered.get_mut(key).filter(|done| done.awaiting) {
+    /// The answer to the ask `id` went over the connection to a computer and got there: from now on it is held as any answer is, counting
+    /// from now. It says it of that ask alone: a send can end long after the pane has another question and another answer on its way, and
+    /// what it learned is not about them.
+    pub fn delivered(&mut self, key: &Key, id: &Id, now: Instant) {
+        if let Some(done) = self.answered.get_mut(key).filter(|done| done.awaiting && done.entry.waiting.id == *id) {
             done.awaiting = false;
             done.at = now;
         }
     }
 
-    /// An answer that went over the connection to a computer did not get there. The ask is still asked, and is the same one: it is back
-    /// as it was, under its own name, and nothing of it is raised again. With `keep` (nothing reached the computer) the answer stays with
-    /// it, to be sent when the computer answers again (`retry`); without (the computer was reached and refused it) the person sees why and
-    /// answers again. False when there is nothing to give back: the ask is gone, or another has taken its place.
-    pub fn unsent(&mut self, key: &Key, why: &str, keep: bool) -> bool {
-        if self.entries.contains_key(key) || !self.answered.get(key).is_some_and(|done| done.awaiting) {
+    /// The answer to the ask `id` went over the connection to a computer and did not get there. The ask is still asked, and is the same
+    /// one: it is back as it was, under its own name, and nothing of it is raised again. With `keep` (nothing reached the computer) the
+    /// answer stays with it, to be sent when the computer answers again (`retry`); without (the computer was reached and refused it) the
+    /// person sees why and answers again. False when there is nothing to give back: the ask is gone, another has taken its place, or the
+    /// answer that is on its way now is not the one of `id` (the news of an older send never undoes a newer answer).
+    pub fn unsent(&mut self, key: &Key, id: &Id, why: &str, keep: bool) -> bool {
+        if self.entries.contains_key(key) || !self.answered.get(key).is_some_and(|done| done.awaiting && done.entry.waiting.id == *id) {
             return false;
         }
         let Some(done) = self.answered.remove(key) else {
             return false;
         };
         let mut entry = done.entry;
-        entry.kept = keep.then(|| Kept { pick: done.pick, label: done.label, asked: entry.waiting.title.clone(), why: why.to_string() });
+        entry.kept = keep.then(|| Kept {
+            pick: done.pick,
+            label: done.label,
+            asked: entry.waiting.title.clone(),
+            ask: entry.waiting.id.clone(),
+            why: why.to_string(),
+        });
         self.entries.insert(key.clone(), entry);
         true
+    }
+
+    /// What a second answer to a pane meets while the first is still on its way over the connection to a computer: the ask is gone from
+    /// the queue then (it was taken), what the pane asks next is not listed until the first has ended, and nothing names an ask for the
+    /// second to be refused by. Refused as an answer to the same ask is (`answer`), so that two presses send one answer. None where
+    /// no answer to the pane is on its way.
+    pub fn on_its_way(&self, key: &Key) -> Option<Refused> {
+        let done = self.answered.get(key).filter(|done| done.awaiting)?;
+        Some(Refused::Already { by: done.by, label: done.label.clone() })
     }
 
     /// The answer that was kept for the ask of a pane, taken to be sent again now that the computer answers: through the queue, as an answer
@@ -1171,7 +1191,7 @@ mod tests {
         assert_eq!(taken.carry.route, Route::Remote { machine: "box".into(), pane: 1 });
         assert_eq!(queue.count(), 0);
         // The computer could not be reached: it is the same ask, under the same name, with the answer kept.
-        assert!(queue.unsent(&far_key(1), "Connection refused", true));
+        assert!(queue.unsent(&far_key(1), &id, "Connection refused", true));
         assert_eq!(queue.count(), 1);
         assert_eq!(queue.of_pane(&far_key(1)).unwrap().id, id);
         let kept = queue.kept_of(&far_key(1)).unwrap();
@@ -1197,7 +1217,7 @@ mod tests {
         assert!(queue.sync(said(), now + secs(16)).is_empty());
         assert!(queue.sync(said(), now + secs(60)).is_empty());
         assert_eq!(queue.count(), 0);
-        assert!(queue.unsent(&far_key(1), "no answer in 50 s", true));
+        assert!(queue.unsent(&far_key(1), &id, "no answer in 50 s", true));
         assert_eq!(queue.of_pane(&far_key(1)).unwrap().id, id);
     }
 
@@ -1208,14 +1228,14 @@ mod tests {
         let mut queue = Queue::default();
         let id = raised(&queue.sync(said(), now));
         queue.answer(&id, Place::Rail, Pick::Option(0), now).unwrap();
-        queue.delivered(&far_key(1), now + secs(40));
+        queue.delivered(&far_key(1), &id, now + secs(40));
         // Held for fifteen seconds from when it got there, and not from when it was picked.
         assert!(queue.sync(said(), now + secs(50)).is_empty());
         assert_eq!(queue.count(), 0);
         let changes = queue.sync(said(), now + secs(56));
         assert!(matches!(changes.as_slice(), [Change::Raised(again)] if *again != id), "{changes:?}");
         // What got there cannot be given back.
-        assert!(!queue.unsent(&far_key(1), "late", true));
+        assert!(!queue.unsent(&far_key(1), &id, "late", true));
     }
 
     #[test]
@@ -1225,7 +1245,7 @@ mod tests {
         let mut queue = Queue::default();
         let id = raised(&queue.sync(said(), now));
         queue.answer(&id, Place::Rail, Pick::Option(1), now).unwrap();
-        assert!(queue.unsent(&far_key(1), "Connection refused", true));
+        assert!(queue.unsent(&far_key(1), &id, "Connection refused", true));
         // The computer is back: the answer is taken once, through the queue, so that the ask is gone from every place.
         let kept = queue.retry(&far_key(1), now + secs(30)).unwrap();
         assert_eq!((kept.pick, kept.label.as_str()), (Pick::Option(1), "No"));
@@ -1234,7 +1254,7 @@ mod tests {
         assert_eq!(queue.answer(&id, Place::Rail, Pick::Option(0), now + secs(31)), Err(Refused::Already { by: Place::Rail, label: "No".into() }));
         assert!(queue.sync(said(), now + secs(32)).is_empty());
         // The retry did not get there either: the ask is back, with the answer kept, for the next time.
-        assert!(queue.unsent(&far_key(1), "no answer in 50 s", true));
+        assert!(queue.unsent(&far_key(1), &id, "no answer in 50 s", true));
         assert_eq!(queue.of_pane(&far_key(1)).unwrap().id, id);
         assert!(queue.retry(&far_key(1), now + secs(90)).is_some());
     }
@@ -1245,7 +1265,7 @@ mod tests {
         let mut queue = Queue::default();
         let id = raised(&queue.sync(vec![far(1, "Permission: Run ls"), far(2, "Permission: Run cargo")], now).iter().take(1).cloned().collect::<Vec<_>>());
         queue.answer(&id, Place::Rail, Pick::Option(0), now).unwrap();
-        queue.unsent(&far_key(1), "Connection refused", true);
+        queue.unsent(&far_key(1), &id, "Connection refused", true);
         // The person answered it in the agent's screen: the computer says it no longer waits.
         let changes = queue.sync(vec![far(2, "Permission: Run cargo")], now + secs(30));
         assert_eq!(changes, [Change::Removed { id: id.clone(), key: far_key(1), why: Why::Withdrawn }]);
@@ -1256,7 +1276,7 @@ mod tests {
         let mut queue = Queue::default();
         let id = raised(&queue.sync(vec![far(1, "Permission: Run ls")], now));
         queue.answer(&id, Place::Rail, Pick::Option(0), now).unwrap();
-        queue.unsent(&far_key(1), "Connection refused", true);
+        queue.unsent(&far_key(1), &id, "Connection refused", true);
         let changes = queue.sync(vec![far(1, "Permission: Run rm -rf build")], now + secs(30));
         assert_eq!(changes, [Change::Changed(id)]);
         assert!(queue.kept_of(&far_key(1)).is_none(), "the words moved on, and so did what was kept");
@@ -1271,13 +1291,13 @@ mod tests {
         let id = raised(&queue.sync(vec![far(1, "Permission: Run ls")], now));
         queue.answer(&id, Place::Rail, Pick::Option(0), now).unwrap();
         // The computer was reached and said it asks something else now: the ask is back, and there is nothing to send again.
-        assert!(queue.unsent(&far_key(1), "it asks something else now", false));
+        assert!(queue.unsent(&far_key(1), &id, "it asks something else now", false));
         assert_eq!(queue.count(), 1);
         assert!(queue.kept_of(&far_key(1)).is_none());
-        assert!(!queue.unsent(&far_key(1), "twice", true), "there is nothing on its way to give back");
+        assert!(!queue.unsent(&far_key(1), &id, "twice", true), "there is nothing on its way to give back");
         // A kept answer the person takes back is not sent.
         queue.answer(&id, Place::Rail, Pick::Option(0), now + secs(1)).unwrap();
-        queue.unsent(&far_key(1), "Connection refused", true);
+        queue.unsent(&far_key(1), &id, "Connection refused", true);
         assert!(queue.forget_kept(&far_key(1)));
         assert!(queue.retry(&far_key(1), now + secs(2)).is_none());
         assert_eq!(queue.count(), 1);
@@ -1285,7 +1305,74 @@ mod tests {
         let mut queue = Queue::default();
         let id = raised(&queue.sync(vec![said(1, Kind::Permission, "Permission: ls")], now));
         queue.answer(&id, Place::Rail, Pick::Option(0), now).unwrap();
-        assert!(!queue.unsent(&pane(1), "no", true));
+        assert!(!queue.unsent(&pane(1), &id, "no", true));
+    }
+
+    #[test]
+    fn the_news_of_an_older_send_is_not_the_news_of_the_answer_that_is_on_its_way_now() {
+        let now = t0();
+        let mut queue = Queue::default();
+        let first = raised(&queue.sync(vec![far(1, "Permission: Run ls")], now));
+        queue.answer(&first, Place::Rail, Pick::Option(0), now).unwrap();
+        // The agent moves on and asks the next question, which is answered while the first send has not ended.
+        queue.sync(vec![], now + secs(20));
+        let second = raised(&queue.sync(vec![far(1, "Permission: Run rm -rf build")], now + secs(21)));
+        assert_ne!(first, second);
+        queue.answer(&second, Place::Rail, Pick::Option(1), now + secs(22)).unwrap();
+        // The first send ends now ("no answer in 50 s"): it gives nothing back, keeps nothing and does not say that anything got there.
+        assert!(!queue.unsent(&far_key(1), &first, "no answer in 50 s", true));
+        queue.delivered(&far_key(1), &first, now + secs(23));
+        assert_eq!(queue.count(), 0);
+        assert!(queue.kept_of(&far_key(1)).is_none());
+        assert!(queue.on_its_way(&far_key(1)).is_some(), "the second is on its way still");
+        // What becomes of the second is told to it, and to it alone.
+        assert!(queue.unsent(&far_key(1), &second, "Connection refused", true));
+        assert_eq!(queue.of_pane(&far_key(1)).unwrap().id, second);
+        assert_eq!(queue.kept_of(&far_key(1)).unwrap().ask, second);
+    }
+
+    #[test]
+    fn a_second_answer_while_the_first_is_on_its_way_meets_what_a_second_answer_to_the_same_ask_meets() {
+        let now = t0();
+        let mut queue = Queue::default();
+        assert!(queue.on_its_way(&far_key(1)).is_none());
+        let id = raised(&queue.sync(vec![far(1, "Permission: Run ls")], now));
+        assert!(queue.on_its_way(&far_key(1)).is_none(), "nothing was answered yet");
+        queue.answer(&id, Place::Rail, Pick::Option(1), now).unwrap();
+        assert_eq!(queue.on_its_way(&far_key(1)), Some(Refused::Already { by: Place::Rail, label: "No".into() }));
+        assert!(queue.on_its_way(&far_key(2)).is_none(), "another pane is not held back");
+        // What the pane asks next is not listed while the answer is on its way, so no ask is there to refuse by: the pane says it.
+        assert!(queue.sync(vec![far(1, "Permission: Run rm -rf build")], now + secs(30)).is_empty());
+        assert_eq!(queue.on_its_way(&far_key(1)), Some(Refused::Already { by: Place::Rail, label: "No".into() }));
+        // It ends, either way, and the pane is free again.
+        queue.delivered(&far_key(1), &id, now + secs(31));
+        assert!(queue.on_its_way(&far_key(1)).is_none());
+        let mut queue = Queue::default();
+        let id = raised(&queue.sync(vec![far(1, "Permission: Run ls")], now));
+        queue.answer(&id, Place::Rail, Pick::Option(0), now).unwrap();
+        assert!(queue.unsent(&far_key(1), &id, "Connection refused", false));
+        assert!(queue.on_its_way(&far_key(1)).is_none());
+        // An answer that is not for a computer is never on its way.
+        let mut queue = Queue::default();
+        let id = raised(&queue.sync(vec![said(1, Kind::Permission, "Permission: ls")], now));
+        queue.answer(&id, Place::Rail, Pick::Option(0), now).unwrap();
+        assert!(queue.on_its_way(&pane(1)).is_none());
+    }
+
+    #[test]
+    fn a_kept_answer_goes_out_once_and_that_send_ends_as_the_asks_own() {
+        let now = t0();
+        let mut queue = Queue::default();
+        let id = raised(&queue.sync(vec![far(1, "Permission: Run ls")], now));
+        queue.answer(&id, Place::Rail, Pick::Option(0), now).unwrap();
+        assert!(queue.unsent(&far_key(1), &id, "Connection refused", true));
+        let kept = queue.retry(&far_key(1), now + secs(30)).unwrap();
+        assert_eq!(kept.ask, id);
+        assert!(queue.retry(&far_key(1), now + secs(30)).is_none(), "it goes out once");
+        assert!(queue.on_its_way(&far_key(1)).is_some());
+        queue.delivered(&far_key(1), &kept.ask, now + secs(31));
+        assert!(queue.on_its_way(&far_key(1)).is_none());
+        assert!(!queue.unsent(&far_key(1), &kept.ask, "late", true), "what got there cannot be given back");
     }
 
     #[test]

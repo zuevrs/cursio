@@ -6,6 +6,7 @@
 use super::*;
 use crate::farwatch::{self, Watch};
 use crate::remote;
+use crate::waiting;
 use std::collections::HashMap;
 use std::sync::mpsc;
 
@@ -30,6 +31,16 @@ pub(super) enum FarJob {
     Text(String),
     /// Esc: stop.
     Stop,
+}
+
+/// What an answer on its way to a computer was picked as, kept with the send until it ends. The shell's own slots for it (`rail_from_board`, `rail_asked`) are taken over by every
+/// later press, and the news of a send can come long after (a connection that went quiet is given up on after 50 seconds): so what a send must know of itself is not read from them then.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Origin {
+    /// A card of the Board picked it: that card is told how it ended, and it is never kept to be sent when the computer is back.
+    pub(super) board: bool,
+    /// The ask of the queue that it answers, where it answers one: how the send ends is told to that ask and to no other (`waiting::Queue::delivered`, `waiting::Queue::unsent`).
+    pub(super) ask: Option<waiting::Id>,
 }
 
 /// What the shell keeps for the computers it watches.
@@ -100,17 +111,57 @@ impl Watching {
     }
 }
 
-/// Runs Cursio on a computer with `args`, for no longer than `LIMIT`: what it printed, or why it could not be run.
+#[cfg(test)]
+thread_local! {
+    /// How long a test lets an ask take on its thread, where it cannot wait for `LIMIT`.
+    static LIMIT_IN_TEST: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// Makes `limit()` say `within` on this thread until the guard is dropped (a pass or a panic alike).
+#[cfg(all(test, unix))]
+pub(super) fn limit_in_test(within: Duration) -> LimitInTest {
+    LIMIT_IN_TEST.with(|limit| limit.set(Some(within)));
+    LimitInTest
+}
+
+#[cfg(all(test, unix))]
+pub(super) struct LimitInTest;
+
+#[cfg(all(test, unix))]
+impl Drop for LimitInTest {
+    fn drop(&mut self) {
+        LIMIT_IN_TEST.with(|limit| limit.set(None));
+    }
+}
+
+/// How long an ask may take: `LIMIT`.
+fn limit() -> Duration {
+    #[cfg(test)]
+    if let Some(within) = LIMIT_IN_TEST.with(std::cell::Cell::get) {
+        return within;
+    }
+    LIMIT
+}
+
+/// Runs Cursio on a computer with `args`, for no longer than `LIMIT`: what it printed, or why it could not be run. An ask that is given up on is ended: the connection
+/// goes with it, so that a command that was held up on the way cannot arrive after the person was told that it did not get there.
 fn far_exec(spec: &MachineConfig, args: &[&str]) -> Result<remote::Executed, String> {
     let (spec, args) = (spec.clone(), args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>());
+    // Which ssh it is, is found by the thread that runs it, under the time that it is given; a test says which one stands in for it on its own thread.
+    let program = remote::program_for_thread();
+    let given_up = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let ended = given_up.clone();
     let (told, hear) = mpsc::channel();
     std::thread::spawn(move || {
-        let _ = told.send(remote::exec(&spec, &args, false));
+        let _ = told.send(remote::exec_until(&program(), &spec, &args, false, &ended));
     });
-    match hear.recv_timeout(LIMIT) {
+    match hear.recv_timeout(limit()) {
         Ok(Ok(done)) => Ok(done),
         Ok(Err(error)) => Err(error.to_string()),
-        Err(_) => Err(tr_f!("no answer in {time}", time = crate::elapsed::span(LIMIT.as_secs()))),
+        Err(_) => {
+            given_up.store(true, std::sync::atomic::Ordering::SeqCst);
+            Err(tr_f!("no answer in {time}", time = crate::elapsed::span(limit().as_secs())))
+        }
     }
 }
 
@@ -487,8 +538,9 @@ impl Shell {
     // ---- what the card does to an agent of a computer that is not open -----------------------------------------------
 
     /// What is picked on the card, sent now over ssh. The card says that it is on its way, and when it did not get there it
-    /// says why; it is never kept to be sent later, for a "yes" that arrives after the question changed is worse than none.
-    pub(super) fn send_far(&mut self, held: rail::Pending, job: FarJob, close_card: bool, window: &Window, cx: &mut Context<Self>) {
+    /// says why; it is never kept to be sent later, for a "yes" that arrives after the question changed is worse than none. `origin` is what the
+    /// press was, as it is now: the send ends as that press and as that ask, whatever is picked meanwhile.
+    pub(super) fn send_far(&mut self, held: rail::Pending, job: FarJob, close_card: bool, origin: Origin, window: &Window, cx: &mut Context<Self>) {
         let spec = held.key.0.as_deref().and_then(|name| self.config.machines.iter().find(|machine| machine.name == name)).cloned();
         let (key, serial) = (held.key.clone(), held.serial);
         // Words are the person's own and the note on the card does not keep them: where they do not get there they are the agent's reply again (`words_back`).
@@ -500,7 +552,9 @@ impl Shell {
         self.rail_pending = Some(pending_for_send_far(held, spec.is_some()));
         let Some(spec) = spec else {
             // The computer is not in the settings file any more: nothing is sent, and the ask that was taken for it is given back.
-            self.asks.unsent(&key, tr!("that computer is not in the settings file"), false);
+            if let Some(ask) = &origin.ask {
+                self.asks.unsent(&key, ask, tr!("that computer is not in the settings file"), false);
+            }
             self.refresh_rail(window, cx);
             // After the card has turned its field away to the note: it would else forget the words that are given back to it.
             if let Some(words) = &words {
@@ -508,12 +562,10 @@ impl Shell {
             }
             return;
         };
-        // Only a choice is an answer to an ask of the queue; words and Esc are not.
-        let answers = matches!(job, FarJob::Choose { .. });
         cx.spawn_in(window, async move |this, cx| {
             let pane = key.1;
             let sent = cx.background_executor().spawn(async move { send(&spec, pane, &job) }).await;
-            let _ = this.update_in(cx, |this, window, cx| this.sent_far(&key, serial, close_card, answers, words, sent, window, cx));
+            let _ = this.update_in(cx, |this, window, cx| this.sent_far(&key, serial, close_card, origin, words, sent, window, cx));
         })
         .detach();
     }
@@ -525,7 +577,7 @@ impl Shell {
         key: &rail::Key,
         serial: u64,
         close_card: bool,
-        answers: bool,
+        origin: Origin,
         words: Option<String>,
         sent: Result<(), NotSent>,
         window: &mut Window,
@@ -534,14 +586,16 @@ impl Shell {
         let mine = self.rail_pending.as_ref().is_some_and(|held| held.serial == serial);
         // An answer that a card of the Board picked is told to that card, which else says that it is sending it until its note is over; and it is never
         // kept to be sent when the computer answers again: a person who pressed it on the Board presses it again on the question that is there then.
-        let from_board = self.rail_from_board.take_if(|picked| *picked == serial).is_some();
+        // What the press was is what the send was given (`origin`): the shell's slot is the latest press's, and this news may be of an earlier one.
+        self.rail_from_board = self.rail_from_board.filter(|picked| *picked != serial);
+        let from_board = origin.board;
         // Words that did not get there are the person's own, whatever card is open now: the note says that they did not go, and they are
         // the agent's reply again, once the card has been put in order with the note (`words_back`).
         let words = words.filter(|_| sent.is_err());
         match sent {
             Ok(()) => {
-                if answers {
-                    self.asks.delivered(key, Instant::now());
+                if let Some(ask) = &origin.ask {
+                    self.asks.delivered(key, ask, Instant::now());
                 }
                 if mine {
                     self.rail_pending = None;
@@ -570,7 +624,7 @@ impl Shell {
                     self.told_the_board(key, &board_answer::Typed::Refused(said), cx);
                 }
                 let keep = failed.away && !from_board;
-                let given_back = answers && self.asks.unsent(key, &why, keep);
+                let given_back = origin.ask.as_ref().is_some_and(|ask| self.asks.unsent(key, ask, &why, keep));
                 if given_back && keep {
                     if mine {
                         self.rail_pending = None;
@@ -606,7 +660,7 @@ impl Shell {
             serial: self.rail_answers,
             stage: rail::Stage::Sending,
         };
-        self.send_far(held, FarJob::Text(text.to_string()), true, window, cx);
+        self.send_far(held, FarJob::Text(text.to_string()), true, Origin::default(), window, cx);
     }
 
     /// Esc to an agent of a computer that is not open.
@@ -622,7 +676,7 @@ impl Shell {
             serial: self.rail_answers,
             stage: rail::Stage::Sending,
         };
-        self.send_far(held, FarJob::Stop, false, window, cx);
+        self.send_far(held, FarJob::Stop, false, Origin::default(), window, cx);
     }
 
     // ---- what a click does to an agent of a computer that is not open ----------------------------------------------
@@ -714,6 +768,13 @@ mod hostile_tests;
 // What the card does with words that did not get to a computer, over stand-in Threads and the card as it is drawn.
 #[cfg(all(test, feature = "offscreen"))]
 mod words_back_tests;
+// A far computer that is a folder of the test (a stand-in for ssh and for the Cursio there), what goes over the transport against it, and an answer from the Board over both.
+#[cfg(all(test, unix))]
+mod far_computer_tests;
+#[cfg(all(test, unix))]
+mod far_transport_tests;
+#[cfg(all(test, feature = "offscreen", unix))]
+mod remote_reply_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

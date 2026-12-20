@@ -76,6 +76,20 @@ thread_local! {
     static PROGRAM_IN_TEST: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
+/// The ssh for a thread that is started now, found by that thread as `program()` finds it (a look at the folders of the PATH may take long, and is not made on the thread that starts it). In a
+/// test it is the stand-in of the thread that calls this (`program_in_test`), which another thread would not see.
+pub(crate) fn program_for_thread() -> impl FnOnce() -> String + Send + 'static {
+    #[cfg(test)]
+    let stand_in = PROGRAM_IN_TEST.with(|program| program.borrow().clone());
+    move || {
+        #[cfg(test)]
+        if let Some(program) = stand_in {
+            return program;
+        }
+        program()
+    }
+}
+
 /// Makes `program()` say `program` on this thread until the guard is dropped (a pass or a panic alike).
 #[cfg(test)]
 pub(crate) fn program_in_test(program: &str) -> ProgramInTest {
@@ -1408,6 +1422,12 @@ pub fn exec(machine: &MachineConfig, args: &[String], inherit: bool) -> io::Resu
 
 /// `exec` with the ssh to run, which is `program()` for everyone but a test (`main::on_machine_with` passes the one its caller gives).
 pub(crate) fn exec_with(program: &str, machine: &MachineConfig, args: &[String], inherit: bool) -> io::Result<Executed> {
+    exec_until(program, machine, args, inherit, &NEVER)
+}
+
+/// `exec_with` that ends the connection when `stop` is set: whoever waits for the answer gave up on it (the window told the person that it did not get there), and a command
+/// that is still on its way over a connection that nobody listens to must not arrive later, at whatever the agent asks by then.
+pub(crate) fn exec_until(program: &str, machine: &MachineConfig, args: &[String], inherit: bool, stop: &AtomicBool) -> io::Result<Executed> {
     let mut command = Command::new(program);
     command
         .args(exec_args(machine, args))
@@ -1432,7 +1452,7 @@ pub(crate) fn exec_with(program: &str, machine: &MachineConfig, args: &[String],
         .spawn()
         .map_err(|error| io::Error::new(error.kind(), format!("cannot run {program}: {}", crate::io_words::why_not_run(program, &error))))?;
     // At a terminal (`inherit`) a person is there to end it; without one nobody is.
-    let printed = print_of(child, MOST_EXEC_OUT, MOST_EXEC_ERR, &NEVER, (!inherit).then_some(RUN))?;
+    let printed = print_of(child, MOST_EXEC_OUT, MOST_EXEC_ERR, stop, (!inherit).then_some(RUN))?;
     if printed.too_long {
         return Err(io::Error::other(too_long_said(&machine.host, &printed, MOST_EXEC_OUT, MOST_EXEC_ERR)));
     }

@@ -25,7 +25,7 @@ fn not_reached(cx: &mut TestAppContext, o: &Opened, key: &rail::Key, serial: u64
     let (key, words, why) = (key.clone(), words.to_string(), why.to_string());
     o.handle
         .update(cx, |_, window, cx| {
-            o.shell.update(cx, |shell, cx| shell.sent_far(&key, serial, true, false, Some(words), Err(NotSent { why, away: true }), window, cx))
+            o.shell.update(cx, |shell, cx| shell.sent_far(&key, serial, true, Origin::default(), Some(words), Err(NotSent { why, away: true }), window, cx))
         })
         .expect("the window is open");
     cx.run_until_parked();
