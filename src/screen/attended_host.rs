@@ -45,7 +45,8 @@ impl AgentAdapter {
 
 impl AgentPort for AgentAdapter {
     fn connect(&self, door: Arc<Door>) {
-        let core = attended_agent::Through(door);
+        // The relay is told which pictures the core offers for a call (`relay::Noting`), so that an answer that is never written back gives its pictures back to the yes.
+        let core = relay::Noting(attended_agent::Through(door));
         match &self.own {
             Some(own) => own.connect(core),
             None => attended_agent::connect(core),

@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 mod missed;
+mod offered;
+
+pub(crate) use offered::Noting;
 
 /// How far up the programs are followed: a tool of an agent is a handful of programs under the pane's own, and a chain longer than this is not one.
 const MOST_UP: usize = 64;
@@ -92,12 +95,14 @@ pub struct Answered {
     /// The yes of the person that the call was answered under (the id of the Thread's lease): the one that the Thread held when the call came and still held when it was answered. None
     /// where it held none, where the call was no call of the agent's, or where the yes changed while the call was made: such an answer is nobody's to tell what was missed, and it keeps nothing.
     grant: Option<String>,
+    /// The ids of the pictures that the controller offered for the call (see `offered`): they are in the answer, and were given to nobody until the answer is written.
+    pictures: Vec<String>,
 }
 
 impl Answered {
     /// A refusal of the relay's own: no Thread made the call, or its words were not read.
     fn refusal(text: String) -> Answered {
-        Answered { envelope: serde_json::from_str(&text).unwrap_or(Value::Null), text, call: None, carried: Vec::new(), grant: None }
+        Answered { envelope: serde_json::from_str(&text).unwrap_or(Value::Null), text, call: None, carried: Vec::new(), grant: None, pictures: Vec::new() }
     }
 }
 
@@ -127,7 +132,8 @@ impl Relay {
         // neither is a call of the agent's, and what was missed waits for the agent's own next call, which would otherwise find it spent on an answer that nobody reads it from.
         let agents_own = !says_a_host_key(&arguments);
         let before = if agents_own { grant_of(&thread) } else { None };
-        let mut envelope = self.station.relay(&thread, &arguments);
+        // The call is served as it is watched for the pictures that the controller offers it (`offered`), so that an answer that is never written can say that they were never given.
+        let (mut envelope, pictures) = offered::watching(|| self.station.relay(&thread, &arguments));
         // The answer is of the yes that the Thread held when the call came and holds still. A call that lived through a stop, a replaced agent, a lapse or a new yes is of no one yes: what was
         // missed under the one that went is over with it and is let go of, and none of it goes into an answer that another yes is given.
         let grant = before.filter(|before| grant_of(&thread).as_deref() == Some(before.as_str()));
@@ -143,14 +149,22 @@ impl Relay {
                 self.missed.put_back(&thread, grant, std::mem::take(&mut carried));
             }
         }
-        Answered { text: envelope.to_string(), call: Some((thread, arguments)), envelope, carried, grant }
+        Answered { text: envelope.to_string(), call: Some((thread, arguments)), envelope, carried, grant, pictures }
     }
 
     /// The answer `told` could not be written back: the program that asked was gone, or did not wait. What it carried, and what it says of a step that went out, are kept for the Thread
     /// whose call it was and for the yes that it was made under, so that the next answer under that yes says what the step came to and the agent does not make it twice. Where that yes is
     /// not the Thread's any more (it was stopped, replaced or run out before this was found out), there is no agent left to tell, and the one that came after must not be told what another missed.
+    /// A picture that it carried was never given either, and the controller is told so (`offered::refuse`); nothing is asked of the window again.
     pub fn undelivered(&self, told: Answered) {
         let Some((thread, arguments)) = &told.call else { return };
+        // A picture in an answer that nobody read was never given, whatever became of the yes that it was offered under: the controller is told so and gives it back to that yes if it is the Thread's
+        // still, and no step is made again by it. It is said before anything below, which may return early.
+        if !told.pictures.is_empty()
+            && let Some(open) = attended::live()
+        {
+            offered::refuse(open.controller(), thread, &told.pictures);
+        }
         let Some(grant) = told.grant.as_deref().filter(|grant| grant_of(thread).as_deref() == Some(*grant)) else { return };
         self.missed.put_back(thread, grant, told.carried.clone());
         self.missed.keep(thread, grant, arguments, &told.envelope);
@@ -165,5 +179,7 @@ mod builds;
 mod lost_tests;
 #[cfg(test)]
 mod new_build_tests;
+#[cfg(test)]
+mod offered_tests;
 #[cfg(test)]
 mod session_tests;
