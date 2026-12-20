@@ -165,7 +165,9 @@ impl ChatView {
     }
 
     /// What the file of a window before this one left under this Thread's keys is taken into the book, once for each key: when the keys are first known and when the pane or the session changes
-    /// (the session's key is known a little after the pane's).
+    /// (the session's key is known a little after the pane's). A Thread that does not know its conversation yet takes nothing and marks no key as read: a restart gives the panes their numbers again, so the key of
+    /// its pane may still hold what another Thread left (`carry_drafts_of_a_restart` moves the files, and a file that could not be written is where it was), and nothing yet says whose a message is. What is under its
+    /// keys is looked at when the conversation is said, with the key of the session among them, and a message that was set in another conversation is not taken.
     pub(super) fn later_adopt(&mut self, cx: &mut Context<Self>) {
         let stale = {
             let terminal = self.terminal.read(cx);
@@ -180,6 +182,9 @@ impl ChatView {
             (terminal.pane_id(), terminal.session().unwrap_or_default().to_string())
         };
         self.at_time.keyed = Some((pane, session.clone()));
+        if session.is_empty() {
+            return;
+        }
         let Some(state) = crate::scrollsave::draft_state_dir() else { return };
         let fresh: Vec<String> = self.draft_keys_all(cx).into_iter().filter(|key| !self.at_time.read.contains(key)).collect();
         let mut found: Vec<Later> = Vec::new();
@@ -188,7 +193,7 @@ impl ChatView {
         }
         self.at_time.read.extend(fresh);
         // What was set in another conversation of this pane is that conversation's: it stays in its own file and is not taken here.
-        found.retain(|later| session.is_empty() || later.who.session.as_deref().is_none_or(|set| set == session));
+        found.retain(|later| later.who.session.as_deref().is_none_or(|set| set == session));
         if !found.is_empty() {
             self.at_time.book.adopt(found);
             cx.notify();

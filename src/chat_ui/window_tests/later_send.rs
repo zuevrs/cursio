@@ -469,3 +469,85 @@ fn what_is_not_a_message_or_not_a_moment_is_refused_in_words_and_the_field_is_le
     })
     .unwrap();
 }
+
+/// What the agent says when it begins and has no conversation to name yet (`session`), or names one.
+fn hello(session: Option<&str>) -> Event {
+    Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: session.map(str::to_string) }
+}
+
+/// The ids of the messages that the file of `key` holds.
+fn kept_under(state: &std::path::Path, key: &str) -> Vec<String> {
+    later_kept::read_in(state, &[key.to_string()]).into_iter().map(|later| later.id).collect()
+}
+
+#[gpui_kit::test]
+fn a_thread_that_does_not_know_its_conversation_takes_no_message_and_then_only_its_own_though_another_left_one_under_its_number(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("later-foreign");
+    forget_told();
+    // The window before: this Thread set a message, which stands under its session and under the number of its pane.
+    let (mine, number) = {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![settings("sonnet", "default")]);
+        cx.update_window(handle, |_, window, cx| {
+            set_for(&view, "my message", "in 2h", NOW, window, cx).expect("it is set");
+            let number = view.read(cx).draft_keys_all(cx).into_iter().find(|key| key.starts_with("chat-pane:")).expect("the number of its pane");
+            (view.read(cx).later_item().cloned().expect("it waits"), number)
+        })
+        .unwrap()
+    };
+    // A restart gave the number to another Thread, and nothing carried its message there: the number holds the other Thread's message, and the session of that Thread holds it too.
+    let mut theirs = mine.clone();
+    theirs.id = "another-1".into();
+    theirs.words = "the message of the other Thread".into();
+    theirs.who.session = Some("s2".into());
+    later_kept::write_in(drafts.path(), std::slice::from_ref(&number), Some(&theirs)).unwrap();
+    later_kept::write_in(drafts.path(), &["chat-session::s2".to_string()], Some(&theirs)).unwrap();
+    // The window after: this Thread is up, and has not said its conversation yet.
+    forget_told();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![settings("sonnet", "default"), hello(None)]);
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| view.sync(cx));
+        look(&view, NOW, cx);
+        assert!(view.read(cx).later_item().is_none(), "nothing says whose the message under its number is: it takes none, and the other Thread's is not shown in it");
+        // It says its conversation: the message that is its own is taken, from the key of its session, and the one under its number is left alone.
+        terminal.update(cx, |terminal, cx| terminal.hears(&[hello(Some("s1"))], cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        look(&view, NOW, cx);
+        assert_eq!(view.read(cx).later_item().map(|later| later.id.as_str()), Some(mine.id.as_str()), "its own message, and not the one that stood under its number");
+        assert_eq!(said_count(), 0, "nothing is said by taking a message in");
+        // What the other Thread left is its own still: its session's file holds it, once. This Thread's own is under its number now, over what the other left there, once.
+        assert_eq!(kept_under(drafts.path(), "chat-session::s2"), ["another-1"]);
+        assert_eq!(kept_under(drafts.path(), &number), [mine.id.clone()]);
+        assert_eq!(kept_under(drafts.path(), "chat-session::s1"), [mine.id.clone()]);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_write_that_failed_leaves_the_message_in_the_window_and_under_the_key_that_could_be_written_and_is_made_again_once(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("later-write-failed");
+    forget_told();
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![settings("sonnet", "default")]);
+    cx.update_window(handle, |_, window, cx| {
+        let keys = view.read(cx).draft_keys_all(cx);
+        let number = keys.iter().find(|key| key.starts_with("chat-pane:")).cloned().expect("the number of its pane");
+        let session = keys.iter().find(|key| key.starts_with("chat-session:")).cloned().expect("the session of its Thread");
+        // Where the file of the number of this pane would be a folder stands: nothing can be written there.
+        let fault = later_kept::path(drafts.path(), &number);
+        std::fs::create_dir_all(&fault).unwrap();
+        set_for(&view, "send the report", "in 30m", NOW, window, cx).expect("it is set");
+        let id = view.read(cx).later_item().map(|later| later.id.clone()).expect("it waits");
+        assert_eq!(kept_under(drafts.path(), &session), [id.clone()], "the key that could be written holds it: nothing is lost for the one that could not");
+        assert!(kept_under(drafts.path(), &number).is_empty(), "and nothing stands under the number");
+        // The fault is gone: the next look at what the Thread is told writes it again, under both keys, once.
+        std::fs::remove_dir(&fault).unwrap();
+        view.update(cx, |view, cx| view.sync(cx));
+        assert_eq!(kept_under(drafts.path(), &number), [id.clone()], "written again, once");
+        assert_eq!(kept_under(drafts.path(), &session), [id.clone()]);
+        // It goes once at its moment, and no copy of it is left for a window after to take for a message that waits.
+        ticks(&view, NOW, NOW + 1800, cx);
+        look(&view, NOW + 1800, cx);
+        assert_eq!(said_words(), ["send the report"]);
+        assert!(kept_under(drafts.path(), &number).is_empty() && kept_under(drafts.path(), &session).is_empty());
+    })
+    .unwrap();
+}

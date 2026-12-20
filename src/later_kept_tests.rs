@@ -114,3 +114,87 @@ fn of_two_windows_that_hold_the_same_message_one_says_it_and_a_restart_does_not_
     assert!(!dir.join("escape").exists() && !dir.parent().unwrap().join("escape.claim").exists());
     let _ = fs::remove_dir_all(&dir);
 }
+
+// ---- the numbers of the panes: a restart gives them again ----------------------------------------------------------------------------------
+
+/// The key that the pane with this number of this computer keeps its message under.
+fn pane(number: u32) -> String {
+    format!("chat-pane::{number}")
+}
+
+/// What a restart moves: each number that a pane had with the number of the pane that was made from it.
+fn moves(numbers: &[(u32, u32)]) -> Vec<(String, String)> {
+    numbers.iter().map(|(old, new)| (pane(*old), pane(*new))).collect()
+}
+
+/// What a Thread of the window before left: its message, set in the conversation `session`, under the key of that session and under the number that its pane had.
+fn left_by(dir: &Path, session: &str, number: u32, id: &str, words: &str) {
+    let mut later = message(id, words);
+    later.who.session = Some(session.into());
+    write_in(dir, &[format!("chat-session::{session}"), pane(number)], Some(&later)).unwrap();
+}
+
+/// The ids of the messages that the file of `key` holds.
+fn ids_under(dir: &Path, key: &str) -> Vec<String> {
+    read_in(dir, &keys(&[key])).into_iter().map(|later| later.id).collect()
+}
+
+#[test]
+fn two_panes_that_changed_places_hand_their_messages_on_whole_and_the_files_of_the_sessions_stay() {
+    let dir = state("carry-swap");
+    left_by(&dir, "sess-a", 1, "a-1", "from the first Thread");
+    left_by(&dir, "sess-b", 3, "b-1", "from the second Thread");
+    carry(&dir, &moves(&[(1, 3), (3, 1)]));
+    assert_eq!(ids_under(&dir, &pane(3)), ["a-1"], "the first Thread has the number that the second had");
+    assert_eq!(ids_under(&dir, &pane(1)), ["b-1"], "and the second has the number of the first");
+    assert_eq!(ids_under(&dir, "chat-session::sess-a"), ["a-1"], "no number moves what the key of a session holds");
+    assert_eq!(ids_under(&dir, "chat-session::sess-b"), ["b-1"]);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_number_that_no_pane_has_now_holds_nothing_and_a_pane_is_given_nothing_that_a_pane_that_is_gone_left() {
+    let dir = state("carry-gone");
+    // The pane that had 4 has 9 now, and 9 held the message of a pane that is gone. The pane that had 5 had none and has 6, where a pane that is gone left one too.
+    left_by(&dir, "sess-a", 4, "a-1", "mine");
+    left_by(&dir, "sess-x", 9, "gone-1", "a pane that is gone");
+    left_by(&dir, "sess-y", 6, "gone-2", "another pane that is gone");
+    carry(&dir, &moves(&[(4, 9), (5, 6)]));
+    assert_eq!(ids_under(&dir, &pane(9)), ["a-1"]);
+    assert!(ids_under(&dir, &pane(4)).is_empty(), "the number that no pane has now holds nothing: the next new tab is given it");
+    assert!(ids_under(&dir, &pane(6)).is_empty(), "a pane that had none is given none");
+    assert_eq!(ids_under(&dir, "chat-session::sess-x"), ["gone-1"], "what a session keeps is its own, whatever the numbers do");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_message_that_could_not_be_written_stays_where_it_was_and_goes_once_when_the_carry_is_asked_again() {
+    let dir = state("carry-failed");
+    left_by(&dir, "sess-a", 4, "a-1", "mine");
+    // Where the file of the new number would be a folder stands: nothing can be written there.
+    fs::create_dir_all(path(&dir, &pane(9))).unwrap();
+    carry(&dir, &moves(&[(4, 9)]));
+    assert_eq!(ids_under(&dir, &pane(4)), ["a-1"], "the file that it came from is not let go of");
+    assert_eq!(ids_under(&dir, "chat-session::sess-a"), ["a-1"], "and the key of its session holds it");
+    fs::remove_dir(path(&dir, &pane(9))).unwrap();
+    carry(&dir, &moves(&[(4, 9)]));
+    assert_eq!(ids_under(&dir, &pane(9)), ["a-1"], "asked again once the fault is gone, it goes");
+    assert!(ids_under(&dir, &pane(4)).is_empty(), "and it stands under one number only");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_message_that_could_not_be_written_leaves_nothing_under_its_number_and_the_sessions_keep_theirs() {
+    let dir = state("carry-chain-failed");
+    // The pane that had 1 has 3 now, and the pane that had 4 has 1. A folder stands where the file of 3 would be, so the first cannot be written there.
+    left_by(&dir, "sess-a", 1, "a-1", "from the first Thread");
+    left_by(&dir, "sess-b", 4, "b-1", "from the second Thread");
+    fs::create_dir_all(path(&dir, &pane(3))).unwrap();
+    carry(&dir, &moves(&[(1, 3), (4, 1)]));
+    assert_eq!(ids_under(&dir, &pane(1)), ["b-1"], "the second Thread has its own under the number that it has now, and not the one that the first left there");
+    assert!(ids_under(&dir, &pane(3)).is_empty(), "the first Thread finds nothing under its number, and nothing that is another's");
+    assert!(ids_under(&dir, &pane(4)).is_empty(), "the number that no pane has now holds nothing");
+    assert_eq!(ids_under(&dir, "chat-session::sess-a"), ["a-1"], "the key of the session of the first still holds its message");
+    assert_eq!(ids_under(&dir, "chat-session::sess-b"), ["b-1"], "and that of the second holds its own");
+    let _ = fs::remove_dir_all(&dir);
+}

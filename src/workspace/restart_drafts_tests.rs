@@ -287,3 +287,102 @@ fn the_edit_of_a_message_of_a_thread_that_went_on_with_another_agent_goes_with_t
     });
     assert_eq!((field.as_str(), edit), ("", None), "the Thread that comes up in the old session finds neither");
 }
+
+// ---- the message that waits for its moment follows its Thread through the same restart ----------------------------------------------------------
+
+/// The message that waits for its moment, as the Thread of the conversation `session` set it before its window was closed.
+fn waiting(session: &str, id: &str) -> crate::send_later::Later {
+    crate::send_later::Later {
+        id: id.into(),
+        due: 1_800_007_200,
+        basis: crate::send_later::Basis::Clock { zone: "Europe/Moscow".into() },
+        words: format!("the message of {session}"),
+        chips: Vec::new(),
+        files: Vec::new(),
+        who: crate::send_policy::Who { host: String::new(), project: "/w-crossing".into(), agent: "Claude".into(), account: String::new(), session: Some(session.into()) },
+        model: String::new(),
+        rights: crate::send_later::Rights::default(),
+        made: 1_800_000_000,
+        state: crate::send_later::State::Waiting,
+    }
+}
+
+/// The Thread of the pane `id` says which conversation it is in, as the agent does once it has loaded it.
+fn says_its_conversation(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId, session: &str) {
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&id].terminal.clone();
+        let told = [Event::Hello { who: "Claude".into(), cwd: "/w-crossing".into(), ready: true, session: Some(session.to_string()) }];
+        terminal.update(cx, |terminal, cx| terminal.hears(&told, cx));
+    });
+    cx.run_until_parked();
+}
+
+/// The id of the message that the Thread of the pane `id` holds after its window's tick has looked at it, a moment before the message is due.
+fn message_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId) -> Option<String> {
+    cx.update(|cx| {
+        let chat = workspace.read(cx).panes[&id].chat.clone().expect("the pane shows a Thread");
+        chat.update(cx, |chat, cx| chat.later_look(1_800_000_100, cx));
+        chat.read(cx).later_item().map(|later| later.id.clone())
+    })
+}
+
+/// The ids of the messages that the file of `key` holds.
+fn messages_under(drafts: &std::path::Path, key: String) -> Vec<String> {
+    crate::later_kept::read_in(drafts, &[key]).into_iter().map(|later| later.id).collect()
+}
+
+/// Two Threads whose numbers cross (`crossing`), each with a message that waits for its moment: the files that the window before left stand under the session of each and under the number that its pane had. They
+/// come up in the order that `b_first` says, with no conversation named yet, and then each names its own. Where `broken`, a folder stands where the file of the first Thread's new number would be written, so that the
+/// message of that Thread cannot be carried there.
+fn crossing_messages(cx: &mut TestAppContext, label: &str, b_first: bool, broken: bool) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir(label);
+    let made = numbers_made(cx, 2);
+    let (a_now, b_now) = (made[0], made[1]);
+    // The window before had them as `b_now` and the one after it: the first Thread is the one that has the number the second has now.
+    let (a_before, b_before) = (b_now, b_now + 1);
+    for (session, id, number) in [("sess-a", "a-1", a_before), ("sess-b", "b-1", b_before)] {
+        let later = waiting(session, id);
+        crate::later_kept::write_in(drafts.path(), &[format!("chat-session::{session}"), format!("chat-pane::{number}")], Some(&later)).unwrap();
+    }
+    if broken {
+        std::fs::create_dir_all(crate::later_kept::path(drafts.path(), &format!("chat-pane::{a_now}"))).unwrap();
+    }
+    let (_guard, _handle, workspace) = restored(cx, layout(&[a_before, b_before]));
+    let ids: Vec<PaneId> = cx.update(|cx| workspace.read(cx).tabs.iter().map(|tab| tab.focused).collect());
+    assert_eq!(ids, vec![a_now, b_now], "the restart made the two panes again, in the order of the tabs");
+    let when = format!("{}, {}", if b_first { "the second came up first" } else { "the first came up first" }, if broken { "a file could not be written" } else { "all could" });
+    assert_eq!(messages_under(drafts.path(), format!("chat-pane::{b_now}")), ["b-1"], "the number of the second Thread holds its own message, and not the one of the first that stood there ({when})");
+    assert!(messages_under(drafts.path(), format!("chat-pane::{b_before}")).is_empty(), "and the number that only the second had before holds nothing ({when})");
+    if !broken {
+        assert_eq!(messages_under(drafts.path(), format!("chat-pane::{a_now}")), ["a-1"], "the first Thread's message went to its new number ({when})");
+    }
+    assert_eq!(messages_under(drafts.path(), "chat-session::sess-a".to_string()), ["a-1"], "no number moves what the key of a session holds ({when})");
+    assert_eq!(messages_under(drafts.path(), "chat-session::sess-b".to_string()), ["b-1"], "...({when})");
+    let order = if b_first { [b_now, a_now] } else { [a_now, b_now] };
+    for id in order {
+        comes_up(cx, &workspace, id, None);
+    }
+    for id in [a_now, b_now] {
+        assert_eq!(message_of(cx, &workspace, id), None, "a Thread that has not said its conversation takes no message: the number of its pane may have been another Thread's ({when})");
+    }
+    for id in order {
+        says_its_conversation(cx, &workspace, id, if id == a_now { "sess-a" } else { "sess-b" });
+    }
+    assert_eq!(message_of(cx, &workspace, a_now).as_deref(), Some("a-1"), "the first Thread has its own message ({when})");
+    assert_eq!(message_of(cx, &workspace, b_now).as_deref(), Some("b-1"), "the second Thread has its own message ({when})");
+}
+
+#[gpui_kit::test]
+fn two_threads_whose_numbers_cross_keep_their_own_waiting_messages_when_the_second_comes_up_first(cx: &mut TestAppContext) {
+    crossing_messages(cx, "crossing-later-b-first", true, false);
+}
+
+#[gpui_kit::test]
+fn two_threads_whose_numbers_cross_keep_their_own_waiting_messages_when_the_first_comes_up_first(cx: &mut TestAppContext) {
+    crossing_messages(cx, "crossing-later-a-first", false, false);
+}
+
+#[gpui_kit::test]
+fn two_threads_whose_numbers_cross_keep_their_own_waiting_messages_when_the_file_of_one_number_could_not_be_written(cx: &mut TestAppContext) {
+    crossing_messages(cx, "crossing-later-broken", true, true);
+}

@@ -5,6 +5,9 @@
 //! so it is private to them (0600, as a draft is). It holds names, times and the sizes and times of files: never a token, the environment, the content of a file or anything of an account but the
 //! name of its folder. Nothing is said by reading the file: the message is looked at again by the window (`send_later::verdict`), and a message that was found overdue is held.
 //!
+//! A restart gives the panes their numbers again, so the key of a pane is moved with its pane (`carry`); a Thread takes only what was set in the conversation that it names, whatever key it finds it under
+//! (`ChatView::later_adopt`).
+//!
 //! The claim is what keeps two windows that hold the same message from saying it twice: the one that makes the file of the message's name first (`claim`) says it, and the other finds it taken.
 //! The file stays until the message is dealt with (`release`), so a window that ends after the claim and before the hand-over leaves a claim that nobody can take again.
 
@@ -74,6 +77,30 @@ pub fn read_in(state: &Path, keys: &[String]) -> Vec<Later> {
 pub fn clear_in(state: &Path, keys: &[String]) {
     for key in keys.iter().filter(|key| !key.is_empty()) {
         let _ = fs::remove_file(path(state, key));
+    }
+}
+
+/// The messages that a restart left under the keys that the panes had go to the keys that the panes have now, ALL AT ONCE (`ChatView::carry_drafts_of_a_restart`): `moved` is each old key with the key of the pane
+/// that was made from it. The new server numbers the panes again from the start, so the key of one pane is very often the key that another had. Every file is read before any is written, so two panes that changed
+/// places hand theirs on whole whatever the order of the writes; what stands under the new key is the message of the pane that came from the old one, or nothing (the number that a pane that is gone left a message
+/// under is nobody's message), and the file of a key that no pane has now is let go of. Where a message could not be written, nothing stands under the new key (whatever another pane left there would be taken for
+/// it) and its old file is not let go of, though a pane that came to that number writes over it. It is still under the key of its session, which no number moves: the Thread that names that conversation takes it
+/// from there, and writes it again under its number once it holds it.
+pub fn carry(state: &Path, moved: &[(String, String)]) {
+    // The earliest of the messages that a file holds, as a Thread takes one (`Book::adopt`).
+    let held: Vec<Option<Later>> =
+        moved.iter().map(|(old, _)| read_in(state, std::slice::from_ref(old)).into_iter().min_by_key(|later| later.made)).collect();
+    let mut stays: Vec<&String> = Vec::new();
+    for ((old, new), later) in moved.iter().zip(&held) {
+        if write_in(state, std::slice::from_ref(new), later.as_ref()).is_err() {
+            clear_in(state, std::slice::from_ref(new));
+            stays.push(old);
+        }
+    }
+    for (old, _) in moved {
+        if !moved.iter().any(|(_, new)| new == old) && !stays.contains(&old) {
+            clear_in(state, std::slice::from_ref(old));
+        }
     }
 }
 

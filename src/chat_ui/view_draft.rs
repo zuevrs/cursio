@@ -740,6 +740,14 @@ impl ChatView {
             }
         }
         Self::carry_sends_of_a_restart(&state_dir, machine, &moved);
+        Self::carry_later_of_a_restart(&state_dir, machine, &moved);
+    }
+
+    /// The message that waits for its moment goes the way of the words too (`carry_drafts_of_a_restart`), by the same rule (`later_kept::carry`): to the number that the pane has now, all at once, with the file of a
+    /// number that no pane has now let go of. A Thread takes a message only of the conversation that it names (`later_adopt`), so where a file could not be written no Thread is given another's.
+    fn carry_later_of_a_restart(state_dir: &std::path::Path, machine: &str, moved: &[(u32, u32)]) {
+        let keys: Vec<(String, String)> = moved.iter().map(|(old, new)| (pane_draft_key(machine, *old), pane_draft_key(machine, *new))).collect();
+        crate::later_kept::carry(state_dir, &keys);
     }
 
     /// The messages that the agent may not have go the way of the words (`carry_drafts_of_a_restart`): to the number that the pane has now, never over a file that holds some, and the file of a number
