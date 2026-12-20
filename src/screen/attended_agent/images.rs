@@ -7,6 +7,7 @@
 //! result, never the text of its pixels and never the path of a file.
 
 use super::request::{ImageAsk, Refused};
+use crate::screen::attended::Cause;
 use serde_json::{Map, Value, json};
 
 /// The side of a picture, in pixels, when the agent says none.
@@ -58,35 +59,45 @@ fn weight_of(data: &str) -> Option<u64> {
     sound.then(|| (data.len() / 4 * 3 - padding) as u64)
 }
 
+/// `check` without the reason that the core is told of a picture that was refused: the refusal that the agent is told.
+#[cfg(test)]
+pub(super) fn vet(said: &Value, bound: Bound, hides: bool) -> Result<Value, Refused> {
+    check(said, bound, hides).map_err(|(refused, _)| refused)
+}
+
 /// The picture that the core handed back, when it is one that may go on: a kind of picture, a width and a height within the side that was allowed, data that
 /// is base64 and no heavier than was allowed, and, where the frame has an element that is protected or is of the whole display (`hides`), the core's own word that it
 /// hid what is protected (`evidence.masked`). Only the keys of a picture go on. Where the core held a picture back, what it said of why (`evidence.image_dropped`)
-/// goes on with the refusal, so that an agent is told what was wrong with the one that it asked for.
-pub(super) fn vet(said: &Value, bound: Bound, hides: bool) -> Result<Value, Refused> {
-    let bad = |what: &str| Refused::new("bad_image", format!("the window gave a picture that {what}"));
-    let evidence = said.get("evidence").and_then(Value::as_object).ok_or_else(|| bad("is not in the evidence"))?;
+/// goes on with the refusal, so that an agent is told what was wrong with the one that it asked for. A refusal comes with the reason that the core is told when it counted the picture as offered
+/// (`attended::Receipt`): what was wrong with it, in the few words that the core has for that.
+pub(super) fn check(said: &Value, bound: Bound, hides: bool) -> Result<Value, (Refused, Cause)> {
+    let bad = |what: &str, cause: Cause| (Refused::new("bad_image", format!("the window gave a picture that {what}")), cause);
+    let evidence = said.get("evidence").and_then(Value::as_object).ok_or_else(|| bad("is not in the evidence", Cause::Other))?;
     let image = evidence.get("image").and_then(Value::as_object).ok_or_else(|| match evidence.get("image_dropped").and_then(Value::as_str) {
-        Some(why) => bad(&format!("is not there ({})", crate::graphemes::head(why, 120))),
-        None => bad("is not there"),
+        Some(why) => bad(&format!("is not there ({})", crate::graphemes::head(why, 120)), Cause::Other),
+        None => bad("is not there", Cause::Other),
     })?;
-    let kind = image.get("mime").and_then(Value::as_str).filter(|kind| KINDS.contains(kind)).ok_or_else(|| bad("is not a png, a jpeg or a webp"))?;
+    let kind = image.get("mime").and_then(Value::as_str).filter(|kind| KINDS.contains(kind)).ok_or_else(|| bad("is not a png, a jpeg or a webp", Cause::Unsupported))?;
     let side = |key: &str| image.get(key).and_then(Value::as_u64).filter(|side| (1..=u64::from(bound.side)).contains(side));
     let (Some(width), Some(height)) = (side("width"), side("height")) else {
-        return Err(bad("has no size, or one larger than the side that was allowed"));
+        // A side that is more than was allowed is a picture that is too large; no size at all, or a size of nothing, is no picture that goes on.
+        let too_large = ["width", "height"].iter().any(|key| image.get(*key).and_then(Value::as_u64).is_some_and(|side| side > u64::from(bound.side)));
+        return Err(bad("has no size, or one larger than the side that was allowed", if too_large { Cause::Oversized } else { Cause::Other }));
     };
-    let data = image.get("data").and_then(Value::as_str).filter(|data| !data.is_empty()).ok_or_else(|| bad("has no data"))?;
+    let data = image.get("data").and_then(Value::as_str).filter(|data| !data.is_empty()).ok_or_else(|| bad("has no data", Cause::Other))?;
     // What is too heavy is refused with the way to go on: the agent asks again for a smaller one. A refused ask is not counted for the frame, so the retry is allowed.
-    let heavy = || bad("is heavier than was allowed: ask again for a smaller one, with a lower `max_side` or `max_bytes`");
+    let heavy = || bad("is heavier than was allowed: ask again for a smaller one, with a lower `max_side` or `max_bytes`", Cause::Oversized);
     // A text that is longer than the weight allowed can be in base64 is refused as it stands, before a character of it is read: the core's own bound is not trusted to hold.
     if data.len() as u64 > bound.bytes.div_ceil(3) * 4 {
         return Err(heavy());
     }
-    let bytes = weight_of(data).ok_or_else(|| bad("is not base64"))?;
+    let bytes = weight_of(data).ok_or_else(|| bad("is not base64", Cause::Other))?;
     if bytes > bound.bytes {
         return Err(heavy());
     }
     if hides && evidence.get("masked").and_then(Value::as_bool) != Some(true) {
-        return Err(Refused::new("protected_in_view", "the window did not say that it hid what is protected in the picture: no picture is given"));
+        let refused = Refused::new("protected_in_view", "the window did not say that it hid what is protected in the picture: no picture is given");
+        return Err((refused, Cause::Unmasked));
     }
     let mut out = Map::new();
     out.insert("mime".into(), kind.into());

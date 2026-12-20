@@ -12,7 +12,7 @@
 //! `replay` is the adapter's own (it makes a recipe and asks nothing), `select` and `scroll` have no word in the controller yet, and a picture of a frame that
 //! has protected elements in it is not asked for: the controller has no mask to give, and the adapter would not give such a picture on.
 
-use crate::screen::attended::{Asker, Caller, Code, Controller, Op, Refusal, Response, VERSION};
+use crate::screen::attended::{Asker, Caller, Code, Controller, Op, Receipt, Refusal, Response, VERSION};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -53,6 +53,12 @@ impl Door {
             Ok(answer) => answer,
             Err(refusal) => refused(&refusal),
         }
+    }
+
+    /// The adapter's word on a picture that the controller offered for `thread` (`evidence.receipt` is its id): the controller's own `receipt`, which hears a word for an offer of the lease
+    /// that is the Thread's now and nothing else. It is no request and no op: the adapter says it of what it did, and nothing that an agent says reaches it. Whether the word was news.
+    pub fn receipt(&self, thread: &str, id: &str, said: Receipt) -> bool {
+        self.controller.receipt(thread, id, said)
     }
 
     fn pass(&self, request: &Value) -> Result<Value, Refusal> {

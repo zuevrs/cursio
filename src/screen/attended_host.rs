@@ -45,7 +45,7 @@ impl AgentAdapter {
 
 impl AgentPort for AgentAdapter {
     fn connect(&self, door: Arc<Door>) {
-        let core = move |request: &Value| door.ask(request);
+        let core = attended_agent::Through(door);
         match &self.own {
             Some(own) => own.connect(core),
             None => attended_agent::connect(core),

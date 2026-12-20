@@ -2,6 +2,7 @@
 //! under the controller, over a made-up window. The question reaches the adapter only past every check of who may ask (the Thread is bound to its agent, the assembly is open, the person's lease is
 //! the Thread's own), and what the adapter answers to it is a refusal of a key of the host's that looks at nothing: that refusal, and no other word, is what says that a window is lent. The relay's own
 //! checks (the program that asks is a pane's, the Thread's facts are what they were at the Go) are `relay_system/tests.rs` and `station/tests.rs`; the socket and the server are `mcp/window_tests.rs`.
+//! A call that was made in good time and reaches the assembly after the person stopped, and lent the window to another Thread or again to a replaced session of the same one, is the last two tests.
 //! No window, agent, key or screen is real.
 
 use super::tests::{THREAD, initialize, opened, said};
@@ -12,8 +13,8 @@ use crate::screen::attended::{Authority, Live};
 use crate::screen::attended_agent::mcp::{PROBE, TOOL, says_lent};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 
 const OTHER: &str = "thread-2";
 
@@ -144,4 +145,140 @@ fn a_server_lists_the_tool_while_its_own_thread_is_lent_a_window_and_a_call_is_r
     let after = rpc(&mine, "tools/call", json!({ "name": TOOL, "arguments": { "op": "preview" } }));
     assert_eq!((after["result"]["isError"].clone(), code(&after["result"])), (json!(true), "no_lease".to_string()), "{after}");
     assert_eq!(open.machine.asked.locked().len(), looks, "the window was asked for nothing more");
+}
+
+/// A window of one Thread whose call is late: what the person does while a call is on its way (`arm`) is done as the call reaches the assembly, which is after the server asked whether the window is
+/// lent and before the assembly was asked for the call. A request that was made in good time and arrives after the person stopped, or lent the window again, is such a call.
+struct Late {
+    held: Held,
+    on_arrival: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl std::fmt::Debug for Late {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Late")
+    }
+}
+
+impl Late {
+    fn of(live: &Arc<Live>, thread: &'static str) -> Arc<Late> {
+        Arc::new(Late { held: Held { live: Arc::clone(live), thread }, on_arrival: Mutex::new(None) })
+    }
+
+    /// What is done as the next call arrives, and once.
+    fn arm(&self, then: impl FnOnce() + Send + 'static) {
+        *self.on_arrival.locked() = Some(Box::new(then));
+    }
+}
+
+impl Lent for Late {
+    fn is_lent(&self) -> bool {
+        self.held.is_lent()
+    }
+
+    fn call(&self, arguments: &Value, give_up: &AtomicBool) -> Result<Value, Lost> {
+        let then = self.on_arrival.locked().take();
+        if let Some(then) = then {
+            then();
+        }
+        self.held.call(arguments, give_up)
+    }
+}
+
+fn server_over(late: &Arc<Late>) -> Server {
+    let window: Arc<dyn Lent> = Arc::clone(late);
+    Server::new(&Options::default(), Box::new(Quiet)).with_window(Some(window))
+}
+
+/// The agents whose tool servers ask the assembly through the one door that is tried here: the door of a Thread of Codex, `cursio mcp` of Claude Code and the server that omp's own process holds. How they
+/// reach the window differs (an address, a pipe, a call inside a process), and none of it is in what the assembly is asked: the Thread, and what the person lent it.
+const AGENTS: [&str; 3] = ["claude", "codex", "omp"];
+
+fn call_of(arguments: Value) -> Value {
+    json!({ "name": TOOL, "arguments": arguments })
+}
+
+#[test]
+fn a_call_that_arrives_after_the_window_was_taken_back_and_lent_to_another_thread_is_refused_and_that_thread_is_served() {
+    for agent in AGENTS {
+        let open = opened();
+        let live = &open.live;
+        live.thread_began(THREAD, agent, &initialize(), true).expect("the Thread is bound");
+        live.thread_began(OTHER, agent, &initialize(), true).expect("another Thread is bound");
+        live.share(THREAD, 7, Authority::Do, 60_000).expect("the person's yes is taken");
+        let (late, theirs) = (Late::of(live, THREAD), server_of(live, OTHER));
+        let mine = server_over(&late);
+        assert!(is_listed(&mine) && !is_listed(&theirs), "{agent}: the window is lent to the first Thread");
+
+        // The call passed the server's question and is on its way when the person stops it and lends the window to the other Thread.
+        let again = Arc::clone(live);
+        late.arm(move || {
+            again.take_back();
+            again.share(OTHER, 7, Authority::Do, 60_000).expect("the window is lent to the other Thread");
+        });
+        let stale = rpc(&mine, "tools/call", call_of(json!({ "op": "preview" })));
+        let (words, was_error) = said(&stale["result"]);
+        assert!(was_error, "{agent}: {stale}");
+        assert_eq!(words["evidence"]["code"], "stale_recipient", "{agent}: {stale}");
+        assert_eq!(stale["result"]["content"].as_array().map(Vec::len), Some(1), "{agent}: words only, with no tree and no picture of the other Thread's window: {stale}");
+        assert!(words.get("tree").is_none() && words["ok"] == false, "{agent}: {stale}");
+        assert!(open.machine.asked.locked().is_empty(), "{agent}: the window of the other Thread was asked nothing for the stale call");
+
+        // The client that was stopped is refused at its next question, and does not have the tool; the Thread that was lent the window has it and is served.
+        let after = rpc(&mine, "tools/call", call_of(json!({ "op": "preview" })));
+        assert_eq!((after["result"]["isError"].clone(), code(&after["result"])), (json!(true), "no_lease".to_string()), "{agent}: {after}");
+        assert!(!is_listed(&mine) && is_listed(&theirs), "{agent}");
+        let looked = rpc(&theirs, "tools/call", call_of(json!({ "op": "preview" })));
+        let (tree, was_error) = said(&looked["result"]);
+        assert!(!was_error && tree["tree"]["frame"].is_string(), "{agent}: {looked}");
+        let previews = open.machine.asked.locked().iter().filter(|request| request["op"] == "preview").count();
+        assert_eq!(previews, 1, "{agent}: the other Thread's own call was made, once");
+    }
+}
+
+#[test]
+fn a_call_that_arrives_after_the_agent_of_its_thread_was_replaced_and_the_window_lent_again_is_refused_and_the_new_session_is_served() {
+    for (old, new) in [("claude", "codex"), ("codex", "omp"), ("omp", "claude")] {
+        let open = opened();
+        let live = &open.live;
+        live.thread_began(THREAD, old, &initialize(), true).expect("the Thread is bound");
+        live.share(THREAD, 7, Authority::Do, 60_000).expect("the person's yes is taken");
+        let late = Late::of(live, THREAD);
+        let mine = server_over(&late);
+
+        // The old session looks at the window, and has the frame and the button that it will press.
+        let looked = rpc(&mine, "tools/call", call_of(json!({ "op": "preview" })));
+        let (tree, was_error) = said(&looked["result"]);
+        assert!(!was_error, "{old}: {looked}");
+        let frame = tree["tree"]["frame"].clone();
+        let save = tree["tree"]["root"]["children"].as_array().and_then(|nodes| nodes.iter().find(|node| node["name"] == "Save")).expect("the Save button is in the tree").clone();
+        let looks = open.machine.asked.locked().len();
+
+        // Its press is on its way when the Thread's agent is switched, which ends the lease, and the person lends the window again.
+        let again = Arc::clone(live);
+        late.arm(move || {
+            again.thread_began(THREAD, new, &initialize(), true).expect("the Thread's agent is switched");
+            again.share(THREAD, 7, Authority::Do, 60_000).expect("the window is lent again");
+        });
+        let press = json!({ "op": "act", "frame": frame, "selector": { "id": save["id"] }, "action": { "kind": "press" } });
+        let stale = rpc(&mine, "tools/call", call_of(press));
+        let (words, was_error) = said(&stale["result"]);
+        assert!(was_error && words["ok"] == false, "{old} to {new}: the press of a session that was replaced is refused: {stale}");
+        assert_eq!(stale["result"]["content"].as_array().map(Vec::len), Some(1), "{old} to {new}: words only: {stale}");
+        let asked = open.machine.asked.locked().clone();
+        assert_eq!(asked.len(), looks, "{old} to {new}: the stale press asked nothing of the window: {asked:?}");
+        assert!(asked.iter().all(|request| request["op"] != "act"), "{old} to {new}: nothing was pressed");
+
+        // The new session has the Thread and the window, and its own look and press are made.
+        let fresh = server_of(live, THREAD);
+        let looked = rpc(&fresh, "tools/call", call_of(json!({ "op": "preview" })));
+        let (tree, was_error) = said(&looked["result"]);
+        assert!(!was_error, "{new}: {looked}");
+        let save = tree["tree"]["root"]["children"].as_array().and_then(|nodes| nodes.iter().find(|node| node["name"] == "Save")).expect("the Save button is in the tree").clone();
+        let press = json!({ "op": "act", "frame": tree["tree"]["frame"], "selector": { "id": save["id"] }, "action": { "kind": "press" } });
+        let (pressed, was_error) = said(&rpc(&fresh, "tools/call", call_of(press))["result"]);
+        assert!(!was_error, "{new}: {pressed}");
+        let presses = open.machine.asked.locked().iter().filter(|request| request["op"] == "act").count();
+        assert_eq!(presses, 1, "{new}: the new session's press was made, once");
+    }
 }

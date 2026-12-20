@@ -78,8 +78,10 @@ pub(super) fn from_core(said: &Value) -> Value {
     let evidence = match map.get("evidence") {
         Some(Value::Object(evidence)) => {
             let mut kept = tidy_map(evidence, 1);
-            // Pixels reach an agent only as the picture it asked for, which the adapter vets and puts in itself (`images::vet`): never as what a core left in an answer.
+            // Pixels reach an agent only as the picture it asked for, which the adapter vets and puts in itself (`images::check`): never as what a core left in an answer.
             kept.remove("image");
+            // The id that the core gave a picture is what the host answers it with (`Core::receipt`): an agent is not told it, and could do nothing with it.
+            kept.remove("receipt");
             kept
         }
         _ => Map::new(),

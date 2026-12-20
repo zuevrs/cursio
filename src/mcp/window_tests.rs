@@ -38,6 +38,8 @@ struct Stand {
     gate: Mutex<Option<mpsc::Receiver<()>>>,
     /// The call, while it waited, was told by the server to stop waiting and let go of the window.
     gave_up: AtomicBool,
+    /// The client takes the call back (this is its flag) while the window is being asked whether it is lent.
+    cancels_when_asked: Mutex<Option<Cancel>>,
 }
 
 impl Stand {
@@ -50,6 +52,7 @@ impl Stand {
             takes_back: AtomicBool::new(false),
             gate: Mutex::new(None),
             gave_up: AtomicBool::new(false),
+            cancels_when_asked: Mutex::new(None),
         })
     }
 
@@ -78,6 +81,9 @@ impl Stand {
 impl Lent for Stand {
     fn is_lent(&self) -> bool {
         self.probes.fetch_add(1, Ordering::SeqCst);
+        if let Some(cancel) = self.cancels_when_asked.lock().unwrap().take() {
+            cancel.store(true, Ordering::SeqCst);
+        }
         self.lent.load(Ordering::SeqCst)
     }
 
@@ -336,11 +342,38 @@ fn a_call_that_the_hold_ends_before_the_window_answers_says_so_and_hands_nothing
     drop(release);
 }
 
+// Mended to a new fact: a call whose client took it back before it was made used to be made all the same and let go of at once, which is a call that the window carries out and keeps the result of
+// for whoever it finds at the Thread next. It is not made now (the next two tests); this one is the call that the client takes back while the window has it.
 #[test]
-fn a_call_that_the_client_took_back_ends_and_hands_nothing_over() {
+fn a_call_that_the_client_takes_back_while_the_window_has_it_lets_go_of_it_and_hands_nothing_over() {
     let (release, gate) = mpsc::channel();
     let stand = Stand::new(true, Ok(with_picture()));
     *stand.gate.lock().unwrap() = Some(gate);
+    let server = server_of(&stand);
+    let cancel = Cancel::default();
+    let taking_back = {
+        let (cancel, stand) = (Arc::clone(&cancel), Arc::clone(&stand));
+        std::thread::spawn(move || {
+            let began = std::time::Instant::now();
+            while stand.asked().is_empty() && began.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            cancel.store(true, Ordering::SeqCst);
+        })
+    };
+    let answer = server.answer(&call_message(json!({"op": "act"})), &cancel).expect("an answer");
+    taking_back.join().expect("the client's thread ends");
+    let result = result_of(&answer);
+    assert_eq!(result["isError"], true, "{answer}");
+    assert!(!answer.to_string().contains(PICTURE), "{answer}");
+    assert!(stand.gave_up_soon(), "the call let go of the window when the client took it back");
+    assert_eq!(stand.asked().len(), 1, "and was made once");
+    drop(release);
+}
+
+#[test]
+fn a_call_that_the_client_had_taken_back_before_it_was_made_is_never_made_and_hands_nothing_over() {
+    let stand = Stand::new(true, Ok(with_picture()));
     let server = server_of(&stand);
     let cancel = Cancel::default();
     cancel.store(true, Ordering::SeqCst);
@@ -348,8 +381,22 @@ fn a_call_that_the_client_took_back_ends_and_hands_nothing_over() {
     let result = result_of(&answer);
     assert_eq!(result["isError"], true, "{answer}");
     assert!(!answer.to_string().contains(PICTURE), "{answer}");
-    assert!(stand.gave_up_soon(), "the call let go of the window when the client took it back");
-    drop(release);
+    assert!(stand.asked().is_empty(), "the window was never asked: a call that arrives after its door was shut is not carried out for whoever the window is lent to by then");
+    assert!(!stand.gave_up.load(Ordering::SeqCst), "there was no call to let go of");
+}
+
+#[test]
+fn a_call_that_the_client_gives_up_while_the_window_is_asked_whether_it_is_lent_is_not_made_either() {
+    let stand = Stand::new(true, Ok(with_picture()));
+    let cancel = Cancel::default();
+    *stand.cancels_when_asked.lock().unwrap() = Some(Arc::clone(&cancel));
+    let server = server_of(&stand);
+    let answer = server.answer(&call_message(json!({"op": "act"})), &cancel).expect("an answer");
+    let result = result_of(&answer);
+    assert_eq!(result["isError"], true, "{answer}");
+    assert!(!answer.to_string().contains(PICTURE), "{answer}");
+    assert!(stand.asked().is_empty(), "the call was given up before it was made, and was not made");
+    assert_eq!(stand.probes(), 1, "the window was asked once whether it is lent, and not again for an answer that there was none of");
 }
 
 #[test]
@@ -552,6 +599,21 @@ mod relayed {
         let too_long = json!({"op": "act", "action": {"kind": "set_value", "value": "x".repeat(300 * 1024)}});
         assert!(matches!(lent.call(&too_long, &patient()), Err(Lost::NotSent(_))), "a call longer than the window's process takes is not sent");
         assert_eq!(heard.lock().unwrap().len(), 1, "and was never sent");
+    }
+
+    #[test]
+    fn a_call_that_was_given_up_before_it_was_said_is_not_said() {
+        let scratch = room("wprior");
+        let folder = scratch.create();
+        let path = folder.join("p.sock");
+        let Some(heard) = listening(&path, |line| Some(if line == PROBE { host_key() } else { looked().to_string() })) else { return };
+        let lent = window::Relayed::at(&path);
+        let given_up = AtomicBool::new(true);
+        let lost = lent.call(&json!({"op": "act"}), &given_up);
+        assert!(matches!(lost, Err(Lost::NotSent(_))), "a call that was given up before it was said did nothing: {lost:?}");
+        // The process takes the connections in the order that they came: the question that is put now is heard after any call that was said when it should not have been.
+        assert!(lent.is_lent());
+        assert_eq!(*heard.lock().unwrap(), [PROBE.to_string()], "nothing was said but the question");
     }
 
     #[test]

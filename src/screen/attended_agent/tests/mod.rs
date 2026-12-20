@@ -2,6 +2,7 @@
 //! a round trip with a stand-in agent and a stand-in desk (a synthetic window whose button counts its presses; nothing here is a real window, a real agent or the display).
 
 mod count_tests;
+mod given_back_tests;
 mod global_tests;
 mod image_tests;
 mod kit;

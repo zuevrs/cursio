@@ -22,6 +22,8 @@
 //! - A picture is given to the Thread that asked for it and to nobody else: one that was bound again (its agent was switched), let go of (it ended), or made to look again
 //!   (the window was paused or given back) while the picture was being made is not given and is not counted. What is given is one image part of the result, and never
 //!   the text of its pixels or a path (`mcp::result`).
+//! - A picture that the core counted as offered and that was not handed over (it was not one that goes on, or its Thread was not the one that asked any more) is said so to the core, with the
+//!   reason (`Core::receipt`), so that its screen may be pictured again; one that is handed over is said nothing of, and stays counted.
 //! - A step that was carried out is answered with what it came to (`evidence.result`, see `after`): the window changed, did not, is gone, or was not seen after it,
 //!   and where it was seen, the element that was worked as it is now and what came and went. It is never answered with a bare yes.
 
@@ -37,6 +39,7 @@ mod scoped;
 #[cfg(test)]
 mod tests;
 
+use crate::screen::attended::{Cause, Door, Receipt};
 use crate::vendors;
 use capabilities::Capabilities;
 use counts::Counts;
@@ -52,6 +55,23 @@ use std::time::Instant;
 /// What lends the window: the leases, the person's approval and the platform. It answers boundary v1 as `handle` does; what it is asked has been read and bound by the adapter.
 pub(crate) trait Core: Send + Sync {
     fn ask(&self, request: &Value) -> Value;
+
+    /// What became of a picture that the core counted as offered (`evidence.receipt` is its id), for the Thread that asked for it: it was not handed over, and why, so that the core
+    /// may give it back to the yes. The host's word and no agent's: nothing that an agent says reaches it. A core that counts no pictures need not hear it.
+    fn receipt(&self, _thread: &str, _id: &str, _said: Receipt) {}
+}
+
+/// The door of the controller as the adapter's core: what the adapter asks goes through it, and so does the word on a picture that it offered.
+pub(crate) struct Through(pub(crate) Arc<Door>);
+
+impl Core for Through {
+    fn ask(&self, request: &Value) -> Value {
+        self.0.ask(request)
+    }
+
+    fn receipt(&self, thread: &str, id: &str, said: Receipt) {
+        let _ = self.0.receipt(thread, id, said);
+    }
 }
 
 impl<F> Core for F
@@ -255,14 +275,24 @@ impl Attended {
             asked.insert("mask".into(), hide.ids.iter().map(|id| Value::from(id.as_str())).collect::<Vec<_>>().into());
         }
         let said = self.ask_core(asked);
+        // Where the core counted a picture as offered it gave the id of it, and every way out of here that does not hand that picture over says so to the core, and why (`Core::receipt`): the
+        // picture was never given, and its screen may be pictured again. A picture that is handed over is not said to be taken here: a picture that nobody answers for stays counted.
+        let offered = said.pointer("/evidence/receipt").and_then(Value::as_str).map(str::to_string);
+        let give_back = |why: Cause| {
+            if let Some(id) = &offered {
+                self.not_taken(&request.thread, id, why);
+            }
+        };
         let mut out = reply::from_core(&said);
         if out.get("ok").and_then(Value::as_bool) != Some(true) {
+            give_back(Cause::Other);
             return out;
         }
-        match images::vet(&said, bound, hide.needs_a_word()) {
+        match images::check(&said, bound, hide.needs_a_word()) {
             Ok(image) => {
                 // The core took its time, and the Thread may not be the one that asked: nothing goes out to a Thread that was bound again, let go of or made to look again meanwhile.
-                if !self.hands_over(request, frame, ticket, &hide) {
+                if let Err(why) = self.hands_over(request, frame, ticket, &hide) {
+                    give_back(why);
                     return reply::refusal(&stale_recipient());
                 }
                 self.tally().pictures += 1;
@@ -276,23 +306,36 @@ impl Attended {
                 }
                 out
             }
-            Err(refused) => reply::refusal(&refused),
+            Err((refused, why)) => {
+                give_back(why);
+                reply::refusal(&refused)
+            }
+        }
+    }
+
+    /// The core is told that the picture which it offered under `id` for `thread` was not handed over, and why. A core that is not connected is told nothing.
+    fn not_taken(&self, thread: &str, id: &str, why: Cause) {
+        let core = self.core.read().unwrap_or_else(PoisonError::into_inner).clone();
+        if let Some(core) = core {
+            core.receipt(thread, id, Receipt::Refused(why));
         }
     }
 
     /// Whether the picture of `frame` may go to the Thread that asked for it, and, when it may, counts it for the frame in the same turn of the lock. The Thread has to be the
     /// binding that asked (`ticket`) and still hold the frame, of this window and this generation, with what is to be hidden in it as it was and not pictured more than the few
-    /// times. A window that was paused or given back, an agent that was switched or a Thread that ended while the picture was made leaves one of these not so.
-    fn hands_over(&self, request: &Request, frame: &str, ticket: u64, hide: &Hide) -> bool {
+    /// times. A window that was paused or given back, an agent that was switched or a Thread that ended while the picture was made leaves one of these not so: the reason is that the picture
+    /// is for another binding (`Cause::Recipient`) or for a frame that is not the one that is held (`Cause::Stale`).
+    fn hands_over(&self, request: &Request, frame: &str, ticket: u64, hide: &Hide) -> Result<(), Cause> {
         let mut threads = self.threads();
         let Some(held) = threads.get_mut(&request.thread).filter(|held| held.ticket == ticket) else {
-            return false;
+            return Err(Cause::Recipient);
         };
         let same = held.frames.picture(frame, request.window.as_deref(), request.generation.as_deref(), images::MOST_PER_FRAME).is_ok_and(|now| now == *hide);
-        if same {
-            held.frames.pictured(frame);
+        if !same {
+            return Err(Cause::Stale);
         }
-        same
+        held.frames.pictured(frame);
+        Ok(())
     }
 
     /// Points at an element, or acts on it: the element must be one that was handed over in the frame that the request names, in this window and this generation,

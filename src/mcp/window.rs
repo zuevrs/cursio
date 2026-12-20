@@ -124,6 +124,12 @@ impl Drop for Ends {
 /// The call, made on a thread of its own: it waits for the person for as long as the person takes. The hold of the door or a client that took the call back ends the wait here, and the call is
 /// told to let go of the window's process (`Lent::call`), which then keeps what the step came to for the Thread's next answer.
 fn answered(lent: &Arc<dyn Lent>, arguments: Value, cancel: &Cancel, hold: Option<Duration>) -> Waited {
+    // A call that was taken back before it was made is not made. The door of a Thread that was let go of is shut, and says so to each call that is still on its way (so does a client that
+    // gives one up while the window is asked whether it is lent), and by the time such a call arrived the window may be lent to another Thread, or to another session of this one: what it asked
+    // would be done for the one that it was not asked for, and what it came to would be kept for that one's next answer.
+    if cancel.load(Ordering::SeqCst) {
+        return Waited::TakenBack;
+    }
     let (tell, wait) = mpsc::channel();
     let asking = Arc::clone(lent);
     let give_up = Arc::new(AtomicBool::new(false));
@@ -163,8 +169,8 @@ fn held_words(hold: Duration) -> String {
     )
 }
 
-/// One call of the tool. A window that is not lent is asked nothing. The answer is given only if a window is still lent when it comes, and it is given as `handed_over` has it; a call is never
-/// made twice, whatever came of it.
+/// One call of the tool. A window that is not lent is asked nothing, and neither is one for a call that was taken back first. The answer is given only if a window is still lent when it comes, and it is
+/// given as `handed_over` has it; a call is never made twice, whatever came of it.
 pub(super) fn call(lent: &Arc<dyn Lent>, arguments: &Value, cancel: &Cancel, hold: Option<Duration>) -> Value {
     if !lent.is_lent() {
         return refused("no_lease", NOT_LENT);
@@ -224,6 +230,9 @@ impl Lent for Relayed {
         let line = arguments.to_string();
         if u64::try_from(line.len()).ok().is_none_or(|length| length > relay_system::MOST_CALL) {
             return Err(Lost::NotSent("the call is longer than window control takes".to_string()));
+        }
+        if give_up.load(Ordering::SeqCst) {
+            return Err(Lost::NotSent("the call was given up before it was said".to_string()));
         }
         let answer = relay_system::speak_until(&self.socket, &line, relay_system::WAIT_FOR_THE_ANSWER, give_up).map_err(|spoke| match spoke {
             Spoke::NotSent(error) => Lost::NotSent(crate::io_words::why(&error)),
