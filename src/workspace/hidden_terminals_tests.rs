@@ -507,3 +507,8 @@ fn a_pane_that_shows_a_thread_is_not_told_that_it_is_out_of_sight(cx: &mut TestA
 /// What the window tells the Terminals of its panes when it cannot be seen or has not the keyboard, and what that costs while a program prints (`window_sight.rs`).
 #[path = "window_sight_tests.rs"]
 mod window_sight_tests;
+
+/// What the window tells the Terminals of the panes that their own tab does not draw, a zoom leaves some out and a float is put away, and what it costs the window while a program prints there
+/// (`Workspace::panes_in_sight`).
+#[path = "undrawn_panes_tests.rs"]
+mod undrawn_panes_tests;

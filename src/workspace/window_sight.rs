@@ -1,6 +1,6 @@
 //! What the window knows of whether it can be seen and whether it has the keyboard, and what that makes of the Terminals in it.
 //!
-//! A shell in a tab behind the one in front was told that nobody looks at it (`tune_history_looking`). The window is the other half. One that cannot be seen (covered by other windows,
+//! A shell in a tab behind the one in front, or one that its own tab does not draw (a zoom leaves it out, a float is put away), was told that nobody looks at it (`tune_history_looking`). The window is the other half. One that cannot be seen (covered by other windows,
 //! minimised, hidden, on another Space or on a display that sleeps) is drawn by nobody: the system asks it for no frame until it can be seen again, so what a pane in front asks of it, for
 //! each look at what its program prints, is asked of nothing, and the pane is as much out of sight as a pane in a tab behind. A window that can be seen but has not the keyboard is looked at
 //! from the side, if at all, and the toolkit draws its animations at about thirty a second at most: its panes in front are told to take in what the program prints at that pace (`Terminal::set_aside`).
@@ -45,10 +45,10 @@ impl WindowSight {
         self.keyed && self.elsewhere && !self.hidden
     }
 
-    /// Tells the Terminal of a pane where it stands: in front when its tab is in front of a window that can be seen, aside when that window has not the keyboard, out of sight otherwise. A
-    /// pane that shows a Thread stands in front whatever the window is, and is never aside.
-    pub(super) fn tell(self, terminal: &Entity<Terminal>, in_tab_front: bool, shows_thread: bool, cx: &mut Context<Workspace>) {
-        let in_front = (in_tab_front && self.seen()) || shows_thread;
+    /// Tells the Terminal of a pane where it stands: in front when the pane is drawn in the tab in front of a window that can be seen, aside when that window has not the keyboard, out of sight
+    /// otherwise. A pane that shows a Thread stands in front whatever the window is, and is never aside.
+    pub(super) fn tell(self, terminal: &Entity<Terminal>, drawn: bool, shows_thread: bool, cx: &mut Context<Workspace>) {
+        let in_front = (drawn && self.seen()) || shows_thread;
         let aside = in_front && !shows_thread && self.aside();
         terminal.update(cx, |terminal, cx| {
             terminal.set_in_front(in_front, cx);
@@ -79,12 +79,25 @@ impl Workspace {
         }
     }
 
+    /// The panes of the tab in front that a frame draws. A tab's panes run whether or not they are drawn, but only these can be looked at: a zoom gives the zoomed pane all the room and
+    /// the others none (`Node::layout_zoomed`), and a float that is put away is a chip of the strip and no pane (`float/minimize.rs`). A pane that is not known to be left out counts as
+    /// drawn, whatever lies over it (a float, a panel that fills the window): it is told that it is out of sight only where it surely is.
+    pub(super) fn panes_in_sight(&self) -> Vec<PaneId> {
+        let Some(tab) = self.tabs.get(self.active) else { return Vec::new() };
+        let mut drawn = match layout::keep_zoom(tab.zoomed, &tab.root) {
+            Some(zoomed) => vec![zoomed],
+            None => tab.root.leaves(),
+        };
+        drawn.extend(self.float.drawn(tab.id).map(|float| float.pane));
+        drawn
+    }
+
     /// Tells each pane's Terminal where it stands (`WindowSight::tell`), as `tune_history_looking` does at its looks, and nothing else.
     pub(super) fn tell_the_panes_where_they_stand(&mut self, cx: &mut Context<Self>) {
-        let shown = self.tabs.get(self.active).map(|tab| self.float.panes(tab)).unwrap_or_default();
+        let drawn = self.panes_in_sight();
         let sight = self.sight;
         for (id, pane) in self.panes.iter() {
-            sight.tell(&pane.terminal, shown.contains(id), pane.chat.is_some(), cx);
+            sight.tell(&pane.terminal, drawn.contains(id), pane.chat.is_some(), cx);
         }
     }
 }
