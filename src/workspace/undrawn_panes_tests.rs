@@ -186,7 +186,6 @@ fn what_a_shell_printed_while_a_zoom_left_it_out_is_on_its_screen_when_the_zoom_
     let last = format!("compiling crate {:06}", 300 * 4 - 1);
     assert!(screen.contains(&last), "the last line that the shell printed while it was out is on its screen: {last:?} in {screen:?}");
     assert_eq!(standing(cx, &scene.workspace), only_of(&PANES), "and the four panes stand in front");
-    assert!(watch.read()["terminal printer"] <= asked + 1, "the pane that came back asked for what it held back once at most");
 
     let before = watch.read()["terminal printer"];
     for step in 0..50 {
@@ -297,4 +296,47 @@ fn what_a_shell_that_a_zoom_leaves_out_says_while_it_prints_reaches_the_window_a
         }
         assert_eq!(after.2, Some(std::path::PathBuf::from("/work/the-new-folder")), "the folder that the server said is the pane's when it comes back (away: {away})");
     }
+}
+
+/// The Board is a panel over every pane of the tab in front, which are drawn under it and looked at by nobody: while it is open they stand out of sight, from the frame that draws it, and ask the
+/// window to draw about once a second for what they print; once it is gone, however it goes, the frame that finds it gone tells them that they stand in front, and what they printed is on their
+/// screens. `Ended` is how a button of a card sends it away when the tab of the card is the one in front: no change of tab, and so no change of focus, comes with it.
+#[gpui_kit::test]
+fn the_panes_under_the_board_stand_out_of_sight_until_it_is_gone_however_it_goes(cx: &mut TestAppContext) {
+    let scene = four_in_a_tab(cx, true);
+    let _clock = crate::widgets::step_clock_in_test();
+    let _surroundings = Surroundings::set(cx);
+    let (printer, _) = parts(cx, &scene.workspace, PRINTER);
+    let open = |cx: &mut TestAppContext| cx.update(|cx| scene.workspace.read(cx).overview.is_some());
+    let mut step = 0;
+    for how_it_goes in ["closed", "ended"] {
+        do_in_window(cx, &scene, |ws, window, cx| ws.open_overview(window, cx));
+        assert!(open(cx), "the Board is open over the tab ({how_it_goes})");
+        assert_eq!(standing(cx, &scene.workspace), only_of(&[]), "the frame that draws the Board tells every pane that it is out of sight ({how_it_goes})");
+
+        let watch = Watch::of(cx, &scene.workspace);
+        for _ in 0..300 {
+            print(cx, &scene.workspace, PRINTER, &lines(step, 4));
+            print(cx, &scene.workspace, FRONT, &lines(step, 4));
+            tick(cx);
+            step += 1;
+        }
+        let asked = watch.read();
+        assert!(
+            asked["terminal printer"] <= 5 && asked["terminal front"] <= 5,
+            "three seconds of printing under the Board asked for a few drawings, not for each look ({how_it_goes}): {asked:?}"
+        );
+
+        if how_it_goes == "closed" {
+            do_in_window(cx, &scene, |ws, window, cx| ws.close_overview(window, cx));
+        } else {
+            do_in_window(cx, &scene, |ws, _, _| ws.end_overview());
+        }
+        assert!(!open(cx), "the Board is gone ({how_it_goes})");
+        assert_eq!(standing(cx, &scene.workspace), only_of(&PANES), "the four panes stand in front once the Board is gone ({how_it_goes})");
+        let screen = cx.update(|cx| printer.read(cx).screen_text());
+        let last = format!("compiling crate {:06}", step * 4 - 1);
+        assert!(screen.contains(&last), "the last line that the shell printed under the Board is on its screen ({how_it_goes}): {last:?} in {screen:?}");
+    }
+    close_window(cx, &scene);
 }

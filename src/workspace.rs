@@ -4360,6 +4360,7 @@ impl Render for Workspace {
         crate::scale::apply(window);
         let viewport = crate::scale::viewport(window);
         self.overview_settle((f32::from(viewport.width), f32::from(viewport.height)), window, cx);
+        self.keep_panes_told_of_the_board(cx);
         // The lines of the files that were there are not, perhaps.
         probe::forget_named("file-");
         probe::forget_named("files-");

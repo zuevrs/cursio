@@ -1568,7 +1568,7 @@ impl Workspace {
                 let in_front = shown.contains(id);
                 chat.update(cx, |chat, cx| chat.set_in_front(in_front, cx));
             }
-            // A shell in a tab behind the one in front, or that its tab does not draw (a zoom leaves it out, it is a float that is put away), or in a window that cannot be seen, asks the window to
+            // A shell in a tab behind the one in front, or that nobody can look at in its tab (a zoom leaves it out, it is a float that is put away, the Board lies over it), or in a window that cannot be seen, asks the window to
             // draw it again once a second for what it prints, and not for each look at it, since nobody sees its screen; the one that comes to the front asks at once for what it printed since
             // (`Terminal::set_in_front`). A shell in front of a window that can be seen but has not the keyboard takes in what it prints at thirty looks a second at most (`Terminal::set_aside`). A
             // pane that shows a Thread is left as it was: what its program prints is the conversation, which is told at once, and its Thread reads the pane for what it draws (`window_sight.rs`).

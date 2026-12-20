@@ -1,6 +1,6 @@
 //! What the window knows of whether it can be seen and whether it has the keyboard, and what that makes of the Terminals in it.
 //!
-//! A shell in a tab behind the one in front, or one that its own tab does not draw (a zoom leaves it out, a float is put away), was told that nobody looks at it (`tune_history_looking`). The window is the other half. One that cannot be seen (covered by other windows,
+//! A shell in a tab behind the one in front, or one that nobody can look at in its own tab (a zoom leaves it out, a float is put away, the Board lies over the tab), was told that nobody looks at it (`tune_history_looking`). The window is the other half. One that cannot be seen (covered by other windows,
 //! minimised, hidden, on another Space or on a display that sleeps) is drawn by nobody: the system asks it for no frame until it can be seen again, so what a pane in front asks of it, for
 //! each look at what its program prints, is asked of nothing, and the pane is as much out of sight as a pane in a tab behind. A window that can be seen but has not the keyboard is looked at
 //! from the side, if at all, and the toolkit draws its animations at about thirty a second at most: its panes in front are told to take in what the program prints at that pace (`Terminal::set_aside`).
@@ -22,6 +22,8 @@ pub(super) struct WindowSight {
     keyed: bool,
     /// The window has not the keyboard now.
     elsewhere: bool,
+    /// The Board lay over the panes when they were last told where they stand because of it (`Workspace::keep_panes_told_of_the_board`).
+    covered: bool,
 }
 
 impl WindowSight {
@@ -79,10 +81,14 @@ impl Workspace {
         }
     }
 
-    /// The panes of the tab in front that a frame draws. A tab's panes run whether or not they are drawn, but only these can be looked at: a zoom gives the zoomed pane all the room and
-    /// the others none (`Node::layout_zoomed`), and a float that is put away is a chip of the strip and no pane (`float/minimize.rs`). A pane that is not known to be left out counts as
-    /// drawn, whatever lies over it (a float, a panel that fills the window): it is told that it is out of sight only where it surely is.
+    /// The panes of the tab in front that a person can look at. A tab's panes run whether or not they are drawn, but only these can be looked at: the Board is a panel over every one of them
+    /// (they are laid out and drawn under it), a zoom gives the zoomed pane all the room and the others none (`Node::layout_zoomed`), and a float that is put away is a chip of the strip and no
+    /// pane (`float/minimize.rs`). A pane that is not known to be left out counts as drawn, whatever else lies over it (a float, a panel that fills the window): it is told that it is out of
+    /// sight only where it surely is.
     pub(super) fn panes_in_sight(&self) -> Vec<PaneId> {
+        if self.overview.is_some() {
+            return Vec::new();
+        }
         let Some(tab) = self.tabs.get(self.active) else { return Vec::new() };
         let mut drawn = match layout::keep_zoom(tab.zoomed, &tab.root) {
             Some(zoomed) => vec![zoomed],
@@ -90,6 +96,15 @@ impl Workspace {
         };
         drawn.extend(self.float.drawn(tab.id).map(|float| float.pane));
         drawn
+    }
+
+    /// The panes are told where they stand in the frame that finds the Board come or gone, whichever way it came or went: it is opened and ended in more than one place (`open_overview`,
+    /// `end_overview`, the settling of its keyboard), and a pane that is told late is one in front that asks for a drawing once a second, or one under the Board that asks for each look.
+    pub(super) fn keep_panes_told_of_the_board(&mut self, cx: &mut Context<Self>) {
+        let covered = self.overview.is_some();
+        if std::mem::replace(&mut self.sight.covered, covered) != covered {
+            self.tell_the_panes_where_they_stand(cx);
+        }
     }
 
     /// Tells each pane's Terminal where it stands (`WindowSight::tell`), as `tune_history_looking` does at its looks, and nothing else.
