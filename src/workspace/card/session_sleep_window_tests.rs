@@ -228,6 +228,10 @@ fn the_panes(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (Vec<(u64, u6
     })
 }
 
+// The same with two stacks of panes side by side for a while (`Compare with...`): a question that brings a snoozed session back, a screen that is lost, and the comparison that ends.
+#[path = "session_sleep_stack_tests.rs"]
+mod stacks;
+
 #[gpui_kit::test]
 fn the_menu_of_a_row_has_snooze_with_times_on_the_persons_clock_and_a_snoozed_row_leaves_the_list_and_an_undo_puts_it_back(cx: &mut TestAppContext) {
     let _noon = at_noon();
