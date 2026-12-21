@@ -133,13 +133,16 @@ impl Workspace {
     }
 
     /// A line of an add-on in the menu of a row was picked: the menu goes and the keyboard comes back to where it was, as for any line of that menu, and the add-on is asked to run its command for the
-    /// pane that the row names, else the pane in front of the tab (the same pane that the icons of the row run theirs for).
+    /// pane that the row names, else the pane in front of the tab (the same pane that the icons of the row run theirs for). A menu stays open while the plugins go on, so the line is looked for again among the
+    /// lines that the add-ons put in a row's menu now, by its plugin and its command, never by its words: when that add-on was taken away, turned off or failed, no longer gives the line, or the list that
+    /// left the room is another, nobody is asked, neither a plugin that has the same words and the same command nor one that took the place.
     pub(super) fn tab_menu_add_on(&mut self, plugin: &str, command: &str, tab: u64, window: &mut Window, cx: &mut Context<Self>) {
         let named = self.plugin_list_pane_of(tab, cx);
+        let stands = self.plugin_list_slots(cx).menu_lines().iter().any(|line| line.plugin == plugin && line.command == command);
         self.sidebar.menu = None;
         self.focus_current(window, cx);
         let in_front = self.tabs.iter().find(|candidate| candidate.id == tab).map(|candidate| candidate.focused);
-        if let Some(pane) = named.or(in_front) {
+        if let Some(pane) = named.or(in_front).filter(|_| stands) {
             self.run_plugin_command_in(plugin, command, Some(pane));
         }
         cx.notify();

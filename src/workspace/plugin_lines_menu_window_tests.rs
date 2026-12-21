@@ -191,3 +191,6 @@ fn an_item_with_no_command_or_no_words_is_no_line_and_each_plugin_has_its_own(cx
     let keys: Vec<String> = menu_of(cx, &workspace, 91).into_iter().map(|line| line.0).filter(|key| key.starts_with("item-")).collect();
     assert_eq!(keys, ["item-one", "item-two"], "one line for each plugin, in the order of the plugins");
 }
+
+#[path = "plugin_lines_same_item_window_tests.rs"]
+mod same_item;

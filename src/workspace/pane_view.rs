@@ -1332,6 +1332,16 @@ impl Workspace {
         .into_any_element()
     }
 
+    /// Whether a plugin has a line in the menu of the head of pane `id` that runs `action` now: a button of it (the menu has the ones that the head had no room for), its chip next to the
+    /// title, or its item (`pane.menu`). A menu stays open while the plugins come and go, so the line that was picked in it is looked for among these by its plugin and its command, never by
+    /// its words: two plugins of one name may say the same words for the same command.
+    fn head_has_plugin_line(&self, id: PaneId, plugin: &str, action: &str, cx: &gpui_kit::App) -> bool {
+        let mut rows = plugins::plugin_menu_rows(&self.pane_plugin_buttons(id, cx));
+        rows.extend(self.place_chip().as_ref().and_then(PlaceView::menu_row));
+        rows.extend(self.place_menu_rows());
+        rows.iter().any(|(_, _, what, _)| matches!(what, HeaderMenuDo::Plugin { plugin: from, action: runs } if from == plugin && runs == action))
+    }
+
     pub(super) fn header_menu_do(&mut self, what: HeaderMenuDo, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         self.pane_menu = None;
         self.focus_current(window, cx);
@@ -1358,7 +1368,12 @@ impl Workspace {
                 self.say(id, tr!("Session ID copied").to_string(), false, cx);
                 cx.emit(WorkspaceEvent::Tell(tr!("Session ID copied").to_string()));
             }
-            HeaderMenuDo::Plugin { plugin, action } => self.run_plugin_command_in(&plugin, &action, Some(id)),
+            // The menu was made when it opened: a plugin that went since, or that no longer has the line, is asked nothing, nor is another that says the same words.
+            HeaderMenuDo::Plugin { plugin, action } => {
+                if self.head_has_plugin_line(id, &plugin, &action, cx) {
+                    self.run_plugin_command_in(&plugin, &action, Some(id));
+                }
+            }
             HeaderMenuDo::OmpSettings => self.open_omp_settings_from_head(id, window, cx),
             // What Command-F does, with the keyboard in this pane: the Thread of the pane is asked (`open_find`), never a way of its own.
             HeaderMenuDo::SceneSound => self.press_scene_sound(cx),

@@ -9,8 +9,15 @@
 //! for its rewrite of the same name where the second provider's preview, and then its asking, stands, which puts that away, and the second provider goes: the asking that stands is the plugin of the list's, and the
 //! answer that the second provider gives late for what was put away is nobody's. The windows, the half of each and the plugins are the ones of `two_windows`: everything is inert and synthetic, and what each plugin
 //! would answer is put into the window's hands by the ticket of the question.
+//!
+//! The last four tests give the two plugins one NAME as well, so that nothing a person reads tells their lines apart, and REPLACE a plugin with one of its twin's kind instead of letting it go. Two add-ons that say the
+//! very same words and run the very same command have their line in the menu of a row, which is made once and stays open while the plugins go on; the add-on is taken away and one with the same name and line takes its
+//! place, or the plugin of the list is, and the line that is picked in the menu that stood open asks nobody, while a line that still stands asks its own plugin alone. Two providers with the very same rewrite and name
+//! have their line in the menu of the field: the provider is replaced, and then the plugin of the list is, while a line, a press and an answer of the one that went reach nobody, each line that stands calls its own plugin
+//! alone, and the words, the selection, the files and the quote of the draft are there to go back to, with a yes and one Undo.
 
 use super::*;
+use crate::plugin_proto::{PLACE_PANE_MENU, PlaceChip};
 
 /// What the server lists: `providers`, where the plugin of the list and the second provider each have a rewrite of the draft with the very same id and the very same title.
 fn alike(list: PluginStatus, second: PluginStatus) -> Vec<PluginSummary> {
@@ -348,5 +355,336 @@ fn a_second_provider_with_the_same_rewrite_id_whose_call_fails_says_so_once_and_
     answer_act(cx, pair.handle_two, &pair.elsewhere, fresh, "NOBODY");
     assert!(holds_preview_of(&standing(cx, &pair.chat_two), "b"), "the answer of the plugin that is back makes its preview: {:?}", standing(cx, &pair.chat_two));
     assert_eq!(standing(cx, &pair.chat_one), card_one, "the preview in the first window stands through all of it");
+    all_stand(cx, &pair, &along, "at the end");
+}
+
+/// The server lists `plugins`: the first window hears it from its half and the second from the server.
+fn the_plugins_are(cx: &mut TestAppContext, pair: &Pair, plugins: Vec<PluginSummary>) {
+    stands(cx, &pair.one, plugins.clone(), None);
+    plugins_stand(cx, pair.handle_two, &pair.elsewhere, plugins);
+}
+
+/// What `alike` lists, with `owner` for the id of the plugin of the list and `second` for the id of the second provider, which calls itself by the name that the plugin of the list has: the two lines of the menu of the field
+/// say the very same words, and only the plugin that each belongs to tells them apart.
+fn the_same_in_name(owner: &str, second: &str) -> Vec<PluginSummary> {
+    let mut plugins = alike(PluginStatus::Running, PluginStatus::Running);
+    plugins[0].id = owner.to_string();
+    plugins[1].id = second.to_string();
+    plugins[1].name = plugins[0].name.clone();
+    plugins
+}
+
+/// The plugin of the list, `owner`, and the add-ons `ids`, which call themselves by one name and put the very same line in the menu of a row (the same words and the same command): as the server lists them, as the file of the
+/// first window puts them into the lists and as they filled the place of the menu. Both windows hear the list.
+fn the_add_ons_say_the_same(cx: &mut TestAppContext, pair: &Pair, owner: &str, ids: &[&str]) {
+    let mut plugins = vec![PluginSummary { id: owner.to_string(), ..alike(PluginStatus::Running, PluginStatus::Running).remove(0) }];
+    plugins.extend(ids.iter().map(|id| PluginSummary { name: "Same".into(), ..add_on(id, PluginStatus::Running) }));
+    the_plugins_are(cx, pair, plugins);
+    let line = PlaceChip { text: "Do it".into(), command: Some("run".into()), ..PlaceChip::default() };
+    cx.update_window(pair.handle_one, |_, _, cx| {
+        pair.first.update(cx, |ws, cx| {
+            for id in ids {
+                ws.config.plugin.entry(id.to_string()).or_default().settings.insert(crate::plugin_host::sidebar_list::ADD_ON_KEY.to_string(), serde_json::json!(true));
+                ws.plugin_place(id.to_string(), PLACE_PANE_MENU.to_string(), Some(line.clone()), cx);
+            }
+        })
+    })
+    .expect("the window is open");
+    frames(cx, pair.handle_one);
+}
+
+/// The menu of the row of the tab at `tab` is opened in the first window, as a right click on the row opens it: it is made once, over the lines that the add-ons put there at that moment, and stays as it is while the plugins go on.
+fn open_row_menu(cx: &mut TestAppContext, pair: &Pair, tab: usize) {
+    cx.update_window(pair.handle_one, |_, window, cx| {
+        pair.first.update(cx, |ws, cx| {
+            let id = ws.tabs[tab].id;
+            ws.open_tab_menu(id, gpui_kit::point(gpui_kit::px(40.0), gpui_kit::px(120.0)), window, cx);
+        })
+    })
+    .expect("the window is open");
+    frames(cx, pair.handle_one);
+}
+
+/// What the window asked of plugins a moment ago, as (plugin, command), and whether the menu of a row is open in it.
+fn asked_and_menu(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (Vec<(String, String)>, bool) {
+    workspace.read_with(cx, |ws, _| (ws.plugin_state.asked_lately(), ws.sidebar.menu.is_some()))
+}
+
+/// The plugin, the command and the words of each line that the add-ons put in the menu of a row, as the window would make the menu now.
+fn row_lines(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<(String, String, String)> {
+    cx.update(|cx| workspace.read(cx).plugin_list_slots(cx).menu_lines().into_iter().map(|line| (line.plugin, line.command, line.words)).collect())
+}
+
+/// The menu of a row is opened over the lines of two add-ons that call themselves by one name and say the very same words and run the very same command, and it stays open while `b` is taken away and `b2`, which has the same
+/// name and the very same line, takes its place. The line of `b` is picked in the menu that was opened before: nobody is asked, not `b`, which is gone, nor `c`, whose line is the same, nor `b2`; the menu goes, and the words, the
+/// selection, the files and the quote of the draft are as they were. A menu that is opened afresh has the lines that stand, and each asks its own add-on alone; a line that still stands is asked for even in a menu that is older
+/// than the change.
+#[gpui_kit::test]
+fn a_line_of_a_row_menu_that_stood_open_asks_nobody_after_its_add_on_was_replaced_by_one_with_the_same_name_and_line(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("plugin-alike-row-menu");
+    let pair = two_windows(cx);
+    let along = ready_alike(cx, &pair);
+    let handle = pair.handle_one;
+
+    // `b` and `c` call themselves by one name and put the very same line in the menu of a row: the lines are told apart by the plugin that each belongs to, and by nothing that they say.
+    the_add_ons_say_the_same(cx, &pair, "lister", &["b", "c"]);
+    let lines = row_lines(cx, &pair.first);
+    assert_eq!(lines.iter().map(|(plugin, command, _)| (plugin.as_str(), command.as_str())).collect::<Vec<_>>(), [("b", "run"), ("c", "run")], "each add-on has its line in the menu of a row: {lines:?}");
+    assert_eq!(lines[0].2, lines[1].2, "and the two lines say the very same words: {lines:?}");
+
+    // The menu is opened over those two lines. While it stands open `b` is taken away and `b2`, with the same name and the very same line, is listed in its place, and the list is drawn again.
+    open_row_menu(cx, &pair, 1);
+    assert_eq!(names(cx, handle, "tab-menu-add-on-"), ["tab-menu-add-on-b", "tab-menu-add-on-c"], "the menu has the line of each add-on");
+    the_add_ons_say_the_same(cx, &pair, "lister", &["b2", "c"]);
+    let now = row_lines(cx, &pair.first);
+    assert_eq!(
+        now.iter().map(|(plugin, _, words)| (plugin.as_str(), words.as_str())).collect::<Vec<_>>(),
+        [("b2", lines[0].2.as_str()), ("c", lines[0].2.as_str())],
+        "the replacement and the add-on that stayed have the very same line now: {now:?}"
+    );
+    let (asked, open) = asked_and_menu(cx, &pair.first);
+    assert!(asked.is_empty() && open, "nothing was asked, and the menu that was opened before stands open: {asked:?} {open}");
+    assert_eq!(names(cx, handle, "tab-menu-add-on-"), ["tab-menu-add-on-b", "tab-menu-add-on-c"], "and it shows the lines that it was opened over");
+
+    // The line of `b` is picked in the menu that was opened before. Nobody is asked: not `b`, which is gone, nor `c`, whose line says the same words and runs the same command, nor `b2`, which took its place. The menu goes,
+    // and the draft with its selection, its file and its quote are as they were.
+    click(cx, handle, "tab-menu-", "tab-menu-add-on-b");
+    let (asked, open) = asked_and_menu(cx, &pair.first);
+    assert!(asked.is_empty(), "nobody was asked for the line of the add-on that was taken away: {asked:?}");
+    assert!(!open, "the menu goes, as it does for any line");
+    assert_eq!(field_words(cx, &pair.chat_one), field_of(WORDS_ONE), "the words and the selection in the draft are as they were");
+    all_stand(cx, &pair, &along, "after the line of the add-on that was taken away");
+
+    // A menu that is opened afresh has the lines that stand, and the line of the replacement asks the replacement alone, though the line of the other add-on says the same.
+    open_row_menu(cx, &pair, 1);
+    assert_eq!(names(cx, handle, "tab-menu-add-on-"), ["tab-menu-add-on-b2", "tab-menu-add-on-c"], "the menu has the line of the replacement and the line of the add-on that stayed");
+    click(cx, handle, "tab-menu-", "tab-menu-add-on-b2");
+    let (asked, open) = asked_and_menu(cx, &pair.first);
+    assert_eq!(asked, [("b2".to_string(), "run".to_string())], "the replacement was asked for its command, and nobody else was");
+    assert!(!open, "the menu goes");
+
+    // A line that still stands is asked for even in a menu that is older than the change: the menu is opened over `b2` and `c`, `b2` is taken away as well, and the line of `c` asks `c` alone.
+    open_row_menu(cx, &pair, 1);
+    the_add_ons_say_the_same(cx, &pair, "lister", &["c"]);
+    let (before, _) = asked_and_menu(cx, &pair.first);
+    click(cx, handle, "tab-menu-", "tab-menu-add-on-c");
+    let (asked, open) = asked_and_menu(cx, &pair.first);
+    assert_eq!(asked[before.len()..], [("c".to_string(), "run".to_string())], "the add-on that stayed was asked for its own command, and nobody else was: {asked:?}");
+    assert!(!open, "the menu goes");
+    assert_eq!(field_words(cx, &pair.chat_one), field_of(WORDS_ONE), "the words and the selection in the draft are as they were");
+    all_stand(cx, &pair, &along, "at the end");
+}
+
+/// The plugin of the list is replaced by `lister2`, with the same name, the same list and the same rewrite, while the menu of a row stands open over the lines of two add-ons that say the very same words and run the very same
+/// command. The window draws its own list at once, which no add-on has a place in, and a line that is picked in the menu that stood open asks nobody, though both add-ons run and the file still puts them into the lists; the menu
+/// goes, and the words, the selection, the files and the quote of the draft are as they were. A menu that is opened afresh has no line of an add-on.
+#[gpui_kit::test]
+fn a_line_of_a_row_menu_that_stood_open_asks_nobody_after_the_plugin_of_the_list_was_replaced_by_one_with_the_same_name(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("plugin-alike-row-owner");
+    let pair = two_windows(cx);
+    let along = ready_alike(cx, &pair);
+    let handle = pair.handle_one;
+    the_add_ons_say_the_same(cx, &pair, "lister", &["b", "c"]);
+    assert_eq!(row_lines(cx, &pair.first).len(), 2, "both add-ons have their line in the menu of a row");
+    open_row_menu(cx, &pair, 1);
+    assert_eq!(names(cx, handle, "tab-menu-add-on-"), ["tab-menu-add-on-b", "tab-menu-add-on-c"], "the menu has the line of each add-on");
+
+    // The plugin of the list is taken away and `lister2` is listed in its place. Both add-ons run on, but the list that left them room is not the one that is chosen: the window draws its own rows, which have none.
+    the_add_ons_say_the_same(cx, &pair, "lister2", &["b", "c"]);
+    windows_list_alone(cx, handle, "after the plugin of the list was replaced");
+    assert!(row_lines(cx, &pair.first).is_empty(), "no add-on has a place in the window's own rows: {:?}", row_lines(cx, &pair.first));
+    let (asked, open) = asked_and_menu(cx, &pair.first);
+    assert!(asked.is_empty() && open, "nothing was asked, and the menu that was opened before stands open: {asked:?} {open}");
+    assert_eq!(names(cx, handle, "tab-menu-add-on-"), ["tab-menu-add-on-b", "tab-menu-add-on-c"], "and it shows the lines that it was opened over");
+
+    // A line is picked in that menu: nobody is asked, neither add-on, though both run and say the very same. The menu goes and the draft is there to go back to.
+    click(cx, handle, "tab-menu-", "tab-menu-add-on-c");
+    let (asked, open) = asked_and_menu(cx, &pair.first);
+    assert!(asked.is_empty(), "nobody was asked for a line that the window's own rows do not have: {asked:?}");
+    assert!(!open, "the menu goes, as it does for any line");
+    assert_eq!(field_words(cx, &pair.chat_one), field_of(WORDS_ONE), "the words and the selection in the draft are as they were");
+    all_stand(cx, &pair, &along, "after the line was picked");
+
+    // A menu that is opened afresh has no line of an add-on.
+    open_row_menu(cx, &pair, 1);
+    assert!(names(cx, handle, "tab-menu-add-on-").is_empty(), "no line of an add-on is in the menu of a row of the window's own list: {:?}", names(cx, handle, "tab-menu-add-on-"));
+}
+
+/// The second provider is taken away and `b2`, which has the same name, the same rewrite id and the same title, is listed in its place, with the preview of the plugin of the list, whose line says the very same words, standing
+/// in the first window and the asking of the second provider out in the second. Only what the plugin that went had out is put away, with one quiet line. A line of the menu that stood open and a press on the line, both of the plugin
+/// that went, call nobody and make nothing, and neither is taken for the line of the replacement or of the plugin of the list; each line that stands calls its own plugin alone, what the plugin that went answers late is nobody's,
+/// and the answer of the replacement makes its preview, which a yes writes and one Undo takes back. The replacement is then written again as other code under its asking, which puts away only its own asking, and the
+/// preview of the plugin of the list is said yes to and taken back at the end.
+#[gpui_kit::test]
+fn a_provider_replaced_by_one_with_the_same_name_title_and_rewrite_id_is_asked_by_no_line_of_the_one_that_went(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("plugin-alike-replacement");
+    let pair = two_windows(cx);
+    let along = ready_alike(cx, &pair);
+
+    // Both providers call themselves by one name: the two lines of the menu of the field say the very same words, and only the plugin that each belongs to tells them apart.
+    the_plugins_are(cx, &pair, the_same_in_name("lister", "b"));
+    let both = rewrite_labels(cx, &pair.elsewhere);
+    assert_eq!(both.iter().map(|(plugin, _)| plugin.as_str()).collect::<Vec<_>>(), ["b", "lister"], "both providers have a rewrite called `tidy`: {both:?}");
+    assert_eq!(both[0].1, both[1].1, "and the two lines say the very same words: {both:?}");
+
+    // The plugin of the list made a preview in the first window, and the second provider is at work on its rewrite in the second. The menu of the second window that was opened before holds the lines of both.
+    let (asked_one, _) = pick_rewrite(cx, &pair.first, ALPHA, "lister", &pair.inbox_one);
+    answer_act(cx, pair.handle_one, &pair.first, asked_one, "NOBODY");
+    let card_one = standing(cx, &pair.chat_one);
+    assert!(holds_preview_of(&card_one, "lister"), "the answer of the plugin of the list makes its card in the first window: {card_one:?}");
+    let (asked_two, _) = pick_rewrite(cx, &pair.elsewhere, LEFT, "b", &pair.inbox_two);
+    assert_eq!(standing(cx, &pair.chat_two), [waiting("b", asked_two)], "the second window waits for the second provider");
+    let old_b = rewrite_line_of(cx, &pair.elsewhere, "b");
+    let old_lister = rewrite_line_of(cx, &pair.elsewhere, "lister");
+
+    // The second provider is taken away and `b2` is listed in its place, in both windows. Only the asking of the plugin that went is put away, with one quiet line; the replacement has none, and the preview of the plugin of the
+    // list, which says the same, stands as it was with its buttons on the screen. The list at the side is drawn again with the icons of the add-on that stayed.
+    the_plugins_are(cx, &pair, the_same_in_name("lister", "b2"));
+    assert!(standing(cx, &pair.chat_two).is_empty(), "the asking of the plugin that went was put away, and the replacement has none: {:?}", standing(cx, &pair.chat_two));
+    assert_eq!(put_away(cx, &pair.elsewhere, LEFT), 1, "one quiet line says so: {:?}", notes(cx, &pair.elsewhere, LEFT));
+    assert_eq!(standing(cx, &pair.chat_one), card_one, "the preview of the plugin of the list stands as it was, though the replacement has the same name and the same rewrite");
+    assert_eq!(put_away(cx, &pair.first, ALPHA), 0, "nothing is said where the plugin that went had nothing out: {:?}", notes(cx, &pair.first, ALPHA));
+    assert!(preview_is_on_the_screen(cx, pair.handle_one), "and the buttons of that preview are on the screen of the first window");
+    assert_eq!(rewrites_by(cx, &pair.first), ["b2", "lister"], "the replacement and the plugin of the list have their rewrite in the menu of the first window");
+    assert_eq!(rewrites_by(cx, &pair.elsewhere), ["b2", "lister"], "and in the menu of the second");
+    let now = rewrite_labels(cx, &pair.elsewhere);
+    assert_eq!(now.iter().map(|(_, label)| label.as_str()).collect::<Vec<_>>(), both.iter().map(|(_, label)| label.as_str()).collect::<Vec<_>>(), "the two lines read as the two did before: {now:?}");
+    assert_eq!(plugin_order(cx, pair.handle_one), pair.order, "the plugin's list is still what is drawn at the side of the first window");
+    assert_eq!(icons(cx, pair.handle_one), expected_icons(&pair.order, &["c"]), "the icons of the add-on that went are gone from every row and the other add-on's are where they were");
+    assert_eq!(field_words(cx, &pair.chat_one), field_of(WORDS_ONE), "the words and the selection in the first draft are as they were");
+    assert_eq!(field_words(cx, &pair.chat_two), field_of(WORDS_TWO), "and in the second");
+    all_stand(cx, &pair, &along, "after the second provider was replaced");
+    assert_eq!(asked_since(&pair.inbox_one) + asked_since(&pair.inbox_two), 0, "the replacement of a provider asks nobody for anything");
+
+    // A line of the menu that stood open is picked after the plugin went, and so is a press on that line: neither calls any plugin, and neither is taken for the line of the replacement or of the plugin of the list, whose words
+    // are the very same.
+    let refused = pick_rewrite_line(cx, &pair.elsewhere, LEFT, "b", &old_b, &pair.inbox_two);
+    assert!(refused.is_empty(), "no plugin's code is called for the line of the plugin that went: {} calls", refused.len());
+    assert!(standing(cx, &pair.chat_two).is_empty(), "and nothing waits for it: {:?}", standing(cx, &pair.chat_two));
+    let pressed = press_rewrite(cx, &pair.elsewhere, LEFT, "b", &pair.inbox_two);
+    assert!(pressed.is_empty(), "a press on the line of the plugin that went finds no such line: {} calls", pressed.len());
+    assert!(standing(cx, &pair.chat_two).is_empty(), "and nothing waits for it either: {:?}", standing(cx, &pair.chat_two));
+    assert_eq!(field_words(cx, &pair.chat_two), field_of(WORDS_TWO), "the words and the selection are as they were");
+
+    // The line of the plugin of the list in that same menu still stands, so it is asked for, and only that plugin. A Cancel gives the asking up.
+    let called = pick_rewrite_line(cx, &pair.elsewhere, LEFT, "lister", &old_lister, &pair.inbox_two);
+    assert_eq!(called.len(), 1, "the plugin of the list is called once, for its own line: {} calls", called.len());
+    assert_eq!(standing(cx, &pair.chat_two), [waiting("lister", called[0].0)], "and it is that plugin that the second window waits for");
+    assert!(cancel(cx, pair.handle_two, &pair.chat_two), "the asking is given up");
+    assert!(standing(cx, &pair.chat_two).is_empty(), "nothing stands in the second window: {:?}", standing(cx, &pair.chat_two));
+
+    // A press on the line of the replacement calls the replacement alone. What the plugin that went answers late is not taken for that asking; the answer of the replacement makes its preview, which a yes writes over the selected
+    // words and one Undo takes back.
+    let pressed = press_rewrite(cx, &pair.elsewhere, LEFT, "b2", &pair.inbox_two);
+    assert_eq!(pressed.len(), 1, "the replacement is called once, for its own line: {} calls", pressed.len());
+    assert_eq!(standing(cx, &pair.chat_two), [waiting("b2", pressed[0])], "and it is the replacement that the second window waits for");
+    answer_act(cx, pair.handle_two, &pair.elsewhere, asked_two, "OLD CODE");
+    assert_eq!(standing(cx, &pair.chat_two), [waiting("b2", pressed[0])], "what the plugin that went answers late is not taken for the asking that waits");
+    answer_act(cx, pair.handle_two, &pair.elsewhere, pressed[0], "NOBODY");
+    let preview = standing(cx, &pair.chat_two);
+    assert!(holds_preview_of(&preview, "b2"), "the answer of the replacement makes its preview: {preview:?}");
+    assert!(preview_is_on_the_screen(cx, pair.handle_two), "and it is on the screen of the second window");
+    assert_eq!(field_words(cx, &pair.chat_two), field_of(WORDS_TWO), "nothing is written before a yes, and the words are still selected");
+    press_card(cx, pair.handle_two, "chat-plugin-act-go");
+    assert_eq!(field_words(cx, &pair.chat_two).0, "words NOBODY sent, second window", "the yes wrote the words over the selected ones");
+    press_card(cx, pair.handle_two, "chat-plugin-act-undo");
+    assert_eq!(field_words(cx, &pair.chat_two), field_of(WORDS_TWO), "one Undo gave the draft and the selection back");
+    assert!(standing(cx, &pair.chat_two).is_empty(), "and nothing more can be taken back: {:?}", standing(cx, &pair.chat_two));
+    all_stand(cx, &pair, &along, "after the rewrite of the replacement was taken back");
+
+    // The replacement is written again as other code (its pin says so) while its asking waits in the second window: only that asking is put away, though the preview of the plugin of the list, whose rewrite has the same id and
+    // the same title, stands in the first.
+    let (asked_b2, _) = pick_rewrite(cx, &pair.elsewhere, LEFT, "b2", &pair.inbox_two);
+    let mut written = the_same_in_name("lister", "b2");
+    written[1].pin = Some("manifest-1:code-2".into());
+    the_plugins_are(cx, &pair, written);
+    assert!(standing(cx, &pair.chat_two).is_empty(), "the asking of the plugin that was written again was put away: {:?}", standing(cx, &pair.chat_two));
+    assert!(put_away(cx, &pair.elsewhere, LEFT) >= 1, "and the Thread says so: {:?}", notes(cx, &pair.elsewhere, LEFT));
+    assert_eq!(standing(cx, &pair.chat_one), card_one, "the preview of the plugin of the list stands as it was");
+    answer_act(cx, pair.handle_two, &pair.elsewhere, asked_b2, "NOBODY");
+    assert!(standing(cx, &pair.chat_two).is_empty(), "the answer of the code before it was written again makes no card: {:?}", standing(cx, &pair.chat_two));
+    assert_eq!(field_words(cx, &pair.chat_two), field_of(WORDS_TWO), "the words and the selection are as they were");
+    all_stand(cx, &pair, &along, "after the replacement was written again");
+
+    // The preview of the plugin of the list stood through all of it: a yes writes it over the selected words of the first draft and of no other, and one Undo gives the draft and the selection back.
+    assert_eq!(standing(cx, &pair.chat_one), card_one, "the preview in the first window is as it was");
+    press_card(cx, pair.handle_one, "chat-plugin-act-go");
+    assert_eq!(field_words(cx, &pair.chat_one).0, "words NOBODY sent, first window", "the yes wrote the words over the selected ones");
+    press_card(cx, pair.handle_one, "chat-plugin-act-undo");
+    assert_eq!(field_words(cx, &pair.chat_one), field_of(WORDS_ONE), "one Undo gave the draft and the selection back");
+    assert_eq!(field_words(cx, &pair.chat_two), field_of(WORDS_TWO), "and the second draft was not part of it");
+    all_stand(cx, &pair, &along, "at the end");
+}
+
+/// The plugin of the list is taken away and `lister2`, which has the same name, the same list and the same rewrite id and title, is listed in its place, with the preview of the plugin of the list standing in the first window and
+/// the asking of the second provider, whose rewrite says the very same words, out in the second. Only the preview of the plugin that went is taken down, with one quiet line, and the window draws its own list; the asking of the second
+/// provider is not touched. A line of the menu that stood open and a press on it call nobody; the line of `lister2` calls `lister2` alone, and the person is back at the draft: its words, its selection, its files and its quote stand, a
+/// yes writes the rewrite of `lister2` over the selected words and one Undo gives them back. The second provider's answer makes its preview as it would anywhere.
+#[gpui_kit::test]
+fn a_plugin_of_the_list_replaced_by_one_with_the_same_name_title_and_rewrite_id_is_asked_by_no_line_of_the_one_that_went(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("plugin-alike-owner");
+    let pair = two_windows(cx);
+    let along = ready_alike(cx, &pair);
+    the_plugins_are(cx, &pair, the_same_in_name("lister", "b"));
+
+    // The plugin of the list made a preview in the first window, and the second provider is at work on its rewrite, which says the very same words, in the second. A menu that was opened before holds the line of the plugin of the list.
+    let (asked_one, _) = pick_rewrite(cx, &pair.first, ALPHA, "lister", &pair.inbox_one);
+    answer_act(cx, pair.handle_one, &pair.first, asked_one, "NOBODY");
+    assert!(holds_preview_of(&standing(cx, &pair.chat_one), "lister"), "the answer of the plugin of the list makes its card in the first window: {:?}", standing(cx, &pair.chat_one));
+    let (asked_two, _) = pick_rewrite(cx, &pair.elsewhere, LEFT, "b", &pair.inbox_two);
+    assert_eq!(standing(cx, &pair.chat_two), [waiting("b", asked_two)], "the second window waits for the second provider");
+    let old_lister = rewrite_line_of(cx, &pair.first, "lister");
+
+    // The plugin of the list is taken away and `lister2` is listed in its place: the preview that stood is taken down with a quiet line and no button of it is left to press, the window draws its own list, and the asking of the second
+    // provider, and the second window, are as they were.
+    the_plugins_are(cx, &pair, the_same_in_name("lister2", "b"));
+    assert!(standing(cx, &pair.chat_one).is_empty(), "the preview of the plugin that went was taken down: {:?}", standing(cx, &pair.chat_one));
+    assert!(put_away(cx, &pair.first, ALPHA) >= 1, "and the Thread says so: {:?}", notes(cx, &pair.first, ALPHA));
+    assert!(names(cx, pair.handle_one, "chat-plugin-act-").is_empty(), "no button of the preview is on the screen: {:?}", names(cx, pair.handle_one, "chat-plugin-act-"));
+    assert!(!cancel(cx, pair.handle_one, &pair.chat_one), "Cancel finds no preview");
+    windows_list_alone(cx, pair.handle_one, "after the plugin of the list was replaced");
+    assert!(icons(cx, pair.handle_one).is_empty(), "the window's own rows carry no icon of anybody's, though both add-ons run");
+    assert_eq!(standing(cx, &pair.chat_two), [waiting("b", asked_two)], "the asking of the second provider stands, though its rewrite says the very same words");
+    assert_eq!(put_away(cx, &pair.elsewhere, LEFT), 0, "nothing is said where the plugin that went had nothing out: {:?}", notes(cx, &pair.elsewhere, LEFT));
+    assert_eq!(rewrites_by(cx, &pair.first), ["b", "lister2"], "the second provider and the replacement have their rewrite in the menu of the first window");
+    let labels = rewrite_labels(cx, &pair.first);
+    assert_eq!(labels[0].1, labels[1].1, "and the two lines say the very same words: {labels:?}");
+    assert_eq!(field_words(cx, &pair.chat_one), field_of(WORDS_ONE), "the words and the selection in the first draft are as they were");
+    all_stand(cx, &pair, &along, "after the plugin of the list was replaced");
+    assert_eq!(asked_since(&pair.inbox_one) + asked_since(&pair.inbox_two), 0, "the replacement of the plugin of the list asks nobody for anything");
+
+    // The line of the plugin that went is picked in the menu that stood open, and so is a press on it: neither calls any plugin, and neither is taken for the line of `lister2`, whose words are the very same.
+    let refused = pick_rewrite_line(cx, &pair.first, ALPHA, "lister", &old_lister, &pair.inbox_one);
+    assert!(refused.is_empty(), "no plugin's code is called for the line of the plugin that went: {} calls", refused.len());
+    let pressed = press_rewrite(cx, &pair.first, ALPHA, "lister", &pair.inbox_one);
+    assert!(pressed.is_empty(), "a press on the line of the plugin that went finds no such line: {} calls", pressed.len());
+    assert!(standing(cx, &pair.chat_one).is_empty(), "and nothing waits for either: {:?}", standing(cx, &pair.chat_one));
+    assert_eq!(field_words(cx, &pair.chat_one), field_of(WORDS_ONE), "the words and the selection are as they were");
+
+    // The line of `lister2` calls `lister2` alone. Its answer makes its preview, a yes writes it over the selected words and nothing else, and one Undo gives the draft back as the person left it.
+    let pressed = press_rewrite(cx, &pair.first, ALPHA, "lister2", &pair.inbox_one);
+    assert_eq!(pressed.len(), 1, "`lister2` is called once, for its own line: {} calls", pressed.len());
+    assert_eq!(standing(cx, &pair.chat_one), [waiting("lister2", pressed[0])], "and it is that plugin that the first window waits for");
+    answer_act(cx, pair.handle_one, &pair.first, pressed[0], "NOBODY");
+    let preview = standing(cx, &pair.chat_one);
+    assert!(holds_preview_of(&preview, "lister2"), "the answer of `lister2` makes its preview: {preview:?}");
+    assert!(preview_is_on_the_screen(cx, pair.handle_one), "and it is on the screen of the first window");
+    assert_eq!(field_words(cx, &pair.chat_one), field_of(WORDS_ONE), "nothing is written before a yes, and the words are still selected");
+    press_card(cx, pair.handle_one, "chat-plugin-act-go");
+    assert_eq!(field_words(cx, &pair.chat_one).0, "words NOBODY sent, first window", "the yes wrote the words over the selected ones");
+    assert_eq!(field_words(cx, &pair.chat_two), field_of(WORDS_TWO), "the second draft was not part of it");
+    all_stand(cx, &pair, &along, "after the yes");
+    press_card(cx, pair.handle_one, "chat-plugin-act-undo");
+    assert_eq!(field_words(cx, &pair.chat_one), field_of(WORDS_ONE), "one Undo gave the draft and the selection back");
+    assert!(standing(cx, &pair.chat_one).is_empty(), "and nothing more can be taken back: {:?}", standing(cx, &pair.chat_one));
+
+    // The asking of the second provider stood through all of it: its answer makes its preview, a yes writes it over the selected words of the second draft, and one Undo gives the draft back.
+    answer_act(cx, pair.handle_two, &pair.elsewhere, asked_two, "NOBODY");
+    assert!(holds_preview_of(&standing(cx, &pair.chat_two), "b"), "the answer of the second provider makes its preview: {:?}", standing(cx, &pair.chat_two));
+    press_card(cx, pair.handle_two, "chat-plugin-act-go");
+    assert_eq!(field_words(cx, &pair.chat_two).0, "words NOBODY sent, second window", "the yes wrote the words over the selected ones");
+    press_card(cx, pair.handle_two, "chat-plugin-act-undo");
+    assert_eq!(field_words(cx, &pair.chat_two), field_of(WORDS_TWO), "one Undo gave the draft and the selection back");
+    assert_eq!(field_words(cx, &pair.chat_one), field_of(WORDS_ONE), "and the first draft was not part of it");
     all_stand(cx, &pair, &along, "at the end");
 }
