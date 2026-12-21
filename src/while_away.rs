@@ -375,9 +375,15 @@ mod tests {
         let early = asking(5, "5:5#1", "rm", 0);
         let away = list(&[done_old, done_new, failed, late, early], &options());
         assert_eq!(panes(&away), [5, 4, 3, 2, 1], "the queue's order for the questions, then failures, then the finished ones newest first");
-        assert_eq!(away.items[0].row.chip(), "Needs you");
-        assert_eq!(away.items[2].row.chip(), "Failed");
-        assert_eq!(away.items[3].row.chip(), "Done");
+        // The shared run label can say “Said” for a completed reply. Check what all five cards do.
+        let states: Vec<_> = away.items.iter().map(|item| (item.row.status, item.row.look(), item.asks())).collect();
+        assert_eq!(states, [
+            (Status::NeedsYou, Look::Waiting, true),
+            (Status::NeedsYou, Look::Waiting, true),
+            (Status::Failed, Look::Error, false),
+            (Status::Done, Look::Done, false),
+            (Status::Done, Look::Done, false),
+        ]);
     }
 
     #[test]
