@@ -167,6 +167,11 @@ mod start_on_tests;
 // What the settings are told when a computer is closed, and when it is only let go of to be opened again.
 #[cfg(all(test, feature = "offscreen"))]
 mod computer_closed_tests;
+// What a reconnect keeps of the computer that it lets go of: its port forwards and the layout of its tabs, for the same computer and no other.
+mod reconnect;
+// A reconnect over a stand-in for ssh: the forwards stay visible and are not made twice, the sending that was on its way is ended once, a host that has the name now inherits nothing, and a failure is mended by trying again.
+#[cfg(all(test, feature = "offscreen"))]
+mod reconnect_keeps_tests;
 // What a connection that comes late does: it is for the Computer of its name, it does not take the front, and it opens nothing for a Computer that was closed meanwhile.
 #[cfg(all(test, feature = "offscreen"))]
 mod late_answers_tests;
@@ -420,6 +425,14 @@ fn way_back() -> Option<Reopen> {
     Some(std::rc::Rc::new(move || crate::mac_install::open_again(&programs, &app)))
 }
 
+/// How a computer is reached: ssh is asked, and what answers comes back, or why nothing did. A function, so that a test puts its own and nothing ever starts ssh.
+type Reach = fn(&MachineConfig, &crate::ssh_ask::Hub) -> std::io::Result<Held>;
+
+/// Reaches a computer over ssh as its entry in the file says: what ssh asks on the way is put to the window that the hub belongs to.
+fn reach_by_ssh(spec: &MachineConfig, questions: &crate::ssh_ask::Hub) -> std::io::Result<Held> {
+    Session::remote(spec, Some(questions)).map(Held::new)
+}
+
 /// What one machine is doing.
 enum Slot {
     /// ssh is being asked for a connection.
@@ -467,6 +480,8 @@ pub struct Shell {
     restore_front: Option<String>,
     /// The files that are being sent to each computer, which letting go of the computer ends (`close_machine`).
     sendings: crate::transfer::Sendings,
+    /// How a computer is reached (`reach_by_ssh`).
+    reach: Reach,
     focus: FocusHandle,
     /// The system's number for the window, which the `shot` step hands to the program that takes a screen's picture of it. Windows has no such
     /// program (its `shot` is the offscreen build's own picture), so nothing there reads it and the field is not there (`dead_rules`: what one system reads
@@ -819,6 +834,7 @@ impl Shell {
             active: 0,
             restore_front: state.machine.clone(),
             sendings: Default::default(),
+            reach: reach_by_ssh,
             focus: cx.focus_handle(),
             #[cfg(not(windows))]
             window_number,
@@ -1063,11 +1079,9 @@ impl Shell {
     fn connect(&mut self, spec: MachineConfig, window: &Window, cx: &mut Context<Self>) -> Task<()> {
         let name = spec.name.clone();
         let questions = self.questions.clone();
+        let reach = self.reach;
         cx.spawn_in(window, async move |this, cx| {
-            let outcome = cx
-                .background_executor()
-                .spawn(async move { Session::remote(&spec, Some(&questions)).map(Held::new) })
-                .await;
+            let outcome = cx.background_executor().spawn(async move { reach(&spec, &questions) }).await;
             let _ = this.update_in(cx, |this, window, cx| this.connected(&name, outcome, window, cx));
         })
     }
@@ -1167,19 +1181,22 @@ impl Shell {
         cx.notify();
     }
 
-    /// The forwards of each computer that is open are made, and those of the others are not.
+    /// The forwards of each computer that is open are made, and those of a computer that the file no longer has are ended. A computer that is in the file and is not open (it is being reached again
+    /// after `reconnect_machine`, or could not be) is left as it is: its forwards are connections of their own, and the ones that are up stay up while a person signs in or tries again.
     fn sync_forwards(&self) {
         for machine in self.list.iter().filter(|machine| machine.spec.is_some()) {
             let open = matches!(machine.slot, Slot::Ready { .. });
             match self.config.machines.iter().find(|spec| spec.name == machine.name) {
                 Some(spec) if open => crate::forward::sync(spec, &self.config.forwards),
-                _ => crate::forward::stop_machine(&machine.name),
+                Some(_) => {}
+                None => crate::forward::stop_machine(&machine.name),
             }
         }
     }
 
     /// The connection to a computer that is open is made again, to use what was just put there. What runs there is not
-    /// ended: the window lets go of it and takes it up again.
+    /// ended: the window lets go of it and takes it up again. What was on its way to it is ended and not sent again, and what the computer kept is kept for the same computer only (`reconnect.rs`):
+    /// its port forwards stay as they are and its layout comes back with its Threads; a host that has the name now holds neither.
     fn reconnect_machine(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.list.iter().position(|machine| machine.name == name) else {
             // Nothing is open under that name, so there is nothing to let go of: the row that asked is told, and does not wait for a connection that no one makes.
@@ -1187,7 +1204,7 @@ impl Shell {
             return;
         };
         let was_front = self.active == ix;
-        self.drop_machine(ix, window, cx);
+        self.let_go_to_reconnect(ix, window, cx);
         self.open_machine(name, was_front, window, cx);
         // A computer that is not in the list again was not opened (it left the file while it was open): no connection will end for the row to wait for.
         if !self.list.iter().any(|machine| machine.name == name) {
@@ -1295,11 +1312,19 @@ impl Shell {
     /// What `close_machine` does to the window, without telling the settings: for a computer that is opened again at once (`reconnect_machine`, `machine_renamed`), whose end is
     /// told by the connection that comes.
     fn drop_machine(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.drop_machine_keeping(ix, false, window, cx);
+    }
+
+    /// `drop_machine`, leaving the port forwards of the computer as they are when `keep_forwards`: a computer that is opened again at once and is still the same one (`reconnect_machine`) has connections
+    /// of its own that need nothing of the new session, and ending them would close a port that is being used and make none of the ones that were made on demand again.
+    fn drop_machine_keeping(&mut self, ix: usize, keep_forwards: bool, window: &mut Window, cx: &mut Context<Self>) {
         if ix == 0 || ix >= self.list.len() {
             return;
         }
         let machine = self.list.remove(ix);
-        crate::forward::stop_machine(&machine.name);
+        if !keep_forwards {
+            crate::forward::stop_machine(&machine.name);
+        }
         self.sendings.end(&machine.name);
         self.questions.cancel(&machine.name);
         if let Slot::Ready { workspace, .. } = &machine.slot {

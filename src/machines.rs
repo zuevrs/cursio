@@ -493,7 +493,7 @@ impl Machines {
             return;
         }
         let removed = self.chips.remove(ix);
-        crate::forward::stop_machine(removed.name.as_ref());
+        // What happens to the port forwards of the computer is the window's to say (`Shell::drop_machine_keeping`): one that is opened again at once keeps them.
         self.tabs.remove(removed.name.as_ref());
         self.folded.retain(|folded| *folded != removed.name);
         self.by_hand.retain(|held| *held != removed.name);
