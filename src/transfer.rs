@@ -1161,6 +1161,12 @@ mod guard_tests;
 #[path = "transfer_lost_answer_tests.rs"]
 mod lost_answer_tests;
 
+/// A send that is cut off just after the far end put the file in place, when the place changes before it is looked at again: the far end is in memory, so this runs on every system. What the place holds
+/// is kept as it is, the far end is read back to show that the file was given to it once, and what is told of the send is what the look found there.
+#[cfg(test)]
+#[path = "transfer_after_rename_tests.rs"]
+mod after_rename_tests;
+
 /// A move that is cut off after some of its bytes, or that the person ends part way, and the second try that follows: the file that was at the place is as it was, nothing of the new one is under its
 /// name or beside it, and the second try is held to what is at the place then.
 #[cfg(all(test, unix))]
