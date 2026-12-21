@@ -11,7 +11,7 @@
 //! No test here pins a word: what a sentence says is asked of the code that makes it (`apply::lost_words`), and the tests say which sentence a case is told in, with which cause.
 
 use super::apply::{self, Fault, Stuck};
-use crate::i18n::{self, Lang};
+use crate::i18n::Lang;
 
 /// Why a record could not be taken away, as a person is told: one cause for every test below.
 const WHY: &str = "another program is using it";
@@ -86,11 +86,11 @@ fn what_a_refused_transfer_says_of_the_way_back_of_the_one_before_it_is_in_the_w
     ];
     for (stuck, causes) in all {
         let english = {
-            let _speaking = i18n::forced::speak(Lang::En);
+            let _speaking = crate::testkit::i18n::forced::speak(Lang::En);
             stuck.words()
         };
         let russian = {
-            let _speaking = i18n::forced::speak(Lang::Ru);
+            let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
             stuck.words()
         };
         assert!(cyrillic(&russian) && russian != english, "{stuck:?}: a window that speaks Russian is not told it in English: {russian}");
