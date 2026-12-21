@@ -1300,3 +1300,5 @@ mod sheet_marks;
 mod call_gear;
 // A command that was listed under the last row when the Thread is told again in parts: it is listed again as the telling ends with the time it was first seen, a command of another turn, session or agent is counted from when it is told, and Back gives the keyboard to the bar of the find (`command_retell.rs`).
 mod command_retell;
+// An input method over a draft that holds marks and pictures and over a queued message that was taken back: the exact words of every step, the chips whole, Undo, and a send that the link did not take (`compose_recall_retry.rs`).
+mod compose_recall_retry;

@@ -469,6 +469,9 @@ impl ChatView {
     /// A message that placed pictures in its words (`[Attachment 1]`) comes back with each picture as a chip in its place (`inline_media::back_to_draft`), as one that is taken back alone does
     /// (`queue_edit`): the labels count the files of their own message, so two messages that each name `[Attachment 1]` are two chips, and what the field says to the agent counts them from the
     /// first to the last (`inline_media::said`) and does not have two files under one label.
+    ///
+    /// Letters that an input method has marked in the field stay in it as the letters they are, as they do where the system lets go of a composition: the caret of a composition is the end of its
+    /// letters, so the words would be written after them and not in front of what is written.
     pub(crate) fn take_back_waiting(&mut self, waiting: &[(String, Vec<String>)], window: &mut Window, cx: &mut Context<Self>) {
         let (words, places) = merged_waiting(waiting);
         if !words.is_empty() {
@@ -479,6 +482,7 @@ impl ChatView {
             let front = if blank { words } else { format!("{words}\n\n") };
             if places.is_empty() {
                 self.composer.update(cx, |input, cx| {
+                    input.unmark_text(window, cx);
                     input.set_selected_range(0..0, cx);
                     input.insert(front, window, cx);
                     let end = input.value().len();
@@ -953,9 +957,14 @@ impl ChatView {
     }
 
     /// Whether the input method has letters marked in the field, as the field last told of a step (`composing`): every step of a composition draws the field again, and the end of one
-    /// that the system lets go of does not.
+    /// that the system lets go of does not. A composition that was cancelled over words that were selected tells nobody either, and the words that its letters took are gone: where that leaves
+    /// the field empty or not against what the Thread took it for, it is read as the change it is (`composer_changed`), as Escape stops a turn over an empty field and not over words.
     pub(super) fn composing_follows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.composing.set(self.composer.update(cx, |input, cx| input.marked_text_range(window, cx)).is_some());
+        let marked = self.composer.update(cx, |input, cx| input.marked_text_range(window, cx)).is_some();
+        let was = self.composing.replace(marked);
+        if was && !marked && self.composer.read(cx).value().trim().is_empty() != self.empty {
+            self.composer_changed(window, cx);
+        }
     }
 
     /// A composition that the system let go of (`unmarkText`: a switch of input source, a click away) leaves its letters in the field and tells nobody, so that the field would be
