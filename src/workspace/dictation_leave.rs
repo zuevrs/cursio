@@ -65,6 +65,15 @@ impl Workspace {
             .collect()
     }
 
+    /// The words that the panes of this window keep, as drafts of `window` that a restart tells one from another (`restart_drafts`): the words of one pane are one draft.
+    pub(super) fn kept_drafts(&self, window: u64, cx: &App, out: &mut crate::restart_drafts::Drafts) {
+        let here: Vec<PaneId> = self.panes.keys().copied().collect();
+        for kept in self.kept_words_in(&here, cx) {
+            let key = format!("{}/{}", kept.machine.as_deref().unwrap_or_default(), kept.pane);
+            out.add(crate::restart_drafts::Draft::new(crate::restart_drafts::Kind::Kept, window, key, &kept.words));
+        }
+    }
+
     /// The words that any pane of this window keeps, and those of the windows that hold an agent taken out of it: they are held by those windows alone and end with them.
     pub(crate) fn kept_words_everywhere(&self, cx: &App) -> Vec<KeptWords> {
         let here: Vec<PaneId> = self.panes.keys().copied().collect();

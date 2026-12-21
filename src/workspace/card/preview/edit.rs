@@ -209,6 +209,13 @@ impl Card {
         open.into_iter().chain(put_away).collect()
     }
 
+    /// The same files as `unsaved_paths`, in the same order, each with the words that its text holds now: a restart compares them with the words that the person confirmed to let go.
+    pub(in crate::workspace) fn unsaved_words(&self, cx: &gpui_kit::App) -> Vec<(PathBuf, String)> {
+        let open = self.preview.as_ref().and_then(|preview| preview.edit.as_ref().filter(|edit| edit.dirty).map(|edit| (preview.path.clone(), edit.field.read(cx).value().to_string())));
+        let put_away = self.drafts.0.iter().filter(|(_, edit)| edit.dirty).map(|(path, edit)| (path.clone(), edit.field.read(cx).value().to_string()));
+        open.into_iter().chain(put_away).collect()
+    }
+
     /// The texts that were changed and not saved are let go, because the person said so (`Workspace::ask_before_dropping_texts`): the file that is open is read as before, and the ones
     /// that were put away are forgotten.
     pub(in crate::workspace) fn give_up_texts(&mut self) {

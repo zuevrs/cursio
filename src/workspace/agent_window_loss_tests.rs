@@ -71,6 +71,40 @@ fn the_text_not_saved_in_a_window_of_an_agent_is_counted_with_that_of_the_first_
     assert_eq!(cx.update(|cx| first.read(cx).unsaved_texts_everywhere(cx)), 0);
 }
 
+/// What the person confirmed for the restart of an update is compared with what stands right before the app exits, draft by draft and in every window that the quit ends (`restart_drafts`): comments of
+/// the window of an agent that stand as they were confirmed are no news, and a comment written over there at the same count, a text that came there after the yes, and a comment more are.
+#[gpui_kit::test]
+fn a_draft_that_changed_or_came_in_the_window_of_an_agent_after_the_yes_is_news_and_one_that_stands_as_confirmed_is_not(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = a_first_window(cx);
+    let (agent_handle, agent) = taken_out(cx, handle, &first, 7, a_conversation());
+    agent.update(cx, |ws, _| ws.review_for_test(PathBuf::from("/some/project"), 2, 0));
+    let confirmed = cx.update(|cx| first.read(cx).restart_drafts(cx));
+    assert!(!cx.update(|cx| first.read(cx).restart_drafts(cx).is_new_since(&confirmed)), "the comments of the window of the agent stand as they were confirmed");
+    // The words of one of them are written over: there are as many as there were, and one of them says something else.
+    agent.update(cx, |ws, _| ws.files.card.review.as_mut().expect("the review is there").comments[0].rewrite("words 0, and more".to_string()));
+    assert_eq!(cx.update(|cx| first.read(cx).comments_waiting_everywhere(cx)), 2, "as many comments as were confirmed");
+    assert!(cx.update(|cx| first.read(cx).restart_drafts(cx).is_new_since(&confirmed)), "words that were written over in the window of the agent are not covered by the yes");
+    // The yes is said again for what stands. A comment comes in the window of the agent, and goes again; then a text comes there.
+    let confirmed = cx.update(|cx| first.read(cx).restart_drafts(cx));
+    agent.update(cx, |ws, _| {
+        let review = ws.files.card.review.as_mut().expect("the review is there");
+        let one_more = review.comments[1].clone();
+        review.comments.push(one_more);
+    });
+    assert!(cx.update(|cx| first.read(cx).restart_drafts(cx).is_new_since(&confirmed)), "a comment more in the window of the agent is news");
+    agent.update(cx, |ws, _| {
+        ws.files.card.review.as_mut().expect("the review is there").comments.pop();
+    });
+    assert!(!cx.update(|cx| first.read(cx).restart_drafts(cx).is_new_since(&confirmed)), "the comments are as they were confirmed again");
+    agent_handle.update(cx, |_, window, cx| agent.update(cx, |ws, cx| ws.unsaved_text_for_test(Path::new("notes.txt"), window, cx))).expect("the window is open");
+    let with_the_text = cx.update(|cx| first.read(cx).restart_drafts(cx));
+    assert!(with_the_text.is_new_since(&confirmed), "a text that came to the window of the agent after the yes is news");
+    // The text is let go and the comments are put on a prompt: less to lose is no news.
+    first.update(cx, |ws, cx| ws.texts_given_up(cx));
+    agent.update(cx, |ws, _| ws.review_for_test(PathBuf::from("/some/project"), 0, 2));
+    assert!(!cx.update(|cx| first.read(cx).restart_drafts(cx).is_new_since(&with_the_text)), "what went away since the yes is no news");
+}
+
 #[gpui_kit::test]
 fn the_restart_for_an_update_waits_for_an_agent_that_works_in_a_window_of_its_own_and_for_comments_written_there(cx: &mut TestAppContext) {
     let (_guard, handle, first) = a_first_window(cx);

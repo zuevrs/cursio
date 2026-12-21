@@ -23,6 +23,9 @@
 //! opens the page of the release. The steps that differ (the file is a zip opened into a folder, or a dmg opened and its app copied out; the pointer is written, or the app is exchanged; the small program of the
 //! setup is started, or a helper opens the app once this window has ended) are in `win_install::beside` and `mac_install`; the card, the phases and the language of the panes are one.
 
+mod drafts;
+#[cfg(all(test, feature = "offscreen"))]
+mod drafts_tests;
 mod impact;
 #[cfg(test)]
 mod impact_tests;
@@ -201,13 +204,16 @@ pub(super) struct Inside {
     /// What the restart ended, as the person was last shown it (`impact`): by the question that the card asked, or, for a restart that ends the panes, by the sentence of the card itself. A press goes on
     /// only while what would end now is all in it, and is asked again where it is not.
     pub(super) shown: Option<crate::restart_impact::Impact>,
+    /// The words that only the windows hold, as they stood when the person had said yes to every question that the press asked about them (`drafts`): the last look before the app exits compares what
+    /// stands then with them, draft by draft. None while no press has been answered.
+    pub(super) confirmed: Option<crate::restart_drafts::Drafts>,
     /// The language of the new build, once it is there: where a restart that was stopped at its last look goes back to.
     readied: Option<Language>,
 }
 
 impl Inside {
     pub(super) fn new(version: &str, phase: Phase) -> Inside {
-        Inside { version: version.to_string(), phase, task: None, look: None, by_hand: false, asked: None, shown: None, readied: None }
+        Inside { version: version.to_string(), phase, task: None, look: None, by_hand: false, asked: None, shown: None, confirmed: None, readied: None }
     }
 
     /// Whether the card offers the page of the release as a second way: the update has stopped, and on a failure that a download by hand can help.
@@ -479,7 +485,7 @@ impl Workspace {
     /// with what was shown, so a Thread that began since asks again whatever the count. This comes before anything is moved: the new app is put in place of this one and the helper that opens it is started in
     /// ways that a quit that is refused afterwards cannot take back. Review comments that no prompt has taken are asked about after that, in the window's own words for them
     /// (`ask_before_dropping_comments`), as a quit asks; the words of a spoken call that were not sent come after them (`restart_waits_for_call`), and the words that a dictation kept for the person
-    /// to put in come last (`restart_waits_for_kept`).
+    /// to put in come last (`restart_waits_for_kept`). Once all of them are answered, the words that stand are written down as what the person confirmed (`Inside::confirmed`).
     fn update_inside_may_leave(&mut self, end_panes: bool, cx: &mut Context<Self>) -> bool {
         let impact = self.restart_impact(end_panes, cx);
         let now = crate::widgets::clock_elapsed();
@@ -489,6 +495,8 @@ impl Workspace {
         let yes_to_the_program = if step.leave == Leave::Go { step.kept } else { None };
         inside.asked = step.asked;
         inside.shown = step.shown;
+        // What an earlier press confirmed was for that press: a press that is not answered yet confirms nothing.
+        inside.confirmed = None;
         match step.leave {
             Leave::Go => {
                 // The comments are kept by this window alone, and the quit that comes of this restart is told nothing (`update_is_leaving`), so the press that begins it is where they are asked about. The yes
@@ -503,6 +511,8 @@ impl Workspace {
                     && !self.restart_waits_for_call(cx)
                     && !self.restart_waits_for_kept(cx)
                 {
+                    // Every question is answered: the words that stand now are what the person said yes to, and the last look before the app exits compares what stands then with them (`update_boundary_holds`).
+                    self.update_drafts_confirmed(cx);
                     return true;
                 }
                 if let Some(inside) = self.update.inside.as_mut() {

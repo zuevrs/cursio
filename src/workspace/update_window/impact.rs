@@ -110,31 +110,33 @@ impl Workspace {
     }
 
     /// The last look before the restart ends or starts anything (`update_inside_go`): whether what would end now is all that the person was shown. Where it is not, what is shown is made what ends now, so
-    /// that the card says it when it asks again (`update_asks_again`). Text that was changed and not saved is held by the windows alone and goes with a quit that asks nothing: the press asked about the
-    /// text that was there and its yes let it go (`texts_given_up`), and the start that nobody pressed for waited for there to be none, so any that is there now came after, and the restart is
-    /// stopped for the press that asks about it. Review comments are not looked at here: the yes to their question leaves them in the window until it quits (`comments_given_up` takes their files).
+    /// that the card says it when it asks again (`update_asks_again`). The words that only the windows hold (text that was changed and not saved, review comments, the words of a call that were not sent,
+    /// the words that a dictation kept) go with a quit that asks nothing, and the person's yes was for those that stood when it was said (`Inside::confirmed`): what stands now is compared with them
+    /// draft by draft and not by count (`restart_drafts`), in this window and in the windows of the agents that were taken out of it. A draft that came since, words that were written over at the same
+    /// count and a draft of another window are not covered by the yes, and the restart is stopped for the press that asks about them; a comment that was confirmed and stands as it was is no reason to
+    /// stop (the yes leaves it in the window until it quits: `comments_given_up` takes only its files), and neither is a draft that went away.
     pub(super) fn update_boundary_holds(&mut self, end_panes: bool, cx: &gpui_kit::App) -> bool {
-        if self.unsaved_texts_everywhere(cx) > 0 {
-            return false;
-        }
+        let drafts_are_news = self.update_drafts_new(cx);
         let impact = self.restart_impact(end_panes, cx);
         let Some(inside) = self.update.inside.as_mut() else { return false };
-        if restart_impact::told(inside.shown.as_ref(), &impact) == Told::More {
+        let more_ends = restart_impact::told(inside.shown.as_ref(), &impact) == Told::More;
+        if more_ends {
             inside.shown = Some(impact);
-            return false;
         }
-        true
+        !(drafts_are_news || more_ends)
     }
 
-    /// The restart that was about to begin is stopped at its last look because more would end than the person was shown: the card is at its button again, with what ends now in its words, and the next press
-    /// is the answer to them. Nothing was ended and no program was started.
+    /// The restart that was about to begin is stopped at its last look because more would end than the person was shown, or because words that only the windows hold were not part of the yes: the card is at
+    /// its button again, with what ends now in its words where something does, and the next press is the answer to them (or asks about those words afresh). Nothing was ended and no program was started.
     pub(super) fn update_asks_again(&mut self, end_panes: bool, cx: &mut Context<Self>) {
         let now = crate::widgets::clock_elapsed();
         if let Some(inside) = self.update.inside.as_mut()
             && let Some(language) = inside.readied
         {
             inside.phase = Phase::Ready(language);
-            inside.asked = (!end_panes).then_some(now);
+            // The card asks about what the restart ends (a program of the quick terminal, a Thread) only where something would: a restart that was stopped for the words that only the windows hold has no
+            // such question, and the next press asks about those words in the window's own words, as any press does.
+            inside.asked = (!end_panes && inside.shown.as_ref().is_some_and(|shown| !shown.is_nothing())).then_some(now);
         }
         self.update.when_idle = None;
         self.update_inside_show();

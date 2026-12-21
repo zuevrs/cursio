@@ -115,6 +115,69 @@ fn a_text_changed_after_the_press_stops_the_restart_at_its_last_look_and_the_nex
     assert_eq!(images_opened(&kit), 1, "one copy, made once");
 }
 
+/// Review comments that no prompt has taken are asked about at the press, and the yes is for what they said then: words written over one of them after it, with as many comments as there were, are not
+/// covered by it. The last look stops the restart as it does for a text that came since, the old app is put back, the copy is in its stage again and nothing is started; the comments are where they
+/// were, and the press that comes next asks about them again, and the one after the time to read the question goes on from the same copy.
+#[gpui_kit::test]
+fn comments_written_over_at_the_same_count_after_the_yes_stop_the_restart_at_its_last_look_and_the_next_press_asks_again(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (kit, _guard, handle, view, quits) = ready(cx, "mac-window-refused-late-comments");
+    cx.update(|cx| view.update(cx, |ws, _| ws.review_for_test(PathBuf::from("/some/project"), 2, 0)));
+    // The first press asks about the two comments and moves nothing.
+    press_now(cx, handle, &view);
+    cx.run_until_parked();
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the comments are asked about before anything is moved");
+    left_as_it_was(&kit, &quits);
+    // The press after the time to read the question says yes: the copy begins to be put in place in the background.
+    cx.update(|cx| view.update(cx, |ws, _| ws.age_quit_confirm_for_test(Duration::from_secs(1))));
+    crate::widgets::advance_clock(READ_FOR);
+    press_now(cx, handle, &view);
+    // Before that step is heard the person writes over the words of one of the comments: there are as many as there were, and one of them says something else.
+    cx.update(|cx| view.update(cx, |ws, _| ws.files.card.review.as_mut().expect("the review is there").comments[0].rewrite("words 0, and more".to_string())));
+    assert_eq!(cx.update(|cx| view.read(cx).comments_waiting()), 2, "as many as were confirmed");
+    settle(cx, handle);
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the card is at its button again");
+    assert_eq!(cx.update(|cx| view.read(cx).comments_waiting()), 2, "and the comments are where they were");
+    assert_eq!(detail(cx, &view), Phase::Ready(Language::Same).sentence(), "the card asks about no program: none ends, and the next press asks about the comments");
+    assert_eq!(kit.version_of(&kit.app), INSTALLED, "the person has the app that ran");
+    left_as_it_was(&kit, &quits);
+    // The press that comes next asks about the comments again, and moves nothing.
+    crate::widgets::advance_clock(READ_FOR);
+    press_now(cx, handle, &view);
+    cx.run_until_parked();
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the first press asks and begins nothing");
+    left_as_it_was(&kit, &quits);
+    // The press after the time to read the question goes on from the same copy, which is not opened a second time.
+    cx.update(|cx| view.update(cx, |ws, _| ws.age_quit_confirm_for_test(Duration::from_secs(1))));
+    crate::widgets::advance_clock(READ_FOR);
+    press(cx, handle, &view);
+    assert_eq!(phase(cx, &view), Some(Phase::Leaving));
+    assert_eq!(kit.version_of(&kit.app), NEWEST);
+    assert_eq!(quits.get(), 1);
+    assert_eq!(images_opened(&kit), 1, "one copy, made once");
+}
+
+/// Review comments that the person said yes to and that stand as they were at the last look are no reason to stop the restart, though the yes leaves them in the window until it quits (it lets go of
+/// their files and nothing else): the press after the time to read the question goes on, once, with the comments still there.
+#[gpui_kit::test]
+fn comments_that_were_confirmed_and_stand_as_they_were_do_not_stop_the_restart_at_its_last_look(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (kit, _guard, handle, view, quits) = ready(cx, "mac-window-confirmed-comments");
+    cx.update(|cx| view.update(cx, |ws, _| ws.review_for_test(PathBuf::from("/some/project"), 2, 0)));
+    press_now(cx, handle, &view);
+    cx.run_until_parked();
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the comments are asked about before anything is moved");
+    left_as_it_was(&kit, &quits);
+    cx.update(|cx| view.update(cx, |ws, _| ws.age_quit_confirm_for_test(Duration::from_secs(1))));
+    crate::widgets::advance_clock(READ_FOR);
+    press(cx, handle, &view);
+    assert_eq!(phase(cx, &view), Some(Phase::Leaving), "nothing that the yes did not cover stands at the last look");
+    assert_eq!(cx.update(|cx| view.read(cx).comments_waiting()), 2, "the comments stand as the person confirmed them");
+    assert_eq!(kit.version_of(&kit.app), NEWEST);
+    assert_eq!(quits.get(), 1);
+    assert_eq!(images_opened(&kit), 1, "one copy, made once");
+}
+
 /// A copy that fails after the update was chosen (the disk is full) leaves the app that runs where it was and nothing half made in the stage or beside it, and the card says why. Where the cause is gone the
 /// press that tries again makes the copy anew (there is none that is whole to go on from): the image is opened a second time, once, and the update goes on from there and replaces the app once.
 #[gpui_kit::test]
@@ -258,6 +321,9 @@ fn a_start_that_did_not_come_up_is_not_begun_again_by_itself_and_a_press_goes_on
         ws.update.programs = programs;
         ws.update.program = Some(curl.into_os_string());
         ws.update.stopped = Some((version.to_string(), told));
+        // A restart is written down as tried before the new app is opened, and stays so while no window of that build has worked (`update_tried`): the switch leaves that version to a press, and so
+        // nothing starts it again by itself once the person's press has made the copy ready. A test's window reads none of its own, so it is said here.
+        ws.update.tried = Some(version.to_string());
         let downloaded = download::tag_for(version).unwrap();
         ws.update.learn(Record { answered: update_check::now(), newest: version.to_string(), downloaded, ..Record::default() });
         ws.update.see_download();
@@ -275,10 +341,12 @@ fn a_start_that_did_not_come_up_is_not_begun_again_by_itself_and_a_press_goes_on
     assert!(kit.lines().iter().all(|line| !line.starts_with("hdiutil ") && !line.starts_with("ditto ")), "no image was opened and nothing was copied: {:?}", kit.lines());
     assert_eq!(quits.get(), 0);
     assert!(helper_words(&kit, false).is_empty());
-    // The press of the person tries once more: the copy that waits is checked, and the next press puts it in place.
+    assert!(!cx.update(|cx| view.read(cx).update_goes_by_itself()), "the switch leaves a version that did not come up to a press");
+    // The press of the person tries once more: the copy that waits is checked, and the next press puts it in place. Nothing begins by itself meanwhile, though the window cannot be seen and nothing holds it.
     press(cx, handle, &view);
     assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)));
     assert_eq!(kit.version_of(&kit.app), INSTALLED);
+    assert_eq!(quits.get(), 0, "the copy that waits is ready, and the window stays for the next press");
     press(cx, handle, &view);
     assert_eq!(phase(cx, &view), Some(Phase::Leaving));
     assert_eq!(kit.version_of(&kit.app), NEWEST);

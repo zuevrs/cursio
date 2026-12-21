@@ -215,6 +215,9 @@ mod mac_install;
 // What a restart of the window would end, one item at a time, and whether the person was shown each of them: the card of the update is the one caller.
 #[cfg(any(feature = "gui", test))]
 mod restart_impact;
+// The words that only the windows hold and a restart would drop, told one by one with their revision, so that what the person confirmed is compared with what stands right before the app exits.
+#[cfg(any(feature = "gui", test))]
+mod restart_drafts;
 // Whether a build has had a window that worked, written down at each start before anything of the person's is loaded, and the way out that is offered for a build that never gets to one: `app::run` is the one caller.
 #[cfg(any(feature = "gui", test))]
 mod launch_record;
