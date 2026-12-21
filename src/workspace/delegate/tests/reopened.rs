@@ -4,7 +4,9 @@
 //! window of GPUI's test platform with stand-in panes; the agents that do the work are stand-ins (`Wires`), so that no agent is started, no account is read and nothing is sent anywhere.
 
 use super::*;
+use crate::assistant_memory::store::Memory;
 use crate::assistant_space::Stand;
+use crate::assistants::agent::Part;
 use crate::assistants::id::{AssistantId, BindingId};
 use crate::assistants::store::{Store, is_home};
 use crate::open_door::Said;
@@ -47,9 +49,13 @@ fn started(cx: &mut TestAppContext, tag: &str, tabs: &[(PaneId, &str)], stores: 
     let drafts = crate::testkit::scrollsave::use_test_draft_dir(&format!("handed-{tag}"));
     let (guard, handle, ws, clock) = open(cx, tabs, false);
     let wires = Arc::new(Wires::default());
+    // What its person decided for the helpers is read from a file of the test's own, so that no page or card reads the person's.
+    let decisions = crate::testkit::scratch::fresh(&format!("handed-memory-{tag}"));
+    let memory = Memory::at(crate::assistant_memory::file::place_in(&decisions)).with_clock(|| 1_000);
     cx.update(|cx| {
         ws.update(cx, |ws, _| {
             ws.assistants.store = stores.people.clone();
+            ws.assistants.notes.memory = memory;
             ws.delegate.stores = stores.clone();
             ws.delegate.doors = Some(wires.clone());
             ws.delegate.health = Some(health("codex", signed_in()));
@@ -269,8 +275,9 @@ fn a_helper_with_no_project_has_the_result_of_work_it_handed_out_once_in_the_sam
     assert!(run.wires.begun().is_empty() && run.wires.told().is_empty(), "nothing was begun or told through the new doors: {:?} {:?}", run.wires.begun(), run.wires.told());
     assert_eq!(stores.tasks.read().all().len(), 1, "no second task was made");
     assert_eq!(task_in(&stores, &op).delivery, kept.delivery, "what the records say of the delivery is what it was");
-    let ties = stores.people.read().get(&id).map(|one| one.bindings.iter().filter(|tie| tie.is_active()).count());
-    assert_eq!(ties, Some(1), "and no other conversation was tied to her");
+    // The second agent's Thread is tied to her as the one that does her work (`Part::Works`); the conversation that she talks in is one.
+    let ties = stores.people.read().get(&id).map(|one| one.bindings.iter().filter(|tie| tie.is_active() && tie.part == Part::Talks).count());
+    assert_eq!(ties, Some(1), "and no other conversation was tied to her to talk in");
     with(cx, run.handle, &run.ws, |ws, _, cx| ws.delegate_row_for_test(&op, cx)).expect("the same notice is the same row");
     assert_eq!(results_in(cx, &run, pane).len(), 1, "a notice that comes late adds no row");
 
