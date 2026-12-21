@@ -18,6 +18,8 @@ use crate::testkit::steps;
 use crate::wire::AgentState;
 use gpui_kit::TestAppContext;
 
+mod send_tests;
+
 // Numbers that no other test gives a pane: what the window knows of what an agent does is kept for each pane number for the whole run.
 const SOURCE: PaneId = 7741;
 const MIRA: PaneId = 7742;
