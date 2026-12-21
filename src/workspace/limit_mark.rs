@@ -25,13 +25,36 @@ pub(crate) fn words_since(said: &str, now: i64, age: u64) -> Option<String> {
         return None;
     }
     let stopped = now.saturating_sub(i64::try_from(age / 60 * 60).unwrap_or(i64::MAX));
-    let resets = limit_resume::reset_of(said, None, stopped).filter(|at| *at > now);
-    Some(match (resets, accounts::model_limit_of(said)) {
+    words_until(said, now, limit_resume::reset_of(said, None, stopped))
+}
+
+/// The words of a limit whose reset is at `resets` (Unix seconds) when that is known: `Limit · back in 2h` while it is ahead of `now`, and `Limit` where it is not known or is by (nothing is promised then). The one
+/// place the words are made, for a reset that was read from the words (`words_since`) and for one that the window kept (`words_of`).
+pub(crate) fn words_until(said: &str, now: i64, resets: Option<i64>) -> Option<String> {
+    if !accounts::is_rate_limit_error(said) {
+        return None;
+    }
+    Some(match (resets.filter(|at| *at > now), accounts::model_limit_of(said)) {
         (Some(at), None) => tr_f!("Limit \u{b7} back in {}", crate::elapsed::span_fine(at - now)),
         (Some(at), Some(model)) => tr_f!("{model} limit \u{b7} back in {wait}", model = model, wait = crate::elapsed::span_fine(at - now)),
         (None, None) => tr!("Limit").to_string(),
         (None, Some(model)) => tr_f!("{model} limit", model = model),
     })
+}
+
+/// `words_since` for a pane that the window may have found at its stop (`rail::limit_found`): one that was found there when the window took it up (Cursio was started again) has been at its stop for a time that
+/// nothing here knows, and `age` is only how long the window has known it, so nothing is counted from it. Where the window kept when that Thread's limit resets (`LimitWait::resets_at`, of the Thread of the
+/// pane and of no other) the words say how long that is away; where it kept nothing they say `Limit` and promise no time. A pane that was not found at its stop is counted from it as `words_since` does.
+pub(crate) fn words_of(said: &str, now: i64, age: u64, found: Option<crate::rail::LimitFound>) -> Option<String> {
+    match found {
+        Some(found) => words_until(said, now, found.resets_at),
+        None => words_since(said, now, age),
+    }
+}
+
+/// `words_of` for the agent of a row or a card: what it said, how long it has been so and what the window knows of the limit it was found at (`rail::limit_found`, set when the window looked at its panes).
+pub(crate) fn words_for(agent: &crate::rail::Agent, now: i64) -> Option<String> {
+    agent.message.as_deref().and_then(|said| words_of(said, now, agent.for_secs, crate::rail::limit_found(&agent.key)))
 }
 
 #[cfg(test)]
@@ -147,6 +170,38 @@ mod tests {
         // A minute after it struck, and a day after, the 10am that the words meant is by: the row does not say tomorrow's 10am, which the same words read from the clock of the frame would be.
         assert_eq!(words_since(said, NOW + 7_260, 7_260).as_deref(), Some("Limit"));
         assert_eq!(words_since(said, NOW + 86_400, 86_400).as_deref(), Some("Limit"));
+    }
+
+    #[test]
+    fn a_reset_that_the_window_kept_is_counted_to_and_the_words_of_the_stop_are_not_read_again() {
+        let said = "Rate limit reached. Try again in 2h";
+        // The kept time is the reset: ninety minutes on, whatever the words say. The same words with no time kept say no time.
+        assert_eq!(words_until(said, NOW, Some(NOW + 5_400)).as_deref(), Some("Limit \u{b7} back in 1h 30m"));
+        assert_eq!(words_until(said, NOW, None).as_deref(), Some("Limit"));
+        // At the second it resets, and after it, nothing is promised.
+        assert_eq!(words_until(said, NOW, Some(NOW)).as_deref(), Some("Limit"));
+        assert_eq!(words_until(said, NOW, Some(NOW - 60)).as_deref(), Some("Limit"));
+        // A limit of one model names it, with the time or without.
+        let opus = "You've hit your Opus limit";
+        assert_eq!(words_until(opus, NOW, Some(NOW + 600)).as_deref(), Some("Opus limit \u{b7} back in 10m"));
+        assert_eq!(words_until(opus, NOW, None).as_deref(), Some("Opus limit"));
+        // What is no limit has no words of one, whatever time is kept.
+        assert_eq!(words_until("Connection refused", NOW, Some(NOW + 600)), None);
+    }
+
+    #[test]
+    fn a_pane_found_at_its_stop_says_what_was_kept_and_one_that_was_not_is_counted_from_its_stop() {
+        use crate::rail::LimitFound;
+        let said = "Rate limit reached. Try again in 2h";
+        let found = |resets_at| Some(LimitFound { resets_at });
+        // Found at its stop: its age is the window's own (it begins when the pane is taken up), so it is not read, however long it is. The kept time is what is said, and with none kept no time is.
+        assert_eq!(words_of(said, NOW, 3_600, found(Some(NOW + 600))).as_deref(), Some("Limit \u{b7} back in 10m"));
+        assert_eq!(words_of(said, NOW, 3_600, found(None)).as_deref(), Some("Limit"));
+        assert_eq!(words_of(said, NOW, 0, found(None)).as_deref(), Some("Limit"), "not the two hours of the words, counted from the moment it was found");
+        // Not found: the age is the stop's own and the words are read from it, as `words_since` does.
+        assert_eq!(words_of(said, NOW, 3_600, None), words_since(said, NOW, 3_600));
+        assert_eq!(words_of(said, NOW, 3_600, None).as_deref(), Some("Limit \u{b7} back in 1h"));
+        assert_eq!(words_of("Connection refused", NOW, 0, found(Some(NOW + 600))), None);
     }
 
     #[test]

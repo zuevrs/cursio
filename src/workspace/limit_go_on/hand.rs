@@ -111,10 +111,19 @@ impl Workspace {
         if verdict(&facts).is_err() {
             return ResumeState::Unavailable;
         }
-        let Some(at) = self.limit_waits.go_on.armed_at(thread, row) else { return ResumeState::Free };
+        // What is offered where it is not asked for. A Thread that the window found at its stop when Cursio was started again has no moment of its own to count the words of the stop from (`limit_found`): the line
+        // offers the reset that the window kept for this very Thread, and nothing where it kept none, and never a time counted from the moment the Thread was found.
+        let free = || {
+            if terminal.status_found() {
+                crate::workspace::limit_found::kept_reset(self.limit_waits.waiting(), log, crate::limits::now()).map_or(ResumeState::Unavailable, ResumeState::FreeAt)
+            } else {
+                ResumeState::Free
+            }
+        };
+        let Some(at) = self.limit_waits.go_on.armed_at(thread, row) else { return free() };
         facts.plan = self.limit_waits.go_on.plans.get(thread).cloned();
         facts.drafting = said.drafting;
-        if verdict(&facts).is_ok() { ResumeState::Armed(at) } else { ResumeState::Free }
+        if verdict(&facts).is_ok() { ResumeState::Armed(at) } else { free() }
     }
 }
 

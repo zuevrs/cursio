@@ -522,6 +522,9 @@ pub struct Terminal {
     chat_hearing: chat::Hearing,
     /// Since when it has been so.
     status_since: Option<Instant>,
+    /// The agent was already as it is when this window took the pane up (Cursio was started again, or the computer was found again) and no change of its state has been heard since:
+    /// `status_since` is then only the moment the window came to know it, and no time that is counted from it is the agent's (`status_found`).
+    status_found: bool,
     /// When the agent last said anything that changed what is shown of it (a step that began or ended counts), for the words
     /// that are only true for a while (`activity::LAPSE`).
     status_heard: Option<Instant>,
@@ -750,6 +753,7 @@ impl Terminal {
         this.agent_session = info.status.as_ref().and_then(|status| status.session.clone());
         this.agent_name = info.status.as_ref().and_then(|status| status.agent.clone());
         this.status_since = info.status.is_some().then(Instant::now);
+        this.status_found = info.status.is_some();
         this.status_heard = this.status_since;
         this.running_since = (!is_shell(&info.process)).then(Instant::now);
         this.screen_at_program = this.running_since.map(|_| this.screen_ink());
@@ -926,6 +930,7 @@ impl Terminal {
             tap: voice_tap::Tap::default(),
             chat_hearing: chat::Hearing::default(),
             status_since: None,
+            status_found: false,
             status_heard: None,
             status_told: 0,
             settled: 0,
@@ -1930,6 +1935,7 @@ impl Terminal {
             doing: None,
         });
         self.status_since = Some(Instant::now());
+        self.status_found = false;
         self.status_heard = self.status_since;
         cx.emit(TerminalEvent::Status { was: None });
         cx.notify();
@@ -2336,6 +2342,8 @@ impl Terminal {
             // the clock again.
             if was != status.as_ref().map(|status| status.state) {
                 self.status_since = status.is_some().then(Instant::now);
+                // The state was heard to change here: the clock is the state's own now, whatever it was when the pane was taken up.
+                self.status_found = false;
             }
             self.status = status;
             cx.emit(TerminalEvent::Status { was });
@@ -2380,6 +2388,7 @@ impl Terminal {
         };
         self.settled = status.serial;
         self.status_since = None;
+        self.status_found = false;
         cx.emit(TerminalEvent::Status { was: Some(status.state) });
         cx.notify();
     }
@@ -2387,6 +2396,12 @@ impl Terminal {
     /// How long the agent has been as it said it is.
     pub fn status_age(&self) -> Option<Duration> {
         self.status_since.map(|since| since.elapsed())
+    }
+
+    /// Whether the agent was as it is when this window took the pane up, and has not been heard to change its state since: `status_age` is then how long the window has known it and not how long it has
+    /// been so, so a time that the agent worded as a span from the moment it said it (`try again in 2h`) is not to be counted from it (`limit_mark::words_of`).
+    pub fn status_found(&self) -> bool {
+        self.status_found
     }
 
     /// A number that is another each time the agent said something that changed what is shown of it, a step that began or ended
@@ -2468,6 +2483,14 @@ impl Terminal {
     #[cfg(test)]
     pub(crate) fn status_began_ago(&mut self, ago: Duration) {
         self.status_since = Instant::now().checked_sub(ago);
+        self.status_found = false;
+    }
+
+    /// A test makes a pane that the window found at its stop when it took it up, as `attach` does after a restart of Cursio: the clock of the state begins now, and it is the window's and not the state's.
+    #[cfg(test)]
+    pub(crate) fn status_found_now(&mut self) {
+        self.status_since = Some(Instant::now());
+        self.status_found = true;
     }
 
     fn apply_process(&mut self, process: String, cwd: Option<String>, cx: &mut Context<Self>) {

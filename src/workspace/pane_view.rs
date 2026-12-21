@@ -310,10 +310,11 @@ pub(super) fn limit_word<'a>(said: Option<&'a str>, message: Option<&str>) -> Op
 }
 
 /// What the chip says where the header's word is `limit`: `Limit · back in 2h`, or `Limit` where nothing certain is said of when (`limit_mark`).
-/// Every other word keeps the chip it has. `age` is how long the Thread has stood at its stop in seconds (`Terminal::status_age`), so that the chip counts down to the reset from the stop (`limit_mark::words_since`).
-pub(super) fn limit_chip(said: Option<&str>, message: Option<&str>, chip: String, age: u64) -> String {
+/// Every other word keeps the chip it has. `age` is how long the Thread has stood at its stop in seconds (`Terminal::status_age`), so that the chip counts down to the reset from the stop (`limit_mark::words_since`);
+/// `found` is what the window knows of a Thread that it found at its stop when it took the pane up, which is counted from no moment of its own (`limit_mark::words_of`).
+pub(super) fn limit_chip(said: Option<&str>, message: Option<&str>, chip: String, age: u64, found: Option<rail::LimitFound>) -> String {
     match said {
-        Some("limit") => message.and_then(|said| super::limit_mark::words_since(said, crate::limits::now(), age)).unwrap_or(chip),
+        Some("limit") => message.and_then(|said| super::limit_mark::words_of(said, crate::limits::now(), age, found)).unwrap_or(chip),
         _ => chip,
     }
 }
@@ -1079,7 +1080,8 @@ impl Workspace {
         let said = limit_word(said, status.as_ref().and_then(|status| status.message.as_deref()));
         let chip = self.pane_says(id, said.map(state_of_word), cx, |view| view.chip());
         let stood = pane.terminal.read(cx).status_age().map_or(0, |age| age.as_secs());
-        let chip = limit_chip(said, status.as_ref().and_then(|status| status.message.as_deref()), chip, stood);
+        let found = self.limit_found_of(pane.terminal.read(cx), crate::limits::now());
+        let chip = limit_chip(said, status.as_ref().and_then(|status| status.message.as_deref()), chip, stood, found);
         let branch = pane.project.as_ref().and_then(|project| project.branch.clone()).filter(|_| exited.is_none() && !lost);
         let sentence = status
             .as_ref()
@@ -1748,7 +1750,8 @@ impl Workspace {
         let asleep = self.is_asleep(id, cx);
         let (chip, line) = self.pane_says(id, active_said.map(|(word, _)| state_of_word(word)), cx, |view| (view.chip(), view.line()));
         let stood = pane.terminal.read(cx).status_age().map_or(0, |age| age.as_secs());
-        let chip = limit_chip(active_said.map(|(word, _)| word), told_message, chip, stood);
+        let found = self.limit_found_of(pane.terminal.read(cx), crate::limits::now());
+        let chip = limit_chip(active_said.map(|(word, _)| word), told_message, chip, stood, found);
         let quiet_link = self.session.is_quiet() && !dead;
         let state = link_chip(quiet_link, dead).or_else(|| state_chip(active_said.map(|(word, _)| word), &chip, dead));
         // The pane's dot is the tile's: what the tab says of it, and that it ended when it did. What the head had no room for is the

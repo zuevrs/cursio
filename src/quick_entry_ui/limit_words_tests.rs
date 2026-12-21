@@ -78,3 +78,35 @@ fn an_agent_that_the_rail_has_no_face_for_says_failed_as_it_did(cx: &mut TestApp
     })
     .expect("the window is open");
 }
+
+#[gpui_kit::test]
+fn an_agent_that_the_window_found_at_its_limit_says_the_time_that_was_kept_for_it_and_counts_none_from_the_moment_it_was_found(cx: &mut TestAppContext) {
+    const NOW: i64 = 1_800_000_000;
+    let _clock = crate::testkit::limits::clock_in_test(NOW);
+    let _guard = crate::probe::lock_window();
+    let theme = Theme::new(Appearance::Dark);
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::app::bind_keys(cx);
+        gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, move |window, cx| cx.new(|cx| QuickEntryView::new(theme, true, window, cx))).expect("a window")
+    });
+    let capped = failed(7, "Claude");
+    let key = (None, 7);
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.set_agents(vec![capped.clone()], vec![face(7, "Claude", CAPPED)], vec![(None, 7)], None, window, cx);
+            // Found at its stop when Cursio was started again: the bar says the time that the window kept for the agent's own Thread (half an hour on), and not the two hours that its words say from the start.
+            rail::set_limit_found(&key, Some(rail::LimitFound { resets_at: Some(NOW + 1_800) }));
+            assert_eq!(view.state_words(&Target::of(&capped)).as_deref(), Some("Limit \u{b7} back in 30m"));
+            // Nothing was kept for it, or what was kept is by: a limit was met and no time is promised.
+            rail::set_limit_found(&key, Some(rail::LimitFound { resets_at: None }));
+            assert_eq!(view.state_words(&Target::of(&capped)).as_deref(), Some("Limit"));
+            rail::set_limit_found(&key, Some(rail::LimitFound { resets_at: Some(NOW - 1) }));
+            assert_eq!(view.state_words(&Target::of(&capped)).as_deref(), Some("Limit"));
+            // A stop that came while the window looked is counted from its stop, as it was.
+            rail::set_limit_found(&key, None);
+            assert_eq!(view.state_words(&Target::of(&capped)).as_deref(), Some("Limit \u{b7} back in 2h"));
+        });
+    })
+    .expect("the window is open");
+}

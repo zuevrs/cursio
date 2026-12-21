@@ -56,7 +56,10 @@ fn line_of(dump: &str, ix: usize, key: &str) -> String {
 
 #[gpui_kit::test]
 fn the_foot_of_a_card_that_stopped_at_a_limit_says_what_the_head_of_its_pane_says_and_one_that_failed_otherwise_does_not(cx: &mut TestAppContext) {
-    let limit = limit_mark::words(CAPPED, crate::limits::now()).expect("the agent worded a limit of its plan");
+    // Mended to the new fact (it said `Limit · back in 2h` for these panes): they are taken up with the status they had, as they are when Cursio is started again, so the window found them at their stop and
+    // has no moment to count the two hours from. The foot says `Limit` and no time; the time that was kept for a Thread's own reset is `limit_found_window_tests`'.
+    let limit = limit_mark::words_of(CAPPED, crate::limits::now(), 0, Some(rail::LimitFound::default())).expect("the agent worded a limit of its plan");
+    assert_eq!(limit, tr!("Limit").to_string(), "a pane found at its stop counts nothing from the moment it was found");
     assert_eq!(limit_mark::words(BROKEN, crate::limits::now()), None, "the other failure is no limit");
     let opened = two_failures(cx);
     let dump = described(cx, &opened);

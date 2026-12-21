@@ -1687,11 +1687,8 @@ impl Workspace {
                 let reason = lead.and_then(|badge| self.reason_of_pane(badge.pane)).filter(|_| look == rail::Look::Waiting);
                 let second = match agent {
                     // A failure that is a limit says so and when it is over, where the others say what failed (`limit_mark`), counted from the stop: a Thread left open says how long is left, and not the whole wait at every frame.
-                    Some(agent) if limit && agent.message.is_some() => agent
-                        .message
-                        .as_deref()
-                        .and_then(|said| super::limit_mark::words_since(said, crate::limits::now(), agent.for_secs))
-                        .unwrap_or_else(|| look.word().to_string()),
+                    // One that the window found at its stop when Cursio was started again says the time that was kept for its own Thread (`limit_found`).
+                    Some(agent) if limit && agent.message.is_some() => super::limit_mark::words_for(agent, crate::limits::now()).unwrap_or_else(|| look.word().to_string()),
                     Some(agent) => {
                         let line = agent.say_with(look, agent.message.as_deref(), |view| view.line());
                         // A Manager that waits for a helper's question names the helper, where the line would hold the helper's note cut in half (`nest_rows::manager_second`).

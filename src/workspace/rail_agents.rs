@@ -154,6 +154,9 @@ impl Workspace {
                 rail::set_cost_usd(&key, cost_usd);
                 // Which Thread the pane is in, as its agent knows it: a reply written in the card is kept for that Thread and not only for the pane (`rail::draft`).
                 rail::set_thread(&key, terminal.session());
+                // A Thread that was at the stop of its limit when this window took the pane up (Cursio was started again) has stood there for a time that nothing here knows: its rows say the time that the table of
+                // waits kept for that very Thread, and none counted from now (`limit_found`). Asked of a failure only; the rest of the panes have none.
+                rail::set_limit_found(&key, (look == rail::Look::Error).then(|| self.limit_found_of(terminal, crate::limits::now())).flatten());
                 // Asked of the rows in a way that does not read back the rows of a Thread that lies in a file (`Rows::last_said`): this is asked at every look at the rail.
                 let last_reply = terminal
                     .chat()

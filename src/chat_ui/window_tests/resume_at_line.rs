@@ -129,6 +129,24 @@ fn once_asked_for_the_line_reads_resuming_at_with_cancel_in_the_place_of_the_but
     assert!(boxes.contains_key("chat-limit-resume") && boxes.contains_key("chat-retry") && !boxes.contains_key("chat-limit-resuming"), "{:?}", boxes.keys().collect::<Vec<_>>());
 }
 
+/// Where the window says that the Thread was found at its stop when Cursio was started again and it kept the reset of this Thread, the button says that time (`ResumeState::FreeAt`) and a press asks for the stop
+/// as it does for one that was seen: the time is the one that was kept, and not one counted from the moment the Thread was found.
+#[gpui_kit::test]
+fn a_thread_found_at_its_limit_offers_resume_at_the_reset_that_the_window_kept_for_it(cx: &mut TestAppContext) {
+    let _store = no_accounts("resume-line-kept");
+    let reset = crate::limits::now() + 3_000;
+    let (_guard, handle, view, _shown, asked) = at_its_limit(cx, ResumeState::FreeAt(reset));
+    let boxes = redrawn(cx, handle, &view);
+    assert!(boxes.contains_key("chat-limit-resume") && boxes.contains_key("chat-retry"), "the button is beside the way that the line had: {:?}", boxes.keys().collect::<Vec<_>>());
+    assert!(!boxes.contains_key("chat-limit-resuming") && !boxes.contains_key("chat-limit-resume-cancel"), "nothing is asked for yet");
+    assert_eq!(words(cx, &view), Some(format!("Resume at {}", crate::workspace::limit_resume::clock_of(reset))), "the time that was kept");
+    let rows = asked.borrow().clone();
+    assert!(!rows.is_empty() && rows.iter().all(|(thread, row)| thread == "s1" && *row == 1), "the stop it stands at: {rows:?}");
+    let (heard, _listening) = listen(cx, &view);
+    press(cx, handle, "chat-limit-resume");
+    assert_eq!(*heard.borrow(), ["resume s1 1 true"], "one ask, for the conversation and the row of the stop");
+}
+
 /// Where the window says it is no offer (the switch of the page is on, or nothing would let the Thread go on alone) the line is as it was.
 #[gpui_kit::test]
 fn where_the_window_offers_nothing_the_line_is_as_it_was(cx: &mut TestAppContext) {

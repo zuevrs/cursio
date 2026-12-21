@@ -762,8 +762,7 @@ impl Workspace {
             return None;
         }
         let agent = self.card_agent(self.card_pane(ix, stand), agents)?;
-        let said = agent.message.as_deref()?;
-        crate::workspace::limit_mark::words_since(said, crate::limits::now(), agent.for_secs)
+        crate::workspace::limit_mark::words_for(agent, crate::limits::now())
     }
 
     /// What the foot of the card of the tab at `ix` says beside its picture: how long its agent has been as it is, and after that how far its

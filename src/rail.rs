@@ -451,6 +451,15 @@ impl Agent {
     }
 }
 
+/// What the window knows of the limit that a pane's agent stands at when it took the pane up with the agent at that stop already (Cursio was started again, or the computer was found again): how long
+/// the agent has stood there is not known (`Terminal::status_found`), so a row never counts the wait down from the moment the window found it (`limit_mark::words_of`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LimitFound {
+    /// When the limit resets (Unix seconds), as the window's table of waits kept it for the Thread of this pane and for no other Thread (`LimitWait::resets_at`); none where the table has none for it
+    /// (it was never noted, or its reset came while the window was closed): the row says no time then.
+    pub resets_at: Option<i64>,
+}
+
 #[derive(Default)]
 struct SlotControls {
     pinned: std::collections::HashSet<Key>,
@@ -478,6 +487,8 @@ struct SlotControls {
     reason: std::collections::HashMap<Key, crate::reason::Reason>,
     /// Which panes sleep or are being brought back (`tab_rest.rs`, `set_sleep`): the tile wears a crescent and the head of the card says it. A change counts in `doings` as well.
     sleep: std::collections::HashMap<Key, crate::mark::Sleep>,
+    /// The panes that the window found at the stop of a limit when it took them up, and what it kept of when that limit ends (`set_limit_found`). A change counts in `doings` as well.
+    limit_found: std::collections::HashMap<Key, LimitFound>,
     /// The Thread each pane is in, as the session its agent has told (`Terminal::session`), where it has told one: what a reply that is written in the card is kept for, besides the
     /// pane (`draft::Target`). It is in no `Agent`, as the cost is not.
     thread: std::collections::HashMap<Key, String>,
@@ -670,6 +681,23 @@ pub fn set_sleep(key: &Key, sleep: Option<crate::mark::Sleep>) {
     });
 }
 
+/// What the window knows of the limit that the pane at `key` was found at when it was taken up (`set_limit_found`): none for a pane that was not found at one, which is counted from its stop as it was.
+pub fn limit_found(key: &Key) -> Option<LimitFound> {
+    SLOTS.with(|slots| slots.borrow().limit_found.get(key).copied())
+}
+
+/// Sets what the window knows of the limit that the pane at `key` was found at; none forgets it. A change is news: the rail is drawn again for it, since it is in no `Agent`.
+pub fn set_limit_found(key: &Key, found: Option<LimitFound>) {
+    SLOTS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        let before = match found {
+            Some(found) => slots.limit_found.insert(key.clone(), found),
+            None => slots.limit_found.remove(key),
+        };
+        slots.doings += u64::from(before != found);
+    });
+}
+
 /// Extracts up to 2 clean, non-empty lines from the end of an agent's latest reply or output tail.
 pub fn last_reply_snippet(text: &str) -> Vec<String> {
     let mut tail: Vec<String> = text
@@ -706,6 +734,7 @@ pub fn reset_slot(key: &Key) {
         slots.doing.remove(key);
         slots.progress.remove(key);
         slots.sleep.remove(key);
+        slots.limit_found.remove(key);
         slots.parents.remove(key);
         slots.open.remove(key);
         slots.thread.remove(key);
@@ -726,6 +755,7 @@ pub fn retain_machine_slots(machine: Option<&str>, live: &std::collections::Hash
         slots.progress.retain(|key, _| keep(key));
         slots.reason.retain(|key, _| keep(key));
         slots.sleep.retain(|key, _| keep(key));
+        slots.limit_found.retain(|key, _| keep(key));
         slots.thread.retain(|key, _| keep(key));
         slots.details.retain(keep);
         // A pane that began another and is closed leaves the other without a parent: it is a slot of its own again.
@@ -770,6 +800,28 @@ mod slot_prune_tests {
         assert_eq!(cost_usd(&dead_key), None);
         assert_eq!(last_reply(&dead_key), None);
         assert_eq!(last_reply(&remote_key).as_deref(), Some("still on remote"));
+        clear_slot_controls();
+    }
+
+    #[test]
+    fn what_was_found_at_a_limit_goes_with_its_pane_and_never_to_the_same_number_on_another_computer() {
+        clear_slot_controls();
+        let (gone, kept, remote): (Key, Key, Key) = ((None, 2), (None, 1), (Some("remote".to_string()), 2));
+        let found = LimitFound { resets_at: Some(1_800_003_000) };
+        for key in [&gone, &kept, &remote] {
+            set_limit_found(key, Some(found));
+        }
+        assert_eq!(limit_found(&kept), Some(found));
+
+        let live: std::collections::HashSet<u32> = [1u32].into_iter().collect();
+        retain_machine_slots(None, &live);
+        assert_eq!(limit_found(&gone), None, "a closed pane leaves nothing for the pane that is given its number");
+        assert_eq!(limit_found(&kept), Some(found));
+        assert_eq!(limit_found(&remote), Some(found), "pane 2 of another computer is not this computer's pane 2");
+
+        // A pane that is no longer at a limit is told none, and the window forgets it was found.
+        set_limit_found(&kept, None);
+        assert_eq!(limit_found(&kept), None);
         clear_slot_controls();
     }
 }

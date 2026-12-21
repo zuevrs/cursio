@@ -25,6 +25,9 @@ pub enum ResumeState {
     Free,
     /// Asked, and nothing holds it now: the Thread goes on by itself at this time (Unix seconds).
     Armed(i64),
+    /// Offered, for a Thread that the window found at its stop when Cursio was started again: one press would do it, at this time (Unix seconds), which is the reset that the window kept for this very Thread. The moment the
+    /// Thread was found is no moment to count the words of the stop from, so the button says the kept time and never one counted from it.
+    FreeAt(i64),
 }
 
 /// What the Thread knows of itself that the window's answer needs: how many Stops were asked in it and whether something is written in its field. The line is asked for while the
@@ -92,6 +95,7 @@ impl ChatView {
         let line = match ask(&stop.thread, stop.row, said) {
             ResumeState::Unavailable => return None,
             ResumeState::Armed(at) => Line::Armed { at: limit_resume::clock_of(at) },
+            ResumeState::FreeAt(resets_at) => Line::Offer { at: limit_resume::clock_of(resets_at), resets_at },
             ResumeState::Free => {
                 let seen = self.stamps.get(&stop.row).copied().or_else(|| log.told_time(stop.row))?;
                 let seen = i64::try_from(seen.duration_since(UNIX_EPOCH).ok()?.as_secs()).ok()?;

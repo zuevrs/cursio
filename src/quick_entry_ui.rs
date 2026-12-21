@@ -518,7 +518,7 @@ impl QuickEntryView {
                 .faces
                 .iter()
                 .find(|face| Some(&face.key) == target.pane())
-                .and_then(|face| face.message.as_deref().and_then(|said| crate::workspace::limit_mark::words_since(said, crate::limits::now(), face.for_secs)))
+                .and_then(|face| crate::workspace::limit_mark::words_for(face, crate::limits::now()))
                 .unwrap_or_else(|| tr!("Failed").to_string()),
             Look::Idle => tr!("Idle").to_string(),
         })

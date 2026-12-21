@@ -4,8 +4,10 @@
 //! pane whose program told what an agent tells (nothing real is started and nothing is posted to the system), and the time is handed to the window's look as its tick hands it.
 
 use super::limit_continue_window_tests::{LIMIT, PANE, Scene, THREE, at_its_limit, controls, no_accounts, settle};
+use super::limit_resume::Waits;
 use super::popover_kit::click;
 use crate::chat::{Event, How, Input, Item};
+use crate::config::LimitWait;
 use gpui_kit::TestAppContext;
 
 /// The line a Thread of Claude Code is started with, as its pane has it: asks before it acts.
@@ -159,4 +161,42 @@ fn nothing_is_offered_where_the_switch_of_the_page_is_on_or_the_agent_may_do_eve
     cx.update(|cx| scene.ws.update(cx, |ws, _| ws.config.limit_go_on = true));
     let seen = controls(cx, &scene);
     assert!(!seen.contains("chat-limit-resume:"), "with the page's switch on every Thread goes on by itself already: nothing to ask for\n{seen}");
+}
+
+/// The window as it is when Cursio is started again with the Thread at its stop: it took the pane up with the agent there (`Terminal::status_found`), and the layout file kept `waits` (`Waits::load`, as the start reads it).
+fn found_with(cx: &mut TestAppContext, scene: &Scene, waits: &[LimitWait], now: i64) {
+    cx.update(|cx| {
+        scene.ws.update(cx, |ws, cx| {
+            ws.limit_waits = Waits::load(waits, now);
+            let terminal = ws.panes[&PANE].terminal.clone();
+            terminal.update(cx, |terminal, _| terminal.status_found_now());
+            cx.notify();
+        })
+    });
+}
+
+/// A wait as the layout file keeps it: the Thread, when it resets, and no row.
+fn kept_wait(thread: &str, resets_at: i64) -> LimitWait {
+    LimitWait { thread: thread.to_string(), name: "Tests".to_string(), resets_at, row: None }
+}
+
+#[gpui_kit::test]
+fn a_thread_found_at_its_limit_is_offered_the_reset_that_was_kept_for_it_and_no_time_where_none_was(cx: &mut TestAppContext) {
+    let _store = no_accounts("resume-hand-found");
+    let _link = crate::terminal::pretend_link_up();
+    let scene = at_the_limit_as(cx, "resume-hand-found", CLAUDE);
+    assert!(controls(cx, &scene).contains("chat-limit-resume:"), "a stop that came while the window looked is offered as it was");
+    let thread = thread_of(cx, &scene);
+    let now = crate::limits::now();
+    let reset = now + 3_000;
+    // The layout kept the wait of this Thread and a nearer one of another: the button says the first, and never the nearer one or a time counted from the moment the Thread was found.
+    found_with(cx, &scene, &[kept_wait("another-thread", now + 600), kept_wait(&thread, reset)], now);
+    controls(cx, &scene);
+    assert_eq!(words(cx, &scene), Some(format!("Resume at {}", super::limit_resume::clock_of(reset))), "the reset that was kept for this Thread");
+    // Nothing is kept for it: the line offers no time at all, and the way on that it had stays.
+    found_with(cx, &scene, &[kept_wait("another-thread", now + 600)], now);
+    let seen = controls(cx, &scene);
+    assert!(!seen.contains("chat-limit-resume:"), "no time to offer:\n{seen}");
+    assert_eq!(words(cx, &scene), None);
+    assert!(seen.contains("chat-limit-continue:"), "the way on stays:\n{seen}");
 }

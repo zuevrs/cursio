@@ -135,3 +135,32 @@ fn a_name_that_the_server_puts_on_a_pane_at_work_changes_its_task_and_keeps_its_
         assert_eq!(terminal.status_since, Some(since), "a name does not set the clock of the turn again");
     });
 }
+
+// ---- a pane that the window found at its state --------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn a_pane_taken_up_at_its_stop_was_found_there_and_a_change_of_state_that_is_heard_makes_its_clock_the_states_own(cx: &mut TestAppContext) {
+    // As when Cursio is started again with the server's pane still at the stop of its limit: the window takes the pane up with the status it had.
+    let session = Session::connect(false).expect("a server inside the test");
+    session.close();
+    let palette = Theme::new(Appearance::Dark).term;
+    let said = "Rate limit reached. Try again in 2h";
+    let mut made = pane_info_for_test(7413);
+    made.status = Some(told(AgentState::Error, 1, Some("run it"), Some(said)));
+    let terminal = cx.update(|cx| cx.new(|cx| Terminal::attach(&session, &made, palette, cx)));
+    session.unregister(7413);
+    let found = |cx: &mut TestAppContext| cx.update(|cx| terminal.read(cx).status_found());
+    assert!(found(cx), "how long the agent had stood at its stop is not known to a window that took the pane up after it");
+    assert!(cx.update(|cx| terminal.read(cx).status_age()).is_some(), "the clock of the state runs from the moment the pane was taken up, which is the window's and not the state's");
+    // A step or a word that adds to the same state does not tell when that state began.
+    info(cx, &terminal, "codex", None, Some(PaneStatus { activity: Some("reading".to_string()), ..told(AgentState::Error, 2, Some("run it"), Some(said)) }));
+    assert!(found(cx), "the same state, said again with more");
+    // The agent goes on and stops again while the window looks: that stop was seen to begin, and its age is its own.
+    info(cx, &terminal, "codex", None, Some(told(AgentState::Working, 3, Some("run it"), None)));
+    assert!(!found(cx), "a change of state was heard here");
+    info(cx, &terminal, "codex", None, Some(told(AgentState::Error, 4, Some("run it"), Some(said))));
+    assert!(!found(cx), "and a stop that came here is not one that was found");
+    // A pane that is taken up with no status has none to be found at.
+    let (_session, bare) = pane(7414, cx);
+    assert!(!cx.update(|cx| bare.read(cx).status_found()));
+}
