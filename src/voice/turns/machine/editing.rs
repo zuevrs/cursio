@@ -2,7 +2,8 @@
 //!
 //! It begins when the person asks for it (`Input::Edit`), with what is being said, what waits to go, or what was kept for them. From then on nothing goes by itself: not when a
 //! hands-free pause ends, not when the key is let go, not with the last words of a talk that come late. Words that are said go into the text where the talk began (`Message`), and only
-//! their last form, never a partial. One `Input::Send` hands the text to the Thread through the very path that a spoken message takes (`commit`), so the same questions are asked and
+//! their last form, never a partial; where a talk's last words come empty after words that were shown, what was heard so far goes in instead, for the person to write over (`heard_to_write_over`).
+//! One `Input::Send` hands the text to the Thread through the very path that a spoken message takes (`commit`), so the same questions are asked and
 //! the same answers keep it; what the Thread refuses, or may not have taken, is still in the field, and nothing is ever sent again by itself.
 
 use super::*;
@@ -42,7 +43,7 @@ impl Machine {
         self.listening_since = None;
         self.edit = Some(Edit { msg, send_after: false });
         self.phase = Phase::Editing;
-        // A talk that is open is asked for its last words, which go into the message when they are in. What it had so far is not text.
+        // A talk that is open is asked for its last words, which go into the message when they are in. What it had so far is not text, unless its last words come empty.
         let over = match self.cap.as_mut() {
             Some(cap) => {
                 cap.grace = None;
@@ -163,6 +164,15 @@ impl Machine {
             self.edit = Some(edit);
             self.tell(Notice::Uncertain, now);
         }
+    }
+
+    /// What a talk that is part of the message had heard so far, where its last words came empty: a recognizer may show words and say none as its last (`speech::restart`), and the person who asked
+    /// to write would then have nothing of what they said. What was heard is theirs, as it is kept to write over outside a message (`keep_as_heard`): it goes into the message as text and is never
+    /// sent by that. A send that waits for the last words sends what was written and never a part of what was said, so it takes none.
+    pub(super) fn heard_to_write_over(&self, cap: &Cap) -> Option<String> {
+        let sends_when_they_come = self.edit.as_ref().is_some_and(|edit| edit.send_after);
+        let heard = cap.words.trim();
+        (cap.last.is_none() && !sends_when_they_come && !heard.is_empty()).then(|| heard.to_string())
     }
 
     /// The last words of a talk that was part of the message: they go into it, and nothing is sent by their coming.

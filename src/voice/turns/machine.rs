@@ -904,7 +904,8 @@ impl Machine {
         }
         // The words of a talk that is part of a message that is put together go into it, and nothing is sent by them.
         if self.edit.is_some() {
-            return self.merged(cap.last, now, fx);
+            let heard = self.heard_to_write_over(&cap);
+            return self.merged(cap.last.or(heard), now, fx);
         }
         match cap.last {
             Some(text) => {

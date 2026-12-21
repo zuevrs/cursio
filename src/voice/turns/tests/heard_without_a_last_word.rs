@@ -1,7 +1,7 @@
 //! The first words of a talk when a recognizer ends it with nothing to say, or when the call stands still without the person asking (`machine.rs`: `finished`, `failed`, `pause`, the wait for the last
 //! words in `tick`; `machine/goes_on.rs`: `keep_as_heard`): a talk whose last words come empty or never come, a recognizer that fails after the first words, a window that is left, a machine that sleeps.
-//! What a recognizer had heard so far is no phrase and none of these sends it, but none loses it without a trace either: it is kept as text to write over by hand (`KeptWhy::Partial`), and what was
-//! said in full is kept as words that did not go are. The person's own pause keeps nothing. The person comes back to the same Thread, writes the words over (`Input::Edit`, which opens no
+//! What a recognizer had heard so far is no phrase and none of these sends it, but none loses it without a trace either: it is kept as text to write over by hand (`KeptWhy::Partial`), or put in
+//! the message of a person who asked to write (`machine/editing.rs`: `heard_to_write_over`), and what was said in full is kept as words that did not go are. The person's own pause keeps nothing. The person comes back to the same Thread, writes the words over (`Input::Edit`, which opens no
 //! microphone) and sends them once; what is said after goes once, and what an old recognizer says late changes nothing. Run with no devices and a clock that only moves when the test says. The words
 //! are made up for the tests, and nothing here says what a recognizer does with a real voice.
 
@@ -101,6 +101,69 @@ fn a_last_word_that_comes_empty_after_the_first_words_keeps_them_to_write_over_a
         [format!("open {first:?}"), format!("cancel {first:?}"), format!("open {second:?}"), format!("stop {second:?}"), "submit".into(), format!("open {third:?}"), format!("cancel {third:?}"), "submit".into()],
         "the order of what the call asked for, and of what it handed over"
     );
+}
+
+/// A phrase of eight seconds as the recognizer showed it: made up for the test, shown at 11.2, 14.0 and 17.4 seconds into the talk.
+const LONG: &str = "open the settings page and then check the build log for the failing test now";
+
+/// A hands-free talk that was shown `LONG` as it came, and when the call asked for its last words (it waits out the quiet and the grace period for that).
+fn long_phrase_asked_for(b: &mut Bench, id: CaptureId) -> u64 {
+    b.at(11_200, words(id, "open the settings page and"));
+    b.at(14_000, words(id, "open the settings page and then check the build"));
+    b.at(17_400, words(id, LONG));
+    for at in (17_500..30_000).step_by(100) {
+        let fx = b.at(at, Input::Tick);
+        if fx.contains(&Effect::Stop(id)) {
+            return at;
+        }
+        assert!(fx.is_empty(), "at {at}: {fx:?}");
+    }
+    panic!("the last words were never asked for");
+}
+
+#[test]
+fn a_long_phrase_whose_last_words_come_empty_is_kept_or_written_over_whole_and_neither_it_nor_a_part_of_it_is_sent() {
+    // Not asked to write: what was heard is kept to write over, what comes late is nobody's, and the phrase that is said next goes once, alone.
+    let (mut b, first) = listening();
+    let stop = long_phrase_asked_for(&mut b, first);
+    assert_eq!(b.phase(), Phase::Finalizing);
+    assert!(b.at(stop + 1500, said(first, "")).is_empty());
+    let shown = b.snap(stop + 1500);
+    assert_eq!((shown.phase, shown.notice.clone(), shown.kept.clone()), (Phase::Idle, Some(Notice::HeardNothing), partly(LONG)));
+    assert_eq!(shown.kept_ways, KeptWays::default(), "no way to send it as it is");
+    assert!(shown.can_edit() && b.submitted().is_empty());
+    late_words_of(&mut b, first, stop + 1600);
+    assert_eq!(b.snap(stop + 2100).kept, partly(LONG), "what came late changed nothing");
+    let second = opened_by(&b.at(stop + 2200, Input::Tick));
+    let fx = says_next(&mut b, second, stop + 2300, "Check the docs.");
+    assert!(goes(&fx, second, "Check the docs."), "{fx:?}");
+    assert_eq!(went(&b), ["Check the docs."], "the next phrase goes once, alone");
+    assert_eq!(b.snap(stop + 6000).kept, None, "and it takes the place of the words that were kept");
+    // Asked to write while the last words are asked for: the words that were heard are not text while the talk is open, and are the message when its last words come empty.
+    let (mut b, first) = listening();
+    let stop = long_phrase_asked_for(&mut b, first);
+    assert!(b.at(stop + 500, Input::Edit).is_empty(), "they were asked for already");
+    let shown = b.snap(stop + 500);
+    assert_eq!((shown.phase, shown.message.as_deref(), shown.words.as_str()), (Phase::Editing, Some(""), LONG), "shown as heard, and not yet text");
+    assert!(b.at(stop + 1500, said(first, "")).is_empty());
+    let shown = b.snap(stop + 1500);
+    assert_eq!((shown.phase, shown.message.as_deref(), shown.notice, shown.kept), (Phase::Editing, Some(LONG), None, None), "they are the person's, to write over");
+    assert!(b.submitted().is_empty(), "nothing went");
+    late_words_of(&mut b, first, stop + 1600);
+    assert_eq!(b.snap(stop + 2100).message.as_deref(), Some(LONG), "what came late changed nothing");
+    b.at(stop + 3000, typed(EDITED));
+    let fx = b.at(stop + 3100, Input::Send);
+    assert_eq!(sends(&fx), [EDITED], "{fx:?}");
+    assert!(b.at(stop + 3200, Input::Send).is_empty(), "a second press sends nothing");
+    // A send that waits for the last words sends what was written and never a part of what was said.
+    let (mut b, first) = listening();
+    let stop = long_phrase_asked_for(&mut b, first);
+    b.at(stop + 400, Input::Edit);
+    b.at(stop + 500, typed("ok go"));
+    assert!(b.at(stop + 600, Input::Send).is_empty(), "it waits for the last words");
+    let fx = b.at(stop + 1500, said(first, ""));
+    assert_eq!(sends(&fx), ["ok go"], "{fx:?}");
+    assert_eq!(went(&b), ["ok go"]);
 }
 
 #[test]
