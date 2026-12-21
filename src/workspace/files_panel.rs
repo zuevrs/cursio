@@ -1170,17 +1170,23 @@ impl Workspace {
         let dirs = tree.wanted();
         let mut questions: Vec<Question> = dirs.iter().map(|dir| Question::List { dir: far::text_of(dir) }).collect();
         questions.push(Question::Branch { root: far::text_of(&root) });
+        // The files that are picked to be added to a prompt as the folders are asked: what the folders say is held against them when it comes, and a file that is picked after that is not judged by it. When one of them sits in
+        // a folder that is asked, and git is quick in the project, git is asked in the same breath (after the branch, `far_read`): it is what says that a file that its folder does not name is deleted, and not left out by an ignore file.
+        let picked = self.files_chosen();
+        if super::files_choice::git_with_folders(&picked, &dirs, self.files.changes_took) {
+            questions.push(Question::Status { root: far::text_of(&root) });
+        }
         self.files.reading_far = Some(cx.spawn(async move |this, cx| {
             let answers = cx.background_executor().spawn(async move { far.ask_all(questions) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.files.reading_far = None;
-                this.far_read(&root, &dirs, answers, cx);
+                this.far_read(&root, &dirs, &picked, answers, cx);
             });
         }));
     }
 
-    /// The other computer said what the folders have.
-    fn far_read(&mut self, root: &Path, dirs: &[PathBuf], answers: Vec<Result<far::Told, String>>, cx: &mut Context<Self>) {
+    /// The other computer said what the folders have. `picked` is what was picked in the project when they were asked.
+    fn far_read(&mut self, root: &Path, dirs: &[PathBuf], picked: &[PathBuf], answers: Vec<Result<far::Told, String>>, cx: &mut Context<Self>) {
         let Some(tree) = self.files.tree.as_mut() else { return };
         // Another project is shown now.
         if tree.root() != root {
@@ -1188,11 +1194,28 @@ impl Workspace {
         }
         let mut changed = false;
         let mut trouble = None;
+        let mut read = Vec::with_capacity(dirs.len());
         for (dir, answer) in dirs.iter().zip(&answers) {
             match answer {
-                Ok(told) => changed |= tree.fill(dir, told.listing(dir)),
+                Ok(told) => read.push((dir.as_path(), told.listing(dir))),
                 Err(why) => trouble = Some(why.clone()),
             }
+        }
+        // What was picked and sits in a folder that is open and said what it has, and is not among its names, and that git says is deleted, is gone from the other computer: it is not offered to a prompt, and the others
+        // stay picked, in the order they were picked in. What a folder says is no proof alone (it leaves out what the ignore files leave out, and one that cannot be opened looks empty). Git's word is the one of the same
+        // asking as the folders, the one after the branch's: what the tree holds of it was said at another time, and a file that is back since is not deleted. With no word of it (it was not asked, it failed, it did not
+        // answer) nothing is let go (`gone_from_far`).
+        let git = answers.get(dirs.len() + 1).and_then(|said| said.as_ref().ok()).map(|told| crate::disk::Changes::new(told.changes.clone()));
+        let gone = super::files_choice::gone_from_far(
+            picked,
+            read.iter().filter(|one| tree.is_open(one.0)).map(|one| (one.0, &one.1)),
+            |file| {
+                let inside = file.strip_prefix(root).ok().map(crate::os_fs::git_name);
+                git.as_ref().zip(inside).is_some_and(|(git, inside)| git.mark_of(&inside) == Some(crate::disk::Mark::Deleted))
+            },
+        );
+        for (dir, listing) in read {
+            changed |= tree.fill(dir, listing);
         }
         // The folders that a chain opened (`Tree::follow_chain`) are asked for now, and not at the next turn of the clock.
         let chain_opened = !tree.take_opened().is_empty();
@@ -1202,6 +1225,11 @@ impl Workspace {
         if self.files.trouble != trouble {
             self.files.trouble = trouble;
             changed = true;
+        }
+        if !gone.is_empty() {
+            let picks = self.files.card.chosen.len();
+            self.files.card.chosen.retain(|path| !gone.contains(path));
+            changed |= self.files.card.chosen.len() != picks;
         }
         if changed {
             cx.notify();
@@ -2014,3 +2042,8 @@ mod files_search_narrowing_tests;
 #[cfg(test)]
 #[path = "files_listen_tests.rs"]
 mod files_listen_tests;
+
+// The files that are picked in a project on another computer, when its folders are read again: the ones that are gone from a folder that said what it has are let go of, and no other.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "files_far_picks_tests.rs"]
+mod files_far_picks_tests;
