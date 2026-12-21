@@ -88,11 +88,11 @@ fn a_value_that_is_chosen_is_marked_on_in_its_row() {
 
 #[test]
 fn the_header_says_how_many_cards_are_hidden_and_how_many_of_them_call_for_the_person() {
-    let (cards, asking) = hidden_words(&Hidden { cards: 3, asking: 1, by_lane: [1, 2, 0] });
+    let (cards, asking) = hidden_words(&Hidden { cards: 3, asking: 1, questions: 1, by_lane: [1, 2, 0] });
     assert!(cards.contains('3') && asking.contains('1'), "{cards} / {asking}");
-    let (cards, asking) = hidden_words(&Hidden { cards: 4, asking: 2, by_lane: [2, 2, 0] });
-    assert!(cards.contains('4') && asking.contains('2'), "{cards} / {asking}");
-    let (cards, asking) = hidden_words(&Hidden { cards: 2, asking: 0, by_lane: [0, 1, 1] });
+    let (cards, asking) = hidden_words(&Hidden { cards: 4, asking: 2, questions: 1, by_lane: [2, 2, 0] });
+    assert!(cards.contains('4') && asking.contains('2'), "{cards} / {asking}: the header counts what calls for the person, not only the questions");
+    let (cards, asking) = hidden_words(&Hidden { cards: 2, asking: 0, questions: 0, by_lane: [0, 1, 1] });
     assert!(!cards.is_empty() && asking.is_empty(), "nothing asks: only the count");
     assert_eq!(hidden_words(&Hidden::default()), (String::new(), String::new()), "a view that takes nothing off says nothing");
 }

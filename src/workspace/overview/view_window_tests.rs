@@ -148,11 +148,11 @@ fn a_project_choice_keeps_every_family_whole_and_counts_each_card_once(cx: &mut 
 
     let (shown, seen) = under(cx, &opened, Some(projects(&["/w/docs"])));
     assert_eq!(shown, [401, 402, 403], "the Manager stays with its helper, which is in the project that is chosen");
-    assert_eq!(seen.hidden, Hidden { cards: 1, asking: 1, by_lane: [1, 0, 0] }, "the card that asks is hidden and is said to ask");
+    assert_eq!(seen.hidden, Hidden { cards: 1, asking: 1, questions: 1, by_lane: [1, 0, 0] }, "the card that asks is hidden and is said to ask");
 
     let (shown, seen) = under(cx, &opened, Some(projects(&["/w/app"])));
     assert_eq!(shown, [400, 401, 402], "the helper stays with its Manager, which is in the project that is chosen");
-    assert_eq!(seen.hidden, Hidden { cards: 1, asking: 0, by_lane: [0, 1, 0] });
+    assert_eq!(seen.hidden, Hidden { cards: 1, asking: 0, questions: 0, by_lane: [0, 1, 0] });
 
     let (shown, seen) = under(cx, &opened, Some(projects(&["/w/app", "/w/docs"])));
     assert_eq!(shown.len(), 4, "every project chosen is the same as none");
@@ -167,7 +167,7 @@ fn a_lane_that_the_choice_emptied_is_told_from_a_lane_that_had_nothing(cx: &mut 
     let opened = board(cx, 410, (1440.0, 900.0), 1, 3);
     let (shown, seen) = under(cx, &opened, Some(View { lanes: vec![Lane::Needs], ..View::default() }));
     assert_eq!(shown, [410], "only the card that asks is left");
-    assert_eq!(seen.hidden, Hidden { cards: 3, asking: 0, by_lane: [0, 3, 0] });
+    assert_eq!(seen.hidden, Hidden { cards: 3, asking: 0, questions: 0, by_lane: [0, 3, 0] });
     boxes(cx, &opened);
     let said = described(cx, &opened);
     let words = format!("overview lane words: {} | {}", folded_line_of(Column::Working, 3), folded_line_of(Column::IdleDone, 0));
@@ -439,7 +439,7 @@ fn a_question_that_was_answered_elsewhere_is_not_stopped_at_and_a_view_that_hide
     assert_ne!(here, other, "the two that are left are of two projects");
     choose(cx, &opened, Facet::Project, &here);
     let (_, seen) = under(cx, &opened, None);
-    assert_eq!(seen.hidden.asking, 1, "the choice hides the question of the other project");
+    assert_eq!((seen.hidden.asking, seen.hidden.questions), (1, 1), "the choice hides the question of the other project");
     let asked = said_by_the_card(cx, &opened, left[0]);
     press(cx, &opened, "n");
     assert_eq!(cursor(cx, &opened), left[0], "the only question in the view");
@@ -453,7 +453,7 @@ fn a_question_that_was_answered_elsewhere_is_not_stopped_at_and_a_view_that_hide
     choose(cx, &opened, Facet::Lane, "working");
     let (_, seen) = under(cx, &opened, None);
     let (_, none) = walk(cx, &opened);
-    assert!(none.is_empty() && seen.hidden.asking == 2, "the view shows the lane of what works: {seen:?}");
+    assert!(none.is_empty() && seen.hidden.asking == 2 && seen.hidden.questions == 2, "the view shows the lane of what works: {seen:?}");
     let on = cursor(cx, &opened);
     let before = said_by_the_card(cx, &opened, on);
     press(cx, &opened, "n");

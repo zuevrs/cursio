@@ -789,6 +789,8 @@ impl Workspace {
 
     /// Looked at before each frame: whether it is to go on, and how the cards lie in the room there is.
     pub(super) fn overview_settle(&mut self, viewport: (f32, f32), window: &mut Window, cx: &mut Context<Self>) {
+        // A name typed for a view that no choice makes any more is put away first (`view_menu`): its line is drawn in a row that a Board with nothing chosen does not have.
+        self.view_name_needs_a_choice(window, cx);
         let (top, foot) = (self.board_top(), self.foot_kept());
         // A form of a task over the overview has the keyboard by right, and so has the card that closing a tab asks (`close_ask`): a middle click on the card of an agent at work raises it,
         // and it is drawn while what it asks about is there. So has the line that a view is named in, from the press on `Save this view` to Return or Esc: it is a focus that the frame before it did not draw, so

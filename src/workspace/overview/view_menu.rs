@@ -345,6 +345,18 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A name that is typed for the view that stands is let go of once no choice stands: the last was let go of by a press on its row or on `Clear`, or its value is not on the Board any more. The line of
+    /// the name is drawn in the row that keeps the view (`Row::Keep`), which a Board with nothing chosen has no row for, so the keyboard would be in a line that nobody sees, where Return keeps nothing. The
+    /// keyboard is the Board's again, as when Esc drops the name; the list and the Board stay. A rename stands in the row of its own view and goes on. Asked before each frame (`overview_settle`).
+    pub(super) fn view_name_needs_a_choice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let for_the_view = self.overview.as_ref().is_some_and(|overview| {
+            overview.menu.as_ref().and_then(|menu| menu.naming.as_ref()).is_some_and(|naming| naming.of.is_none()) && overview.seen.borrow().now.is_empty()
+        });
+        if for_the_view {
+            self.view_name_finish(false, window, cx);
+        }
+    }
+
     /// The kept view at `at` is let go of, and the file says so. The view is let go of by its name, in the file as it is now: another window may have moved the views or let go of this one.
     pub(super) fn view_delete(&mut self, at: usize, cx: &mut Context<Self>) {
         let file = self.view_file();

@@ -64,7 +64,8 @@ impl Workspace {
             Step::End => tr!("No more questions in this view"),
             Step::Nothing => tr!("No question in this view"),
         };
-        let hidden = self.overview.as_ref().map_or(0, |overview| overview.seen.borrow().hidden.asking);
+        // The questions that the view hides, which a step would have gone to: not the cards that only failed or ended unseen, which call for the person but ask nothing.
+        let hidden = self.overview.as_ref().map_or(0, |overview| overview.seen.borrow().hidden.questions);
         let said = if hidden > 0 {
             format!("{words} \u{b7} {}", tr_n!(hidden, "{n} more is hidden by the view", "{n} more are hidden by the view"))
         } else {

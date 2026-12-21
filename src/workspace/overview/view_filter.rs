@@ -289,16 +289,19 @@ pub(in crate::workspace) struct Hidden {
     pub(in crate::workspace) cards: usize,
     /// Of them, how many call for the person (`Laid::calls`): a question that is not on the Board is still a question.
     pub(in crate::workspace) asking: usize,
+    /// Of them, how many ask a question (the agent waits for an answer), which is what the step to the next question goes by: a card that failed or ended unseen calls for the person, but is no question.
+    pub(in crate::workspace) questions: usize,
     /// How many are taken off of each lane, as the lanes lie with no view: a lane with none of its cards left and some taken off says that they are hidden, and not that nothing is there.
     pub(in crate::workspace) by_lane: [usize; 3],
 }
 
-/// What `keep` takes off the Board `full`.
-pub(in crate::workspace) fn hidden_of(keep: &[bool], full: &Laid) -> Hidden {
+/// What `keep` takes off the Board `full`; `asks` says, by tab, which cards ask a question.
+pub(in crate::workspace) fn hidden_of(keep: &[bool], full: &Laid, asks: &[bool]) -> Hidden {
     let mut hidden = Hidden::default();
     for ix in (0..keep.len()).filter(|&ix| !keep[ix] && full.shows(ix)) {
         hidden.cards += 1;
         hidden.asking += usize::from(full.calls.get(ix).copied().unwrap_or(false));
+        hidden.questions += usize::from(asks.get(ix).copied().unwrap_or(false));
         if let Some(lane) = lane_of(full, ix) {
             hidden.by_lane[lane.index()] += 1;
         }
@@ -340,7 +343,8 @@ pub(in crate::workspace) fn lay_out_under(
     let known = Known::of(facts, &full);
     let now = view.effective(&known);
     let keep = keeps(&now, facts, &full);
-    let hidden = hidden_of(&keep, &full);
+    let asks: Vec<bool> = placed.iter().map(|tab| tab.stand == crate::activity::Stand::NeedsYou).collect();
+    let hidden = hidden_of(&keep, &full, &asks);
     let cards = full.cards();
     let laid = if hidden.cards == 0 {
         full

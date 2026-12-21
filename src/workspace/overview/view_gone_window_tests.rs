@@ -99,6 +99,69 @@ fn a_press_on_a_kept_view_while_a_name_is_typed_drops_the_name_and_leaves_the_bo
     assert!(!board_is_open(cx, &opened), "the keys reach the Board: Esc is its own");
 }
 
+/// The name of the view that stands begins to be typed through the list, as a press on `Save this view` does it: the line has the keyboard, and the frames that follow are the ones that the person sees.
+fn name_the_standing_view(cx: &mut TestAppContext, opened: &Opened) {
+    in_window(cx, opened, |ws, window, cx| {
+        if ws.overview.as_ref().is_some_and(|overview| overview.menu.is_none()) {
+            ws.view_menu_toggle(window, cx);
+        }
+        ws.view_menu_press(&Row::Keep, window, cx);
+    });
+    boxes(cx, opened);
+    boxes(cx, opened);
+    assert!(name_typed(cx, opened).is_some() && !board_has_the_keyboard(cx, opened), "the line of the name has the keyboard");
+}
+
+/// What the Board is after the last choice went while a name was typed: nothing chosen, no name, the list and the Board up, and the keyboard the Board's.
+fn name_is_dropped_and_the_board_has_the_keyboard(cx: &mut TestAppContext, opened: &Opened, how: &str) {
+    boxes(cx, opened);
+    boxes(cx, opened);
+    assert!(read(cx, opened, |overview| overview.seen.borrow().now.is_empty()), "{how}: no choice stands");
+    assert!(name_typed(cx, opened).is_none(), "{how}: the name for a view that is not there is dropped");
+    assert!(board_is_open(cx, opened) && list_is_open(cx, opened), "{how}: the Board and its list stay up");
+    assert!(board_has_the_keyboard(cx, opened), "{how}: the keyboard is the Board's, and not in a line that no row draws");
+}
+
+/// The name of the standing view is being typed when the last choice that makes it goes: by a press on the row of that choice, by `Clear`, or because its project is not on the Board any more. A
+/// Board with nothing chosen has no row that keeps a view, so the line that has the keyboard would be drawn nowhere; the name is dropped and the Board has the keyboard, with the list and the Board
+/// up. The name of a view that is kept, which a rename types in the row of that view, goes on.
+#[gpui_kit::test]
+fn a_name_for_the_standing_view_is_dropped_when_no_choice_stands_any_more_and_a_rename_goes_on(cx: &mut TestAppContext) {
+    let opened = board(cx, 2490, SIZE, 1, 3);
+    keep_with(cx, &opened, &["/w/app", "/w/app", "/w/docs", "/w/docs"]);
+    boxes(cx, &opened);
+    choose(cx, &opened, Facet::Project, "/w/docs");
+    keep_as(cx, &opened, "Docs");
+
+    // The row of the one choice that stands is pressed again.
+    name_the_standing_view(cx, &opened);
+    let row = Row::Pick { facet: Facet::Project, key: "/w/docs".to_string(), name: "docs".to_string(), cards: 2, on: true };
+    in_window(cx, &opened, move |ws, window, cx| ws.view_menu_press(&row, window, cx));
+    name_is_dropped_and_the_board_has_the_keyboard(cx, &opened, "a press on the row");
+
+    // The choice is made again, and `Clear` of the list lets it go.
+    choose(cx, &opened, Facet::Project, "/w/docs");
+    name_the_standing_view(cx, &opened);
+    in_window(cx, &opened, |ws, window, cx| ws.view_menu_press(&Row::Clear, window, cx));
+    name_is_dropped_and_the_board_has_the_keyboard(cx, &opened, "Clear");
+
+    // The choice is made again, and the folder of its project goes.
+    choose(cx, &opened, Facet::Project, "/w/docs");
+    name_the_standing_view(cx, &opened);
+    keep_with(cx, &opened, &["/w/app", "/w/app", "/w/other", "/w/other"]);
+    name_is_dropped_and_the_board_has_the_keyboard(cx, &opened, "a project that is gone");
+    assert_eq!(read(cx, &opened, |overview| overview.sets.sets.len()), 1, "no name was kept by any of it");
+
+    // A rename has its line in the row of its own view, and goes on with nothing chosen.
+    in_window(cx, &opened, |ws, window, cx| ws.view_name_begin(Some(0), window, cx));
+    boxes(cx, &opened);
+    boxes(cx, &opened);
+    assert!(name_typed(cx, &opened).is_some() && !board_has_the_keyboard(cx, &opened), "the rename is still typed, and its line has the keyboard");
+    in_window(cx, &opened, |ws, window, cx| ws.view_name_finish(false, window, cx));
+    boxes(cx, &opened);
+    assert!(name_typed(cx, &opened).is_none() && board_has_the_keyboard(cx, &opened) && board_is_open(cx, &opened), "and Esc drops it as it always did");
+}
+
 #[gpui_kit::test]
 fn a_view_kept_in_one_window_comes_back_in_a_second_with_what_is_gone_said_and_the_keyboard_the_boards(cx: &mut TestAppContext) {
     let file = crate::testkit::scratch::fresh("board-views-second-window").join("board_views.json");

@@ -119,9 +119,29 @@ fn what_is_taken_off_is_counted_once_for_each_tab_and_says_how_many_of_them_ask_
     assert_eq!(seen.cards, 5, "the Board has five cards, the ones that are off as well");
     assert_eq!(seen.hidden.cards, 3, "the Manager and its two helpers, each once");
     assert_eq!(seen.hidden.asking, 2, "two of them call for the person");
+    assert_eq!(seen.hidden.questions, 2, "and both of them ask");
     assert_eq!(seen.hidden.by_lane, [3, 0, 0], "and the family lay in the first lane");
     assert_eq!(laid.cards(), 2);
     assert!(seen.on() && !seen.all_hidden());
+}
+
+#[test]
+fn a_hidden_card_that_failed_or_ended_unseen_calls_for_the_person_but_asks_no_question() {
+    // Five cards: in docs one asks, one failed, one ended while the person was away and one works; the choice of app takes the four of docs off.
+    let mut placed = vec![
+        tab(Column::NeedsInput, Stand::NeedsYou),
+        tab(Column::NeedsInput, Stand::Failed),
+        Placed { plain: Column::IdleDone, ..tab(Column::NeedsInput, Stand::Unread) },
+        tab(Column::Working, Stand::Running),
+        tab(Column::Working, Stand::Running),
+    ];
+    let facts = vec![of("/w/docs", "Claude"), of("/w/docs", "Claude"), of("/w/docs", "Codex"), of("/w/docs", "Claude"), of("/w/app", "Claude")];
+    let (laid, seen) = lay_out_under(&chosen(&["/w/app"], &[]), &facts, &mut placed, lay_out);
+    assert_eq!(laid.cards(), 1, "only the card of app is left");
+    assert_eq!(seen.hidden.cards, 4);
+    assert_eq!(seen.hidden.asking, 3, "the one that asks, the one that failed and the one that ended unseen call for the person: the header says so");
+    assert_eq!(seen.hidden.questions, 1, "only the one that asks is a question that a step to the next question would have gone to");
+    assert_eq!(seen.hidden.by_lane, [3, 1, 0]);
 }
 
 #[test]
