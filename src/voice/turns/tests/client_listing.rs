@@ -176,3 +176,24 @@ fn the_codex_http_turn_does_not_send_on_an_old_list_or_after_a_grant_change() {
     b.at(7700, Input::Resend);
     assert_eq!(b.submitted().len(), 1);
 }
+
+#[test]
+fn stopping_before_the_final_transcript_keeps_the_phrase_for_an_explicit_resend() {
+    let mut b = Bench::with(Agent::Codex, hands_free_config());
+    b.at(0, Input::Listen);
+    let id = b.id();
+    let look = |held: bool| Input::Look(Look {
+        binding: Some(binding(Agent::Codex)),
+        facts: Facts { ready: !held, awaits_tool: held, ..Facts::open() },
+    });
+    b.at(450, look(true));
+    b.at(500, words(id, "open the settings"));
+    b.at(800, look(false));
+    b.at(1500, said(id, PHRASE));
+    b.at(4100, Input::Tick);
+    assert!(b.submitted().is_empty(), "the window was taken back during the phrase");
+    assert_eq!(b.snap(4100).kept.map(|kept| kept.text), Some(PHRASE.into()));
+    b.at(4200, Input::Resend);
+    b.at(4300, Input::Resend);
+    assert_eq!(b.submitted().len(), 1);
+}
