@@ -193,9 +193,26 @@ fn told(cx: &mut TestAppContext, o: &Opened, panes: &[PaneId], text: &str) -> bo
     sent_by(cx, o, panes).iter().flatten().any(|bytes| String::from_utf8_lossy(bytes).contains(text))
 }
 
+/// What the agent of a Thread in the project of the tests tells of itself, under the session called `session`.
+fn hello_of(session: &str) -> Event {
+    Event::Hello { who: "Claude".into(), cwd: "/w/dictation-retry".into(), ready: true, session: Some(session.into()) }
+}
+
 /// What a Thread of the same agent in the same project says when it is told what an agent tells, under the session called `session`.
 fn says(session: &str) -> Vec<Event> {
-    vec![Event::Reset, Event::Hello { who: "Claude".into(), cwd: "/w/dictation-retry".into(), ready: true, session: Some(session.into()) }]
+    vec![Event::Reset, hello_of(session)]
+}
+
+/// The agent of the Thread of `pane` tells itself again, under the session called `session`: the same one (it was reached for again) or another (a new conversation in the same field).
+fn tells(cx: &mut TestAppContext, o: &Opened, pane: PaneId, session: &str) {
+    let session = session.to_string();
+    ask(cx, o, move |shell, _, cx| {
+        let terminal = shell.local().read(cx).terminal_of(pane).expect("the pane is there");
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[hello_of(&session)], cx);
+            cx.notify();
+        });
+    });
 }
 
 /// A second Thread of the same agent in the same project, in a tab of its own (`THREAD_2`). The keyboard is not taken to it.
@@ -515,6 +532,26 @@ fn turning_the_setting_off_while_a_try_is_under_way_lets_go_of_the_sound_and_its
     // A talk that fails now keeps nothing: the setting is off again, as it is until it is asked for.
     a_talk_fails(cx, &r.o);
     assert_eq!((held(cx, &r.o), stage_of(cx, &r.o, THREAD)), ((false, false), None));
+    assert_eq!(sent(cx, &r.o), before);
+}
+
+#[gpui_kit::test]
+fn a_new_conversation_in_the_same_thread_lets_go_of_the_sound_of_a_talk_said_in_the_old_one_and_the_same_one_told_again_does_not(cx: &mut TestAppContext) {
+    let _store = no_accounts("shell-retry-new-conversation");
+    let r = room(cx, kept(), "fix the login");
+    let before = sent(cx, &r.o);
+    a_talk_fails(cx, &r.o);
+    // The agent is reached for again and tells the same session: it is the same conversation, and the sound is held for it.
+    tells(cx, &r.o, THREAD, "dictation-retry-1");
+    tick(cx, &r.o);
+    assert_eq!((held(cx, &r.o), stage_of(cx, &r.o, THREAD)), ((true, true), Some(Stage::Retry)));
+    // The same field now holds another conversation: a session that the talk was not said in.
+    tells(cx, &r.o, THREAD, "dictation-retry-another");
+    tick(cx, &r.o);
+    assert_eq!((held(cx, &r.o), stage_of(cx, &r.o, THREAD)), ((false, false), None), "the sound, its strip and its place go with the conversation they were for");
+    retry(cx, &r.o);
+    assert!(r.engine.times_asked().is_empty(), "nothing is heard for a conversation that is over");
+    assert_eq!((draft_of(cx, &r.o, THREAD), kept_in(cx, &r.o, THREAD)), (String::new(), None), "and no word of it is written in the new one");
     assert_eq!(sent(cx, &r.o), before);
 }
 
