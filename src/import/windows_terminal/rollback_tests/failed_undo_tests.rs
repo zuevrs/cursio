@@ -60,9 +60,10 @@ fn an_undo_that_the_disk_stops_at_any_write_is_said_again_and_done_once_with_no_
 fn what_a_person_saves_after_an_undo_stopped_at_the_look_is_theirs_when_the_undo_is_said_again() {
     let stand = Stand::new("wt-failed-undo-save");
     let before = twice(&stand);
-    cut_after(2, 5);
+    // Staging the settings, saving the older backup and writing its replacement precede the colours.
+    cut_after(3, 5);
     let said = undo_in(&stand.data, T0 + 200).expect_err("the disk is full");
-    assert!(was_met(), "the colours were not the third write: {said}");
+    assert!(was_met(), "the colours were not the fourth write: {said}");
     assert!(stand.record().is_file(), "{said}");
     assert_eq!(stand.config_text(), before.config, "the config is back: {said}");
     let copies = stand.copies();

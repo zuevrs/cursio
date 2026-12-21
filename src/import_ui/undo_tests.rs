@@ -237,7 +237,7 @@ fn press_with_cut(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str, 
 
 // ---- an undo that stops at the colours of the look ------------------------------------------------------------------------------
 
-/// The undo that the person says puts the settings file back (two writes: the copy that the writer keeps beside it, then the file) and the disk is full at the colours of the look, the third. The
+/// The writer stages the settings, saves the older backup under a second name and writes the new backup. The fourth write restores the colours and meets the full disk. The
 /// settings are back and the look is as the second import made it; the window that is open is told, the dialog says what did not go and still offers the undo; the person closes the dialog and
 /// saves a setting of their own; the dialog is opened again and the undo said again puts the colours back and does not put the settings file that is back over what was saved.
 #[gpui_kit::test]
@@ -250,8 +250,9 @@ fn an_undo_that_put_the_settings_back_and_stopped_at_the_colours_tells_the_windo
     let words = said(cx, &view);
     assert!(words.contains("undo: can be done\n"), "{words}");
 
-    press_with_cut(cx, handle, "import-undo", 2);
-    assert!(was_met(), "the colours of the look are not the third write of an undo");
+    // The writer now also saves the older backup before replacing it.
+    press_with_cut(cx, handle, "import-undo", 3);
+    assert!(was_met(), "the colours of the look are not the fourth write of an undo");
     let words = said(cx, &view);
     assert_eq!(place.config_text(), world.config, "the settings file is back: {words}");
     assert_ne!(std::fs::read(&world.look).expect("the look"), world.colours, "the colours are what the second import wrote: {words}");
@@ -290,8 +291,9 @@ fn a_settings_file_that_is_gone_when_the_undo_is_said_again_stays_gone_and_the_w
     let (handle, view) = open(cx);
     let (told, _listening) = listen(cx, &view);
 
-    press_with_cut(cx, handle, "import-undo", 2);
-    assert!(was_met(), "the colours of the look are not the third write of an undo");
+    // The writer now also saves the older backup before replacing it.
+    press_with_cut(cx, handle, "import-undo", 3);
+    assert!(was_met(), "the colours of the look are not the fourth write of an undo");
     assert_eq!(*told.borrow(), ["changed"]);
     std::fs::remove_file(place.config()).expect("the settings file goes");
 
