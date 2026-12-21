@@ -69,9 +69,13 @@ fn world(cx: &mut TestAppContext, tag: &str) -> (Opened, Store, AssistantId, Ass
         pane_says(cx, &ws, pane, &conversation, AgentState::Done);
         ids.push(id);
     }
+    // The Thread of the words has a field too, which no conversation is tied to.
+    let hello = Event::Hello { who: "Claude Code".into(), cwd: root.to_string_lossy().into_owned(), ready: true, session: None };
+    let terminal = cx.update(|cx| ws.read(cx).panes[&SOURCE].terminal.clone());
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Reset, hello], cx)));
     changed(cx, &ws);
     steps::settle(cx, opened.1);
-    for pane in [MIRA, KIT] {
+    for pane in [SOURCE, MIRA, KIT] {
         assert!(cx.update(|cx| ws.read(cx).panes[&pane].shows_chat()), "the Thread of pane {pane} is up");
     }
     with(cx, opened.1, &ws, |ws, window, cx| ws.select_tab_at(0, window, cx));
@@ -166,6 +170,67 @@ fn a_press_puts_each_message_on_the_line_of_its_own_thread_once_and_a_second_pre
     assert_has(cx, &ws, KIT, "Mira", 1);
 }
 
+/// The person writes `text` in the field of the Thread of the words, which is empty; what the field says then is read back.
+fn write_in_source(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, ws: &Entity<Workspace>, text: &str) -> String {
+    let chat = ws.read_with(cx, |ws, _| ws.panes[&SOURCE].chat.clone()).expect("the Thread of the words has a field");
+    with(cx, handle, ws, |_, window, cx| chat.update(cx, |chat, cx| chat.add_text(text, window, cx)));
+    draft_of(cx, ws, SOURCE)
+}
+
+/// What the Thread tells the window when Mira and Kit are both named in the field `draft`: each word where it stands.
+fn named_in(draft: &str, mira: &AssistantId, kit: &AssistantId) -> [Handing; 2] {
+    let make = |id: &AssistantId, typed: &str| Handing {
+        assistant: id.as_str().to_string(),
+        words: WORDS.to_string(),
+        selection: String::new(),
+        files: Vec::new(),
+        typed: typed.to_string(),
+        at: draft.find(typed).expect("the name is in the field"),
+        draft: draft.to_string(),
+    };
+    [make(mira, "@Mira"), make(kit, "@Kit")]
+}
+
+#[gpui_kit::test]
+fn each_name_leaves_the_field_of_the_words_when_its_own_message_is_in_place_and_the_words_stay(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, _store, mira, kit) = world(cx, "field");
+    let (_guard, handle, ws, _clock) = opened;
+    let written = write_in_source(cx, handle, &ws, &format!("@Mira @Kit {WORDS}"));
+    assert_eq!(written, format!("@Mira @Kit {WORDS}"), "the field says what the person wrote");
+
+    let both = named_in(&written, &mira, &kit);
+    with(cx, handle, &ws, |ws, window, cx| ws.show_handover_pair(SOURCE, both, window, cx));
+    assert_eq!(draft_of(cx, &ws, SOURCE), written, "looking at the card changes nothing in the field");
+    with(cx, handle, &ws, |ws, window, cx| ws.confirm_handover(window, cx));
+    settle(cx);
+    cx.run_until_parked();
+
+    assert_eq!(draft_of(cx, &ws, SOURCE).trim(), WORDS, "both names left the field and the words stayed, to be sent or not as the person likes");
+    assert_has(cx, &ws, MIRA, "Kit", 1);
+    assert_has(cx, &ws, KIT, "Mira", 1);
+}
+
+#[gpui_kit::test]
+fn the_name_of_the_one_that_got_nothing_stays_in_the_field_and_the_name_of_the_other_goes(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, _store, mira, kit) = world(cx, "field-kept");
+    let (_guard, handle, ws, _clock) = opened;
+    let written = write_in_source(cx, handle, &ws, &format!("@Mira @Kit {WORDS}"));
+
+    let both = named_in(&written, &mira, &kit);
+    with(cx, handle, &ws, |ws, window, cx| ws.show_handover_pair(SOURCE, both, window, cx));
+    // Kit's agent is not there any more when the press comes: the program that it talks with was taken off the path.
+    found_agents(cx, &ws, &["claude"]);
+    with(cx, handle, &ws, |ws, window, cx| ws.confirm_handover(window, cx));
+    settle(cx);
+    cx.run_until_parked();
+
+    assert_eq!(draft_of(cx, &ws, SOURCE), format!("@Kit {WORDS}"), "Mira's name left with her message and Kit's stands where it did, so that it can be named again");
+    assert_has(cx, &ws, MIRA, "Kit", 1);
+    assert_has(cx, &ws, KIT, "Mira", 0);
+}
+
 #[gpui_kit::test]
 fn the_return_key_on_the_card_hands_over_to_both_once_and_a_return_on_cancel_to_neither(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
@@ -198,7 +263,8 @@ fn a_second_that_became_unavailable_is_refused_alone_and_the_first_still_gets_it
     let before = (counts(cx, &ws), kept(&store, [&mira, &kit]));
 
     show_both(cx, handle, &ws, &mira, &kit);
-    store.archive(&kit, store.read().get(&kit).unwrap().revision).unwrap();
+    // Kit's agent is not there any more when the press comes: the program that it talks with was taken off the path.
+    found_agents(cx, &ws, &["claude"]);
     with(cx, handle, &ws, |ws, window, cx| ws.confirm_handover(window, cx));
     settle(cx);
     cx.run_until_parked();
@@ -210,8 +276,8 @@ fn a_second_that_became_unavailable_is_refused_alone_and_the_first_still_gets_it
     assert_eq!(counts(cx, &ws), before.0, "and no Thread was begun for the one that did not");
     assert_eq!(kept(&store, [&mira, &kit])[0], before.1[0], "the one that took it was not changed by the other's refusal");
 
-    // Recovery: Kit is brought back and named again, alone, with the same words: Kit gets them once, and Mira is not handed them a second time.
-    store.restore(&kit, store.read().get(&kit).unwrap().revision, None).unwrap();
+    // Recovery: the agent is back and Kit is named again, alone, with the same words: Kit gets them once, and Mira is not handed them a second time.
+    found_agents(cx, &ws, &["claude", "codex"]);
     with(cx, handle, &ws, |ws, window, cx| ws.select_tab_at(0, window, cx));
     settle(cx);
     let said = alone(&kit, WORDS);
