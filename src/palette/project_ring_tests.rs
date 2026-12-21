@@ -256,3 +256,124 @@ fn a_step_of_the_project_leaves_the_other_chips_as_they_are_and_a_step_of_theirs
         assert_eq!(authors, [Some(Who::You), Some(Who::Agent), None]);
     }
 }
+
+// A folder that the window holds two ways, and another folder beside it. The window's list is its projects, then the root of each tab, then the folder of each pane, as the shell of the pane wrote it, and it drops only
+// the folders that are the very same path (`Workspace::scope_projects`), so a project that is listed and a pane that works in it are two roots of one place. The chip is offered what the window lists where the look found nothing.
+
+/// One folder as the window lists it, as the shell of one pane wrote it in small letters and as the shell of another wrote it with slashes: three ways of one place on Windows, and three folders to a Unix.
+const LISTED: &str = r"C:\Work\Api";
+const SHELL: &str = r"c:\work\api";
+const SLASHES: &str = "C:/Work/Api/";
+
+/// The scope of a window that lists these folders as its projects, in this order (`Workspace::words_scope`): each is the one place of its project.
+fn window_of(folders: &[&str]) -> Scope {
+    Scope { projects: folders.iter().map(|folder| (path(folder), vec![path(folder)])).collect(), ..Scope::default() }
+}
+
+/// What `steps` presses in one direction turn the chip to, from off.
+fn pressed(offered: &Offered, forward: bool, steps: usize) -> Vec<Option<PathBuf>> {
+    let mut narrowing = Narrowing::default();
+    (0..steps)
+        .map(|_| {
+            filters::turn(&mut narrowing, Chip::Project, forward, offered);
+            narrowing.project.clone()
+        })
+        .collect()
+}
+
+/// A round of presses from off, forward and back: each stop once, and then off.
+fn round_of(stops: &[PathBuf]) -> (Vec<Option<PathBuf>>, Vec<Option<PathBuf>>) {
+    let forward = stops.iter().cloned().map(Some).chain([None]).collect();
+    let back = stops.iter().rev().cloned().map(Some).chain([None]).collect();
+    (forward, back)
+}
+
+/// A round of presses forward from the stop `at` of a ring of `stops`: the stops after it, off, and then it and the ones before it again.
+fn ahead_of(stops: &[PathBuf], at: usize) -> Vec<Option<PathBuf>> {
+    stops[at + 1..].iter().cloned().map(Some).chain([None]).chain(stops[..=at].iter().cloned().map(Some)).collect()
+}
+
+/// The same pressed the other way: the stops before it, off, and then it and the ones after it.
+fn behind_of(stops: &[PathBuf], at: usize) -> Vec<Option<PathBuf>> {
+    stops[..at].iter().rev().cloned().map(Some).chain([None]).chain(stops[at..].iter().rev().cloned().map(Some)).collect()
+}
+
+#[test]
+fn a_folder_that_the_window_holds_two_ways_is_one_stop_of_the_ring_beside_another_folder_in_either_direction_from_off_and_from_every_way_it_is_written() {
+    // The first of the ways that a folder is written in the window's list is the one that stays, wherever it stands in the list. A Unix tells the ways apart: each is a folder of its own.
+    let orders: [([&str; 4], [&str; 2]); 3] = [
+        ([LISTED, SHELL, SLASHES, ARCHIVE], [LISTED, ARCHIVE]),
+        ([SHELL, ARCHIVE, LISTED, SLASHES], [SHELL, ARCHIVE]),
+        ([ARCHIVE, SLASHES, SHELL, LISTED], [ARCHIVE, SLASHES]),
+    ];
+    for (folders, once) in orders {
+        let stops: Vec<PathBuf> = if cfg!(windows) { once.iter().copied().map(path).collect() } else { folders.iter().copied().map(path).collect() };
+        let scope = window_of(&folders);
+        let offered = Offered::of(&Facets::default(), Some(&scope));
+        assert_eq!(offered.projects, stops, "{folders:?}: nothing was looked for, so the window's list is offered, each folder once");
+        // What the look found is offered the same way: a look that filed a folder under two of its ways would not make two stops of it.
+        let said = Facets { projects: folders.iter().copied().map(|folder| (path(folder), 1)).collect(), agents: Vec::new() };
+        assert_eq!(Offered::of(&said, Some(&scope)).projects, stops, "{folders:?}: what the look found");
+        let (forward, back) = round_of(&stops);
+        assert_eq!(pressed(&offered, true, stops.len() + 1), forward, "{folders:?} forward from off: each stop once, and then off");
+        assert_eq!(pressed(&offered, false, stops.len() + 1), back, "{folders:?} back from off: each stop once, and then off");
+        for kept in folders {
+            let place = stops.iter().position(|stop| crate::os_fs::same_place(stop, Path::new(kept))).expect("a folder that the window holds is a stop, or the same place as one");
+            assert_eq!(walked(kept, &offered, true, stops.len() + 1), ahead_of(&stops, place), "{kept} forward: the stops after its place, off, and then its place");
+            assert_eq!(walked(kept, &offered, false, stops.len() + 1), behind_of(&stops, place), "{kept} back: the stops before its place, off, and then its place");
+            for forward in [true, false] {
+                let after = turned(Some(kept), &offered, forward);
+                assert!(!one_place(Path::new(kept), &after), "{kept}: a press must not end on the folder it began on ({after:?})");
+            }
+        }
+    }
+}
+
+#[test]
+fn folders_that_are_other_places_stay_stops_of_their_own_beside_a_folder_that_is_held_twice() {
+    for &(one, other, windows_says) in PAIRS {
+        for (first, second) in [(one, other), (other, one)] {
+            let folders = [ELSEWHERE_A, first, second, ELSEWHERE_B];
+            let named: Vec<&str> = if held(first, second, windows_says) { vec![ELSEWHERE_A, first, ELSEWHERE_B] } else { folders.to_vec() };
+            let stops: Vec<PathBuf> = named.into_iter().map(path).collect();
+            let offered = Offered::of(&Facets::default(), Some(&window_of(&folders)));
+            assert_eq!(offered.projects, stops, "{first} and {second}: one stop where they are one place, and two where they are not");
+            let (forward, back) = round_of(&stops);
+            assert_eq!((pressed(&offered, true, stops.len() + 1), pressed(&offered, false, stops.len() + 1)), (forward, back), "{first} and {second}: a round of presses");
+        }
+    }
+}
+
+#[test]
+fn the_project_that_was_turned_to_stays_as_it_was_written_through_back_and_a_look_that_comes_late_while_the_window_holds_its_folder_two_ways() {
+    let others = Narrowing { agent: Some(Product::Claude), author: Some(Who::You), period: Period::Week, archive: Archive::Hidden, ..Narrowing::default() };
+    // The window lists two projects, and the chip is turned to the first of them.
+    let before = Offered::of(&Facets::default(), Some(&window_of(&[LISTED, ARCHIVE])));
+    let mut narrowing = others.clone();
+    filters::turn(&mut narrowing, Chip::Project, true, &before);
+    assert_eq!(narrowing.project, at(LISTED));
+    // A message of that folder is gone to, and two panes work in it, their shells having written it two other ways. Back brings the search in front as it was left, and what it looks through is made again.
+    let left = narrowing.clone();
+    let again = window_of(&[LISTED, ARCHIVE, SHELL, SLASHES]);
+    let listed = Offered::of(&Facets::default(), Some(&again));
+    let stops: Vec<PathBuf> = if cfg!(windows) { [LISTED, ARCHIVE].into_iter().map(path).collect() } else { [LISTED, ARCHIVE, SHELL, SLASHES].into_iter().map(path).collect() };
+    assert_eq!(listed.projects, stops, "the folder is one stop, as the window lists it");
+    for (forward, expected) in [(true, ahead_of(&stops, 0)), (false, behind_of(&stops, 0))] {
+        let mut narrowing = left.clone();
+        for (press, stop) in expected.iter().enumerate() {
+            filters::turn(&mut narrowing, Chip::Project, forward, &listed);
+            assert_eq!(&narrowing.project, stop, "press {press}, forward {forward}: the next place, and never the folder again");
+            assert_eq!((narrowing.agent, narrowing.author, narrowing.period, narrowing.archive), (others.agent, others.author, others.period, others.archive), "the other chips stay as they were");
+        }
+    }
+    // The look comes late: it found the Threads of the folder as the one that was gone to wrote it, and those of the other folder, and the chip is offered what it found.
+    let late = Facets { projects: vec![(path(SLASHES), 2), (path(ARCHIVE), 1)], agents: Vec::new() };
+    let found = Offered::of(&late, Some(&again));
+    assert_eq!(found.projects, [path(SLASHES), path(ARCHIVE)]);
+    if cfg!(windows) {
+        assert_eq!((turned(Some(LISTED), &found, true), turned(Some(LISTED), &found, false)), (at(ARCHIVE), None), "`C:/Work/Api/` is the folder `C:\\Work\\Api` is: the chip goes on from where that one stands");
+    } else {
+        assert_eq!((turned(Some(LISTED), &found, true), turned(Some(LISTED), &found, false)), (at(SLASHES), None), "three folders to a Unix: the one that was turned to stands first after off");
+    }
+    assert_eq!(left.project, at(LISTED), "the folder that was turned to is still written as it was turned to");
+}

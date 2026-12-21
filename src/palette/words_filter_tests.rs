@@ -246,3 +246,87 @@ fn the_strip_is_what_the_index_holds_next_to_the_lit_message_and_none_for_a_thre
     elsewhere.sources.scope = Some(Arc::new(Scope { accounts: vec![(Product::Claude, PathBuf::from("/another/account"))], ..Scope::default() }));
     assert!(near::around(&elsewhere, &hit_of(&rows, "a1")).is_none());
 }
+
+/// Whether no two of the stops are one place (`os_fs::same_place`).
+fn each_a_place_of_its_own(stops: &[PathBuf]) -> bool {
+    stops.iter().enumerate().all(|(at, stop)| stops[at + 1..].iter().all(|other| !crate::os_fs::same_place(stop, other)))
+}
+
+/// Whether the presses of the Project chip in one direction, from where `began` has it, go round the ring of `offered` once: in the `offered.projects.len() + 1` presses of a round each folder that is offered is turned to once, and off once.
+fn goes_round_once(began: &Narrowing, offered: &Offered, forward: bool) -> bool {
+    let mut narrowing = began.clone();
+    let mut seen: Vec<Option<PathBuf>> = Vec::new();
+    for _ in 0..=offered.projects.len() {
+        filters::turn(&mut narrowing, Chip::Project, forward, offered);
+        seen.push(narrowing.project.clone());
+    }
+    let off = seen.iter().filter(|stop| stop.is_none()).count();
+    off == 1 && offered.projects.iter().all(|stop| seen.iter().flatten().filter(|folder| crate::os_fs::same_place(stop, folder)).count() == 1)
+}
+
+/// The Threads that say `cache` in `one`, by their ids in alphabetical order, as the chips narrow them now.
+fn said_cache_in(one: &One) -> Vec<String> {
+    let mut ids: Vec<String> = search(&[], one, Narrow::Words, "cache")
+        .iter()
+        .filter_map(|row| match &row.entry.choice {
+            Choice::Words(hit) => Some(hit.id.clone()),
+            _ => None,
+        })
+        .collect();
+    ids.sort();
+    ids
+}
+
+#[test]
+fn a_folder_that_the_window_holds_two_ways_is_one_stop_of_the_project_chip_before_the_look_after_it_and_after_back() {
+    let (listed, shell, slashes, archive) = (r"C:\Work\Api", r"c:\work\api", "C:/Work/Api/", r"D:\Archive\Old App");
+    let window = |folders: &[&str]| {
+        Arc::new(Scope { projects: folders.iter().map(|folder| (PathBuf::from(folder), vec![PathBuf::from(folder)])).collect(), now: NOW, ..Scope::default() })
+    };
+    let in_folder = |product: Product, id: &str, cwd: &str, ago: u64| thread(product, id, cwd, ago, 1, vec![said(Who::You, Some(ago + 10), "please clear the cache")]);
+    // Threads that say `cache`: three of the folder, as the agents that wrote them wrote it, and one of the folder of another drive. The window lists the folders and no more.
+    let threads = vec![
+        in_folder(Product::Claude, "a1", listed, 3_500),
+        in_folder(Product::Codex, "a2", shell, 3_600),
+        in_folder(Product::Codex, "a3", slashes, 3_700),
+        in_folder(Product::Codex, "b1", archive, 3_800),
+    ];
+    let mut one = One { sources: Sources { words: Some(Arc::new(Index::build(threads))), scope: Some(window(&[listed, archive])), ..Sources::default() }, recent: Vec::new() };
+    let offered = |one: &One| Offered::of(&one.sources.looked.facets(), one.sources.scope.as_deref());
+    // Nothing was looked for: the chip is offered what the window lists, and it is turned to the first folder.
+    let first = offered(&one);
+    assert_eq!(first.projects, [PathBuf::from(listed), PathBuf::from(archive)]);
+    filters::turn(&mut one.sources.narrowing, Chip::Project, true, &first);
+    assert_eq!(one.sources.narrowing.project, Some(PathBuf::from(listed)));
+    // A message of that folder is gone to, and two panes work in it, their shells having written it two other ways. Back brings the search in front as it was left, and what it looks through is made again.
+    one.sources.scope = Some(window(&[listed, archive, shell, slashes]));
+    let kept = one.sources.narrowing.clone();
+    assert_eq!(kept.project, Some(PathBuf::from(listed)), "the chip stands on the folder as it was turned to");
+    let stops_in_all = if cfg!(windows) { 2 } else { 4 };
+    // The look has not come yet: the window's list is offered, and the folder is one stop of it where Windows takes the ways for one place (a Unix tells them apart: four folders).
+    let listing = offered(&one);
+    assert!(each_a_place_of_its_own(&listing.projects), "{:?}", listing.projects);
+    assert_eq!(listing.projects.len(), stops_in_all, "{:?}", listing.projects);
+    assert!(goes_round_once(&kept, &listing, true), "forward through {:?}", listing.projects);
+    assert!(goes_round_once(&kept, &listing, false), "back through {:?}", listing.projects);
+    // The look comes late, as the chip narrows it: the Threads of the folder are found whichever way their agents wrote it (a Unix finds the ones that wrote it as it was turned to), and the chip is offered what the look found.
+    let expected: &[&str] = if cfg!(windows) { &["a1", "a2", "a3"] } else { &["a1"] };
+    assert_eq!(said_cache_in(&one), expected);
+    let found = offered(&one);
+    assert!(each_a_place_of_its_own(&found.projects), "{:?}", found.projects);
+    assert_eq!(found.projects.len(), stops_in_all, "{:?}", found.projects);
+    assert!(goes_round_once(&kept, &found, true), "forward through {:?}", found.projects);
+    assert!(goes_round_once(&kept, &found, false), "back through {:?}", found.projects);
+    assert_eq!(one.sources.narrowing, kept, "the look leaves the chips as they were");
+    // The next press, whichever way, is another folder and not the same one again; the Threads of it are found, and the words that were typed are the same.
+    for forward in [true, false] {
+        let mut narrowing = kept.clone();
+        filters::turn(&mut narrowing, Chip::Project, forward, &found);
+        assert!(narrowing.project.as_deref().is_none_or(|now| !crate::os_fs::same_place(now, Path::new(listed))), "forward {forward}: {:?}", narrowing.project);
+    }
+    filters::turn(&mut one.sources.narrowing, Chip::Project, true, &found);
+    if cfg!(windows) {
+        assert_eq!(one.sources.narrowing.project, Some(PathBuf::from(archive)), "the folder that stands after it, and not its other ways");
+        assert_eq!(said_cache_in(&one), ["b1"]);
+    }
+}
