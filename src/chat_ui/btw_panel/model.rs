@@ -9,6 +9,10 @@ use std::time::{Duration, Instant};
 /// the question never reached omp, and asking it again is the person's to do (`Try again`).
 pub(super) const LOST: &str = tr_const!("The connection broke before omp took the question.");
 
+/// What a question says in the place of an answer when the link to the Thread's Computer was lost for good while it waited: no record and no list will come to the card, and whether omp
+/// had the question is not known. Asking it again is the person's to do (`Try again`), once the Thread is back.
+pub(super) const GONE: &str = tr_const!("The connection was lost before omp answered.");
+
 /// How far a question has come, as the panel says it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum State {
@@ -94,6 +98,9 @@ pub(super) struct Pending {
     seek: Seek,
     /// How many questions omp had refused when it went: a refusal after that is this one's.
     refused: u64,
+    /// How many times the Thread had been told omp's list of topics when it went: a list that says by its own word that the Thread has no side questions ends the wait of this question
+    /// only when it was told after that, and one that was told before says nothing of it (`settle`).
+    told: u64,
     /// When it went, on the window's clock of waits: the Thread's link is asked whether it was mended since (`Ui::waited`).
     sent: Instant,
     /// The link to the Thread's Computer broke after it went (`Ui::link_broke`): what the card said then may have gone into the break, and omp may never have had it.
@@ -170,6 +177,7 @@ impl Ui {
             topic,
             seek: Seek { born: log.born, turns },
             refused: log.refused.as_ref().map_or(0, |refused| refused.seq),
+            told: log.history.as_ref().map_or(0, |told| told.seq),
             sent: crate::widgets::now(),
             broke: false,
             read: None,
@@ -199,6 +207,13 @@ impl Ui {
             self.pending = None;
             return;
         }
+        // The Thread has no side questions at all, and its list says so by a word of its own, never by its sentence (which is worded in the language of the program that told it): the refusal of
+        // this question went into a break, and the list stands in for it, as one that lasts. A list that was told before the question went says nothing of it.
+        if let Some(told) = log.history.as_ref().filter(|told| told.seq > pending.told && told.lasting) {
+            self.failed = Some(Failed { question: pending.question, topic: pending.topic, why: told.why.clone().unwrap_or_default(), lasting: true });
+            self.pending = None;
+            return;
+        }
         // omp's own word: the link broke after the question went, the card asked for omp's topics once it was mended, and the list that came after that has no record with these words.
         // omp serves its commands in the order it reads them, so a question that it had read before the list is in the list. Nothing but that list says the question is lost: how long
         // an answer takes is no word on whether the question went.
@@ -217,6 +232,16 @@ impl Ui {
             pending.broke = true;
             self.strict = true;
         }
+    }
+
+    /// The link to the Thread's Computer is lost for good (`Terminal::lost`) while a question waits for its record: nothing will come to the card for it, so the wait ends, as a failure that is
+    /// not asked again for the person. Whether omp had the question is not known: its record, if the Thread comes back and omp lists it, takes the word back (`settle`). Whether the wait ended.
+    pub(super) fn link_gone(&mut self) -> bool {
+        let Some(pending) = self.pending.take() else { return false };
+        self.strict = true;
+        self.lost = Some(pending.seek);
+        self.failed = Some(Failed { question: pending.question, topic: pending.topic, why: tr!(GONE).to_string(), lasting: false });
+        true
     }
 
     /// How long the question that waits for its record has waited, on the window's clock of waits: what the Thread's link is asked whether it was mended within (`Terminal::mended_within`).
@@ -238,9 +263,20 @@ impl Ui {
         }
     }
 
-    /// The question that was said to be lost and has not been asked again: a question that takes its place names it (`BtwCard::heard`), so that it does not go unseen.
-    pub(super) fn lost_question(&self) -> Option<String> {
-        self.lost.as_ref().and(self.failed.as_ref()).map(|failed| failed.question.clone())
+    /// The question that was said to be lost and has not been asked again, with what was said of it: a question that takes its place names it (`BtwCard::heard`), so that it does not go unseen.
+    pub(super) fn lost_question(&self) -> Option<(String, String)> {
+        self.lost.as_ref().and(self.failed.as_ref()).map(|failed| (failed.question.clone(), failed.why.clone()))
+    }
+
+    /// What `Try again` asks once more: the question that failed, or the newest question of the topic that is shown when omp's record of it says it failed. A press that comes late, from a frame
+    /// that was drawn before the question was answered, asks nothing: a question that has its answer is never asked again for the person.
+    pub(super) fn to_ask_again(&self, log: &Log) -> Option<(String, Option<String>)> {
+        if let Some(failed) = &self.failed {
+            return Some((failed.question.clone(), failed.topic.clone()));
+        }
+        let topic = log.topic(self.shown.as_deref()?)?;
+        let newest = topic.latest().filter(|turn| turn.status == Status::Error)?;
+        Some((newest.question.clone(), Some(topic.id.clone())))
     }
 
     /// The topic with this id is shown, and the list of earlier ones is put away.

@@ -1,6 +1,6 @@
 //! What the panel of a side question shows, state by state: each is data of the log and of what the panel remembers, so each is a test of logic.
 
-use super::model::{LOST, Row, Shown, State, Ui, body};
+use super::model::{GONE, LOST, Row, Shown, State, Ui, body};
 use crate::chat::btw::{Log, Status, Turn};
 
 fn turn(n: usize, question: &str, answer: &str, status: Status) -> Turn {
@@ -200,7 +200,7 @@ fn the_earlier_topics_are_listed_newest_first_without_the_one_that_is_shown() {
 fn a_topic_that_omp_could_not_list_says_why_and_a_log_with_nothing_has_an_empty_body() {
     let mut log = Log::default();
     assert_eq!(body(&log, &Ui::default()), Default::default());
-    log.listed(Vec::new(), Some("This omp has no side questions.".to_string()));
+    log.listed(Vec::new(), Some("This omp has no side questions.".to_string()), true);
     assert_eq!(body(&log, &Ui::default()).why_no_list.as_deref(), Some("This omp has no side questions."));
 }
 
@@ -247,7 +247,12 @@ fn a_new_question_puts_away_the_list_of_earlier_ones_and_what_failed() {
 
 /// omp's list of its topics, as the log keeps it (`Event::BtwHistory`).
 fn listed(log: &mut Log, order: &[&str]) {
-    log.listed(order.iter().map(|id| id.to_string()).collect(), None);
+    log.listed(order.iter().map(|id| id.to_string()).collect(), None, false);
+}
+
+/// The list of a Thread that has no side questions at all, as the program tells it: its own word, and a sentence in whatever language it speaks.
+fn listed_none(log: &mut Log, sentence: &str) {
+    log.listed(Vec::new(), Some(sentence.to_string()), true);
 }
 
 /// A question that went into a break of the link: nothing says it is lost until omp lists its topics after the link was mended and the question is not among them; the question
@@ -273,7 +278,8 @@ fn a_question_that_went_into_a_break_is_lost_only_when_omp_lists_its_topics_afte
     let now = body(&log, &ui);
     assert_eq!(now.turns, [Shown { question: "what is this".to_string(), answer: String::new(), state: State::Refused(LOST.to_string()) }]);
     assert!(now.can_retry && !now.busy && !now.settled, "the arrow is back and Try again is offered: the square would stop nothing");
-    assert_eq!(ui.lost_question().as_deref(), Some("what is this"));
+    // MENDED to the new fact: the lost question is told with what was said of it, so that a question that takes its place names it with the right words (`GONE` or `LOST`).
+    assert_eq!(ui.lost_question(), Some(("what is this".to_string(), LOST.to_string())));
     assert!(ui.shown.is_none(), "no topic was made by it");
     // Asked again, by the person, the lost word goes and the question is waited for as any other.
     let failed = ui.failed.clone().expect("the lost question is remembered with its words");
@@ -299,7 +305,7 @@ fn a_question_that_is_only_slow_is_never_called_lost() {
     // A break, and omp that could not list its topics: it said nothing of the question either.
     ui.link_broke();
     ui.relisted(&log, true);
-    log.listed(Vec::new(), Some("Unknown command: get_btw_history".to_string()));
+    log.listed(Vec::new(), Some("Unknown command: get_btw_history".to_string()), false);
     ui.settle(&log);
     assert!(ui.pending.is_some() && ui.failed.is_none(), "a list that omp could not give has no word on the question");
     // The answer comes, slowly, and is the question's.
@@ -479,4 +485,97 @@ fn a_refusal_that_comes_with_the_list_after_a_break_is_the_refusal_and_not_a_los
     ui.settle(&log);
     assert_eq!(states(&log, &ui), [State::Unavailable("This omp has no side questions.".to_string())]);
     assert!(ui.lost_question().is_none() && !body(&log, &ui).can_retry);
+}
+
+/// A Thread that has no side questions at all says so in its list by a word of its own, in whatever language it speaks: the refusal of a question that the link lost is the same for good,
+/// so the wait ends as one that lasts, with the sentence as it was told and no Try again. The sentence is shown and never compared.
+#[test]
+fn a_list_that_says_by_its_own_word_that_the_thread_has_no_side_questions_ends_the_wait_as_one_that_lasts() {
+    let mut log = Log::default();
+    let mut ui = Ui::default();
+    ui.asked(&log, "what is this".to_string(), None);
+    ui.link_broke();
+    ui.relisted(&log, false);
+    listed_none(&mut log, "Побочных вопросов в этом Треде нет.");
+    ui.settle(&log);
+    assert!(ui.pending.is_none(), "the wait is over");
+    assert_eq!(states(&log, &ui), [State::Unavailable("Побочных вопросов в этом Треде нет.".to_string())]);
+    let now = body(&log, &ui);
+    assert!(!now.can_retry && !now.busy, "no Try again for what is refused for good, and the square would stop nothing");
+    assert!(ui.lost_question().is_none(), "it is no lost question: nothing of it is to be rescued by a record");
+    // A list that only says why omp could not give its topics is no such word, and a list with a sentence alone proves nothing: the wait goes on.
+    let mut log = Log::default();
+    let mut ui = Ui::default();
+    ui.asked(&log, "what is this".to_string(), None);
+    log.listed(Vec::new(), Some("Побочных вопросов в этом Треде нет.".to_string()), false);
+    ui.settle(&log);
+    assert!(ui.pending.is_some() && ui.failed.is_none(), "the sentence is not the word");
+}
+
+/// A list that was told before the question went says nothing of it: a callback that comes late with an old list does not end the wait of a question that was asked after, and the list that
+/// is told after does.
+#[test]
+fn a_list_told_before_the_question_went_does_not_end_its_wait() {
+    let mut log = Log::default();
+    listed_none(&mut log, "no side questions here");
+    let mut ui = Ui::default();
+    ui.asked(&log, "what is this".to_string(), None);
+    ui.settle(&log);
+    assert!(ui.pending.is_some() && ui.failed.is_none(), "the list that was there when it went is not its word");
+    listed_none(&mut log, "no side questions here");
+    ui.settle(&log);
+    assert!(ui.pending.is_none());
+    assert_eq!(states(&log, &ui), [State::Unavailable("no side questions here".to_string())]);
+}
+
+/// A link that is lost for good ends the wait with its own words, as a failure that is not asked again for the person; the question is remembered with its topic, and when the Thread is back
+/// and omp has it after all, its record takes the word back. A callback that comes again for the same loss, or after the question was answered, changes nothing.
+#[test]
+fn a_link_that_is_lost_for_good_ends_the_wait_and_a_record_that_comes_when_the_thread_is_back_takes_the_word_back() {
+    let mut log = Log::default();
+    told(&mut log, "t1", 1, vec![turn(0, "first", "It is a card.", Status::Complete)]);
+    let mut ui = Ui::default();
+    ui.show("t1");
+    ui.asked(&log, "and then?".to_string(), Some("t1".to_string()));
+    ui.link_broke();
+    assert!(ui.pending.is_some(), "a break alone ends nothing");
+    assert!(ui.link_gone(), "the wait ends");
+    assert!(ui.pending.is_none());
+    let now = body(&log, &ui);
+    assert_eq!(now.turns.len(), 2, "the topic keeps its answer and the follow-up is the one that failed: {now:?}");
+    assert_eq!(now.turns[0], Shown { question: "first".to_string(), answer: "It is a card.".to_string(), state: State::Done });
+    assert_eq!(now.turns[1], Shown { question: "and then?".to_string(), answer: String::new(), state: State::Refused(GONE.to_string()) });
+    assert!(now.can_retry && !now.busy, "Try again is the person's, and nothing was asked again");
+    assert_eq!(ui.lost_question(), Some(("and then?".to_string(), GONE.to_string())));
+    let held = ui.clone();
+    assert!(!ui.link_gone() && ui == held, "the callback that comes again for the same loss changes nothing");
+    // The Thread is back and omp had the question: its record is the answer, once.
+    told(&mut log, "t1", 1, vec![turn(1, "and then?", "It is another.", Status::Complete)]);
+    ui.settle(&log);
+    assert!(ui.failed.is_none() && ui.lost_question().is_none());
+    assert_eq!(states(&log, &ui), [State::Done, State::Done]);
+    let answered = ui.clone();
+    assert!(!ui.link_gone() && ui == answered, "a loss that is told after the question was answered changes nothing");
+}
+
+/// A press on Try again that comes from a frame that was drawn before the question was answered, or the failure was taken back, asks nothing: it is the failed question that is asked again, and
+/// the newest question of the topic only when omp's record of it says it failed.
+#[test]
+fn a_press_on_try_again_that_comes_late_asks_nothing_for_a_question_that_has_its_answer() {
+    let mut log = Log::default();
+    told(&mut log, "t1", 1, vec![turn(0, "what is this", "It is a card.", Status::Complete)]);
+    let mut ui = Ui::default();
+    ui.show("t1");
+    assert_eq!(ui.to_ask_again(&log), None, "an answered question is not asked again");
+    // The failed question is what is asked again, of the topic that it went on from.
+    ui.asked(&log, "and then?".to_string(), Some("t1".to_string()));
+    assert!(ui.link_gone());
+    assert_eq!(ui.to_ask_again(&log), Some(("and then?".to_string(), Some("t1".to_string()))));
+    // Its record comes after all, and the press that was made on the frame before it asks nothing.
+    told(&mut log, "t1", 1, vec![turn(1, "and then?", "It is another.", Status::Complete)]);
+    ui.settle(&log);
+    assert_eq!(ui.to_ask_again(&log), None, "the question has its answer now");
+    // The record of a question that failed is the one that is asked again.
+    told(&mut log, "t1", 1, vec![turn(2, "and why?", "", Status::Error)]);
+    assert_eq!(ui.to_ask_again(&log), Some(("and why?".to_string(), Some("t1".to_string()))));
 }

@@ -25,7 +25,7 @@ fn a_telling_again_leaves_the_tree_that_an_open_window_was_told() {
 fn a_telling_again_leaves_the_side_questions_and_the_answer_that_is_being_written_goes_on_into_them() {
     let mut log = ChatLog::default();
     log.apply(Event::BtwTurn { topic: "t1".into(), turn: 0, question: "why?".into(), answer: "Because".into(), status: btw::Status::Running, why: None, at: Some(1) });
-    log.apply(Event::BtwHistory { order: vec!["t1".into()], why: None });
+    log.apply(Event::BtwHistory { order: vec!["t1".into()], why: None, lasting: false });
     assert!(log.btw.topic("t1").is_some(), "the window was told the topic");
     log.apply(Event::Reset);
     assert!(log.btw.topic("t1").is_some(), "the window that has the topic open still has it after the telling again");

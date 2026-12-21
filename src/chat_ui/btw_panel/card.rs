@@ -138,14 +138,15 @@ impl BtwCard {
             // The Thread's program tells something: the card is taken away with a Thread that ended or went to the agent's own screen, and takes in what the log was told of
             // side questions, which is drawn again only when it changed (the Thread's own words come all the time).
             cx.observe_in(&terminal, window, |this, terminal, window, cx| {
-                let (gone, changes, again, down) = {
+                let (gone, changes, again, down, lost) = {
                     let terminal = terminal.read(cx);
                     let log = terminal.chat();
                     (
                         log.is_none() || terminal.ended().is_some(),
                         log.map(|log| log.btw.changes),
                         log.map_or(0, |log| log.btw.again),
-                        terminal.reconnecting || terminal.lost,
+                        terminal.reconnecting,
+                        terminal.lost,
                     )
                 };
                 if gone {
@@ -153,8 +154,12 @@ impl BtwCard {
                     return;
                 }
                 // The link to the Thread's Computer is broken: a question that waits for its record may have gone into the break. That alone says nothing of it (an answer that is slow is
-                // not one that is gone); the list that omp gives once the link is mended does (`Ui::settle`).
-                if down {
+                // not one that is gone); the list that omp gives once the link is mended does (`Ui::settle`). A link that is lost for good ends the wait, for nothing will come (`Ui::link_gone`).
+                if lost {
+                    if this.ui.link_gone() {
+                        this.heard(window, cx);
+                    }
+                } else if down {
                     this.ui.link_broke();
                 }
                 // The session was told to the window again (the link to its Computer was mended, or another window asked for it): omp went on while this card was not told, so an answer that
@@ -279,8 +284,8 @@ impl BtwCard {
                     let why = self.said.take().unwrap_or_default();
                     self.said = Some(tr_f!("{why}. Your question: {question}", why = why, question = question_shown(&question)).into());
                 }
-            } else if let Some(lost) = lost {
-                self.said = Some(tr_f!("{why}. Your question: {question}", why = tr!(model::LOST).trim_end_matches('.'), question = question_shown(&lost)).into());
+            } else if let Some((lost, why)) = lost {
+                self.said = Some(tr_f!("{why}. Your question: {question}", why = why.trim_end_matches('.'), question = question_shown(&lost)).into());
             }
         }
         cx.notify();
@@ -361,14 +366,7 @@ impl BtwCard {
 
     /// `Try again`: the question that failed is asked again, of the topic it was asked of.
     fn try_again(&mut self, cx: &mut Context<Self>) {
-        let again = match &self.ui.failed {
-            Some(failed) => Some((failed.question.clone(), failed.topic.clone())),
-            None => self.ui.shown.as_deref().and_then(|id| {
-                let log = self.terminal.read(cx).chat()?;
-                let topic = log.btw.topic(id)?;
-                Some((topic.latest()?.question.clone(), Some(id.to_string())))
-            }),
-        };
+        let again = self.terminal.read(cx).chat().and_then(|log| self.ui.to_ask_again(&log.btw));
         if let Some((question, topic)) = again {
             self.go(question, topic, cx);
         }

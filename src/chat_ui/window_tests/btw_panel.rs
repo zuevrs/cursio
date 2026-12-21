@@ -256,7 +256,7 @@ fn a_question_written_in_the_card_goes_on_from_the_topic_that_is_shown_and_a_new
 #[gpui_kit::test]
 fn the_topics_before_this_one_are_listed_and_a_press_on_one_shows_it(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
-    hear(cx, &terminal, vec![turn("t0", 0, "an old question", "an old answer", Status::Complete), Event::BtwHistory { order: vec!["t0".into()], why: None }]);
+    hear(cx, &terminal, vec![turn("t0", 0, "an old question", "an old answer", Status::Complete), Event::BtwHistory { order: vec!["t0".into()], why: None, lasting: false }]);
     send(cx, handle, &view, &format!("/btw {QUESTION}"));
     hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in main.rs.", Status::Complete)]);
     assert_eq!(earlier(cx, &view), [("an old question".to_string(), "done")]);
@@ -428,7 +428,7 @@ fn the_card_is_drawn_in_a_wide_pane_and_in_a_narrow_one(cx: &mut TestAppContext)
 #[gpui_kit::test]
 fn a_list_that_fits_in_the_card_is_not_scrolled_and_its_first_row_begins_under_the_head(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
-    hear(cx, &terminal, vec![turn("t0", 0, "an old question", "an old answer", Status::Complete), Event::BtwHistory { order: vec!["t0".into()], why: None }]);
+    hear(cx, &terminal, vec![turn("t0", 0, "an old question", "an old answer", Status::Complete), Event::BtwHistory { order: vec!["t0".into()], why: None, lasting: false }]);
     send(cx, handle, &view, &format!("/btw {QUESTION}"));
     hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in main.rs.", Status::Complete)]);
     let under_the_head = |boxes: &Boxes, name: &str| {
@@ -542,7 +542,7 @@ fn an_answer_that_ended_while_the_link_was_down_is_settled_by_the_topics_omp_lis
     assert_eq!(topics_asked(), 1, "the card asks omp for its topics, once: {:?}", said_so());
     assert_eq!(shown(cx, &view), [(QUESTION.to_string(), "It starts ".to_string(), "writing")], "until omp lists them the card shows what it had");
     // omp lists the topic as it stands now: ended.
-    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in main.rs.", Status::Complete), Event::BtwHistory { order: vec!["t1".into()], why: None }]);
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in main.rs.", Status::Complete), Event::BtwHistory { order: vec!["t1".into()], why: None, lasting: false }]);
     assert_eq!(shown(cx, &view), [(QUESTION.to_string(), "It starts in main.rs.".to_string(), "done")]);
     let boxes = drawn(cx, handle, &view, 860.0, 700.0);
     assert!(boxes.contains_key("btw-send") && !boxes.contains_key("btw-stop"), "the answer is over: the arrow is back: {:?}", names(&boxes));
@@ -562,7 +562,7 @@ fn a_question_whose_record_was_not_heard_is_found_in_the_topics_omp_lists_when_t
     forget_told();
     hear(cx, &terminal, told_again());
     assert_eq!(topics_asked(), 1, "{:?}", said_so());
-    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in main.rs.", Status::Complete), Event::BtwHistory { order: vec!["t1".into()], why: None }]);
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in main.rs.", Status::Complete), Event::BtwHistory { order: vec!["t1".into()], why: None, lasting: false }]);
     assert_eq!(shown(cx, &view), [(QUESTION.to_string(), "It starts in main.rs.".to_string(), "done")], "the answer that omp kept is the one the card shows");
     assert!(asked_of_omp().is_empty(), "the question was not sent again: {:?}", said_so());
 }
@@ -575,12 +575,18 @@ fn a_card_that_opens_after_the_thread_was_told_again_asks_omp_for_its_topics_onc
     forget_told();
     send(cx, handle, &view, "/btw");
     assert!(is_open(cx, &view));
-    hear(cx, &terminal, vec![Event::BtwHistory { order: Vec::new(), why: None }]);
+    hear(cx, &terminal, vec![Event::BtwHistory { order: Vec::new(), why: None, lasting: false }]);
     assert_eq!(topics_asked(), 1, "{:?}", said_so());
 }
 
 /// The words of the card for a question that never reached omp (`btw_panel::model::LOST`).
 const LOST: &str = "The connection broke before omp took the question.";
+
+/// The words of the card for a question whose link was lost for good while it waited (`btw_panel::model::GONE`).
+const GONE: &str = "The connection was lost before omp answered.";
+
+/// What a program that has no side questions at all says in its list, worded in a language of its own: the window shows it and never compares it, for it goes by the word that the list carries.
+const NO_SIDE_QUESTIONS: &str = "Побочных вопросов в этом Треде нет.";
 
 /// The sentence that the card draws in the place of the answer of a question that omp did not take.
 fn refusal_said(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<String> {
@@ -614,7 +620,7 @@ fn a_question_lost_to_a_break_before_any_record_is_said_to_be_lost_by_omps_list_
     assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "waiting")], "until omp lists its topics the card knows nothing more");
     let had = cx.update(|cx| terminal.read(cx).chat().expect("a conversation").describe());
     // omp lists the topics it keeps for the session, and the question is not among them.
-    hear(cx, &terminal, vec![Event::BtwHistory { order: Vec::new(), why: None }]);
+    hear(cx, &terminal, vec![Event::BtwHistory { order: Vec::new(), why: None, lasting: false }]);
     assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "refused")], "the question is shown as one that omp did not take");
     assert_eq!(refusal_said(cx, &view).as_deref(), Some(LOST), "and the sentence says that the connection broke before omp took it");
     let boxes = drawn(cx, handle, &view, 860.0, 700.0);
@@ -643,7 +649,7 @@ fn a_follow_up_lost_to_a_break_keeps_its_topic_its_answers_and_the_draft_and_is_
     ask(cx, handle, &view, "and the tests?");
     assert!(said_so().contains(&Input::Btw { question: "and the tests?".into(), topic: Some("t1".into()) }), "{:?}", said_so());
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_text("a different thing", window, cx))).expect("the window is open");
-    mended_and_listed(cx, &terminal, vec![Event::BtwHistory { order: vec!["t1".into()], why: None }]);
+    mended_and_listed(cx, &terminal, vec![Event::BtwHistory { order: vec!["t1".into()], why: None, lasting: false }]);
     let now = shown(cx, &view);
     assert_eq!(now.len(), 2, "{now:?}");
     assert_eq!(now[0], (QUESTION.to_string(), "It starts in main.rs.".to_string(), "done"), "the topic's own answer is as it was");
@@ -674,7 +680,7 @@ fn a_slow_answer_is_never_taken_for_a_lost_question_whatever_the_wait_and_whoeve
     forget_told();
     hear(cx, &terminal, told_again());
     assert_eq!(topics_asked(), 1, "{:?}", said_so());
-    hear(cx, &terminal, vec![Event::BtwHistory { order: Vec::new(), why: None }]);
+    hear(cx, &terminal, vec![Event::BtwHistory { order: Vec::new(), why: None, lasting: false }]);
     assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "waiting")], "no break: a list without the question is an answer that is not begun, and the card goes on waiting");
     let boxes = drawn(cx, handle, &view, 860.0, 700.0);
     assert!(boxes.contains_key("btw-stop") && !boxes.contains_key("btw-retry"), "the square is still the one that stops it: {:?}", names(&boxes));
@@ -699,7 +705,7 @@ fn a_question_omp_has_is_found_by_its_words_in_the_list_after_a_break_and_an_old
         vec![
             turn("t0", 0, "an old question", "an old answer", Status::Complete),
             turn("t1", 0, QUESTION, "It starts ", Status::Running),
-            Event::BtwHistory { order: vec!["t1".into(), "t0".into()], why: None },
+            Event::BtwHistory { order: vec!["t1".into(), "t0".into()], why: None, lasting: false },
         ],
     );
     assert_eq!(shown(cx, &view), [(QUESTION.to_string(), "It starts ".to_string(), "writing")], "the topic with the question's words is the one, and the older one that omp listed first is not");
@@ -723,7 +729,7 @@ fn a_stop_that_went_into_a_break_leaves_the_square_live_again_and_is_asked_once_
     let quiet = drawn(cx, handle, &view, 860.0, 700.0);
     assert!(quiet.contains_key("btw-stopping-mark") && !quiet.contains_key("btw-stop-mark"), "from the press the square is the quiet one: {:?}", names(&quiet));
     // The link breaks with the stop on its way; omp lists the answer as still at work.
-    mended_and_listed(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in ", Status::Running), Event::BtwHistory { order: vec!["t1".into()], why: None }]);
+    mended_and_listed(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in ", Status::Running), Event::BtwHistory { order: vec!["t1".into()], why: None, lasting: false }]);
     assert_eq!(shown(cx, &view), [(QUESTION.to_string(), "It starts in ".to_string(), "writing")]);
     assert!(said_so().iter().all(|input| !matches!(input, Input::BtwCancel { .. })), "nothing stopped it for the person: {:?}", said_so());
     let live = drawn(cx, handle, &view, 860.0, 700.0);
@@ -743,7 +749,7 @@ fn a_stop_that_went_into_a_break_leaves_the_square_live_again_and_is_asked_once_
 fn a_stale_record_after_a_retry_is_the_answer_and_is_shown_once(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
     send(cx, handle, &view, &format!("/btw {QUESTION}"));
-    mended_and_listed(cx, &terminal, vec![Event::BtwHistory { order: Vec::new(), why: None }]);
+    mended_and_listed(cx, &terminal, vec![Event::BtwHistory { order: Vec::new(), why: None, lasting: false }]);
     assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "refused")]);
     drawn(cx, handle, &view, 860.0, 700.0);
     forget_told();
@@ -762,7 +768,7 @@ fn a_stale_record_after_a_retry_is_the_answer_and_is_shown_once(cx: &mut TestApp
 fn the_record_of_a_lost_question_that_comes_late_is_not_the_answer_to_another_question(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
     send(cx, handle, &view, &format!("/btw {QUESTION}"));
-    mended_and_listed(cx, &terminal, vec![Event::BtwHistory { order: Vec::new(), why: None }]);
+    mended_and_listed(cx, &terminal, vec![Event::BtwHistory { order: Vec::new(), why: None, lasting: false }]);
     assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "refused")]);
     forget_told();
     ask(cx, handle, &view, "and the tests?");
@@ -779,7 +785,7 @@ fn the_record_of_a_lost_question_that_comes_late_is_not_the_answer_to_another_qu
 fn a_lost_question_asked_again_of_an_omp_with_no_side_questions_says_so_and_offers_a_new_thread(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
     send(cx, handle, &view, &format!("/btw {QUESTION}"));
-    mended_and_listed(cx, &terminal, vec![Event::BtwHistory { order: Vec::new(), why: None }]);
+    mended_and_listed(cx, &terminal, vec![Event::BtwHistory { order: Vec::new(), why: None, lasting: false }]);
     drawn(cx, handle, &view, 860.0, 700.0);
     press_named(cx, handle, "btw-retry");
     hear(cx, &terminal, vec![Event::BtwRefused { topic: None, why: IS_OLD.into(), lasting: true }]);
@@ -797,11 +803,71 @@ fn a_held_question_goes_when_the_one_before_it_is_lost_and_the_lost_one_is_named
     send(cx, handle, &view, &format!("/btw {QUESTION}"));
     send(cx, handle, &view, "/btw and the other one?");
     assert!(said_under(cx, &view).is_some_and(|line| line.contains("still being answered")), "it waits: {:?}", said_under(cx, &view));
-    mended_and_listed(cx, &terminal, vec![Event::BtwHistory { order: Vec::new(), why: None }]);
+    mended_and_listed(cx, &terminal, vec![Event::BtwHistory { order: Vec::new(), why: None, lasting: false }]);
     assert_eq!(asked_of_omp(), [Input::Btw { question: "and the other one?".into(), topic: None }], "the question that waited goes, once: {:?}", said_so());
     assert_eq!(shown(cx, &view), [("and the other one?".to_string(), String::new(), "waiting")]);
     let line = said_under(cx, &view).expect("the card says what was lost");
     assert!(line.starts_with(LOST.trim_end_matches('.')), "it begins with why: {line}");
     assert!(line.contains(QUESTION), "and names the question that was lost: {line}");
     assert!(said_so().iter().all(|input| !matches!(input, Input::Say { .. })), "{:?}", said_so());
+}
+
+/// A question whose refusal went into a break, asked of a Thread whose program has no side questions at all: no refusal ever comes, for the program never heard the question, and the list that it gives
+/// once the Thread is told again says it by a word of its own. The card ends the wait with the program's sentence as one that lasts: no Try again, the way that helps, nothing asked again and nothing
+/// said to the model. A list that was told before the question went (the card asked for it when it opened) is not that word.
+#[gpui_kit::test]
+fn a_question_whose_refusal_went_into_a_break_is_ended_by_the_list_of_a_program_with_no_side_questions_and_an_older_list_is_not_its_word(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
+    send(cx, handle, &view, "/btw");
+    assert!(is_open(cx, &view));
+    hear(cx, &terminal, vec![Event::BtwHistory { order: Vec::new(), why: Some(NO_SIDE_QUESTIONS.into()), lasting: true }]);
+    ask(cx, handle, &view, QUESTION);
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "waiting")], "the list that was told before the question went is no word on it");
+    mended_and_listed(cx, &terminal, vec![Event::BtwHistory { order: Vec::new(), why: Some(NO_SIDE_QUESTIONS.into()), lasting: true }]);
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "unavailable")], "the list that is told after it ends the wait, for good");
+    assert_eq!(refusal_said(cx, &view).as_deref(), Some(NO_SIDE_QUESTIONS), "with the program's own sentence, as it was told");
+    let boxes = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(boxes.contains_key("btw-failed-0") && boxes.contains_key("btw-new-thread-way") && !boxes.contains_key("btw-retry"), "{:?}", names(&boxes));
+    assert!(boxes.contains_key("btw-send") && !boxes.contains_key("btw-stop"), "nothing is at work: the arrow is back: {:?}", names(&boxes));
+    assert!(asked_of_omp().is_empty(), "nothing was asked again: {:?}", said_so());
+    assert!(said_so().iter().all(|input| !matches!(input, Input::Say { .. })), "nothing was said to the model: {:?}", said_so());
+}
+
+/// The link to the Thread's Computer is lost for good while a question waits: nothing will come to the card for it, so the wait ends with the words of a connection that was lost (a break alone, while
+/// the link is picked up again, still says nothing). Nothing is asked again and nothing is said to the model; Try again is the person's. When the Thread is back and omp has the question after all,
+/// its record takes the failure back and is the answer, shown once, with no question asked a second time.
+#[gpui_kit::test]
+fn a_link_that_is_lost_for_good_ends_the_wait_of_a_question_and_the_record_that_comes_with_the_thread_takes_the_word_back(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _standing) = omp_thread(cx);
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "waiting")]);
+    link(cx, &terminal, vec![crate::session::Incoming::Reconnecting]);
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "waiting")], "a link that is picked up again says nothing of the question");
+    link(cx, &terminal, vec![crate::session::Incoming::Lost]);
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), String::new(), "refused")], "the link is lost for good: no record will come, and the wait is over");
+    assert_eq!(refusal_said(cx, &view).as_deref(), Some(GONE));
+    let boxes = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(boxes.contains_key("btw-failed-0") && boxes.contains_key("btw-retry"), "the sentence and Try again are drawn: {:?}", names(&boxes));
+    assert!(boxes.contains_key("btw-send") && !boxes.contains_key("btw-stop"), "nothing is at work: the arrow is back: {:?}", names(&boxes));
+    // The Thread is back, and omp had the question after all.
+    link(cx, &terminal, vec![crate::session::Incoming::Reconnected]);
+    forget_told();
+    hear(cx, &terminal, told_again());
+    assert_eq!(topics_asked(), 1, "the card asks omp for its topics once the Thread is told again: {:?}", said_so());
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in main.rs.", Status::Complete), Event::BtwHistory { order: vec!["t1".into()], why: None, lasting: false }]);
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), "It starts in main.rs.".to_string(), "done")], "the record that omp kept takes the failure back");
+    assert!(asked_of_omp().is_empty(), "the question was not asked again: {:?}", said_so());
+    assert!(said_so().iter().all(|input| !matches!(input, Input::Say { .. })), "nothing was said to the model: {:?}", said_so());
+    let boxes = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(!boxes.contains_key("btw-failed-0") && !boxes.contains_key("btw-retry"), "{:?}", names(&boxes));
+}
+
+/// A loss of the link that is told after the answer came changes nothing: the answer stays as it is, and no failure is drawn for a question that has its answer.
+#[gpui_kit::test]
+fn a_loss_of_the_link_that_is_told_after_the_answer_came_changes_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = answered(cx);
+    link(cx, &terminal, vec![crate::session::Incoming::Lost]);
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), "It starts in main.rs.".to_string(), "done")]);
+    let boxes = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(!boxes.contains_key("btw-failed-0") && !boxes.contains_key("btw-retry"), "{:?}", names(&boxes));
 }

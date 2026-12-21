@@ -118,6 +118,8 @@ pub struct Told {
     pub seq: u64,
     pub order: Vec<String>,
     pub why: Option<String>,
+    /// The Thread has no side questions at all, and no question put to it is taken: the program said so by a word of its own, which is what a panel goes by (`why` is only a sentence to show).
+    pub lasting: bool,
 }
 
 /// A question that omp did not take (`Event::BtwRefused`): an omp before 18.6.3 has no `btw`, a topic may be gone, and the model may be unreachable.
@@ -197,9 +199,9 @@ impl Log {
     }
 
     /// The list that omp gave.
-    pub fn listed(&mut self, order: Vec<String>, why: Option<String>) {
+    pub fn listed(&mut self, order: Vec<String>, why: Option<String>, lasting: bool) {
         let seq = self.history.as_ref().map_or(0, |told| told.seq) + 1;
-        self.history = Some(Told { seq, order, why });
+        self.history = Some(Told { seq, order, why, lasting });
         self.changes += 1;
     }
 

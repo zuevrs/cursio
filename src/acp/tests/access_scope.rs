@@ -32,6 +32,8 @@ mod made_again;
 mod absent_profile;
 // What a Thread had is found again for a folder that Windows spells in more than one way, with a space and other letters in its name, is in `access_scope/windows_folders.rs`.
 mod windows_folders;
+// What a Thread of omp had is kept through a reconnect that comes up wider, a second one, and the person's word that lets a message go, is in `access_scope/omp_reconnect.rs`.
+mod omp_reconnect;
 
 /// A permission profile of the person's config as the adapter lists it: the value that it is picked by, its name and its line.
 type Profile = (&'static str, &'static str, &'static str);

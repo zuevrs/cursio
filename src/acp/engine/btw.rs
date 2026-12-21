@@ -86,7 +86,7 @@ impl Engine {
         if self.opts.omp_rpc {
             out.push(Out::Agent(notice("omp/btw_history", json!({}))));
         } else {
-            self.window(out, chat::Event::BtwHistory { order: Vec::new(), why: Some(tr!(NOT_OMP).to_string()) });
+            self.window(out, chat::Event::BtwHistory { order: Vec::new(), why: Some(tr!(NOT_OMP).to_string()), lasting: true });
         }
     }
 
@@ -129,7 +129,7 @@ impl Engine {
         }
         // An omp that has no list says so in its own word for an unknown command, which is no reason to show: the sentence of the question that it refuses says it.
         let why = text(update, "error").filter(|error| !is_unknown_command(error)).and_then(side::why_of);
-        self.window(out, chat::Event::BtwHistory { order, why });
+        self.window(out, chat::Event::BtwHistory { order, why, lasting: false });
     }
 
     /// `omp_btw_refused`: omp did not take the question. An omp before 18.6.3 has no `btw` and says so in a sentence of its own, and the refusal is told as one that LASTS: that program

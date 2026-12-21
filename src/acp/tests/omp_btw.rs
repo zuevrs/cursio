@@ -54,9 +54,19 @@ fn turns_told(told: &[chat::Event]) -> Turns {
 
 fn history_told(told: &[chat::Event]) -> Option<(Vec<String>, Option<String>)> {
     told.iter().find_map(|event| match event {
-        chat::Event::BtwHistory { order, why } => Some((order.clone(), why.clone())),
+        chat::Event::BtwHistory { order, why, .. } => Some((order.clone(), why.clone())),
         _ => None,
     })
+}
+
+/// Whether each list of topics that the window was told says, by its own word, that the Thread has no side questions at all, in the order told.
+fn lists_lasting(told: &[chat::Event]) -> Vec<bool> {
+    told.iter()
+        .filter_map(|event| match event {
+            chat::Event::BtwHistory { lasting, .. } => Some(*lasting),
+            _ => None,
+        })
+        .collect()
 }
 
 fn refusals_told(told: &[chat::Event]) -> Vec<(Option<String>, String)> {
@@ -212,6 +222,8 @@ fn a_thread_that_is_not_omps_own_protocol_refuses_in_words_and_sends_nothing() {
     // refused the same way, again and again; the way on is a new Thread.
     assert_eq!(lasting_told(&told), [true], "asking again in this Thread is refused the same way");
     assert_eq!(history_told(&told), Some((Vec::new(), Some(NOT_OMP.to_string()))), "the panel that opens is told why it has no topics");
+    // And by a word of its own, which is what a window that lost the refusal of a question goes by: it never compares the sentence, which is worded in this program's language.
+    assert_eq!(lists_lasting(&told), [true], "the list of a Thread that has no side questions at all says so");
 }
 
 // ---- the engine: what omp says reaches the window as it can take it ----
@@ -402,7 +414,10 @@ fn an_omp_before_18_6_3_refuses_in_a_sentence_and_lists_nothing_without_an_error
     assert_eq!(lasting_told(&told), [true]);
     wired.talk.says(chat::Input::ReadBtw);
     wired.run();
-    assert_eq!(history_told(&wired.heard()), Some((Vec::new(), None)));
+    let told = wired.heard();
+    assert_eq!(history_told(&told), Some((Vec::new(), None)));
+    // An omp that has no list is not a Thread without side questions by the word of the list: the refusal of its own `btw` is what says it, as one that lasts.
+    assert_eq!(lists_lasting(&told), [false]);
 }
 
 /// The two sessions of one Thread's day: one that was started before omp was updated, and one that is started on the omp that is installed now. What decides is what the program

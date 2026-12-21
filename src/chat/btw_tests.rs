@@ -132,10 +132,13 @@ fn only_the_newest_questions_of_a_topic_are_kept() {
 fn the_list_and_the_refusal_are_told_with_a_count_that_moves() {
     let mut log = ChatLog::default();
     assert!(log.btw.history.is_none() && log.btw.refused.is_none());
-    log.apply(Event::BtwHistory { order: vec!["b".into(), "a".into()], why: None });
-    log.apply(Event::BtwHistory { order: vec!["b".into()], why: Some("Unknown command: get_btw_history".into()) });
+    log.apply(Event::BtwHistory { order: vec!["b".into(), "a".into()], why: None, lasting: false });
+    log.apply(Event::BtwHistory { order: vec!["b".into()], why: Some("Unknown command: get_btw_history".into()), lasting: false });
     let listed = log.btw.history.clone().expect("told");
-    assert_eq!((listed.seq, listed.order.as_slice(), listed.why.as_deref()), (2, &["b".to_string()][..], Some("Unknown command: get_btw_history")));
+    assert_eq!((listed.seq, listed.order.as_slice(), listed.why.as_deref(), listed.lasting), (2, &["b".to_string()][..], Some("Unknown command: get_btw_history"), false));
+    // A list that says by its own word that the Thread has no side questions keeps the word, whatever the sentence is.
+    log.apply(Event::BtwHistory { order: Vec::new(), why: Some("in another language".into()), lasting: true });
+    assert_eq!(log.btw.history.as_ref().map(|told| (told.seq, told.lasting)), Some((3, true)));
     log.apply(Event::BtwRefused { topic: None, why: "Unknown command: btw".into(), lasting: false });
     log.apply(Event::BtwRefused { topic: Some("a".into()), why: "no such topic".into(), lasting: false });
     let refused = log.btw.refused.clone().expect("told");

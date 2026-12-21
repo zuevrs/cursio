@@ -207,6 +207,7 @@ That topic is gone.	Этой темы больше нет.
 omp did not take the question.	omp не принял вопрос.
 omp did not take the question: {why}	omp не принял вопрос: {why}
 The connection broke before omp took the question.	Соединение прервалось, прежде чем omp принял вопрос.
+The connection was lost before omp answered.	Соединение потеряно, прежде чем omp ответил.
 This omp has no side questions. They came with omp 18.6.3.	В этом omp нет побочных вопросов. Они появились в omp 18.6.3.
 Update omp, then start a new Thread.	Обновите omp и начните новый Тред.
 

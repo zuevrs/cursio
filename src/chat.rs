@@ -770,11 +770,15 @@ pub enum Event {
     /// Words that omp wrote to the answer that is being written, for the topic: they go to the end of its newest answer. Not kept for a window that comes later.
     BtwDelta { topic: String, text: String },
     /// The topics that omp keeps for this session, as `Input::ReadBtw` asked: their ids, the newest first (each was told in a `BtwTurn` before this), or why omp could not
-    /// list them (an omp that has no `get_btw_history` answers so). Not kept for a window that comes later.
+    /// list them (an omp that has no `get_btw_history` answers so). `lasting` says that this Thread has no side questions at all (it runs omp's ACP, not its own protocol), whatever is asked of
+    /// it again: a window that lost the refusal of a question reads the word, and never the sentence of `why`, which is worded in the language of the program that told it. A window that does
+    /// not know the word reads it as false. Not kept for a window that comes later.
     BtwHistory {
         order: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         why: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        lasting: bool,
     },
     /// A question that omp did not take (`Input::Btw`), and why: an omp that is older than 18.6.3 has no side questions, the topic may be gone, or the model could not be
     /// reached. `topic` is the topic that the question went on from, none for one that began a topic. `lasting` says that asking this program again cannot change the answer: it has no
@@ -3623,7 +3627,7 @@ impl ChatLog {
             // The side questions of omp are the panel's, and no row of the Thread (`btw::Log`).
             Event::BtwTurn { topic, turn, question, answer, status, why, at } => self.btw.turn(&topic, btw::Turn { n: turn, question, answer, status, why }, at),
             Event::BtwDelta { topic, text } => self.btw.delta(&topic, &text),
-            Event::BtwHistory { order, why } => self.btw.listed(order, why),
+            Event::BtwHistory { order, why, lasting } => self.btw.listed(order, why, lasting),
             Event::BtwRefused { topic, why, lasting } => self.btw.refuse_with(topic, why, lasting),
             Event::Later { id, count, title } => match self.later.iter_mut().find(|(known, ..)| *known == id) {
                 Some(held) => *held = (id, count, title),
