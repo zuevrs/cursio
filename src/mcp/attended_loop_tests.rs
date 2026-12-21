@@ -1,0 +1,116 @@
+//! The server of one window (`cursio mcp --attended`) in its real loop, over the pipes of a stand-in for the agent that starts it, as that agent finds it: told of the person's Go and Stop of the server's
+//! own accord, asking for its list again when it is told and for nothing when it is not, and making its first call with what the list then says. The window is a stand-in that the test lends and takes back
+//! (`window::stand`); no real agent, no socket and no program runs. What the real window's process answers to the question whether a window is lent is `window_tests` (`relayed`), not this.
+
+use super::window::Under;
+use super::window::stand::{Agent, Stand, code_of, has_picture};
+use super::window_tests::Quiet;
+use super::*;
+
+/// How long a Go or a Stop may take to be told to an agent that listed the tools before it. The server looks at the window four times a second, so this is far more than a quiet machine needs, and a
+/// server that looked only once in two seconds would not meet it.
+const TOLD_WITHIN: Duration = Duration::from_millis(1500);
+
+/// The server of one window as an agent starts it, over the window that `stand` lends and takes back.
+fn attended(stand: &Arc<Stand>) -> Server {
+    Server::new(&Options { attended: true, ..Options::default() }, Box::new(Quiet)).with_window(Some(stand.window()))
+}
+
+/// The yes of the person that the window is lent under, by the name that its process gives it.
+fn yes(name: &str) -> Under {
+    Under::Named(name.to_string())
+}
+
+/// The agent's side of the opening of a session: it asks the server who it is, and says that it has heard.
+fn begins(agent: &Agent) {
+    let begun = agent.asks(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}));
+    assert_eq!(begun["result"]["capabilities"]["tools"]["listChanged"], true, "an agent that is not told that the list changes has no reason to ask for it again");
+    agent.says(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+}
+
+#[test]
+fn a_go_and_a_stop_are_told_to_an_agent_that_listed_before_them_and_its_first_call_is_served() {
+    let stand = Stand::lent();
+    stand.lend(false);
+    let agent = Agent::start(attended(&stand));
+    begins(&agent);
+    // Before the Go the agent has no tool, and a call of it by its name is refused without the window being asked.
+    assert!(!agent.lists(2), "nothing is listed before the Go");
+    assert_eq!(code_of(&agent.looks(3)), "no_lease");
+    assert!(stand.asked().is_empty());
+    assert_eq!(agent.notices(), 0);
+    // The Go. The agent asks for nothing: it is told, and the list that it then asks for has the tool, which is all that its first call needs.
+    stand.lend(true);
+    agent.waits_for_notices(1, TOLD_WITHIN);
+    assert!(agent.lists(4), "the list that an agent that was told asks for has the tool");
+    let first = agent.looks(5);
+    assert!(has_picture(&first), "{first}");
+    assert_eq!(stand.asked().len(), 1);
+    // The Stop is told in the same way, and a call that the agent makes after it reaches the window no more.
+    stand.lend(false);
+    agent.waits_for_notices(2, TOLD_WITHIN);
+    assert!(!agent.lists(6), "the tool is gone from the list");
+    let after = agent.looks(7);
+    assert_eq!(code_of(&after), "no_lease", "{after}");
+    assert!(!has_picture(&after));
+    assert_eq!(stand.asked().len(), 1, "nothing was said to the window after the Stop");
+    assert_eq!(agent.notices(), 2, "each change was told once");
+    agent.ends();
+}
+
+#[test]
+fn a_go_that_came_before_the_first_list_is_in_that_list_and_is_not_told_again() {
+    let stand = Stand::lent();
+    let agent = Agent::start(attended(&stand));
+    begins(&agent);
+    // No list was sent yet, so there is nothing to put right: the agent's first list is what is so.
+    assert!(agent.lists(2), "the window was lent before the agent first asked: its first list has the tool");
+    assert_eq!(agent.notices(), 0, "and it is not told of what it was just given");
+    assert!(has_picture(&agent.looks(3)));
+    stand.lend(false);
+    agent.waits_for_notices(1, TOLD_WITHIN);
+    assert!(!agent.lists(4));
+    assert_eq!(code_of(&agent.looks(5)), "no_lease");
+    assert_eq!(stand.asked().len(), 1);
+    agent.ends();
+}
+
+#[test]
+fn an_agent_that_acts_at_the_moment_of_the_go_is_served_without_waiting_for_the_notice() {
+    let stand = Stand::lent();
+    stand.lend(false);
+    let agent = Agent::start(attended(&stand));
+    begins(&agent);
+    assert!(!agent.lists(2));
+    // The person says Go and the agent's turn begins at once, before the server has looked at the window again: a call is asked of the window as it is made, and a list as it is asked for.
+    stand.lend(true);
+    assert!(has_picture(&agent.looks(3)), "a call waits for no notice");
+    assert!(agent.lists(4), "nor does a list");
+    assert_eq!(stand.asked().len(), 1);
+    agent.ends();
+}
+
+#[test]
+fn a_call_that_is_with_the_window_across_a_stop_and_a_new_go_is_not_handed_to_the_agent() {
+    let stand = Stand::lent();
+    stand.is_lent_under(yes("first"));
+    let agent = Agent::start(attended(&stand));
+    begins(&agent);
+    assert!(agent.lists(2));
+    // The person stops and says Go again, under another yes, while the window is carrying out the agent's call.
+    let person = Arc::clone(&stand);
+    stand.meanwhile(move || {
+        person.lend(false);
+        person.lend(true);
+        person.is_lent_under(yes("second"));
+    });
+    let held = agent.looks(3);
+    assert_eq!(code_of(&held), "stale_recipient", "{held}");
+    assert!(!has_picture(&held), "what was made under the first yes is not given to an agent that would take it for the second's");
+    assert_eq!(stand.asked().len(), 1, "and it is not asked again");
+    // The second yes is served what it asks for.
+    let next = agent.looks(4);
+    assert!(has_picture(&next), "{next}");
+    assert_eq!(stand.asked().len(), 2);
+    agent.ends();
+}

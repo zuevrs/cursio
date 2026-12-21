@@ -4428,11 +4428,12 @@ const MOST_CALLS: usize = 32;
 pub fn serve(server: &Arc<Server>, mut input: impl BufRead, output: Box<dyn Write + Send>, grace: Duration) {
     let out = Arc::new(Out { to: Mutex::new(output), log: Log::from_env() });
     let working = Arc::new(Working::default());
-    let stop = Arc::new(AtomicBool::new(false));
+    // The end of the input is told to the watcher of the window by closing this: it is the watcher's sleep, so it wakes the moment the server ends and not a look later.
+    let (stop, stopped) = mpsc::channel::<()>();
     // A client is told when a window is lent to the Thread and when it is taken back, as soon as that is so and not at its next call: a window is lent while an agent waits for its person.
     if server.has_window() {
-        let (server, out, stop) = (Arc::clone(server), Arc::clone(&out), Arc::clone(&stop));
-        std::thread::spawn(move || watch_window(&server, &out, &stop));
+        let (server, out) = (Arc::clone(server), Arc::clone(&out));
+        std::thread::spawn(move || watch_window(&server, &out, &stopped));
     }
     let mut bytes = Vec::new();
     loop {
@@ -4510,23 +4511,18 @@ pub fn serve(server: &Arc<Server>, mut input: impl BufRead, output: Box<dyn Writ
             }
         }
     }
-    stop.store(true, Ordering::SeqCst);
+    drop(stop);
     working.finish(grace);
 }
 
-/// How often the tool of a window is looked at while a server waits for the next line: often enough that a client has the tool soon after the person said Go in the Thread, and seldom enough that
-/// the window's process, which is asked nothing else, is not kept busy by every server that runs.
-const WINDOW_LOOK_EVERY: Duration = Duration::from_secs(2);
+/// How often the tool of a window is looked at while a server waits for the next line: often enough that a client is told of the person's Go, or Stop, within a quarter of a second, so that the words
+/// that the person says next find the tool in the agent's list (the first step of a turn that begins before the client has the tool is made without it), and seldom enough that the window's process, which is asked
+/// nothing else, is not kept busy by every server that runs. A server that no client has listed the tools of asks nothing (`check_window_changed`), and one that has no window to ask of has no watcher.
+const WINDOW_LOOK_EVERY: Duration = Duration::from_millis(250);
 
-/// Looks at the tool of the window every `WINDOW_LOOK_EVERY` until `stop`, and tells the client when it changed.
-fn watch_window(server: &Server, out: &Out, stop: &AtomicBool) {
-    loop {
-        for _ in 0..(WINDOW_LOOK_EVERY.as_millis() / 100) {
-            if stop.load(Ordering::SeqCst) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
+/// Looks at the tool of the window every `WINDOW_LOOK_EVERY` until `stopped` is closed (the server ends), and tells the client when it changed.
+fn watch_window(server: &Server, out: &Out, stopped: &mpsc::Receiver<()>) {
+    while let Err(mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(WINDOW_LOOK_EVERY) {
         announce_window(server, out);
     }
 }
@@ -4662,6 +4658,9 @@ pub(crate) mod window_tests;
 /// The server of one window (`Options::attended`): what it lists, refuses and hands over, whatever it is given beside the window.
 #[cfg(test)]
 mod attended_tests;
+/// The server of one window in its real loop over the pipes of a stand-in agent: told of a Go and of a Stop, asked for its list again, and for its first call.
+#[cfg(test)]
+mod attended_loop_tests;
 
 /// What the Model Context Protocol requires of the words of a server, as a table that the tests run over every answer (fix135 s5).
 #[cfg(test)]

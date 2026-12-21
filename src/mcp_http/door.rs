@@ -47,8 +47,8 @@ const LOOK_EVERY: Duration = Duration::from_millis(100);
 /// How many streams of events a door keeps open at once: a client opens one, and one that opens another each time it connects again does not take the places of the calls.
 pub const MOST_STREAMS: usize = 4;
 
-/// How often an open stream asks the window whether it is lent: as often as the stdio server does (`mcp::WINDOW_LOOK_EVERY`), often enough that a client has the tool soon after the person said Go in the
-/// Thread, and seldom enough that the window's process, which is asked nothing else, is not kept busy by every door that is open.
+/// How often an open stream asks the window whether it is lent: once in two seconds (the stdio server of an agent looks oftener, `mcp::WINDOW_LOOK_EVERY`), often enough that a client has the tool soon
+/// after the person said Go in the Thread, and seldom enough that the window's process, which is asked nothing else, is not kept busy by every door that is open.
 pub const WATCH_EVERY: Duration = Duration::from_secs(2);
 
 /// How long an open stream says nothing before it says a comment, so that a client that is gone is found out by the write that fails, and a client that waits is told that the door is there.

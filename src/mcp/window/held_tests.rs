@@ -1,15 +1,13 @@
 //! What an endpoint of a Thread's tools may ask of the window (`held.rs`): it is asked of while the endpoint lasts, refused without a question once the endpoint is over, and asked of again after a call
 //! answers. The window is a stand-in that the test lends and takes back (`stand`), and the server is a real one over a runner that runs nothing, so no program, no socket and no agent is started.
 
-use super::stand::{Stand, code_of, has_picture};
+use super::stand::{Agent, Stand, code_of, has_picture};
 use super::{Lent, NAME, Tenure, held_until};
 use crate::mcp::window_tests::Quiet;
 use crate::mcp::{Cancel, Options, Server};
 use serde_json::{Value, json};
-use std::io::{BufReader, Read, Write};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
-use std::time::{Duration, Instant};
 
 fn server_with(window: Arc<dyn Lent>) -> Server {
     Server::new(&Options::default(), Box::new(Quiet)).with_window(Some(window))
@@ -123,93 +121,7 @@ fn an_endpoint_that_keeps_its_own_sign_is_held_to_it() {
     assert_eq!(code_of(&call(&server)), "no_lease");
 }
 
-// -- the server that an agent starts, in the real loop over the pipes of a stand-in agent ------------------------------------------------
-
-/// What a server wrote, as a test reads it.
-#[derive(Clone, Default)]
-struct Sink(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Sink {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-/// The input of a server. The test says a line into it when it wants one said, and ends it by dropping the sender, as an agent that is over closes its pipe.
-struct Pipe {
-    lines: mpsc::Receiver<Vec<u8>>,
-    left: Vec<u8>,
-}
-
-impl Read for Pipe {
-    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
-        if self.left.is_empty() {
-            match self.lines.recv() {
-                Ok(bytes) => self.left = bytes,
-                Err(_) => return Ok(0),
-            }
-        }
-        let taken = self.left.len().min(into.len());
-        into[..taken].copy_from_slice(&self.left[..taken]);
-        self.left.drain(..taken);
-        Ok(taken)
-    }
-}
-
-/// One agent's session as the stdio server sees it (`cursio mcp`, which an agent starts): the real loop of the server on a thread of its own, what the agent says to it, and what it wrote back.
-struct Agent {
-    says: mpsc::Sender<Vec<u8>>,
-    wrote: Sink,
-    serving: std::thread::JoinHandle<()>,
-}
-
-impl Agent {
-    fn start(server: Server) -> Agent {
-        let (says, lines) = mpsc::channel();
-        let wrote = Sink::default();
-        let (server, output) = (Arc::new(server), wrote.clone());
-        let serving = std::thread::spawn(move || {
-            crate::mcp::serve(&server, BufReader::new(Pipe { lines, left: Vec::new() }), Box::new(output), Duration::from_secs(5));
-        });
-        Agent { says, wrote, serving }
-    }
-
-    /// Says one request and waits for the answer to it.
-    fn asks(&self, message: &Value) -> Value {
-        self.says.send(format!("{message}\n").into_bytes()).expect("the server is reading");
-        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
-        loop {
-            let wrote = String::from_utf8(self.wrote.0.lock().unwrap().clone()).expect("text");
-            if let Some(answer) = wrote.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()).find(|answer| answer["id"] == message["id"]) {
-                return answer;
-            }
-            assert!(Instant::now() < until, "no answer to {message}");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-
-    /// Whether the server lists the tool of the window now.
-    fn lists(&self, id: u32) -> bool {
-        let answer = self.asks(&json!({"jsonrpc": "2.0", "id": id, "method": "tools/list"}));
-        answer["result"]["tools"].as_array().expect("tools").iter().any(|tool| tool["name"] == NAME)
-    }
-
-    /// One call of the tool, as the result that the agent reads.
-    fn looks(&self, id: u32) -> Value {
-        self.asks(&json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": NAME, "arguments": {"op": "preview"}}}))["result"].clone()
-    }
-
-    /// The agent ends: its input closes, and the server ends with it.
-    fn ends(self) {
-        drop(self.says);
-        self.serving.join().expect("the server ended");
-    }
-}
+// -- the server that an agent starts, in the real loop over the pipes of a stand-in agent (`stand::Agent`) ----------------------------------
 
 #[test]
 fn a_server_that_an_agent_started_follows_a_stop_and_a_new_grant_and_ends_with_the_agents_input() {
