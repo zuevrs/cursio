@@ -82,6 +82,9 @@ mod annotate_spoken_tests;
 mod pick_note_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod note_reload_tests;
+// A part of the agent's picture, and an element cut from it, are of the page that the picture was taken of while the address of the page is ahead of it.
+#[cfg(all(test, feature = "offscreen"))]
+mod area_source_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod unreachable_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -394,6 +397,9 @@ pub(super) struct Browser {
     conn: Conn,
     starting: Option<Task<()>>,
     picture: Option<Picture>,
+    /// The page that the picture on show was taken of, as the browser said it with that picture: its tab, address and title. The state of the page (`at`) runs ahead of its picture when a page is
+    /// navigated to, gone back to or brought to the front, so the two are one page only while no first picture is waited for (`area::source`).
+    shown_at: Option<At>,
     tabs: Vec<TabInfo>,
     at: At,
     agent: AgentSeen,
@@ -477,6 +483,7 @@ impl Browser {
             conn: Conn::Off,
             starting: None,
             picture: None,
+            shown_at: None,
             tabs: Vec::new(),
             at: At::default(),
             agent: AgentSeen::default(),
@@ -1117,7 +1124,8 @@ impl Workspace {
         self.browser.pick = self.browser.pick.drag(at);
         let Some(rect) = self.browser.pick.rect() else { return };
         let (_, _, width, height) = self.browser.area.get();
-        let Some(image) = self.browser.picture.as_ref().map(|picture| picture.image.clone()) else {
+        // A page with nothing drawn keeps the picture of the page before it, which is not on show and is not what was dragged over.
+        let Some(image) = self.browser.picture.as_ref().filter(|_| !area::blank(&self.browser.at)).map(|picture| picture.image.clone()) else {
             self.browser.pick = Pick::Off;
             return;
         };
@@ -1130,7 +1138,11 @@ impl Workspace {
         };
         self.browser.pick = Pick::Off;
         self.browser.handing.ask();
-        let (url, title, errors) = (self.browser.at.url.clone(), self.browser.at.title.clone(), self.browser.errors.clone());
+        // The part is of the page that the picture was taken of, and not of the address that the window holds: that can be a page whose first picture has not come (the page was navigated to, gone back from,
+        // or another tab came to the front), and the pixels are the page before it. The console is the held page's, so it is told only when the two are one page.
+        let source = area::source(self.browser.shown_at.as_ref(), &self.browser.at);
+        let errors = if source.console { self.browser.errors.clone() } else { Vec::new() };
+        let (url, title) = (source.url, source.title);
         // The window the picture is of, as the picture says it, and the width that was chosen for it where the picture is of that: what the page looked like to the person is what the agent reads the part against,
         // and a choice that the browser has not laid the page out at yet is not told with the size of a window that has another width.
         let viewed = self.browser_viewed();
@@ -1335,6 +1347,7 @@ impl Workspace {
         if let Some(old) = browser.picture.take() {
             cx.drop_image(old.image, None);
         }
+        browser.shown_at = None;
         browser.tabs.clear();
         browser.at.loading = false;
         browser.agent = AgentSeen::default();
@@ -1500,14 +1513,17 @@ impl Workspace {
                 // opened before the panel is measured is aimed at a size of its own, and the first pictures are of that): drawn, it would be the page
                 // letterboxed and every point of the mouse mapped by the wrong size. The one on show stays until the browser has aimed again; the
                 // address and the title ride on it all the same, and the browser is told it can go on.
+                let from = At { tab, url, title, loading };
                 if picture_is_of_what_was_asked((picture.vw, picture.vh), self.browser.asked) {
                     if let Some(old) = self.browser.picture.replace(picture) {
                         cx.drop_image(old.image, None);
                     }
+                    // What the picture on show is of is what the browser said with it. A picture that is not taken in moves the held address, as the state does, and leaves this as it was.
+                    self.browser.shown_at = Some(from.clone());
                 } else {
                     cx.drop_image(picture.image, None);
                 }
-                self.browser_agent_at(At { tab, url, title, loading }, cx);
+                self.browser_agent_at(from, cx);
                 self.browser_send(Cmd::ViewFrameAck { seq });
             }
             Event::Header(header) => match header {
@@ -1531,6 +1547,9 @@ impl Workspace {
                     // that is there now, or soon will be, and the element is not in it: the chip has its words and no picture, rather than a part of the other page. An address that is not told is
                     // not told apart.
                     let same_page = url.is_empty() || self.browser.at.url.is_empty() || self.browser.at.url == url;
+                    // The picture that the box is cut from has to be of that page as well: the address runs ahead of its picture when the page is navigated to, and the box of an element of the page
+                    // that answered is not a box of the picture of the page before it.
+                    let same_page = same_page && area::shown_is_of(self.browser.shown_at.as_ref(), &url);
                     let crop_job = rect.filter(|_| same_page).and_then(|box_info| {
                         let picture = self.browser.picture.as_ref()?;
                         let (_, _, width, height) = self.browser.area.get();
@@ -1593,6 +1612,7 @@ impl Workspace {
                 if let Some(old) = self.browser.picture.take() {
                     cx.drop_image(old.image, None);
                 }
+                self.browser.shown_at = None;
                 self.browser.tabs.clear();
                 self.browser.inspect_mode = false;
                 self.browser.inspect_hover = None;
@@ -1774,6 +1794,7 @@ impl Workspace {
             && let Some(old) = self.browser.picture.take()
         {
             cx.drop_image(old.image, None);
+            self.browser.shown_at = None;
         }
     }
 
@@ -2982,9 +3003,9 @@ impl Workspace {
     /// the agent is driving is said by the strip under it. Everything the mouse and the keyboard do here goes to the page.
     fn browser_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
+        let blank = area::blank(&self.browser.at);
         let area = self.browser.area.clone();
         let this = cx.weak_entity();
-        let blank = !self.browser.at.loading && (self.browser.at.url.is_empty() || self.browser.at.url == "about:blank");
         let (viewport, shot) = match &self.browser.picture {
             Some(picture) => (Some((picture.vw, picture.vh)), (!blank).then(|| picture.image.clone())),
             None => (None, None),
