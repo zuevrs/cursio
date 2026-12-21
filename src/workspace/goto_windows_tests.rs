@@ -17,8 +17,15 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::{cell::RefCell, rc::Rc};
 
-const FIRST: PaneId = 1;
-const SECOND: PaneId = 2;
+/// The numbers of the two panes. A pane that the window makes is given the next number that its session counts up to, from the first (`Session::new_pane_id`), and the tab that the window begins with has
+/// taken the first. Stand-ins that were numbered 1 and 2 were met by the pane of a Thread that a message opened in a tab of its own: that pane took the place of the stand-in with its number, and the
+/// Thread of the stand-in, with its field, was gone from the window. These are numbers that the panes that the window makes do not come to and that no other test has: a pane's number is the key of stores
+/// that every test of the binary shares.
+const FIRST: PaneId = 8481;
+const SECOND: PaneId = 8482;
+/// The sessions of the Threads that the two panes show, and the names of the files in which Claude keeps them.
+const FIRST_SESSION: &str = "agent-door-1";
+const SECOND_SESSION: &str = "agent-door-2";
 
 /// What the field of a pane holds: the words written in it, and the files that go along.
 type Field = (String, Vec<String>);
@@ -46,7 +53,7 @@ fn ways(path: &Path) -> Vec<(&'static str, String)> {
 /// What the field of pane `id` holds.
 fn held_by(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId) -> Field {
     cx.update(|cx| {
-        let chat = workspace.read(cx).panes[&id].chat.clone().expect("a Thread");
+        let chat = workspace.read(cx).panes.get(&id).and_then(|pane| pane.chat.clone()).unwrap_or_else(|| panic!("pane {id} shows no Thread: it is gone from the window, or a pane that the window made since took its number"));
         let chat = chat.read(cx);
         (chat.draft(cx), chat.attached())
     })
@@ -93,7 +100,7 @@ impl Scene {
         let (project, account) = (odd.project(), odd.home().join(".claude"));
         let folder = account.join("projects").join("Проект");
         std::fs::create_dir_all(&folder).unwrap();
-        let kept = [FIRST, SECOND].map(|id| odd.file(&folder, &format!("agent-door-{id}.jsonl"), "x"));
+        let kept = [FIRST_SESSION, SECOND_SESSION].map(|session| odd.file(&folder, &format!("{session}.jsonl"), "x"));
         let (place, panes) = (project.clone(), [FIRST, SECOND]);
         let (guard, handle, workspace) = window(cx, move |window, cx| {
             let mut ws = quiet_workspace(window, cx);
@@ -113,14 +120,14 @@ impl Scene {
         })
         .unwrap();
         cx.run_until_parked();
-        // Each pane shows a Thread of Claude Code, the session of which is `agent-door-N`.
-        for id in [FIRST, SECOND] {
+        // Each pane shows a Thread of Claude Code, with the session that it has.
+        for (id, session) in [(FIRST, FIRST_SESSION), (SECOND, SECOND_SESSION)] {
             let (cwd, place) = (project.to_string_lossy().into_owned(), project.clone());
             cx.update(|cx| {
                 let terminal = workspace.read(cx).panes[&id].terminal.clone();
                 terminal.update(cx, |terminal, cx| {
                     terminal.cwd = Some(place);
-                    terminal.hears(&[Said::Reset, Said::Hello { who: "Claude Code".to_string(), cwd, ready: true, session: Some(format!("agent-door-{id}")) }], cx);
+                    terminal.hears(&[Said::Reset, Said::Hello { who: "Claude Code".to_string(), cwd, ready: true, session: Some(session.to_string()) }], cx);
                 });
             });
             cx.run_until_parked();
@@ -196,7 +203,7 @@ fn a_message_goes_back_to_the_pane_of_its_thread_whichever_way_the_folder_is_spe
     // The agent wrote the folder of its Thread so, and the window has the project and the account as written.
     scene.reads_as_written(cx);
     for (way, folder) in ways(&scene.project) {
-        let (_, hit) = thread_at(&scene.kept[0], "agent-door-1", &folder);
+        let (_, hit) = thread_at(&scene.kept[0], FIRST_SESSION, &folder);
         for (own_screen, key) in [(false, "Return"), (true, "Option Return")] {
             scene.focuses(cx, SECOND);
             assert_eq!(scene.picks(cx, &hit, own_screen, false), Some(FIRST), "{key}, the agent wrote the folder with {way}: {folder}");
@@ -208,7 +215,7 @@ fn a_message_goes_back_to_the_pane_of_its_thread_whichever_way_the_folder_is_spe
     let as_written = scene.project.to_string_lossy().into_owned();
     for ((way, place), (_, home)) in ways(&scene.project).into_iter().zip(ways(&scene.account)) {
         scene.reads_in(cx, &home, &[&place]);
-        let (_, hit) = thread_at(&scene.kept[1], "agent-door-2", &as_written);
+        let (_, hit) = thread_at(&scene.kept[1], SECOND_SESSION, &as_written);
         scene.focuses(cx, FIRST);
         assert_eq!(scene.picks(cx, &hit, false, false), Some(SECOND), "the window lists the project with {way}: {place}");
         assert_eq!(scene.state(cx), (SECOND, (1, 0), scene.written.clone()), "the window lists the project with {way}");
@@ -228,7 +235,7 @@ fn a_message_of_a_project_that_the_window_no_longer_lists_opens_nothing_and_goes
     let other = odd.path().join("Другой проект с пробелом");
     std::fs::create_dir_all(&other).unwrap();
     let other = other.to_string_lossy().into_owned();
-    let (_, hit) = thread_at(&scene.kept[0], "agent-door-1", &project);
+    let (_, hit) = thread_at(&scene.kept[0], FIRST_SESSION, &project);
     // Both projects are listed: the message goes to its pane.
     scene.reads_in(cx, &home, &[&project, &other]);
     assert_eq!(scene.picks(cx, &hit, false, false), Some(FIRST));
@@ -301,7 +308,7 @@ fn a_read_that_comes_in_after_the_search_was_closed_changes_no_pane_and_is_what_
         press(cx, scene.handle, "escape");
         assert_eq!(results_of_the_search(cx, &scene.workspace), None, "{way}: the search is put away");
         // The read comes in: the window is told, there is no search to look again, and no pane is changed.
-        let (index, _) = thread_at(&scene.kept[0], "agent-door-1", &cwd);
+        let (index, _) = thread_at(&scene.kept[0], FIRST_SESSION, &cwd);
         let here = here_of(vec![(Product::Claude, PathBuf::from(&kept))], vec![(PathBuf::from(&place), vec![PathBuf::from(&place)])]);
         let told = run(cx, scene.handle, &scene.workspace, move |ws, _, cx| {
             let told = ws.goto.words_came(accounts_in_use(), Some((Refreshed::New(index), here)), None);
