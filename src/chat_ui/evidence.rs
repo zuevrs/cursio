@@ -125,6 +125,36 @@ fn standing_part(standing: &Standing) -> Option<Part> {
     }
 }
 
+/// How the checks that were seen to end and do not count divide, as `(older, unplaced)`: those that are older than the files (an edit after them, another commit, other files) and those that are tied to
+/// none (`Currency::Unplaced`: the task has no Worktree to tie them to, or none that could be looked at), which are older than nothing and say nothing of any files. The tally keeps both as `stale` and its
+/// rule stands (`assistant_tasks::evidence::tally`); the details name each check with its currency, so the split is read from them. A check that the details hold no row for (they are cut at a bound) is
+/// counted as older, as every one of them was said before: the line does not call a check that it has not seen tied to none.
+fn stale_split<'a>(stale: usize, currencies: impl IntoIterator<Item = &'a Currency>) -> (usize, usize) {
+    let unplaced = currencies.into_iter().filter(|currency| **currency == Currency::Unplaced).count().min(stale);
+    (stale - unplaced, unplaced)
+}
+
+/// The pieces of the line for the checks that do not count, each kind in words of its own: a check is said to be older than the files only where the files are what it is older than.
+fn stale_parts(older: usize, unplaced: usize) -> Vec<Part> {
+    let mut parts = Vec::new();
+    if older > 0 {
+        parts.push(part(tr_n!(older, "{n} check older than the files", "{n} checks older than the files"), Say::Quiet));
+    }
+    if unplaced > 0 {
+        parts.push(part(tr_n!(unplaced, "{n} check not tied to any files", "{n} checks not tied to any files"), Say::Quiet));
+    }
+    parts
+}
+
+/// What the line says of a report that says the checks passed when every check that was seen is older than the files or tied to none: that they are older where one is, and that none is tied to the files
+/// where none is older.
+fn outdated_claim(older: usize) -> Part {
+    match older {
+        0 => part(tr!("The report says the checks passed; none is tied to any files"), Say::Warn),
+        _ => part(tr!("The report says the checks passed; they are older than the files"), Say::Warn),
+    }
+}
+
 /// The line under a result: nothing where there is nothing to say.
 pub(super) fn summary_of(result: &Assessment) -> Vec<Part> {
     let summary = &result.summary;
@@ -158,9 +188,8 @@ pub(super) fn summary_of(result: &Assessment) -> Vec<Part> {
     if checks.unknown > 0 {
         parts.push(part(tr_n!(checks.unknown, "{n} check with no result told", "{n} checks with no result told"), Say::Quiet));
     }
-    if checks.stale > 0 {
-        parts.push(part(tr_n!(checks.stale, "{n} check older than the files", "{n} checks older than the files"), Say::Quiet));
-    }
+    let (older, unplaced) = stale_split(checks.stale, result.details.checks.rows.iter().map(|row| &row.check.currency));
+    parts.extend(stale_parts(older, unplaced));
     if files.files > 0 && checks.counted() == 0 && checks.stale == 0 {
         parts.push(part(tr!("no check was seen"), Say::Quiet));
     }
@@ -174,7 +203,7 @@ pub(super) fn summary_of(result: &Assessment) -> Vec<Part> {
     } else if said.unsupported > 0 {
         parts.push(part(tr!("The report says the checks passed; none was seen"), Say::Warn));
     } else if said.outdated > 0 {
-        parts.push(part(tr!("The report says the checks passed; they are older than the files"), Say::Warn));
+        parts.push(outdated_claim(older));
     } else if said.partly > 0 {
         parts.push(part(tr!("The report says the checks passed; some did not"), Say::Warn));
     }
@@ -191,12 +220,13 @@ fn signal_words(signal: &Signal) -> &'static str {
     }
 }
 
+/// What a row of the checks says of whether the check still says anything of the files: older than them, or tied to none (a task that only read has no files, and the word `these` would point at some).
 fn currency_words(currency: &Currency) -> Option<&'static str> {
     match currency {
         Currency::Current => None,
         Currency::Superseded => Some(tr!("replaced by a later run")),
         Currency::AfterEdit | Currency::OtherRevision { .. } | Currency::Changed => Some(tr!("older than the files")),
-        Currency::Unplaced => Some(tr!("not tied to these files")),
+        Currency::Unplaced => Some(tr!("not tied to any files")),
     }
 }
 
@@ -471,3 +501,6 @@ impl ChatView {
         named(crate::controls::key_stop(button, &handle, name, &theme), move || shown.clone()).into_any_element()
     }
 }
+
+#[cfg(test)]
+mod tests;

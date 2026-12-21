@@ -47,20 +47,24 @@ fn worktrees(world: &World, names: &[&str]) -> Option<(String, Vec<PathBuf>)> {
     Some((base, made))
 }
 
-/// The person has gone on into the conversation with Mira, as a message sent from her field does it (`ChatView::leave_space`). The page of an assistant stands where the list of its Thread is until then
-/// (`chat_ui/assistant_space.rs`), and while it stands no row of the Thread is drawn: not a result, and not the line under it. These windows left that out from the day the page began to stand there.
+/// The person goes on into the conversation with Mira from the page that stands in front of it, as a hand does: the line of the Overview that names this Thread is pressed (`chat_ui/assistant_space.rs`). The
+/// page of an assistant stands where the list of its Thread is until then, and while it stands no row of the Thread is drawn: not a result, and not the line under it. These windows left that out from the
+/// day the page began to stand there.
 fn go_on_into_the_conversation(cx: &mut TestAppContext, world: &World) {
-    // The page can be left once a frame was drawn that was given it, so the Thread is looked at first, as it is before a person writes in it.
+    // The page is looked at until the line that names this Thread stands on it: the page is given from the records of the hand-over, which the first frames read.
+    for _ in 0..8 {
+        settle(cx, world.handle);
+        if spots(cx, world.handle, "assistant-space-chat-").contains_key("assistant-space-chat-0") {
+            break;
+        }
+    }
+    click(cx, world.handle, "assistant-space-chat-", "assistant-space-chat-0");
     for _ in 0..3 {
         settle(cx, world.handle);
     }
     let chat = chat_of(cx, world, MINE);
-    cx.update(|cx| chat.update(cx, |chat, cx| chat.leave_space(cx)));
-    for _ in 0..2 {
-        settle(cx, world.handle);
-    }
     let view = cx.update(|cx| chat.read(cx).space_view());
-    assert!(view.away, "the page of Mira stood in front of her Thread, and the person went on into it: {view:?}");
+    assert!(view.away, "the line of the Overview that names this Thread was pressed, and the page still stands in front of it: {view:?}");
 }
 
 /// A world whose tasks are kept in a file that the test knows, so that the Worktree of a task can be written into its record as the dispatcher writes it for a task that changes files. The person is
@@ -488,8 +492,9 @@ fn a_task_with_no_worktree_says_what_its_thread_ran_and_no_files(cx: &mut TestAp
     let told = told_of(cx, &world, CHILD).expect("a line");
     assert_eq!(told.result.summary.files.files, 0, "a task that only reads has no files of its own");
     // MENDED TO THE FACT: this said `failed == 1`, which the engine never gave a task with no Worktree (its rule is a day older than the pin). A task that only reads has no Worktree, so the
-    // command of its Thread is tied to no files (`Currency::Unplaced`), and what is tied to none is counted as older than them (`stale`), never as a failure, a pass or an unknown
-    // (`evidence::tally`, pinned there). The fault the pin stands for, a command of the Thread that is lost, stays pinned: it is the one check, it is listed, and its row says it failed.
+    // command of its Thread is tied to no files (`Currency::Unplaced`), and what is tied to none is counted with the checks that no longer count (`stale`), never as a failure, a pass or an unknown
+    // (`evidence::tally`, pinned there; the line under the result tells it from a check that is older than files, `chat_ui/evidence.rs`). The fault the pin stands for, a command of the Thread that is lost,
+    // stays pinned: it is the one check, it is listed, and its row says it failed.
     let checks = &told.result.summary.checks;
     assert_eq!((checks.failed, checks.stale, checks.counted()), (0, 1, 0), "the command of its Thread that ended with a code is a check that was seen and is tied to no files: {checks:?}");
     let rows = &told.result.details.checks.rows;
@@ -501,6 +506,10 @@ fn a_task_with_no_worktree_says_what_its_thread_ran_and_no_files(cx: &mut TestAp
     for name in [format!("chat-evidence-{at}"), format!("chat-evidence-more-{at}")] {
         assert!(drawn.contains(&name), "{name} is drawn: {drawn:?}");
     }
+    // The details of the line hold the command of its Thread that ended badly, as a row that a person can press: what the line says of a check that is tied to no files does not take it away.
+    open_details(cx, &world, at);
+    let drawn = lines(cx, &world);
+    assert!(drawn.contains(&format!("chat-evidence-check-{at}-0")), "the command that failed is a row of the details: {drawn:?}");
 
     // A notice that says what stops a helper is no result: nothing is looked at for it.
     let blocked = TellJob {
