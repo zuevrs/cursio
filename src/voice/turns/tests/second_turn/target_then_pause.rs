@@ -6,7 +6,7 @@
 use super::*;
 
 /// A Thread that is not the call's.
-fn elsewhere(agent: Agent) -> Look {
+pub(super) fn elsewhere(agent: Agent) -> Look {
     Look { binding: Some(Binding { thread: 8, ..binding(agent) }), facts: Facts::open() }
 }
 

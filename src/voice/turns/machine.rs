@@ -714,7 +714,7 @@ impl Machine {
         // A call is tied to the Thread that it was begun with, and nothing that stopped it makes the window's Thread the call's: not the person's pause and not a sleep, which `pause` lets take the place of the stop
         // for the Thread that `looked` made, and which may as well have come before the window left. While the window shows another Thread, what was put aside is not read and no microphone is opened for it:
         // the call stands still for its own, and goes on where it was when the person resumes it once the window is back.
-        if self.look.as_ref().is_some_and(|look| look.binding.as_ref() != Some(&self.binding)) {
+        if self.elsewhere() {
             self.phase = Phase::Paused(Pause::Target);
             return;
         }
@@ -1259,7 +1259,9 @@ impl Machine {
                 self.kept = None;
                 self.clear_sticky_notice();
             }
-            self.phase = Phase::Waiting;
+            // What the Thread tells late is no reason to go on for the Thread that the window shows: the call is tied to the one that it was begun with, and stands still for it until the window is back and the
+            // person resumes it. A reply that comes in the meantime is put aside for it (`saw`), and nothing is said or listened for before.
+            self.phase = if self.elsewhere() { Phase::Paused(Pause::Target) } else { Phase::Waiting };
         }
     }
 
@@ -1436,6 +1438,11 @@ impl Machine {
             self.news.pop_front();
         }
         self.news.push_back(News { text, at: now });
+    }
+
+    /// Whether the window shows a Thread other than the one that the conversation was begun with.
+    fn elsewhere(&self) -> bool {
+        self.look.as_ref().is_some_and(|look| look.binding.as_ref() != Some(&self.binding))
     }
 
     /// Whether the Thread that was last looked at is the one that the conversation is held with, and is there to take what is said to it.

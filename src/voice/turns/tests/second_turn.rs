@@ -13,6 +13,7 @@ use std::collections::VecDeque;
 use std::time::Instant;
 
 mod hands_free;
+mod late_answer;
 mod target_then_pause;
 
 const FIRST: &str = "Run the tests.";
