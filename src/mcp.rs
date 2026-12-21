@@ -3509,6 +3509,8 @@ pub struct Server {
     window: Option<Arc<dyn window::Lent>>,
     /// Whether the tool of the window was in the last list that a client was sent, so that a change of it is told once (`check_window_changed`). None until a list was sent.
     last_window: Mutex<Option<bool>>,
+    /// The yes (the name that the window's process gave it) under which the last list of the tool was composed for the client, until the answer that carries it has been written (`settle_listed`).
+    listed_under: Mutex<Option<String>>,
     /// Whether this is the server of one window and nothing else (`Options::attended`): it has no group of tools, takes no asker, and refuses a call of any other name than the window's.
     attended: bool,
 }
@@ -3635,6 +3637,7 @@ impl Server {
             hold: None,
             window: None,
             last_window: Mutex::new(None),
+            listed_under: Mutex::new(None),
             attended: options.attended,
         }
     }
@@ -3672,14 +3675,23 @@ impl Server {
         !self.read_only && self.window.as_ref().is_some_and(|lent| lent.is_lent())
     }
 
-    /// The tool of the window was listed for the client of this server (`tools/list`), which asked for the list itself. The window's process is told which yes the window was lent under, so that it can say
-    /// that this client was offered the tool under that yes (`window::Lent::client_listed`): `before` is what the window named when the list began, and it is told only where the window names the same yes
-    /// still, so that a Stop and a new Go that fell in between do not make this the list of the new yes. A window that names none, or cannot say, is told nothing: no yes was offered.
-    fn told_the_window_of_the_list(&self, before: Option<window::Under>) {
+    /// The tool of the window was listed in the answer to the client's own `tools/list`: the yes that the window was lent under is noted for the window's process, to be told once the answer has been
+    /// written to the client (`settle_listed`), so that a list that did not reach the client is no list that it was offered. `before` is what the window named when the list began, and it is noted only
+    /// where the window names the same yes still, so that a Stop and a new Go that fell in between do not make this the list of the new yes. A window that names none, or cannot say, is noted for none.
+    fn note_the_list_for_the_window(&self, before: Option<window::Under>) {
         let Some(lent) = &self.window else { return };
         let (Some(window::Under::Named(first)), window::Under::Named(now)) = (before, lent.lent_under()) else { return };
         if first == now {
-            lent.client_listed(&now);
+            *locked(&self.listed_under) = Some(now);
+        }
+    }
+
+    /// The answer to a request has been written to the client (`written`), or has not: what `note_the_list_for_the_window` noted is told to the window's process only when it was, and is let go of
+    /// either way. A write or a flush that failed means that the client was not given the list; nothing is told for it, and nothing is told again.
+    fn settle_listed(&self, written: bool) {
+        let noted = locked(&self.listed_under).take();
+        if let (true, Some(under), Some(lent)) = (written, noted, &self.window) {
+            lent.client_listed(&under);
         }
     }
 
@@ -4031,9 +4043,10 @@ impl Server {
                         let under = self.window.as_ref().map(|lent| lent.lent_under());
                         let lent = self.window_listed();
                         *locked(&self.last_window) = Some(lent);
+                        *locked(&self.listed_under) = None;
                         if lent {
                             list.push(window::listed());
-                            self.told_the_window_of_the_list(under);
+                            self.note_the_list_for_the_window(under);
                         }
                     }
                     reply(id, json!({ "tools": list }))
@@ -4353,13 +4366,17 @@ struct Out {
 
 impl Out {
     fn say(&self, value: &Value) {
+        self.said(value);
+    }
+
+    /// The same, and whether the line was written and flushed: an answer that did not reach the client is no answer that it was given.
+    fn said(&self, value: &Value) -> bool {
         let text = value.to_string();
         if let Some(log) = &self.log {
             log.line("<", &text);
         }
         let mut to = locked(&self.to);
-        let _ = writeln!(to, "{text}");
-        let _ = to.flush();
+        writeln!(to, "{text}").is_ok() && to.flush().is_ok()
     }
 }
 
@@ -4481,9 +4498,8 @@ pub fn serve(server: &Arc<Server>, mut input: impl BufRead, output: Box<dyn Writ
         };
         if let Value::Array(batch) = &message {
             let replies: Vec<Value> = batch.iter().filter_map(|one| server.answer(one, &Cancel::default())).collect();
-            if !replies.is_empty() {
-                out.say(&Value::Array(replies));
-            }
+            let written = !replies.is_empty() && out.said(&Value::Array(replies));
+            server.settle_listed(written);
             continue;
         }
         let method = message.get("method").and_then(Value::as_str);
@@ -4518,9 +4534,8 @@ pub fn serve(server: &Arc<Server>, mut input: impl BufRead, output: Box<dyn Writ
                 });
             }
             _ => {
-                if let Some(answer) = server.answer(&message, &Cancel::default()) {
-                    out.say(&answer);
-                }
+                let written = server.answer(&message, &Cancel::default()).is_some_and(|answer| out.said(&answer));
+                server.settle_listed(written);
             }
         }
     }

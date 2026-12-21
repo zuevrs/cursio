@@ -368,3 +368,46 @@ fn an_agent_that_is_ready_again_before_the_grace_period_of_a_phrase_runs_out_let
     assert_eq!(b.snap(4000).kept, None);
     assert_eq!(b.submitted().len(), 1);
 }
+
+// The window is lent to the Thread and the client of its agent has not the tool (`Facts::awaits_tool`): a phrase that waits is held at once, and what makes the agent ready later does not send it.
+
+/// The window shows the Thread that `waiting` was begun with, its agent is not ready for words, and the reason is the tool that its client has not been offered.
+fn awaiting_the_tool() -> Input {
+    Input::Look(Look { binding: Some(binding(Agent::Claude)), facts: Facts { ready: false, awaits_tool: true, ..Facts::open() } })
+}
+
+#[test]
+fn a_phrase_that_waits_while_the_client_has_not_the_tool_is_held_at_once_and_no_later_look_sends_it() {
+    let (mut b, _, second) = waiting();
+    let fx = b.at(1700, awaiting_the_tool());
+    assert!(fx.contains(&Effect::Cancel(second)), "the talk that waited with the phrase is let go of: {fx:?}");
+    let shown = b.snap(1700);
+    assert_eq!((shown.notice, shown.kept), (Some(Notice::NotSent(Refusal::NotReady)), kept_for_an_agent_that_was_not_ready()));
+    // The client lists the tool, or the person stops: the agent is ready, and the grace period of the phrase would be out long ago. Nothing goes by itself.
+    b.at(2000, Input::Look(open_look(Agent::Claude)));
+    stands_by(&mut b, 2500);
+    assert!(b.submitted().is_empty());
+    assert_eq!(b.snap(70_000).kept, kept_for_an_agent_that_was_not_ready());
+    // The person's press sends it once.
+    let fx = b.at(70_000, Input::Resend);
+    assert!(matches!(&fx[..], [Effect::Submit { text, .. }] if text == PHRASE), "{fx:?}");
+    assert!(b.at(70_100, Input::Resend).is_empty());
+    assert_eq!(b.submitted().len(), 1);
+}
+
+#[test]
+fn a_phrase_that_was_held_for_the_tool_is_not_sent_to_another_thread_that_is_ready_and_goes_once_to_the_one_it_was_said_to() {
+    let (mut b, _, _) = waiting();
+    b.at(1700, awaiting_the_tool());
+    // The window shows another Thread whose agent is ready: nothing goes to it, whatever is pressed.
+    b.at(2000, moved_to(Binding { generation: 2, ..binding(Agent::Claude) }));
+    stands_by(&mut b, 2500);
+    assert!(b.at(70_000, Input::Resend).is_empty() && b.submitted().is_empty());
+    assert_eq!(b.snap(70_000).kept, kept_for_an_agent_that_was_not_ready());
+    // The Thread that the phrase was said to is back, and ready: the person's press sends it there, once.
+    b.at(70_100, Input::Look(open_look(Agent::Claude)));
+    assert!(b.at(70_200, Input::Resume).is_empty());
+    let fx = b.at(70_300, Input::Resend);
+    assert!(matches!(&fx[..], [Effect::Submit { text, .. }] if text == PHRASE), "{fx:?}");
+    assert_eq!(b.submitted().len(), 1);
+}

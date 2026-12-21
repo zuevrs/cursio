@@ -114,3 +114,39 @@ fn a_call_that_is_with_the_window_across_a_stop_and_a_new_go_is_not_handed_to_th
     assert_eq!(stand.asked().len(), 2);
     agent.ends();
 }
+
+/// What a client says to open a session and ask for the list of tools once: the line each of the three, and the end of the input.
+const OPENS_AND_LISTS: &str = concat!(
+    r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
+    "\n",
+    r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+    "\n",
+    r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+    "\n",
+);
+
+/// A client's input that fails at every write and flush: the answer to its list does not reach it.
+struct Broken;
+
+impl std::io::Write for Broken {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+    }
+}
+
+#[test]
+fn a_list_is_told_to_the_window_only_when_its_answer_reached_the_client() {
+    let written: Box<dyn std::io::Write + Send> = Box::new(Vec::<u8>::new());
+    let lost: Box<dyn std::io::Write + Send> = Box::new(Broken);
+    for (what, output, told) in [("written", written, vec!["0123456789abcdef".to_string()]), ("not written", lost, Vec::new())] {
+        let stand = Stand::lent();
+        stand.is_lent_under(yes("0123456789abcdef"));
+        let server = Arc::new(attended(&stand));
+        serve(&server, std::io::Cursor::new(OPENS_AND_LISTS), output, Duration::from_secs(1));
+        assert_eq!(stand.listed(), told, "{what}: the window is told of the list that the client was given, and of none that it was not");
+    }
+}

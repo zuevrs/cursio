@@ -100,9 +100,10 @@ pub trait Lent: Send + Sync + std::fmt::Debug {
         Under::Unnamed
     }
 
-    /// The server listed the tool for its client, as the answer to the client's own `tools/list`, while the window was lent under `under` (the name that the window's process gave the yes). The window's
-    /// process is told, so that it can say that this client was offered the tool under THIS yes and no other: it is the client's own list that is told, and no timer and no guess from what the server
-    /// could list makes it. It says nothing of what the client does with the list. Nothing is asked back and nothing is said again. A window that is stood in for by a test says nothing.
+    /// The server listed the tool for its client, as the answer to the client's own `tools/list`, while the window was lent under `under` (the name that the window's process gave the yes), and the answer
+    /// was written to the client. The window's process is told, so that it can say that this client was offered the tool under THIS yes and no other: it is the client's own list that is told, and
+    /// no timer and no guess from what the server could list makes it, and a list that could not be written is not told. It says nothing of what the client does with the list. Nothing is asked back
+    /// and nothing is said again. A window that is stood in for by a test says nothing.
     fn client_listed(&self, _under: &str) {}
 
     /// One call of the tool, answered as the window answers it (a tool's result), or why there is no answer. It is made once: a call that did not answer is not asked again here, for what it did

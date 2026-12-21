@@ -197,6 +197,24 @@ impl Machine {
         }
     }
 
+    /// The window is lent to the Thread and the client of its agent has not been offered the tool (`Facts::awaits_tool`) while a phrase that was said in full waits out its grace period, with nothing
+    /// more said after it. The phrase is kept at once as words that did not go, and the talk that waited with it is let go of. What opens the way later is no word of the person's about these words: the
+    /// client's own list, a Stop that ended the lend, another Go and a Thread that is shown in the window again make the agent ready, and none of them sends what was kept. The person sends it again, and
+    /// it goes once. Words that are being said over it, and a message that is put together, are not touched: `commit` asks again when they come to it.
+    pub(super) fn hold_what_waits_for_the_tool(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.mode != Mode::HandsFree || self.edit.is_some() || self.kept.is_some() || self.phase != Phase::Pending {
+            return;
+        }
+        if !self.cap.as_ref().is_some_and(|cap| cap.over) && !self.nothing_more_was_said() {
+            return;
+        }
+        let Some(text) = self.said_in_full() else { return };
+        self.drop_capture(fx);
+        self.keep(text, KeptWhy::NotSent(Refusal::NotReady), Notice::NotSent(Refusal::NotReady), now);
+        self.armed = false;
+        self.rest(now, Duration::ZERO);
+    }
+
     /// What the open recognizer had heard so far, where a talk is lost before anything of it was said in full (`said_in_full` has nothing): the person's first words, which are text for them to write
     /// over by hand and nothing more. Only where nothing is kept, or the words that are kept are only partly heard themselves and what is heard now takes their place: words that wait for the person,
     /// whole or not, are never taken away for these. Where something was said in full this keeps nothing, and what the open recognizer made of anything after it is never put beside it: it is partial,

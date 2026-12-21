@@ -61,6 +61,7 @@ impl ChatView {
             let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
             if crate::screen::attended_host::station::awaits_its_tool(&who, &crate::screen::attended::thread_name(entity)) {
                 facts.ready = false;
+                facts.awaits_tool = true;
             }
         }
         facts
@@ -97,6 +98,7 @@ impl ChatView {
             first_choice,
             // Where a message may go beside the turn, as the session says it (only asked while a turn is at work: there is nothing to be beside before).
             at_work: if working { self.voice_at_work(false, cx) } else { Default::default() },
+            awaits_tool: false,
         }
     }
 

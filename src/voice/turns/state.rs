@@ -180,6 +180,9 @@ pub struct Facts {
     pub first_choice: bool,
     /// Where a message may go while a turn is at work, as the session of the Thread says it (`vendors::session_actions`): read for the offers beside the turn and for nothing else.
     pub at_work: AtWork,
+    /// The window is lent to the Thread and the client of its agent has not been offered the tool under that yes: `ready` is false for that reason alone. A phrase that waits to go while this is so
+    /// is held at once as words that did not go, so that what opens the way later (the client's list, a Stop, another Go) is no word of the person's about it and does not send it.
+    pub awaits_tool: bool,
 }
 
 impl Facts {
@@ -196,6 +199,7 @@ impl Facts {
             budget_stops: false,
             first_choice: false,
             at_work: AtWork::default(),
+            awaits_tool: false,
         }
     }
 }

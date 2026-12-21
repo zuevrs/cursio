@@ -1183,6 +1183,7 @@ impl Machine {
     fn looked(&mut self, look: Look, now: Instant, fx: &mut Vec<Effect>) {
         let moved = look.binding.as_ref() != Some(&self.binding);
         let gone = !look.facts.link_up || look.facts.over;
+        let awaits_tool = look.facts.awaits_tool;
         self.ask_waits = look.facts.ask_waits;
         self.look = Some(look);
         if matches!(self.phase, Phase::Paused(_)) {
@@ -1202,6 +1203,9 @@ impl Machine {
         } else if gone && self.edit.is_none() {
             // A message that is put together stays under the person's hands, and says what stops it from going.
             self.pause(Pause::Link, now, fx);
+        } else if awaits_tool {
+            // The window is lent and the client has not the tool: a phrase that waits is held now, and no later look sends it (`hold_what_waits_for_the_tool`).
+            self.hold_what_waits_for_the_tool(now, fx);
         }
     }
 

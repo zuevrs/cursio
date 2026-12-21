@@ -28,6 +28,12 @@ fn client_of(stand: &Arc<Stand>) -> Client {
     client
 }
 
+/// The server reads and answers its requests in order, so that once it has answered this one it has done all that it does after the answer to the one before it: the window was told of a list that was
+/// written. `id` is the request's own, and is not used twice.
+fn settled(client: &Client, id: u32) {
+    client.asks(&json!({ "jsonrpc": "2.0", "id": id, "method": "ping" }));
+}
+
 /// What the window tells the conversation at a look of the Thread of an agent that starts its tool servers (`ToolsDoor::Stdio`): ready for words unless the window is lent and the client was not told, by
 /// the server, that it listed the tool under the yes that the window is lent under now (`ChatView::voice_facts_for`, with the window's own note in place of the station's).
 fn looks(stand: &Stand) -> Input {
@@ -36,8 +42,8 @@ fn looks(stand: &Stand) -> Input {
         Under::Named(now) => stand.listed().contains(&now),
         _ => false,
     };
-    let ready = !tool_awaited(ToolsDoor::Stdio, lent, offered);
-    Input::Look(Look { binding: Some(binding(Agent::Claude)), facts: Facts { ready, ..Facts::open() } })
+    let awaited = tool_awaited(ToolsDoor::Stdio, lent, offered);
+    Input::Look(Look { binding: Some(binding(Agent::Claude)), facts: Facts { ready: !awaited, awaits_tool: awaited, ..Facts::open() } })
 }
 
 /// Whether a look says that the agent is ready for words.
@@ -69,6 +75,7 @@ fn the_first_phrase_after_go_and_a_client_that_has_not_refreshed_yet() {
 
     // The client asks for its list, and is given the tool: the server tells the window the yes that the list was of, once, and the person's press sends the words once.
     let refreshed = client.lists(3);
+    settled(&client, 93);
     assert!(refreshed, "the client was given the tool");
     assert!(client_has_tool || sent == 0, "the phrase went before the client had the tool: submissions={sent}, and after the client's own list the tool is there={refreshed}");
     assert_eq!(stand.listed(), [FIRST], "told once, under the yes that the window is lent under");
@@ -87,6 +94,7 @@ fn a_stop_or_another_go_ends_what_was_told_and_a_window_that_is_not_lent_holds_n
     let client = client_of(&stand);
     assert!(!is_ready(looks(&stand)), "lent, and the client has not listed the tool yet");
     assert!(client.lists(2));
+    settled(&client, 92);
     assert_eq!(stand.listed(), [FIRST]);
     assert!(is_ready(looks(&stand)), "the client was offered the tool under the yes that the window is lent under");
 
@@ -99,6 +107,7 @@ fn a_stop_or_another_go_ends_what_was_told_and_a_window_that_is_not_lent_holds_n
     stand.lend(true);
     assert!(!is_ready(looks(&stand)), "the client was not offered the tool under the second yes");
     assert!(client.lists(3));
+    settled(&client, 93);
     assert_eq!(stand.listed(), [FIRST, SECOND]);
     assert!(is_ready(looks(&stand)));
     client.ends();
@@ -111,6 +120,7 @@ fn a_window_whose_process_names_no_yes_is_told_nothing_of_a_list() {
     assert!(client.lists(2), "the tool is listed");
     stand.is_lent_under(Under::Unknown);
     assert!(client.lists(3), "the tool is listed");
+    settled(&client, 94);
     assert!(stand.listed().is_empty(), "a yes that is not named is not told of: nothing is offered under it");
     client.ends();
 }
