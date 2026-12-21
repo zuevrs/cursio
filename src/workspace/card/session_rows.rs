@@ -1667,6 +1667,10 @@ impl Workspace {
                 // What was searched for is among the archived sessions only: a line that says so, and a press of it lists them. "No session
                 // goes with that" would read as gone, with the fold under it counting exactly that session.
                 self.only_in_archived_row(arranged.archived, ringed && card.session_pick == running_len, cx)
+            } else if arranged.snoozed > 0 && !filter.narrows() {
+                // A snooze can take the last visible row out of the list without archiving anything.
+                // Match the funnel count. Any archived and untitled rows still have their folds below.
+                probe::named(filter_line(Posture::Snoozed.words(), arranged.snoozed, false, theme), || "state-sessions-snoozed".into()).into_any_element()
             } else if arranged.untitled > 0 && arranged.archived == 0 {
                 // Every session here is behind `No title (N)`, the row under: it says it, so no line does (design26 s2).
                 div().into_any_element()
