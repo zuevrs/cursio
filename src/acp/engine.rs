@@ -1753,6 +1753,7 @@ impl Engine {
                 self.take_back_unanswered(&mut out);
                 self.helper_stops_due(&mut out);
                 self.release_change_holds(&mut out);
+                self.scope_wait_tick(&mut out);
                 self.model_wait_tick(&mut out);
                 self.command_end_tick(&mut out);
                 self.expire_tool_asks(&mut out);
@@ -2535,6 +2536,7 @@ impl Engine {
             chat::Input::ReadBtw => self.read_btw(out),
             chat::Input::Undone { files, more } => self.told_undone(&files, more),
             chat::Input::RestartAgent => self.restart_agent(out),
+            chat::Input::Approval { value, name, picked } => self.told_approval(value, name, picked, out),
         }
     }
 

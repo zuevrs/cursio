@@ -6,7 +6,7 @@
 use super::model_notes::{lines, press, reds, seen, step};
 use super::*;
 use crate::chat_ui::access::{self, Level};
-use crate::chat_ui::omp_approval::ID;
+use crate::chat_ui::omp_approval::{ID, title_of};
 use crate::omp_config::{Error, Out, Runner};
 use crate::testkit::chat_options::fixtures;
 use serde_json::json;
@@ -95,6 +95,16 @@ impl Runner for ApprovalRunner {
             other => failed(&format!("unexpected args: {other:?}")),
         }
     }
+}
+
+/// What the window tells the program that keeps the access of the Thread when omp's config held `value` as it read it, or as the person picked it and the config took it (`picked`): the value and its title.
+fn told_approval(value: &str, picked: bool) -> chat::Input {
+    chat::Input::Approval { value: Some(value.to_string()), name: title_of(value).to_string(), picked }
+}
+
+/// What the window told the program of the approval since `forget_told`, and none of what else it told.
+fn approvals() -> Vec<chat::Input> {
+    said_so().into_iter().filter(|input| matches!(input, chat::Input::Approval { .. })).collect()
 }
 
 fn hello(who: &str) -> Event {
@@ -224,7 +234,8 @@ fn a_level_picked_in_the_menu_is_written_to_omps_config_and_not_said_to_the_sess
     cx.run_until_parked();
     assert_eq!(omp.calls(), [ASKED, "config set tools.approvalMode always-ask --json"], "the config is written, by the sheet's own call");
     assert_eq!(omp.held(), "always-ask");
-    assert_eq!(said_so(), Vec::<chat::Input>::new(), "the session is told nothing: the approval is a setting of omp's config, no option of the session");
+    // Mended to the new fact: a Thread of omp on its own protocol has the approval of omp's config for its access, so the program that keeps it is told what the config took, once. No setting is told to the session.
+    assert_eq!(said_so(), [told_approval("always-ask", true)], "the session is told no setting (the approval is a setting of omp's config, no option of the session), and the program is told what the config took");
     assert_eq!(lines(cx, &terminal), ["Approval mode set to Supervised."], "the Thread says it as it says the change of any setting");
     assert_eq!(words_of(cx, &view), "Supervised");
     let drawn = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
@@ -247,7 +258,8 @@ fn a_level_picked_in_the_menu_is_written_to_omps_config_and_not_said_to_the_sess
     cx.run_until_parked();
     assert_eq!(omp.held(), "yolo");
     assert_eq!(lines(cx, &terminal), Vec::<String>::new(), "the Thread is as it was before the first press");
-    assert_eq!(said_so(), Vec::<chat::Input>::new());
+    // Mended to the new fact: each pick that the config took was told to the program once, and no setting was told to the session.
+    assert_eq!(said_so(), [told_approval("always-ask", true), told_approval("always-ask-cached", true), told_approval("yolo", true)]);
     let back = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
     assert!(!back.contains_key("chat-opt-mode-mark"), "and the mark is gone with the pick that is omp's start: {:?}", names_with(&back, "chat-"));
 }
@@ -504,4 +516,51 @@ fn a_draft_that_waits_while_omp_comes_back_to_another_mode_is_not_sent_by_the_wi
     let said_once = pressed.iter().filter(|input| matches!(input, chat::Input::SendNowStopping { at: 0, text } if text == "then do this")).count();
     assert_eq!(said_once, 1, "the press says that one line: {pressed:?}");
     assert!(!pressed.iter().any(|input| matches!(input, chat::Input::Say { .. })), "and it is the only way that the line is sent: {pressed:?}");
+}
+
+/// A Thread of omp on its own protocol tells no access as an option of its session, so what the program keeps of its access is what the window tells it of omp's config (`Input::Approval`): the value that was read, and that
+/// none was where a Thread that came back could not read one, and the person's pick that the config took. A pick that the config refused is no word of the Thread.
+#[gpui_kit::test]
+fn the_program_is_told_what_omps_config_holds_when_it_is_read_and_the_pick_that_it_took_and_that_none_was_read_where_the_thread_came_back_to_one_that_cannot_be_read(cx: &mut TestAppContext) {
+    forget_told();
+    let omp = ApprovalRunner::holding("always-ask");
+    let (_in_place, _guard, handle, terminal, view) = omp_window(cx, &omp, false);
+    assert_eq!(approvals(), [told_approval("always-ask", false)], "the Thread was up when its window was made: the config is read, and the program is told what it holds");
+    // The Thread comes back to a config that holds a wider mode: it is read again and told, and what it held before is not told again.
+    forget_told();
+    reconnects(cx, handle, &terminal, || omp.changed_outside("yolo"));
+    assert_eq!(approvals(), [told_approval("yolo", false)], "the mode in force when the Thread is up again");
+    // It comes back to a config that cannot be read: the program is told that no value was read, and is neither left to wait for one nor given the one from before.
+    forget_told();
+    reconnects(cx, handle, &terminal, || omp.cannot_be_read());
+    assert_eq!(approvals(), [chat::Input::Approval { value: None, name: String::new(), picked: false }], "no value was read, and that is what the program is told");
+    // What omp says after that does not read the config again, and tells the program nothing more.
+    forget_told();
+    step(cx, handle, |_, cx| terminal.update(cx, |terminal, cx| { terminal.hears(&[native_settings()], cx); cx.notify(); }));
+    cx.run_until_parked();
+    assert_eq!(approvals(), Vec::<chat::Input>::new(), "asked once for the return, and so told once");
+    // The config can be read again when the Thread comes back once more.
+    omp.can_be_read_again();
+    reconnects(cx, handle, &terminal, || omp.changed_outside("always-ask"));
+    step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
+    // A pick that the config took is the person's word for the Thread, told once.
+    forget_told();
+    cx.update(|cx| view.update(cx, |view, cx| assert!(view.approval_pick("write", cx), "the pick is taken")));
+    cx.run_until_parked();
+    assert_eq!(omp.held(), "write");
+    assert_eq!(approvals(), [told_approval("write", true)], "told once, as the person's pick");
+    // The mode that is on is picked again: nothing is written, and it is the person's word all the same.
+    forget_told();
+    let before = omp.calls();
+    cx.update(|cx| view.update(cx, |view, cx| assert!(view.approval_pick("write", cx), "the pick is taken")));
+    cx.run_until_parked();
+    assert_eq!(omp.calls(), before, "nothing is written for the value that is on");
+    assert_eq!(approvals(), [told_approval("write", true)], "and it is told as the person's word");
+    // A pick that the config refuses is no word of the Thread: nothing is told.
+    forget_told();
+    omp.refuse_next("Error: could not write config.yml");
+    cx.update(|cx| view.update(cx, |view, cx| assert!(view.approval_pick("yolo", cx), "the pick is taken")));
+    cx.run_until_parked();
+    assert_eq!(omp.held(), "write", "the config kept the mode that it had");
+    assert_eq!(approvals(), Vec::<chat::Input>::new(), "a pick that was refused is told to nobody");
 }

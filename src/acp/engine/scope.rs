@@ -19,6 +19,11 @@
 //! waits for its answer is not asked for it: the pick is taken back as one that no answer came for, and the person picks again in the session that is up (`scope_drops_unanswered_pick`). An agent whose
 //! card has no row for its modes is not touched: nothing is known of it here, and nothing is held for it.
 //!
+//! omp on its own protocol (`omp --mode rpc`) lists no access in its session: how freely it acts is the approval mode of its config, which the window reads and tells (`Input::Approval`). That is what the Thread has,
+//! and it is kept and judged as any access is, ranked by what the card says of the same words after `--approval-mode` (`omp::approval_level`). A value that no row names, and a read that did not come, are not known,
+//! and what is not known is held. A Thread that came back waits for that word silently for a moment (`approval_awaited`, `APPROVAL_WAIT`), and is held as one whose agent says none when it does not come. The engine
+//! never writes omp's config: the person's pick in the chip that omp's config took is their word, and Send now is the other.
+//!
 //! A fork goes on in a session of its own from a Thread whose agent kept what it last said its access was, under the session that the fork is made from. That record is the only word of what the access of
 //! the Thread was: the chip of the window also shows a pick that the agent never answered, or took back, or answered late, and the window gives a fork no more than the record says (`kept_access`). The
 //! fork is judged by it as a session that is made again is, when the person picks an access or the first message is about to begin and not before, for the window asks it for the options that it carries
@@ -117,7 +122,16 @@ pub(super) struct Guard {
     /// (`scope_holds_back`), and not when it comes up. The window asks a fork for the options that it carries as soon as it is up, and a comparison made before they were asked would find a fork that
     /// has not got what it was given yet, and hold a message for an access that is on its way.
     deferred: bool,
+    /// What the window read of omp's approval mode and told (`Input::Approval`), for a Thread of omp on its own protocol, whose session lists no access: none until it is told in this session (`scope_begin`
+    /// forgets it, for what was read before the agent came back is not what it holds now), and `Some(None)` where the read did not come. It is what the Thread has where the agent says nothing itself (`access_now`).
+    told: Option<Option<Scope>>,
+    /// When a Thread that waits, silently, for that word stops waiting and is held as one whose agent says no access (`scope_wait_tick`).
+    until: Option<Duration>,
 }
+
+/// How long a Thread of omp that came back waits for the window to read omp's approval mode and tell it (`Input::Approval`) before it is held as one whose agent says no access: a read runs omp's own
+/// `config get`, on this computer or over ssh. A window that is not there to read it, or an older one, leaves nothing to wait for forever.
+const APPROVAL_WAIT: Duration = Duration::from_secs(10);
 
 /// The words of a value that the person reads: its name, and its id where the agent gave none.
 fn words_of(choice: &chat::Choose) -> String {
@@ -239,11 +253,74 @@ impl Engine {
         self.chat.on && self.opts.side.is_none() && self.vendor().is_some_and(|card| !card.power.mode_power.is_empty())
     }
 
-    /// What the agent says its access is now: the value of its `mode` setting, when the setting lists it. None where there is no such setting, or it says no value that it lists.
+    /// What the agent says its access is now: the value of its `mode` setting, when the setting lists it. None where there is no such setting, or it says no value that it lists. Where there is none because the
+    /// agent is omp on its own protocol, which lists no access, it is what the window read of omp's config and told (`Input::Approval`): none until it is told, and none where it could not be read.
     fn access_now(&self) -> Option<Scope> {
-        let setting = access_of(&self.settings)?;
+        let Some(setting) = access_of(&self.settings) else {
+            return if self.opts.omp_rpc { self.scope.told.clone().flatten() } else { None };
+        };
         let choice = setting.choices.iter().find(|choice| choice.value == setting.current)?;
         Some(self.scope_of(choice))
+    }
+
+    /// Whether the Thread waits, silently, for the window to tell omp's approval mode: it is judged by what it had, its agent is omp on its own protocol and lists no access, the window has not said it in this
+    /// session, and the words that started omp do not set the mode themselves, for the window reads nothing then. A moment only (`APPROVAL_WAIT`): the window reads it as soon as the Thread is up.
+    fn approval_awaited(&self) -> bool {
+        self.opts.omp_rpc
+            && self.scope.restoring.is_some()
+            && self.scope.told.is_none()
+            && access_of(&self.settings).is_none()
+            && !crate::vendors::omp::approval_pinned(&self.opts.command.join(" "))
+    }
+
+    /// Whether the engine counts the time for the access: a Thread waits for the window to tell omp's approval mode (`scope_wait_tick`).
+    pub(super) fn scope_counts_time(&self) -> bool {
+        self.scope.until.is_some()
+    }
+
+    /// The window read omp's approval mode, or could not (`Input::Approval`). A Thread of omp on its own protocol lists no access, so this is what it has, and it is judged as an access that an agent says is: a
+    /// reconnect that finds it wider than it was, or finds none, or finds a value that the card does not name, holds what waits until the person says so, and what omp says is never written over what the Thread had.
+    /// Said as the person's pick that omp's config took (`picked`) it is their word for the Thread, as a pick in the menu of an agent that lists its access is (`scope_chosen`). Nothing is written to omp's config
+    /// from here, and a value that no row of the card ranks stays unknown.
+    pub(super) fn told_approval(&mut self, value: Option<String>, name: String, picked: bool, out: &mut Vec<Out>) {
+        if !self.opts.omp_rpc || access_of(&self.settings).is_some() {
+            return;
+        }
+        let told = value.map(|value| value.trim().to_string()).filter(|value| !value.is_empty()).map(|value| {
+            let name = if name.trim().is_empty() { value.clone() } else { name.trim().to_string() };
+            Scope {
+                agent: self.who.clone(),
+                value: crate::graphemes::head(&value, MOST_WORDS).to_string(),
+                name: crate::graphemes::head(&name, MOST_WORDS).to_string(),
+                words: String::new(),
+            }
+        });
+        self.scope.until = None;
+        if picked && let Some(picked) = told.clone() {
+            // The person's word for what the Thread has, whatever it came up with: what waits goes when the config has it. omp's config took it, so it is the agent that has it.
+            if self.scope.held.is_some() || self.scope.restoring.is_some() {
+                self.scope.restoring = Some(picked.clone());
+                self.scope.ready = true;
+            }
+            self.scope.picked_over = None;
+            self.scope.deferred = false;
+            self.scope.seen = Some(picked);
+        }
+        self.scope.told = Some(told);
+        self.scope_followed(out);
+    }
+
+    /// The time that the window was given to tell omp's approval mode is up, and it did not: what omp holds is not known, and the Thread is held as one whose agent says no access, with what it had.
+    pub(super) fn scope_wait_tick(&mut self, out: &mut Vec<Out>) {
+        let Some(until) = self.scope.until else { return };
+        if self.now < until {
+            return;
+        }
+        self.scope.until = None;
+        if self.approval_awaited() {
+            self.scope.told = Some(None);
+            self.scope_followed(out);
+        }
     }
 
     /// A value of the access as this Thread's agent says it: its id, its name and its line.
@@ -265,7 +342,9 @@ impl Engine {
         if was.value == now.value {
             return if worded_apart(was, now) { Shift::Unclear } else { Shift::Same };
         }
-        let level = |value: &str| self.vendor().and_then(|card| mode_row(card, value)).map_or(Level::Unknown, |row| row.level);
+        // omp on its own protocol has the approval modes of its config for its access, and the card ranks them as it ranks the same words of a start line (`omp::approval_level`): a value that it does not name is unknown.
+        let unrated = |value: &str| if self.opts.omp_rpc { crate::vendors::omp::approval_level(value) } else { Level::Unknown };
+        let level = |value: &str| self.vendor().and_then(|card| mode_row(card, value)).map_or_else(|| unrated(value), |row| row.level);
         let (before, after) = (level(&was.value), level(&now.value));
         if after.above(before) {
             Shift::Broader
@@ -295,6 +374,9 @@ impl Engine {
         self.scope.restoring = None;
         self.scope.ready = false;
         self.scope.fresh = false;
+        // What the window read of omp's approval mode before this session answered is not what the session holds: it is read again when the Thread is up (`Input::Approval`).
+        self.scope.told = None;
+        self.scope.until = None;
         // A pick that was made while the agent was away goes with the Thread to the session that is made again for it, over what it stood in the place of (one that the agent was asked and never
         // answered is taken back before: `scope_drops_unanswered_pick`); a Thread that is opened again has none.
         if !carrying {
@@ -347,13 +429,17 @@ impl Engine {
             return;
         }
         self.scope.ready = true;
+        // omp on its own protocol lists no access: what it holds is told by the window as soon as the Thread is up, and the Thread waits for that, silently and for a moment (`approval_awaited`).
+        if self.approval_awaited() && self.scope.until.is_none() {
+            self.scope.until = Some(self.now + APPROVAL_WAIT);
+        }
         self.scope_look(out);
     }
 
     /// Whether nothing is to begin: the access waits for the person's word, or for the agent's answer to the change of it that a session that was made again was asked for (it is judged when that
-    /// comes, and the first turn of the session is not sent in the access that the answer may refuse).
+    /// comes, and the first turn of the session is not sent in the access that the answer may refuse), or for the window's word of what omp holds, where the agent lists no access.
     pub(super) fn scope_waits(&self) -> bool {
-        self.scope.held.is_some() || (self.scope.restoring.is_some() && self.access_change_waits())
+        self.scope.held.is_some() || (self.scope.restoring.is_some() && (self.access_change_waits() || self.approval_awaited()))
     }
 
     /// `scope_look` at a time when the Thread may be at rest: what waited for the access goes where that is settled.
@@ -367,7 +453,7 @@ impl Engine {
     /// is settled, or a hold is let go of: what waited for it may go.
     pub(super) fn scope_look(&mut self, out: &mut Vec<Out>) -> bool {
         // An agent that is let go of says nothing: what its chip shows then is what the person picked, and a pick is not an access that the agent has.
-        if !self.scope_tracked() || self.before_answer() || self.access_change_waits() || self.phase == Phase::Asleep {
+        if !self.scope_tracked() || self.before_answer() || self.access_change_waits() || self.approval_awaited() || self.phase == Phase::Asleep {
             return false;
         }
         let now = self.access_now();

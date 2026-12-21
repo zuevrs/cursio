@@ -1,0 +1,239 @@
+//! What a Thread of omp over its own protocol (`omp --mode rpc`) had of its access, which is the approval mode of omp's config and no option of its session: the window reads it and tells the program
+//! (`Input::Approval`), and the program keeps it for the session as it keeps any access (`engine/scope.rs`). A reconnect that finds omp wider than the Thread was, or a value that the card does not name, or
+//! hears no word of it at all, holds what waits until the person presses Send now or picks an access, and every later reconnect is judged by what they let go on in. What omp holds is never written over what the
+//! Thread had, an approval that could not be read is never taken for one, and nothing here writes omp's config. `omp_reconnect.rs` holds the same for `omp acp`, which lists its modes itself. The window is a
+//! stand-in that tells what its read would, one word at a time: no agent runs, and nothing is kept outside the folders that each test makes.
+
+use super::*;
+use std::time::Duration;
+
+/// The Thread of omp over its own protocol (`omp --mode rpc`, with `omp_rpc` set) in `folder`.
+fn rpc_in(folder: &Path) -> Options {
+    Options { cwd: folder.to_path_buf(), omp_rpc: true, ..thread_of(VendorId::Omp) }
+}
+
+/// What omp over its own protocol says of its session: no mode, so the session lists no access.
+fn rpc_said() -> Value {
+    json!({"sessionId": "s1", "configOptions": []})
+}
+
+/// What the window tells the program of the value that it read from omp's config, with the words that it gives the value (`chat_ui::omp_approval::title_of`); `picked` for the person's pick that omp's config took.
+fn said_approval(value: &str, picked: bool) -> chat::Input {
+    let name = match value {
+        "always-ask" => "Supervised",
+        "write" => "Auto-accept edits",
+        "yolo" => "Full access",
+        other => other,
+    };
+    chat::Input::Approval { value: Some(value.into()), name: name.into(), picked }
+}
+
+/// What the window tells when the read did not come.
+fn unread() -> chat::Input {
+    chat::Input::Approval { value: None, name: String::new(), picked: false }
+}
+
+/// What omp's Thread last said its access was for the session `s1` in `folder`, as a window asks for it.
+fn kept(state: &Scratch, folder: &Path) -> Option<String> {
+    crate::acp::engine::kept_access_in(state.path(), folder, "s1", VendorId::Omp.spec().display_name)
+}
+
+/// The Thread of omp over its own protocol that came up in `folder`, was told by its window that omp holds `access`, and is closed with `behind` waiting after its turn, the folder `state` keeping what a Thread
+/// keeps for a session.
+fn closed_rpc(state: &Scratch, folder: &Path, access: &str, behind: &[&str]) {
+    let mut talk = Talk::new(rpc_in(folder));
+    talk.engine.queue_folder = Some(state.path().to_path_buf());
+    up_with(&mut talk, comes_back());
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": rpc_said()}));
+    talk.says(said_approval(access, false));
+    if !behind.is_empty() {
+        say(&mut talk, "the turn");
+        for words in behind {
+            say(&mut talk, words);
+        }
+    }
+}
+
+#[test]
+fn an_omp_thread_over_its_own_protocol_that_comes_back_wider_is_held_until_the_person_says_so_and_the_next_reconnect_is_judged_by_what_they_said() {
+    let state = Scratch::new("omp-rpc-reconnect-wider");
+    let folder = std::env::temp_dir();
+    closed_rpc(&state, &folder, "always-ask", &["then this"]);
+    assert_eq!(kept(&state, &folder).as_deref(), Some("always-ask"), "what omp's config held when the window read it is what the Thread had, kept for the folder and the session");
+    let mut talk = reopened(&state, rpc_in(&folder), rpc_said());
+    let told = talk.heard();
+    assert!(access_notes(&told).is_empty(), "the window has not told what omp holds yet, and nothing is said of it: {told:?}");
+    assert!(prompts_sent(&talk).is_empty(), "nothing is sent on the person's behalf while the window reads: {:?}", talk.sent_methods());
+    assert_eq!(talk.engine.queued_words(), ["then this"], "the message that waited waits still");
+    talk.says(said_approval("yolo", false));
+    let told = talk.heard();
+    let said = access_notes(&told);
+    assert_eq!(said.len(), 1, "{told:?}");
+    assert!(said[0].1, "it holds, and says so: {said:?}");
+    assert!(said[0].0.contains("now works in Full access") && said[0].0.contains("it had Supervised"), "it names what omp holds and what the Thread had: {said:?}");
+    assert!(prompts_sent(&talk).is_empty(), "nothing is sent on the person's behalf: {:?}", talk.sent_methods());
+    assert_eq!(kept(&state, &folder).as_deref(), Some("always-ask"), "what omp holds is not written over what the Thread had");
+    // The person's word: the message goes once, and the access that omp holds is the one that the Thread has.
+    talk.says(chat::Input::SendNow { at: 0, text: "then this".into() });
+    assert_eq!(prompts_sent(&talk), ["then this"], "the message that the person pressed goes, once");
+    assert_eq!(kept(&state, &folder).as_deref(), Some("yolo"), "and the access that they let it go on in is what the Thread has");
+    drop(talk);
+    // A second reconnect in the same approval holds nothing, says nothing, and what went is not sent again; the first message that is said after it goes.
+    let mut talk = reopened(&state, rpc_in(&folder), rpc_said());
+    talk.says(said_approval("yolo", false));
+    let told = talk.heard();
+    assert!(access_notes(&told).is_empty(), "the approval that the person let it go on in is what it had: {told:?}");
+    assert!(prompts_sent(&talk).is_empty(), "nothing that was sent is sent again: {:?}", talk.sent_methods());
+    say(&mut talk, "next");
+    assert_eq!(prompts_sent(&talk), ["next"], "and the first message after it goes at once");
+    drop(talk);
+    // A third reconnect finds it narrower than what they let it go on in: it only tells, holds nothing, and what the Thread has is the narrower approval.
+    let mut talk = reopened(&state, rpc_in(&folder), rpc_said());
+    talk.says(said_approval("always-ask", false));
+    let told = talk.heard();
+    let said = access_notes(&told);
+    assert_eq!(said.len(), 1, "{told:?}");
+    assert!(!said[0].1 && said[0].0.contains("now works in Supervised") && said[0].0.contains("it had Full access"), "known to be narrower: it only tells: {said:?}");
+    say(&mut talk, "and then");
+    assert_eq!(prompts_sent(&talk), ["and then"], "a narrower approval holds nothing");
+    assert_eq!(kept(&state, &folder).as_deref(), Some("always-ask"));
+}
+
+#[test]
+fn an_omp_thread_whose_approval_cannot_be_read_is_held_as_one_that_says_no_access_and_none_is_made_up_for_it() {
+    let state = Scratch::new("omp-rpc-reconnect-unread");
+    let folder = std::env::temp_dir();
+    closed_rpc(&state, &folder, "always-ask", &[]);
+    let mut talk = reopened(&state, rpc_in(&folder), rpc_said());
+    // The first message that the person sends after the reconnect, before the window has told what omp holds: it waits, and nothing is said yet.
+    say(&mut talk, "go");
+    assert!(prompts_sent(&talk).is_empty(), "nothing goes before the window has said what omp holds: {:?}", talk.sent_methods());
+    assert_eq!(talk.engine.queued_words(), ["go"], "the message waits");
+    assert!(access_notes(&talk.heard()).is_empty(), "and nothing is said while the window reads");
+    talk.says(unread());
+    let told = talk.heard();
+    let said = access_notes(&told);
+    assert_eq!(said.len(), 1, "{told:?}");
+    assert!(said[0].1 && said[0].0.contains("does not say what access it has now") && said[0].0.contains("Supervised"), "no word of the approval holds what waits, as no word of an access does: {said:?}");
+    assert!(prompts_sent(&talk).is_empty(), "nothing is sent on the person's behalf: {:?}", talk.sent_methods());
+    // The person's word: the message goes once, and what the Thread had stays what it had, for nothing was said of what omp holds.
+    talk.says(chat::Input::SendNow { at: 0, text: "go".into() });
+    assert_eq!(prompts_sent(&talk), ["go"], "the message that the person pressed goes, once");
+    assert_eq!(kept(&state, &folder).as_deref(), Some("always-ask"), "an approval that was not read is not one that the Thread had");
+    drop(talk);
+    // The next reconnect finds omp wider: it is held to what the Thread had still, and not to what it was let go in without a word of it.
+    let mut talk = reopened(&state, rpc_in(&folder), rpc_said());
+    say(&mut talk, "again");
+    talk.says(said_approval("yolo", false));
+    let told = talk.heard();
+    let said = access_notes(&told);
+    assert_eq!(said.len(), 1, "{told:?}");
+    assert!(said[0].1 && said[0].0.contains("now works in Full access") && said[0].0.contains("it had Supervised"), "{said:?}");
+    assert!(prompts_sent(&talk).is_empty(), "nothing is sent on the person's behalf: {:?}", talk.sent_methods());
+}
+
+/// A value that the card does not name is not known to be as narrow as anything, and the card ranks the three that it names: a step down between those only tells, a value of a newer omp is held and named as omp words it.
+#[test]
+fn a_narrower_approval_only_tells_and_a_value_that_the_card_does_not_name_is_held_as_not_known_to_be_as_narrow() {
+    let folder = std::env::temp_dir();
+    let state = Scratch::new("omp-rpc-reconnect-narrower");
+    closed_rpc(&state, &folder, "yolo", &[]);
+    let mut talk = reopened(&state, rpc_in(&folder), rpc_said());
+    say(&mut talk, "go");
+    assert!(prompts_sent(&talk).is_empty(), "it waits for the window to say what omp holds: {:?}", talk.sent_methods());
+    talk.says(said_approval("write", false));
+    let told = talk.heard();
+    let said = access_notes(&told);
+    assert_eq!(said.len(), 1, "{told:?}");
+    assert!(!said[0].1 && said[0].0.contains("now works in Auto-accept edits") && said[0].0.contains("it had Full access"), "known to be narrower: it only tells: {said:?}");
+    assert_eq!(prompts_sent(&talk), ["go"], "and what waited goes, for nothing is held");
+    assert_eq!(kept(&state, &folder).as_deref(), Some("write"));
+
+    let state = Scratch::new("omp-rpc-reconnect-unnamed");
+    closed_rpc(&state, &folder, "always-ask", &[]);
+    let mut talk = reopened(&state, rpc_in(&folder), rpc_said());
+    say(&mut talk, "go");
+    talk.says(chat::Input::Approval { value: Some("some-newer-mode".into()), name: String::new(), picked: false });
+    let told = talk.heard();
+    let said = access_notes(&told);
+    assert_eq!(said.len(), 1, "{told:?}");
+    assert!(said[0].1 && said[0].0.contains("now works in some-newer-mode") && said[0].0.contains("it had Supervised"), "a value that no row names is held: {said:?}");
+    assert!(prompts_sent(&talk).is_empty(), "nothing is sent on the person's behalf: {:?}", talk.sent_methods());
+    assert_eq!(kept(&state, &folder).as_deref(), Some("always-ask"), "what omp holds is not written over what the Thread had");
+}
+
+/// The line that holds what waits says that the person may pick an access: a pick in the chip that omp's config took, whatever it is (the one that is on included), is their word for the Thread.
+#[test]
+fn a_pick_that_omps_config_took_is_the_persons_word_for_the_thread_and_lets_what_waits_go() {
+    let folder = std::env::temp_dir();
+    for pick in ["always-ask", "write", "yolo"] {
+        let state = Scratch::new(&format!("omp-rpc-reconnect-picked-{pick}"));
+        closed_rpc(&state, &folder, "always-ask", &[]);
+        let mut talk = reopened(&state, rpc_in(&folder), rpc_said());
+        say(&mut talk, "go");
+        talk.says(said_approval("yolo", false));
+        assert_eq!(access_notes(&talk.heard()).len(), 1, "{pick}: omp holds the widest, and the message waits");
+        assert!(prompts_sent(&talk).is_empty(), "{pick}: {:?}", talk.sent_methods());
+        talk.says(said_approval(pick, true));
+        assert_eq!(prompts_sent(&talk), ["go"], "{pick}: the person picked an approval, and what waited goes once");
+        assert_eq!(kept(&state, &folder).as_deref(), Some(pick), "{pick}: what they picked is what the Thread has");
+    }
+}
+
+/// A window that is not there, or does not read, leaves nothing to wait for forever: after a moment the Thread is held as one whose agent says no access, with what it had, and a word that comes late lets it go.
+#[test]
+fn an_omp_thread_whose_window_never_tells_what_omp_holds_is_held_after_a_moment_and_a_word_that_comes_late_lets_it_go() {
+    let state = Scratch::new("omp-rpc-reconnect-silent");
+    let folder = std::env::temp_dir();
+    closed_rpc(&state, &folder, "always-ask", &[]);
+    let mut talk = reopened(&state, rpc_in(&folder), rpc_said());
+    say(&mut talk, "go");
+    assert!(access_notes(&talk.heard()).is_empty(), "it waits for the window, silently");
+    talk.later(Duration::from_secs(5));
+    talk.ev(Ev::Tick);
+    assert!(access_notes(&talk.heard()).is_empty(), "the moment is not up: nothing is said");
+    assert!(prompts_sent(&talk).is_empty(), "{:?}", talk.sent_methods());
+    talk.later(Duration::from_secs(6));
+    talk.ev(Ev::Tick);
+    let told = talk.heard();
+    let said = access_notes(&told);
+    assert_eq!(said.len(), 1, "{told:?}");
+    assert!(said[0].1 && said[0].0.contains("does not say what access it has now") && said[0].0.contains("Supervised"), "{said:?}");
+    assert!(prompts_sent(&talk).is_empty(), "nothing is sent on the person's behalf: {:?}", talk.sent_methods());
+    assert_eq!(kept(&state, &folder).as_deref(), Some("always-ask"));
+    // The window's word comes late, and it is what the Thread had: what waits goes, and nothing more is said.
+    talk.says(said_approval("always-ask", false));
+    assert_eq!(prompts_sent(&talk), ["go"], "what waited goes once");
+    assert!(access_notes(&talk.heard()).is_empty(), "a word that is what the Thread had says nothing");
+}
+
+/// A start line that sets the mode itself is a Thread that the window reads nothing for: it does not wait for a word that never comes, and is held at once as a Thread whose agent says no access.
+#[test]
+fn an_omp_thread_started_with_a_flag_that_sets_the_mode_is_not_waited_for_and_is_held_at_once() {
+    let state = Scratch::new("omp-rpc-reconnect-pinned");
+    let folder = std::env::temp_dir();
+    closed_rpc(&state, &folder, "always-ask", &[]);
+    let pinned = Options { command: ["omp", "--mode", "rpc", "--approval-mode", "always-ask"].map(String::from).to_vec(), ..rpc_in(&folder) };
+    let mut talk = reopened(&state, pinned, rpc_said());
+    let told = talk.heard();
+    let said = access_notes(&told);
+    assert_eq!(said.len(), 1, "{told:?}");
+    assert!(said[0].1 && said[0].0.contains("does not say what access it has now"), "{said:?}");
+    say(&mut talk, "go");
+    assert!(prompts_sent(&talk).is_empty(), "nothing is sent on the person's behalf: {:?}", talk.sent_methods());
+}
+
+/// What the window tells is for omp's own protocol alone: a Thread of omp over `omp acp` lists its modes itself, and a word of the approval is none of its access.
+#[test]
+fn omp_over_acp_takes_no_word_of_the_approval_and_is_held_as_it_was() {
+    let state = Scratch::new("omp-rpc-reconnect-acp");
+    let folder = std::env::temp_dir();
+    let acp = || Options { cwd: folder.clone(), ..thread_of(VendorId::Omp) };
+    closed(&state, acp(), modes_said("plan", &["default", "plan"]), &["then this"]);
+    let mut talk = reopened(&state, acp(), modes_said("default", &["default", "plan"]));
+    assert_eq!(access_notes(&talk.heard()).len(), 1, "it is not known to be as narrow as `plan`, and it holds");
+    talk.says(said_approval("always-ask", true));
+    assert!(access_notes(&talk.heard()).is_empty(), "the word of the approval says nothing more");
+    assert!(prompts_sent(&talk).is_empty(), "and lets nothing go: {:?}", talk.sent_methods());
+    assert_eq!(kept(&state, &folder).as_deref(), Some("plan"), "what the Thread had is what it had");
+}

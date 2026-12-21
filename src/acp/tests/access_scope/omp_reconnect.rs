@@ -2,8 +2,8 @@
 //! only the message that the person presses lets one go, after which what omp has is what the Thread has and a reconnect in the same mode holds nothing. omp's card calls `plan` read-only and has no
 //! statement for `default` (the start words decide), so a step between the two is never KNOWN to be narrower, whichever way it goes, and it is held as anything is that cannot be ranked. Only a card that
 //! ranks both modes lets a step down pass with a word, which one test sets beside it with the card of Codex. These are Threads of omp over `omp acp`, which lists the two modes; over its RPC way omp lists
-//! none (the card says so), so there is no access there to record or to hold. The agent is a stand-in that says what `omp acp` lists, and it ranks nothing: what a mode allows is the card's to say. No agent
-//! runs, and nothing is kept outside the folders that each test makes.
+//! none (the card says so), and what its Thread has is the approval mode that the window reads from omp's config (`omp_rpc_reconnect.rs`). The agent is a stand-in that says what `omp acp` lists, and it ranks
+//! nothing: what a mode allows is the card's to say. No agent runs, and nothing is kept outside the folders that each test makes.
 
 use super::*;
 

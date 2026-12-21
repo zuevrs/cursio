@@ -1570,6 +1570,18 @@ pub enum Input {
         files: Vec<String>,
         was: u64,
     },
+    /// What the window read of how freely omp acts, from omp's own config (`tools.approvalMode`): a Thread of omp on its own protocol tells no access as an option of its session, so this is what the
+    /// Thread has, and the program keeps it for the session as it keeps any access. A Thread that comes back to omp wider than it was, or with no word of it, holds what waits until the person says so.
+    /// `value` is omp's word for it, none where the read did not come; `name` is what the person reads for it; `picked` says the person chose it and omp's config took it, which is their word for the Thread
+    /// and not only a reading. A program that does not know this word does nothing with it.
+    Approval {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        name: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        picked: bool,
+    },
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -5934,6 +5946,9 @@ mod tests {
             Input::Undone { files: vec!["a.rs".into(), "b/c.rs".into()], more: 4 },
             Input::Undone { files: Vec::new(), more: 0 },
             Input::RestartAgent,
+            Input::Approval { value: Some("always-ask".into()), name: "Supervised".into(), picked: false },
+            Input::Approval { value: Some("yolo".into()), name: "Full access".into(), picked: true },
+            Input::Approval { value: None, name: String::new(), picked: false },
         ] {
             let written = input_command(&input);
             let json = written.strip_prefix("\x1b]7701;").and_then(|rest| rest.strip_suffix('\x07')).unwrap();

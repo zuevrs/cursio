@@ -34,6 +34,8 @@ mod absent_profile;
 mod windows_folders;
 // What a Thread of omp had is kept through a reconnect that comes up wider, a second one, and the person's word that lets a message go, is in `access_scope/omp_reconnect.rs`.
 mod omp_reconnect;
+// What a Thread of omp over its own protocol, which lists no access, had of its approval mode as its window read it, and what a reconnect and the person's word do with that, is in `access_scope/omp_rpc_reconnect.rs`.
+mod omp_rpc_reconnect;
 
 /// A permission profile of the person's config as the adapter lists it: the value that it is picked by, its name and its line.
 type Profile = (&'static str, &'static str, &'static str);

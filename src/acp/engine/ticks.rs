@@ -115,6 +115,7 @@ impl Engine {
             || self.work.counts_time()
             || self.changes.values().any(|change| !change.taken_back)
             || !self.change_holds.is_empty()
+            || self.scope_counts_time()
             || self.model_wait.is_some()
             || self.command_end.counts_time()
             || !self.tool_asks.is_empty()

@@ -83,13 +83,10 @@ fn setting() -> Setting {
 }
 
 /// Whether the words that started the Thread's agent set the mode themselves: `--approval-mode`, the two flags that force it to `yolo`, and the plan flags that go on from the plan into a mode of
-/// their own (`--plan-yolo`, `--plan-yolo-into`). omp's flag wins over its config for that run, so a change of the config would not reach the Thread and the chip would say what is not so.
+/// their own (`--plan-yolo`, `--plan-yolo-into`). omp's flag wins over its config for that run, so a change of the config would not reach the Thread and the chip would say what is not so. The card says
+/// it (`vendors::omp::approval_pinned`), for the program that keeps the access of the Thread reads the same words.
 pub(super) fn pinned_by(command: &str) -> bool {
-    command.split_whitespace().any(|word| {
-        let word = word.trim_matches(|ch| ch == '"' || ch == '\'');
-        let named = |flag: &str| word == flag || word.strip_prefix(flag).is_some_and(|rest| rest.starts_with('='));
-        ["--approval-mode", "--plan-yolo-into"].iter().any(|flag| named(flag)) || ["--auto-approve", "--yolo", "--plan-yolo"].contains(&word)
-    })
+    crate::vendors::omp::approval_pinned(command)
 }
 
 /// What omp's config says the mode is: its own `config get` (the way `omp_config::get` reads it), and where that is not in the form it has, the plain line that the same command prints without
@@ -196,6 +193,12 @@ impl ChatView {
         let state = &mut self.memory.approval;
         state.task = None;
         let returning = std::mem::take(&mut state.returning);
+        // What the program is told of it: the value that was read. Where a Thread that came back could not read it, that none was: it is held for want of a word and is not given the one it had before it went away.
+        let told = match &read {
+            Ok(value) => Some(Some(value.clone())),
+            Err(_) if returning => Some(None),
+            Err(_) => None,
+        };
         match read {
             Ok(value) => {
                 // A pick that is waiting to be written is what the chip says, whatever the file held when it was read.
@@ -216,7 +219,18 @@ impl ChatView {
             }
         }
         self.approval_next(cx);
+        if let Some(told) = told {
+            self.approval_tell(told.as_deref(), false, cx);
+        }
         cx.notify();
+    }
+
+    /// Tells the program what omp's config holds, or that it could not be read. A Thread of omp on its own protocol tells no access of its own, so this is the access that the program keeps for the session and
+    /// judges a reconnect by (`Input::Approval`): wider than it was, or no word of it, holds what waits until the person says so. `picked` is for the value that the person chose and omp's config took, which
+    /// is their word for the Thread. It is told quietly: where the link is down nothing is said, and the read that comes when the Thread is up again tells it once more.
+    fn approval_tell(&self, value: Option<&str>, picked: bool, cx: &App) {
+        let name = value.map(title_of).unwrap_or_default().to_string();
+        self.tell_quietly(&crate::chat::Input::Approval { value: value.map(str::to_string), name, picked }, cx);
     }
 
     /// A value of `tools.approvalMode` was picked in a menu (`ChatView::change`): the chip says it now and omp's config is asked in the background, after the call that is under way where there is one. It
@@ -227,6 +241,10 @@ impl ChatView {
         }
         let state = &mut self.memory.approval;
         if state.value.as_deref() == Some(value) {
+            // The value that is on was pressed: omp's config holds it already and nothing is written, but what waits for the person's word on the access (`Input::Approval`) has it.
+            if state.held.as_deref() == Some(value) {
+                self.approval_tell(Some(value), true, cx);
+            }
             return true;
         }
         state.value = Some(value.to_string());
@@ -263,6 +281,8 @@ impl ChatView {
         match saved {
             Ok(saved) => {
                 state.held = Some(value.to_string());
+                // The person chose it and omp's config took it: their word for the Thread, told to the program that keeps the access.
+                self.approval_tell(Some(value), true, cx);
                 let called = Called { what: WHAT_APPROVAL, title: title_of(value).to_string() };
                 let noted = self.terminal.update(cx, |terminal, cx| terminal.chat_note_setting(ID, value, &called, before.as_deref(), false, cx));
                 if noted == Noted::TookAway {

@@ -30,6 +30,22 @@ pub const OMP_NON_REASONING_NOTE: &str = "This model has no thinking levels";
 /// and gives its chip the value as the mode (`chat_ui::omp_approval`).
 pub const APPROVAL_MODE_KEY: &str = "tools.approvalMode";
 
+/// What the card says of a value of omp's `tools.approvalMode`, which is the access of a Thread over omp's own protocol: the level of the same word after `--approval-mode`, for they are the same four values.
+/// A value that no row names (a newer omp's) is `Unknown`, never the floor: it is not known to be as narrow as anything.
+pub fn approval_level(value: &str) -> super::power::Level {
+    POWER.words.iter().find(|word| word.flags.contains(&"--approval-mode") && word.value == Some(value)).map_or(super::power::Level::Unknown, |word| word.level)
+}
+
+/// Whether the words that started omp set its approval mode themselves: `--approval-mode`, the two flags that force it to `yolo`, and the plan flags that go on from the plan into a mode of their own
+/// (`--plan-yolo`, `--plan-yolo-into`). omp's flag wins over its config for that run, so what the config holds is not what the Thread has, and nothing reads the config for such a Thread.
+pub fn approval_pinned(command: &str) -> bool {
+    command.split_whitespace().any(|word| {
+        let word = word.trim_matches(|ch| ch == '"' || ch == '\'');
+        let named = |flag: &str| word == flag || word.strip_prefix(flag).is_some_and(|rest| rest.starts_with('='));
+        ["--approval-mode", "--plan-yolo-into"].iter().any(|flag| named(flag)) || ["--auto-approve", "--yolo", "--plan-yolo"].contains(&word)
+    })
+}
+
 /// How long the engine holds a setting that omp's answer to a change still says the old value of, for omp's own `config_option_update`
 /// (`old_value_in_change_answer`). The first real sweep of 2026-11-04 (row 19) read an update about 100 ms after the answer, by its report: no capture
 /// of it is kept in this tree, and the tap of the real `omp --mode rpc` 18.14.0 the same day (`fix197`, b829) shows none: its answer to `set_model` says
