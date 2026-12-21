@@ -1687,6 +1687,8 @@ Stopping…	Останавливаем…
 Sending {}: {} of {}	Отправка {}: {} из {}
 Fetching {}: {} of {}	Получение {}: {} из {}
 {name} was changed while you looked: nothing was moved. Send or fetch again to see what is there now.	{name} изменён, пока вы смотрели: ничего не перемещено. Отправьте или получите файл снова, чтобы увидеть, что там сейчас.
+Sending {file} to {computer} was cut off before it ended, and Cursio was not told how. It is not sent again by itself: press Send file to see what is there now.	Отправка {file} на {computer} прервалась, не дойдя до конца, и Cursio не узнал, чем она закончилась. Сама она не повторится: нажмите «Отправить файл», чтобы увидеть, что там сейчас.
+Fetching {file} from {computer} was cut off before it ended, and Cursio was not told how. It is not fetched again by itself: press Fetch file to see what is there now.	Получение {file} с {computer} прервалось, не дойдя до конца, и Cursio не узнал, чем оно закончилось. Само оно не повторится: нажмите «Получить файл», чтобы увидеть, что там сейчас.
 {name} ({size})	{name} ({size})
 From: {computer}, {folder}	Откуда: {computer}, {folder}
 To: {computer}, {folder}	Куда: {computer}, {folder}

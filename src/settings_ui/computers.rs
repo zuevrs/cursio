@@ -333,6 +333,9 @@ enum Progress {
     Done(Result<remote_update::Outcome, String>),
 }
 
+/// What the job that moves a file says to the sheet: how many bytes have gone, and as its last word how it ended. A job says its end whatever it came to, so a channel that closes with no end is a job that is gone.
+type News = Result<u64, Result<(), transfer::Failure>>;
+
 /// The one file that is being sent or fetched, or was just. Each file that is asked about has a number (`op`, from `Extras::next_move`), and what comes back from the far end or from the job that moves it says
 /// the number that it is for: what is for another file than the one that stands here is no word about this one.
 enum Moving {
@@ -1310,7 +1313,7 @@ impl SettingsView {
         let cancel = Arc::new(AtomicBool::new(false));
         self.computers.moving = Some(Moving::Underway { machine: name.clone(), plan: plan.clone(), done: 0, cancel: cancel.clone(), op });
         cx.notify();
-        let (tx, mut rx) = futures::channel::mpsc::unbounded::<Result<u64, Result<(), transfer::Failure>>>();
+        let (tx, rx) = futures::channel::mpsc::unbounded::<News>();
         let job = plan.clone();
         let host = machine.host.clone();
         cx.background_executor()
@@ -1327,15 +1330,51 @@ impl SettingsView {
                 let _ = tx.unbounded_send(Err(done));
             })
             .detach();
+        Self::follow_job(rx, op, name, host, plan, cx);
+    }
+
+    /// The sheet listens to the job of the file numbered `op` until it has said how it ended, and gives each word to `moved`. A channel that closes before that end is a job that is gone (it died, or its task was
+    /// let go): the file is told as cut off (`cut_off`) and not waited for, so that the sheet does not say for ever that it is on its way. `host` is as `moved` has it.
+    fn follow_job(mut rx: futures::channel::mpsc::UnboundedReceiver<News>, op: u64, name: String, host: String, plan: transfer::Plan, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             while let Some(news) = rx.next().await {
                 let last = news.is_err();
                 if this.update(cx, |this, cx| this.moved(op, &name, &host, &plan, news, cx)).is_err() || last {
-                    break;
+                    return;
                 }
             }
+            let _ = this.update(cx, |this, cx| this.cut_off(op, &name, &host, &plan, cx));
         })
         .detach();
+    }
+
+    /// The channel of the file numbered `op` closed with no end said. The file is not left on its way for ever, and it is not tried again by itself: the sheet says that it was cut off, tells whatever may still run for it to
+    /// stop, and keeps what the person has in front of them (the two boxes, the Computer that is open, and which Computer the file was for). What the far end holds is not known, so the way on is a press of `Send file` or
+    /// `Fetch file`, which asks it afresh, for the Computer as it is reached then and with a number of its own. Only the file that is on its way takes this: a cut that is told after the file ended, was let go or gave way to
+    /// another is no word about the file that stands here, and tells nothing and stops nothing of it.
+    fn cut_off(&mut self, op: u64, name: &str, host: &str, plan: &transfer::Plan, cx: &mut Context<Self>) {
+        match &self.computers.moving {
+            Some(Moving::Underway { op: going, cancel, .. }) if *going == op => cancel.store(true, Ordering::SeqCst),
+            _ => return,
+        }
+        // Named as `moved` names it: by its name while the name is reached as it was when the far end was asked, and by the host that was asked when the name means another host now.
+        let as_asked = self.machine_named(name).is_some_and(|now| transfer::target_of(&now) == plan.target);
+        let computer = remote::one_line(if as_asked { name } else { host });
+        // One whole sentence for each way, as the end of a file that went has.
+        let words = match plan.direction {
+            transfer::Direction::Send => tr_f!(
+                "Sending {file} to {computer} was cut off before it ended, and Cursio was not told how. It is not sent again by itself: press Send file to see what is there now.",
+                file = base_name(&plan.from),
+                computer = computer
+            ),
+            transfer::Direction::Fetch => tr_f!(
+                "Fetching {file} from {computer} was cut off before it ended, and Cursio was not told how. It is not fetched again by itself: press Fetch file to see what is there now.",
+                file = base_name(&plan.from),
+                computer = computer
+            ),
+        };
+        self.computers.moving = Some(Moving::Finished { machine: name.to_string(), words, failed: true });
+        cx.notify();
     }
 
     /// What the job of the file numbered `op` says: how much has gone, or how it ended. Only the file that is on its way takes its news: a job that was let go (its computer was edited or taken off the list, the sheet
@@ -3520,6 +3559,8 @@ mod check_tests;
 mod job_tests;
 #[cfg(test)]
 mod reconnect_tests;
+#[cfg(test)]
+mod cut_off_tests;
 #[cfg(test)]
 mod tests {
     use super::{keeps_redrawing, says_how_it_stands, Standing};
