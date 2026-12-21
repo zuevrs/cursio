@@ -5,9 +5,13 @@
 //! before it, held or not; what is left is the refusal of the replacement itself, after the way back was kept, and the last tests of `held` make it happen, as a program that holds the settings file or as the agent that saves its own.
 //!
 //! The tests of `held` hold the file as such a program does, with a real handle on the real file, and say what a person meets: the words, the settings file, the way back and the state folder. A hold is Windows's own, so they are Windows's alone. The
-//! words that an undo and a refused transfer say of a way back that stays are made by the code for every system, and are tested for every system at the top.
+//! words that an undo and a refused transfer say of a way back that stays are made by the code for every system, and are tested for every system at the top. So are the words of a refused transfer that could not put the way back of the one before it back: they
+//! tell a record that was taken away from one that stays (a program holds it), each with its cause, and are in the words of the window in each language. A way back that was lost is never told as a record that merely stays.
+//!
+//! No test here pins a word: what a sentence says is asked of the code that makes it (`apply::lost_words`), and the tests say which sentence a case is told in, with which cause.
 
-use super::apply::{self, Fault};
+use super::apply::{self, Fault, Stuck};
+use crate::i18n::{self, Lang};
 
 /// Why a record could not be taken away, as a person is told: one cause for every test below.
 const WHY: &str = "another program is using it";
@@ -28,19 +32,81 @@ fn an_undo_whose_way_back_stays_says_how_many_keys_are_back_and_how_many_were_le
 #[test]
 fn a_refused_transfer_whose_way_back_stays_says_what_refused_it_and_then_that_the_way_back_stays() {
     let refused = "cannot write C:/home/config.toml: the disk is full; nothing was changed";
-    assert_eq!(apply::refused(refused.to_string(), Some(WHY.to_string())), Fault::Words(format!("{refused}. {LEFT}")));
+    let stays = || Some(Stuck::Stays(WHY.to_string()));
+    assert_eq!(apply::refused(refused.to_string(), stays()), Fault::Words(format!("{refused}. {LEFT}")));
     // The mark that ends what refused it is not said twice.
-    assert_eq!(apply::refused(format!("{refused}."), Some(WHY.to_string())), Fault::Words(format!("{refused}. {LEFT}")));
+    assert_eq!(apply::refused(format!("{refused}."), stays()), Fault::Words(format!("{refused}. {LEFT}")));
     // Where nothing stays a refusal is told as it was: its own words, and for the file that changed since the preview the fault that says to open it again.
     assert_eq!(apply::refused(refused.to_string(), None), Fault::Words(refused.to_string()));
     let changed = "C:/home/config.toml the settings file changed after the preview was made";
     assert_eq!(apply::refused(changed.to_string(), None), Fault::Changed);
-    assert_eq!(apply::refused(changed.to_string(), Some(WHY.to_string())), Fault::Words(format!("{}. {LEFT}", Fault::Changed.words())), "what stays is told after it, and the refusal in the words that a person is given for it");
+    assert_eq!(apply::refused(changed.to_string(), stays()), Fault::Words(format!("{}. {LEFT}", Fault::Changed.words())), "what stays is told after it, and the refusal in the words that a person is given for it");
+}
+
+/// What a refused transfer says when it could not give back what it did to the state folder: after what refused it, what is left, and the causes in the words of `io_words`. The way back of the transfer before it that was lost is told as that (`lost_words`), and a record that was
+/// taken away is not told as one that stays: where a program holds the record both are told (`lost_and_left_words`), each with its own cause, so that a record that is held is not taken for a disk that is full.
+#[test]
+fn a_refused_transfer_that_lost_the_way_back_of_the_one_before_it_says_so_with_the_cause_and_tells_a_record_that_stays_from_one_that_was_taken_away() {
+    let refused = "cannot write C:/home/config.toml: the disk is full; nothing was changed";
+    let (put_back, taken_away) = ("the cause of the put back", "the cause of the record that stays");
+    let told = |stuck: Stuck| match apply::refused(refused.to_string(), Some(stuck)) {
+        Fault::Words(said) => said,
+        other => panic!("a refusal that could not give back is told in words: {other:?}"),
+    };
+    let lost = told(Stuck::Lost(put_back.to_string()));
+    let lost_and_stays = told(Stuck::LostAndStays { lost: put_back.to_string(), stays: taken_away.to_string() });
+    let stays = told(Stuck::Stays(taken_away.to_string()));
+    // What refused the transfer comes first, as it does where only a record stays, and then what is left.
+    assert_eq!(lost, format!("{refused}. {}", apply::lost_words(put_back)));
+    assert_eq!(lost_and_stays, format!("{refused}. {}", apply::lost_and_left_words(put_back, taken_away)));
+    assert!(lost.contains(put_back) && !lost.contains(taken_away), "a record that was taken away has no cause that it stays: {lost}");
+    assert!(lost_and_stays.contains(put_back) && lost_and_stays.contains(taken_away), "a record that is held is told with both causes: {lost_and_stays}");
+    assert!(stays.contains(taken_away) && !stays.contains(put_back), "a record that stays and a way back that was not lost: {stays}");
+    // Three things that a person is told apart: the way back of the one before it is lost in the first two and in no other.
+    assert!(lost != lost_and_stays && lost != stays && lost_and_stays != stays);
+    // The refusal that says to open the file again is told in the words that a person is given for it, and then the same.
+    let changed = "C:/home/config.toml the settings file changed after the preview was made";
+    assert_eq!(apply::refused(changed.to_string(), Some(Stuck::Lost(put_back.to_string()))), Fault::Words(format!("{}. {}", Fault::Changed.words(), apply::lost_words(put_back))));
+}
+
+/// Whether a text has a letter of Russian in it.
+fn cyrillic(text: &str) -> bool {
+    text.chars().any(|ch| ('\u{0400}'..='\u{04ff}').contains(&ch))
+}
+
+/// A window that speaks Russian says all of it in Russian, the causes aside (they are the words of the system, `io_words`, and are told as they are): no English sentence of ours stands in the line, and what is said of the way back of the transfer before it is in
+/// the table of the window as it is for the other sentences. The causes that a case holds are told in it, each once, and the sentences are not the English ones.
+#[test]
+fn what_a_refused_transfer_says_of_the_way_back_of_the_one_before_it_is_in_the_words_of_the_window_all_through() {
+    let (put_back, taken_away) = ("the cause of the put back", "the cause of the record that stays");
+    let all = [
+        (Stuck::Stays(taken_away.to_string()), vec![taken_away]),
+        (Stuck::Lost(put_back.to_string()), vec![put_back]),
+        (Stuck::LostAndStays { lost: put_back.to_string(), stays: taken_away.to_string() }, vec![put_back, taken_away]),
+    ];
+    for (stuck, causes) in all {
+        let english = {
+            let _speaking = i18n::forced::speak(Lang::En);
+            stuck.words()
+        };
+        let russian = {
+            let _speaking = i18n::forced::speak(Lang::Ru);
+            stuck.words()
+        };
+        assert!(cyrillic(&russian) && russian != english, "{stuck:?}: a window that speaks Russian is not told it in English: {russian}");
+        let mut ours = russian.clone();
+        for cause in &causes {
+            assert_eq!(russian.matches(cause).count(), 1, "{stuck:?}: the cause is told once, as the system says it: {russian}");
+            ours = ours.replace(cause, "");
+        }
+        assert!(!ours.chars().any(|ch| ch.is_ascii_alphabetic()), "{stuck:?}: an English sentence of ours stands in a Russian line: {russian}");
+        assert!(!cyrillic(&english), "{stuck:?}: and a window that speaks English is told it in English: {english}");
+    }
 }
 
 #[cfg(windows)]
 mod held {
-    use super::super::apply::{self, Fault, Undone};
+    use super::super::apply::{self, Fault, Stuck, Undone};
     use super::super::fixtures_tests::{Place, ReadOnly, doc_text, was_reached, when_the_way_back_is_kept};
     use super::super::preview::Preview;
     use super::{LEFT, WHY};
@@ -122,6 +188,27 @@ mod held {
     fn why_it_cannot_be_taken_away(record: &Path) -> String {
         let error = std::fs::remove_file(record).expect_err("a record that is held is not taken away");
         crate::io_words::why_at(record, &error)
+    }
+
+    /// What is told of the record when a way back is asked to be put over it while it is held: what the writer says of this very write, which waits a second for the program to let go and leaves everything as it was where the program does not.
+    fn why_it_cannot_be_put_over(record: &Path) -> String {
+        let error = crate::atomic_file::write(record, b"a way back", crate::atomic_file::Mode::Usual).expect_err("a record that is held is not put over");
+        crate::io_words::why(&error)
+    }
+
+    /// A second transfer to the file of `place`, made from the file as it is now, that the writer refuses in its last moment: the agent saves its own settings once the way back was kept, and `disturb` is done in the same moment. What the refusal says, which is told in words
+    /// whatever else was done.
+    fn refused_late(place: &Place, disturb: impl FnOnce() + 'static) -> String {
+        let config = place.config.clone();
+        when_the_way_back_is_kept(move || {
+            let now = std::fs::read_to_string(&config).expect("the file is there");
+            std::fs::write(&config, format!("{now}{AGENT_LINE}")).expect("the agent saves its settings");
+            disturb();
+        });
+        let result = apply::apply_in(&place.config, &place.data, &later(place));
+        assert!(was_reached(), "the moment after the way back was kept was not reached, so this shows nothing: {result:?}");
+        let Err(Fault::Words(said)) = result else { panic!("a refusal that comes after the way back was kept is told in words: {result:?}") };
+        said
     }
 
     /// What is told of the record when it is asked to be read while it is held so that nobody can.
@@ -329,19 +416,22 @@ mod held {
         let held = hold_for_reading(&record);
         let why = why_it_cannot_be_taken_away(&record);
         assert_eq!(apply::use_up(&record, kept), Err(why.clone()));
-        // The one that a refused transfer kept, held: the earlier one cannot be put back, nor can this one be taken away, and neither is made of it; the cause is told.
-        assert_eq!(apply::give_back(&record, Some(earlier.as_bytes()), kept), Err(why.clone()));
-        assert_eq!(apply::give_back(&record, None, kept), Err(why));
+        // The one that a refused transfer kept, held: the earlier one cannot be put over it, nor can it be taken away, and neither is made of it. The earlier one is lost, and both causes are told, each as what it is; where there is none before it nothing is lost, and
+        // what is told is the record that stays.
+        let over = why_it_cannot_be_put_over(&record);
+        assert_eq!(apply::give_back(&record, Some(earlier.as_bytes()), kept), Err(Stuck::LostAndStays { lost: over, stays: why.clone() }));
+        assert_eq!(apply::give_back(&record, None, kept), Err(Stuck::Stays(why)));
         assert_eq!(read(), kept, "it stays as it was");
         // Let go of, it is given back as it always was.
         drop(held);
         assert_eq!(apply::give_back(&record, Some(earlier.as_bytes()), kept), Ok(()));
         assert_eq!(read(), earlier);
-        // Held so that nobody can read it, it cannot be told whose it is: it is left, and the cause is told.
+        // Held so that nobody can read it, it cannot be told whose it is: it is left, and the cause is told. Where a way back was before it, that one is not put over what cannot be read, and is lost.
         let held = hold_exclusively(&record);
         let reason = crate::io_words::why_at(&record, &std::fs::read(&record).expect_err("a record that is held so cannot be read"));
         assert_eq!(apply::use_up(&record, earlier), Err(reason.clone()));
-        assert_eq!(apply::give_back(&record, None, earlier), Err(reason));
+        assert_eq!(apply::give_back(&record, None, earlier), Err(Stuck::Stays(reason.clone())));
+        assert_eq!(apply::give_back(&record, Some(kept.as_bytes()), earlier), Err(Stuck::LostAndStays { lost: reason.clone(), stays: reason }));
         drop(held);
         assert_eq!(read(), earlier, "it stays as it was");
     }
@@ -392,27 +482,25 @@ mod held {
     }
 
     /// What stays open (`apply`): the refusal that comes after the way back was kept, when a program holds the record that was just made. The agent saves its own settings in the moment between the way back being kept and the file being replaced, and a scanner has the new
-    /// record open in the same moment: the way back of the first can be neither put over it nor can it be taken away, so it is lost, and this is said after what refused the transfer. The record that stays is of a transfer that was not made, so an undo that uses it once the program lets
-    /// go puts nothing back, leaves the file as it is and uses the record up.
+    /// record open in the same moment: the way back of the first can be neither put over it nor can it be taken away, so it is lost. The refusal says that, with the cause of each (the first could not be put over the record, which the program holds, and the record could not be taken
+    /// away), after what refused the transfer; and it is not the words of a transfer that has no way back before it to lose, which tell only of the record that stays. The record that stays is of a transfer that was not made, so an undo that uses it once the program lets go puts
+    /// nothing back, leaves the file as it is and uses the record up.
     #[test]
     fn a_transfer_refused_after_its_way_back_was_kept_says_so_when_a_program_holds_that_way_back_and_what_stays_puts_nothing_back() {
         let place = Place::new(Some(FIRST));
         transfer(&place);
         let (record, kept) = (place.data.join(RECORD), kept_way_back(&place.data));
-        let preview = later(&place);
+        // What the refusal says where nothing holds the record: the way back of the first is put back, and nothing is said of it.
+        let usual = refused_late(&place, || {});
+        assert_eq!(kept_way_back(&place.data), kept, "put back as it was kept, where nothing holds the record");
         let held: Rc<RefCell<Option<File>>> = Rc::default();
-        when_the_way_back_is_kept({
-            let (config, record, held) = (place.config.clone(), record.clone(), held.clone());
-            move || {
-                let now = std::fs::read_to_string(&config).expect("the file is there");
-                std::fs::write(&config, format!("{now}{AGENT_LINE}")).expect("the agent saves its settings");
-                *held.borrow_mut() = Some(hold_for_reading(&record));
-            }
+        let said = refused_late(&place, {
+            let (record, held) = (record.clone(), held.clone());
+            move || *held.borrow_mut() = Some(hold_for_reading(&record))
         });
-        let refused = apply::apply_in(&place.config, &place.data, &preview);
-        assert!(was_reached(), "the moment after the way back was kept was not reached, so this shows nothing: {refused:?}");
-        let Err(Fault::Words(said)) = refused else { panic!("a refusal is told in words: {refused:?}") };
-        assert!(said.contains("was changed by something else") && said.ends_with(LEFT), "what refused the transfer is told, and then that the way back stays: {said}");
+        // The record is held, so the first's is put over it by no one (the write waits a second for the program to let go and says that it could not) and the record is taken away by no one: both are told, each with its cause, after what refused the transfer.
+        let (over, away) = (why_it_cannot_be_put_over(&record), why_it_cannot_be_taken_away(&record));
+        assert_eq!(said, format!("{}. {}", usual.trim_end_matches('.'), apply::lost_and_left_words(&over, &away)), "what refused the transfer, and then that the transfer before it can no longer be undone, and that what it kept stays, each with its cause");
         let saved = text(&place);
         assert!(saved.ends_with(AGENT_LINE) && saved.contains("ui_scale = 110"), "the file is as the agent saved it:\n{saved}");
         assert_ne!(kept_way_back(&place.data), kept, "the record that stays is the one that the refused transfer kept: the first's could be put back over it by no one");

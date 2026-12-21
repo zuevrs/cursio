@@ -21,9 +21,12 @@
 //! holds the record that it would take the place of) refuses the write too, before the file is replaced, and the writer leaves the file and the copy as they were; the way back that was there stays what it was.
 //!
 //! What stays open is a refusal of the replacement itself, which comes after the way back was kept: a program that holds the settings file for longer than the writer waits for it, or an agent that saves its own settings in that moment. That write has made no
-//! transfer, so the way back that it kept is taken away and the earlier one is put back (`give_back`), and only while the one in the folder is still the one that it kept: another is a newer transfer's, and is neither taken away nor put over. This is the one
-//! place where the way back of the transfer before can still be lost: a program that holds the record that was just kept, or a disk that fills in that moment, does not let the earlier one be put back, and the refusal says so (`refused`). A record that stays so
-//! (or one that the program leaves if it is stopped between the two steps) is of a transfer that was not made: an undo that uses it puts nothing back, since no key says what that transfer wrote, and uses it up.
+//! transfer, so the way back that it kept is taken away and the earlier one is put back (`give_back`), and only while the one in the folder is still the one that it kept: another is a newer transfer's, and is neither taken away nor put over. The earlier one
+//! is put back whole, beside the record, and takes its place by a rename, like any way back that is kept. A disk that has no room for a second record beside the one that was kept refuses that, so the one that was kept is taken away, as it has to be in any
+//! case, and the earlier one is put back once more in the room that this makes: a disk that was full for two records is not for one. This is the one place where the way back of the transfer before can still be lost, and it is never lost unsaid: a program
+//! holds the record that was just kept, so that the earlier one can be put neither over it nor in its place, or the disk has no room even then (or the program is stopped between the steps, which no other file is made to outlast). The refusal then says, after
+//! what refused the transfer, that the transfer before it can no longer be undone and why, and whether the record that was kept was taken away or stays (`Stuck`, `refused`). A record that stays (or one that the program leaves if it is stopped between the two
+//! steps) is of a transfer that was not made: an undo that uses it puts nothing back, since no key says what that transfer wrote, and uses it up.
 //!
 //! The state folder is one for every settings file and every window, and the way back in it is one for all of them, so each writer of it works under the turn of the folder (`install::hold`). An apply holds it from before it reads the way back of the transfer
 //! before it until its own is kept or, for a write that is refused, given back; `give_back` and `use_up` hold it for their look at the record and the step that follows it. A newer transfer waits for the turn, so it is never made between a look and a step,
@@ -37,7 +40,8 @@
 //! A record that cannot be taken away (a program holds it: Windows does not let a file go, or take another's place, while another program has it open without leave to delete it) is not silently left. Nothing is written to the folder to mark it as used, since what cannot
 //! be taken away cannot be written over either, so the record stays and would put the keys back again if the undo were asked once more. The undo says so, after the keys that it put back and the ones that it left, in the place of the count that it would say when it is done
 //! (`Fault::Words`, as the sibling import tells a record that stays): the words that say how many keys are back tell a part of an undo from none, which is told as what stopped it. A refused transfer says it the same way after what refused it, when the way back that it kept
-//! cannot be taken away or the one before it cannot be put back (`give_back`, `refused`). A newer transfer is refused while the record is held (it cannot be put over), and made when the program lets go, which is the recovery.
+//! cannot be taken away, when the one before it cannot be put back, or both (`give_back`, `refused`): the one before it is then lost, and the words tell that apart from a record that merely stays. A newer transfer is refused while the record is held (it cannot be
+//! put over), and made when the program lets go, which is the recovery.
 
 use super::allow;
 use super::keys::SAFE_ACTIONS;
@@ -305,26 +309,62 @@ fn is_not_there(error: &std::io::Error) -> bool {
 }
 
 /// What a write leaves in the state folder when it is refused after its way back was kept, which is when the replacement of the file was refused: the way back of the transfer before it as it was (`earlier`), and none of its own (`kept`). It is done
-/// only while the way back that is there is the one that was kept: any other is a newer transfer's, and is neither taken away nor put over by an older one, and a record that cannot be read now is left too, since it cannot be told whose it is. Where the earlier
-/// one cannot be put back (the disk is full) none is left, as there is none after a first transfer that is refused. One that could not be read is never met here: the apply is refused before anything is written (`earlier_way_back`).
-/// The look and the step that follows it are made under the turn of the state folder, which the apply that calls this holds already: a newer transfer is not made between them, so it is neither put over nor taken away.
-/// What cannot be done is told, as the cause in words (`io_words::why_at`): the record that this apply kept stays where it is when it cannot be read (it cannot be told whose it is) or taken away (a program holds it), and the way back of the transfer
-/// before it is then not what is in the folder, which is what the apply that was refused has to say after what refused it (`left_over`).
-pub(super) fn give_back(record: &Path, earlier: Option<&[u8]>, kept: &str) -> Result<(), String> {
+/// only while the way back that is there is the one that was kept: any other is a newer transfer's, and is neither taken away nor put over by an older one, and a record that cannot be read now is left too, since it cannot be told whose it is. One that could not be
+/// read before is never met here: the apply is refused before anything is written (`earlier_way_back`).
+/// The earlier one is put back whole beside the record and takes its place by a rename, as a way back is kept (`atomic_file::write`), which needs room for it while the one that was kept is still there. Where the disk has none the one that was kept is taken away
+/// (a write that made no transfer leaves none of its own in any case), and the earlier one is put back once more in the room that this makes. No other file is made for it: that is all the staging there is, and a stop of the program between the two steps loses it.
+/// The look and the steps that follow it are made under the turn of the state folder, which the apply that calls this holds already: a newer transfer is not made between them, so it is neither put over nor taken away.
+/// What cannot be done is never left unsaid. It is told, as the cause in words (`io_words`), by the kind of `Stuck` that it is: the record that this apply kept stays where it is when it cannot be read (it cannot be told whose it is) or taken away (a program holds it),
+/// and the earlier one is lost when it could not be put back, whether the record that was kept was taken away (the disk has no room even then) or stays (it is held, which lets nothing take its place either). That is what the apply that was refused has to say
+/// after what refused it (`refused`).
+pub(super) fn give_back(record: &Path, earlier: Option<&[u8]>, kept: &str) -> Result<(), Stuck> {
     let _turn = install::hold(record);
     match std::fs::read(record) {
         Ok(now) if now == kept.as_bytes() => {}
         // Another is there, from a newer transfer; or none is, since it was used or taken away: nothing of it is this one's to do.
         Ok(_) => return Ok(()),
         Err(error) if is_not_there(&error) => return Ok(()),
-        Err(error) => return Err(crate::io_words::why_at(record, &error)),
+        Err(error) => {
+            let why = crate::io_words::why_at(record, &error);
+            // What is in the folder cannot be read, so the earlier one is not put over it either.
+            return Err(match earlier {
+                None => Stuck::Stays(why),
+                Some(_) => Stuck::LostAndStays { lost: why.clone(), stays: why },
+            });
+        }
     }
-    if let Some(earlier) = earlier
-        && crate::atomic_file::write(record, earlier, crate::atomic_file::Mode::Usual).is_ok()
-    {
-        return Ok(());
+    let Some(earlier) = earlier else { return take_away(record).map_err(Stuck::Stays) };
+    let put_back = || crate::atomic_file::write(record, earlier, crate::atomic_file::Mode::Usual);
+    let Err(first) = put_back() else { return Ok(()) };
+    // It could not take the place of the one that was kept: that one is of a write that made no transfer, so it goes in any case, and the room that it leaves is the room that was not there.
+    if let Err(stays) = take_away(record) {
+        return Err(Stuck::LostAndStays { lost: crate::io_words::why(&first), stays });
     }
-    take_away(record)
+    match put_back() {
+        Ok(()) => Ok(()),
+        Err(error) => Err(Stuck::Lost(crate::io_words::why(&error))),
+    }
+}
+
+/// What a refused transfer could not give back of what it did to the state folder (`give_back`), each with the cause in words. The record that it kept for taking it back stays when it cannot be read or taken away (`Stays`): an undo of it puts nothing back,
+/// since no key says what that transfer wrote. The way back of the transfer before it is lost when it could not be put back and the record that was kept was taken away (`Lost`), or when that stays too (`LostAndStays`, which tells a record that is held from
+/// a disk that is full): the transfer before can no longer be undone. Where all is given back, or there is nothing of the transfer before it to put back and the record that was kept is gone, nothing is left to tell (`Ok`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Stuck {
+    Stays(String),
+    Lost(String),
+    LostAndStays { lost: String, stays: String },
+}
+
+impl Stuck {
+    /// What the refusal says of it, after what refused the transfer.
+    pub(super) fn words(&self) -> String {
+        match self {
+            Stuck::Stays(why) => left_over(why),
+            Stuck::Lost(why) => lost_words(why),
+            Stuck::LostAndStays { lost, stays } => lost_and_left_words(lost, stays),
+        }
+    }
 }
 
 /// Takes the record away. One that is not there, or whose state folder is not a folder, is as good as taken away. What stops it is a program that holds the file: Windows refuses to take away, or to put a file over, one that another program has open and has not
@@ -341,6 +381,20 @@ fn left_over(why: &str) -> String {
     tr_f!("What was kept for taking it back could not be taken away ({why}).", why = why)
 }
 
+/// What is said of a refused transfer whose way back of the transfer before it could not be put back, when what the refused transfer kept was taken away: that transfer can no longer be undone, and why. The cause is `io_words`'s, as in `left_over`.
+pub(super) fn lost_words(why: &str) -> String {
+    tr_f!("The transfer before this one can no longer be undone: what was kept for taking it back could not be put back ({why}).", why = why)
+}
+
+/// The same when what the refused transfer kept stays as well, which is when a program holds it: both causes are told, so that a record that is held is not taken for a disk that is full.
+pub(super) fn lost_and_left_words(lost: &str, stays: &str) -> String {
+    tr_f!(
+        "The transfer before this one can no longer be undone: what was kept for taking it back could not be put back ({lost}), and what this one kept could not be taken away ({stays}).",
+        lost = lost,
+        stays = stays
+    )
+}
+
 /// What an undo says when its record stays: the keys that it put back and the ones that it left, as the window says them when an undo is done, and then `left_over`. A count of none is not said, so that a retry that has nothing to put back (the first try put everything
 /// back already) says only what was left and why, and never `Put back 0 settings.`
 pub(super) fn undone_words(restored: usize, kept: usize, why: &str) -> String {
@@ -355,16 +409,16 @@ pub(super) fn undone_words(restored: usize, kept: usize, why: &str) -> String {
     said.join(" ")
 }
 
-/// What an apply that was refused says: why it was, and when the way back that it kept stays in the folder (`give_back`), that too. A refusal of the kind that says to open the file again (`Fault::Changed`) is told as it was when nothing stays, and in the words
-/// that a person is given for it when something does.
-pub(super) fn refused(problem: String, stuck: Option<String>) -> Fault {
+/// What an apply that was refused says: why it was, and when what it did to the state folder could not be given back (`give_back`), that too: the way back that it kept stays, or the way back of the transfer before it is lost, or both, each in its own words
+/// (`Stuck`). A refusal of the kind that says to open the file again (`Fault::Changed`) is told as it was when nothing is left, and in the words that a person is given for it when something is.
+pub(super) fn refused(problem: String, stuck: Option<Stuck>) -> Fault {
     let changed = problem.ends_with(CHANGED);
     match stuck {
         None if changed => Fault::Changed,
         None => Fault::Words(problem),
-        Some(why) => {
+        Some(stuck) => {
             let said = if changed { Fault::Changed.words() } else { problem };
-            Fault::Words(format!("{}. {}", said.trim_end_matches('.'), left_over(&why)))
+            Fault::Words(format!("{}. {}", said.trim_end_matches('.'), stuck.words()))
         }
     }
 }
