@@ -477,7 +477,8 @@ impl Workspace {
                         let homes = sessions::Homes::here()?;
                         let sources = word_sources(&homes, &projects, sessions::wall_now());
                         let here = Here::of(&homes, &projects);
-                        Some((session_index::refresh_keeping(&path, &sources, limit, earlier.as_deref()), here))
+                        // The index is back the moment it is built, and its file is put after by a thread of its own: a disk that is slow to take it, or a program that holds the saved one, holds up nothing that the window finds.
+                        Some((session_index::refresh_for_window(&path, &sources, limit, earlier.as_deref()), here))
                     })
                     .await;
                 let _ = this.update(cx, |this, cx| {
@@ -1120,7 +1121,7 @@ impl Here {
 
 /// The sessions that the index of the words is made of: those that are over, in the folders of the Projects and the ones that Cursio began (the list that the Sessions panel calls All
 /// folders, before the rest of an agent is asked for: `sessions::scope`), of the agents that keep a file of their own. A session that is going on is not in it until it is over. What the
-/// index had of the others stays in it (`session_index::refresh_keeping`).
+/// index had of the others stays in it (`session_index::refresh_for_window`).
 fn word_sources(homes: &sessions::Homes, projects: &[PathBuf], now: SystemTime) -> Vec<session_index::Source> {
     let wanted = sessions::scope::Wanted::for_projects(projects, &sessions::begun::all());
     sessions::scope::earlier_wanted_counted(&wanted, homes, session_index::MOST_THREADS, now).0.iter().filter_map(session_index::Source::of).collect()

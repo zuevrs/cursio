@@ -30,7 +30,7 @@ use std::fs::File;
 use std::io::{BufRead as _, Read as _};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, mpsc};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod rank;
@@ -1128,7 +1128,85 @@ pub enum Refreshed {
     Busy,
     /// Every file is as it was: nothing was read and nothing written.
     Same,
+    /// The index that the files make now. It is in its file when the refresh is back, but for the one that the window asks for (`refresh_for_window`), which is back the moment the index is built and puts the file after (`Keep`).
     New(Arc<Index>),
+}
+
+/// When a refresh puts its index in the file: before it says what it came to (`refresh`: the command that searches ends with the call, and a test reads the file when the call is back), or after (`refresh_for_window`: the window has the
+/// index the moment it is built, and what the disk takes, or holds up, is no wait of its).
+enum Saved {
+    Before,
+    After,
+}
+
+/// What a refresh keeps to put its index in the file: where it goes, the index, how many times the file was forgotten when the refresh began (`forgets_of`), and the lock of the refresh. The lock is let go of with this, which is
+/// after the file is put and not before, so that a refresh that comes meanwhile, this window's or another Cursio's, is told `Busy` as it is while the files are read, and the put of an older index cannot come after the put of a newer.
+struct Keep {
+    path: PathBuf,
+    index: Arc<Index>,
+    forgets: u64,
+    _lock: Lock,
+}
+
+impl Keep {
+    /// Puts the index in its file, or takes the file away where the index holds nothing.
+    fn put(self) {
+        self.put_by(|path, index| index.save(path));
+    }
+
+    /// `put`, with the save that is made of the index given (a test gives one that is forgotten in the middle of). Nothing is put when the file was forgotten since the refresh began: the search of words was turned off then, and no word of any
+    /// Thread is to be put on the disk. The rename that puts the file is one call with no place to look in the middle of it, so a forget that came while it went through is looked for after, and the file that it put is taken away again.
+    fn put_by(self, save: impl FnOnce(&Path, &Index) -> std::io::Result<()>) {
+        if forgets_of(&self.path) != self.forgets {
+            return;
+        }
+        // It is only an index: a disk that cannot take it costs the work again at the next start, and nothing else.
+        if self.index.records.is_empty() {
+            std::fs::remove_file(&self.path).ok();
+            return;
+        }
+        save(&self.path, &self.index).ok();
+        if forgets_of(&self.path) != self.forgets {
+            std::fs::remove_file(&self.path).ok();
+        }
+    }
+}
+
+/// How many times the file of each index was forgotten (`forget`) since the program began, by its path: a refresh notes the count when it takes its lock, and what it has to put is put only while the count is the same.
+fn forgets() -> &'static Mutex<HashMap<PathBuf, u64>> {
+    static FORGETS: OnceLock<Mutex<HashMap<PathBuf, u64>>> = OnceLock::new();
+    FORGETS.get_or_init(Mutex::default)
+}
+
+fn forgets_of(path: &Path) -> u64 {
+    let counts = forgets().lock().unwrap_or_else(PoisonError::into_inner);
+    counts.get(path).copied().unwrap_or(0)
+}
+
+/// Puts the index in its file on a thread of its own, with the lock of the refresh in its hands, and the thread is gone when the file is put (`Saved::After`). Where no thread can be made the file is put here, as `Saved::Before` puts it: the thread is
+/// what lets the window go on, and no reason to leave the index out of the file.
+fn put_later(keep: Keep) {
+    #[cfg(test)]
+    saves::begin(&keep.path);
+    let slot = Arc::new(Mutex::new(Some(keep)));
+    let for_the_thread = Arc::clone(&slot);
+    let made = std::thread::Builder::new().name("put-index-of-words".to_string()).spawn(move || put_from(&for_the_thread));
+    if made.is_err() {
+        put_from(&slot);
+    }
+}
+
+/// Puts what the slot holds, if it holds anything: the thread that was made for it takes it, and so does the refresh where no thread could be made (the work of a thread that could not be made is dropped unrun, and the slot still has the index).
+fn put_from(slot: &Mutex<Option<Keep>>) {
+    let kept = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let Some(keep) = kept else { return };
+    #[cfg(test)]
+    let path = keep.path.clone();
+    #[cfg(test)]
+    saves::wait_if_held(&path);
+    keep.put();
+    #[cfg(test)]
+    saves::end(&path);
 }
 
 /// How many messages an index holds from which letting go of it is left to the thread that is kept for it (`let_go`): a smaller one is freed sooner than a message is sent.
@@ -1177,19 +1255,29 @@ pub fn let_go(indexes: impl IntoIterator<Item = Option<Arc<Index>>>) -> Option<m
 /// the index would be more than `limit` bytes. A file is read when it is new or its size or time are not what the index has (`previous`,
 /// or the file at `path` when there is none); one that is gone is dropped. This reads files: it is for a thread of its own.
 pub fn refresh(path: &Path, sources: &[Source], limit: u64, previous: Option<&Index>) -> Refreshed {
-    refresh_with(path, sources, limit, previous, false)
+    refresh_with(path, sources, limit, previous, false, Saved::Before)
 }
 
 /// `refresh` for sources that are only some of the Threads there are (the default scope of the lists, `sessions::scope`): a Thread that the index had and that `sources` does not
 /// name stays in it as it was, and is not read again, for as long as its file is there and the size allows. The words of the rest of what the agents keep are not read until
-/// they are in `sources`.
+/// they are in `sources`. The file is put before the call is back: this is for the tests of what is kept, and the window asks `refresh_for_window`.
+#[cfg(test)]
 pub fn refresh_keeping(path: &Path, sources: &[Source], limit: u64, previous: Option<&Index>) -> Refreshed {
-    refresh_with(path, sources, limit, previous, true)
+    refresh_with(path, sources, limit, previous, true, Saved::Before)
 }
 
-fn refresh_with(path: &Path, sources: &[Source], limit: u64, previous: Option<&Index>, keep_others: bool) -> Refreshed {
+/// What the window asks: `refresh_keeping`, with the index handed back the moment it is built and its file put after, by a thread of its own that has the lock of the refresh (`Keep`). A disk that is slow to take the file, or a program that holds the
+/// saved one for the second that a rename waits for it (`os_fs::rename_over`), then holds up nothing that the window finds: the old index answers while the files are read, and this one the moment it is back. A refresh that comes while the file is
+/// put is told `Busy`, as it is while the files are read, and a `forget` that comes while it is put stops it (`Keep::put_by`). The command line asks `refresh`, which ends with its call and puts the file before it is back.
+pub fn refresh_for_window(path: &Path, sources: &[Source], limit: u64, previous: Option<&Index>) -> Refreshed {
+    refresh_with(path, sources, limit, previous, true, Saved::After)
+}
+
+fn refresh_with(path: &Path, sources: &[Source], limit: u64, previous: Option<&Index>, keep_others: bool, saved: Saved) -> Refreshed {
     let dir = path.parent().unwrap_or(Path::new("."));
-    let Some(_lock) = Lock::take(dir) else { return Refreshed::Busy };
+    let Some(lock) = Lock::take(dir) else { return Refreshed::Busy };
+    // How many times the file was forgotten up to now: a forget that comes after this stops what this refresh puts in it (`Keep::put_by`).
+    let forgets = forgets_of(path);
     let loaded;
     let before = match previous {
         Some(previous) => Some(previous),
@@ -1282,14 +1370,13 @@ fn refresh_with(path: &Path, sources: &[Source], limit: u64, previous: Option<&I
     if same {
         return Refreshed::Same;
     }
-    let index = Index::build(kept);
-    // It is only an index: a disk that cannot take it costs the work again at the next start, and nothing else.
-    if index.records.is_empty() {
-        std::fs::remove_file(path).ok();
-    } else {
-        index.save(path).ok();
+    let index = Arc::new(Index::build(kept));
+    let keep = Keep { path: path.to_path_buf(), index: Arc::clone(&index), forgets, _lock: lock };
+    match saved {
+        Saved::Before => keep.put(),
+        Saved::After => put_later(keep),
     }
-    Refreshed::New(Arc::new(index))
+    Refreshed::New(index)
 }
 
 /// What a refresh left out, said once when it is done: how many Threads did not fit in what was left of the size. The log is the window's (the server of another computer has none, and keeps the count to itself).
@@ -1299,8 +1386,9 @@ fn left_out(skipped: usize) {
     }
 }
 
-/// The index is taken away: the search of words is off, and no word of any Thread stays on the disk.
+/// The index is taken away: the search of words is off, and no word of any Thread stays on the disk. A refresh that is putting the file, or has it to put, is told by the count that this adds to (`forgets_of`): it puts nothing, or takes away what it put.
 pub fn forget(path: &Path) {
+    *forgets().lock().unwrap_or_else(PoisonError::into_inner).entry(path.to_path_buf()).or_insert(0) += 1;
     std::fs::remove_file(path).ok();
     if let Some(dir) = path.parent() {
         std::fs::remove_file(dir.join(LOCK)).ok();
@@ -1315,6 +1403,77 @@ pub fn path() -> PathBuf {
 /// The size that the config says, in bytes: none when it says `0` (the search of words is off).
 pub fn limit_of(megabytes: u32) -> Option<u64> {
     (megabytes > 0).then(|| u64::from(megabytes) << 20)
+}
+
+/// What the tests of the file that the window does not wait for use to know what the thread that puts it is doing: the saves that are under way, by file (`settled` waits until a file has none), and a hold on the save of a file (`Hold`), which makes the
+/// thread that saves wait, with the lock of the refresh in its hands, until the test lets it go. What a refresh, a forget or a program that holds the file does meanwhile is then asked without a clock, and is the same in every run, whatever else the computer does.
+#[cfg(test)]
+pub(crate) mod saves {
+    use std::path::{Path, PathBuf};
+    use std::sync::{Condvar, Mutex, PoisonError};
+
+    struct Book {
+        under_way: Vec<PathBuf>,
+        held: Vec<PathBuf>,
+    }
+
+    static BOOK: Mutex<Book> = Mutex::new(Book { under_way: Vec::new(), held: Vec::new() });
+    static CHANGED: Condvar = Condvar::new();
+
+    /// A save of the file at `path` is under way: its thread is about to be made.
+    pub(super) fn begin(path: &Path) {
+        BOOK.lock().unwrap_or_else(PoisonError::into_inner).under_way.push(path.to_path_buf());
+    }
+
+    /// The save of the file at `path` is over: the file is put, or given up, and the lock is let go of with the end of the call that follows.
+    pub(super) fn end(path: &Path) {
+        let mut book = BOOK.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(at) = book.under_way.iter().position(|under_way| under_way == path) {
+            book.under_way.remove(at);
+        }
+        CHANGED.notify_all();
+    }
+
+    /// Where the thread that saves waits while a test holds the file.
+    pub(super) fn wait_if_held(path: &Path) {
+        let mut book = BOOK.lock().unwrap_or_else(PoisonError::into_inner);
+        while book.held.iter().any(|held| held == path) {
+            book = CHANGED.wait(book).unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    /// Waits until no save of the file at `path` is under way: the thread that saved has put the file or given it up, and has let go of the lock.
+    pub(crate) fn settled(path: &Path) {
+        let mut book = BOOK.lock().unwrap_or_else(PoisonError::into_inner);
+        while book.under_way.iter().any(|under_way| under_way == path) {
+            book = CHANGED.wait(book).unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    /// The save of the file at `path` waits from the making of this until it is let go of (`release`, or the end of the test, however it ends).
+    pub(crate) struct Hold {
+        path: PathBuf,
+    }
+
+    impl Hold {
+        pub(crate) fn new(path: &Path) -> Hold {
+            BOOK.lock().unwrap_or_else(PoisonError::into_inner).held.push(path.to_path_buf());
+            Hold { path: path.to_path_buf() }
+        }
+
+        /// Lets the save go on.
+        pub(crate) fn release(self) {}
+    }
+
+    impl Drop for Hold {
+        fn drop(&mut self) {
+            let mut book = BOOK.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(at) = book.held.iter().position(|held| *held == self.path) {
+                book.held.remove(at);
+            }
+            CHANGED.notify_all();
+        }
+    }
 }
 
 #[cfg(test)]

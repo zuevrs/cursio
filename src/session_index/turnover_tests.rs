@@ -1,5 +1,6 @@
 //! The index of the words when the Threads of a window turn over: what the window does each time it looks at the sessions again (`Goto::goto_words`), run on synthetic files in a home of the test's own, whose
-//! projects and Threads are named in Cyrillic, Japanese and Greek letters. The listing that the index is made of, the index that is made of it and saved (`session_index::refresh_keeping`), what a restart
+//! projects and Threads are named in Cyrillic, Japanese and Greek letters. The listing that the index is made of, the index that is made of it and saved (`session_index::refresh_keeping`, and what the window
+//! asks, `session_index::refresh_for_window`, which puts the file after the index is back: the last tests of this file), what a restart
 //! reads back (`Index::load`), and what comes of a Thread that was added, written to, replaced, taken away or held by another program are each asked of the production functions, and the work of each is counted: in
 //! the Threads that were read again (`Index::shared_with`: a Thread that the new index has from the old one was not read) and in the keys of places that were made (`os_fs::keys_made`), never timed. What each took
 //! is printed for a person who looks; `CURSIO_TIMING` makes the model as big as the listing reaches into the files of one agent (`size`), which is a heavy user's history in a window (`-- --nocapture` shows the lines). Nothing
@@ -496,4 +497,167 @@ fn an_index_that_a_turnover_replaced_is_let_go_of_by_the_thread_that_frees_when_
     assert!(session_index::let_go([Some(small), None]).is_none(), "a small index is not worth handing over");
     assert!(weak.upgrade().is_none(), "and is freed at once");
     assert!(session_index::let_go([None, None]).is_none(), "nothing to let go of is nothing to hand over either");
+}
+
+// ---- the file that the window's turnover puts after it has the index (`session_index::refresh_for_window`) ------------------------------------------------------------
+//
+// The thread that puts the file is made to wait with `session_index::saves::Hold` and let go with `release`, and `session_index::saves::settled` waits until it is done: no clock is read, so each of these is the same in every run, whatever else the computer does.
+
+/// The window has the index of its turnover the moment it is built, and the file is put after: with the thread that puts it held by the test, the index that is back has what a Thread says now while the file is still the one that the first
+/// read put, and once the thread is let go the file has it, whole. What the disk does with the file is then no wait of the window's; a turnover that put the file before it said what it came to would have the file changed here, and fail.
+#[test]
+fn the_window_has_the_new_index_before_its_file_is_put_and_the_file_has_it_after() {
+    let world = World::new("window-publishes-first", 3, 5);
+    let total = world.total();
+    let (_, cold) = world.cold();
+    let scope = world.scope();
+    let before = saved_as(&world);
+    world.write(1, 2, 0, 1);
+    let sources = world.sources();
+    let hold = session_index::saves::Hold::new(&world.index_at);
+    let refreshed = session_index::refresh_for_window(&world.index_at, &sources, limit(), Some(&*cold));
+    let Refreshed::New(next) = refreshed else { panic!("the Thread that was written to is read: {refreshed:?}") };
+    assert_eq!((next.threads(), next.threads() - next.shared_with(&cold)), (total, 1), "the one file that was written to was read, and no other");
+    assert_eq!(found_ids(&next, Some(&scope), &unique(1, 2, 1)), [id_of(1, 2)], "what it says now is found in the index that is back");
+    assert_eq!(saved_as(&world), before, "and the file is not put yet: it is the one that the first read put");
+    hold.release();
+    session_index::saves::settled(&world.index_at);
+    let saved = Index::load(&world.index_at, limit()).expect("the index was put");
+    assert_eq!(saved.threads(), total);
+    assert_eq!(found_ids(&saved, Some(&scope), &unique(1, 2, 1)), [id_of(1, 2)], "the file has what the turnover found");
+    let (again, _, _) = counted("look again once the file is put", || session_index::refresh_for_window(&world.index_at, &world.sources(), limit(), Some(&*next)));
+    assert!(matches!(again, Refreshed::Same), "nothing changed since: {again:?}");
+}
+
+/// The lock of a refresh is let go of when its file is put, not when its index is back: while the thread that puts the file waits, a refresh that comes (the window's own next look, or the command line's, which stands for another Cursio)
+/// is told `Busy` and reads nothing, so the put of an older index cannot come after a newer one's; once the file is put the next look is the one that finds nothing changed.
+#[test]
+fn a_refresh_that_comes_while_the_file_is_being_put_is_told_busy_and_the_one_after_finds_it_put() {
+    let world = World::new("window-busy-while-put", 3, 5);
+    let (_, cold) = world.cold();
+    let scope = world.scope();
+    world.write(0, 1, 0, 1);
+    let sources = world.sources();
+    let hold = session_index::saves::Hold::new(&world.index_at);
+    let refreshed = session_index::refresh_for_window(&world.index_at, &sources, limit(), Some(&*cold));
+    let Refreshed::New(next) = refreshed else { panic!("the Thread that was written to is read: {refreshed:?}") };
+    let (busy, _, reading) = counted("the window's next look while the file is put", || session_index::refresh_for_window(&world.index_at, &sources, limit(), Some(&*next)));
+    assert!(matches!(busy, Refreshed::Busy), "{busy:?}");
+    assert_eq!(reading, 0, "and it made no key of a place: it read nothing");
+    let busy = session_index::refresh(&world.index_at, &sources, limit(), None);
+    assert!(matches!(busy, Refreshed::Busy), "the command line's look is told so as well: {busy:?}");
+    hold.release();
+    session_index::saves::settled(&world.index_at);
+    let after = session_index::refresh_for_window(&world.index_at, &sources, limit(), Some(&*next));
+    assert!(matches!(after, Refreshed::Same), "the lock was let go of with the file: {after:?}");
+    let saved = Index::load(&world.index_at, limit()).expect("the index was put");
+    assert_eq!(found_ids(&saved, Some(&scope), &unique(0, 1, 1)), [id_of(0, 1)], "and the file is whole, with what the turnover found");
+}
+
+/// The search of words is turned off while the file waits to be put (`Goto::forget_words` calls `session_index::forget`): the file that was there is taken away and what was waiting is not put in its place, so that no word of any Thread
+/// is on the disk of a person who turned the search off. A search turned on again reads, and puts its index, for a refresh notes how many times the file was forgotten when it begins.
+#[test]
+fn a_file_that_waits_to_be_put_is_not_put_after_the_index_was_forgotten_and_a_later_read_puts_its_own() {
+    let world = World::new("window-forgotten-before-put", 3, 5);
+    let total = world.total();
+    let (_, cold) = world.cold();
+    assert!(world.index_at.exists(), "the first read put the index");
+    world.write(2, 3, 0, 1);
+    let sources = world.sources();
+    let hold = session_index::saves::Hold::new(&world.index_at);
+    let refreshed = session_index::refresh_for_window(&world.index_at, &sources, limit(), Some(&*cold));
+    assert!(matches!(refreshed, Refreshed::New(_)), "the Thread that was written to is read: {refreshed:?}");
+    session_index::forget(&world.index_at);
+    assert!(!world.index_at.exists(), "forgotten: the file is gone");
+    hold.release();
+    session_index::saves::settled(&world.index_at);
+    assert!(!world.index_at.exists(), "and what waited to be put is not put in its place");
+    let (again, _, _) = counted("a read after the forget", || session_index::refresh(&world.index_at, &sources, limit(), None));
+    let Refreshed::New(fresh) = again else { panic!("with no file there is nothing to compare with, and the Threads are read: {again:?}") };
+    assert_eq!(fresh.threads(), total);
+    let saved = Index::load(&world.index_at, limit()).expect("the read that came after the forget put its own index");
+    assert_eq!(saved.threads(), total);
+}
+
+/// A forget that comes while the file is being put: the rename that puts it is one call of the system with no place to look in the middle of it, so a forget that came by the time it was done is looked for, and the file that it put is
+/// taken away again. The save here is the production one with a forget in front of it (`Keep::put_by`), and the put that no forget comes in is the one that a refresh makes (`Keep::put`).
+#[test]
+fn a_forget_that_comes_while_the_file_is_being_put_takes_the_file_away_again() {
+    let world = World::new("forgotten-while-put", 3, 5);
+    let total = world.total();
+    let (_, cold) = world.cold();
+    let dir = world.index_at.parent().expect("the index has a folder");
+    let lock = session_index::Lock::take(dir).expect("the lock is free");
+    let keep = session_index::Keep { path: world.index_at.clone(), index: Arc::clone(&cold), forgets: session_index::forgets_of(&world.index_at), _lock: lock };
+    keep.put_by(|path, index| {
+        session_index::forget(path);
+        index.save(path)
+    });
+    assert!(!world.index_at.exists(), "what was put after the forget is taken away again");
+    let lock = session_index::Lock::take(dir).expect("the lock was let go of with the put");
+    let keep = session_index::Keep { path: world.index_at.clone(), index: Arc::clone(&cold), forgets: session_index::forgets_of(&world.index_at), _lock: lock };
+    keep.put();
+    let saved = Index::load(&world.index_at, limit()).expect("a put that no forget comes in puts the index");
+    assert_eq!(saved.threads(), total);
+}
+
+/// The window's turnover when another program holds the file of the saved index (a scan of the file that was just written, a copy of the folder that a backup makes): the window has the index the moment it is built, while the file that was
+/// there is held and as it was, and the thread that puts the new one has it put once the program lets go. A turnover that put the file before it was back would have waited here for the second that a rename waits for a held file
+/// (`os_fs::rename_over`) and given up. Unix lets a program take a file that another has open, and has none of this: the test is of Windows only, and Unix puts the file at once, which the tests above ask.
+#[cfg(windows)]
+#[test]
+fn windows_gives_the_window_the_new_index_while_the_saved_one_is_held_and_puts_it_after_it_is_let_go() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let world = World::new("window-held-sink", 3, 5);
+    let total = world.total();
+    let (_, cold) = world.cold();
+    let scope = world.scope();
+    let before = saved_as(&world);
+    world.write(1, 2, 0, 1);
+    let sources = world.sources();
+    let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&world.index_at).unwrap();
+    let hold = session_index::saves::Hold::new(&world.index_at);
+    let refreshed = session_index::refresh_for_window(&world.index_at, &sources, limit(), Some(&*cold));
+    let Refreshed::New(next) = refreshed else { panic!("the window has the index that the turnover made, put or not: {refreshed:?}") };
+    assert_eq!(found_ids(&next, Some(&scope), &unique(1, 2, 1)), [id_of(1, 2)], "what it says now is found, with the saved file held by another program");
+    drop(held);
+    assert_eq!(saved_as(&world), before, "nothing was put over the file that was there");
+    hold.release();
+    session_index::saves::settled(&world.index_at);
+    let saved = Index::load(&world.index_at, limit()).expect("the index was put once the program let go");
+    assert_eq!(saved.threads(), total);
+    assert_eq!(found_ids(&saved, Some(&scope), &unique(1, 2, 1)), [id_of(1, 2)], "and the file has what the turnover found");
+}
+
+/// The same when the program does not let go for as long as the thread waits: the window has the index, the thread gives the file up after the second that a rename waits, and lets go of the lock (`settled` is back, which a thread that
+/// waited for ever would not be); the file that was there is as it was and whole, the next look is told nothing is changed or reads what is, and the next turnover that finds a change puts the file, with what the one before it found as well.
+#[cfg(windows)]
+#[test]
+fn windows_lets_go_of_the_lock_when_the_thread_gives_up_a_file_that_is_held_and_the_next_turnover_puts_it() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let world = World::new("window-held-for-good", 3, 5);
+    let total = world.total();
+    let (_, cold) = world.cold();
+    let scope = world.scope();
+    let before = saved_as(&world);
+    world.write(1, 2, 0, 1);
+    let sources = world.sources();
+    let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&world.index_at).unwrap();
+    let refreshed = session_index::refresh_for_window(&world.index_at, &sources, limit(), Some(&*cold));
+    let Refreshed::New(next) = refreshed else { panic!("the window has the index that the turnover made, put or not: {refreshed:?}") };
+    assert_eq!(found_ids(&next, Some(&scope), &unique(1, 2, 1)), [id_of(1, 2)], "what it says now is found");
+    session_index::saves::settled(&world.index_at);
+    drop(held);
+    assert_eq!(saved_as(&world), before, "the thread gave up: nothing was put over the file that was there");
+    let saved = Index::load(&world.index_at, limit()).expect("the file that was there is a whole index");
+    assert!(found_ids(&saved, Some(&scope), &unique(1, 2, 1)).is_empty(), "and it has none of what was said since");
+    world.write(2, 4, 0, 1);
+    let sources = world.sources();
+    let refreshed = session_index::refresh_for_window(&world.index_at, &sources, limit(), Some(&*next));
+    let Refreshed::New(after) = refreshed else { panic!("the lock was let go of, and the Thread that was written to since is read: {refreshed:?}") };
+    assert_eq!((after.threads(), after.threads() - after.shared_with(&next)), (total, 1), "the one file that was written to since was read, and no other");
+    session_index::saves::settled(&world.index_at);
+    let saved = Index::load(&world.index_at, limit()).expect("the index was put");
+    assert_eq!(found_ids(&saved, Some(&scope), &unique(1, 2, 1)), [id_of(1, 2)], "what the turnover that could not put it found is in the file now");
+    assert_eq!(found_ids(&saved, Some(&scope), &unique(2, 4, 1)), [id_of(2, 4)], "and what the one that put it found");
 }
