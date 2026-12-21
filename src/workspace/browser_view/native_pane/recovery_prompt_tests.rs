@@ -474,6 +474,37 @@ fn a_record_that_went_with_its_page_in_the_middle_of_an_attempt_keeps_what_it_fo
 }
 
 #[gpui_kit::test]
+fn a_loss_that_the_host_tells_of_between_the_choosing_of_rows_and_the_press_that_adds_them_leaves_the_record_the_rows_and_the_prompt_as_they_were(cx: &mut TestAppContext) {
+    let (_guard, handle, ws, host) = scene(cx);
+    let tab = front(cx, &ws);
+    loaded(cx, &ws, tab, PAGE, "Launch");
+    phone_and_zoomed(cx, handle, &ws);
+    typed(cx, handle, &ws, "My own words about this page.");
+    let written = draft(cx, &ws);
+    let word_of_the_record = recorded(cx, handle, &ws, tab);
+    tick_rows(cx, &ws, &[1]);
+    let asked_of_the_page = host.records_of(tab);
+
+    // The browser process of the web view ends and the host says that a record went with the page (`Event::RecordLost`): this record ended before, the page had none to lose, and the loss is nothing to it.
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.native_record_lost(tab, cx)));
+    cx.run_until_parked();
+    assert_eq!(front(cx, &ws), tab, "the same tab is in front");
+    assert_eq!(look_of(cx, &ws, tab), phone(), "and it is laid out as it was");
+    assert_eq!(chosen(cx, &ws), Some(vec![false, true]), "the rows that were ticked are the rows that are ticked");
+    assert_eq!(nonce_of(cx, &ws), Some(word_of_the_record), "the record is the one that was asked for");
+    assert!(sheet_is_open(cx, &ws), "and what it found is still shown");
+    assert_eq!(host.records_of(tab), asked_of_the_page, "and the page was asked nothing more about it");
+    assert_eq!(draft(cx, &ws), written, "nothing went to the prompt by itself");
+
+    add(cx, handle, &ws);
+    let added = draft(cx, &ws);
+    assert!(added.starts_with(&written), "what was written stays where it was: {added}");
+    assert!(added.contains("cdn.test") && !added.contains("api.test"), "the row that was ticked is added, and the other is not: {added}");
+    nothing_private(&added, "the prompt");
+    no_query(&added);
+}
+
+#[gpui_kit::test]
 fn a_web_view_that_ends_between_the_choosing_of_rows_and_the_press_that_adds_them_leaves_the_prompt_and_the_layout_and_the_next_start_opens_the_same_pages(cx: &mut TestAppContext) {
     let (_guard, handle, ws, _old) = scene(cx);
     let first = front(cx, &ws);
