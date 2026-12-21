@@ -4,6 +4,7 @@
 //! is looked at, for the order in which the background of a test finishes two jobs is not the test's to choose.
 
 use super::*;
+use gpui_kit::AppContext as _;
 use crate::chat_ui::ChatEvent;
 use crate::chat_ui::handoff_preview::{PreviewAsk, Switch};
 use crate::chat_ui::handoff_request::Request;
