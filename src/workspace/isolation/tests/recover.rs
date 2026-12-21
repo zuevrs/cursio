@@ -33,7 +33,7 @@ fn write(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, text: &str) {
 
 /// The program is quit and begun again: the window of before is gone with all that it held in memory, and a window of the same project is opened. Its Thread in `pane` holds `words` in its field
 /// (nothing where there are none), the config gives `command` for a new Worktree (none where it is empty), and the Thread has looked at its folder, as a Thread of a window that is opened does.
-fn begin_again(cx: &mut TestAppContext, before: Scene, app: &Path, tasks: &Path, pane: PaneId, command: &str, words: &str) -> Scene {
+pub(super) fn begin_again(cx: &mut TestAppContext, before: Scene, app: &Path, tasks: &Path, pane: PaneId, command: &str, words: &str) -> Scene {
     drop(before);
     super::super::halt::begin_again();
     let now = scene(cx, pane, app, tasks);

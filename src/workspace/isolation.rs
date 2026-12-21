@@ -565,7 +565,14 @@ impl Workspace {
         if let Some(old) = old.as_deref().filter(|old| left.as_ref().map(|left| left.admin()) != Some(*old)) {
             halt::let_go(old);
         }
-        let Some((id, mut making)) = self.isolation_done(token) else { return };
+        let Some((id, mut making)) = self.isolation_done(token) else {
+            // Its Thread was closed while git worked, and nobody holds the making now: the record that the job kept just before is taken away, as it is for a held making whose Thread is closed
+            // (`isolation_forget`), so that no window after this one offers it again. What git left stays where it is.
+            if let Some(left) = &left {
+                halt::let_go(left.admin());
+            }
+            return;
+        };
         if making.stop.asked() {
             // A record that the job kept just before the Cancel came is taken away: the person let go.
             if let Some(left) = &left {
