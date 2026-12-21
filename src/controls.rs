@@ -2154,7 +2154,6 @@ impl RenderOnce for Select {
                     state.open = true;
                     state.cursor = chosen.unwrap_or(0);
                     state.placed = false;
-                    state.scroll.scroll_to_item(state.cursor);
                     cx.notify();
                 })
             }
@@ -2266,9 +2265,8 @@ impl RenderOnce for Select {
             }
             None => (true, crate::scale::lens(select_height(shown))),
         };
-        // The list opens with the row that is chosen in sight, whatever its place in a list that scrolls. GPUI looks for the row that `scroll_to_item` was asked for before it has been told that the list
-        // scrolls (it is told in the same frame, after), so a list that is drawn for the first time would stay at its top over a row that is further down. The room of the list and the pitch of its
-        // rows are known here: the list is taken down by as much as the row needs to end at the foot of the room, and GPUI keeps that to the length of the list.
+        // Place the chosen row once, in the coordinates of this opening. A pending scroll_to_item would compare the new rows with the previous opening's bounds in prepaint.
+        // When the chip moves up after a resize that would pull the chosen row back below the list. Only the keys use scroll_to_item while the list is already open.
         if !placed {
             state.update(cx, |state, _| state.placed = true);
             let past = (crate::scale::lens(SELECT_PAD + (cursor + 1) as f32 * MENU_PITCH) - tall).max(0.0);
