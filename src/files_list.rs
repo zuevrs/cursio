@@ -569,7 +569,7 @@ pub struct Anchor {
     rows: Vec<Held>,
     /// How tall the window on the rows was, which a list that is at its top is held to.
     viewport: f32,
-    /// The list was at its top, where rows that come in above show, and the picked row is only kept from being pushed out of the window.
+    /// At the top, show new arrivals while the picked row still fits.
     at_top: bool,
 }
 
@@ -609,14 +609,13 @@ impl Anchor {
         (!rows.is_empty()).then_some(Anchor { rows, viewport, at_top: top <= 0.0 })
     }
 
-    /// Puts the first row that the list still has back at the place it was at. A list that was at its top stays there while the picked row is in its window, and is scrolled only as far as keeps
-    /// it in. Rows that are all gone leave the scroll where it is, as the library has it.
+    /// Puts the first row that the list still has back at the place it was at. A list that was at its top stays there while the picked row is in its window, and restores its old place if
+    /// a burst would push it out. Rows that are all gone leave the scroll where it is, as the library has it.
     pub fn keep(&self, list: &TreeState) {
         let pitch = pitch();
         let Some((at, inside)) = self.rows.iter().find_map(|held| Some((list.index_of(&held.id)?, held.inside))) else { return };
-        let top = if self.at_top {
-            // The row that is below the window now is brought to its foot, which is as little as shows it.
-            ((at + 1) as f32 * pitch - self.viewport).max(0.0)
+        let top = if self.at_top && (at + 1) as f32 * pitch <= self.viewport {
+            0.0
         } else {
             // A row from lower in the window that is now near the first row has no points above the list to stand at: the list is at its top then.
             (at as f32 * pitch + inside).max(0.0)

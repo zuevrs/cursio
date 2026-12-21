@@ -214,9 +214,10 @@ fn a_list_at_its_top_stays_there_while_the_picked_row_is_in_the_window(cx: &mut 
 }
 
 #[gpui_kit::test]
-fn a_list_at_its_top_is_scrolled_only_as_far_as_keeps_the_picked_row_in_the_window(cx: &mut TestAppContext) {
+fn a_burst_that_pushes_the_pick_out_of_the_first_page_restores_its_place(cx: &mut TestAppContext) {
     let list = list_at_its_top(cx, 100, 4);
     list.update(cx, |list, cx| {
+        let before = y_of(list, "/p/f004.rs");
         let anchor = Anchor::of(list).expect("a place");
         // Thirty files come in above it: it is thirty-four rows down now, and the window is ten rows tall.
         list.set_items(flat([names(0, 30, "a"), names(0, 100, "f")].concat()), cx);
@@ -225,7 +226,8 @@ fn a_list_at_its_top_is_scrolled_only_as_far_as_keeps_the_picked_row_in_the_wind
         anchor.keep(list);
         let y = y_of(list, "/p/f004.rs");
         assert!(y >= 0.0 && y + pitch() <= 10.0 * pitch() + 0.01, "the picked row is in the window: {y}");
-        assert!(close(y, 9.0 * pitch()), "at its foot, which is as little as shows it: {y}");
+        // Keep the file under the pointer instead of moving it to the last visible row.
+        assert!(close(y, before), "the picked row stayed at {before}, got {y}");
         // A picked row that is gone leaves the scroll where it is, as the library has it.
         list.set_items(flat(names(0, 50, "z")), cx);
         scrolled_to(list, 2.0 * pitch());
