@@ -4572,8 +4572,9 @@ pub struct Palette {
     /// A key or the pointer has put the light on a row since what was typed last changed the rows. Rows that come late (the sessions, the files) keep the light where a hand put it, and
     /// take it to the best row where none did: a light that nobody moved is the list's own and stays on its first row, whatever comes above the row it had.
     by_hand: bool,
-    /// The message that a hand chose has gone from the rows that came late (the Threads were read again, and it is not among them), and the light went to another row of its own accord: Return is the
-    /// pick of the message that was chosen and not of that row (`run_lit`). Let go of when a key, the pointer or what is typed moves the light, and when the message is among the rows again.
+    /// The message that a hand chose has gone from the rows that were made again (the Threads were read again and it is not among them, or its Thread has no file any more), and the light went to
+    /// another row of its own accord: Return is the pick of the message that was chosen and not of that row (`run_lit`). Let go of when a key, the pointer or what is typed moves the light, and when
+    /// the message is among the rows again.
     lost: Option<Choice>,
     /// The list that draws the rows that are in sight, and scrolls them.
     list: Entity<Rows>,
@@ -5268,16 +5269,27 @@ impl Palette {
         // The project may be known now (the files came), and the words after `%` wait for it.
         self.look_in_text(cx);
         self.look_in_tasks(cx);
-        // The row that a hand chose stays lit where the new rows have it: a message of a Thread that was written to since is the same message (`same_row`), and one of another Thread is not.
-        let chosen = self.rows.get(self.selected).map(|row| row.entry.choice.clone()).filter(|_| self.by_hand);
-        let wanted = self.lost.take().or(chosen);
+        // The row that a hand chose stays lit where the new rows have it.
+        let wanted = self.chosen_by_hand();
         self.rank_with(&self.query(cx));
-        let at = wanted.as_ref().and_then(|wanted| self.rows.iter().position(|row| same_row(&row.entry.choice, wanted)));
-        // A message that is not among the rows any more leaves the light on the best row, which is no choice of a hand: Return is the pick of the message that was chosen (`run_lit`).
-        self.lost = wanted.filter(|wanted| at.is_none() && matches!(wanted, Choice::Words(_)));
+        let at = self.find_chosen(wanted);
         self.selected = at.unwrap_or_else(|| self.best.unwrap_or(0));
         self.keep_selected_in_view();
         cx.notify();
+    }
+
+    /// What a hand chose among the rows as they stand, before they are made again (`set_entries`, `set_sources`): the message that was lost from them already (`lost`), or the row that a hand lit.
+    fn chosen_by_hand(&mut self) -> Option<Choice> {
+        let lit = self.rows.get(self.selected).map(|row| row.entry.choice.clone()).filter(|_| self.by_hand);
+        self.lost.take().or(lit)
+    }
+
+    /// Where `chosen` is among the rows that were made again, if it is there: a message of a Thread that was written to since is the same message (`same_row`), and one of another Thread is not.
+    /// A message that is not among them any more is kept (`lost`): the light is then on the best row, which is no choice of a hand, and Return is the pick of the message that was chosen (`run_lit`).
+    fn find_chosen(&mut self, chosen: Option<Choice>) -> Option<usize> {
+        let at = chosen.as_ref().and_then(|chosen| self.rows.iter().position(|row| same_row(&row.entry.choice, chosen)));
+        self.lost = chosen.filter(|chosen| at.is_none() && matches!(chosen, Choice::Words(_)));
+        at
     }
 
     /// What it lists and which row is chosen, for tests.
@@ -5461,13 +5473,15 @@ impl Palette {
 
     /// Swaps the list, as when more agents were found; what was typed stays.
     pub fn set_entries(&mut self, entries: Vec<Entry>, cx: &mut Context<Self>) {
-        let chosen = self.rows.get(self.selected).map(|row| row.entry.choice.clone()).filter(|_| self.by_hand);
+        let wanted = self.chosen_by_hand();
         self.entries = entries;
         self.rank_with(&self.query(cx));
-        // Where a hand put the light, it stays on that row if the new list has it; where none did, the light is on the best row of the list that is there now.
-        self.selected = match chosen.and_then(|chosen| self.rows.iter().position(|row| same_row(&row.entry.choice, &chosen))) {
+        // Where a hand put the light, it stays on that row if the new list has it; where none did, the light is on the best row of the list that is there now. A message of a Thread whose file is gone is
+        // not in the list that is made now, whatever the Threads are, for a hit is only listed while its file is: it is kept as it was chosen where the Threads are read again (`lost`).
+        let at = self.find_chosen(wanted);
+        self.selected = match at {
             Some(at) => at,
-            None if self.by_hand => self.selected,
+            None if self.lost.is_none() && self.by_hand => self.selected,
             None => self.best.unwrap_or(0),
         };
         self.keep_selected_in_view();

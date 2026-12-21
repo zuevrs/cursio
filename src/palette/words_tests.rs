@@ -406,4 +406,29 @@ mod window_tests {
         settle(cx, handle);
         assert_eq!(heard.borrow().clone(), vec!["web".to_string(), "old".to_string()]);
     }
+
+    #[gpui_kit::test]
+    fn return_asks_for_the_message_that_was_chosen_when_its_thread_lost_its_file_as_the_list_was_made_again_with_the_threads_that_were_there(cx: &mut TestAppContext) {
+        // A hit is only listed while the file of its Thread is there, so a Thread whose file is taken away has no message among the rows that are made again, though the Threads are the very ones
+        // that were read (`set_entries`), and before any Threads are read again (`set_sources`).
+        let folder = crate::testkit::scratch::dir("palette-words-gone");
+        let file = folder.join("web-thread.jsonl");
+        std::fs::write(&file, "{}\n").expect("the file is written");
+        let api = || written("api", "/work/api", NOW, 1);
+        let mut web = written("web", "/work/web", NOW - 100, 1);
+        Arc::get_mut(&mut web).expect("a record that nothing else holds").file = file.clone();
+        let (_guard, handle, palette) = open_over(cx, vec![api(), web]);
+        let (heard, _listening) = goes_to(cx, &palette);
+        cx.update_window(handle, |_, _, cx| palette.update(cx, |palette, cx| palette.step(1, cx))).expect("the window is open");
+        assert_eq!(lit_thread(cx, &palette), "web");
+        std::fs::remove_file(&file).expect("the file is taken away");
+        cx.update_window(handle, |_, _, cx| palette.update(cx, |palette, cx| palette.set_entries(vec![Entry::command(Command::NewTab)], cx))).expect("the window is open");
+        assert_eq!(lit_thread(cx, &palette), "api", "the light is on the best row of what is left");
+        // The Threads are read again, with no Thread of the web project in them: the message that was chosen is still the one that is asked for.
+        cx.update_window(handle, |_, _, cx| palette.update(cx, |palette, cx| palette.set_sources(sources_of(vec![api()]), cx))).expect("the window is open");
+        assert_eq!(lit_thread(cx, &palette), "api");
+        cx.update_window(handle, |_, window, cx| palette.update(cx, |palette, cx| palette.run_lit(false, false, window, cx))).expect("the window is open");
+        settle(cx, handle);
+        assert_eq!(heard.borrow().clone(), vec!["web".to_string()], "the message of the Thread that has no file, and not the one of the row that the light went to");
+    }
 }
