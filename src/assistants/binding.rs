@@ -369,8 +369,9 @@ impl Snapshot {
         })
     }
 
-    /// The assistant in use that has a tie in use to the conversation `session`, and that tie, where ONE assistant has it. Where two both say it is theirs (a file that was written another way than
-    /// `attach_conversation` allows), it is not told whose Thread it is: neither is chosen for the person, and what asks (the standing words, a hand-over, the end of a tie) is told that there is none.
+    /// The assistant in use that has a tie in use to the conversation `session`, and that tie, where ONE assistant has it. Where two both say it is theirs (`attach_conversation` refuses a second tie of one
+    /// agent to a conversation, but two agents can name one, and a file can say anything), nobody chose between them: it is the Thread of neither, and what asks (the standing words, a hand-over, the end of
+    /// a tie) is told that there is none.
     pub fn sole_holder_of(&self, session: &str) -> Option<(&Assistant, &Binding)> {
         let mut holders = self.active().filter_map(|one| {
             one.bindings.iter().find(|have| have.is_active() && have.conversation.as_deref() == Some(session)).map(|have| (one, have))
