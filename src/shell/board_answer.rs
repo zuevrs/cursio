@@ -111,10 +111,16 @@ impl Shell {
         self.rail_asked_as = None;
         self.rail_from_board = None;
         self.rail_said = None;
+        self.rail_asked_words = None;
     }
 
-    /// What the agent of `key` last said of itself (`Workspace::pane_status_serial`): none for a pane that says nothing, and for a computer that is not open.
+    /// What the agent of `key` last said of itself (`Workspace::pane_status_serial`): none for a pane that says nothing, and for a computer that is not open and says nothing of it.
     pub(super) fn status_serial_of(&self, key: &rail::Key, cx: &App) -> Option<u64> {
+        // A computer that is not open has no window to say it: what it said of the agent when it was last asked is what the card was drawn from (`farwatch::Row::said`).
+        if self.is_far(key, cx) {
+            let watch = self.far.watches.iter().find(|watch| key.0.as_deref() == Some(watch.name.as_str()))?;
+            return watch.rows.iter().find(|row| row.pane == key.1)?.said;
+        }
         self.workspace_of(&key.0)?.read(cx).pane_status_serial(key.1, cx)
     }
 

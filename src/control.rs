@@ -645,6 +645,7 @@ pub fn json(panes: &[PaneInfo]) -> Value {
                     "task": status.and_then(|status| status.task.as_deref()),
                     "activity": status.and_then(|status| status.activity.as_deref()),
                     "agent": status.and_then(|status| status.agent.as_deref()),
+                    "said": status.map(|status| status.serial),
                     "session": status.and_then(|status| status.session.as_deref()),
                     "parent": pane.parent,
                     "children": pane.children,

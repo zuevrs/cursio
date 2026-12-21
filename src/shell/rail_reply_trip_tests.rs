@@ -199,6 +199,7 @@ pub(super) fn far_agent_says(cx: &mut TestAppContext, o: &Opened, state: AgentSt
             activity: None,
             agent: Some("Claude Code".into()),
             subagents: Vec::new(),
+            said: None,
         };
         let _ = watch.answered(Ok(vec![row]), now);
         shell.far.watches.push(watch);

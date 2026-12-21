@@ -548,6 +548,9 @@ pub struct Shell {
     /// What the agent of a card of the Board had last said of itself (`Workspace::pane_status_serial`) when the answer held for it was picked: the
     /// answer is typed only while the agent has said nothing since, for one that went on (a new question, with the same offers) asks something else.
     rail_said: Option<(rail::Key, Option<u64>)>,
+    /// What the queue said the agent of a computer that is not open asked when an answer was picked for it on the rail's card: a computer that is not open has one name in
+    /// the queue for what its agent asks next, and the computer checks the label alone, so the words are what tells the question that was picked for from a next one that offers the same.
+    rail_asked_words: Option<(rail::Key, String)>,
     /// How many asks the counts were last told of (those of a muted tab are not counted, `counted_asks`), how many were answered from the
     /// rail, and the last answer that was refused.
     asks_counted: usize,
@@ -863,6 +866,7 @@ impl Shell {
             rail_asked_as: None,
             rail_from_board: None,
             rail_said: None,
+            rail_asked_words: None,
             asks_counted: 0,
             asks_kept: Vec::new(),
             asks_answered: 0,
@@ -4076,6 +4080,8 @@ impl Shell {
         self.rail_asked_as = self.drawn_offers(key, cx).map(|menu| (key.clone(), menu));
         // And what the agent had said of itself: a card of the Board is given no number of the ask, so this is what tells its question from the next.
         self.rail_said = if from_board { Some((key.clone(), self.status_serial_of(key, cx))) } else { None };
+        // And, for the rail's card and an agent of a computer that is not open, what the queue said it asked: a press that is held for a moment can meet the agent's next question (`send_held_far`).
+        self.rail_asked_words = if far && !from_board { self.asks.of_pane(key).map(|waiting| (key.clone(), waiting.title.clone())) } else { None };
         if hold <= 0.0 {
             if far {
                 let held = rail::Pending { key: key.clone(), title, option, label, hold, serial, stage: rail::Stage::Held };
@@ -4107,6 +4113,7 @@ impl Shell {
         // label of an offer cannot tell the question that was picked for from the next one that is asked in the same words, while the count of what the agent has said can. The rail's
         // press has none, and is checked by the label alone.
         let said = self.rail_said.take().filter(|(said_for, _)| said_for == &held.key).map(|(_, said)| said);
+        let pressed_on = self.rail_asked_words.take().filter(|(words_for, _)| words_for == &held.key).map(|(_, words)| words);
         let mut bound = None;
         if from_board {
             let unsent = match said {
@@ -4125,6 +4132,16 @@ impl Shell {
                 return;
             }
             bound = Some(said.flatten().unwrap_or(0));
+        }
+        // A press of the rail's card was picked for the question that the queue had then. Held for a moment, it can meet the agent's next question, which the queue names as it named the first
+        // and which the computer, that checks the label alone, takes it for the answer to when it offers the same things: the card says that it asks something else now, and nothing is sent.
+        if !from_board
+            && let Some(pressed_on) = pressed_on
+            && self.asks.of_pane(&held.key).is_some_and(|waiting| waiting.title != pressed_on)
+        {
+            self.rail_asked = self.rail_asked.take().filter(|(asked, _)| asked != &held.key);
+            self.rail_pending = Some(rail::Pending { stage: rail::Stage::Failed(tr!("it asks something else now").to_string()), ..held });
+            return;
         }
         // Through the queue first, as an answer typed into a pane here: a second answer to the same ask is not sent, nor is one to an agent whose first answer is still on its way.
         let asked = match self.took_ask(&held.key, held.option, cx) {

@@ -68,6 +68,9 @@ pub struct Row {
     /// What the agent calls itself.
     pub agent: Option<String>,
     pub subagents: Vec<Subagent>,
+    /// How many times the agent had said anything to the server there when it was asked (`PaneStatus::serial`), which a press that is held to its question is checked by
+    /// (`cursio answer --said`): none for an agent that has said nothing, and for a Cursio there from before the count was told.
+    pub said: Option<u64>,
 }
 
 /// The most places in what a computer said that are tried for the beginning of its answer: a login that opens more bracketed lines than this before it answers
@@ -140,6 +143,7 @@ fn rows_at(from: &str) -> Result<Vec<Row>, String> {
                             .collect()
                     })
                     .unwrap_or_default(),
+                said: pane.get("said").and_then(Value::as_u64),
             })
         })
         .collect::<Result<Vec<Row>, String>>()?;
@@ -510,6 +514,7 @@ mod tests {
             activity: None,
             agent: None,
             subagents: Vec::new(),
+            said: None,
         }
     }
 
@@ -571,6 +576,13 @@ mod tests {
         assert!(parse("[{\"program\": \"zsh\"}]").unwrap_err().contains("no number"));
         assert!(parse("{\"pane\": 1}").is_err());
         assert!(parse("[1,").is_err());
+    }
+
+    #[test]
+    fn how_often_an_agent_has_spoken_is_read_when_ps_says_it_and_is_none_when_it_does_not() {
+        let said = "[{\"pane\": 1, \"program\": \"claude\", \"state\": \"waiting\", \"said\": 41},\n {\"pane\": 2, \"program\": \"claude\", \"said\": null},\n {\"pane\": 3, \"program\": \"claude\", \"state\": \"waiting\"}]";
+        let rows = parse(said).unwrap();
+        assert_eq!(rows.iter().map(|row| row.said).collect::<Vec<_>>(), [Some(41), None, None]);
     }
 
     #[test]
