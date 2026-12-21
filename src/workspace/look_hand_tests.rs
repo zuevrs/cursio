@@ -331,3 +331,66 @@ fn a_look_the_picker_began_with_that_went_while_it_stood_open_is_not_put_back_an
     let (scheme, _) = worn(cx, &view);
     assert!(scheme == "dark" || scheme == "light", "Cursio's own look, and not {scheme}");
 }
+
+/// The picker moves onto the look `id` in this window and stays there: the window wears it and holds the library's one theme for as long as it does.
+fn picker_on(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, id: &'static str) {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.preview_scheme(id, window, cx))).expect("the window is open");
+    settle(cx, handle);
+}
+
+/// The picker is left with no choice, as Escape leaves it.
+fn picker_left(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.end_preview(window, cx))).expect("the window is open");
+    settle(cx, handle);
+}
+
+/// Whether the library of the process paints in the colours that the window wears: said by painting the window's look and comparing, so that no colour is named here.
+fn library_is_worn_by(cx: &mut TestAppContext, view: &Entity<Workspace>) -> bool {
+    let theme = cx.update(|cx| view.read(cx).theme);
+    crate::testkit::look_surfaces::library(cx) == crate::testkit::look_surfaces::library_of(cx, &theme)
+}
+
+/// Two windows wear the look of a file. The picker of the first moves off it and back onto it, so that it tries on the look it began with and holds the library, and the file is saved with
+/// other colours meanwhile: the second window is dressed in them, and the first, which a picker that tries a look on is left alone by, still wears the colours it had.
+fn saved_under_the_picker(cx: &mut TestAppContext, own: &OwnList, folder_name: &str) -> (Scene, (AnyWindowHandle, Entity<Workspace>), &'static str) {
+    let dir = folder(folder_name, &[("test-win-under.toml", "background = \"#101820\"\n")]);
+    own.reload(&dir);
+    let first = open(cx);
+    let second = open_also(cx);
+    let id = id_of("test-win-under");
+    keep(cx, first.1, &first.2, id);
+    keep(cx, second.0, &second.1, id);
+    picker_on(cx, first.1, &first.2, "nord");
+    picker_on(cx, first.1, &first.2, id);
+    std::fs::write(dir.join("test-win-under.toml"), "background = \"#203040\"\n").unwrap();
+    own.reload(&dir);
+    relook(cx, first.1, &first.2);
+    relook(cx, second.0, &second.1);
+    assert_eq!(worn(cx, &first.2), (id.to_string(), "#101820".to_string()), "a picker that tries a look on is left as it is by the file that is saved");
+    assert_eq!(worn(cx, &second.1), (id.to_string(), "#203040".to_string()), "a window that tries nothing is dressed in it");
+    (first, second, id)
+}
+
+#[gpui_kit::test]
+fn a_look_saved_while_the_picker_stands_on_it_is_worn_as_saved_when_the_picker_is_left_and_the_library_is_in_those_colours(cx: &mut TestAppContext) {
+    let own = OwnList::begin();
+    let ((_guard, handle, view), (_, view_two), id) = saved_under_the_picker(cx, &own, "win-hand-under-escape");
+    // Escape: the look the picker began with is the one the window wears by its id, and the colours under it are not the ones it has.
+    picker_left(cx, handle, &view);
+    assert_eq!(worn(cx, &view), (id.to_string(), "#203040".to_string()), "put away, the window wears the look as the file says it now");
+    assert_eq!(worn(cx, &view), worn(cx, &view_two), "and so does the other window");
+    assert!(library_is_worn_by(cx, &view_two), "the menus, the fields and the warnings of both windows are in those colours, and not in the ones the picker had");
+}
+
+#[gpui_kit::test]
+fn a_look_saved_while_the_picker_stands_on_it_is_worn_as_saved_when_it_is_chosen_and_the_library_is_in_those_colours(cx: &mut TestAppContext) {
+    let own = OwnList::begin();
+    let ((_guard, handle, view), (handle_two, view_two), id) = saved_under_the_picker(cx, &own, "win-hand-under-enter");
+    // Enter: the window keeps the look and the shell tells the other window of the choice.
+    keep(cx, handle, &view, id);
+    cx.update_window(handle_two, |_, window, cx| view_two.update(cx, |ws, cx| ws.choose_theme(crate::config::ThemeChoice::from_word(id), window, cx))).expect("the window is open");
+    settle(cx, handle_two);
+    assert_eq!(worn(cx, &view), (id.to_string(), "#203040".to_string()), "chosen, the window wears the look as the file says it now");
+    assert_eq!(worn(cx, &view), worn(cx, &view_two), "and so does the other window");
+    assert!(library_is_worn_by(cx, &view_two), "the menus, the fields and the warnings of both windows are in those colours, and not in the ones the picker had");
+}

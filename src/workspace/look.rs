@@ -337,7 +337,8 @@ impl Workspace {
             return;
         };
         self.look.settle();
-        if self.theme.scheme != scheme.id {
+        // By what the look is now and not by its id: a file saved while the picker was on it has other colours under the id the window wears.
+        if self.look.dress(scheme) != self.theme {
             self.set_scheme(scheme, window, cx);
         }
         self.look.remember(scheme);
@@ -448,6 +449,10 @@ impl Workspace {
             self.set_scheme(scheme, window, cx);
         } else if began.is_some_and(|began| began != self.theme.scheme && schemes::find(began).is_none()) {
             self.set_scheme(schemes::default_for(system_appearance(cx)), window, cx);
+        } else if let Some(scheme) = began.and_then(schemes::find).filter(|scheme| self.look.dress(*scheme) != self.theme) {
+            // The picker ends on the look it began with, whose file was saved while it was tried on (`relook` leaves a window that tries a look on as it is, and dresses the others):
+            // the window wears the look as the list says it now, and so does the library, which the window that was dressed meanwhile was not let paint.
+            self.set_scheme(scheme, window, cx);
         }
     }
 
