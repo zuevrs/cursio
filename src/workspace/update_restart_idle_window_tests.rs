@@ -77,13 +77,14 @@ fn the_agents_hold_back_a_turn_and_a_question_and_nothing_else() {
 }
 
 // Mended to the new fact: the card gives way to a pane that asks (`update_card_now`: it comes back when the question is answered), so an agent that waits for an answer has no card to offer
-// a button from, and the card offers `Update when idle` while an agent is at work.
+// a button from, and the card offers `Update when idle` while an agent is at work. Mended to the newer fact: it is offered while anything holds the start, and what only the windows hold (a program
+// in a Terminal, text that was changed and not saved, words that a dictation kept) holds it too (`idle_card_tests.rs`); this window has none of that, so only an agent's work is walked here.
 #[gpui_kit::test]
-fn the_card_offers_restart_when_idle_only_while_an_agent_is_at_work_and_gives_way_to_a_pane_that_asks(cx: &mut TestAppContext) {
+fn the_card_offers_restart_when_idle_only_while_something_holds_the_start_and_gives_way_to_a_pane_that_asks(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, "card-offer", "install_updates = false\n", Some(READY), true);
     let all = boxes(cx, handle);
     assert!(drawn(&all, "update-card-update"), "the card of a build that is ready is up: {:?}", all.keys().collect::<Vec<_>>());
-    assert!(!drawn(&all, "update-card-idle"), "no agent is at work, so Restart to update is the same thing and there is nothing to wait for");
+    assert!(!drawn(&all, "update-card-idle"), "nothing holds the start (no agent is at work and the windows hold nothing), so Restart to update is the same thing and there is nothing to wait for");
     agent(cx, &view, Some(AgentState::Working));
     let all = boxes(cx, handle);
     assert!(drawn(&all, "update-card-idle"), "{:?}", all.keys().collect::<Vec<_>>());

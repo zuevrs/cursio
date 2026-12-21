@@ -28,6 +28,8 @@ mod drafts;
 mod drafts_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod wait_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod idle_card_tests;
 mod impact;
 #[cfg(test)]
 mod impact_tests;
@@ -857,8 +859,8 @@ pub(super) fn wait_words(agents: Busy, quiet: Quiet) -> &'static str {
 }
 
 /// What the windows hold, besides what `Busy` counts, that a start nobody pressed for waits for (`update_auto`): text that was changed in a file and not saved, the words that a dictation kept, and, in a
-/// window that holds its panes itself, a program that runs in a Terminal. None is any agent's, so they are looked at apart from `Busy`: they say what the card waits for, and they do not make
-/// `Update when idle` offered.
+/// window that holds its panes itself, a program that runs in a Terminal. None is any agent's, so they are looked at apart from `Busy`: they say what the card waits for, and where no agent holds the
+/// start they are what makes the card offer `Update when idle` (`update_notice.rs`), so that the person who is asked about them may wait for them instead.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Held {
     pub(super) texts: bool,

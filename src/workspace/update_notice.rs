@@ -1587,13 +1587,15 @@ impl Workspace {
             [one] => self.update_choice(one),
             _ => None,
         };
-        // `Update when idle`: where the new build is there and the panes can stay, the person may ask for the start to wait until no agent is at work or asks them something. While it waits the card says
-        // what for, and `Cancel` takes the place of `Later`, as a card that was put away would leave a wait that nothing shows. With no agent at work or asking there is nothing to wait for (`Restart
-        // to update` is the same thing then), so the button is offered only where one is.
+        // `Update when idle`: where the new build is there and the panes can stay, the person may ask for the start to wait until nothing is left that it would cut: no agent at work or asking them something,
+        // and none of what only the windows hold (`update_held`: a program that runs in a Terminal of a window that holds its panes itself, text that was changed in a file and not saved, words that a
+        // dictation kept), which `Restart to update` would ask about instead. While it waits the card says what for (`update_wait_words`), and `Cancel` takes the place of `Later`, as a card that was put
+        // away would leave a wait that nothing shows. With nothing to wait for (`Restart to update` is the same thing then) the button is not offered. The question is asked at every frame that the card is
+        // drawn, so it reads only what the window already knows (no look at a program's processes), and the windows' part of it only where no agent holds the start.
         let restart = matches!(choice, Some(super::update_window::Choice::Restart | super::update_window::Choice::Anyway));
         let waiting = restart && self.update.when_idle.is_some();
         let agents = if restart { self.update_agents_busy(cx) } else { super::update_window::Busy::default() };
-        let idle_button = (restart && !waiting && !agents.idle()).then(|| {
+        let idle_button = (restart && !waiting && (!agents.idle() || self.update_held(cx).any())).then(|| {
             probe::named(
                 widgets::button("update-card-idle", tr!("Update when idle"), widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
