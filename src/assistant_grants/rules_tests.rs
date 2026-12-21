@@ -10,6 +10,8 @@ use crate::assistant_tasks::dispatch::Here;
 use crate::assistant_tasks::phase::{Outcome, Phase};
 use crate::assistants::lifecycle::Edit;
 
+mod give_back;
+
 const FEW: Bounds = Bounds { uses: 2, seconds: 3_600 };
 const MANY: Bounds = Bounds { uses: 5, seconds: 3_600 };
 

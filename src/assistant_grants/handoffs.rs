@@ -289,6 +289,22 @@ impl Handoffs<'_> {
         Ok(())
     }
 
+    /// Takes back a task that nothing was started under, as a person asks it by letting go of a request or by making it again with a part left out. A preview that waits for a yes is said no to
+    /// (`decline`). Where a standing rule gave the yes already, the yes is taken back through its own record and the use that it took goes back to that rule (`Book::give_back`), so that however often
+    /// a request is made again before one handoff, the rule is used once for it; where a person gave the yes it stays as it is. The task is withdrawn in each case. Work that was begun, or may have
+    /// been, is left alone and says why.
+    pub fn take_back(&self, operation: &OperationId) -> Result<(), Refused> {
+        let said = self.decline(operation);
+        if !matches!(said, Err(Refused::Changed(_))) {
+            return said;
+        }
+        let _ = self.grants.change(|book, now| book.give_back(operation, now));
+        match self.with_dispatcher(|dispatcher| dispatcher.withdraw(operation)) {
+            Ok(()) => Ok(()),
+            Err(_) => said,
+        }
+    }
+
     /// Takes a yes back: nothing is started under it, and nothing more is handed to its Thread. A task that waits for its start is taken back with it. A Thread that works already is left to
     /// finish or be stopped (`stop`); what it changed is never taken away.
     #[cfg(any(test, not(feature = "gui")))]

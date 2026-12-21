@@ -13,6 +13,8 @@ use crate::assistant_tasks::id::OperationId;
 use crate::assistant_tasks::record::Access;
 use crate::assistants::id::BindingId;
 
+mod give_back;
+
 /// What the assistant is, as far as these tests go.
 const STANDING: &str = "v1|who:0000000000000000|allowed:1111111111111111";
 

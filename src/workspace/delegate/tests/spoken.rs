@@ -10,6 +10,7 @@
 use super::*;
 
 mod one_run;
+mod toggles;
 
 const TITLE: &str = "Check the parser";
 /// A line of the passage that goes along, and that a person leaves out in the tests that do.

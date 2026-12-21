@@ -245,6 +245,8 @@ pub enum Event {
     RuleRevoked,
     RuleInvalid,
     RuleEnded,
+    /// A yes that a rule gave was taken back before anything was started under it, and the use that it took went back to the rule.
+    RuleGivenBack,
 }
 
 /// One line of the log: when, what, and which ids. A code says why where there is a why; no word of a task, a passage or a person is ever here.

@@ -564,10 +564,43 @@ impl Book {
         Ok(approved)
     }
 
+    /// Takes back the yes that a standing rule gave to the task `operation` and that nothing was started under, and gives the rule the one use that this yes took: a request that is made again with a
+    /// part left out, or let go of, costs the rule what one handoff costs and no more. Only the rule that gave the yes is given the use, once, and no other rule and no other task is reached: the yes
+    /// is not a live one when this is done, so a second call finds none and gives nothing back. A rule that ended for another reason is left as it is, and a rule that was used up is in use again for
+    /// that one use only while its time is not out. A yes that a person gave, one that is being used or was, and one that nobody has said yes to are not reached: each answers as `decline` would.
+    pub fn give_back(&mut self, operation: &OperationId, now: u64) -> Result<(), Refused> {
+        let at = self.slot_for(operation)?;
+        match self.grants[at].state {
+            State::Given => {}
+            State::Offered => return Err(Refused::NotYet),
+            State::Starting { .. } | State::Started { .. } => return Err(Refused::Used),
+            State::Uncertain { .. } => return Err(Refused::Uncertain),
+            State::Declined { .. } | State::Revoked { .. } | State::Lapsed { .. } => return Err(Refused::NoGrant),
+        }
+        let Some(By::Rule { rule }) = self.grants[at].by.clone() else {
+            return Err(Refused::Changed("what is asked: a yes that a person gave is taken back by the person"));
+        };
+        let id = self.grants[at].id.clone();
+        self.revoke(&id, Why::Person, now)?;
+        let Some(slot) = self.rules.iter().position(|one| one.id == rule) else { return Ok(()) };
+        let kept = &mut self.rules[slot];
+        if kept.used == 0 || !matches!(kept.state, RuleState::Active | RuleState::Spent { .. }) {
+            return Ok(());
+        }
+        kept.used -= 1;
+        if matches!(kept.state, RuleState::Spent { .. }) && kept.until > now {
+            kept.state = RuleState::Active;
+        }
+        self.dirty = true;
+        self.note(now, Event::RuleGivenBack, Some(operation), Some(&id), Some(&rule), None);
+        Ok(())
+    }
+
     /// Takes a rule back. Yes's that it gave and that nothing was started under are taken back with it; a task that works is not reached into.
     pub fn revoke_rule(&mut self, id: &RuleId, now: u64) -> Result<(), Refused> {
         let at = self.rules.iter().position(|one| &one.id == id).ok_or(Refused::NoRule)?;
-        if !self.rules[at].is_active() {
+        // The last use can still belong to an unstarted preview. A later edit must not bring a revoked rule back.
+        if !matches!(self.rules[at].state, RuleState::Active | RuleState::Spent { .. }) {
             return Ok(());
         }
         self.rules[at].state = RuleState::Revoked { at: now };
