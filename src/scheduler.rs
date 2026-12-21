@@ -7,6 +7,8 @@
 //!
 //! A computer that sleeps, or a clock that is set, never makes a burst: a schedule that was due while nothing ran is
 //! made up once (when it was not too long ago), a clock that goes back arms every schedule again from where it is.
+//! A run is written to the history before its pane is asked for, so a server that ends in between is not made up for
+//! by giving the same work to a second agent.
 
 use crate::config::{self, Config, Overlap, ScheduleConfig};
 use crate::control;
@@ -485,6 +487,9 @@ pub struct Engine {
     /// For a run that this engine began for a moment (`at ...`) or for a time of a calendar (`daily 09:00`), by that time or as a catch-up: the instant of that time. A run by hand is no run of a time.
     /// In memory only (`as_written`).
     moments: HashMap<u64, Unix>,
+    /// What writes a run down before its pane is asked for (`write_ahead`), which the thread that keeps the history gives. A pane is asked for in a step and the runs are written after it, so a server that
+    /// ends in between has started an agent that no line of the history knows, and its next start makes the same time up and gives the same work again.
+    ahead: Option<Box<dyn Fn(&Run) + Send + Sync>>,
 }
 
 impl Engine {
@@ -523,9 +528,23 @@ impl Engine {
             switched_off: Vec::new(),
             limits: HashMap::new(),
             moments: HashMap::new(),
+            ahead: None,
         };
         engine.arm(config, now, true);
         (engine, recovered)
+    }
+
+    /// Has `write` put each run down before its pane is asked for, as the line that the history will have of it until its step is over: going, and with no seat yet. A start of the server that
+    /// finds that line ends the run as one that the server left going (`new`) and goes on from its time, where it would find nothing, make the same time up and give the same work to a second agent.
+    /// What `write` cannot write does not stop the run: it is started as it was, and a server that ends then leaves no line, as it always did.
+    pub fn write_ahead(&mut self, write: impl Fn(&Run) + Send + Sync + 'static) {
+        self.ahead = Some(Box::new(write));
+    }
+
+    fn write_ahead_of(&self, run: &Run) {
+        if let Some(write) = &self.ahead {
+            write(&self.as_written(run.clone()));
+        }
     }
 
     /// Takes a new config. A schedule that is the same keeps when it is due and what waits; one that is new or that
@@ -799,17 +818,27 @@ impl Engine {
                 run.finished = Some(now);
                 run.note = Some(format!("its check failed: {error}"));
             }
-            (_, job) => match job.and_then(|job| host.start(&job)) {
-                Ok(seats) => {
-                    run.seats = seats;
-                    self.deadlines.push((now + i64::from(schedule.max_minutes) * 120, id));
+            (_, job) => {
+                let started = match job {
+                    Ok(job) => {
+                        // The run is on the history before its pane exists: a server that ends before the step does leaves this line, and the next start does not give the work again.
+                        self.write_ahead_of(&run);
+                        host.start(&job)
+                    }
+                    Err(error) => Err(error),
+                };
+                match started {
+                    Ok(seats) => {
+                        run.seats = seats;
+                        self.deadlines.push((now + i64::from(schedule.max_minutes) * 120, id));
+                    }
+                    Err(error) => {
+                        run.status = Status::Failed;
+                        run.finished = Some(now);
+                        run.note = Some(error);
+                    }
                 }
-                Err(error) => {
-                    run.status = Status::Failed;
-                    run.finished = Some(now);
-                    run.note = Some(error);
-                }
-            },
+            }
         }
         self.runs.push(run);
         self.trim();
@@ -1841,7 +1870,8 @@ const RETRY_EVERY: i64 = 15;
 /// written only into the entry that they were decided for, so that a try that comes late never writes over a word that the person has put there since (`Thread::save_marks`).
 ///
 /// A moment is kept from running twice by three things that each stand alone: the thread's own memory (`Slot::used`), the key of its entry and the line of its run in the history. The key and the line outlast a start
-/// of the server, and one of them is enough. When neither can be written, only the memory is left, which holds for as long as the thread lives: a start of the server after that finds nothing that says the moment
+/// of the server, and one of them is enough. The line is written before the pane is asked for (`Engine::write_ahead`), so that a server that ends in the very step that started the run leaves it, and a start
+/// of the server that finds it does not give the same work again. When neither can be written, only the memory is left, which holds for as long as the thread lives: a start of the server after that finds nothing that says the moment
 /// ran, and runs it again, at its time when that is still ahead (a clock that was put back) and at once when it is not more than `CATCH_UP` behind. There is no way round that: what could not be saved cannot be
 /// found again, and the thread keeps trying until it can. A time of a calendar (`daily 09:00`) has the line alone, and no key: a line that is never written is a time that a start of the server makes up, once, as a catch-up.
 #[derive(Default)]
@@ -1924,6 +1954,11 @@ impl Thread {
         };
         let (engine, recovered) = Engine::new(config.clone(), runs::load_to_begin(&setup.history), now);
         let mut thread = Thread { setup, engine, seen, unread, unsaved: Unsaved::default() };
+        // A run goes on the history before its pane is asked for. A line that cannot be written then is not lost: the turn that made the run writes it, and tries again, as it always did.
+        let history = thread.setup.history.clone();
+        thread.engine.write_ahead(move |run| {
+            let _ = runs::record(&history, run);
+        });
         thread.unsaved.runs.extend(recovered.into_iter().map(|run| (run.id, run)));
         thread.save_runs(now);
         (thread, config)
@@ -2158,6 +2193,9 @@ mod spent_live_tests;
 
 #[cfg(test)]
 mod reenable_tests;
+
+#[cfg(test)]
+mod written_first_tests;
 
 #[cfg(test)]
 mod tests {
