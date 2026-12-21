@@ -72,6 +72,15 @@ pub(super) enum Sure {
     Reload,
 }
 
+/// How many texts a window keeps for the undo and the redo to find the file that each was made from: the two sides of a carry, a few carries deep.
+const MOST_PINNED: usize = 6;
+
+/// A text that stood in the field, and the file that it was made from.
+struct Pinned {
+    text: String,
+    base: Base,
+}
+
 /// The text of a file that is being changed, and what it stands on.
 pub(super) struct Edit {
     pub(super) field: Entity<TextareaState>,
@@ -92,6 +101,9 @@ pub(super) struct Edit {
     /// A look at the disk was asked for while the comparison was being worked out or while the file was first read, or was let go with the work that it was: it is made as soon as the
     /// comparison is over or left, or the text has landed, so that a write that came after that work began is not left unsaid.
     look_owed: bool,
+    /// The texts that a carry took the place of and the ones that it made, each with the file that it was made from, the oldest first. An undo or a redo that brings one of them back puts the
+    /// file that it stands on back with it: the text was made from that file and not from the one that the carry took, and a save is checked against the file that a text was made from.
+    pinned: Vec<Pinned>,
 }
 
 impl Edit {
@@ -119,6 +131,36 @@ impl Edit {
 
     fn say(&mut self, words: String, mood: Mood, text: &str) {
         self.said = Some(Said { words, mood, on: quick_edit::hash_of(text.as_bytes()) });
+    }
+
+    /// The text is set down with the file that it was made from, for an undo or a redo that brings it back. The newest word about a text is the one that stands.
+    fn pin(&mut self, text: String, base: Base) {
+        self.pinned.retain(|kept| kept.text != text);
+        self.pinned.push(Pinned { text, base });
+        if self.pinned.len() > MOST_PINNED {
+            self.pinned.remove(0);
+        }
+    }
+
+    /// The field holds `text`. If it is a text that was set down, the file that it was made from is what it stands on again, so the next save of it is checked against that file and not
+    /// against the one that a carry took in between. What was looked at or compared with the file as it was is let go with the work that it was, since it was for another file. True when
+    /// that was done, and the disk is to be looked at again.
+    fn stand_back(&mut self, text: &str) -> bool {
+        // A save that is out has its own base, and a file that is being read has none yet.
+        if matches!(self.stage, Stage::Reading | Stage::Saving) {
+            return false;
+        }
+        let Some(base) = self.pinned.iter().rev().find(|kept| kept.text == text).map(|kept| kept.base.clone()) else { return false };
+        if self.base.as_ref() == Some(&base) {
+            return false;
+        }
+        self.base = Some(base);
+        self.epoch += 1;
+        self.work = None;
+        if let Stage::Apart(Apart::Changed { compare, .. }) = &mut self.stage {
+            *compare = Compare::Closed;
+        }
+        true
     }
 }
 
@@ -267,6 +309,7 @@ impl Workspace {
                 _typing: typing,
                 work: Some(task),
                 look_owed: false,
+                pinned: Vec::new(),
             });
         }
         self.files_menu = None;
@@ -339,16 +382,23 @@ impl Workspace {
         let typed = field.read(cx).value();
         let Some(edit) = self.edit_with_field(field) else { return };
         let text = quick_edit::normalized(&typed);
+        // A text that stood in the field before comes back by an undo or a redo: it stands on the file that it was made from again (`Edit::stand_back`).
+        let back = edit.stand_back(&text);
         let dirty = edit.base.as_ref().is_some_and(|base| base.text != *text);
         let gone = edit.said.as_ref().is_some_and(|said| said.on != quick_edit::hash_of(text.as_bytes()));
         // A second press that was asked for is let go once the text is changed: it was for the text as it was.
         let sure = edit.sure.take().is_some();
-        if dirty != edit.dirty || gone || sure {
+        if dirty != edit.dirty || gone || sure || back {
             edit.dirty = dirty;
             if gone {
                 edit.said = None;
             }
             cx.notify();
+        }
+        // The disk is looked at for the file that the text stands on now: a file that another program wrote since the carry is a conflict again. A text that is put away is looked at when it
+        // comes back (`preview_edit_restore`).
+        if back && self.files.card.preview.as_ref().and_then(|preview| preview.edit.as_ref()).is_some_and(|edit| edit.field == *field) {
+            self.preview_edit_look(cx);
         }
     }
 
@@ -416,12 +466,15 @@ impl Workspace {
                 edit.base = Some(base);
                 edit.stage = Stage::Editing;
                 edit.say(tr!("Saved").to_string(), Mood::Good, &typed);
+                // The disk is what the person wrote now: a text that comes back by an undo stands on this file, not on one from before the save.
+                edit.pinned.clear();
                 refresh = true;
             }
             Saved::Nothing => {
                 edit.stage = Stage::Editing;
                 edit.dirty = edit.base.as_ref().is_some_and(|base| base.text != typed);
                 edit.say(tr!("Saved").to_string(), Mood::Good, &typed);
+                edit.pinned.clear();
             }
             Saved::Conflict(changed) => match &changed.now {
                 // The disk already has the very text that was being saved (an agent wrote the same words): that is a file that is saved.
@@ -430,6 +483,7 @@ impl Workspace {
                     edit.dirty = edit.base.as_ref().is_some_and(|base| base.text != typed);
                     edit.stage = Stage::Editing;
                     edit.say(tr!("Saved").to_string(), Mood::Good, &typed);
+                    edit.pinned.clear();
                     refresh = true;
                 }
                 _ => edit.stage = Stage::Apart(apart_of(changed)),
@@ -449,6 +503,8 @@ impl Workspace {
                 edit.say(tr_f!("The file was not saved: {why}. Your text is kept.", why = why), Mood::Bad, &typed);
             }
         }
+        // An undo that came while the save was out, and the save wrote nothing: the text is one that was made from another file than the one that it stands on.
+        look |= edit.stand_back(&typed) && in_front;
         // A text that is kept, and is clean now, is no draft.
         if !in_front && !edit.worth_keeping() {
             self.files.card.drafts.take(path);
@@ -555,6 +611,8 @@ impl Workspace {
         edit.base = Some(theirs);
         edit.stage = Stage::Editing;
         edit.dirty = false;
+        // The text was put in with no history: nothing can be undone to a text that stood on another file.
+        edit.pinned.clear();
         edit.say(tr!("Updated: the file changed on the disk.").to_string(), Mood::Plain, &shown);
     }
 
@@ -657,6 +715,13 @@ impl Workspace {
         let Stage::Apart(Apart::Changed { theirs: Some(theirs), compare: Compare::Ready { carry, picked }, .. }) = std::mem::replace(&mut edit.stage, Stage::Editing) else { return };
         let carried = Self::carried_now(&carry, &picked);
         let result = carry.result(&picked);
+        // Both sides of the carry are set down with the file that each was made from: the person's text as it stands (the undo brings it back, and it was made from the file as it was read) and
+        // the text that the carry makes (the redo brings it back, and it was made from the file as it is now).
+        let draft = Self::edit_text(edit, cx);
+        if let Some(was) = edit.base.clone() {
+            edit.pin(draft, was);
+        }
+        edit.pin(result.clone(), theirs.clone());
         let field = edit.field.clone();
         field.update(cx, |field, cx| field.replace_all(result.clone(), window, cx));
         edit.dirty = result != theirs.text;
@@ -712,6 +777,7 @@ impl Workspace {
         edit.stage = Stage::Editing;
         edit.dirty = false;
         edit.sure = None;
+        edit.pinned.clear();
         // A look at the disk that was out was for the file as it was shown: it is made again, and a file that was written since is taken as well.
         let owed = edit.work.take().is_some() || edit.look_owed;
         edit.epoch += 1;
@@ -806,7 +872,24 @@ impl Workspace {
     pub(crate) fn unsaved_text_for_test(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let field = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).submit_on_enter(false));
         let typing = cx.subscribe_in(&field, window, |this, field, event: &InputEvent, _, cx| this.edit_heard(field, event, cx));
-        let edit = Edit { field, base: None, stage: Stage::Editing, dirty: true, said: None, sure: None, window: window.window_handle(), epoch: 0, _typing: typing, work: None, look_owed: false };
+        let edit = Edit {
+            field,
+            base: None,
+            stage: Stage::Editing,
+            dirty: true,
+            said: None,
+            sure: None,
+            window: window.window_handle(),
+            epoch: 0,
+            _typing: typing,
+            work: None,
+            look_owed: false,
+            pinned: Vec::new(),
+        };
         self.files.card.drafts.keep(path.to_path_buf(), edit);
     }
 }
+
+// A carry that is taken back by an undo, and the answers that come late for a text that stands on another file.
+#[cfg(all(test, feature = "offscreen"))]
+mod carry_back_tests;

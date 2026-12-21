@@ -81,6 +81,8 @@ mod annotate_spoken_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod pick_note_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod note_reload_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod unreachable_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod native_keyboard_tests;
@@ -1525,7 +1527,11 @@ impl Workspace {
                 }
                 Header::Inspected { summary, rect, name, url } => {
                     self.browser.inspect_hover = None;
-                    let crop_job = rect.and_then(|box_info| {
+                    // The box is of an element of the page that the browser answered for. When the page has moved on between the click and the answer, the picture that is on show is of the page
+                    // that is there now, or soon will be, and the element is not in it: the chip has its words and no picture, rather than a part of the other page. An address that is not told is
+                    // not told apart.
+                    let same_page = url.is_empty() || self.browser.at.url.is_empty() || self.browser.at.url == url;
+                    let crop_job = rect.filter(|_| same_page).and_then(|box_info| {
                         let picture = self.browser.picture.as_ref()?;
                         let (_, _, width, height) = self.browser.area.get();
                         let panel_rect = stream::rect_to_panel(&box_info, (width, height), (picture.vw, picture.vh))?;

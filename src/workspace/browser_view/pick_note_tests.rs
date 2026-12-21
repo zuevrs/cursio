@@ -22,17 +22,17 @@ const PAGE: &str = "http://127.0.0.1:3000/";
 const WORDS: &str = "Inspected element at (120, 120) on http://127.0.0.1:3000/:\nElement: <button id=\"buy\">\nSelector: html > body > button#buy\nBounds: (24, 24) 240x180px";
 
 /// What the browser hands over for the window's own task, which has the window.
-type Queue = futures::channel::mpsc::UnboundedReceiver<(Handed, String)>;
+pub(super) type Queue = futures::channel::mpsc::UnboundedReceiver<(Handed, String)>;
 
 /// The window's own task is stood in for: what the browser hands over is queued where there is no window to put it in (`browser_deliver`), and `hand_over` is the task that has one.
-fn watch(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Queue {
+pub(super) fn watch(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Queue {
     let (tx, queue) = futures::channel::mpsc::unbounded::<(Handed, String)>();
     cx.update(|cx| view.update(cx, |ws, _| ws.browser.deliver_tx = Some(tx)));
     queue
 }
 
 /// The task of the window takes what the browser handed over and puts it in the Thread, which is given the keyboard. The words of it, as they were queued.
-fn hand_over(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, queue: &mut Queue) -> String {
+pub(super) fn hand_over(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, queue: &mut Queue) -> String {
     let Ok((handed, notice)) = queue.try_recv() else {
         let (foot, area) = cx.update(|cx| {
             let ws = view.read(cx);
@@ -47,7 +47,7 @@ fn hand_over(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Wor
 }
 
 /// Inspect is pressed and an element of the page is clicked: the browser is asked for it, and the answer is still to come.
-fn click_an_element(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
+pub(super) fn click_an_element(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
     handle.update(cx, |_, window, cx| view.update(cx, |ws, cx| ws.toggle_browser_inspect(window, cx))).expect("the window is open");
     press(cx, handle, view, (120.0, 220.0), false);
 }
@@ -71,7 +71,7 @@ fn show_the_page(cx: &mut TestAppContext, view: &Entity<Workspace>) {
 }
 
 /// Area is pressed and a part of the page is dragged over: the part is cut out in the background, and what comes of it is handed over by the window's task a moment after.
-fn drag_a_part(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
+pub(super) fn drag_a_part(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
     handle.update(cx, |_, window, cx| view.update(cx, |ws, cx| ws.toggle_browser_area(window, cx))).expect("the window is open");
     press(cx, handle, view, (100.0, 200.0), false);
     cx.update(|cx| {
@@ -93,7 +93,7 @@ fn front(cx: &mut TestAppContext, view: &Entity<Workspace>) -> PaneId {
 }
 
 /// The files that the Thread of `pane` has attached: the chips of what the page gave it.
-fn held(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) -> Vec<String> {
+pub(super) fn held(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) -> Vec<String> {
     let chat = chat_of(cx, view, pane);
     cx.update(|cx| chat.read(cx).attached())
 }

@@ -95,6 +95,9 @@ mod restart_pages_tests;
 // What the pane never does whatever a page says: lose what was typed in the address, or leave a failed page with no card, no reason or no way out.
 #[cfg(all(test, feature = "offscreen"))]
 mod page_law_tests;
+// The address that a person types while a page does not load, another page comes to the front and the web view is let go of and made again: it is no page's, and nothing asks for it but Enter.
+#[cfg(all(test, feature = "offscreen"))]
+mod address_draft_tests;
 // What a tab of the person's pages does from its opening to its closing, against a host that keeps what it was asked and the views it holds (`life_kit_tests` is the scene).
 #[cfg(all(test, feature = "offscreen"))]
 mod life_kit_tests;
@@ -121,6 +124,9 @@ mod width_tests;
 // The viewport that the note of a picked element gives is the width that was chosen, through a preset, a typed width, a reload and a try again.
 #[cfg(all(test, feature = "offscreen", target_os = "macos"))]
 mod width_note_tests;
+// The note of a picked element is in the draft of its Thread once, through a reload, a late word of the page that was left, and a restart.
+#[cfg(all(test, feature = "offscreen", target_os = "macos"))]
+mod note_reload_tests;
 // A record of the failed requests of the page in front, kept for this tab only, and what of it goes to the prompt.
 mod record;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1251,8 +1257,10 @@ impl Workspace {
         let Some(native) = self.browser.native.as_ref().filter(|native| native.current == tab && native.source == Source::Person) else { return };
         match picker::decode(json, &native.nonce) {
             Some(picker::Said::End) => self.annotate_end(cx),
-            Some(picker::Said::Picked(picked)) => self.native_picked(*picked, cx),
-            None => {}
+            // The script of a pick can say a click after the window has let go of the pick: the page was left, or the pick ended and a second click came before the script was taken off.
+            // That is no pick of the page that is in front now, and it is not made into a chip with its address.
+            Some(picker::Said::Picked(picked)) if self.browser.annotate.is_on() => self.native_picked(*picked, cx),
+            Some(picker::Said::Picked(_)) | None => {}
         }
     }
 

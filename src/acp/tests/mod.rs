@@ -249,6 +249,8 @@ mod slow_load;
 mod slow_starter;
 // A window that comes to a Thread whose adapter is alive is told it from memory and asks the agent nothing.
 mod alive_thread;
+// What a Thread whose agent was let go of says to the agent when it is back: a message that is sent after a Stop and the report of a helper go once, and nothing stays drawn as waiting.
+mod wake_delivery;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

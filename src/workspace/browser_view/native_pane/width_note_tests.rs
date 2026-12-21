@@ -16,26 +16,26 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 const ADDRESS: &str = "http://127.0.0.1:3000/";
 
-fn tab_and_nonce(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> (TabId, String) {
+pub(super) fn tab_and_nonce(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> (TabId, String) {
     cx.update(|cx| {
         let native = ws.read(cx).browser.native.as_ref().expect("the pages are native");
         (native.current, native.nonce.clone())
     })
 }
 
-fn say(cx: &mut TestAppContext, ws: &Entity<Workspace>, tab: TabId, change: Change) {
+pub(super) fn say(cx: &mut TestAppContext, ws: &Entity<Workspace>, tab: TabId, change: Change) {
     cx.update(|cx| ws.update(cx, |ws, cx| ws.native_page_said(tab, change, cx)));
 }
 
 /// The size of the window that the page has in the stand-in's view: the rectangle that the view was last put in (a page that is hidden keeps the one it had), over the zoom it was told.
-fn its_window(went: &Went) -> (u32, u32) {
+pub(super) fn its_window(went: &Went) -> (u32, u32) {
     let (_, _, wide, tall) = put(went);
     let zoom = went.zoomed.borrow().last().copied().unwrap_or(1.0);
     ((f64::from(wide) / zoom).round() as u32, (f64::from(tall) / zoom).round() as u32)
 }
 
 /// What the script of the pick says when an element is clicked, with the window that the page reads for itself (`innerWidth` and `innerHeight`).
-fn the_page_says_an_element_was_picked(nonce: &str, window: (u32, u32)) -> String {
+pub(super) fn the_page_says_an_element_was_picked(nonce: &str, window: (u32, u32)) -> String {
     serde_json::json!({
         "k": "pick", "nonce": nonce, "x": 40, "y": 60, "shift": false, "vw": window.0, "vh": window.1,
         "node": {"nodeType": 1, "nodeName": "BUTTON", "localName": "button", "attributes": ["id", "buy"], "childNodeCount": 1,
@@ -150,7 +150,7 @@ fn zoom_now(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> f64 {
 }
 
 /// The page is zoomed to `zoom`, a step of the Browser's own at a time.
-fn zoom_to(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, zoom: f64) {
+pub(super) fn zoom_to(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, zoom: f64) {
     for _ in 0..ZOOM_STEPS.len() {
         let now = zoom_now(cx, ws);
         if (now - zoom).abs() < 0.001 {

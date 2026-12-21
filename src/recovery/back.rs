@@ -280,12 +280,24 @@ fn back_app(root: &Path, app: &Path, previous: &Path, here: &str, reopen: &dyn F
 }
 
 /// A Windows: `current` names the earlier build and `previous` this one (the folders stay as they are), and the small program that starts the build that `current` names is started. The pointer that decides what
-/// starts is written first, so that an interruption between the two leaves the earlier build current; where the build cannot be started the two are put back as they were.
+/// starts is written first, so that an interruption between the two leaves the earlier build current; where the build cannot be started the two are put back as they were, in the order that keeps the way back.
 fn back_folders(install: &Install, here: &str, before: &str, start: &dyn Fn(&Install) -> Result<(), String>) -> Result<(), String> {
-    let point = |name: &str, version: &str| -> std::io::Result<()> {
-        let text = win_install::pointer_text(version).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "not the name of a build's folder"))?;
-        crate::atomic_file::write(&install.root().join(name), text.as_bytes(), crate::atomic_file::Mode::Usual)
+    back_folders_with(install, here, before, start, &|path, bytes| crate::atomic_file::write(path, bytes, crate::atomic_file::Mode::Usual))
+}
+
+/// `back_folders` where the writes of the two pointers are the ones that are given: a test gives its own, which refuse a write as a pointer that a program holds does, so that a refusal can be made to come at each of them.
+fn back_folders_with(
+    install: &Install,
+    here: &str,
+    before: &str,
+    start: &dyn Fn(&Install) -> Result<(), String>,
+    write: &dyn Fn(&Path, &[u8]) -> std::io::Result<()>,
+) -> Result<(), String> {
+    let put = |name: &str, text: Option<String>| -> std::io::Result<()> {
+        let text = text.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "not the name of a build's folder"))?;
+        write(&install.root().join(name), text.as_bytes())
     };
+    let point = |name: &str, version: &str| put(name, win_install::pointer_text(version));
     point(win_install::CURRENT, before).map_err(|error| tr_f!("the earlier version could not be made current: {why}", why = crate::io_words::why(&error)))?;
     if let Err(error) = point(win_install::PREVIOUS, here) {
         crate::window_log::note(&format!("the earlier version is current, and the one before it could not be noted: {}", crate::io_words::why(&error)));
@@ -293,8 +305,15 @@ fn back_folders(install: &Install, here: &str, before: &str, start: &dyn Fn(&Ins
     match start(install) {
         Ok(()) => Ok(()),
         Err(words) => {
-            let _ = point(win_install::CURRENT, here);
-            let _ = point(win_install::PREVIOUS, before);
+            // Put back in the order that no stop between two writes leaves a pointer naming one build twice or the earlier build forgotten: `previous` first, with the earlier build kept on its second line
+            // (`way_back_text`, which `Install::previous` reads where `previous` and `current` name one build), then `current`, then `previous` on one line. A write that is refused (a program holds the
+            // pointer) ends the put back where it stands: the ones after it would take the way back away, and the pointers that stand name both builds, whichever of them is current.
+            let put_back = put(win_install::PREVIOUS, win_install::way_back_text(here, Some(before)))
+                .and_then(|()| point(win_install::CURRENT, here))
+                .and_then(|()| point(win_install::PREVIOUS, before));
+            if let Err(error) = put_back {
+                crate::window_log::note(&format!("the earlier version was not started, and the pointers could not all be put back as they were: {}", crate::io_words::why(&error)));
+            }
             Err(tr_f!("{words}. The earlier version was not started", words = words.trim_end_matches('.')))
         }
     }
@@ -308,5 +327,7 @@ mod windows_tests;
 mod failed_unpack_tests;
 #[cfg(test)]
 mod cut_pointer_tests;
+#[cfg(test)]
+mod put_back_tests;
 #[cfg(all(test, unix))]
 mod mac_story_tests;

@@ -65,6 +65,12 @@ impl Host for StandIn {
     fn clear_data(&self) {}
 }
 
+/// The stand-in as the pages of a window that a test makes for itself, with a tab of other panes than this scene's.
+#[cfg(target_os = "macos")]
+pub(super) fn stand_in(went: &Rc<Went>) -> Rc<dyn Host> {
+    Rc::new(StandIn(went.clone()))
+}
+
 fn frame(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
 }

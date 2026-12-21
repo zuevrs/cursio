@@ -1,7 +1,8 @@
 //! Where the keyboard is when a row of files changes under it: the person has it on the chip `More` or on the x of a thumbnail, and the pane is made wider or narrower, so that the chip goes
 //! (every file has room) or the thumbnail goes (it has none). A window whose focused handle is in no frame sends every key to its root, so what is typed goes nowhere: the keyboard has to be on
 //! something that is drawn, and the line to write in is where it goes when what it was on is not. Opening a picture from the list by key or by press is here as well: the list goes, the window
-//! is asked for the picture and the keyboard is where it was. No agent runs: the Thread is told by hand and the pictures are small ones of this run's own.
+//! is asked for the picture and the keyboard is where it was. So is the list that the keyboard opened from the chip, when the pane is made wide and the chip goes: the list hangs from the chip
+//! and goes with it. No agent runs: the Thread is told by hand and the pictures are small ones of this run's own.
 use super::*;
 use gpui_kit::test::TestWindowExt as _;
 use std::cell::RefCell;
@@ -62,6 +63,16 @@ fn enter(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.update_window(handle, |_, window, cx| window.press("enter", cx)).unwrap();
     cx.run_until_parked();
     frames(cx, handle);
+}
+
+/// Whether a complete list of a row's files is open, hung from whichever row.
+fn a_list_is_open(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) -> bool {
+    cx.update_window(handle, |_, _, cx| view.read(cx).attach.open.is_some()).unwrap()
+}
+
+/// Whether the keyboard is in the complete list of a row's files: on the list or on one of its lines.
+fn in_the_list(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) -> bool {
+    cx.update_window(handle, |_, window, cx| view.read(cx).keyboard_in_attach_list(window, cx)).unwrap()
 }
 
 /// The pictures that the Thread asked the window to show, by their files.
@@ -208,6 +219,70 @@ fn the_keyboard_on_the_chip_of_a_message_that_was_sent_goes_to_the_line_when_a_w
     let found = settled(cx, handle);
     assert_eq!(chip_says(&found, "user-file-more-0"), None, "the wide pane has room for all ten");
     assert_eq!(keyboard_in(cx, handle, &view), "field", "the keyboard is in the line to write in");
+    type_letter(cx, handle, "q");
+    assert_eq!(draft_of(cx, handle, &view), "q");
+}
+
+#[gpui_kit::test]
+fn the_list_that_the_keyboard_opened_goes_with_its_chip_when_a_wider_pane_has_room_for_every_file_and_the_chip_opens_it_again_in_a_narrow_one(cx: &mut TestAppContext) {
+    let (_guard, handle, view, files) = field_with(cx, 8, 0);
+    size_to(cx, handle, 380.0, 760.0);
+    assert!(chip_says(&settled(cx, handle), "chat-file-more").is_some(), "the narrow pane leaves files out");
+    focus_stop(cx, handle, &view, "chat-file-more");
+    enter(cx, handle);
+    let found = settled(cx, handle);
+    assert!((0..8).all(|n| found.contains_key(&format!("chat-file-list-{n}"))), "Enter on the chip opens the list, with a line for each file");
+    assert!(in_the_list(cx, handle, &view), "the list has the keyboard");
+    // The pane is made wide: the row has room for all of them and draws no chip, and the list that hung from the chip goes with it.
+    size_to(cx, handle, 980.0, 760.0);
+    frames(cx, handle);
+    let found = settled(cx, handle);
+    assert_eq!(chip_says(&found, "chat-file-more"), None, "the wide pane has room for every file");
+    assert!(!found.keys().any(|name| name.starts_with("chat-file-list")), "the list went with its chip: {:?}", found.keys().filter(|name| name.starts_with("chat-file-list")).collect::<Vec<_>>());
+    assert!(!a_list_is_open(cx, handle, &view), "the list is put away, and not only out of sight");
+    assert_eq!(keyboard_in(cx, handle, &view), "field", "the keyboard went from the list to the line to write in");
+    type_letter(cx, handle, "q");
+    assert_eq!(draft_of(cx, handle, &view), "q", "what is typed next is written in the line");
+    assert_eq!(attached(cx, handle, &view), paths_of(&files), "every file is where it was");
+    // The pane is narrow again: the chip is back and the list that went does not come back with it.
+    size_to(cx, handle, 380.0, 760.0);
+    frames(cx, handle);
+    let found = settled(cx, handle);
+    assert!(chip_says(&found, "chat-file-more").is_some(), "the narrow pane leaves files out again");
+    assert!(!found.keys().any(|name| name.starts_with("chat-file-list")) && !a_list_is_open(cx, handle, &view), "no list comes back with the chip");
+    // The chip opens the list once more, the keyboard is in it, and Escape gives the keyboard back to the chip.
+    focus_stop(cx, handle, &view, "chat-file-more");
+    enter(cx, handle);
+    let found = settled(cx, handle);
+    assert!((0..8).all(|n| found.contains_key(&format!("chat-file-list-{n}"))), "the chip opens the list again, with every file");
+    assert!(in_the_list(cx, handle, &view), "the list has the keyboard");
+    cx.simulate_keystrokes(handle, "escape");
+    cx.run_until_parked();
+    assert!(!settled(cx, handle).keys().any(|name| name.starts_with("chat-file-list")), "Escape puts the list away");
+    assert_eq!(keyboard_in(cx, handle, &view), "chat-file-more", "the keyboard is on the chip that opened the list");
+    assert_eq!(draft_of(cx, handle, &view), "q", "what was written is still there");
+}
+
+#[gpui_kit::test]
+fn the_list_of_a_message_that_was_sent_goes_with_its_chip_when_a_wider_pane_has_room_for_its_pictures_and_the_keyboard_is_in_the_line(cx: &mut TestAppContext) {
+    let files: Vec<PathBuf> = (0..10).map(|n| a_picture(&format!("sent-list-{n}.png"))).collect();
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, the_message(&files));
+    size_to(cx, handle, 380.0, 760.0);
+    let found = settled(cx, handle);
+    assert!(chip_says(&found, "user-file-more-0").is_some(), "the narrow pane leaves some of the pictures out: {:?}", found.keys().filter(|name| name.contains("more")).collect::<Vec<_>>());
+    focus_stop(cx, handle, &view, "user-file-more-0");
+    enter(cx, handle);
+    let found = settled(cx, handle);
+    assert!((0..10).all(|n| found.contains_key(&format!("user-file-list-0-{n}"))), "Enter on the chip opens the list of the message, with a line for each picture");
+    assert!(in_the_list(cx, handle, &view), "the list has the keyboard");
+    // The pane is made wide: all ten stand in the row, there is no chip, and the list goes with it.
+    size_to(cx, handle, 980.0, 760.0);
+    frames(cx, handle);
+    let found = settled(cx, handle);
+    assert_eq!(chip_says(&found, "user-file-more-0"), None, "the wide pane has room for all ten");
+    assert!(!found.keys().any(|name| name.starts_with("user-file-list")), "the list went with its chip");
+    assert!(!a_list_is_open(cx, handle, &view), "the list is put away, and not only out of sight");
+    assert_eq!(keyboard_in(cx, handle, &view), "field", "the keyboard went from the list to the line to write in");
     type_letter(cx, handle, "q");
     assert_eq!(draft_of(cx, handle, &view), "q");
 }

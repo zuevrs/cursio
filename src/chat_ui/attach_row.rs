@@ -13,7 +13,7 @@ use crate::design::{Form, Lit, Shaped};
 use crate::widgets::TipBeside as _;
 use gpui_kit::{Anchor, Bounds, Pixels, ScrollHandle, anchored, deferred, point};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The room between two files of the row, across.
 pub(super) const GAP: f32 = media_row::GAP;
@@ -264,11 +264,15 @@ pub(super) struct Open {
     scroll: ScrollHandle,
 }
 
-/// What the Thread keeps for the rows of files: the room that each kind of row measured in the last frame, where the chip `More` of each stood, and the list that is open.
+/// What the Thread keeps for the rows of files: the room that each kind of row measured in the last frame, where the chip `More` of each stood, which chips the last frame painted, and the list that
+/// is open.
 #[derive(Default)]
 pub(super) struct Kept {
     rooms: RefCell<HashMap<Kind, f32>>,
     chips: RefCell<HashMap<Strip, Bounds<Pixels>>>,
+    /// The rows whose chip the last frame that built the Thread painted. `chips` keeps where a chip last stood, a chip that no frame draws any more as well (a pane that was made wide has room for
+    /// every file); this is what says whether the chip is there now.
+    drawn: RefCell<HashSet<Strip>>,
     pub(super) open: Option<Open>,
 }
 
@@ -286,9 +290,20 @@ impl Kept {
         true
     }
 
-    /// Notes where the chip `More` of a row stood in this frame.
+    /// Notes where the chip `More` of a row stood in this frame, and that this frame drew it.
     pub(super) fn note_chip(&self, strip: Strip, bounds: Bounds<Pixels>) {
         self.chips.borrow_mut().insert(strip, bounds);
+        self.drawn.borrow_mut().insert(strip);
+    }
+
+    /// The Thread is built again: no chip has been painted in the new frame yet. The chips say so as they paint (`note_chip`), after the Thread has built its rows.
+    fn begin_frame(&self) {
+        self.drawn.borrow_mut().clear();
+    }
+
+    /// Whether the last frame that built the Thread painted the chip of this row, once that frame is done: not a row that has room for all its files, which has no chip, nor one that no frame draws.
+    fn chip_drawn(&self, strip: Strip) -> bool {
+        self.drawn.borrow().contains(&strip)
     }
 
     #[cfg(test)]
@@ -323,6 +338,31 @@ fn measure(kind: Kind, view: WeakEntity<ChatView>) -> impl IntoElement {
                     view.update(cx, |_, cx| cx.notify()).ok();
                 });
             }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+/// A clear layer inside the open list that asks, once each frame that draws it has been painted, whether the chip that the list hangs from was painted in that frame. A row that has room for all
+/// its files has no chip (a pane that was made wide), and a list that hung from one is put away at once: left, it would stay where the chip last stood, over what is there now, with the keyboard
+/// in it. The ask comes after the frame and not in the paint, so that it does not matter in which order the layers of the window were painted. It takes no room and no press.
+fn anchor_watch(strip: Strip, view: WeakEntity<ChatView>) -> impl IntoElement {
+    gpui_kit::canvas(
+        |_, _, _| (),
+        move |_, _, window, cx| {
+            window.defer(cx, move |window, cx| {
+                view.update(cx, |this, cx| {
+                    // Not a list that has been put away, or opened from another row, since.
+                    let hangs = this.attach.open.as_ref().is_some_and(|open| open.strip == strip);
+                    if hangs && !this.attach.chip_drawn(strip) {
+                        this.close_attach_list(window, cx);
+                    }
+                })
+                .ok();
+            });
         },
     )
     .absolute()
@@ -728,8 +768,11 @@ impl ChatView {
     }
 
     /// The list over the Thread while one is open: a layer that holds the pointer and lets the list go where it is pressed, and the panel hung from the chip that opened it, over it where
-    /// there is room over the chip and under it where there is not. A list whose files are gone, or whose chip is not drawn, goes; so does one that has lost the keyboard that it had.
+    /// there is room over the chip and under it where there is not. A list whose files are gone, or whose chip is not drawn, goes (a chip that was never drawn at once, one that a frame stops
+    /// drawing when that frame is done, `anchor_watch`); so does one that has lost the keyboard that it had.
     pub(super) fn attach_list_layer(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // The frame that this builds has painted no chip yet; each chip says so as it paints, and the list asks after the frame.
+        self.attach.begin_frame();
         let open = self.attach.open.as_ref()?;
         let strip = open.strip;
         if open.focus.contains_focused(window, cx) {
@@ -815,6 +858,7 @@ impl ChatView {
         };
         let away = cx.weak_entity();
         let away_right = away.clone();
+        let watch = anchor_watch(strip, view.clone());
         Some(
             deferred(
                 div()
@@ -837,7 +881,8 @@ impl ChatView {
                             })
                             .ok();
                     })
-                    .child(anchored().anchor(corner).position(at).snap_to_window_with_margin(px(crate::design::SM)).child(panel)),
+                    .child(anchored().anchor(corner).position(at).snap_to_window_with_margin(px(crate::design::SM)).child(panel))
+                    .child(watch),
             )
             .with_priority(crate::layers::Layer::Menu.level())
             .into_any_element(),

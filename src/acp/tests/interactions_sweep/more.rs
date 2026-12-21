@@ -273,3 +273,24 @@ fn the_report_of_a_helper_reaches_the_agent_from_every_new_state_when_the_thread
     let lost = reports_lost(NEW_STATES);
     assert!(lost.is_empty(), "a report of a helper that nothing delivers, from: {lost:?}");
 }
+
+/// The two states in which the agent is not there: let go of, and being woken. A Thread goes on from them when the agent is back and has loaded the session, which the stand-in does with the options
+/// that it made the session with (`answer_to`): the message that is sent after a Stop and the report of a helper go then, and nothing is left drawn as waiting. They are the cells of the whole
+/// matrix that these states have, run alone.
+fn the_agent_is_not_there() -> Vec<(&'static str, Built)> {
+    let states: Vec<(&'static str, Built)> = STATES.iter().filter(|(name, _)| matches!(*name, "asleep" | "waking")).copied().collect();
+    assert_eq!(states.len(), 2, "the states of the matrix in which the agent is not there: {:?}", states.iter().map(|(name, _)| *name).collect::<Vec<_>>());
+    states
+}
+
+#[test]
+fn a_thread_whose_agent_is_not_there_goes_on_from_every_event_that_can_reach_it() {
+    let problems = sweep(&the_agent_is_not_there(), &every_event());
+    assert!(problems.is_empty(), "{} findings:\n{}", problems.len(), problems.join("\n"));
+}
+
+#[test]
+fn the_report_of_a_helper_reaches_the_agent_that_is_not_there_when_the_thread_goes_on() {
+    let lost = reports_lost(&the_agent_is_not_there());
+    assert!(lost.is_empty(), "a report of a helper that nothing delivers, from: {lost:?}");
+}

@@ -168,6 +168,27 @@ fn the_names_of_a_row_and_its_list_are_the_ones_a_script_knows() {
 }
 
 #[test]
+fn a_chip_is_there_for_the_list_only_while_the_last_frame_painted_it_and_only_for_its_own_row() {
+    let kept = Kept::default();
+    let (draft, sent) = (Strip::draft(), Strip { kind: Kind::SentPictures, ix: 2 });
+    assert!(!kept.chip_drawn(draft) && !kept.chip_drawn(sent), "no frame has painted a chip yet");
+    // A chip says so as it paints, and the other row's chip is not it.
+    kept.begin_frame();
+    kept.note_chip(draft, Bounds::default());
+    assert!(kept.chip_drawn(draft) && !kept.chip_drawn(sent));
+    // The next frame draws both rows with a chip.
+    kept.begin_frame();
+    kept.note_chip(sent, Bounds::default());
+    kept.note_chip(draft, Bounds::default());
+    assert!(kept.chip_drawn(draft) && kept.chip_drawn(sent));
+    // The frame after that is of a pane with room for every file of the field: no chip of the field, though one stood a frame ago. The chip of the message is still there.
+    kept.begin_frame();
+    kept.note_chip(sent, Bounds::default());
+    assert!(!kept.chip_drawn(draft), "a frame that did not paint the chip does not have it");
+    assert!(kept.chip_drawn(sent));
+}
+
+#[test]
 fn a_stop_that_a_row_can_stop_drawing_says_which_row_it_is_in_and_the_stops_of_the_list_say_none() {
     let strip = |kind, ix| Some(Strip { kind, ix });
     // The chip and the buttons of a thumbnail, in each row.

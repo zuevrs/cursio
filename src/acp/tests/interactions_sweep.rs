@@ -736,6 +736,10 @@ fn answer_to(method: &str) -> Value {
     match method {
         "initialize" => json!({"protocolVersion": 1, "agentInfo": {"name": "fake"}, "agentCapabilities": {"loadSession": true}, "authMethods": []}),
         "session/new" => json!({"sessionId": "s2"}),
+        // A session that is gone back to says its options again, as the agent keeps them: the stand-in made its sessions with them (`session_result`), and the agent that wakes loads the session
+        // it made and says what it holds (`asleep.rs` has it so). An answer with none is a session that holds no options: the Thread that was woken has no chips and no access to put against the
+        // one it had, and what waits waits for the person to say so (`scope.rs`), which no person does in the cells that go on from a Stop.
+        "session/load" | "session/resume" => omps_options(),
         "session/prompt" => json!({"stopReason": "end_turn"}),
         _ => json!({}),
     }
