@@ -59,7 +59,7 @@ pub struct Report {
     /// Colours of the file that no place of a look takes, how many in all and the groups they are in, the biggest first.
     pub left_keys: usize,
     pub left: Vec<Group>,
-    /// Keys that a place would have taken, but that say no colour (a word, a malformed number, or a colour that is all see-through).
+    /// Keys that a place would have taken, but that say no colour (a word, a malformed number, or a colour that is all see-through). They are told here only: `left_keys` does not count them.
     pub unreadable: Vec<String>,
     /// The rules that colour code and the words in it, which a look does not hold.
     pub syntax_rules: usize,
@@ -282,7 +282,7 @@ pub fn read(text: &str, fallback: &str) -> Result<Reading, String> {
     }
 
     let Finder { used, unreadable, .. } = finder;
-    let (left_keys, left) = unused(colors, &used);
+    let (left_keys, left) = unused(colors, &used, &unreadable);
     let count = |key: &str| match root.get(key) {
         Some(Value::Array(rules)) => rules.len(),
         Some(Value::Object(rules)) => rules.len(),
@@ -299,11 +299,12 @@ pub fn read(text: &str, fallback: &str) -> Result<Reading, String> {
     Ok(Reading { look, report })
 }
 
-/// The colours of the file that were not used: how many, and the groups they are in by the word they begin with, the biggest first.
-fn unused(colors: &Map<String, Value>, used: &[&'static str]) -> (usize, Vec<Group>) {
+/// The colours of the file that were not used: how many, and the groups they are in by the word they begin with, the biggest first. A key that a place looked at and that says no
+/// colour (`unreadable`) is told on its own and is not counted here: it has a place, and a report that also said it has none would tell one key twice, and wrongly the second time.
+fn unused(colors: &Map<String, Value>, used: &[&'static str], unreadable: &[String]) -> (usize, Vec<Group>) {
     let mut groups: BTreeMap<&str, usize> = BTreeMap::new();
     let mut left = 0;
-    for key in colors.keys().filter(|key| !used.contains(&key.as_str())) {
+    for key in colors.keys().filter(|key| !used.contains(&key.as_str()) && !unreadable.iter().any(|bad| bad == key.as_str())) {
         left += 1;
         let group = key.split_once('.').map_or(key.as_str(), |(group, _)| group);
         *groups.entry(group).or_default() += 1;

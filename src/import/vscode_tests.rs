@@ -203,6 +203,70 @@ fn what_a_theme_names_is_never_opened() {
 }
 
 #[test]
+fn a_key_that_says_no_colour_is_told_as_that_and_is_not_counted_as_one_with_no_place() {
+    // Three keys that a place looks at and that are no colour (a see-through one, a word, a number too short), one that no place looks at, and the background that is read.
+    let report = read(&with(&[
+        ("editor.background", "#102030"),
+        ("terminalCursor.foreground", "#ff000000"),
+        ("terminal.ansiRed", "red"),
+        ("terminal.ansiGreen", "#12"),
+        ("tab.border", "#cccccc"),
+    ]))
+    .report;
+    assert_eq!(report.unreadable, ["terminalCursor.foreground", "terminal.ansiRed", "terminal.ansiGreen"], "each is told, in the order that the places are looked at");
+    let groups: Vec<(&str, usize)> = report.left.iter().map(|group| (group.name.as_str(), group.count)).collect();
+    assert_eq!((report.left_keys, groups), (1, vec![("tab", 1)]), "only the key that no place looks at has no place: the three that were told are not told again as colours with none");
+    assert!(
+        [Place::Cursor, Place::Ansi(1), Place::Ansi(2)].iter().all(|place| report.filled.contains(place)),
+        "a place that was given no colour holds what VS Code shows, and says so"
+    );
+}
+
+/// A theme as the generator of VS Code writes it: the schema line has an address in it, whose two slashes are no comment, comments of both kinds stand where a comment may (after a comma,
+/// between a key and its value, over the last rule of a list) and a comma stands before every closing bracket.
+const SCHEMA_STYLE: &str = r##"// Written by hand.
+{
+    "$schema": "vscode://schemas/color-theme", // the address has two slashes in it
+    "name": /* what it is called */ "Harbor Night",
+    "type": "dark",
+    "include": "./harbor_base.json",
+    "colors": {
+        "editor.background": "#14161f", /* the ground */
+        "editor.foreground": "#c8cad3",
+        "terminal.ansiRed": "#ff6e6e", // after a comma
+        "tab.activeBackground": "#1b1e2b",
+    },
+    "tokenColors": [
+        { "scope": ["comment", "string"], "settings": { "foreground": "#667788", }, },
+        /* a rule that is put away
+        { "scope": "keyword", "settings": { "foreground": "#c792ea" } }, */
+    ],
+}
+"##;
+
+#[test]
+fn a_theme_file_in_the_style_of_the_generator_is_read_whole_and_the_file_is_left_as_it_was() {
+    let dir = tests_folder("vscode-schema-style");
+    // The file that it names to build on is there beside it, with loud colours that would show in the look if it were opened.
+    let base = r##"{ "type": "light", "colors": { "editor.background": "#ffffff", "terminal.ansiRed": "#00ff00" } }"##;
+    std::fs::write(dir.join("harbor_base.json"), base).unwrap();
+    let path = dir.join("harbor-night.jsonc");
+    std::fs::write(&path, SCHEMA_STYLE).unwrap();
+    let theme_file::Chosen::Review(reading) = theme_file::choose(&path).unwrap() else { panic!("a theme of VS Code") };
+    let look = &reading.look;
+    assert_eq!((look.name.as_str(), look.bg, look.fg, look.ansi[1], look.light), ("Harbor Night", [0x14, 0x16, 0x1f], [0xc8, 0xca, 0xd3], [0xff, 0x6e, 0x6e], false));
+    let report = &reading.report;
+    assert_eq!(report.not_followed, ["include ./harbor_base.json"], "the file that it names is a word in the report and is never opened");
+    assert_eq!(report.syntax_rules, 1, "the rule that is commented out is no rule");
+    let groups: Vec<(&str, usize)> = report.left.iter().map(|group| (group.name.as_str(), group.count)).collect();
+    assert_eq!((report.left_keys, groups), (1, vec![("tab", 1)]));
+    assert!(report.unreadable.is_empty());
+    // Choosing it wrote nothing and changed nothing: the theme file is byte for byte what it was, and the folder holds the two files that were put there.
+    assert_eq!(std::fs::read(&path).unwrap(), SCHEMA_STYLE.as_bytes());
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+}
+
+#[test]
 fn a_file_is_what_it_says_it_is_and_choosing_it_writes_nothing() {
     let dir = tests_folder("vscode-choose");
     let put = |name: &str, bytes: &[u8]| {
