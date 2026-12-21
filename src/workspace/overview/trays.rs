@@ -761,8 +761,9 @@ impl Workspace {
         if stand.look? != rail::Look::Error {
             return None;
         }
-        let said = self.card_agent(self.card_pane(ix, stand), agents)?.message.as_deref()?;
-        crate::workspace::limit_mark::words(said, crate::limits::now())
+        let agent = self.card_agent(self.card_pane(ix, stand), agents)?;
+        let said = agent.message.as_deref()?;
+        crate::workspace::limit_mark::words_since(said, crate::limits::now(), agent.for_secs)
     }
 
     /// What the foot of the card of the tab at `ix` says beside its picture: how long its agent has been as it is, and after that how far its

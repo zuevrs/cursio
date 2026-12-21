@@ -1123,6 +1123,9 @@ mod tab_mark_window_tests;
 pub(crate) mod limit_mark;
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_mark_window_tests;
+// An idle window is drawn again at the second a window of a plan resets (`look_at_limits_at`), where the feed's windows are the test's own.
+#[cfg(all(test, feature = "offscreen"))]
+mod limit_reset_look_window_tests;
 
 // What the menu of the eye says the list keeps (`build131_tab_list_computers_and_eye`, b755).
 #[cfg(all(test, feature = "offscreen"))]

@@ -1686,11 +1686,11 @@ impl Workspace {
                 // Why the pane that speaks for the tab waits for the person, where the window knows: the bare `Needs you` says it (`reason.rs`).
                 let reason = lead.and_then(|badge| self.reason_of_pane(badge.pane)).filter(|_| look == rail::Look::Waiting);
                 let second = match agent {
-                    // A failure that is a limit says so and when it is over, where the others say what failed (`limit_mark`).
+                    // A failure that is a limit says so and when it is over, where the others say what failed (`limit_mark`), counted from the stop: a Thread left open says how long is left, and not the whole wait at every frame.
                     Some(agent) if limit && agent.message.is_some() => agent
                         .message
                         .as_deref()
-                        .and_then(|said| super::limit_mark::words(said, crate::limits::now()))
+                        .and_then(|said| super::limit_mark::words_since(said, crate::limits::now(), agent.for_secs))
                         .unwrap_or_else(|| look.word().to_string()),
                     Some(agent) => {
                         let line = agent.say_with(look, agent.message.as_deref(), |view| view.line());

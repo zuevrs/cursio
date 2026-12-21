@@ -3,7 +3,7 @@
 //! (`accounts_hold_reads`): each step is where the test put it, and no time passes that the test did not say. The store is a folder of the test's own and every reading is written here by hand.
 
 use super::account_order::{in_use_of, next_of};
-use super::accounts_page::the_page;
+use super::accounts_page::{accounts_said, the_page};
 use super::*;
 use crate::accounts;
 use crate::sessions::Product;
@@ -55,6 +55,19 @@ fn the_project_stays(base: &Path, acme: &Path, now: i64) {
     assert!(offered(base, Some(acme), now).is_none(), "nothing is offered for the folder of a project that has an account of its own");
 }
 
+/// Why the card says the rotation passes each account over (`close` or `out`), account by account in the order of their names: none for the account in use and for one that is ready.
+fn passed_over(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Vec<(String, Option<String>)> {
+    let mut said: Vec<(String, Option<String>)> = accounts_said(cx, view)
+        .iter()
+        .map(|line| {
+            let name = line.strip_prefix("  account: Claude Code ").and_then(|rest| rest.split(' ').next()).unwrap_or_default();
+            (name.to_string(), line.rsplit_once(" passed-over:").map(|(_, why)| why.to_string()))
+        })
+        .collect();
+    said.sort();
+    said
+}
+
 #[gpui_kit::test]
 fn a_window_that_resets_while_the_card_is_open_changes_the_next_in_line_at_that_second_and_the_project_stays_on_its_account(cx: &mut TestAppContext) {
     let clock = crate::testkit::limits::clock_in_test(NOW);
@@ -72,6 +85,39 @@ fn a_window_that_resets_while_the_card_is_open_changes_the_next_in_line_at_that_
     assert_eq!((in_use_of(cx, &view).as_deref(), next_of(cx, &view).as_deref()), (Some("alpha"), Some("bravo")), "the card says the account that Switch account and the rotation take");
     assert_eq!(offered(&base, None, NOW + 11).as_deref(), Some("bravo"));
     the_project_stays(&base, &acme, NOW + 11);
+}
+
+#[gpui_kit::test]
+fn the_reason_an_account_is_passed_over_goes_at_the_second_it_is_ready_again_and_the_project_stays_on_its_account_while_that_account_is_out(cx: &mut TestAppContext) {
+    let clock = crate::testkit::limits::clock_in_test(NOW);
+    let (base, acme) = stand("accounts-reset-reasons", NOW + 10);
+    // The account that the project was given is out of its window for ten seconds more than `bravo` is close to its limit.
+    five_hour_of(&base, "charlie", 100.0, NOW + 20);
+    let (_guard, _handle, view) = the_page(cx, &base);
+    let says = |bravo: Option<&str>, charlie: Option<&str>| -> Vec<(String, Option<String>)> {
+        [("alpha", None), ("bravo", bravo), ("charlie", charlie), ("delta", None)].map(|(name, why)| (name.to_string(), why.map(str::to_string))).to_vec()
+    };
+    // `bravo` is close to its limit while `delta` is ready, and `charlie`, which the person put last, is out: the rotation passes both over, each for its own reason, and `delta` is next.
+    assert_eq!(passed_over(cx, &view), says(Some("close"), Some("out")));
+    assert_eq!(next_of(cx, &view).as_deref(), Some("delta"));
+    the_project_stays(&base, &acme, NOW);
+
+    // The window of `bravo` is over: no reason is said of it and it is next by the person's order. The project is still on `charlie` while that is out: a pin is not moved for it.
+    clock.set(NOW + 11);
+    cx.executor().advance_clock(Duration::from_secs(11));
+    cx.run_until_parked();
+    assert_eq!(passed_over(cx, &view), says(None, Some("out")));
+    assert_eq!((in_use_of(cx, &view).as_deref(), next_of(cx, &view).as_deref()), (Some("alpha"), Some("bravo")));
+    assert_eq!(offered(&base, None, NOW + 11).as_deref(), Some("bravo"));
+    the_project_stays(&base, &acme, NOW + 11);
+
+    // `charlie` is back at its second, with no one touching the card: nothing is passed over any more, and the project has been on its account all the while.
+    clock.set(NOW + 21);
+    cx.executor().advance_clock(Duration::from_secs(10));
+    cx.run_until_parked();
+    assert_eq!(passed_over(cx, &view), says(None, None));
+    assert_eq!((in_use_of(cx, &view).as_deref(), next_of(cx, &view).as_deref()), (Some("alpha"), Some("bravo")));
+    the_project_stays(&base, &acme, NOW + 21);
 }
 
 #[gpui_kit::test]

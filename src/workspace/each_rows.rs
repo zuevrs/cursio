@@ -88,9 +88,9 @@ impl Workspace {
             let reason = self.reason_of_pane(id).filter(|_| look == rail::Look::Waiting);
             let said = agent.say_with(look, agent.message.as_deref(), |view| view.line());
             let mut words = crate::reason::told_waiting(&model::second_line(look, &said, agent.task.as_deref()), reason, 160);
-            // A failure that is a limit says so, and when it is over (`limit_mark`).
+            // A failure that is a limit says so, and when it is over (`limit_mark`), counted from the stop.
             if badge.is_some_and(|badge| badge.limit) {
-                words = agent.message.as_deref().and_then(|said| super::limit_mark::words(said, crate::limits::now())).unwrap_or(words);
+                words = agent.message.as_deref().and_then(|said| super::limit_mark::words_since(said, crate::limits::now(), agent.for_secs)).unwrap_or(words);
             }
             return Some(line(agent.title().to_string(), words, status));
         }

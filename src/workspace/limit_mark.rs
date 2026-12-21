@@ -11,12 +11,22 @@ use crate::accounts;
 
 /// The head's one chip, the second line of a tab, a line of the list of what goes on, the foot of a card of the Board and the state in the bar of the Quick Entry, for a failure that is a
 /// limit: `Limit · back in 2h`, or `Limit` where nothing certain is said of when it resets. A limit that is one model's names it (`Opus limit · back in 2h`, `Opus limit`): the account's
-/// other models work. None for what the agent did not word as a limit.
+/// other models work. None for what the agent did not word as a limit. For a failure that was told just now; a row that is drawn for a Thread that has stood at its stop for a while asks `words_since`.
 pub(crate) fn words(said: &str, now: i64) -> Option<String> {
+    words_since(said, now, 0)
+}
+
+/// `words` for a Thread that has stood at its stop for `age` seconds (`rail::Agent::for_secs`, how long it has been as it said it is). What the agent said is read at the moment it said it: `try again in 2h` is
+/// two hours from the stop and `resets 3pm` is the first 3pm after it, so an idle Thread's row counts down to its reset, and once the reset is by it says `Limit` and promises nothing, instead of reading the same
+/// words from each frame's own clock (a span that never got shorter, and a clock that was tomorrow's the second after it struck). The age is taken in whole minutes, as the words say a time, so that a row does not
+/// change under a minute and a failure that was told a moment ago reads as `words` does.
+pub(crate) fn words_since(said: &str, now: i64, age: u64) -> Option<String> {
     if !accounts::is_rate_limit_error(said) {
         return None;
     }
-    Some(match (limit_resume::reset_of(said, None, now), accounts::model_limit_of(said)) {
+    let stopped = now.saturating_sub(i64::try_from(age / 60 * 60).unwrap_or(i64::MAX));
+    let resets = limit_resume::reset_of(said, None, stopped).filter(|at| *at > now);
+    Some(match (resets, accounts::model_limit_of(said)) {
         (Some(at), None) => tr_f!("Limit \u{b7} back in {}", crate::elapsed::span_fine(at - now)),
         (Some(at), Some(model)) => tr_f!("{model} limit \u{b7} back in {wait}", model = model, wait = crate::elapsed::span_fine(at - now)),
         (None, None) => tr!("Limit").to_string(),
@@ -113,5 +123,38 @@ mod tests {
         for said in ["Connection refused", "The service is busy", "Failed: cargo test: 2 failed", "", "It refused"] {
             assert_eq!(words(said, NOW), None, "{said:?}");
         }
+    }
+
+    #[test]
+    fn a_stop_that_said_a_span_counts_it_down_from_the_stop_and_is_over_when_the_span_is() {
+        let said = "Rate limit reached. Try again in 2h";
+        assert_eq!(words_since(said, NOW, 0).as_deref(), Some("Limit \u{b7} back in 2h"), "told just now it reads as `words` does");
+        // Under a minute changes nothing, so that a row does not count seconds.
+        assert_eq!(words_since(said, NOW + 59, 59), words(said, NOW + 59));
+        // With the Thread at its stop all that time, the same words say what is left of the two hours: twenty minutes on, and an hour and a half after that.
+        assert_eq!(words_since(said, NOW + 1_200, 1_200).as_deref(), Some("Limit \u{b7} back in 1h 40m"));
+        assert_eq!(words_since(said, NOW + 6_600, 6_600).as_deref(), Some("Limit \u{b7} back in 10m"));
+        // At the second the span is over, and after it, nothing is promised: the row says that a limit was met and no more.
+        assert_eq!(words_since(said, NOW + 7_200, 7_200).as_deref(), Some("Limit"));
+        assert_eq!(words_since(said, NOW + 5 * 3_600, 5 * 3_600).as_deref(), Some("Limit"));
+    }
+
+    #[test]
+    fn a_stop_worded_as_a_clock_counts_down_to_that_clock_and_after_it_does_not_read_the_next_days() {
+        // NOW is 08:00 UTC, so the clock is two hours away when the Thread stops.
+        let said = "5-hour limit reached \u{b7} resets 10am (UTC)";
+        assert_eq!(words_since(said, NOW + 5_400, 5_400).as_deref(), Some("Limit \u{b7} back in 30m"));
+        // A minute after it struck, and a day after, the 10am that the words meant is by: the row does not say tomorrow's 10am, which the same words read from the clock of the frame would be.
+        assert_eq!(words_since(said, NOW + 7_260, 7_260).as_deref(), Some("Limit"));
+        assert_eq!(words_since(said, NOW + 86_400, 86_400).as_deref(), Some("Limit"));
+    }
+
+    #[test]
+    fn an_age_that_is_longer_than_the_clock_reaches_back_says_the_bare_word_and_never_panics() {
+        // A Thread cannot have stood at its stop for longer than the clock has run; whatever the numbers are, the words are those of a stop that is over.
+        for age in [u64::MAX, u64::MAX / 2, NOW as u64 + 1] {
+            assert_eq!(words_since("Rate limit reached. Try again in 2h", NOW, age).as_deref(), Some("Limit"), "age {age}");
+        }
+        assert_eq!(words_since("Connection refused", NOW, u64::MAX), None, "and what is no limit is none whatever the age");
     }
 }

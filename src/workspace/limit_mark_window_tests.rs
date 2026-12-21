@@ -119,9 +119,12 @@ fn the_head_says_limit_for_a_failure_worded_as_a_limit_and_failed_for_the_rest()
         assert_eq!(limit_word(Some(word), Some(LIMIT)), Some(word));
     }
     assert_eq!(limit_word(None, Some(LIMIT)), None);
-    assert_eq!(limit_chip(Some("limit"), Some(LIMIT), "Failed".into()), "Limit \u{b7} back in 2h");
-    assert_eq!(limit_chip(Some("limit"), Some("Rate limit reached"), "Failed".into()), "Limit");
-    assert_eq!(limit_chip(Some("failed"), Some(LIMIT), "Failed".into()), "Failed", "only the head's word `limit` has the words of a limit");
+    assert_eq!(limit_chip(Some("limit"), Some(LIMIT), "Failed".into(), 0), "Limit \u{b7} back in 2h");
+    assert_eq!(limit_chip(Some("limit"), Some("Rate limit reached"), "Failed".into(), 0), "Limit");
+    assert_eq!(limit_chip(Some("failed"), Some(LIMIT), "Failed".into(), 0), "Failed", "only the head's word `limit` has the words of a limit");
+    // A Thread left at its stop counts down to the reset from the stop: an hour on, one hour of the two is left, and when the two are by the chip promises nothing.
+    assert_eq!(limit_chip(Some("limit"), Some(LIMIT), "Failed".into(), 3_600), "Limit \u{b7} back in 1h");
+    assert_eq!(limit_chip(Some("limit"), Some(LIMIT), "Failed".into(), 2 * 3_600), "Limit");
     assert_eq!(
         state_chip(Some("limit"), "Limit \u{b7} back in 2h", false),
         Some(StateChip { stand: Some(Stand::Limit), text: Some("Limit \u{b7} back in 2h".into()) })

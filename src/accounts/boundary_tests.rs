@@ -75,3 +75,28 @@ fn what_a_limit_hands_to_the_next_account_is_its_own_folder_and_no_stand_in_for_
     assert_eq!(folders, ["a", "b", "c"], "no merged or temporary folder was made beside the accounts");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn a_project_with_an_account_of_its_own_and_a_window_that_resets_move_no_conversation_either() {
+    let base = stand("boundary-project");
+    set_auto_rotate_in(&base, Some(Product::Claude), true).unwrap();
+    // What the agent told of `b` is a reading in its folder, like the rest of what it keeps there: `b` is close to its limit until `NOW + 90`.
+    let reading = serde_json::json!({ "rate_limits": { "five_hour": { "used_percentage": 85.0, "resets_at": NOW + 90 } }, "seen_at": NOW });
+    std::fs::write(profile_dir_in(&base, Product::Claude, "b").join("claude-limits.json"), reading.to_string()).unwrap();
+    let folders = || ["a", "b", "c"].map(|name| held(&profile_dir_in(&base, Product::Claude, name)));
+    let before = folders();
+    // The project `acme` is given `c`. The account in use meets its limit before the window of `b` resets, the project's own account meets one after it, the accounts are read at the second of the reset
+    // and the next limit is met after it: each of them moves who works, and none of them moves what was said under an account.
+    let acme = kit::folder("boundary-project-acme");
+    use_for_project_in(&base, Product::Claude, &acme, Some("c")).unwrap();
+    rotate_on_limit_in(&base, Product::Claude, "a", NOW + 10).unwrap();
+    let _ = list_in(&base, Some(Product::Claude), NOW + 91);
+    note_limit_of_project_in(&base, Product::Claude, Some(&acme), Some("c"), "You've hit your limit, resets in 2h", NOW + 92).expect("the project has an account of its own");
+    on_rate_limit_in(&base, Product::Claude, "HTTP 429: rate_limit_error", NOW + 93).unwrap();
+    assert_eq!(folders(), before, "every folder holds what it held, and no folder holds more");
+    // The sessions of the project are looked for in its own account, where the agent wrote them, and not in the account that the rotation moved to.
+    let user = kit::folder("boundary-project-user");
+    let home = crate::sessions::Homes::here_for_in(&user, &base, |_| None, NOW + 94, Some(&acme)).claude;
+    assert_eq!(home, profile_dir_in(&base, Product::Claude, "c"));
+    let _ = std::fs::remove_dir_all(&base);
+}
