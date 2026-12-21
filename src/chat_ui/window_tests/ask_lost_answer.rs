@@ -267,8 +267,9 @@ fn a_restore_with_a_file_in_a_folder_that_does_not_answer_changes_nothing_and_th
         click_on(window, cx, "chat-ask-lost-restore");
         assert_eq!(view.read(cx).draft(cx), "");
         assert!(view.read(cx).attached().is_empty());
-        assert_eq!(said_silent(&terminal, "spec.md", cx), 2, "it says so again: {:?}", all_notes(&terminal, cx));
-        assert!(on_the_line(&view, cx).is_some(), "the line is still there");
+        // ChatLog::say_here keeps consecutive identical refusals in one note. A second press leaves the whole answer on the line, in the same order.
+        assert_eq!(said_silent(&terminal, "spec.md", cx), 1, "the same refusal stays one note: {:?}", all_notes(&terminal, cx));
+        assert_eq!(on_the_line(&view, cx), Some(("all three, as asked".to_string(), paths.to_vec())), "a retry keeps every word and file");
         assert!(said_so().is_empty(), "nothing was sent: {:?}", said_so());
     })
     .unwrap();
@@ -281,7 +282,7 @@ fn a_restore_with_a_file_in_a_folder_that_does_not_answer_changes_nothing_and_th
         assert_eq!(view.read(cx).draft(cx), "all three, as asked", "the words come once");
         assert_eq!(view.read(cx).attached(), paths, "and every file, in the order they were attached to the card");
         assert!(on_the_line(&view, cx).is_none(), "the line lets go now that the field holds the answer");
-        assert_eq!(said_silent(&terminal, "spec.md", cx), 2, "nothing more was said of the file");
+        assert_eq!(said_silent(&terminal, "spec.md", cx), 1, "nothing more was said of the file");
         let boxes = drawn_again(window, cx);
         assert!(!boxes.contains_key("chat-ask-lost"), "{:?}", names_with(&boxes, "chat-ask"));
         assert!(said_so().is_empty(), "nothing was sent: {:?}", said_so());
