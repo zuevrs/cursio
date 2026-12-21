@@ -307,3 +307,37 @@ fn a_talk_that_could_not_go_on_is_gone_on_over_once_and_the_loss_that_it_names_a
     stands_by(&mut b, 2000);
     assert_eq!((opened(&b), b.submitted().len()), (2, 0), "the first talk and the one that went on over it, and no third");
 }
+
+// The agent is not ready for words yet: the window is lent to its Thread and its client was not offered the tool under that yes (`Facts::ready`, as the window gives it).
+
+/// The window shows the Thread that `waiting` was begun with, and the agent of it is not ready for words.
+fn not_ready() -> Input {
+    Input::Look(Look { binding: Some(binding(Agent::Claude)), facts: Facts { ready: false, ..Facts::open() } })
+}
+
+/// The phrase that `waiting` has said in full, kept as words that did not go because the agent was not ready.
+fn kept_for_an_agent_that_was_not_ready() -> Option<Kept> {
+    Some(Kept { text: PHRASE.into(), why: KeptWhy::NotSent(Refusal::NotReady) })
+}
+
+#[test]
+fn a_phrase_that_waits_for_an_agent_that_is_not_ready_is_kept_and_goes_once_when_it_is_sent_again_after_the_agent_is_ready() {
+    let (mut b, _, _) = waiting();
+    b.at(1700, not_ready());
+    // The grace period of the phrase runs out: it does not go, and it is kept as words that did not go.
+    b.at(4000, Input::Tick);
+    assert!(b.submitted().is_empty());
+    assert_eq!(b.snap(4000).kept, kept_for_an_agent_that_was_not_ready());
+    // Nothing sends it by itself however long the call stands by, and a press while the agent is still not ready sends nothing: the words stay.
+    stands_by(&mut b, 5000);
+    let fx = b.at(70_000, Input::Resend);
+    assert!(b.submitted().is_empty(), "{fx:?}");
+    assert_eq!(b.snap(70_000).kept, kept_for_an_agent_that_was_not_ready());
+    assert_eq!(b.m.unsent().as_deref(), Some(PHRASE), "the end of the call would hand them over the field and not take them away");
+    // The agent is ready: the press sends the words once, and a second press sends nothing.
+    b.at(70_100, Input::Look(open_look(Agent::Claude)));
+    let fx = b.at(70_200, Input::Resend);
+    assert!(matches!(&fx[..], [Effect::Submit { text, .. }] if text == PHRASE), "{fx:?}");
+    assert!(b.at(70_300, Input::Resend).is_empty());
+    assert_eq!(b.submitted().len(), 1);
+}

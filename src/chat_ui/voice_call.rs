@@ -51,6 +51,21 @@ impl ChatView {
         self.facts_with(self.isolation_now(cx).is_some_and(|isolation| isolation.worktree || isolation.making.is_some()), cx)
     }
 
+    /// `voice_facts` for the Thread that window control knows as `entity` (`attended::thread_name` of the id of this view), and the agent is not ready for words while the window is lent to this Thread and the
+    /// client of its agent has not been offered the tool under that very yes (`station::awaits_its_tool`): a turn that begins now may begin without the tool, and the person said Go to give the agent a window.
+    /// What is said then is kept as words that did not go and the person sends it again once the client has the tool; nothing is sent again by itself and no time is waited. Where the window is not lent, or
+    /// the card gives the agent no tool to wait for, this is `voice_facts`: words go as they always did.
+    pub(crate) fn voice_facts_for(&self, entity: u64, cx: &App) -> Facts {
+        let mut facts = self.voice_facts(cx);
+        if facts.ready {
+            let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
+            if crate::screen::attended_host::station::awaits_its_tool(&who, &crate::screen::attended::thread_name(entity)) {
+                facts.ready = false;
+            }
+        }
+        facts
+    }
+
     /// Whether the agent of this Thread is at work: a turn is running, or a message waits for one (the same two things `facts_with` counts as working and queued). It is what the screen
     /// control is told (`attended::Ears::agent_works`), so that a person who speaks over an agent in motion holds its window back, and one who gives an agent at rest its order does not.
     /// A Thread that has no agent's log says nothing, and what is not said is taken as at work.
@@ -119,7 +134,7 @@ impl ChatView {
     pub(crate) fn say_by_voice_placed(&mut self, words: &str, account_moved: bool, delivery: Delivery, call: Option<Call>, cx: &mut Context<Self>) -> Result<(Attempt, Option<usize>), Refusal> {
         // The cost is read again: another Thread of the Task may have spent the budget since this one looked, as it is before a press of Return.
         self.budget_look_again(cx);
-        let delivery = verdict_by(&self.voice_facts(cx), words, delivery)?;
+        let delivery = verdict_by(&self.voice_facts_for(cx.entity_id().as_u64(), cx), words, delivery)?;
         // And what the session can do is asked again, as it is at this moment: where the account moved, the words would begin the agent again in a session of its own, which is not the one
         // that the conversation is in.
         let delivery = match self.session_actions(account_moved, cx) {

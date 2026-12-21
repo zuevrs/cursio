@@ -19,6 +19,7 @@ mod adapters;
 mod barge;
 mod boundaries;
 mod capture;
+mod client_listing;
 mod cut_in;
 mod cut_in_ends;
 mod cut_over;

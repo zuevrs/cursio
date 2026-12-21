@@ -13,7 +13,7 @@ use super::*;
 use crate::mcp::window::{Lent, Lost, Under};
 use crate::mcp::window_tests::Quiet;
 use crate::mcp::{Cancel, Options, Server};
-use crate::screen::attended_agent::mcp::{PROBE, TOOL, lent_under, says_lent};
+use crate::screen::attended_agent::mcp::{PROBE, TOOL, lent_under, listed_line, says_lent};
 use std::sync::atomic::AtomicBool;
 
 /// The first window of the program.
@@ -229,6 +229,52 @@ fn the_command_names_the_yes_that_the_window_is_lent_under_and_a_go_to_the_same_
     fx.go(THREAD, window_of(7));
     let second = named(&fx).expect("the window is lent again");
     assert_ne!(second, first, "a Go to the same window again is a yes of its own");
+}
+
+#[test]
+fn the_client_was_offered_the_tool_only_where_the_server_told_the_window_the_yes_that_the_thread_holds_now_and_a_stop_or_a_new_go_ends_it() {
+    let fx = fixture_over(Builds::of(vec![window_a(), window_b()]));
+    fx.thread(THREAD);
+    fx.station.select(Some(THREAD));
+    let lease = || crate::screen::attended::live().and_then(|open| open.controller().lease_of(THREAD));
+    let tell = |name: &str| fx.relay.answer(Some(IN_THREAD), &listed_line(name));
+
+    // Nothing is lent: whatever the server says, there is no yes that a client was offered the tool under.
+    let answered = tell("0123456789abcdef");
+    assert!(!says_lent(&answered), "{answered}");
+    assert!(!fx.station.offered_under(THREAD, "any"), "nothing is lent, nothing is noted");
+
+    fx.go(THREAD, window_of(7));
+    let first = lease().expect("the Thread holds a lease");
+    let yes = named(&fx).expect("the window is lent under a yes");
+    assert!(!fx.station.offered_under(THREAD, &first), "the window was lent and the client was not told to have the tool: it is not offered");
+
+    // A name that is no yes of this Thread's is nothing, and so is a word that is not the report.
+    tell("0123456789abcdef");
+    fx.relay.answer(Some(IN_THREAD), &serde_json::json!({ "v": 1, "listed": yes, "more": 1 }).to_string());
+    fx.relay.answer(Some(IN_THREAD), &serde_json::json!({ "v": 1, "listed": yes.to_uppercase().repeat(2) }).to_string());
+    assert!(!fx.station.offered_under(THREAD, &first), "a name that is not this yes is not noted");
+
+    // The yes by its own name is noted once, and the report is answered as the question whether a window is lent is: it reaches no adapter and no core.
+    let pressed = fx.screen.pressed().len();
+    let answered = tell(&yes);
+    assert!(says_lent(&answered), "{answered}");
+    assert!(fx.station.offered_under(THREAD, &first), "the client was offered the tool under the yes that the Thread holds");
+    assert_eq!(fx.screen.pressed().len(), pressed, "the report is no call of the agent's");
+
+    // The person stops: the Thread holds no yes, and then another yes is held. The first is of the first yes alone, and a report of it that comes late is nothing for the new one.
+    fx.press(ui::Intent::Stop);
+    fx.go(THREAD, window_of(7));
+    let second = lease().expect("the Thread holds another lease");
+    assert_ne!(second, first);
+    assert!(!fx.station.offered_under(THREAD, &second), "what was noted of the first yes says nothing of the second");
+    tell(&yes);
+    assert!(!fx.station.offered_under(THREAD, &second), "the first yes's name, told late, is not the second yes's");
+    let next = named(&fx).expect("the window is lent under a yes again");
+    assert_ne!(next, yes);
+    tell(&next);
+    assert!(fx.station.offered_under(THREAD, &second), "the second yes by its own name is noted");
+    assert!(!fx.station.offered_under(OTHER, &second), "and it is noted for this Thread alone");
 }
 
 #[test]

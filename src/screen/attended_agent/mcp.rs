@@ -99,6 +99,25 @@ pub(crate) fn says_a_host_key(arguments: &Value) -> bool {
     arguments.as_object().is_some_and(|said| said.keys().any(|key| HOST_KEYS.contains(&key.as_str())))
 }
 
+/// What a server of tools says to the window's process after it listed the tool for its client, under the yes that `name` names (`mark_of`). It says a key of the host's, as `PROBE` does, so that
+/// whatever does not read it refuses it whole and it reaches no adapter and no core, and it is no call of the agent's. It tells the window which yes the client was offered the tool under and nothing
+/// of what the client did with it.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) fn listed_line(name: &str) -> String {
+    json!({ "v": 1, "listed": name }).to_string()
+}
+
+/// The name of the yes that a line says the client was offered the tool under (`listed_line`), where `arguments` is that line and no other: the key of the host's and the one more, and a name that
+/// `mark_of` makes. Nothing else is read as the report.
+pub(crate) fn listed_of(arguments: &Value) -> Option<String> {
+    let said = arguments.as_object()?;
+    if said.len() != 2 || said.get("v") != Some(&json!(1)) {
+        return None;
+    }
+    let mark = said.get("listed")?.as_str()?;
+    (mark.len() == MARK_LEN && mark.bytes().all(|byte| byte.is_ascii_hexdigit())).then(|| mark.to_string())
+}
+
 /// The tool as an MCP server lists it. Its input holds only what the agent may say.
 pub(crate) fn tool() -> Value {
     json!({

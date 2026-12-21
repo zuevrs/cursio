@@ -31,6 +31,7 @@ pub mod hostile;
 #[cfg(feature = "gui")]
 pub mod keys;
 pub mod matrix;
+pub mod mcp_stand;
 pub mod mutate;
 pub mod odd;
 pub mod past;

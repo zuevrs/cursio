@@ -77,6 +77,13 @@ impl Lent for Held {
         if self.is_over() { Under::Unknown } else { under }
     }
 
+    fn client_listed(&self, under: &str) {
+        // As above: an endpoint that is over has no client that a list could have been given to, and tells the window nothing.
+        if !self.is_over() {
+            self.window.client_listed(under);
+        }
+    }
+
     fn call(&self, arguments: &Value, give_up: &AtomicBool) -> Result<Value, Lost> {
         if self.is_over() {
             return Err(Lost::NotSent(OVER_BEFORE.to_string()));

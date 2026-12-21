@@ -81,6 +81,9 @@ pub struct Station {
     stops: AtomicU64,
     /// The Thread's own dictation, which the microphone of every strip that this station opens asks for a talk (`bridge/mic.rs`).
     talks: Mutex<Option<Arc<dyn Talks>>>,
+    /// For each Thread, the lease (the id of its yes) under which the client of its agent last asked for the tool's list and was given the tool (`client_listed`). A lease's id is never made again, so
+    /// what is noted of one says nothing of the next.
+    listed: Mutex<HashMap<String, String>>,
 }
 
 /// What the policy asks of the screen: the Thread that is open in front of the person, and whether the window of the lease is in front too.
@@ -114,6 +117,7 @@ impl Station {
             serials: AtomicU64::new(0),
             stops: AtomicU64::new(0),
             talks: Mutex::new(None),
+            listed: Mutex::new(HashMap::new()),
         })
     }
 
@@ -205,6 +209,18 @@ impl Station {
             Some(live) => live.call(sender, arguments),
             None => closed(),
         }
+    }
+
+    /// The server of `thread`'s agent says that it listed the tool for its client, as the answer to the client's own list, under the yes that `name` names. It is noted only when that is the yes that the
+    /// Thread holds now (`lease` is the id of its lease, and the name is made of it): a name of a yes that went, or of another Thread's, is nothing. The note is of that lease alone.
+    pub fn client_listed(&self, thread: &str, name: &str, lease: Option<&str>) {
+        let Some(lease) = lease.filter(|lease| crate::screen::attended_agent::mcp::mark_of(lease) == name) else { return };
+        self.listed.locked().insert(thread.to_string(), lease.to_string());
+    }
+
+    /// Whether the client of `thread`'s agent was offered the tool under the lease `lease`, the one that the Thread holds now: it asked for the list and was given the tool under that very yes.
+    pub fn offered_under(&self, thread: &str, lease: &str) -> bool {
+        self.listed.locked().get(thread).is_some_and(|listed| listed == lease)
     }
 
     /// The picture that the agent of `thread` was handed in its last look has been written to it: the person's screen shows it (`ui::Event::Seen`) with where the window stood, as the platform says now,
@@ -464,6 +480,24 @@ static APP: OnceLock<Arc<Station>> = OnceLock::new();
 /// The app's station: none before the window made it, and none on a computer that has no adapter for its windows.
 pub fn the_app() -> Option<Arc<Station>> {
     APP.get().cloned()
+}
+
+/// Whether what is said to the agent of a Thread is to wait, because the window is lent to the Thread (`lent`) and the client of its agent has not been offered the tool under that very yes
+/// (`offered`, `Station::offered_under`). `door` is how the agent's card gives it its tools: only a program that the agent starts (`ToolsDoor::Stdio`) says that its list changed and so gives the client a
+/// reason to ask again, and a way to be told that it did. An address or a file gives neither, so there is nothing to wait for there, and the words go as they always did (the agent works the window by the
+/// command its briefing names where it has no tool). What the window cannot learn is not guessed from the list that the server could give: nothing is waited for by the clock either.
+pub fn tool_awaited(door: crate::vendors::ToolsDoor, lent: bool, offered: bool) -> bool {
+    lent && !offered && door == crate::vendors::ToolsDoor::Stdio
+}
+
+/// `tool_awaited` for the Thread `thread` whose agent is `who`, as the window stands now: the lease that the Thread holds, whether its client was offered the tool under it, and the card of the agent.
+/// A Thread that holds no lease, an agent that no card knows and an app with no station wait for nothing.
+pub fn awaits_its_tool(who: &str, thread: &str) -> bool {
+    let Some(agent) = crate::vendors::by_name(who) else { return false };
+    let Some(station) = the_app() else { return false };
+    let lease = crate::screen::attended::live().and_then(|live| live.controller().lease_of(thread));
+    let offered = lease.as_deref().is_some_and(|lease| station.offered_under(thread, lease));
+    tool_awaited(agent.spec().tools_door, lease.is_some(), offered)
 }
 
 /// How often the platform's word of the lease is taken in.

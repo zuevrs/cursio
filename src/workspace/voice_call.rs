@@ -93,7 +93,7 @@ impl Workspace {
             Some(assistant) => (assistant.name, String::new()),
             None => (agent_name, thread),
         };
-        Ok(Target { pane, binding, agent: agent_name, thread, computer, facts: chat.read(cx).voice_facts(cx) })
+        Ok(Target { pane, binding, agent: agent_name, thread, computer, facts: chat.read(cx).voice_facts_for(chat.entity_id().as_u64(), cx) })
     }
 
     /// What the conversation is told of the Thread it began with. A Thread that is gone, is no Thread any more, or is another agent now says no binding, and the conversation pauses.

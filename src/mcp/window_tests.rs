@@ -893,6 +893,27 @@ mod relayed {
     }
 
     #[test]
+    fn a_list_is_told_to_the_process_by_one_line_of_the_host_key_and_a_process_that_is_not_there_is_told_nothing() {
+        use crate::screen::attended_agent::mcp::{listed_line, listed_of};
+        let scratch = room("wlisted");
+        let folder = scratch.create();
+        let (there, absent) = (folder.join("t.sock"), folder.join("a.sock"));
+        let Some(heard) = listening(&there, |_| Some(host_key())) else { return };
+        let name = "0123456789abcdef";
+        window::Relayed::at(&there).client_listed(name);
+        window::Relayed::at(&absent).client_listed(name);
+        let lines = heard.lock().unwrap().clone();
+        assert_eq!(lines, [listed_line(name)], "one line to the process that listens: the host's key and the name of the yes, which is no call of the agent's");
+        let said: Value = serde_json::from_str(&lines[0]).expect("a line is JSON");
+        assert_eq!(listed_of(&said).as_deref(), Some(name));
+        assert!(crate::screen::attended_agent::mcp::says_a_host_key(&said), "it says the host's key, so that whatever does not read it refuses it whole and it is no call of the agent's");
+        // Only that line is a report: the key and one name that a yes has, and nothing else.
+        for not_a_report in [json!({"v": 1}), json!({"v": 2, "listed": name}), json!({"v": 1, "listed": "0123456789abcde"}), json!({"v": 1, "listed": "0123456789abcdeg"}), json!({"v": 1, "listed": 7}), json!({"v": 1, "listed": name, "op": "preview"}), json!("0123456789abcdef")] {
+            assert_eq!(listed_of(&not_a_report), None, "{not_a_report}");
+        }
+    }
+
+    #[test]
     fn a_process_that_cannot_name_the_yes_is_asked_for_no_call_and_what_it_answered_to_one_is_not_handed_over() {
         let scratch = room("wblind");
         let folder = scratch.create();

@@ -3672,6 +3672,17 @@ impl Server {
         !self.read_only && self.window.as_ref().is_some_and(|lent| lent.is_lent())
     }
 
+    /// The tool of the window was listed for the client of this server (`tools/list`), which asked for the list itself. The window's process is told which yes the window was lent under, so that it can say
+    /// that this client was offered the tool under that yes (`window::Lent::client_listed`): `before` is what the window named when the list began, and it is told only where the window names the same yes
+    /// still, so that a Stop and a new Go that fell in between do not make this the list of the new yes. A window that names none, or cannot say, is told nothing: no yes was offered.
+    fn told_the_window_of_the_list(&self, before: Option<window::Under>) {
+        let Some(lent) = &self.window else { return };
+        let (Some(window::Under::Named(first)), window::Under::Named(now)) = (before, lent.lent_under()) else { return };
+        if first == now {
+            lent.client_listed(&now);
+        }
+    }
+
     /// Whether what a client was last told of the tool of the window is no longer so: it was listed and a window is not lent now, or the other way round. False until a list was sent. It says it once,
     /// and the client is to ask for the list again (`notifications/tools/list_changed`).
     pub fn check_window_changed(&self) -> bool {
@@ -4017,10 +4028,12 @@ impl Server {
                     }
                     // The tool of a window is listed while one is lent to the Thread, asked of the window now; what a client is told is kept to tell it when that changes.
                     if self.window.is_some() {
+                        let under = self.window.as_ref().map(|lent| lent.lent_under());
                         let lent = self.window_listed();
                         *locked(&self.last_window) = Some(lent);
                         if lent {
                             list.push(window::listed());
+                            self.told_the_window_of_the_list(under);
                         }
                     }
                     reply(id, json!({ "tools": list }))

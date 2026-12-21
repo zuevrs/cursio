@@ -43,6 +43,8 @@ pub(crate) struct Stand {
     during: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// The yes of the person that the window is lent under, as the window's process names it: `Unnamed` until a test names one, as a process that names none.
     named: Mutex<Under>,
+    /// The yes that the server said it listed the tool under, once for each list that it gave its client (`Lent::client_listed`), in the order that it said them.
+    listed: Mutex<Vec<String>>,
 }
 
 impl std::fmt::Debug for Stand {
@@ -60,6 +62,7 @@ impl Stand {
             asked: Mutex::new(Vec::new()),
             during: Mutex::new(None),
             named: Mutex::new(Under::Unnamed),
+            listed: Mutex::new(Vec::new()),
         })
     }
 
@@ -81,6 +84,11 @@ impl Stand {
         self.asked.lock().unwrap().clone()
     }
 
+    /// The yes that each list of the tool that the server gave its client was told to the window under, in order.
+    pub(crate) fn listed(&self) -> Vec<String> {
+        self.listed.lock().unwrap().clone()
+    }
+
     /// `run` is done once, when the next call is said to the window and before it is answered.
     pub(crate) fn meanwhile(&self, run: impl FnOnce() + Send + 'static) {
         *self.during.lock().unwrap() = Some(Box::new(run));
@@ -100,6 +108,10 @@ impl Lent for Stand {
 
     fn lent_under(&self) -> Under {
         self.named.lock().unwrap().clone()
+    }
+
+    fn client_listed(&self, under: &str) {
+        self.listed.lock().unwrap().push(under.to_string());
     }
 
     fn call(&self, arguments: &Value, _give_up: &AtomicBool) -> Result<Value, Lost> {

@@ -9,7 +9,7 @@
 
 use super::station::Station;
 use crate::screen::attended::{self, Code};
-use crate::screen::attended_agent::mcp::says_a_host_key;
+use crate::screen::attended_agent::mcp::{listed_of, says_a_host_key};
 use missed::Missed;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -114,6 +114,15 @@ impl Relay {
         };
         let Ok(arguments @ Value::Object(_)) = serde_json::from_str::<Value>(line.trim()) else {
             return Answered::refusal(refused(Code::BadRequest, "a call is one JSON object: the arguments of the tool"));
+        };
+        // The server says that it listed the tool for its client (`Lent::client_listed`). It is noted for the yes that the Thread holds now, when the name is that yes's and no other, and for the sender that
+        // the connection names; the word is answered as the question whether a window is lent is, which is all that the server reads of it, and nothing of it is a call of the agent's.
+        let arguments = match listed_of(&arguments) {
+            Some(name) => {
+                self.station.client_listed(&thread, &name, grant_of(&thread).as_deref());
+                json!({ "v": 1 })
+            }
+            None => arguments,
         };
         // A server of tools asks whether a window is lent before it lists its tool and around each call (`attended_agent::mcp::PROBE`), and a call that says a word of the host's is refused whole:
         // neither is a call of the agent's, and what was missed waits for the agent's own next call, which would otherwise find it spent on an answer that nobody reads it from.

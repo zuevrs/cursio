@@ -100,6 +100,11 @@ pub trait Lent: Send + Sync + std::fmt::Debug {
         Under::Unnamed
     }
 
+    /// The server listed the tool for its client, as the answer to the client's own `tools/list`, while the window was lent under `under` (the name that the window's process gave the yes). The window's
+    /// process is told, so that it can say that this client was offered the tool under THIS yes and no other: it is the client's own list that is told, and no timer and no guess from what the server
+    /// could list makes it. It says nothing of what the client does with the list. Nothing is asked back and nothing is said again. A window that is stood in for by a test says nothing.
+    fn client_listed(&self, _under: &str) {}
+
     /// One call of the tool, answered as the window answers it (a tool's result), or why there is no answer. It is made once: a call that did not answer is not asked again here, for what it did
     /// is not known. `give_up` is set when the server stops waiting (the hold of the door is over, or the client took the call back): the call then ends at once and lets go of the connection, so
     /// that a window that carries the call out finds nobody to tell and keeps what it came to for the Thread's next answer, as it does for a program that was stopped.
@@ -289,6 +294,13 @@ impl Lent for Relayed {
         match relay_system::speak_until(&self.socket, tool::PROBE, ASK_WITHIN, &AtomicBool::new(false)) {
             Ok(answer) => Under::of_the_answer(&answer),
             Err(_) => Under::Unknown,
+        }
+    }
+
+    fn client_listed(&self, under: &str) {
+        // Where nothing listens there is no window to tell. What the process answers is the answer to the question whether a window is lent, and is read by nobody here.
+        if self.socket.exists() {
+            let _ = relay_system::speak_until(&self.socket, &tool::listed_line(under), ASK_WITHIN, &AtomicBool::new(false));
         }
     }
 
