@@ -1712,7 +1712,7 @@ impl Shell {
             welcome.update(cx, |welcome, cx| welcome.take_keyboard(window, cx));
             return;
         }
-        let theme = self.local().read(cx).theme;
+        let theme = self.theme_for_the_sheets(cx);
         self.local().update(cx, |workspace, cx| workspace.make_way_for_a_card(window, cx));
         let programs = self.config.agent_program.clone();
         let welcome = cx.new(|cx| WelcomeView::new(theme, programs, window, cx));
@@ -1820,7 +1820,7 @@ impl Shell {
             });
             return;
         }
-        let theme = self.local().read(cx).theme;
+        let theme = self.theme_for_the_sheets(cx);
         let found = crate::import::found();
         let view = cx.new(|cx| ImportView::new(found, theme, window, cx));
         view.update(cx, |view, cx| view.read_keys(crate::import::keys_found(), cx));
@@ -2456,16 +2456,17 @@ impl Shell {
                 sheet.update(cx, |sheet, cx| tell(sheet, theme, window, cx));
             }
         }
+        // The sheets over the first window wear the look that it keeps while the picker only tries one on it (`theme_for_the_sheets`).
         if let Some(welcome) = &self.welcome {
-            let theme = self.local().read(cx).theme;
+            let theme = self.theme_for_the_sheets(cx);
             welcome.update(cx, |welcome, cx| welcome.set_theme(theme, cx));
         }
         if let Some(import) = &self.import {
-            let theme = self.local().read(cx).theme;
+            let theme = self.theme_for_the_sheets(cx);
             import.update(cx, |import, cx| import.set_theme(theme, cx));
         }
         if let Some(help) = &self.help {
-            let theme = self.local().read(cx).theme;
+            let theme = self.theme_for_the_sheets(cx);
             help.view.update(cx, |view, cx| view.set_theme(theme, cx));
         }
         self.sync_theme_editor(cx);

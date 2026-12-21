@@ -53,7 +53,8 @@ impl Shell {
                 sheet.update(cx, |sheet, cx| tell(sheet, theme, cx));
             }
         }
-        let theme = self.local().read(cx).theme;
+        // The sheets over the first window wear the look that it keeps while the picker only tries one on it (`theme_for_the_sheets`).
+        let theme = self.theme_for_the_sheets(cx);
         if let Some(welcome) = &self.welcome {
             welcome.update(cx, |welcome, cx| welcome.set_theme(theme, cx));
         }

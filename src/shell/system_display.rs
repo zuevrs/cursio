@@ -56,11 +56,13 @@ impl Shell {
         if let Some(sheet) = &self.customize {
             sheet.update(cx, |sheet, cx| sheet.set_theme(theme, cx));
         }
+        // The sheets over the first window wear the look that it keeps while the picker only tries one on it (`theme_for_the_sheets`).
+        let sheets = self.theme_for_the_sheets(cx);
         if let Some(welcome) = &self.welcome {
-            welcome.update(cx, |welcome, cx| welcome.set_theme(theme, cx));
+            welcome.update(cx, |welcome, cx| welcome.set_theme(sheets, cx));
         }
         if let Some(import) = &self.import {
-            import.update(cx, |import, cx| import.set_theme(theme, cx));
+            import.update(cx, |import, cx| import.set_theme(sheets, cx));
         }
         self.refresh_rail(window, cx);
         cx.notify();

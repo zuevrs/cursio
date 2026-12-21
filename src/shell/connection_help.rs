@@ -33,7 +33,7 @@ impl Shell {
             (local.help_recipients(cx), local.help_loops(cx))
         };
         let sheet = Sheet::open(case, decision, &recipients, &loops, &Environment::here());
-        let theme = self.local().read(cx).theme;
+        let theme = self.theme_for_the_sheets(cx);
         let view = cx.new(|cx| HelpView::new(sheet, theme, window, cx));
         self._help_events = Some(cx.subscribe_in(&view, window, Self::on_help));
         self.help = Some(HelpOpen { view, source: source.clone(), pane });

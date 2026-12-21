@@ -135,36 +135,49 @@ impl Shell {
 
     /// A side, light or dark, was picked in a window (`WorkspaceEvent::Appearance`) and the windows of the list wear it now: what is dressed in the first window's colours turns with it, as it
     /// does when the system turns (`system_look_is`) or a file is taken up (`apply_config`), and nothing else would tell it. The settings, the sheet of Customize and the sheets over the first
-    /// window are dressed again (the settings say which look the window keeps), and the sheet that edits a look is drawn in what the side made of the colours it is trying. A window that still
-    /// wears the colours of the sheet (the side picked was the one it keeps) has nothing new to give them: they are put in the look when the sheet is put away.
+    /// window are dressed again, and the sheet that edits a look is drawn in what the side made of the colours it is trying. The side that is picked can be the one the first window keeps while its
+    /// picker is only trying a look of the other side, and the picker goes on: the settings window beside it and the sheets over it are then dressed in the look that is kept
+    /// (`theme_for_the_settings_window`, `theme_for_the_sheets`), since Esc puts back nothing on them. A window that still wears the colours of the sheet (the side picked was the one it
+    /// keeps) has nothing new to give them: they are put in the look when the sheet is put away.
     pub(super) fn follow_the_side_picked(&mut self, cx: &mut Context<Self>) {
-        let (theme, choice) = {
+        let (theme, beside, choice) = {
             let workspace = self.local().read(cx);
-            (workspace.theme, workspace.theme_choice())
+            (workspace.theme, workspace.theme_for_the_settings_window(), workspace.theme_choice())
         };
         if theme.scheme == edit::TRYING_ID {
             self.sync_theme_editor(cx);
             return;
         }
+        let sheets = self.theme_for_the_sheets(cx);
         let config = self.config.clone();
-        let tell = |settings: &mut SettingsView, cx: &mut Context<SettingsView>| {
+        let tell = |settings: &mut SettingsView, theme: crate::theme::Theme, cx: &mut Context<SettingsView>| {
             settings.set_theme(theme, cx);
             settings.show(&config, choice, cx);
         };
-        self.in_settings_window(cx, |settings, _, cx| tell(settings, cx));
+        self.in_settings_window(cx, |settings, _, cx| tell(settings, beside, cx));
         if let Some(sheet) = self.customize.clone() {
-            sheet.update(cx, |sheet, cx| tell(sheet, cx));
+            sheet.update(cx, |sheet, cx| tell(sheet, theme, cx));
         }
         if let Some(welcome) = &self.welcome {
-            welcome.update(cx, |welcome, cx| welcome.set_theme(theme, cx));
+            welcome.update(cx, |welcome, cx| welcome.set_theme(sheets, cx));
         }
         if let Some(import) = &self.import {
-            import.update(cx, |import, cx| import.set_theme(theme, cx));
+            import.update(cx, |import, cx| import.set_theme(sheets, cx));
         }
         if let Some(help) = &self.help {
-            help.view.update(cx, |view, cx| view.set_theme(theme, cx));
+            help.view.update(cx, |view, cx| view.set_theme(sheets, cx));
         }
         self.sync_theme_editor(cx);
+    }
+
+    /// The colours that the first screen, the import and the help are dressed in, when they are made and whenever something dresses them again (a side picked elsewhere, a file taken up, the
+    /// system turning): what the first window wears, except while the picker or the settings only try a look on it. The picker moves the window and nothing that is over it, so a look it only
+    /// tries is not put on them by something else, where Esc would leave it on them for good: they wear the look the window keeps, as the settings window beside it does
+    /// (`theme_for_the_settings_window`). The colours of the sheet that edits a look are the window's to preview, and these wear them as the window does: the sheet puts them back when it is
+    /// put away (`put_back_the_windows_in_the_colours_of_the_sheet`).
+    pub(super) fn theme_for_the_sheets(&self, cx: &App) -> crate::theme::Theme {
+        let workspace = self.local().read(cx);
+        if workspace.theme.scheme == edit::TRYING_ID { workspace.theme } else { workspace.kept_theme() }
     }
 
     /// The keyboard goes back to the place that had it when the sheet was opened, where the window can say that place is still there (a question of an agent that was waiting is not taken

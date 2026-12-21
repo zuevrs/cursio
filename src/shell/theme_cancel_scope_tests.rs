@@ -228,6 +228,11 @@ fn help_wears(cx: &mut TestAppContext, o: &Opened) -> &'static str {
     o.shell.read_with(cx, |shell, cx| shell.help.as_ref().expect("the help is open").view.read(cx).wears())
 }
 
+/// What the first screen, the import and the help wear, in that order: all three are open.
+fn the_sheets_wear(cx: &mut TestAppContext, o: &Opened) -> (&'static str, &'static str, &'static str) {
+    (welcome_wears(cx, o), import_wears(cx, o), help_wears(cx, o))
+}
+
 /// The window keeps `kept` and the sheet previews colours with `background`, which are of the side `side`: the person picks that side in the window of another computer, and the sheet is put
 /// away. Says what each window wore at each step, and what the sheet had of the colours meanwhile.
 fn side_picked_elsewhere_while_the_sheet_previews(cx: &mut TestAppContext, kept: &'static crate::theme::Scheme, background: &str, side: Appearance) {
@@ -1491,6 +1496,107 @@ fn the_system_turning_a_window_of_another_computer_while_the_picker_is_on_a_look
     tries_look_in(cx, &o, &first, None);
     assert_eq!(theme_of(cx, &first).scheme, "nord", "Esc puts the first window back in the look it keeps");
     assert_eq!(settings_wear(cx, &o), before.scheme, "which the settings window wears");
+}
+
+/// The settings, the first screen, the import and the help are open, and the picker is on a look of the light side in the first window, which keeps a dark look. The person picks dark in the window of
+/// another computer, the side that the first window keeps: its picker goes on, so the windows that are dressed again for the side wear the look that is kept and not what the picker only tries, and Esc leaves
+/// every one of them in it.
+#[gpui_kit::test]
+fn a_side_that_the_first_window_keeps_picked_in_another_window_while_its_picker_is_on_a_look_leaves_the_settings_and_the_sheets_in_the_kept_look_and_esc_leaves_them_there(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let o = opened(cx, nord());
+    reach(cx, &o, "far-one");
+    open_the_settings_window(cx, &o);
+    ask(cx, &o, |shell, window, cx| shell.open_welcome(window, cx));
+    ask(cx, &o, |shell, window, cx| shell.open_import(None, window, cx));
+    ask(cx, &o, |shell, window, cx| {
+        let source = shell.local();
+        shell.open_connection_help(&source, None, window, cx);
+    });
+    let (first, far) = (local(cx, &o), computer(cx, &o, 1));
+    let before = theme_of(cx, &first);
+    assert_eq!((before.scheme, before.appearance), ("nord", Appearance::Dark), "the first window keeps a dark look");
+    let light = schemes::default_for(Appearance::Light);
+    picker_on(cx, &o, &first, light.id);
+    assert_eq!(theme_of(cx, &first).scheme, light.id, "the picker is on a look of the light side");
+    picks_side(cx, o.handle, &far, Appearance::Dark);
+    assert_eq!(theme_of(cx, &first).scheme, light.id, "the side that the window keeps was picked: its picker goes on");
+    let kept = (before.scheme, before.scheme, before.scheme);
+    assert_eq!(settings_wear(cx, &o), before.scheme, "the settings window wears none of what is only tried");
+    assert_eq!(the_sheets_wear(cx, &o), kept, "and neither do the sheets over the first window");
+    tries_look_in(cx, &o, &first, None);
+    assert_eq!(theme_of(cx, &first).scheme, before.scheme, "Esc puts the first window back in the look it keeps");
+    assert_eq!(settings_wear(cx, &o), before.scheme, "which the settings window wears already");
+    assert_eq!(the_sheets_wear(cx, &o), kept, "and so do the sheets");
+}
+
+/// The first screen, the import and the help are open and the picker is on a look in the first window: a setting is changed and the file is taken up. They are dressed again in the look that is kept and
+/// not in what the picker only tries, and Esc puts the first window back in that look.
+#[gpui_kit::test]
+fn a_setting_changed_while_the_picker_is_on_a_look_dresses_the_open_sheets_in_the_kept_look_and_esc_leaves_them_in_it(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    ask(cx, &o, |shell, window, cx| shell.open_welcome(window, cx));
+    ask(cx, &o, |shell, window, cx| shell.open_import(None, window, cx));
+    ask(cx, &o, |shell, window, cx| {
+        let source = shell.local();
+        shell.open_connection_help(&source, None, window, cx);
+    });
+    let first = local(cx, &o);
+    let before = theme_of(cx, &first);
+    picker_on(cx, &o, &first, "dracula");
+    assert_eq!(theme_of(cx, &first).scheme, "dracula", "the window wears the look that the picker is on");
+    let config = Config { text_contrast: crate::config::TextContrast::Higher, ..Config::default() };
+    ask(cx, &o, |shell, window, cx| shell.apply_config(config, window, cx));
+    assert_eq!(theme_of(cx, &first).scheme, "dracula", "the picker is still on its look: the file taken up does not end it");
+    let kept = (before.scheme, before.scheme, before.scheme);
+    assert_eq!(the_sheets_wear(cx, &o), kept, "the sheets wear none of what is only tried");
+    tries_look_in(cx, &o, &first, None);
+    assert_eq!(theme_of(cx, &first).scheme, before.scheme, "Esc puts the first window back in the look it keeps");
+    assert_eq!(the_sheets_wear(cx, &o), kept, "and they are in it already");
+}
+
+/// The system turns while the first screen and the import are open and the picker is on a look in the first window, which has a look picked by hand: only the window of another computer turns. The sheets over
+/// the first window, dressed again because a window turned, wear the look that is kept and not what the picker only tries, and Esc leaves them in it.
+#[gpui_kit::test]
+fn the_system_turning_a_window_of_another_computer_while_the_picker_is_on_a_look_leaves_the_open_sheets_in_the_kept_look(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let o = opened_with(cx, nord(), Config { theme: ThemeChoice::Auto, ..Config::default() });
+    reach(cx, &o, "far-one");
+    let (first, far) = (local(cx, &o), computer(cx, &o, 1));
+    ask(cx, &o, |shell, window, cx| shell.local().update(cx, |ws, cx| ws.choose_theme(ThemeChoice::from_word("nord"), window, cx)));
+    ask(cx, &o, |shell, window, cx| shell.open_welcome(window, cx));
+    ask(cx, &o, |shell, window, cx| shell.open_import(None, window, cx));
+    let before = theme_of(cx, &first);
+    assert_eq!(before.scheme, "nord", "the first window has a look picked by hand and does not follow the system");
+    picker_on(cx, &o, &first, "dracula");
+    ask(cx, &o, |shell, window, cx| shell.system_look_is(Appearance::Light, window, cx));
+    assert_eq!(theme_of(cx, &far).scheme, schemes::default_for(Appearance::Light).id, "the window of the other computer turns with the system");
+    assert_eq!(theme_of(cx, &first).scheme, "dracula", "the picker's look stays on the first window");
+    assert_eq!((welcome_wears(cx, &o), import_wears(cx, &o)), (before.scheme, before.scheme), "the sheets, dressed again because a window turned, wear none of what is only tried");
+    tries_look_in(cx, &o, &first, None);
+    assert_eq!(theme_of(cx, &first).scheme, before.scheme, "Esc puts the first window back in the look it keeps");
+    assert_eq!((welcome_wears(cx, &o), import_wears(cx, &o)), (before.scheme, before.scheme), "and they are in it already");
+}
+
+/// The first screen, the import and the help are opened while the picker is on a look in the first window: they are made in the look that is kept, as the settings window is, and Esc leaves them in it.
+#[gpui_kit::test]
+fn the_first_screen_the_import_and_the_help_opened_while_the_picker_is_on_a_look_are_made_in_the_kept_look_and_esc_leaves_them_in_it(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    let first = local(cx, &o);
+    let before = theme_of(cx, &first);
+    picker_on(cx, &o, &first, "dracula");
+    assert_eq!(theme_of(cx, &first).scheme, "dracula", "the window wears the look that the picker is on");
+    ask(cx, &o, |shell, window, cx| shell.open_welcome(window, cx));
+    ask(cx, &o, |shell, window, cx| shell.open_import(None, window, cx));
+    ask(cx, &o, |shell, window, cx| {
+        let source = shell.local();
+        shell.open_connection_help(&source, None, window, cx);
+    });
+    let kept = (before.scheme, before.scheme, before.scheme);
+    assert_eq!(the_sheets_wear(cx, &o), kept, "they are made in the look that is kept and not in what is only tried");
+    tries_look_in(cx, &o, &first, None);
+    assert_eq!(theme_of(cx, &first).scheme, before.scheme, "Esc puts the first window back in the look it keeps");
+    assert_eq!(the_sheets_wear(cx, &o), kept, "and they are in it already");
 }
 
 /// What the hold is for: a window that looks at colours and has let go of the library, as every window did before there was a hold, loses the menus, the fields and the warnings of its look to the window beside it
