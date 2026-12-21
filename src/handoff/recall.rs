@@ -175,6 +175,16 @@ pub struct Picked {
     helper: Option<Helper>,
 }
 
+/// Why no rule and no note goes along, where none does and the keeper could be read. The card says it in words of its own, for a card with nothing under the parts would not say whether the records were
+/// looked at; the brief says it by carrying none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Absent {
+    /// Nothing that applies to this work was written down.
+    NotWritten,
+    /// Notes were written down and the person left every one of them out of this hand-off. There is no rule among them: a rule is never left out.
+    LeftOut,
+}
+
 /// The words of a record on one line: control characters are not words, and a line break is a space, so that a record can never begin a heading of the brief or end the list that it stands in.
 fn one_line(text: &str) -> String {
     let clean = crate::report::redact(text);
@@ -270,6 +280,15 @@ impl Picked {
     /// The assistant that the records are for, where the keeper bound them to one (a Project with more than one assistant of its own, and a Thread that is one's).
     pub fn helper(&self) -> Option<&Helper> {
         self.helper.as_ref()
+    }
+
+    /// Why nothing that was written down goes along, where nothing does: none where a rule or a note goes along, and none where the keeper could not be read (the card holds the switch back and says why).
+    /// Where this says something, no brief carries a record: the full brief says `NONE_RECORDED` in the place of its decisions, and the leaner ones have no place for them.
+    pub fn absent(&self) -> Option<Absent> {
+        if self.unread.is_some() || self.rows.iter().any(|row| row.carried) {
+            return None;
+        }
+        Some(if self.rows.is_empty() { Absent::NotWritten } else { Absent::LeftOut })
     }
 
     /// The words that go into the brief: constraints and memories apart, each a line, and nothing of where they came from. None where nothing goes along.

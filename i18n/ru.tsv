@@ -11865,6 +11865,8 @@ What was written down for this work cannot be used ({why}), so nothing is sent: 
 What was written down for this work does not fit whole in the brief, so nothing is sent. A rule is never cut.	Записанное для этой работы целиком не помещается в сводку, поэтому ничего не отправляется. Правило никогда не обрезается.
 Nothing was written down for {who} in this Project, so no rule or note goes along. What another assistant kept is not told in its place.	Для {who} в этом проекте ничего не записано, поэтому ни правила, ни заметки не передаются. Записанное другим ассистентом вместо него не передаётся.
 The rules and notes listed here were written down for {who} in this Project. What another assistant kept is not told in its place.	Правила и заметки из списка записаны для {who} в этом проекте. Записанное другим ассистентом вместо него не передаётся.
+Nothing was written down for this work, so no rule or note goes along.	Для этой работы ничего не записано, поэтому ни правила, ни заметки не передаются.
+Every note written down for this work is left out of this switch, and there is no rule, so nothing goes along.	Все заметки, записанные для этой работы, исключены из этого переключения, а правил нет, поэтому ничего не передаётся.
 Where it was said is not there any more: {title}. The words still go along as they were written.	Места, где это было сказано, больше нет: {title}. Слова всё равно передаются так, как были записаны.
 You can leave it out of this switch only. It stays kept.	Исключить можно только из этого переключения: запись при этом сохраняется.
 always goes along	всегда передаётся

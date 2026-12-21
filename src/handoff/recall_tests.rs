@@ -10,6 +10,8 @@ use crate::assistants::id::ProjectId;
 use std::collections::BTreeSet;
 use std::path::Path;
 
+mod preview_packet;
+
 const PATCH: &str = "diff --git a/src/login.rs b/src/login.rs\n--- a/src/login.rs\n+++ b/src/login.rs\n@@ -1,2 +1,3 @@\n fn login() {}\n-old\n+new\n";
 
 /// A keeper that says what it was given whatever it is asked: it is not trusted to have kept to the question.

@@ -155,6 +155,17 @@ pub(crate) fn blocked_words(blocked: &Blocked) -> String {
     }
 }
 
+/// Where no rule and no note goes along, the card says so, as the brief does by carrying none (`recall::Picked::absent`): nothing was written down for this work, or what was written down is notes and the
+/// person left out every one of them. A card with nothing under the parts would not say whether the records were looked at. Nothing is said where a rule or a note goes along, where the keeper could not
+/// be read (the card says why it holds the switch back) and where `whose_words` already says it for the assistant that the records are for.
+fn none_words(payload: &Payload) -> Option<String> {
+    match payload.recall.absent()? {
+        recall::Absent::NotWritten if payload.recall.helper().is_some() => None,
+        recall::Absent::NotWritten => Some(tr!("Nothing was written down for this work, so no rule or note goes along.").to_string()),
+        recall::Absent::LeftOut => Some(tr!("Every note written down for this work is left out of this switch, and there is no rule, so nothing goes along.").to_string()),
+    }
+}
+
 /// Whose the rules and notes under the parts are, where the keeper bound them to one of the assistants that the Project has of its own (the Thread is that one's): its name and what it is for, and, where no
 /// record stands, that none is written down for it, for a card with nothing under the parts would not say whether the notes were looked at. What another assistant kept is never among them, and the card says
 /// so. None where they were not bound to one (a Project with one assistant of its own, or none): the card says nothing of whose they are then, as it never did.
@@ -388,6 +399,7 @@ impl ChatView {
                 }
                 said.push(route_words(&payload));
                 said.extend(whose_words(&payload));
+                said.extend(none_words(&payload));
                 if payload.cut || payload.rows.iter().any(|row| matches!(row.standing, Standing::Cut { .. })) {
                     said.push(tr_f!("The brief is kept to {limit} letters, so what does not fit is cut, the least important first.", limit = payload.limit));
                 }
@@ -759,6 +771,14 @@ impl ChatView {
     pub(crate) fn handoff_card_whose(&self) -> Option<String> {
         match &self.handoff.preview.as_ref()?.what {
             What::Brief(payload) => whose_words(payload),
+            What::Nothing => None,
+        }
+    }
+
+    /// What the card says where no rule and no note goes along: none where something does, where the records could not be read and where `handoff_card_whose` says it.
+    pub(crate) fn handoff_card_none(&self) -> Option<String> {
+        match &self.handoff.preview.as_ref()?.what {
+            What::Brief(payload) => none_words(payload),
             What::Nothing => None,
         }
     }
