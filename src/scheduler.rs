@@ -1542,7 +1542,7 @@ impl Host for Live {
         let digests: Vec<Option<crate::sessions::Digest>> = seats
             .iter()
             .map(|seat| {
-                let (session, cwd) = self.said.of(seat).filter(|_| seat.machine.as_deref().unwrap_or_default().is_empty())?;
+                let (session, cwd) = self.said.of(seat)?;
                 crate::sessions::digest(&crate::sessions::past_here(product, Path::new(cwd.unwrap_or_default()), session)?)
             })
             .collect();

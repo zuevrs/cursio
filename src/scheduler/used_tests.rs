@@ -62,6 +62,21 @@ fn the_session_that_the_pane_of_a_kept_seat_says_is_noted_and_found_by_the_name_
 }
 
 #[test]
+fn a_remote_seat_with_the_same_number_and_name_cannot_read_or_release_a_local_session() {
+    let mut held = Held::default();
+    held.bind("", 5, "nightly-3/run", SERVER);
+    let mut said = Said::default();
+    said.note(SERVER, &[pane(5, "nightly-3/run", Some("sess-a"), None)], &held);
+    let remote = Seat { machine: Some("box".into()), ..seat(5, "nightly-3/run") };
+    assert_eq!(said.of(&remote), None);
+    said.release(&remote);
+    let local = Seat { machine: Some(String::new()), ..seat(5, "nightly-3/run") };
+    assert_eq!(said.of(&local), Some(("sess-a", None)));
+    said.release(&local);
+    assert_eq!(said.len(), 0);
+}
+
+#[test]
 fn a_pane_that_is_not_shown_to_be_a_seat_of_that_server_is_not_noted() {
     let mut held = Held::default();
     held.bind("", 5, "nightly-3/run", SERVER);

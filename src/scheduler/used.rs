@@ -56,13 +56,17 @@ impl Said {
 
     /// The session that the pane of `seat` last said it was in, and the folder it was in: what is noted for that seat by its name, and for no other pane that has the number now.
     pub(super) fn of(&self, seat: &Seat) -> Option<(&str, Option<&str>)> {
+        // Pane numbers and run names can coincide on different computers. Only local panes were noted.
+        if seat.machine.as_deref().is_some_and(|machine| !machine.is_empty()) {
+            return None;
+        }
         let heard = self.panes.get(&seat.pane)?;
         (heard.name == seat.name).then_some((heard.session.as_str(), heard.cwd.as_deref()))
     }
 
     /// Lets go of the note of a seat whose run is over and has been told of.
     pub(super) fn release(&mut self, seat: &Seat) {
-        if self.panes.get(&seat.pane).is_some_and(|heard| heard.name == seat.name) {
+        if self.of(seat).is_some() {
             self.panes.remove(&seat.pane);
         }
     }
