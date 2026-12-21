@@ -26,6 +26,10 @@ use crate::testkit::steps::settle;
 use gpui_kit::WindowOptions;
 use std::sync::mpsc::Receiver;
 
+// What goes along with the draft, and the words selected in it, when the plugin of the list goes under a rewrite of those words.
+#[path = "plugin_list_attached_window_tests.rs"]
+mod attached;
+
 /// The Thread of the second window.
 const LEFT: PaneId = 9861;
 

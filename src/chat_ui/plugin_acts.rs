@@ -604,6 +604,13 @@ impl ChatView {
         self.begin_message_act(line, ix, excerpt, cx);
     }
 
+    /// What a test does where a hand picks the rewrite `line` in the menu of the field, for the words that are selected in the draft or for all of it: the plugin is asked as the menu asks it
+    /// (`begin_draft_act`), and the window hears of it as `ChatEvent::PluginAct`.
+    #[cfg(test)]
+    pub(crate) fn plugin_act_pick_draft(&mut self, line: &ActLine, cx: &mut Context<Self>) {
+        self.begin_draft_act(line, cx);
+    }
+
     /// Whether the asking that waits or the card of what a plugin made stands over the field: the bar over selected words gives its place to it, for the card stands on the same edge of the field and is
     /// about the very words that are selected.
     pub(super) fn plugin_card_stands(&self) -> bool {
