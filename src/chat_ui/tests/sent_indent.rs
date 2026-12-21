@@ -34,6 +34,21 @@ fn a_message_that_begins_with_a_mark_that_an_agent_reads_as_its_own_command_goes
 }
 
 #[test]
+fn the_words_of_a_reply_to_several_threads_are_said_as_the_typed_way_says_them() {
+    // (what the sheet's text area held, what each Thread is told): an example with a quote and a fence keeps the indent of its first line, and a mark of the agent's own screen goes without it.
+    let table = [
+        ("\n\n    status: done\n    > the old format\n\n    ```\n    ok\n    ```\n", "    status: done\n    > the old format\n\n    ```\n    ok\n    ```"),
+        ("  - one\n  - two  \n", "  - one\n  - two"),
+        ("  plain words  ", "  plain words"),
+        ("  /model", "/model"),
+        ("   ", ""),
+    ];
+    for (typed, told) in table {
+        assert_eq!(crate::chat_ui::reply_as_said(typed), told, "{typed:?}");
+    }
+}
+
+#[test]
 fn an_indent_that_is_not_made_of_spaces_and_tabs_is_not_kept() {
     assert_eq!(with_indent("\u{a0}\u{a0}words"), "words", "a non-breaking space is no indent");
     assert_eq!(with_indent("\u{3000}words"), "words");

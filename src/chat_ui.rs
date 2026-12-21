@@ -634,7 +634,7 @@ mod voice_call;
 pub(crate) use voice_call::voice_agent_of;
 // What one reply that was written for several Threads asks of this Thread, and the one way it is handed over (`reply_group`, `workspace/reply_sheet.rs`).
 mod reply_say;
-pub(crate) use reply_say::{reply_file, Handover as ReplyHandover};
+pub(crate) use reply_say::{reply_as_said, reply_file, Handover as ReplyHandover};
 #[cfg(test)]
 pub(crate) use voice_call::{forget_spoken, spoken};
 // The way that the wave begins a conversation in follows a choice at once (`render::call_way_chosen`): the window tells it when the settings change, and a test of the window reads the way that a press would begin in.

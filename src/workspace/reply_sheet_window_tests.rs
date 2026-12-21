@@ -29,6 +29,10 @@ mod far_workers;
 #[path = "reply_sheet_restore_window_tests.rs"]
 mod restore;
 
+// A reply that is an example of a format (an indent, a quote, a fence), sent from a Manager to its helpers: each is told it as it was written, and the one that refused it is told the same words again.
+#[path = "reply_sheet_format_window_tests.rs"]
+mod example;
+
 /// A Thread of a window: the tab that holds it, its pane, its agent, its folder and the name of its conversation.
 #[derive(Clone, Copy)]
 struct Spec {

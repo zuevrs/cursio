@@ -118,6 +118,19 @@ fn workers_on_other_computers_are_listed_unticked_and_only_the_ones_the_person_t
 }
 
 #[gpui_kit::test]
+fn the_indent_of_the_first_line_stays_for_the_thread_of_this_window_and_a_worker_on_another_computer_is_told_the_words_as_it_always_was(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let sim = computers();
+    let opened = manager_of(cx, &sim, vec![helper("a-1", "box", 12, "api")]);
+    open_for_helpers(cx, &opened, MANAGER);
+    press_row(cx, &opened, 1);
+    write(cx, &opened, "\n    status: done\n    > quoted\n\n");
+    send(cx, &opened);
+    assert_eq!(said(), [("s-alpha".to_string(), "    status: done\n    > quoted".to_string())], "a Thread of this window keeps the indent of the first line, as every other way of saying words does");
+    assert_eq!(typed(&sim, "box"), [(12, "status: done\n    > quoted".to_string())], "the worker on another Computer is told the words as before: without the blank lines and the spaces round them");
+}
+
+#[gpui_kit::test]
 fn a_worker_whose_pane_number_is_that_of_a_thread_of_this_window_is_a_row_of_its_own_and_never_that_thread(cx: &mut TestAppContext) {
     let _link = crate::terminal::pretend_link_up();
     let sim = computers();

@@ -39,6 +39,13 @@ pub(crate) struct Handover<'a> {
     pub replaces: Option<&'a str>,
 }
 
+/// The words of a reply as a Thread is told them: as the typed way says them, less the blank lines and the spaces round them and with the indent of the first line kept (`view_draft::with_indent`). `trim`
+/// took that indent off the first line and left it on the others, so an example that was pasted in from the middle of a file (a block of YAML, a function, a diff) reached the Thread with its first line out
+/// of line with the rest, which no other way of saying words does. The sheet keeps its words this way, so a try again and a sheet that comes back for the Threads that did not get them say them as they went.
+pub(crate) fn reply_as_said(typed: &str) -> String {
+    super::view_draft::with_indent(typed)
+}
+
 /// The name of a file without the folders before it.
 fn name_of(path: &str) -> String {
     std::path::Path::new(path).file_name().map_or_else(|| path.to_string(), |name| name.to_string_lossy().into_owned())
@@ -217,7 +224,8 @@ impl ChatView {
             Delivery::Queue => Way::Queue,
             Delivery::Steer => Way::Steer,
         };
-        let words = hand.words.trim().to_string();
+        // The gates above read the words alone; what goes on keeps the indent of its first line (`reply_as_said`), and the book, the line and a steer into a turn all hold these same words.
+        let words = reply_as_said(hand.words);
         let files: Vec<String> = hand.files.iter().map(|file| file.path.clone()).collect();
         // Into a turn that is at work a message goes as the field's own steer does: told as one that waits at the end of the strip, and then taken in at the place it has there.
         let steer_at = (way == Way::Steer).then(|| (self.terminal.read(cx).chat().map_or(0, waiting_at_end), words.clone()));

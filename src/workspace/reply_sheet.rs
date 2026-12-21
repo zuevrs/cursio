@@ -17,7 +17,9 @@
 //! cannot take a reply is listed with its reason and cannot be ticked.
 //!
 //! WHAT SENDING DOES: the words are read once, and each ticked Thread is asked in its own turn to take them (`ChatView::say_in_reply`), which checks again, at that moment, that it is the Thread that
-//! was listed and that it can take them. A refusal of one never stops the others. The reply never goes twice: a second press (a key held, a double click) finds it sent.
+//! was listed and that it can take them. A refusal of one never stops the others. The reply never goes twice: a second press (a key held, a double click) finds it sent. The words go as every other way of saying
+//! words sends them (`reply_as_said`): less the blank lines and the spaces round them, with the indent of the first line kept, so an example that was pasted in from the middle of a file reaches each Thread with its
+//! lines in line. A try again and the words that come back for the Threads that did not get them are these same words.
 //!
 //! WHAT IT SAYS AFTERWARDS, for each row on its own: `Sending`, `Queued` (the Thread has it behind the turn that is at work), `Received`, `Not sent` (known not to have arrived, and why), `May not have
 //! arrived` (the line broke before it was known), and `Left out`. It follows the Thread's own book of what it said (`terminal::sends`), so what the Thread's card over its field says and what the sheet says
@@ -35,7 +37,7 @@
 
 use super::*;
 use crate::chat::filed_rows::RowId;
-use crate::chat_ui::{reply_file, ReplyHandover};
+use crate::chat_ui::{reply_as_said, reply_file, ReplyHandover};
 use crate::controls::{self, FieldState};
 use crate::design::{self, card as anatomy, Tone};
 use crate::dispatch::drive::Computers;
@@ -649,7 +651,8 @@ impl Workspace {
                 return;
             }
         };
-        sheet.words_sent = typed.trim().to_string();
+        // The words are kept as the Threads are told them (`reply_as_said`: the indent of the first line stays), for another try and for the sheet that comes back for the Threads that did not get them.
+        sheet.words_sent = reply_as_said(&typed);
         sheet.files_sent = sheet.files.iter().map(|held| held.file.clone()).collect();
         sheet.note = None;
         self.reply_hand_all(rows, cx);
@@ -686,7 +689,8 @@ impl Workspace {
             }
             return;
         };
-        let words = sheet.words_sent.clone();
+        // A worker on another Computer is told the words as it always was, with the blank lines and spaces round them gone: the indent that a Thread of this window keeps on the first line is not carried there.
+        let words = sheet.words_sent.trim().to_string();
         // The answers come back by place in this list, and a sheet that is left and opened again has the same places: they come back with the number of the list that was told.
         let number = sheet.group.number();
         let mut jobs: Vec<reply_far::Job> = Vec::new();

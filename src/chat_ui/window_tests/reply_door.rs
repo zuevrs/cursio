@@ -93,6 +93,23 @@ fn a_reply_goes_to_the_agent_alone_and_leaves_the_draft_the_files_and_the_held_w
 }
 
 #[gpui_kit::test]
+fn a_reply_that_begins_with_an_indent_goes_to_the_agent_and_the_book_with_it_and_without_the_blank_lines_round_it(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let (_guard, _handle, terminal, view) = chat_window(cx, true, vec![hello("Codex", "reply-indent")]);
+    forget_told();
+    // An example that was pasted in from the middle of a file: its lines are indented, one of them is a quote, and blank lines stand round it.
+    let sent = reply(cx, &view, "\n    - one\n      > quoted\n\n    - two\n\n");
+    assert!(matches!(sent, Ok((_, Way::Turn))), "{sent:?}");
+    let told = "    - one\n      > quoted\n\n    - two";
+    match &said_so()[..] {
+        [Input::Say { text, .. }] => assert_eq!(text, told, "the first line keeps its four spaces, as it does in every other way of saying words"),
+        other => panic!("the agent was told one message: {other:?}"),
+    }
+    let book = terminal.read_with(cx, |terminal, _| terminal.sends().records());
+    assert_eq!(book.iter().map(|record| (record.origin, record.words.as_str())).collect::<Vec<_>>(), [(Origin::Reply, told)], "the book of the Thread holds the same words, for the card that offers them again");
+}
+
+#[gpui_kit::test]
 fn the_files_of_a_reply_are_the_ones_it_was_given_as_they_were_when_they_were_added(cx: &mut TestAppContext) {
     let _link = crate::terminal::pretend_link_up();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex", "reply-files")]);
