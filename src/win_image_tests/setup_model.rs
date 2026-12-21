@@ -186,6 +186,11 @@ impl Machine {
         self.held.insert(key(path));
     }
 
+    /// The program lets go of a file that it held: it is written and deleted again.
+    pub(super) fn release(&mut self, path: &str) {
+        self.held.remove(&key(path));
+    }
+
     /// A file taken away; nothing is done to one that a program holds, and that says false.
     pub(super) fn delete(&mut self, path: &str) -> bool {
         if self.held.contains(&key(path)) {
@@ -804,7 +809,8 @@ pub(super) fn leaving(pc: &Machine, root: &str) -> Leaving {
     uninstall_pc::leaving(Some(Path::new(root)), &entries)
 }
 
-/// The build that a pointer of the install in `app` names, and none where it names none that is there: `win_install::Install::current` and `previous`, read in the model.
+/// The build that a pointer of the install in `app` names, and none where it names none that is there: `win_install::Install::current`, read in the model, and the first line of `previous` (what an older build
+/// of Cursio reads; the second line, which the window reads where a cut left both pointers on the build that is current, is read by `win_install::Install::previous`, as the tests of the way back ask it).
 pub(super) fn named_by(pc: &Machine, app: &str, pointer: &str) -> Option<String> {
     let version = win_install::read_pointer(pc.bytes(&format!(r"{app}\{pointer}"))?)?;
     pc.has(&format!(r"{app}\{version}\{EXE}")).then_some(version)

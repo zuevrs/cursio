@@ -2,7 +2,7 @@
 //! is held here as text because Inno Setup's compiler (`ISCC.exe`) is on no computer that runs these tests: that it compiles is owed to one that has it.
 
 use super::{STUB, read, unix};
-use crate::win_install::{CURRENT, LAUNCHER, PREVIOUS, pointer_text};
+use crate::win_install::{CURRENT, LAUNCHER, PREVIOUS, pointer_text, way_back_text};
 use crate::testkit::win_install::UNDER_LOCAL;
 
 const SCRIPT: &str = "release/windows/cursio.iss";
@@ -129,6 +129,10 @@ fn a_second_setup_keeps_what_was_current_as_previous_in_the_way_win_install_writ
     assert!(text.contains(&format!("LoadStringsFromFile(ExpandConstant('{{app}}\\{CURRENT}')")));
     assert!(text.contains(&format!("SaveStringToFile(ExpandConstant('{{app}}\\{PREVIOUS}'), Old + #13#10, False)")), "the build and a line end of Windows, as pointer_text has it");
     assert_eq!(pointer_text("0.1.0-alpha.1").as_deref(), Some("0.1.0-alpha.1\r\n"));
+    // Where `previous` named a build before, that build goes on a second line of the same write, as `way_back_text` has it, so that a kill between this write and the write of the pointer leaves the way back
+    // (the first line, which every reader of the pointer reads, is the same).
+    assert!(text.contains(&format!("SaveStringToFile(ExpandConstant('{{app}}\\{PREVIOUS}'), Old + #13#10 + Older + #13#10, False)")));
+    assert_eq!(way_back_text("0.1.0-alpha.2", Some("0.1.0-alpha.1")).as_deref(), Some("0.1.0-alpha.2\r\n0.1.0-alpha.1\r\n"));
     // It is kept right before the pointer is replaced (the pointer is still the old one then), and not at the start of the setup: a setup that stops before its last file would leave `previous` and
     // `current` naming one build, and the window would be told that no earlier build is kept (`setup_model_tests` cuts a setup off at every step and asks the program's own rule). The PATH is after
     // (the folder is there).

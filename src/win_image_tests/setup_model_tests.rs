@@ -44,6 +44,12 @@ fn setup(pc: &mut Machine, version: &str) {
     assert_eq!(ended, Ended::Whole);
 }
 
+/// A setup of `version` run whole over the PC, with the uninstaller written at `when`.
+fn setup_with(pc: &mut Machine, version: &str, when: Uninstaller) {
+    let iss = iss(version);
+    assert_eq!(setup_of(&iss, pc, when, false).run(pc, None), Ended::Whole);
+}
+
 /// What a build says to `--resume-formats`, as a line: the version of its folder (a program that is bytes is never run).
 fn ask(program: &Path) -> Result<String, String> {
     let folder = program.parent().and_then(Path::file_name).and_then(std::ffi::OsStr::to_str).unwrap_or_default();
@@ -268,22 +274,38 @@ fn cut_upgrade(text: &str, when: Uninstaller, apart: bool) -> Vec<String> {
 }
 
 /// A kill can come after each step of a setup, and in none of them may what ran stop running, the way back be lost, or a setup that is run again end somewhere else than a whole one does. (The
-/// uninstaller is written after the registry rows or at the start: the manual does not say which, so both are told.)
+/// uninstaller is written after the registry rows or at the start: the manual does not say which, so both are told. A kill can also come between the call that keeps the way back and the write of the pointer
+/// that follows it, which is a place of its own where the calls are told apart from the files: `apart`.) The run with the calls apart was a pin of the one place that lost the way back; the script
+/// keeps the build that `previous` named on a second line now, so that place leaves the way back too, and what is asked of it is what is asked of every place.
 #[test]
 fn an_upgrade_that_is_cut_off_at_any_step_leaves_the_build_that_ran_and_the_way_back_and_run_again_ends_where_a_whole_one_does() {
     for when in [Uninstaller::AfterRegistry, Uninstaller::First] {
-        let wrong = cut_upgrade(&script(), when, false);
-        assert!(wrong.is_empty(), "{when:?}:\n{}", wrong.join("\n"));
+        for apart in [false, true] {
+            let wrong = cut_upgrade(&script(), when, apart);
+            assert!(wrong.is_empty(), "{when:?}, calls apart: {apart}:\n{}", wrong.join("\n"));
+        }
     }
 }
 
+/// The script as it was before the build that `previous` named was kept on a second line: `KeepPrevious` wrote only the build that was current, which a kill between that write and the write of the
+/// pointer leaves as the one that is current, with no way back.
+fn with_the_one_line_way_back(text: &str) -> String {
+    let two = "  if Older = '' then\n    SaveStringToFile(ExpandConstant('{app}\\previous'), Old + #13#10, False)\n  else\n    SaveStringToFile(ExpandConstant('{app}\\previous'), Old + #13#10 + Older + #13#10, False);\n";
+    let one = "  SaveStringToFile(ExpandConstant('{app}\\previous'), Old + #13#10, False);\n";
+    let old = text.replace(two, one);
+    assert_ne!(old, text, "the text of the script as it was is made of the one that is");
+    old
+}
+
 /// The reproduction of what the script did before: it kept the build that was current as `previous` at `ssInstall`, before any file was written, so a setup that stopped at the first file (a scanner that
-/// takes the program, a disk that is full) left `previous` naming the build that runs, and the window was told that no earlier build is kept, with the folder of the build before it still there.
+/// takes the program, a disk that is full) left `previous` naming the build that runs, and the window was told that no earlier build is kept, with the folder of the build before it still there. (Mended
+/// to the new fact that the way back is kept on a second line: the text of the script as it was has the one line too, so that this still shows that the model sees a way back that is lost.)
 #[test]
 fn the_order_that_the_script_had_before_is_seen_by_the_model_as_a_way_back_that_a_cut_off_upgrade_loses() {
     let now = script();
     let old = now.replace("; BeforeInstall: KeepPrevious", "").replace("  if CurStep = ssPostInstall then", "  if CurStep = ssInstall then\n    KeepPrevious;\n  if CurStep = ssPostInstall then");
     assert_ne!(old, now, "the text of the script as it was is made of the one that is");
+    let old = with_the_one_line_way_back(&old);
     let wrong = cut_upgrade(&old, Uninstaller::AfterRegistry, false);
     let first = wrong.first().expect("a setup that keeps the way back before it writes a file loses it when it is cut off");
     assert!(first.starts_with("after step 1 (CurStepChanged(ssinstall)):") && first.contains("no earlier build is kept"), "{first}");
@@ -295,12 +317,91 @@ fn the_order_that_the_script_had_before_is_seen_by_the_model_as_a_way_back_that_
 }
 
 /// The pointer and `previous` are two files, so a kill between writing them leaves one that was not written: the script keeps the way back right before it writes the pointer (`BeforeInstall` of the
-/// pointer's row), which leaves the one place where a kill finds the pointer not yet changed and `previous` already the build that is current. A setup run again mends it.
+/// pointer's row), which leaves the one place where a kill finds the pointer not yet changed and `previous` already the build that is current. With the one line that the script wrote, that place lost the way
+/// back and a setup run again could not find it (this was a pin of that fault, and is mended to the new fact: the script as it was still shows the place, and the script as it is keeps the way back there).
 #[test]
-fn a_kill_between_the_call_that_keeps_the_way_back_and_the_write_of_the_pointer_is_the_one_place_that_loses_it_and_a_run_again_mends_it() {
-    let wrong = cut_upgrade(&script(), Uninstaller::AfterRegistry, true);
+fn a_kill_between_the_call_that_keeps_the_way_back_and_the_write_of_the_pointer_is_the_one_place_that_loses_it_with_one_line_and_none_with_two() {
+    let wrong = cut_upgrade(&with_the_one_line_way_back(&script()), Uninstaller::AfterRegistry, true);
     assert_eq!(wrong.len(), 1, "{wrong:#?}");
     assert!(wrong[0].contains("call KeepPrevious") && wrong[0].contains("no earlier build is kept"), "{}", wrong[0]);
+    for when in [Uninstaller::AfterRegistry, Uninstaller::First] {
+        let mended = cut_upgrade(&script(), when, true);
+        assert!(mended.is_empty(), "{when:?}: {mended:#?}");
+    }
+}
+
+/// A setup of a later version that is killed between the call that keeps the way back and the write of the pointer, on a PC where the build before has been kept since the first setup: the window that
+/// runs is told the build before, at once and in a start that comes later, a setup that is run again and killed at the same place leaves the same, one that fails at the pointer leaves the same, and
+/// one that is run whole ends in the PC that a whole upgrade makes. The way back that is kept is the one that was kept before, not a guess from what is on the disk.
+#[test]
+fn a_later_setup_that_is_killed_between_its_two_files_keeps_the_last_good_way_back_through_a_restart_and_through_a_retry_that_is_killed_again_or_fails() {
+    for when in [Uninstaller::AfterRegistry, Uninstaller::First] {
+        let mut pc = Machine::person(PROFILE);
+        let app = pc.app();
+        for version in [V1, V2] {
+            setup_with(&mut pc, version, when);
+        }
+        assert_eq!(way_back(&pc, &app), Ok(V1.to_string()), "{when:?}: the window of the build that is current is told the build before");
+        let (current, previous) = (format!(r"{app}\current"), format!(r"{app}\previous"));
+        let iss = iss(V3);
+        let mut whole = pc.clone();
+        assert_eq!(setup_of(&iss, &whole, when, true).run(&mut whole, None), Ended::Whole);
+        let at = setup_of(&iss, &pc, when, true).labels().iter().position(|label| label == "call KeepPrevious").expect("a step that keeps the way back") + 1;
+
+        // The kill: the pointer still names the build that ran, `previous` names it too, and keeps the build before on its second line. Every look at the way back reads the disk anew, as a start that comes later does.
+        let mut cut = pc.clone();
+        assert_eq!(setup_of(&iss, &cut, when, true).run(&mut cut, Some(at)), Ended::Killed(at));
+        assert_eq!(named_by(&cut, &app, CURRENT).as_deref(), Some(V2), "{when:?}");
+        assert_eq!(cut.text(&previous), Some(format!("{V2}\r\n{V1}\r\n")), "{when:?}");
+        assert_eq!(way_back(&cut, &app), Ok(V1.to_string()), "{when:?}: the build before is still the way back");
+
+        // A setup that is run again and killed at the same place leaves what the first kill left.
+        let mut again = cut.clone();
+        assert_eq!(setup_of(&iss, &again, when, true).run(&mut again, Some(at)), Ended::Killed(at));
+        assert_eq!((again.text(&current), again.text(&previous)), (cut.text(&current), cut.text(&previous)), "{when:?}: the same place leaves the same two pointers");
+        assert_eq!(way_back(&again, &app), Ok(V1.to_string()), "{when:?}");
+
+        // A setup that is run again and cannot write the pointer (a program holds it) fails after it has kept the way back, which is what the first one kept.
+        let mut failed = cut.clone();
+        failed.hold(&current);
+        assert!(matches!(setup_of(&iss, &failed, when, true).run(&mut failed, None), Ended::Failed { .. }), "{when:?}: the pointer is held");
+        assert_eq!(named_by(&failed, &app, CURRENT).as_deref(), Some(V2), "{when:?}");
+        assert_eq!(failed.text(&previous), cut.text(&previous), "{when:?}: a try that fails leaves the way back as the kill left it");
+        assert_eq!(way_back(&failed, &app), Ok(V1.to_string()), "{when:?}");
+
+        // The press that comes after all of it, once the program has let go, makes the upgrade whole: the same pointers as a setup that was never cut, and one step back from the build that is current now.
+        failed.release(&current);
+        assert_eq!(setup_of(&iss, &failed, when, true).run(&mut failed, None), Ended::Whole);
+        assert_eq!((failed.text(&current), failed.text(&previous)), (whole.text(&current), whole.text(&previous)), "{when:?}");
+        assert_eq!((named_by(&failed, &app, CURRENT).as_deref(), way_back(&failed, &app)), (Some(V3), Ok(V2.to_string())), "{when:?}");
+    }
+}
+
+/// The build that a second line keeps is read only where a cut left both pointers on the build that is current: after a whole upgrade the second line names the build before the one that is offered and is
+/// never offered, no earlier build is made up for a first upgrade that was cut where there was none, and the one step that the rule of the way back has stays one step.
+#[test]
+fn the_build_kept_on_a_second_line_is_not_a_second_way_back_after_a_whole_upgrade_and_none_is_made_up_for_a_first_one() {
+    let mut pc = Machine::person(PROFILE);
+    let app = pc.app();
+    setup(&mut pc, V1);
+    setup(&mut pc, V2);
+    setup(&mut pc, V3);
+    assert_eq!(pc.text(&format!(r"{app}\previous")), Some(format!("{V2}\r\n{V1}\r\n")), "the build that was current, and the one that was kept before it");
+    assert_eq!(way_back(&pc, &app), Ok(V2.to_string()), "one step back, whatever else is written");
+
+    // A first upgrade (V1 to V2) that is killed between its two files: no build was kept before V1, and none is made up.
+    for when in [Uninstaller::AfterRegistry, Uninstaller::First] {
+        let mut first = Machine::person(PROFILE);
+        setup_with(&mut first, V1, when);
+        let iss = iss(V2);
+        let at = setup_of(&iss, &first, when, true).labels().iter().position(|label| label == "call KeepPrevious").expect("a step that keeps the way back") + 1;
+        let mut cut = first.clone();
+        assert_eq!(setup_of(&iss, &cut, when, true).run(&mut cut, Some(at)), Ended::Killed(at));
+        assert_eq!(named_by(&cut, &app, CURRENT).as_deref(), Some(V1), "{when:?}");
+        assert_eq!(way_back(&cut, &app), Err("no earlier build is kept".to_string()), "{when:?}: there was none");
+        assert_eq!(setup_of(&iss, &cut, when, true).run(&mut cut, None), Ended::Whole);
+        assert_eq!(way_back(&cut, &app), Ok(V1.to_string()), "{when:?}: a setup run again after the kill ends as a whole one does");
+    }
 }
 
 // ---- a first start without a sign-in, and the uninstaller --------------------------------------------------------------------------------

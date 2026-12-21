@@ -1,7 +1,8 @@
 //! The way back to the build before this one (`recovery`): offered on the card only where it is known to be safe, and carried out only on the person's own press of its button.
 //!
 //! What can be gone back to is the build that Cursio itself kept when it updated this install: on a Mac the app that `mac_install::replace` moved into `previous`, on Windows the folder that the pointer `previous`
-//! names. It is offered only when all of this holds, and whatever cannot be told is a no (`verdict`):
+//! names (`Install::previous`: where a cut between the two pointers left both on this build, the build that `previous` kept on its second line). It is offered only when all of this holds, and whatever cannot be told
+//! is a no (`verdict`):
 //! - the program of that build answers `--resume-formats` (one line of JSON, `server_swap::formats_line`) with a version that is older than this one and the layout of the saved tabs that it reads (`layout`; a build
 //!   that does not say it never had a reason to be trusted with them, and is never gone back to);
 //! - the saved tabs on disk can be read by it (`Layout`), and where a session server may still hold programs (`Held`) it speaks the language of the wire that this build speaks, which that server was started with;
@@ -305,5 +306,7 @@ mod tests;
 mod windows_tests;
 #[cfg(test)]
 mod failed_unpack_tests;
+#[cfg(test)]
+mod cut_pointer_tests;
 #[cfg(all(test, unix))]
 mod mac_story_tests;

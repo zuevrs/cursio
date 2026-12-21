@@ -82,7 +82,8 @@ Source: "{#Source}\cursio.cmd"; DestDir: "{app}"; Flags: ignoreversion
 ; What a double-click starts. It is the same for every build, as the launcher is: it reads the pointer.
 Source: "{#Source}\cursio-launch.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; The pointer is the last file: until it is written the build that was current still is, so a setup that stops half way leaves what ran. What was current is kept as `previous` right before the
-; pointer is replaced (BeforeInstall), and not at the start of the setup: a setup that stops before its last file (a scanner that holds a file, a full disk, a power cut) leaves `previous` as it was.
+; pointer is replaced (BeforeInstall), and not at the start of the setup: a setup that stops before its last file (a scanner that holds a file, a full disk, a power cut) leaves `previous` as it was. A stop
+; between that call and the pointer leaves `previous` naming the build that is current, and the build that it named before is on its second line (KeepPrevious), where the window finds it.
 Source: "{#Source}\current"; DestDir: "{app}"; Flags: ignoreversion; BeforeInstall: KeepPrevious
 
 [Icons]
@@ -133,11 +134,14 @@ begin
 end;
 
 // What was current before this setup is what going back goes to: `previous`, written as win_install writes it (the build and a line end). It is called right before the pointer is replaced (the
-// BeforeInstall of that row, the last file), so a setup that stops before then has not touched `previous`, and one that stops after has the pointer on the new build.
+// BeforeInstall of that row, the last file), so a setup that stops before then has not touched `previous`, and one that stops after has the pointer on the new build. The one place between is a
+// kill after this call and before the pointer: `previous` then names the build that is still current. What `previous` named until now goes on a second line of the same write, which no reader of
+// the first line sees, and win_install reads it only where the first line is the build that is current: the way back that was kept stays the way back across the cut, and a setup run again, or
+// run again and stopped again, writes the same two lines.
 procedure KeepPrevious;
 var
-  Lines: TArrayOfString;
-  Old: String;
+  Lines, Before: TArrayOfString;
+  Old, Older: String;
 begin
   if not LoadStringsFromFile(ExpandConstant('{app}\current'), Lines) then
     exit;
@@ -146,7 +150,24 @@ begin
   Old := Trim(Lines[0]);
   if (Old = '') or (Old = '{#Version}') then
     exit;
-  SaveStringToFile(ExpandConstant('{app}\previous'), Old + #13#10, False);
+  Older := '';
+  if LoadStringsFromFile(ExpandConstant('{app}\previous'), Before) then
+    if GetArrayLength(Before) > 0 then
+    begin
+      Older := Trim(Before[0]);
+      if Older = Old then
+      begin
+        Older := '';
+        if GetArrayLength(Before) > 1 then
+          Older := Trim(Before[1]);
+      end;
+    end;
+  if Older = Old then
+    Older := '';
+  if Older = '' then
+    SaveStringToFile(ExpandConstant('{app}\previous'), Old + #13#10, False)
+  else
+    SaveStringToFile(ExpandConstant('{app}\previous'), Old + #13#10 + Older + #13#10, False);
 end;
 
 // The folder goes at the end of the PATH of the person, once, and what was there is kept as it was written (a name with %VARIABLES% stays one).

@@ -4,7 +4,8 @@
 //! for days, a window for as long as it is open. An update that put the new build on the old name would be refused for as long as any of them
 //! lives, or worse, be done half way. So each build is kept in a folder of its own, named by the build,
 //! `%LOCALAPPDATA%\Programs\Cursio\<build>\cursio.exe`, and what is run is named by a one-line text file beside the folders: `current`. The
-//! build that was current before it is named by `previous`, which is what going back goes to. A new build is put in a new folder (under the
+//! build that was current before it is named by `previous`, which is what going back goes to (between its two writes, which a cut can part, it keeps on a second line the build that it named until
+//! then: `way_back_text`, `Install::previous`). A new build is put in a new folder (under the
 //! name `cursio.exe.part` while it comes), is run there with `--build` to see that it is the one (the script that does it, as
 //! `remote_update::switch_script` does on a Unix), and only then is made current, by writing the pointer whole (`atomic_file`): what runs keeps
 //! the folder it began in, which nothing writes to, and the next start is the new build. `cursio.cmd`, beside the pointer, is the program that
@@ -59,6 +60,8 @@ mod words_tests;
 mod swap_failure_tests;
 #[cfg(test)]
 mod synthetic_tree_tests;
+#[cfg(test)]
+mod way_back_cut_tests;
 
 /// Where the folders of the builds are, below `%LOCALAPPDATA%`: the place that Windows names for a program that one person installs.
 #[cfg(test)]
@@ -67,7 +70,7 @@ pub const UNDER_LOCAL: &str = r"Programs\Cursio";
 pub const EXE: &str = "cursio.exe";
 /// The file that names the build to run: one line, the name of a folder beside it.
 pub const CURRENT: &str = "current";
-/// The file that names the build that was current before: what going back goes to.
+/// The file that names the build that was current before: what going back goes to (a second line may keep the build that it named until then: `way_back_text`).
 pub const PREVIOUS: &str = "previous";
 /// The launcher that runs what `CURRENT` names: it is what a `command` or a link names, and it is the same file for every build.
 pub const LAUNCHER: &str = "cursio.cmd";
@@ -139,6 +142,25 @@ pub fn read_pointer(bytes: &[u8]) -> Option<String> {
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     let text = std::str::from_utf8(bytes).ok().filter(|text| !text.contains('\0'))?;
     let line = text.lines().next()?.trim();
+    is_version(line).then(|| line.to_string())
+}
+
+/// The text of `previous` when it names `version` and keeps `older`: the build that `previous` named until then, on a second line that every reader of the first one passes over
+/// (`read_pointer`, the old builds of Cursio). `Install::previous` reads it only where the first line is the build that is current, which is where a setup or an update that was cut between
+/// its two writes (`previous` first, the pointer after it) leaves it, so that the cut takes no way back away. A build that is the same as `version` is no second line.
+pub fn way_back_text(version: &str, older: Option<&str>) -> Option<String> {
+    let first = pointer_text(version)?;
+    Some(match older.filter(|older| *older != version).and_then(pointer_text) {
+        Some(second) => format!("{first}{second}"),
+        None => first,
+    })
+}
+
+/// The build that the second line of the text of `previous` names (see `way_back_text`), read as `read_pointer` reads the first.
+pub fn read_older(bytes: &[u8]) -> Option<String> {
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    let text = std::str::from_utf8(bytes).ok().filter(|text| !text.contains('\0'))?;
+    let line = text.lines().nth(1)?.trim();
     is_version(line).then(|| line.to_string())
 }
 
@@ -286,9 +308,20 @@ impl Install {
         self.named_by(CURRENT)
     }
 
-    /// The build that going back goes to.
+    /// The build that going back goes to: what `previous` names, but where it names the build that is current (a setup or an update that was cut after it wrote `previous` and before it
+    /// wrote the pointer), the build that its second line keeps (`way_back_text`), when that build is there. The way back that was kept before the cut is the way back after it, and no
+    /// build that no pointer ever named is offered.
     pub fn previous(&self) -> Option<String> {
-        self.named_by(PREVIOUS)
+        let bytes = std::fs::read(self.root.join(PREVIOUS)).ok()?;
+        let named = read_pointer(&bytes)?;
+        let is_cut = self.current().is_some_and(|current| current.eq_ignore_ascii_case(&named));
+        if is_cut
+            && let Some(older) = read_older(&bytes).filter(|older| !older.eq_ignore_ascii_case(&named))
+            && self.exe(&older).is_some_and(|exe| exe.is_file())
+        {
+            return Some(older);
+        }
+        self.exe(&named).filter(|exe| exe.is_file()).map(|_| named)
     }
 
     /// Whether the program at `exe` is the build that is current: the one that is run by what asks for the launcher. None for a program that is no
@@ -403,17 +436,22 @@ impl Install {
             crate::atomic_file::write(&self.root.join(name), text.as_bytes(), crate::atomic_file::Mode::Usual)
         };
         // `previous` is written first and `current`, which decides the next start, after it: a cut between the two leaves the build that ran current. A `current` that cannot be written (a program
-        // holds the file) leaves `previous` as it was as well: a change that did not happen does not take the way back away.
+        // holds the file) leaves `previous` as it was as well: a change that did not happen does not take the way back away. A cut takes none away either: the way back that stands (the one that a
+        // cut of an earlier try left on the second line included) is kept on the second line of the text that is written (`way_back_text`), and `previous` reads it there until the pointer has moved.
+        let previous = plan.previous.as_deref().and_then(build_of);
         let mut way_back = None;
-        if let Some(previous) = plan.previous.as_deref().and_then(build_of) {
-            way_back = Some(std::fs::read(self.root.join(PREVIOUS)));
-            point(PREVIOUS, previous)?;
+        if let Some(previous) = previous {
+            way_back = Some(self.keep_way_back(previous)?);
         }
         if let Err(error) = point(CURRENT, version) {
             if let Some(was) = way_back {
                 self.put_back(PREVIOUS, was);
             }
             return Err(error);
+        }
+        // The pointer has moved, so the second line has done its work: `previous` is the one build again. A write that fails leaves the two lines, and they read the same.
+        if let Some(previous) = previous {
+            let _ = point(PREVIOUS, previous);
         }
         let mut applied = Applied::default();
         for old in plan.prune.iter().filter_map(|file| build_of(file)) {
@@ -427,6 +465,15 @@ impl Install {
             }
         }
         Ok(applied)
+    }
+
+    /// The first write of a switch: `previous` names `previous` (what is current now) and keeps on a second line the way back that stands (`way_back_text`), so that a cut before the pointer is written leaves
+    /// that way back. What `previous` said before is given back, for a switch that fails after this.
+    fn keep_way_back(&self, previous: &str) -> io::Result<io::Result<Vec<u8>>> {
+        let was = std::fs::read(self.root.join(PREVIOUS));
+        let text = way_back_text(previous, self.previous().as_deref()).ok_or_else(|| invalid(format!("{previous:?} cannot be the name of a build's folder")))?;
+        crate::atomic_file::write(&self.root.join(PREVIOUS), text.as_bytes(), crate::atomic_file::Mode::Usual)?;
+        Ok(was)
     }
 
     /// Puts the pointer `name` back as it was (`was`: what it said, or that it was not there). What cannot be written back stays as the change that did not go on left it, and the press that comes again

@@ -109,6 +109,27 @@ fn the_first_swap_that_cannot_write_the_pointer_writes_no_way_back_either() {
 }
 
 #[test]
+fn a_swap_that_was_cut_between_its_pointers_keeps_the_way_back_through_a_try_that_a_held_pointer_stops() {
+    let world = fresh("win-swap-held-after-cut");
+    let root = world.join("Programs").join("Cursio");
+    // What a swap from v2 to v3 leaves when it is cut after `previous` and before `current`: both name v2, and v1, which was the way back, is on the second line.
+    let install = computer(&root, &["v1", "v2", "v3"], Some("v2"), None);
+    std::fs::write(root.join(PREVIOUS), "v2\r\nv1\r\n").unwrap();
+    let before = on_disk(&install);
+    assert_eq!(both(&install), named("v2", "v1"), "the cut took no way back away");
+
+    let hold = held(&root.join(CURRENT));
+    assert!(switch(&install, "v3").is_err());
+    assert_eq!(both(&install), named("v2", "v1"), "a try that fails after the cut leaves the way back that the cut kept");
+    assert_eq!(on_disk(&install), before, "not a byte of either pointer is changed");
+    drop(hold);
+
+    // The press that comes again, once the program has let go, makes the swap whole.
+    switch(&install, "v3").unwrap();
+    assert_eq!(both(&install), named("v3", "v2"));
+}
+
+#[test]
 fn a_swap_that_was_cut_between_its_pointers_or_after_them_is_made_whole_by_the_press_that_comes_again() {
     let world = fresh("win-swap-cut");
 
