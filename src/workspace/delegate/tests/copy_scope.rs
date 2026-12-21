@@ -41,7 +41,7 @@ fn ask_at_the_door(cx: &mut TestAppContext, world: &World, pane: PaneId, title: 
 }
 
 /// The Thread in `pane` is the one in front, where its card is drawn.
-fn bring_to_front(cx: &mut TestAppContext, world: &World, pane: PaneId) {
+pub(super) fn bring_to_front(cx: &mut TestAppContext, world: &World, pane: PaneId) {
     with(cx, world.handle, &world.ws, |ws, window, cx| {
         let at = ws.tabs.iter().position(|tab| tab.focused == pane).expect("the Thread has its tab");
         ws.select_tab_at(at, window, cx);
@@ -52,7 +52,7 @@ fn bring_to_front(cx: &mut TestAppContext, world: &World, pane: PaneId) {
 }
 
 /// The card that stands over the field of the Thread in `pane`, as that Thread reads it from the window.
-fn card_over(cx: &mut TestAppContext, world: &World, pane: PaneId) -> Option<DelegateOffer> {
+pub(super) fn card_over(cx: &mut TestAppContext, world: &World, pane: PaneId) -> Option<DelegateOffer> {
     let chat = chat_of(cx, world, pane);
     cx.update(|cx| chat.read(cx).delegate_shown(cx))
 }
