@@ -444,6 +444,9 @@ pub struct Kept {
     pub asked: String,
     /// The ask it was given to: a send that goes out again for it ends as that ask's (`Queue::delivered`, `Queue::unsent`).
     pub ask: Id,
+    /// How many times the agent had spoken when the answer was picked, where its computer says it (`farwatch::Row::said`): the words of an ask cannot tell it from the same ask
+    /// made again, for a permission for one command is worded as the permission for the next, and the count can. None for a computer that does not say it (`Queue::bind_kept`).
+    pub said: Option<u64>,
     /// Why it did not get there, in a line.
     pub why: String,
 }
@@ -626,10 +629,18 @@ impl Queue {
             label: done.label,
             asked: entry.waiting.title.clone(),
             ask: entry.waiting.id.clone(),
+            said: None,
             why: why.to_string(),
         });
         self.entries.insert(key.clone(), entry);
         true
+    }
+
+    /// The answer that `unsent` kept for the ask of a pane was picked while the agent had spoken `said` times: it is sent again only while that is still so (`Kept::said`).
+    pub fn bind_kept(&mut self, key: &Key, said: Option<u64>) {
+        if let Some(kept) = self.entries.get_mut(key).and_then(|entry| entry.kept.as_mut()) {
+            kept.said = said;
+        }
     }
 
     /// What a second answer to a pane meets while the first is still on its way over the connection to a computer: the ask is gone from

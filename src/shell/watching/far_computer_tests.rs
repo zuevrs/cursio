@@ -41,7 +41,8 @@ case "$mode" in
 esac
 "#;
 
-/// Cursio there, which knows one thing: `answer --label LABEL [--said N] PANE N` presses offer N of what the pane asks when that offer says LABEL (the pane's file is the question and its
+/// Cursio there, which knows two things: `answer PANE` alone reads what the pane asks (its file as it is: the question, then its offers), which is what the card of the rail reads its offers by;
+/// and `answer --label LABEL [--said N] PANE N` presses offer N of what the pane asks when that offer says LABEL (the pane's file is the question and its
 /// offers), and, with `--said`, only while the agent in the pane has said N times (the file `said.PANE`: none is 0), as `cursio answer` reads it after the screen; and then the question is
 /// answered (the file is emptied). It is as `cursio answer` is for a pane that asks, and for one that does not or that asks something else. Where the file `old` is, it is a Cursio from before
 /// `--said`, which refuses the word and presses nothing.
@@ -49,6 +50,10 @@ const CURSIO: &str = r#"#!/bin/sh
 STATE='@STATE@'
 [ $# -gt 0 ] || exit 0
 echo "$*" >> "$STATE/cursio.log"
+if [ "$1" = answer ] && [ "$2" != --label ]; then
+  cat "$STATE/screen.$2" 2>/dev/null
+  exit 0
+fi
 if [ "$1" != answer ] || [ "$2" != --label ]; then
   echo "cursio: the stand-in has nothing for $1" >&2
   exit 2

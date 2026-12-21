@@ -398,13 +398,23 @@ impl Shell {
     }
 
     /// A computer answered: what could not be sent to it is sent now, once, one answer at a time (the card has one place for what is on
-    /// its way). The asks it was meant for are the same ones (the queue sees to that: its words are the same and it is still asked), and
-    /// the computer reads what it asks again and presses the choice only when it is the one that was picked.
+    /// its way). The asks it was meant for are the same ones (the queue sees to that: its words are the same and it is still asked, and the agent has said nothing since where its
+    /// computer says how often it has), and the computer reads what it asks again and presses the choice only when it is the one that was picked.
     pub(super) fn send_kept(&mut self, machine: &str, window: &Window, cx: &mut Context<Self>) {
         if self.rail_pending.as_ref().is_some_and(|held| matches!(held.stage, rail::Stage::Held | rail::Stage::Sending)) {
             return;
         }
         for key in self.asks.kept_on(machine) {
+            // The answer was picked while the agent had spoken so many times. Where it has spoken since, what it asks now is another question whatever its words are (a permission for one
+            // command is worded as the permission for the next), and what the person chose is not for it: the answer is let go of, and the ask is asked as it was, for them to answer on what
+            // the card shows.
+            let spoken_since = self.asks.kept_of(&key).and_then(|kept| kept.said).is_some_and(|said| self.status_serial_of(&key, cx).is_some_and(|now| now != said));
+            if spoken_since {
+                self.asks.forget_kept(&key);
+                self.voice.notice(tr!("Not sent: its question has changed").to_string(), Instant::now());
+                self.refresh_rail(window, cx);
+                continue;
+            }
             let Some(kept) = self.asks.retry(&key, Instant::now()) else {
                 continue;
             };
@@ -422,8 +432,9 @@ impl Shell {
                 serial: self.rail_answers,
                 stage: rail::Stage::Sending,
             };
-            // It goes out once, as the answer to the ask it was kept for: how it ends is told to that ask, and the Board never has one kept.
-            self.send_far(held, FarJob::Choose { option, label: kept.label, said: None }, true, Origin { board: false, ask: Some(kept.ask) }, window, cx);
+            // It goes out once, as the answer to the ask it was kept for: how it ends is told to that ask, and the Board never has one kept. It goes with the count that it was picked at, so that
+            // Cursio there checks it as the press is made: the agent may have gone on since the computer was last asked.
+            self.send_far(held, FarJob::Choose { option, label: kept.label, said: kept.said }, true, Origin { board: false, ask: Some(kept.ask), said: kept.said }, window, cx);
             return;
         }
     }

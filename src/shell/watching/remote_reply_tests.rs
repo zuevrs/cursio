@@ -71,6 +71,11 @@ fn far(pane: u32) -> rail::Key {
 
 /// What the far computer says its agents ask, as a poll of it brings it: each pane waits for leave to run something.
 fn rows(asks: &[(u32, &str)]) -> Vec<farwatch::Row> {
+    rows_said(asks, None)
+}
+
+/// The same, with how many times each of the agents had spoken when the computer was asked (`farwatch::Row::said`): none for a Cursio there from before it was told.
+fn rows_said(asks: &[(u32, &str)], spoke: Option<u64>) -> Vec<farwatch::Row> {
     asks.iter()
         .map(|(pane, said)| farwatch::Row {
             pane: *pane,
@@ -84,16 +89,23 @@ fn rows(asks: &[(u32, &str)]) -> Vec<farwatch::Row> {
             activity: None,
             agent: Some("Claude Code".into()),
             subagents: Vec::new(),
-            said: None,
+            said: spoke,
         })
         .collect()
 }
 
-/// What the cards of those agents offer, as the shell has read it there: `Yes` and `No`, whatever is asked.
+/// What the cards of those agents offer, as the shell has read it there: `Yes` and `No`, whatever is asked. They are read at how often the computer had last said that the agent had spoken.
 fn offers(shell: &mut Shell, asks: &[(u32, &str)]) {
     for (pane, said) in asks {
         let menu = farwatch::menu_of(&format!("{said}\n1. Yes\n2. No\n"));
-        shell.far.menus.insert(far(*pane), FarMenu { said: said.to_string(), menu });
+        let count = shell
+            .far
+            .watches
+            .iter()
+            .find(|watch| watch.name == "box")
+            .and_then(|watch| watch.rows.iter().find(|row| row.pane == *pane))
+            .and_then(|row| row.said);
+        shell.far.menus.insert(far(*pane), FarMenu { said: said.to_string(), count, menu });
     }
 }
 
@@ -189,6 +201,42 @@ fn moves_on(cx: &mut TestAppContext, room: &Room, asks: &[(u32, &str)]) {
         offers(shell, asks);
     });
     refresh(cx, room);
+}
+
+/// The same as `moves_on`, with how many times the agents had spoken by then (`farwatch::Row::said`). The offers of the cards stay as they were read: a poll does not read them again.
+fn moves_on_said(cx: &mut TestAppContext, room: &Room, asks: &[(u32, &str)], spoke: u64) {
+    room.shell.update(cx, |shell, _| {
+        let now = Instant::now();
+        let watch = shell.far.watches.iter_mut().find(|watch| watch.name == "box").expect("the computer is watched");
+        let _ = watch.answered(Ok(rows_said(asks, Some(spoke))), now);
+        watch.due = Some(now + Duration::from_secs(3600));
+    });
+    refresh(cx, room);
+}
+
+/// The computer is heard from again, as `hears` does it, with how many times the agents had spoken by then. The offers of the cards stay as they were read.
+fn hears_said(cx: &mut TestAppContext, room: &Room, asks: &[(u32, &str)], spoke: u64) {
+    room.handle
+        .update(cx, |_, window, cx| {
+            room.shell.update(cx, |shell, cx| {
+                shell.heard("box", Ok(rows_said(asks, Some(spoke))), window, cx);
+            })
+        })
+        .expect("the window is open");
+}
+
+/// The computer says that the agent in `pane` has spoken `times` times, and the offers of its card are read at that count (`FarMenu::count`): what the person presses on is what was asked
+/// when the agent had said so much.
+fn said_so_far(cx: &mut TestAppContext, room: &Room, pane: u32, times: u64) {
+    room.shell.update(cx, |shell, _| {
+        let watch = shell.far.watches.iter_mut().find(|watch| watch.name == "box").expect("the computer is watched");
+        for row in watch.rows.iter_mut().filter(|row| row.pane == pane) {
+            row.said = Some(times);
+        }
+        if let Some(read) = shell.far.menus.get_mut(&far(pane)) {
+            read.count = Some(times);
+        }
+    });
 }
 
 /// The hold of an answer of the rail is over, and what is due after it is done.
@@ -469,4 +517,171 @@ fn a_press_of_the_rail_that_is_held_while_the_agent_goes_on_to_a_second_question
     moves_on(cx, &room, &[(7, BUILD)]);
     hold_is_over(cx);
     assert_eq!((room.peer.calls(), room.peer.presses().len()), (1, 1), "one press for the two presses of the person: the first was not sent");
+}
+
+#[gpui_kit::test]
+fn a_press_of_the_rail_held_while_the_agent_asks_the_same_words_again_is_not_sent_to_the_new_question(cx: &mut TestAppContext) {
+    let room = room_held(cx, "far-rail-same-words", 2.0);
+    room.peer.screen(7, "Run ls?", &["Yes", "No"]);
+    room.peer.said(7, 41);
+    begin(cx, &room, &[(7, LS)]);
+    said_so_far(cx, &room, 7, 41);
+    let first = ask_of(cx, &room, 7).expect("the agent in pane 7 asks");
+
+    // The first choice is pressed on the card, whose offers were read when the agent had spoken 41 times, and it is held for its two seconds: nothing is sent yet.
+    press(cx, &room, 7, false);
+    assert_eq!(room.peer.calls(), 0, "an answer that is held has not gone");
+
+    // Within the hold the agent goes on to a question in the very same words with the very same offers (a permission for one command is worded as the permission for the next), and a poll
+    // brings it. The queue has it under the name of the ask that the press was for, and its words are the words that the press was picked for: what the agent has said since is what tells it.
+    room.peer.said(7, 42);
+    moves_on_said(cx, &room, &[(7, LS)], 42);
+    assert_eq!(ask_of(cx, &room, 7), Some(first), "it is the same ask, named as it was");
+    assert_eq!(title_of(cx, &room, 7).as_deref(), Some(LS), "in the same words");
+
+    // The hold is over: the press was for the question before, and nothing goes to this one, nor is anything kept to go later.
+    hold_is_over(cx);
+    assert_eq!((room.peer.calls(), room.peer.presses()), (0, Vec::<String>::new()), "no connection was made for a press that was for another question");
+    assert_eq!(kept_for(cx, &room, 7), None);
+    assert!(!on_its_way(cx, &room, 7), "the question that is asked now was not taken");
+    assert_eq!(title_of(cx, &room, 7).as_deref(), Some(LS), "it is still asked");
+    let says = room.shell.read_with(cx, |shell, _| shell.rail_pending.as_ref().is_some_and(|held| matches!(&held.stage, rail::Stage::Failed(_))));
+    assert!(says, "the card says that the press did not go");
+
+    // The card reads what is asked again (the last test below has the open card do it) and the person presses once more on it: one command, held to the count that it was read at, and one press.
+    said_so_far(cx, &room, 7, 42);
+    press(cx, &room, 7, false);
+    hold_is_over(cx);
+    assert_eq!(room.peer.asked(), ["answer --label Yes --said 42 7 1"], "the press goes with how many times the agent had spoken when its offers were read");
+    assert_eq!(room.peer.presses(), ["7|Yes|1|Run ls?"], "pressed once, on the question that was there when it was pressed");
+    assert!(!on_its_way(cx, &room, 7), "it got there");
+}
+
+#[gpui_kit::test]
+fn a_press_of_the_rail_goes_with_how_often_the_agent_had_spoken_when_its_offers_were_read(cx: &mut TestAppContext) {
+    let room = room(cx, "far-rail-counted");
+    room.peer.screen(7, "Run ls?", &["Yes", "No"]);
+    room.peer.screen(8, "Run cargo test?", &["Yes", "No"]);
+    begin(cx, &room, &[(7, LS), (8, CARGO)]);
+
+    // The offers of the two cards were read when the agent in pane 7 had spoken 41 times and the one in pane 8 five times. There, the first has not spoken since, and the second has, and asks
+    // again in the very same words: no poll has said so yet.
+    said_so_far(cx, &room, 7, 41);
+    said_so_far(cx, &room, 8, 5);
+    room.peer.said(7, 41);
+    room.peer.said(8, 6);
+
+    press(cx, &room, 7, false);
+    cx.run_until_parked();
+    assert_eq!(room.peer.asked(), ["answer --label Yes --said 41 7 1"], "a press of the rail goes with the count that its card was read at, as a press of the Board does");
+    assert_eq!(room.peer.presses(), ["7|Yes|1|Run ls?"], "and it is pressed, for the agent has said nothing since");
+
+    press(cx, &room, 8, false);
+    cx.run_until_parked();
+    assert_eq!(room.peer.asked().len(), 2, "the second press went over as well, with its count");
+    assert_eq!(room.peer.presses().len(), 1, "an agent that has spoken since its offers were read is not pressed for, however its question is worded");
+    assert_eq!(kept_for(cx, &room, 8), None, "and nothing is kept to be sent again");
+    assert_eq!(title_of(cx, &room, 8).as_deref(), Some(CARGO), "what it asks is asked still");
+    assert!(!on_its_way(cx, &room, 8));
+    let says = room.shell.read_with(cx, |shell, _| shell.rail_pending.as_ref().is_some_and(|held| matches!(&held.stage, rail::Stage::Failed(_))));
+    assert!(says, "the card says that the press did not go");
+}
+
+#[gpui_kit::test]
+fn a_press_of_the_rail_for_a_computer_that_does_not_say_how_often_the_agent_spoke_goes_with_the_label_alone(cx: &mut TestAppContext) {
+    let room = room(cx, "far-rail-old");
+    // A Cursio there from before the count was told: its poll has none, and it refuses the word `--said`.
+    room.peer.is_old();
+    room.peer.screen(7, "Run ls?", &["Yes", "No"]);
+    begin(cx, &room, &[(7, LS)]);
+
+    press(cx, &room, 7, false);
+    cx.run_until_parked();
+    assert_eq!(room.peer.asked(), ["answer --label Yes 7 1"], "no count was told, so none is sent");
+    assert_eq!(room.peer.presses(), ["7|Yes|1|Run ls?"], "and the press is made, held to the label as it was");
+    assert!(!on_its_way(cx, &room, 7));
+}
+
+#[gpui_kit::test]
+fn an_answer_kept_for_a_computer_that_did_not_answer_is_let_go_of_when_the_agent_has_spoken_since(cx: &mut TestAppContext) {
+    let room = room(cx, "far-rail-kept-moved");
+    room.peer.screen(7, "Run ls?", &["Yes", "No"]);
+    room.peer.said(7, 41);
+    begin(cx, &room, &[(7, LS)]);
+    said_so_far(cx, &room, 7, 41);
+
+    // The press of the rail's card is lost on the way and kept, to go when the computer is back.
+    room.peer.mode("drop");
+    press(cx, &room, 7, false);
+    cx.run_until_parked();
+    assert_eq!((room.peer.calls(), room.peer.presses()), (1, Vec::<String>::new()));
+    assert_eq!(kept_for(cx, &room, 7).as_deref(), Some("Yes"), "the answer is kept, and the card says that it will be sent again");
+
+    // The computer is back. Meanwhile the agent was answered at its own keyboard and went on to ask the very same words again, and the poll says that it has spoken since.
+    room.peer.mode("ok");
+    room.peer.said(7, 42);
+    hears_said(cx, &room, &[(7, LS)], 42);
+    cx.run_until_parked();
+    assert_eq!((room.peer.calls(), room.peer.presses()), (1, Vec::<String>::new()), "nothing was sent of itself: the answer was for what the agent asked before");
+    assert_eq!(kept_for(cx, &room, 7), None, "and it is not kept to be sent later");
+    assert!(title_of(cx, &room, 7).is_some() && !on_its_way(cx, &room, 7), "the question is asked as it was, for the person to answer on what the card shows");
+
+    // Heard again, nothing goes either.
+    hears_said(cx, &room, &[(7, LS)], 42);
+    cx.run_until_parked();
+    assert_eq!((room.peer.calls(), room.peer.presses()), (1, Vec::<String>::new()));
+}
+
+#[gpui_kit::test]
+fn an_answer_kept_for_a_computer_that_did_not_answer_goes_with_its_count_when_the_agent_has_said_nothing_since(cx: &mut TestAppContext) {
+    let room = room(cx, "far-rail-kept-same");
+    room.peer.screen(7, "Run ls?", &["Yes", "No"]);
+    room.peer.said(7, 41);
+    begin(cx, &room, &[(7, LS)]);
+    said_so_far(cx, &room, 7, 41);
+
+    room.peer.mode("drop");
+    press(cx, &room, 7, false);
+    cx.run_until_parked();
+    assert_eq!(kept_for(cx, &room, 7).as_deref(), Some("Yes"), "the answer is kept for the ask");
+
+    // The computer is back and the agent has said nothing since: the answer goes, once, with the count that it was picked at.
+    room.peer.mode("ok");
+    hears_said(cx, &room, &[(7, LS)], 41);
+    cx.run_until_parked();
+    hears_said(cx, &room, &[(7, LS)], 41);
+    cx.run_until_parked();
+    assert_eq!(room.peer.asked(), ["answer --label Yes --said 41 7 1"], "one command, which carried the count that the answer was picked at");
+    assert_eq!(room.peer.presses(), ["7|Yes|1|Run ls?"], "and one press");
+    assert_eq!(kept_for(cx, &room, 7), None);
+    assert!(!on_its_way(cx, &room, 7), "what went again ended as the answer of its own ask");
+}
+
+#[gpui_kit::test]
+fn the_offers_of_a_card_are_read_again_when_the_agent_asks_the_same_words_again_and_a_press_is_held_to_what_they_were_read_at(cx: &mut TestAppContext) {
+    let room = room(cx, "far-rail-read-again");
+    room.peer.screen(7, "Run ls?", &["Yes", "No"]);
+    room.peer.said(7, 41);
+    begin(cx, &room, &[(7, LS)]);
+    said_so_far(cx, &room, 7, 41);
+
+    // The card is open, and what it shows was read when the agent had spoken 41 times: nothing is read again while that is so.
+    show_card(cx, &room, 7);
+    cx.run_until_parked();
+    assert_eq!(room.peer.asked(), Vec::<String>::new(), "the card has its offers, and reads nothing");
+    assert!(card_of_rail(cx, &room).is_some_and(|card| card.menu.is_some()), "and shows them");
+
+    // The agent goes on to a question in the very same words and a poll says so. What the card shows was read for the question before: it shows none of it meanwhile, and reads what is asked now.
+    room.peer.said(7, 42);
+    moves_on_said(cx, &room, &[(7, LS)], 42);
+    assert!(card_of_rail(cx, &room).is_some_and(|card| card.menu.is_none()), "the offers that were read for the question before are not shown for this one");
+    cx.run_until_parked();
+    assert_eq!(room.peer.asked(), ["answer 7"], "the computer was asked what the pane asks, once");
+    assert!(card_of_rail(cx, &room).is_some_and(|card| card.menu.is_some()), "and the card shows what it said");
+
+    // A press on it goes with the count that it was read at: one command, and one press.
+    press_on_card(cx, &room, 7);
+    cx.run_until_parked();
+    assert_eq!(room.peer.asked(), ["answer 7", "answer --label Yes --said 42 7 1"]);
+    assert_eq!(room.peer.presses(), ["7|Yes|1|Run ls?"]);
 }

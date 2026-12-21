@@ -20,6 +20,10 @@ const LIMIT: Duration = Duration::from_secs(50);
 struct FarMenu {
     /// What the agent said it asked when this was read: another question is another reading.
     said: String,
+    /// How many times the agent had spoken when this was read, as its computer said it (`farwatch::Row::said`). The same words are asked again of another thing (a permission for one
+    /// command is worded as the permission for the next), and what was read for the one is not the other's: a count that has moved is another reading too, and a press that is made on this
+    /// reading is held to the count it was read at (`Shell::hold_answer`).
+    count: Option<u64>,
     menu: Option<menu::Menu>,
 }
 
@@ -27,7 +31,8 @@ struct FarMenu {
 pub(super) enum FarJob {
     /// An option of what it asks, pressed there only when it is the one that was picked (`cursio answer --label`). `said` is what a card of the Board saw of the agent when it was
     /// pressed: how many times the agent had said anything (`PaneStatus::serial`, none being 0). Cursio there presses only while that is still how many it has (`cursio answer --said`),
-    /// so a command that was held up on the way is never the answer to a later question that offers the same things. The rail's press says none, and is checked by the label alone.
+    /// so a command that was held up on the way is never the answer to a later question that offers the same things. The rail's press says it too where its computer said the count
+    /// when the offers were read (`farwatch::Row::said`), and none where it did not (a Cursio there from before the count was told does not know the word): that press is checked by the label alone.
     Choose { option: usize, label: String, said: Option<u64> },
     /// Words typed to it, and Enter.
     Text(String),
@@ -43,6 +48,9 @@ pub(super) struct Origin {
     pub(super) board: bool,
     /// The ask of the queue that it answers, where it answers one: how the send ends is told to that ask and to no other (`waiting::Queue::delivered`, `waiting::Queue::unsent`).
     pub(super) ask: Option<waiting::Id>,
+    /// How many times the agent had spoken when the press was picked, where its computer said it (`FarJob::Choose`): a press that did not get there and is kept is held to it
+    /// when it goes again (`waiting::Kept::said`).
+    pub(super) said: Option<u64>,
 }
 
 /// What the shell keeps for the computers it watches.
@@ -531,20 +539,23 @@ impl Shell {
             return;
         }
         let said = agent.message.clone().unwrap_or_default();
-        if self.far.menus.get(&key).is_some_and(|have| have.said == said) {
+        // The words can be the same while the question is not: a count of what the agent has said that has moved since the offers were read is another question (`FarMenu::count`).
+        let count = self.status_serial_of(&key, cx);
+        if self.far.menus.get(&key).is_some_and(|have| have.said == said && have.count == count) {
             return;
         }
         let Some(spec) = key.0.as_deref().and_then(|name| self.config.machines.iter().find(|machine| machine.name == name)).cloned()
         else {
             return;
         };
-        self.far.menus.insert(key.clone(), FarMenu { said: said.clone(), menu: None });
+        self.far.menus.insert(key.clone(), FarMenu { said: said.clone(), count, menu: None });
         cx.spawn_in(window, async move |this, cx| {
             let pane = key.1.to_string();
             let read = cx.background_executor().spawn(async move { far_exec(&spec, &["answer", &pane]) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if let Some(have) = this.far.menus.get_mut(&key)
                     && have.said == said
+                    && have.count == count
                 {
                     have.menu = read.ok().filter(|done| done.code == 0).and_then(|done| farwatch::menu_of(&done.stdout));
                 }
@@ -557,6 +568,11 @@ impl Shell {
     /// What the card of an agent of a computer that is not open asks, as it was read.
     pub(super) fn far_menu_of(&self, key: &rail::Key) -> Option<menu::Menu> {
         self.far.menus.get(key).and_then(|have| have.menu.clone())
+    }
+
+    /// How many times the agent had spoken when what its card asks was read, as its computer said it: none where it did not say (`FarMenu::count`). What a press on the card is held to.
+    pub(super) fn far_menu_count(&self, key: &rail::Key) -> Option<u64> {
+        self.far.menus.get(key).and_then(|have| have.count)
     }
 
     // ---- what the card does to an agent of a computer that is not open -----------------------------------------------
@@ -652,6 +668,8 @@ impl Shell {
                 let keep = away && !from_board;
                 let given_back = origin.ask.as_ref().is_some_and(|ask| self.asks.unsent(key, ask, &why, keep));
                 if given_back && keep {
+                    // What it was picked for stays with it: when the computer is back, the answer goes only if the agent has said nothing since (`send_kept`).
+                    self.asks.bind_kept(key, origin.said);
                     if mine {
                         self.rail_pending = None;
                     }
