@@ -47,10 +47,28 @@ fn worktrees(world: &World, names: &[&str]) -> Option<(String, Vec<PathBuf>)> {
     Some((base, made))
 }
 
-/// A world whose tasks are kept in a file that the test knows, so that the Worktree of a task can be written into its record as the dispatcher writes it for a task that changes files.
+/// The person has gone on into the conversation with Mira, as a message sent from her field does it (`ChatView::leave_space`). The page of an assistant stands where the list of its Thread is until then
+/// (`chat_ui/assistant_space.rs`), and while it stands no row of the Thread is drawn: not a result, and not the line under it. These windows left that out from the day the page began to stand there.
+fn go_on_into_the_conversation(cx: &mut TestAppContext, world: &World) {
+    // The page can be left once a frame was drawn that was given it, so the Thread is looked at first, as it is before a person writes in it.
+    for _ in 0..3 {
+        settle(cx, world.handle);
+    }
+    let chat = chat_of(cx, world, MINE);
+    cx.update(|cx| chat.update(cx, |chat, cx| chat.leave_space(cx)));
+    for _ in 0..2 {
+        settle(cx, world.handle);
+    }
+    let view = cx.update(|cx| chat.read(cx).space_view());
+    assert!(view.away, "the page of Mira stood in front of her Thread, and the person went on into it: {view:?}");
+}
+
+/// A world whose tasks are kept in a file that the test knows, so that the Worktree of a task can be written into its record as the dispatcher writes it for a task that changes files. The person is
+/// in the conversation with Mira, where the results of the helpers are told.
 fn lab(cx: &mut TestAppContext, tag: &str) -> (World, PathBuf) {
     cx.executor().allow_parking();
     let mut world = world(cx, tag);
+    go_on_into_the_conversation(cx, &world);
     let file = crate::testkit::scratch::fresh(&format!("evidence-{tag}")).join("tasks.json");
     let stores = Stores { tasks: Tasks::at(file.clone()), ..world.stores.clone() };
     let put = stores.clone();
@@ -462,6 +480,7 @@ fn what_is_out_of_date_is_said_so_and_a_press_for_a_place_that_the_result_does_n
 #[gpui_kit::test]
 fn a_task_with_no_worktree_says_what_its_thread_ran_and_no_files(cx: &mut TestAppContext) {
     let world = world(cx, "evidence-read");
+    go_on_into_the_conversation(cx, &world);
     let op = begin_by_press(cx, &world, "Check the parser");
     ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
     deliver(cx, &world, None, &op, "Check the parser", "report-a", "Three inputs fail.");
