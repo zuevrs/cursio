@@ -31,6 +31,10 @@ const NEWEST: &str = "0.1.0-alpha.2";
 
 // What the window does where the place or the disk is no longer as it was when the card was ready: the tests of it use the kit and the stand-ins of this file.
 mod recover;
+// A wait for a quiet moment that the person took after the card had asked about a program of the quick terminal.
+mod held_idle;
+// Text that was changed in a file and not saved, and the restart.
+mod held_text;
 
 /// What the dmg that the download kept holds.
 enum Image {

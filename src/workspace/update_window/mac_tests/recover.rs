@@ -81,6 +81,40 @@ fn a_restart_that_the_last_look_refuses_puts_the_old_app_back_keeps_the_copy_and
     assert_eq!(images_opened(&kit), 1, "one copy, made once");
 }
 
+/// Text that was changed in a file and not saved after the press was taken is held by the window alone, and the quit that the restart ends in asks nothing: the last look refuses as it does for a program
+/// that began since, the old app is put back, the copy is in its stage again, nothing is started and the text is still there. The press that comes next asks about the text as any press does, and the
+/// one after the time to read the question goes on from the same copy.
+#[gpui_kit::test]
+fn a_text_changed_after_the_press_stops_the_restart_at_its_last_look_and_the_next_press_asks_about_it(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (kit, _guard, handle, view, quits) = ready(cx, "mac-window-refused-late-text");
+    // The press is taken: nothing is in the way, so the copy begins to be put in place in the background.
+    press_now(cx, handle, &view);
+    // Before that step is heard the person changes a file and does not save it.
+    handle.update(cx, |_, window, cx| view.update(cx, |ws, cx| ws.unsaved_text_for_test(Path::new("notes.txt"), window, cx))).expect("the window is open");
+    settle(cx, handle);
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the card is at its button again");
+    assert_eq!(cx.update(|cx| view.read(cx).unsaved_texts()), 1, "and the text is where it was");
+    assert_eq!(kit.version_of(&kit.app), INSTALLED, "the person has the app that ran");
+    left_as_it_was(&kit, &quits);
+    // The press that comes next asks about the text and moves nothing.
+    crate::widgets::advance_clock(READ_FOR);
+    press_now(cx, handle, &view);
+    cx.run_until_parked();
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the first press asks and begins nothing");
+    assert_eq!(cx.update(|cx| view.read(cx).unsaved_texts()), 1, "asking lets nothing go");
+    left_as_it_was(&kit, &quits);
+    // The press after the time to read the question lets the text go and goes on with the copy that waited, which is not opened a second time.
+    cx.update(|cx| view.update(cx, |ws, _| ws.age_quit_confirm_for_test(Duration::from_secs(1))));
+    crate::widgets::advance_clock(READ_FOR);
+    press(cx, handle, &view);
+    assert_eq!(phase(cx, &view), Some(Phase::Leaving));
+    assert_eq!(cx.update(|cx| view.read(cx).unsaved_texts()), 0, "the text was let go, as the question said");
+    assert_eq!(kit.version_of(&kit.app), NEWEST);
+    assert_eq!(quits.get(), 1);
+    assert_eq!(images_opened(&kit), 1, "one copy, made once");
+}
+
 /// A copy that fails after the update was chosen (the disk is full) leaves the app that runs where it was and nothing half made in the stage or beside it, and the card says why. Where the cause is gone the
 /// press that tries again makes the copy anew (there is none that is whole to go on from): the image is opened a second time, once, and the update goes on from there and replaces the app once.
 #[gpui_kit::test]

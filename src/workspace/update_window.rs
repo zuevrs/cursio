@@ -496,7 +496,8 @@ impl Workspace {
                 // Text that was changed in a file and not saved is kept by this window alone too, and goes with the quit: it is asked about before the comments. The words that a spoken conversation has not
                 // sent come after them (`restart_waits_for_call`): the yes to the two before them lets those go, so neither comes back, and a press that leaves this one unanswered drops nothing of the call.
                 // The words that a dictation kept for the person to put in come last (`restart_waits_for_kept`): they are held by the panes alone, and a press that leaves their question unanswered lets none go.
-                let (texts, waiting) = (self.unsaved_texts(), self.comments_waiting());
+                // Both are counted in every window that the quit ends (the windows of the agents that were taken out of this one too), as a quit that a person made counts them.
+                let (texts, waiting) = (self.unsaved_texts_everywhere(cx), self.comments_waiting_everywhere(cx));
                 if (texts == 0 || self.ask_before_dropping_texts(texts, None, cx))
                     && (waiting == 0 || self.ask_before_dropping_comments(waiting, cx))
                     && !self.restart_waits_for_call(cx)
@@ -875,14 +876,20 @@ impl Workspace {
             may_go(switch, self.update.in_sight, asked, !busy.idle())
         };
         // Words that a dictation kept for the person to put in are held by their pane alone, and the quit that this start ends in asks nothing (`update_is_leaving`): a start that nobody pressed for
-        // waits for them, as it waits for review comments, and does not go on a look that comes while their question stands (`kept_words_hold_the_start`).
-        let held = ready && self.kept_words_hold_the_start(cx);
+        // waits for them, as it waits for review comments, and does not go on a look that comes while their question stands (`kept_words_hold_the_start`). Text that was changed in a file and not
+        // saved is held by the windows alone as well, and its question ("do it again to confirm") takes the next look at the same moment for the person's second press: the start waits for it to be saved
+        // or let go, and never asks.
+        let held = ready && (self.kept_words_hold_the_start(cx) || self.unsaved_texts_everywhere(cx) > 0);
         let go = go && !held;
         let step = auto_step(phase.as_ref(), whole, !go);
         match step {
             Auto::Wait => {}
             Auto::Begin => self.update_inside_begin(&row, cx),
-            Auto::Leave => self.update_inside_leave(false, cx),
+            Auto::Leave => {
+                // The yes of a question that the card asked is the person's press and nobody else's (`update_start_unasked`).
+                self.update_start_unasked();
+                self.update_inside_leave(false, cx);
+            }
         }
         // The switch alone, with the window out of sight, waits for work to end that nothing tells it of: it looks again soon. What `Update when idle` waits for has its own watch.
         if step == Auto::Wait && ready && !asked && !self.update.in_sight && (!busy.idle() || held) {

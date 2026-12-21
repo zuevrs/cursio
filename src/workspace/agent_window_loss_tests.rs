@@ -57,6 +57,20 @@ fn the_comments_written_in_a_window_of_an_agent_are_counted_with_those_of_the_fi
     assert_eq!(cx.update(|cx| first.read(cx).comments_waiting_everywhere(cx)), 3, "the comments of the window of the agent that no prompt has taken are in the count, those that are on one are not");
 }
 
+/// The restart of an update asks about text that was changed and not saved with the count of every window that it ends (`update_inside_may_leave`, `update_auto`), so the window of an agent must be in
+/// that count, and the yes that lets the text of the first window go must let go of the text held there too.
+#[gpui_kit::test]
+fn the_text_not_saved_in_a_window_of_an_agent_is_counted_with_that_of_the_first_and_let_go_with_it(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = a_first_window(cx);
+    let (agent_handle, agent) = taken_out(cx, handle, &first, 7, a_conversation());
+    agent_handle.update(cx, |_, window, cx| agent.update(cx, |ws, cx| ws.unsaved_text_for_test(Path::new("notes.txt"), window, cx))).expect("the window is open");
+    assert_eq!(first.read_with(cx, |ws, _| ws.unsaved_texts()), 0, "the first window's own count is its own");
+    assert_eq!(cx.update(|cx| first.read(cx).unsaved_texts_everywhere(cx)), 1, "the text of the window of the agent is in the count");
+    first.update(cx, |ws, cx| ws.texts_given_up(cx));
+    assert_eq!(agent.read_with(cx, |ws, _| ws.unsaved_texts()), 0, "the yes lets go of the text held in the window of the agent as of the first window's own");
+    assert_eq!(cx.update(|cx| first.read(cx).unsaved_texts_everywhere(cx)), 0);
+}
+
 #[gpui_kit::test]
 fn the_restart_for_an_update_waits_for_an_agent_that_works_in_a_window_of_its_own_and_for_comments_written_there(cx: &mut TestAppContext) {
     let (_guard, handle, first) = a_first_window(cx);

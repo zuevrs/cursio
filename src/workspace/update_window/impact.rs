@@ -100,9 +100,23 @@ impl Workspace {
         out
     }
 
+    /// A start that nobody pressed for (`update_auto`) is not the person's press, and what the card asked a while ago was asked of the person: a look that comes later (a window that goes out of sight
+    /// again, or a wait for a quiet moment that the person began with `Update when idle` after the card had asked) must never take the clock of that question for a yes, because a question that nobody
+    /// answers is not answered by the next look. The clock is put aside here, so that `press_step` asks again where something would still end, and goes on at once where nothing would.
+    pub(super) fn update_start_unasked(&mut self) {
+        if let Some(inside) = self.update.inside.as_mut() {
+            inside.asked = None;
+        }
+    }
+
     /// The last look before the restart ends or starts anything (`update_inside_go`): whether what would end now is all that the person was shown. Where it is not, what is shown is made what ends now, so
-    /// that the card says it when it asks again (`update_asks_again`).
+    /// that the card says it when it asks again (`update_asks_again`). Text that was changed and not saved is held by the windows alone and goes with a quit that asks nothing: the press asked about the
+    /// text that was there and its yes let it go (`texts_given_up`), and the start that nobody pressed for waited for there to be none, so any that is there now came after, and the restart is
+    /// stopped for the press that asks about it. Review comments are not looked at here: the yes to their question leaves them in the window until it quits (`comments_given_up` takes their files).
     pub(super) fn update_boundary_holds(&mut self, end_panes: bool, cx: &gpui_kit::App) -> bool {
+        if self.unsaved_texts_everywhere(cx) > 0 {
+            return false;
+        }
         let impact = self.restart_impact(end_panes, cx);
         let Some(inside) = self.update.inside.as_mut() else { return false };
         if restart_impact::told(inside.shown.as_ref(), &impact) == Told::More {

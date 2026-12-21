@@ -96,6 +96,25 @@ fn a_restart_that_ends_the_panes_asks_when_nothing_was_shown_or_what_ends_cannot
 }
 
 #[test]
+fn a_question_whose_clock_was_put_aside_asks_again_for_what_was_shown_and_goes_on_where_nothing_ends() {
+    let panel = impact(&[(Kind::Terminal, QUICK_TERMINAL)]);
+    let long_after = at(10) + READ_FOR * 5;
+    // The person's own press, long after the line could be read, is the yes.
+    let yes = press_step(Some(&ready()), false, Some(&panel), Some(at(10)), long_after, panel.clone());
+    assert_eq!((yes.leave, yes.asked), (Leave::Go, None));
+    // A start that nobody pressed for puts the clock aside (`update_start_unasked`): the same program is asked about again, from this moment, and nothing goes on.
+    let look = press_step(Some(&ready()), false, Some(&panel), None, long_after, panel.clone());
+    assert_eq!((look.leave, look.asked), (Leave::Ask, Some(long_after)));
+    assert_eq!(look.shown.as_ref(), Some(&panel), "and the card holds what it asked about");
+    // What a look that comes right after it finds is the question as it was asked: a double press is no answer either.
+    let soon = press_step(Some(&ready()), false, look.shown.as_ref(), look.asked, long_after + READ_FOR / 2, panel.clone());
+    assert_eq!(soon.leave, Leave::Keep);
+    // Where the program has ended since, nothing would end and no yes is needed.
+    let free = press_step(Some(&ready()), false, Some(&panel), None, long_after, Impact::nothing());
+    assert_eq!((free.leave, free.asked), (Leave::Go, None));
+}
+
+#[test]
 fn a_press_before_the_new_build_is_ready_does_nothing() {
     for phase in [Phase::File, Phase::Open, Phase::Check, Phase::Leaving, Phase::Failed("it stopped".into())] {
         let step = press_step(Some(&phase), false, None, None, at(1), impact(&[(Kind::Thread, "/1")]));
