@@ -180,7 +180,7 @@ fn a_stream_that_the_door_had_open_when_it_was_shut_ends_and_says_nothing_of_the
     assert!(stream.ended, "the door ended the stream when it was shut");
 }
 
-pub(crate) fn listing_probe(stand: &Arc<Stand>) -> impl Fn() -> bool {
+pub(crate) fn listing_probe(stand: &Arc<Stand>) -> impl Fn() -> bool + use<> {
     let (door, _runner) = lent_door(stand).expect("loopback in the stand");
     let stand = Arc::clone(stand);
     move || {
