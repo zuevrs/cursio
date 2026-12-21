@@ -505,6 +505,35 @@ fn a_loss_that_the_host_tells_of_between_the_choosing_of_rows_and_the_press_that
 }
 
 #[gpui_kit::test]
+fn rows_that_are_added_while_another_tab_is_in_front_go_to_no_prompt_and_wait_for_the_press_that_comes_in_the_tab_of_the_browser(cx: &mut TestAppContext) {
+    let (_guard, handle, ws, _host) = scene(cx);
+    let tab = front(cx, &ws);
+    loaded(cx, &ws, tab, PAGE, "Launch");
+    typed(cx, handle, &ws, "My own words about this page.");
+    let written = draft(cx, &ws);
+    recorded(cx, handle, &ws, tab);
+    tick_rows(cx, &ws, &[1]);
+
+    // The press comes while the first tab, a shell's, is in front: the Thread of the Browser's tab is not the one that the person is in, and the shell has none to give the rows to.
+    browser_in_front(cx, &ws, false);
+    let said_before = foot(cx, &ws);
+    add(cx, handle, &ws);
+    assert_eq!(draft(cx, &ws), written, "the Thread of the other tab was given nothing");
+    assert_ne!(foot(cx, &ws), said_before, "and the foot says that there is no Thread to give them to");
+    assert_eq!(chosen(cx, &ws), Some(vec![false, true]), "the rows that were ticked are still ticked");
+    assert!(sheet_is_open(cx, &ws), "and what the record found is still there to be looked at");
+
+    // Back in the Browser's tab the same press adds them, once.
+    browser_in_front(cx, &ws, true);
+    add(cx, handle, &ws);
+    let added = draft(cx, &ws);
+    assert!(added.starts_with(&written), "what was written stays where it was: {added}");
+    assert!(added.contains("cdn.test") && !added.contains("api.test"), "the row that was ticked is added, and the other is not: {added}");
+    nothing_private(&added, "the prompt");
+    no_query(&added);
+}
+
+#[gpui_kit::test]
 fn a_web_view_that_ends_between_the_choosing_of_rows_and_the_press_that_adds_them_leaves_the_prompt_and_the_layout_and_the_next_start_opens_the_same_pages(cx: &mut TestAppContext) {
     let (_guard, handle, ws, _old) = scene(cx);
     let first = front(cx, &ws);
