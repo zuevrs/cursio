@@ -279,7 +279,7 @@ fn said_cache_in(one: &One) -> Vec<String> {
 
 #[test]
 fn a_folder_that_the_window_holds_two_ways_is_one_stop_of_the_project_chip_before_the_look_after_it_and_after_back() {
-    let (listed, shell, slashes, archive) = (r"C:\Work\Api", r"c:\work\api", "C:/Work/Api/", r"D:\Archive\Old App");
+    let (listed, shell, long, archive) = (r"C:\Work\Api", r"c:\work\api", r"\\?\C:\Work\Api", r"D:\Archive\Old App");
     let window = |folders: &[&str]| {
         Arc::new(Scope { projects: folders.iter().map(|folder| (PathBuf::from(folder), vec![PathBuf::from(folder)])).collect(), now: NOW, ..Scope::default() })
     };
@@ -288,7 +288,7 @@ fn a_folder_that_the_window_holds_two_ways_is_one_stop_of_the_project_chip_befor
     let threads = vec![
         in_folder(Product::Claude, "a1", listed, 3_500),
         in_folder(Product::Codex, "a2", shell, 3_600),
-        in_folder(Product::Codex, "a3", slashes, 3_700),
+        in_folder(Product::Codex, "a3", long, 3_700),
         in_folder(Product::Codex, "b1", archive, 3_800),
     ];
     let mut one = One { sources: Sources { words: Some(Arc::new(Index::build(threads))), scope: Some(window(&[listed, archive])), ..Sources::default() }, recent: Vec::new() };
@@ -298,8 +298,9 @@ fn a_folder_that_the_window_holds_two_ways_is_one_stop_of_the_project_chip_befor
     assert_eq!(first.projects, [PathBuf::from(listed), PathBuf::from(archive)]);
     filters::turn(&mut one.sources.narrowing, Chip::Project, true, &first);
     assert_eq!(one.sources.narrowing.project, Some(PathBuf::from(listed)));
-    // A message of that folder is gone to, and two panes work in it, their shells having written it two other ways. Back brings the search in front as it was left, and what it looks through is made again.
-    one.sources.scope = Some(window(&[listed, archive, shell, slashes]));
+    // A message of that folder is gone to, and two panes work in it, their folders written two other ways (small letters, the long form of a canonical path). Back brings the search in front as it was left, and what it
+    // looks through is made again.
+    one.sources.scope = Some(window(&[listed, archive, shell, long]));
     let kept = one.sources.narrowing.clone();
     assert_eq!(kept.project, Some(PathBuf::from(listed)), "the chip stands on the folder as it was turned to");
     let stops_in_all = if cfg!(windows) { 2 } else { 4 };

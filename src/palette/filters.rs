@@ -88,8 +88,9 @@ impl Offered {
 }
 
 /// `roots` with each folder once, as the first of the ways it is written writes it and where that one stood: the others that are the same place (`os_fs::same_place`) are left out. The window lists a project as it was
-/// found and a pane that works in it says its folder as its shell wrote it, so the window can hold one folder twice or three times (`C:\Work\Api`, `c:\work\api`, `C:/Work/Api/`), and a ring with all of them has stops that are
-/// the folder it stands on. Another share or host, a folder in another and a folder that only begins as another does are other places and stay, each a stop of its own.
+/// found and a pane that works in it says its folder as its shell wrote it, and the window drops only the folders that are the very same path (`Workspace::scope_projects`), so it can hold one folder twice or three times
+/// (`C:\Work\Api`, `c:\work\api`, `\\?\C:\Work\Api`), and a ring with all of them has stops that are the folder it stands on. Another share or host, a folder in another and a folder that only begins as another does
+/// are other places and stay, each a stop of its own.
 fn each_place_once(roots: Vec<PathBuf>) -> Vec<PathBuf> {
     // On Windows a folder is told by its text (`os_fs::place_text`, the same for every way that `same_place` takes for one folder); on a Unix, which tells every way apart, by the path itself.
     let (mut texts, mut paths) = (std::collections::HashSet::new(), std::collections::HashSet::new());

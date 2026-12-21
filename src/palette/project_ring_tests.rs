@@ -258,12 +258,13 @@ fn a_step_of_the_project_leaves_the_other_chips_as_they_are_and_a_step_of_theirs
 }
 
 // A folder that the window holds two ways, and another folder beside it. The window's list is its projects, then the root of each tab, then the folder of each pane, as the shell of the pane wrote it, and it drops only
-// the folders that are the very same path (`Workspace::scope_projects`), so a project that is listed and a pane that works in it are two roots of one place. The chip is offered what the window lists where the look found nothing.
+// the folders that are the very same path (`Workspace::scope_projects`): `Path` takes `C:/Work/Api/` for `C:\Work\Api` and does not take `c:\work\api` or `\\?\C:\Work\Api` for it, so a project that is listed and a pane
+// that works in it can be two roots of one place. The chip is offered what the window lists where the look found nothing.
 
-/// One folder as the window lists it, as the shell of one pane wrote it in small letters and as the shell of another wrote it with slashes: three ways of one place on Windows, and three folders to a Unix.
+/// One folder as the window lists it, as the shell of one pane wrote it in small letters and in the long form that a canonical path has: three ways of one place on Windows, and three folders to a Unix.
 const LISTED: &str = r"C:\Work\Api";
 const SHELL: &str = r"c:\work\api";
-const SLASHES: &str = "C:/Work/Api/";
+const LONG: &str = r"\\?\C:\Work\Api";
 
 /// The scope of a window that lists these folders as its projects, in this order (`Workspace::words_scope`): each is the one place of its project.
 fn window_of(folders: &[&str]) -> Scope {
@@ -302,9 +303,9 @@ fn behind_of(stops: &[PathBuf], at: usize) -> Vec<Option<PathBuf>> {
 fn a_folder_that_the_window_holds_two_ways_is_one_stop_of_the_ring_beside_another_folder_in_either_direction_from_off_and_from_every_way_it_is_written() {
     // The first of the ways that a folder is written in the window's list is the one that stays, wherever it stands in the list. A Unix tells the ways apart: each is a folder of its own.
     let orders: [([&str; 4], [&str; 2]); 3] = [
-        ([LISTED, SHELL, SLASHES, ARCHIVE], [LISTED, ARCHIVE]),
-        ([SHELL, ARCHIVE, LISTED, SLASHES], [SHELL, ARCHIVE]),
-        ([ARCHIVE, SLASHES, SHELL, LISTED], [ARCHIVE, SLASHES]),
+        ([LISTED, SHELL, LONG, ARCHIVE], [LISTED, ARCHIVE]),
+        ([SHELL, ARCHIVE, LISTED, LONG], [SHELL, ARCHIVE]),
+        ([ARCHIVE, LONG, SHELL, LISTED], [ARCHIVE, LONG]),
     ];
     for (folders, once) in orders {
         let stops: Vec<PathBuf> = if cfg!(windows) { once.iter().copied().map(path).collect() } else { folders.iter().copied().map(path).collect() };
@@ -352,11 +353,12 @@ fn the_project_that_was_turned_to_stays_as_it_was_written_through_back_and_a_loo
     let mut narrowing = others.clone();
     filters::turn(&mut narrowing, Chip::Project, true, &before);
     assert_eq!(narrowing.project, at(LISTED));
-    // A message of that folder is gone to, and two panes work in it, their shells having written it two other ways. Back brings the search in front as it was left, and what it looks through is made again.
+    // A message of that folder is gone to, and two panes work in it, their folders written two other ways (small letters, the long form of a canonical path). Back brings the search in front as it was left, and what it
+    // looks through is made again.
     let left = narrowing.clone();
-    let again = window_of(&[LISTED, ARCHIVE, SHELL, SLASHES]);
+    let again = window_of(&[LISTED, ARCHIVE, SHELL, LONG]);
     let listed = Offered::of(&Facets::default(), Some(&again));
-    let stops: Vec<PathBuf> = if cfg!(windows) { [LISTED, ARCHIVE].into_iter().map(path).collect() } else { [LISTED, ARCHIVE, SHELL, SLASHES].into_iter().map(path).collect() };
+    let stops: Vec<PathBuf> = if cfg!(windows) { [LISTED, ARCHIVE].into_iter().map(path).collect() } else { [LISTED, ARCHIVE, SHELL, LONG].into_iter().map(path).collect() };
     assert_eq!(listed.projects, stops, "the folder is one stop, as the window lists it");
     for (forward, expected) in [(true, ahead_of(&stops, 0)), (false, behind_of(&stops, 0))] {
         let mut narrowing = left.clone();
@@ -367,13 +369,13 @@ fn the_project_that_was_turned_to_stays_as_it_was_written_through_back_and_a_loo
         }
     }
     // The look comes late: it found the Threads of the folder as the one that was gone to wrote it, and those of the other folder, and the chip is offered what it found.
-    let late = Facets { projects: vec![(path(SLASHES), 2), (path(ARCHIVE), 1)], agents: Vec::new() };
+    let late = Facets { projects: vec![(path(LONG), 2), (path(ARCHIVE), 1)], agents: Vec::new() };
     let found = Offered::of(&late, Some(&again));
-    assert_eq!(found.projects, [path(SLASHES), path(ARCHIVE)]);
+    assert_eq!(found.projects, [path(LONG), path(ARCHIVE)]);
     if cfg!(windows) {
-        assert_eq!((turned(Some(LISTED), &found, true), turned(Some(LISTED), &found, false)), (at(ARCHIVE), None), "`C:/Work/Api/` is the folder `C:\\Work\\Api` is: the chip goes on from where that one stands");
+        assert_eq!((turned(Some(LISTED), &found, true), turned(Some(LISTED), &found, false)), (at(ARCHIVE), None), "`\\\\?\\C:\\Work\\Api` is the folder `C:\\Work\\Api` is: the chip goes on from where that one stands");
     } else {
-        assert_eq!((turned(Some(LISTED), &found, true), turned(Some(LISTED), &found, false)), (at(SLASHES), None), "three folders to a Unix: the one that was turned to stands first after off");
+        assert_eq!((turned(Some(LISTED), &found, true), turned(Some(LISTED), &found, false)), (at(LONG), None), "three folders to a Unix: the one that was turned to stands first after off");
     }
     assert_eq!(left.project, at(LISTED), "the folder that was turned to is still written as it was turned to");
 }
