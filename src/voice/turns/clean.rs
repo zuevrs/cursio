@@ -173,7 +173,7 @@ pub(crate) fn is_table_row(line: &str) -> bool {
 /// Whether a line is the output of a program and no sentence: a timestamp, a bracketed level, a frame of a stack, a line of a diff, a prompt, a place in a file.
 pub(crate) fn is_log_line(line: &str) -> bool {
     let first = line.split_whitespace().next().unwrap_or_default();
-    if has_timestamp(line) || line.starts_with("$ ") || line.starts_with("@@ ") || line.starts_with("diff --git") {
+    if has_timestamp(line) || line.starts_with("$ ") || is_pc_prompt(line) || line.starts_with("@@ ") || line.starts_with("diff --git") {
         return true;
     }
     if line.starts_with("+++ ") || line.starts_with("--- ") || line.starts_with("Traceback (most recent call last)") {
@@ -197,6 +197,19 @@ pub(crate) fn is_log_line(line: &str) -> bool {
     // What is mostly marks, digits and braces is data and not words.
     let marks: Vec<char> = line.chars().filter(|c| !c.is_whitespace()).collect();
     marks.len() >= 12 && (marks.iter().filter(|c| c.is_alphabetic()).count() as f32) < marks.len() as f32 * 0.5
+}
+
+/// Whether a line is the prompt of PowerShell or of cmd with what was typed at it, as `$ cargo test` is the prompt of a Mac: `PS C:\work> cargo test`, `C:\work>cargo test`. What stands between
+/// the drive and the `>` is a folder: none of the marks that a name cannot have, no end of a sentence or of an arrow in it, so that a sentence or a line of `C:\a -> C:\b` that begins with a path is none.
+fn is_pc_prompt(line: &str) -> bool {
+    let path = line.strip_prefix("PS ").unwrap_or(line);
+    let mut head = path.chars();
+    let on_a_drive = head.next().is_some_and(|drive| drive.is_ascii_alphabetic()) && head.next() == Some(':') && head.next() == Some('\\');
+    on_a_drive
+        && path.find('>').is_some_and(|end| {
+            let folder = &path[2..end];
+            !folder.contains(['<', '"', '|', '?', '*', ':']) && !folder.contains(". ") && !folder.contains(", ") && !folder.ends_with([' ', '-', '='])
+        })
 }
 
 /// Whether `text` ends in `:12` or `:12:5`, a place in a file.
@@ -407,6 +420,34 @@ mod tests {
     fn stack_frames_and_diffs_and_commit_lists_are_logs() {
         let reply = "It crashed.\nat run (src/lib.rs:10:3)\n@@ -1,2 +1,3 @@\n3ff3542 Keep file bytes intact\nSee the trace.";
         assert_eq!(said(reply), "It crashed. See the trace.");
+    }
+
+    /// What a PC prints at its prompt is a log and no words, whichever shell it is: the prompt of PowerShell and the one of cmd are left out as the one of a Mac is, with their lines ended by CR LF.
+    #[test]
+    fn the_prompt_of_powershell_and_of_cmd_is_a_log_as_the_prompt_of_a_mac_is() {
+        let reply = "It builds.\r\nPS C:\\work\\app> cargo test\r\nC:\\Users\\anna\\work>cargo build\r\nD:\\Проекты\\app> dir\r\nPS C:\\Program Files\\App> .\\run.ps1\r\nC:\\>\r\n$ cargo test\r\nSee the trace.";
+        let out = speakable(reply, 1600);
+        assert_eq!(out.text, "It builds. See the trace.");
+        assert!(out.left_out.log && !out.left_out.code && !out.left_out.table);
+        assert_eq!(speakable(&reply.replace("\r\n", "\n"), 1600).text, out.text, "the same with the line ends of a Mac");
+    }
+
+    /// A sentence that begins with a drive or a path, or a line of two paths with an arrow, is no prompt and is read.
+    #[test]
+    fn a_sentence_or_a_line_that_begins_with_a_drive_or_a_path_is_not_a_prompt() {
+        for line in [
+            "C:\\work\\app is the folder, and 3 > 2.",
+            "C:\\work\\app is the folder. It holds more than 2 > 1 file.",
+            "C:\\old\\file.txt -> C:\\new\\file.txt",
+            "C:\\old\\file.txt => C:\\new\\file.txt",
+            "C:\\work\\app > is not a prompt",
+            "PS stands for PowerShell, and C: is a drive.",
+            "D: is full > 2 GB.",
+            "C:\\work\\<name>\\app is a template.",
+            "C:\\work\\app\\a|b> is no folder",
+        ] {
+            assert!(!is_log_line(line), "{line:?}");
+        }
     }
 
     #[test]
