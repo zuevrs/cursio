@@ -1,7 +1,8 @@
 //! An Automation drafted from a message of a Thread (`Make an automation…`), and what the page says of the history of one, in the window of the settings. The form opens on the draft with what the
 //! Thread is (its folder, its agent, its Computer); what the message does not say clearly (the time, the clock) is asked before Save is let through; the words of the message are shown exactly as
-//! the agent will be asked them and are never a command, a folder, an agent or a Computer; a change shows what it changes and is not written over an entry that changed meanwhile; and a form that is
-//! put away leaves nothing behind. The window is only ever told what was chosen (`Pick`): nothing here writes a file, runs a schedule or starts an agent.
+//! the agent will be asked them and are never a command, a folder, an agent or a Computer; a message that makes the name of an Automation of its own folder and Computer is the change of THAT one, with its
+//! own agent and folder and the difference shown, and in another folder it is a new one; a change shows what it changes and is not written over an entry that changed meanwhile; and a form that is put away leaves nothing behind. The window is only ever told
+//! what was chosen (`Pick`): nothing here writes a file, runs a schedule or starts an agent.
 
 use super::*;
 use crate::runs::{Run, Status};
@@ -231,6 +232,188 @@ fn a_draft_that_is_put_away_writes_nothing_and_asks_only_once_it_holds_words_tha
     let told = said(cx, &view);
     assert!(told.contains("name \"mine\"") && told.contains("asks: Discard what you typed?") && !told.contains("drafted from a message"), "{told}");
     assert!(picked.borrow().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_message_that_makes_the_name_of_an_automation_changes_that_one_shows_the_difference_and_writes_nothing_until_save(cx: &mut TestAppContext) {
+    let message = "Every weekday at 8am summarize the open PRs";
+    // The Thread of the message is in the folder of the Automation that the words name, but its agent is another one than the Automation asks; the Automation is off.
+    let made = sketch::of(message, Origin { folder: Some("~/app".into()), agent: Some("codex".into()), computer: None });
+    assert_eq!(made.when.as_deref(), Some("weekdays 08:00"), "the plain words make the time");
+    let there = Config::parse(&format!(
+        "[[schedule]]\nname = \"{}\"\nwhen = \"daily 09:00\"\nagent = \"claude\"\nprompt = \"Summarize the open pull requests\"\nproject = \"~/app\"\nenabled = false\n",
+        made.name
+    ))
+    .unwrap();
+    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &there);
+    let (picked, _listening) = listen(cx, &view);
+    draft(cx, handle, &view, &made);
+    let told = said(cx, &view);
+    // The form is the change of that Automation and not a second one under another name: what the Edit of its row opens, with the words and the time of the message laid over it.
+    assert!(told.contains(&format!("schedule form: changing {}", made.name)) && !told.contains("schedule form: new") && !told.contains("drafted from a message"), "{told}");
+    assert!(
+        told.contains(&format!("name {:?} | when \"weekdays 08:00\" | starts agent | project \"~/app\" | agent \"\" | prompt {message:?} | command \"\"", made.name)),
+        "{told}"
+    );
+    assert!(told.contains("agent picked: \"claude\"") && !told.contains("agent picked: \"codex\""), "who is asked is the Automation's, not the Thread's: {told}");
+    // The difference is shown as it is for any change: the time and the words, a line each, and the runs to come are told.
+    assert_eq!(told.matches("    change: ").count(), 2, "{told}");
+    assert!(told.contains("    next runs:"), "{told}");
+    let shown = drawn(cx, handle);
+    assert!(shown.has("schedule-form-change-0") && shown.has("schedule-form-change-1") && !shown.has("schedule-form-change-2"), "a line for the time and one for the words");
+    assert!(!told.contains("save waits") && !shown.has("schedule-form-when-asks"), "a time that is read, on the clock that the Automation has, is laid over it and told by the change: nothing is unsettled");
+    assert!(picked.borrow().is_empty(), "opening the form writes nothing");
+
+    // Cancel puts it away, writes nothing and leaves the Automation as the config has it: opened again by its own Edit, it has the time and the words that it had, and no change.
+    click(cx, handle, "schedule-form-cancel");
+    assert!(said(cx, &view).contains("schedule form: closed"), "the draft was not touched, so there is nothing to ask: {}", said(cx, &view));
+    assert!(picked.borrow().is_empty());
+    drawn(cx, handle);
+    click(cx, handle, "schedule-row-1");
+    click(cx, handle, &format!("schedule-edit-{}", made.name));
+    let told = said(cx, &view);
+    assert!(told.contains("when \"daily 09:00\"") && told.contains("prompt \"Summarize the open pull requests\"") && !told.contains("    change: "), "{told}");
+    click(cx, handle, "schedule-form-cancel");
+    assert!(said(cx, &view).contains("schedule form: closed"));
+
+    // Save writes the change of that entry, held to the entry as the form stood on it, and nothing that the Thread has. Nothing in it turns the Automation on: the form has no say in that.
+    draft(cx, handle, &view, &made);
+    click(cx, handle, "schedule-form-save");
+    assert_eq!(
+        *picked.borrow(),
+        [Pick::UpdateScheduleFrom {
+            name: made.name.clone(),
+            was: ScheduleFields::of_entry(&there.schedules.list[0]),
+            fields: ScheduleFields { name: made.name.clone(), when: "weekdays 08:00".into(), project: Some("~/app".into()), agent: Some("claude".into()), prompt: Some(message.into()), ..Default::default() },
+        }]
+    );
+
+    // The same words in a Thread of another folder are no change of that rule: they make a new Automation under a name with a number, as they did.
+    let elsewhere = sketch::of(message, Origin { folder: Some("~/other".into()), agent: Some("codex".into()), computer: None });
+    draft(cx, handle, &view, &elsewhere);
+    let told = said(cx, &view);
+    assert!(told.contains("schedule form: new") && told.contains(&format!("name \"{}-2\" |", made.name)), "{told}");
+}
+
+/// An Automation of the name that `made` makes, in `~/app` asking claude, with the time `daily 09:00` on the clock that `zone` says (none: this computer's), and off.
+fn there_for(made: &Sketch, zone: Option<&str>) -> Config {
+    let tz = zone.map(|zone| format!("tz = \"{zone}\"\n")).unwrap_or_default();
+    Config::parse(&format!(
+        "[[schedule]]\nname = \"{}\"\nwhen = \"daily 09:00\"\nagent = \"claude\"\nprompt = \"Summarize the open pull requests\"\nproject = \"~/app\"\n{tz}enabled = false\n",
+        made.name
+    ))
+    .unwrap()
+}
+
+/// What Save writes for the change of the one Automation of `there` to the time `when` and the words `message`: the Automation's own agent and folder and nothing of the zone, the Computer or whether it is on.
+fn the_change_to(there: &Config, name: &str, when: &str, message: &str) -> [Pick; 1] {
+    [Pick::UpdateScheduleFrom {
+        name: name.to_string(),
+        was: ScheduleFields::of_entry(&there.schedules.list[0]),
+        fields: ScheduleFields { name: name.to_string(), when: when.into(), project: Some("~/app".into()), agent: Some("claude".into()), prompt: Some(message.into()), ..Default::default() },
+    }]
+}
+
+#[gpui_kit::test]
+fn a_message_that_changes_an_automation_and_says_its_time_so_that_it_cannot_be_read_asks_before_save_and_cancel_leaves_the_original(cx: &mut TestAppContext) {
+    // Two times of day in one message: neither is taken, and neither is left out in silence.
+    let message = "Every weekday at 8am and 5pm summarize the open PRs";
+    let made = sketch::of(message, thread_on(None));
+    assert!(made.when.is_none() && made.when_unread, "the message says something of when that makes no time");
+    let there = there_for(&made, None);
+    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &there);
+    let (picked, _listening) = listen(cx, &view);
+    draft(cx, handle, &view, &made);
+    let told = said(cx, &view);
+    // The form is the change of that Automation with its own time as it was, and the words of the message laid over it: the only change is the words.
+    assert!(told.contains(&format!("schedule form: changing {}", made.name)) && told.contains("when \"daily 09:00\""), "{told}");
+    assert_eq!(told.matches("    change: ").count(), 1, "only the words: {told}");
+    // What is unsettled is told before anything is confirmed, in the line under When that a draft with no time has, and Save waits for it.
+    assert!(told.contains("save waits: "), "{told}");
+    assert!(drawn(cx, handle).has("schedule-form-when-asks"), "the form says that the time is still to be chosen");
+    assert!(picked.borrow().is_empty(), "opening the form writes nothing");
+    click(cx, handle, "schedule-form-save");
+    assert!(picked.borrow().is_empty(), "the time is not chosen, so nothing is written: {:?}", picked.borrow());
+    let told = said(cx, &view);
+    assert!(told.contains(&format!("schedule form: changing {}", made.name)) && told.contains("    note: "), "the form stays open and says what it waits for: {told}");
+
+    // Cancel leaves the Automation as the config has it, and no word of the message is kept: its own Edit has the time and the words that it had.
+    click(cx, handle, "schedule-form-cancel");
+    assert!(said(cx, &view).contains("schedule form: closed") && picked.borrow().is_empty());
+    drawn(cx, handle);
+    click(cx, handle, "schedule-row-1");
+    click(cx, handle, &format!("schedule-edit-{}", made.name));
+    let told = said(cx, &view);
+    assert!(told.contains("when \"daily 09:00\"") && told.contains("prompt \"Summarize the open pull requests\""), "{told}");
+    assert!(!told.contains("save waits") && !told.contains("    change: "), "{told}");
+    click(cx, handle, "schedule-form-cancel");
+
+    // Correcting it: the person types the time, which is the answer, and what is written is that time with the words and nothing else. The Automation stays off.
+    draft(cx, handle, &view, &made);
+    assert!(said(cx, &view).contains("save waits: "));
+    type_schedule(cx, handle, &view, "when", "weekdays 08:00");
+    let told = said(cx, &view);
+    assert!(!told.contains("save waits") && told.contains("when \"weekdays 08:00\""), "{told}");
+    assert!(!drawn(cx, handle).has("schedule-form-when-asks"), "answered");
+    click(cx, handle, "schedule-form-save");
+    assert_eq!(*picked.borrow(), the_change_to(&there, &made.name, "weekdays 08:00", message));
+}
+
+#[gpui_kit::test]
+fn a_time_that_a_message_gives_on_another_clock_than_the_automations_is_not_laid_over_it_and_asks_before_save(cx: &mut TestAppContext) {
+    // The message gives its time on the clock of Berlin; the Automation is on the clock of Tokyo, and the form never changes the zone, so the time would be read on the wrong clock.
+    let message = "Every weekday at 8am Europe/Berlin summarize the open PRs";
+    let made = sketch::of(message, thread_on(None));
+    assert_eq!((made.when.as_deref(), &made.clock), (Some("weekdays 08:00"), &sketch::Clock::Named("Europe/Berlin".into())));
+    let there = there_for(&made, Some("Asia/Tokyo"));
+    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &there);
+    let (picked, _listening) = listen(cx, &view);
+    draft(cx, handle, &view, &made);
+    let told = said(cx, &view);
+    assert!(told.contains(&format!("schedule form: changing {}", made.name)) && told.contains("when \"daily 09:00\""), "the time of the Automation, not the message's: {told}");
+    assert_eq!(told.matches("    change: ").count(), 1, "only the words: {told}");
+    assert!(told.contains("save waits: ") && drawn(cx, handle).has("schedule-form-when-asks"), "{told}");
+    // This is no draft of a new Automation: it has no clock or Computer to choose, for it keeps its own.
+    let shown = drawn(cx, handle);
+    assert!(!told.contains("drafted from a message") && !shown.has("schedule-form-clock-local") && !shown.has("schedule-form-computer-local"), "{told}");
+    click(cx, handle, "schedule-form-save");
+    assert!(picked.borrow().is_empty(), "{:?}", picked.borrow());
+    let told = said(cx, &view);
+    assert!(told.contains("    note: "), "{told}");
+    // Choosing a kind of time is an answer as well: the one that it already has is a choice too.
+    pick_kind(cx, handle, "schedule-form-when-kind-daily");
+    let told = said(cx, &view);
+    assert!(!told.contains("save waits") && told.contains("when \"daily 09:00\""), "the person chose the time that the Automation has: {told}");
+    assert!(!drawn(cx, handle).has("schedule-form-when-asks"));
+    click(cx, handle, "schedule-form-save");
+    assert_eq!(*picked.borrow(), the_change_to(&there, &made.name, "daily 09:00", message), "the words, on the Automation's own clock, with no zone written");
+
+    // Words that name a clock and cannot be read are as unsettled: nothing is guessed from them, and the same Automation is the one that changes.
+    let mut loose = sketch::of("Every day at 9am EST summarize the open PRs", thread_on(None));
+    assert!(loose.asks_clock() && !loose.asks_time());
+    loose.name = made.name.clone();
+    draft(cx, handle, &view, &loose);
+    let told = said(cx, &view);
+    assert!(told.contains(&format!("schedule form: changing {}", made.name)) && told.contains("when \"daily 09:00\"") && told.contains("save waits: "), "{told}");
+    assert!(drawn(cx, handle).has("schedule-form-when-asks"));
+}
+
+#[gpui_kit::test]
+fn a_message_that_says_nothing_of_when_changes_only_the_words_of_an_automation_and_asks_nothing(cx: &mut TestAppContext) {
+    let message = "Summarize the open PRs and list the failing checks";
+    let made = sketch::of(message, thread_on(None));
+    assert!(made.when.is_none() && !made.when_unread, "nothing is said of when");
+    let there = there_for(&made, None);
+    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &there);
+    let (picked, _listening) = listen(cx, &view);
+    draft(cx, handle, &view, &made);
+    let told = said(cx, &view);
+    // The time is the Automation's own as it was, the one change is the words, and nothing is asked: nothing was left out.
+    assert!(told.contains(&format!("schedule form: changing {}", made.name)) && told.contains("when \"daily 09:00\""), "{told}");
+    assert_eq!(told.matches("    change: ").count(), 1, "only the words: {told}");
+    assert!(!told.contains("save waits") && !drawn(cx, handle).has("schedule-form-when-asks"), "{told}");
+    click(cx, handle, "schedule-form-save");
+    assert_eq!(*picked.borrow(), the_change_to(&there, &made.name, "daily 09:00", message), "the time as it was");
 }
 
 #[gpui_kit::test]

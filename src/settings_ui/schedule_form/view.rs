@@ -427,13 +427,17 @@ impl SettingsView {
 
     /// What a form that a message drafted asks under the runs to come, and holds besides its fields (`Drafted`): that the message gave no time that could be read, until a part of When is chosen; the clock that the times
     /// are on, as chips (this computer's, UTC, and the zone that the message named), with the words of the message where they named a zone that cannot be read; and, where the Thread is on another Computer, where the
-    /// Automation runs. Nothing for a form that began any other way.
+    /// Automation runs. The change of an Automation that a message left a time unsettled in says so in the same line, and has no clock or Computer to choose: it keeps the ones it has. Nothing for a form that began
+    /// any other way.
     fn schedule_drafted_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let (theme, form) = (self.theme, &self.schedules.form);
-        let Some(drafted) = &form.drafted else { return Vec::new() };
+        let mut rows: Vec<AnyElement> = Vec::new();
+        if let Some(left) = form.time_left {
+            rows.push(self.schedule_line("schedule-form-when-asks", Some(left.words()), theme.warn).into_any_element());
+        }
+        let Some(drafted) = &form.drafted else { return rows };
         let word = |text: &'static str| div().flex_none().text_size(px(12.5)).text_color(theme.text_dim).child(text);
         let is_utc = |name: &str| name.eq_ignore_ascii_case("utc");
-        let mut rows: Vec<AnyElement> = Vec::new();
         if drafted.time_asked {
             rows.push(self.schedule_line("schedule-form-when-asks", Some(tr!(TIME_ASKED).to_string()), theme.warn).into_any_element());
         }

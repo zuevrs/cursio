@@ -38,6 +38,30 @@ fn a_message_that_says_one_rhythm_and_one_time_of_day_makes_that_time() {
 }
 
 #[test]
+fn something_said_of_when_that_makes_no_time_is_told_apart_from_nothing_said() {
+    // Nothing said of when: there is nothing that was left out.
+    for said in ["Summarize the open PRs", "Look at the failing checks and fix them"] {
+        let sketch = read(said);
+        assert_eq!((sketch.when.as_deref(), sketch.when_unread), (None, false), "{said}");
+    }
+    // Something said that makes no time: a rhythm with no time of day, a time of day with no rhythm, two times, a rhythm that is read another way, and a time that is morning or evening.
+    for said in [
+        "Every weekday summarize the open PRs",
+        "Summarize the open PRs at 9am",
+        "Every weekday at 9am and 5pm summarize the open PRs",
+        "Every other Tuesday at 9am summarize the open PRs",
+        "Every weekday at 9:00 summarize the open PRs",
+    ] {
+        let sketch = read(said);
+        assert_eq!((sketch.when.as_deref(), sketch.when_unread), (None, true), "{said}");
+        assert!(sketch.asks_time(), "a draft that is new asks for the time as it did: {said}");
+    }
+    // A time that is made was not left out.
+    let sketch = read("Every weekday at 9am summarize the open PRs");
+    assert_eq!((sketch.when.as_deref(), sketch.when_unread), (Some("weekdays 09:00"), false));
+}
+
+#[test]
 fn a_time_of_day_is_read_only_in_the_forms_that_cannot_mean_two_things() {
     let at = |said: &str| when(&format!("daily at {said} run it"));
     assert_eq!(at("9:30pm").as_deref(), Some("daily 21:30"));

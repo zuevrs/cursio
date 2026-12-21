@@ -76,6 +76,9 @@ pub struct Sketch {
     pub altered: bool,
     /// The time in the language of the schedules, where the message says exactly one that this reads; none where it says none, says more than one, or says it another way.
     pub when: Option<String>,
+    /// Whether the message says something of when that did not make a time: a rhythm with no time of day, a time of day with no rhythm, more than one of either, or one that cannot be read. `when` is none then,
+    /// as it is where nothing is said of when; the form that changes an Automation tells the person the first and says nothing of the second.
+    pub when_unread: bool,
     pub clock: Clock,
     pub origin: Origin,
 }
@@ -97,11 +100,15 @@ impl Sketch {
 pub fn of(message: &str, origin: Origin) -> Sketch {
     let prompt = crate::program_status::shown(message, usize::MAX);
     let words = words(message);
+    let (rhythm, time) = (rhythm_of(&words), time_of(&words));
+    let said_when = !matches!(rhythm, Said::Nothing) || !matches!(time, Said::Nothing);
+    let when = when_of(rhythm, time);
     Sketch {
         name: name_of(&words),
         altered: prompt != message.trim(),
         prompt,
-        when: when_of(rhythm_of(&words), time_of(&words)),
+        when_unread: said_when && when.is_none(),
+        when,
         clock: clock_of(&words),
         origin,
     }

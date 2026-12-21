@@ -1,12 +1,15 @@
 //! `Make an automation…` in the menu of a message of a Thread: what the Thread is (its folder, the program of its agent, the Computer it runs on) is read here, where the window knows it, and the settings are
-//! asked to open the form of a new Automation with the draft that the words make (`schedule_make::sketch`). The words are the person's own message and are read as untrusted text: they never name the folder, the
-//! agent or the Computer. Nothing is written, scheduled or started by this: the form is saved by the person, and a form that is put away leaves nothing behind.
+//! asked to open the form of a new Automation with the draft that the words make (`schedule_make::sketch`), or, where an Automation of this Thread's folder and Computer already has the name that the words make,
+//! the form that changes THAT one (`SettingsView::show_schedule_sketch`, which knows the Automations): the Thread then gives it nothing, so the agent that the rule asks is not put over by the Thread's, and a time that the
+//! words say and that cannot be laid over it is told by the form and asked before Save, never left out in silence. The words are the person's own message
+//! and are read as untrusted text: they never name the folder, the agent or the Computer. Nothing is written, scheduled or started by this: the form is saved by the person, and a form that is put away leaves
+//! nothing behind.
 
 use super::*;
 use crate::schedule_make::sketch::{self, Origin};
 
 impl Workspace {
-    /// The line was pressed on a message of the Thread in `pane`: the form of a new Automation is asked for, drafted from `words`.
+    /// The line was pressed on a message of the Thread in `pane`: the form of a new Automation is asked for, drafted from `words` (or the change of the Automation that has the name that they make).
     pub(super) fn automate_from_message(&mut self, pane: PaneId, words: &str, cx: &mut Context<Self>) {
         self.note_focus(pane, cx);
         let origin = self.automation_origin(pane, cx);
