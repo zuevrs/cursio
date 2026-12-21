@@ -197,7 +197,9 @@ fn window_over(cx: &mut TestAppContext, project: &Project, elsewhere: &Path) -> 
             }
         }
         ws.files.following = Some(root.clone());
-        let mut tree = crate::files::Tree::new(root);
+        // The tree is made as the panel makes one, with the window's own choice of listing what the ignore files leave out: the panel gives a tree that it put away back to the tab only when the choice is the same
+        // (`TreeMemory::take_tree`), and a tree that was made with the other is made again from nothing, with its folders shut and a list with no place in it.
+        let mut tree = crate::files::Tree::new_with(root, ws.config.show_ignored_files);
         for dir in &open {
             tree.toggle(dir);
         }
@@ -262,7 +264,10 @@ fn left(cx: &mut TestAppContext, opened: &Opened, top: PathBuf) -> Left {
 /// came in above it (`above`).
 fn holds(cx: &mut TestAppContext, opened: &Opened, began: &Left, gained: usize, above: usize, why: &str) {
     let (place, rows) = opened.2.read_with(cx, |ws, cx| (Anchor::of(ws.files.list.as_ref().expect("the list").read(cx)), ws.files.tree.as_ref().expect("the tree").rows().len()));
-    let (was, is) = (began.place.as_ref().expect("the list was scrolled"), place.as_ref().expect("the list is still scrolled"));
+    let (was, is) = (
+        began.place.as_ref().expect("the list was scrolled"),
+        place.as_ref().unwrap_or_else(|| panic!("the list is still scrolled ({why}): the tree has {rows} rows, it had {}", began.rows)),
+    );
     assert_eq!(is.row(), was.row(), "the row at the top of the list is the same row ({why})");
     assert!((is.inside() - was.inside()).abs() < 0.01, "and as far into it as it was ({why}): {} then, {} now", was.inside(), is.inside());
     assert_eq!(rows, began.rows + gained, "the tree has the rows that came in and none that did not ({why})");
@@ -342,6 +347,8 @@ fn a_draft_through_large_writes_a_rename_over_and_another_tab_is_carried_onto_th
 
     // The tab comes back: the list is where it was left, with the rows that came in above the row at the top, and the text is where it was.
     tab(cx, &opened, 0, &project.folder.0);
+    let folders_open = opened.2.read_with(cx, |ws, _| ws.files.tree.as_ref().is_some_and(|tree| project.open.iter().all(|dir| tree.is_open(dir))));
+    assert!(folders_open, "the tree that was put away comes back as it was left, with the folders that were open in it");
     wake(cx, &opened);
     holds(cx, &opened, &began, 6, 6, "after the other tab");
     assert_eq!(stage_of(cx, &opened), "changed");

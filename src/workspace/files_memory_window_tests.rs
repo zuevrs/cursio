@@ -146,3 +146,30 @@ fn a_folder_that_was_never_left_scrolled_shows_the_folder_of_the_pane_as_it_alwa
     let at = offset(cx, &scene);
     assert!(at < -500.0, "the list was taken down to it: {at}");
 }
+
+#[gpui_kit::test]
+fn a_tab_that_comes_back_to_a_tree_that_was_made_again_has_its_list_at_the_top_and_not_where_the_other_tree_was_scrolled(cx: &mut TestAppContext) {
+    let (first, second) = (project("again-first"), project("again-second"));
+    let scene = scene(cx, &first, &second);
+    assert_eq!(root(cx, &scene), Some(first.clone()), "the panel follows the pane in front");
+    // The first Tab has `big` open and its list scrolled well down.
+    scene.view.update(cx, |ws, cx| {
+        ws.files.tree.as_mut().expect("the tree").toggle(&first.join("big"));
+        ws.sync_files_list(cx);
+    });
+    frames(cx, &scene);
+    scroll(cx, &scene, 900.0);
+    let was = offset(cx, &scene);
+    assert!(was < -800.0, "the list is down in the rows of `big`: {was}");
+    go_to_tab(cx, &scene, 1);
+    assert_eq!(root(cx, &scene), Some(second.clone()));
+    // While the other Tab is in front the key that says whether what the ignore files leave out is listed is turned the other way: the tree that was left was made with the choice that was, and the
+    // panel does not give it back (`TreeMemory::take_tree`), so the first Tab has a tree that is made again.
+    scene.view.update(cx, |ws, _| ws.config.show_ignored_files = !ws.config.show_ignored_files);
+    go_to_tab(cx, &scene, 0);
+    assert_eq!(root(cx, &scene), Some(first.clone()));
+    scene.view.read_with(cx, |ws, _| assert!(!ws.files.tree.as_ref().expect("the tree").is_open(&first.join("big")), "the tree was made again, with its folders shut"));
+    // Its list is at the top: the place that was kept was of the rows of the tree that was let go of, and none of them is here.
+    let now = offset(cx, &scene);
+    assert!(now > -1.0, "the list of a tree that was made again is at its top, not where the other one was left: {was} then, {now} now");
+}

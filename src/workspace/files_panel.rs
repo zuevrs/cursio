@@ -645,9 +645,10 @@ impl Workspace {
                 self.refresh_local_in_background(cx);
             }
         }
-        // The list is where the person left it for this folder; where he never did, the pane's own folder should be in view, and a folder with no row to show (the root) begins at its top
-        // and not where the list of the folder before it was left.
-        if let Some(offset) = scrolled {
+        // The list is where the person left it for this folder, when the tree is the one that was left: a tree that was made again from nothing (the one that was left was let go of, or was made with
+        // the other choice of what the ignore files leave out) has its folders shut, and the place that was kept is of rows that it does not have. Where he never left it, the pane's own folder should
+        // be in view, and a folder with no row to show (the root) begins at its top and not where the list of the folder before it was left.
+        if let Some(offset) = scrolled.filter(|_| !another || taken_back) {
             self.put_back_files_scroll(offset, cx);
         } else if let Some(line) = self.files.tree.as_ref().and_then(|tree| tree.line_of(&shown_cwd)) {
             self.scroll_files_to(line, cx);
