@@ -59,6 +59,10 @@ mod top_of_file_tests;
 // A write that switches an Automation on after it was off leaves the mark that a server which starts later goes on from.
 #[cfg(test)]
 mod switch_mark_tests;
+// The Computers that a Manager may put new work on (`[[orchestration.computer]]`): Settings, Computers, allows one, sets its workers and folders, and takes it back.
+mod computer_work;
+#[cfg(test)]
+mod computer_work_tests;
 
 /// What a key is set to.
 #[derive(Clone, Debug, PartialEq)]
@@ -258,6 +262,11 @@ pub enum Change {
     RemoveDisconnected(String),
     /// Adds, changes or takes away one entry of the corrected words of dictation, `[[voice_term]]`, held to the rule that the reader of the file holds (`voice_terms::TermEdit`).
     VoiceTerm(voice_terms::TermEdit),
+    /// Sets what is given of a Computer that a Manager may put new work on (`[[orchestration.computer]]`, `computer_work`): how many workers there may be at once (`0` takes it back and leaves the entry
+    /// written down) and the folders there that hold clones of projects. A Computer with no entry gets one, as the last, with no workers where none is given; what is not given is not touched.
+    SetComputerForWork { name: String, workers: Option<u32>, folders: Option<Vec<String>> },
+    /// Takes every entry of the Computer called so out of `[[orchestration.computer]]`: the removal of a Computer sends it, so that what is put under its name later is not allowed by an entry left behind.
+    DropComputerForWork(String),
 }
 
 /// What the id of an entry of `[keys]` that types a key begins with (`keymap::send`): it names a key and no command, so putting every command's keys
@@ -996,6 +1005,10 @@ pub enum Pick {
     /// Whether the plugin `plugin` is put into the plugin lists as an add-on (`sidebar_add_on` in `[plugin.ID]`): the icon and the menu line that it put in the places of the window then show in the rows of a
     /// list that leaves room for them (`plugin_host::sidebar_list`, `slots`). It is the person's choice and nothing of the plugin's.
     SidebarAddOn { plugin: String, on: bool },
+    /// Allows a Computer for the new work of a Manager, or changes what is said of it (Settings, Computers: `[[orchestration.computer]]`). `workers` is how many may be there at once (`0` takes the Computer back
+    /// and leaves it written down); `folders` is the whole list of the folders there that hold clones of projects. What is none is not touched, and a Computer that has no entry is added with no workers unless
+    /// the pick says how many: a Computer is never allowed by being left out of a pick.
+    ComputerForWork { name: String, workers: Option<u32>, folders: Option<Vec<String>> },
 }
 
 /// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
@@ -1203,6 +1216,8 @@ impl Pick {
                 Change::RemoveEntry { array: "voice_term", key: "machine", value: name.clone() },
                 Change::RemoveEntry { array: "machine", key: "name", value: name.clone() },
                 Change::RemoveDisconnected(name.clone()),
+                // What a Manager was allowed to put on it goes too: a computer that is added later under the same name is not allowed by it.
+                Change::DropComputerForWork(name.clone()),
             ],
             Pick::AddForward { machine, local, remote, label } => {
                 vec![Change::AddForward { machine: machine.clone(), local: *local, remote: *remote, label: label.clone() }]
@@ -1641,6 +1656,9 @@ impl Pick {
             }
             Pick::SidebarAddOn { plugin, on } => {
                 vec![Change::SetPluginSetting { id: plugin.clone(), key: crate::plugin_host::sidebar_list::ADD_ON_KEY.to_string(), value: Setting::Bool(*on) }]
+            }
+            Pick::ComputerForWork { name, workers, folders } => {
+                vec![Change::SetComputerForWork { name: name.clone(), workers: *workers, folders: folders.clone() }]
             }
         }
     }
@@ -2736,6 +2754,8 @@ fn apply_lf(text: &str, changes: &[Change], moved: &mut Option<Moved>) -> Result
             }
             // The first entry is the first thing of a file that was only comments (the template is) until a word was kept, and the words at the top of the file stay when it goes.
             Change::VoiceTerm(change) => keeping_the_words_at_the_top(&mut doc, |doc| voice_terms::edit(doc, change))?,
+            Change::SetComputerForWork { name, workers, folders } => computer_work::set(&mut doc, name, *workers, folders.as_deref())?,
+            Change::DropComputerForWork(name) => keeping_the_words_at_the_top(&mut doc, |doc| computer_work::drop_entries(doc, name)),
         }
     }
     let mut after = doc.to_string();

@@ -12704,3 +12704,22 @@ There is nothing to open for this task	Для этой задачи нечего
 Message {name} to resume this Thread	Сообщение для {name} возобновит этот Тред
 Message {name} to resume	Сообщение для {name} возобновит
 Message {name} to try again	Сообщение для {name} повторит попытку
+
+# Settings, Computers: the computers that a Manager may put new work on
+New work from Managers	Новая работа от Менеджеров
+Allow new work…	Разрешить новую работу…
+No Manager puts new work on it until you allow it	Пока вы не разрешите, ни один Менеджер не отдаёт ему новую работу
+Taken back: nothing new starts there, and its folders stay listed	Отозвано: ничего нового там не запускается, папки остаются в списке
+workers at once	воркеров одновременно
+Project folders on it	Папки проектов на нём
+Add a folder…	Добавить папку…
+Take this folder out	Убрать эту папку
+A folder on that computer that holds a clone of a project	Папка на том компьютере, где лежит клон проекта
+Type a folder on that computer	Укажите папку на том компьютере
+Type the whole path: a leading ~ is not looked up there	Укажите полный путь: ~ в начале там не раскрывается
+That folder is listed already	Эта папка уже в списке
+Sixteen folders are the most that are used	Используется не больше шестнадцати папок
+No folder is listed, so a Manager finds no project there	Папка не указана, поэтому Менеджер не найдёт там проектов
+`orchestration` is not a table, so a Computer cannot be listed in it	`orchestration` — не таблица, поэтому в ней нельзя перечислить компьютер
+`orchestration.computer` is not a list of tables, so a Computer cannot be listed in it	`orchestration.computer` — не список таблиц, поэтому в нём нельзя перечислить компьютер
+`orchestration` is written as dotted keys, so a Computer cannot be listed in it	`orchestration` записан ключами через точку, поэтому в нём нельзя перечислить компьютер

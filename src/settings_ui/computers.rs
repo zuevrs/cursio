@@ -453,6 +453,16 @@ pub(super) struct Extras {
     pub(super) renaming: Option<String>,
     pub(super) rename: Entity<Field>,
     pub(super) rename_note: Option<String>,
+    /// The computer that a folder is being typed for in the form of its Manager work (`Allow new work…` and `Add a folder…`, `computer_work_rows`), the box that holds the folder, and why what was typed
+    /// is not taken.
+    pub(super) allowing: Option<String>,
+    pub(super) allow: Entity<Field>,
+    pub(super) allow_note: Option<String>,
+    /// The folder that was sent from that form for a computer, and the computer: until the file says it has it, the next press of the button that opens the form puts it back in the box, so a write that
+    /// failed is tried again without typing it twice.
+    pub(super) allow_last: Option<(String, String)>,
+    /// How many workers a computer had before it was taken back, for as long as the window is open: the file says none for it meanwhile, and the switch allows it again with the number it had.
+    pub(super) work_before: HashMap<String, u32>,
     /// The block of the agent that ssh asks for keys: its field (`ssh_agent_block.rs`).
     pub(super) agent: super::ssh_agent_block::Agent,
     /// The field over the list of computers that narrows it from five computers (`computer_looks_rows.rs`, b3511).
@@ -479,6 +489,7 @@ impl Extras {
         let path_here = field(&tr_f!("On {}: a file to send, or the folder to fetch into (Downloads)", crate::this_computer::in_a_sentence()), window, cx);
         let path_there = field(tr!("On that computer: where it goes, or the file to fetch"), window, cx);
         let rename = field(tr!("New name"), window, cx);
+        let allow = field(tr!("A folder on that computer that holds a clone of a project"), window, cx);
         let filter = field(tr!("Filter computers"), window, cx);
         let agent = super::ssh_agent_block::Agent::new(theme, window, cx);
         let changes = vec![cx.subscribe(&path_there, |this, _, _: &FieldEvent, cx| this.look_far(cx))];
@@ -531,6 +542,11 @@ impl Extras {
             renaming: None,
             rename,
             rename_note: None,
+            allowing: None,
+            allow,
+            allow_note: None,
+            allow_last: None,
+            work_before: HashMap::new(),
             agent,
             filter,
             checks: Default::default(),
@@ -557,13 +573,14 @@ impl Extras {
         }
     }
 
-    pub(super) fn all_fields(&self) -> [&Entity<Field>; 8] {
-        [&self.port_here, &self.port_there, &self.port_label, &self.path_here, &self.path_there, &self.rename, &self.agent.path, &self.filter]
+    pub(super) fn all_fields(&self) -> [&Entity<Field>; 9] {
+        [&self.port_here, &self.port_there, &self.port_label, &self.path_here, &self.path_there, &self.rename, &self.agent.path, &self.filter, &self.allow]
     }
 
-    /// Whether the keyboard is in one of the fields of a block, or in the box that a computer is renamed in.
+    /// Whether the keyboard is in one of the fields of a block, in the box that a computer is renamed in, or in the box that takes a folder for its Manager work.
     pub(super) fn is_typing(&self, window: &Window, cx: &gpui_kit::App) -> bool {
         self.rename.read(cx).focus.is_focused(window)
+            || self.allow.read(cx).focus.is_focused(window)
             || [Block::Ports, Block::Files].iter().any(|block| self.fields(*block).iter().any(|field| field.read(cx).focus.is_focused(window)))
             || self.agent.path.read(cx).focus.is_focused(window)
             || self.filter.read(cx).focus.is_focused(window)
@@ -613,6 +630,15 @@ impl Extras {
             self.renaming = None;
             self.rename_note = None;
         }
+        // What was being typed for its Manager work, and the number of workers it had before it was taken back, go with it.
+        if self.allowing.as_deref() == Some(name) {
+            self.allowing = None;
+            self.allow_note = None;
+        }
+        if self.allow_last.as_ref().is_some_and(|(who, _)| who == name) {
+            self.allow_last = None;
+        }
+        self.work_before.remove(name);
         self.let_go_far(name);
         self.let_go_moving(name);
     }
@@ -803,6 +829,16 @@ impl Extras {
             && listing.machine == from
         {
             listing.machine = to.to_string();
+        }
+        // What was kept for its Manager work follows it: the entry of the file does (`config_edit::rename`).
+        moved(&mut self.work_before, from, to);
+        if self.allowing.as_deref() == Some(from) {
+            self.allowing = Some(to.to_string());
+        }
+        if let Some((who, _)) = self.allow_last.as_mut()
+            && who.as_str() == from
+        {
+            *who = to.to_string();
         }
         self.renaming = None;
         self.rename_note = None;
@@ -1407,8 +1443,8 @@ impl SettingsView {
     }
 
     /// Types into a field under a computer, as a script does: `port-here`, `port-there`, `port-label`, `path-here`,
-    /// `path-there`, `rename` (the box of a computer's new name), and the two of the form that adds one, `name` and `host`. `plugin` is the
-    /// field of the Plugins page that takes a link. What was in it is replaced.
+    /// `path-there`, `rename` (the box of a computer's new name), `work-folder` (the box that takes a folder for a computer's Manager work), and the two of the form that adds one, `name` and `host`.
+    /// `plugin` is the field of the Plugins page that takes a link. What was in it is replaced.
     pub fn type_field(&mut self, which: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let field = match which {
             "port-here" => &self.computers.port_here,
@@ -1417,6 +1453,7 @@ impl SettingsView {
             "path-here" => &self.computers.path_here,
             "path-there" => &self.computers.path_there,
             "rename" => &self.computers.rename,
+            "work-folder" => &self.computers.allow,
             "name" => &self.machine_name,
             "host" => &self.machine_host,
             "plugin" => match &self.plugins.install_field {
@@ -1552,6 +1589,20 @@ impl SettingsView {
                 }
                 "escape" => {
                     self.stop_renaming(window, cx);
+                    return true;
+                }
+                _ => return false,
+            }
+        }
+        // The box that takes a folder for the Manager work of a computer: Return takes it, Escape puts the box away and writes nothing.
+        if self.computers.allowing.is_some() && self.computers.allow.read(cx).focus.is_focused(window) {
+            match event.keystroke.key.as_str() {
+                "enter" => {
+                    self.work_folder_add(window, cx);
+                    return true;
+                }
+                "escape" => {
+                    self.work_form_close(window, cx);
                     return true;
                 }
                 _ => return false,
@@ -2933,6 +2984,7 @@ impl SettingsView {
         let line = self.reorderable(&name, ix, line, cx);
         let unfolded = open.then(|| self.computer_unfolded(ix, &name, told.as_ref(), strip_tries, cx));
         let renaming = (open && self.computers.renaming.as_deref() == Some(name.as_str())).then(|| self.rename_row(ix, window, cx));
+        let work = if open { self.computer_work_rows(ix, &name, window, cx) } else { None };
         let strip = told.map(|told| self.computer_strip(ix, &name, told, asking, cx));
         let open_block = self.computers.open.as_ref().is_some_and(|(open, _)| open == &name);
         let has_update = self.computers.updates.contains_key(&name);
@@ -2945,6 +2997,7 @@ impl SettingsView {
             .when_some(strip, |row, strip| row.child(strip))
             .when_some(unfolded, |row, unfolded| row.child(unfolded))
             .when_some(renaming, |row, renaming| row.child(renaming))
+            .when_some(work, |row, work| row.child(work))
             .when(open && (open_block || has_update), |row| {
                 row.child(div().flex_none().px(px(controls::MD)).pb(px(controls::MD)).child(self.computers_under(&name, ix, window, cx)))
             })

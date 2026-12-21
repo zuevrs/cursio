@@ -232,6 +232,8 @@ mod computer_order;
 mod computer_rename;
 #[cfg(test)]
 mod computer_rename_tests;
+// Whether a Manager may put new work on a computer, how many workers at once, and the folders there that hold a clone of a project: the rows under the line of a computer (`Pick::ComputerForWork`).
+mod computer_work_rows;
 // The page of what `cursio doctor` and `cursio plugin doctor` say, in the window, with the button that copies it for an issue (b2609).
 mod diagnostics_page;
 // What on that page is not as it should be, first and with one button each: the faults, and where each button goes.

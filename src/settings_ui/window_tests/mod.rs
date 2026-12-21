@@ -39,6 +39,7 @@ mod agents;
 mod automations;
 mod automations_calm;
 mod computers;
+mod computer_work;
 mod computers_calm;
 mod computers_form;
 mod computers_idle;

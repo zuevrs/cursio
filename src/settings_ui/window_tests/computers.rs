@@ -91,9 +91,10 @@ fn set_theme_updates_fallback_font_and_computer_fields(cx: &mut TestAppContext) 
     // Mended to the new fact (b3511, b3513): two fields joined the six of the page, the path of the SSH agent and the filter over the list, and each is told of a theme as the others are.
     // Mended to the new fact: a field may be told more than once (the page is shown again with new words after the theme), so what is pinned is that EACH field heard of the theme, not how many
     // calls there were in all.
+    // Mended to the new fact: the box that takes a folder for the Manager work of a computer (`computer_work_rows.rs`) is the ninth field of the Computers page, and it is told of a theme as the others are.
     let heard = updates.borrow().clone();
-    assert_eq!(heard.len(), 9, "the fallback font and the eight fields of the Computers page");
-    assert!(heard.iter().all(|times| *times >= 1), "fallback font + 8 computer fields should all be notified on set_theme: {heard:?}");
+    assert_eq!(heard.len(), 10, "the fallback font and the nine fields of the Computers page");
+    assert!(heard.iter().all(|times| *times >= 1), "fallback font + 9 computer fields should all be notified on set_theme: {heard:?}");
 }
 
 #[gpui_kit::test]

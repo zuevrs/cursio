@@ -305,6 +305,13 @@ pub(super) fn rows() -> Vec<(&'static str, Vec<Pick>)> {
             ],
         ),
         ("SidebarAddOn", vec![Pick::SidebarAddOn { plugin: "alpha".to_string(), on: true }, Pick::SidebarAddOn { plugin: "alpha".to_string(), on: false }]),
+        (
+            "ComputerForWork",
+            vec![
+                Pick::ComputerForWork { name: "alpha".to_string(), workers: Some(2), folders: Some(vec!["/work/app".to_string()]) },
+                Pick::ComputerForWork { name: "alpha".to_string(), workers: Some(0), folders: None },
+            ],
+        ),
     ]
 }
 

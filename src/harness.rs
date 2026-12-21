@@ -2372,7 +2372,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 }
                 "settingsfield" => {
                     // `settingsfield port-here 3000`: what is typed in a field under a computer (port-here, port-there,
-                    // port-label, path-here, path-there, rename, name, host, plugin), instead of what was in it.
+                    // port-label, path-here, path-there, rename, work-folder, name, host, plugin), instead of what was in it.
                     let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
                     let (which, text) = (which.to_string(), unescape(text));
                     if let Ok(Some((target, view))) = shell.read_with(cx, |shell, _| shell.settings_target(first)) {

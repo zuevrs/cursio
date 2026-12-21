@@ -10,7 +10,7 @@ pub(super) fn word(text: &str) -> String {
 }
 
 /// Renames the computer `from` to `to` in `doc`: its `[[machine]]` entry, the `machine` and the name (`box:3000`) of its `[[forward]]`s, the `machine` of the `[[schedule]]`s that run on it and of the `[[voice_term]]`s that are kept for its projects, and its
-/// place in `machine_order` and in `computers_disconnected`. What is written after a value on its line stays. The name of another computer, in whatever letters, is not taken, and a computer that is not in the file is an error.
+/// place in `machine_order` and in `computers_disconnected`, and what a Manager may put on it (`[[orchestration.computer]]`). What is written after a value on its line stays. The name of another computer, in whatever letters, is not taken, and a computer that is not in the file is an error.
 pub(super) fn machine(doc: &mut DocumentMut, from: &str, to: &str) -> Result<(), String> {
     let (wanted, to) = (word(from), to.trim());
     let fresh = word(to);
@@ -71,5 +71,7 @@ pub(super) fn machine(doc: &mut DocumentMut, from: &str, to: &str) -> Result<(),
             }
         }
     }
+    // What a Manager may put on the computer is kept for it under its new name, and no entry is left for another computer that is given the old one later.
+    super::computer_work::renamed(doc, from, to);
     Ok(())
 }
