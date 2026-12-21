@@ -4557,6 +4557,7 @@ None of the folders your shell looks in is open to Cursio without a password: co
 Cursio linked it when it first ran: {} goes to this app	Cursio создал ссылку при первом запуске: {} ведёт в это приложение
 On your PATH: {} goes to this app	В вашем PATH: {} ведёт в это приложение
 {} goes to {}, which is not this app	{} ведёт в {}, а это другое приложение
+{} goes to {}, another install of Cursio, so Cursio leaves it as it is. Repair makes it go to this app	{} ведёт в {}: это другая установка Cursio, поэтому Cursio оставляет ссылку как есть. «Починить» направит её в это приложение
 {} runs when you type cursio: Cursio leaves it as it is	{} запускается, когда вы вводите cursio: Cursio оставляет его как есть
 Cursio could not ask your shell where it looks for commands	Cursio не смог спросить вашу оболочку, где она ищет команды
 Copied: paste it in a terminal and press Return	Скопировано: вставьте в терминал и нажмите Return

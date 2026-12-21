@@ -11,7 +11,7 @@
 //! disk image, in a build folder or in a place that the system moves it from would break); a folder that does not exist is not made; a
 //! folder that cannot be written is skipped, never asked for a password; a `cursio` that is not Cursio's own link (a file, a link to a
 //! build, Homebrew's) is never replaced, moved or removed, and a removal takes only the links of this install (`owned`: another install's is left); a link of Cursio's that goes where this app is not (the app was moved) is
-//! mended in one step, by a new link put over it whole; and a shell that cannot be asked, or does not answer in time, means nothing is done.
+//! mended in one step, by a new link put over it whole, and not over a link that is not the one the person was shown (`install_shown`); and a shell that cannot be asked, or does not answer in time, means nothing is done.
 //!
 //! The pure parts take what they read as arguments, so that a test says what the Mac is like: the app's program, the folders of the PATH,
 //! the home folder and the `Disk` (the real one, over a scratch folder, in the tests that touch it).
@@ -256,8 +256,9 @@ pub enum State {
     Unknown,
     /// The shell finds `at`, a link of Cursio's, and it goes to this app.
     Linked { at: PathBuf },
-    /// The shell would find `at`, a link of Cursio's, but it goes to `to`: an app that is gone, or another copy of Cursio.
-    Stale { at: PathBuf, to: PathBuf },
+    /// The shell would find `at`, a link of Cursio's, but it goes to `to`: an app that is gone, or another copy of Cursio. `another` is whether that app is there and is not this one: another install of Cursio keeps its
+    /// command in the link, and a removal leaves it where it is (`owned`), so a Remove has nothing to do over it. A link to an app that is gone is nobody's: no command runs through it, and a removal takes it.
+    Stale { at: PathBuf, to: PathBuf, another: bool },
     /// The shell finds a `cursio` at `at` that is not a link of Cursio's (a file, Homebrew's, a link to a build): it is left as it is.
     Elsewhere { at: PathBuf },
     /// The shell finds no `cursio`. `place` is the folder a link would go into, none when no folder of the four can have one.
@@ -299,8 +300,9 @@ pub fn state(know: &Know, disk: &dyn Disk) -> State {
                 if works && real(&to) == real(binary) {
                     return State::Linked { at };
                 }
+                // A link to an app of Cursio's that is there and is not this one is another install's (`owned::owner_of` says the same of it); one to an app that is gone is nobody's.
                 if is_cursio_binary(&to) {
-                    return State::Stale { at, to };
+                    return State::Stale { at, to, another: works };
                 }
                 // Someone else's link that goes somewhere: it is what the shell runs. One that goes nowhere is skipped by the shell, and so
                 // it is here.
@@ -494,6 +496,24 @@ pub fn install(know: &Know, disk: &dyn Disk) -> Result<Done, String> {
         State::Missing { place: Some(dir) } => wrote(&dir.join(LINK_FILE), Done::Linked),
         other => Err(refusal_words(&other, know, disk)),
     }
+}
+
+/// `install` for an Install or a Repair that a row asks for over what it showed (`seen`): a link of Cursio's that stands there now and is not the one that was shown is left as it is, and the words say where it goes now.
+/// A row is read once and pressed later, and in between another install may have made its own link over the name (`owned`): an Install or a Repair would put this app over a link that the person was not shown. The
+/// row reads the disk again after the press, so the next press is made over what it shows then.
+pub fn install_shown(know: &Know, disk: &dyn Disk, seen: &State) -> Result<Done, String> {
+    let now = state(know, disk);
+    if let State::Stale { at, to, .. } = &now
+        && now != *seen
+    {
+        let app = to.as_path().ancestors().nth(3).unwrap_or(to.as_path());
+        return Err(format!(
+            "The link at {} changed since the row showed it: it goes to {} now, so it was left as it is.",
+            shown(at, Some(know.home)),
+            shown(app, Some(know.home))
+        ));
+    }
+    install(know, disk)
 }
 
 /// Takes away the links of Cursio's: the one the shell finds, and any other in the four places. Only a symbolic link that goes to a Cursio

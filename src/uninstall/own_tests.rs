@@ -356,7 +356,10 @@ fn a_copy_with_no_program_of_its_own_to_tell_its_links_by_takes_a_link_that_goes
     assert_eq!(w.asked(), [w.take_away(1)], "the link that goes nowhere is nobody's command; the other might be this copy's, and it cannot tell");
     assert_eq!(w.now(0), w.link_to(THIS, true));
     let last = lines.last().unwrap();
-    assert!(says_left(last, &w, 0) && last.contains("cannot tell"), "{lines:?}");
+    // The unknown owner is distinguished by the link and app it names. The other-install message uses different words.
+    let app = w.scratch.join("Applications").join(THIS);
+    assert!(last.contains(&w.shown(0)) && last.contains(app.to_string_lossy().as_ref()) && last.contains("cannot tell"), "{lines:?}");
+    assert!(!last.contains(&w.shown(1)), "the broken link was removed, not left: {lines:?}");
 }
 
 #[test]

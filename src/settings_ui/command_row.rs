@@ -145,10 +145,16 @@ fn standing_view(standing: Option<&State>, home: &Path, facts: &Facts) -> (Strin
             vec![Press::Remove],
             format!("linked, {}", shown(at)),
         ),
-        Some(State::Stale { at, to }) => (
-            tr_f!("{} goes to {}, which is not this app", shown(at), shown(app_of(to))),
-            vec![Press::Repair, Press::Remove],
-            format!("stale, {} to {}", shown(at), shown(to)),
+        // A link to an app that is gone is nobody's: Repair mends it and Remove takes it. A link to an app that is there and is not this one is another install's, and a Remove leaves it where it is (`command_link::owned`): the row
+        // says before a press that it stays, and offers no Remove that would do nothing. Repair is a button of its own and stays: it puts this app over the link, which is the person's word, and is made only over the link that was shown.
+        Some(State::Stale { at, to, another }) => (
+            if *another {
+                tr_f!("{} goes to {}, another install of Cursio, so Cursio leaves it as it is. Repair makes it go to this app", shown(at), shown(app_of(to)))
+            } else {
+                tr_f!("{} goes to {}, which is not this app", shown(at), shown(app_of(to)))
+            },
+            if *another { vec![Press::Repair] } else { vec![Press::Repair, Press::Remove] },
+            format!("stale, {} to {}{}", shown(at), shown(to), if *another { " kept by another install" } else { "" }),
         ),
         Some(State::Elsewhere { at }) => (
             tr_f!("{} runs when you type cursio: Cursio leaves it as it is", shown(at)),
@@ -231,6 +237,47 @@ impl CommandLine {
         self.dirty = true;
         self.said = None;
     }
+
+    /// An Install, a Repair or a Remove that was pressed: what was done, or why it was not, is kept to be said under the title, and how the link stands is read again. A press acts on what stands on the disk when it is
+    /// pressed and not on what the row showed: a Remove takes only the links of this install (`command_link::owned`), and an Install or a Repair is not made over a link that is not the one that the row showed
+    /// (`command_link::install_shown`), so a link that another install made in between is left, and the row then says what it is.
+    fn act(&mut self, press: Press) {
+        let Some(world) = self.world.as_ref() else {
+            return;
+        };
+        let home = world.home().to_path_buf();
+        // A Remove that took one link and was refused the next is a Remove all the same: the person said it, so it is kept for that too.
+        let mut partly = false;
+        let said = match press {
+            Press::Remove => world
+                .remove()
+                .map(|gone| match gone.as_slice() {
+                    [] => tr!("There was no link of Cursio's to remove.").to_string(),
+                    [one] => tr_f!("Removed the link at {}.", command_link::shown(one, Some(&home))),
+                    many => tr_f!("Removed {} links of Cursio's.", many.len()),
+                })
+                .map_err(|refused| {
+                    partly = refused.taken > 0;
+                    refused.words
+                }),
+            _ => {
+                let made = match self.standing.as_ref() {
+                    Some(seen) => world.install_shown(seen),
+                    None => world.install(),
+                };
+                made.map(|done| done.says(Some(&home)))
+            }
+        };
+        self.standing = Some(world.state());
+        // What the person did is kept: a Remove is the word that Cursio makes no link by itself again, and an Install or a Repair makes the link theirs.
+        if said.is_ok() || partly {
+            self.keep(if press == Press::Remove { Marker::Removed } else { Marker::Asked });
+        }
+        self.said = Some(match said {
+            Ok(words) => (words, false),
+            Err(words) => (words, true),
+        });
+    }
 }
 
 impl SettingsView {
@@ -294,39 +341,7 @@ impl SettingsView {
                     line.said = Some((tr!("Copied: paste it in a terminal and press Return").to_string(), false));
                 }
             }
-            Press::Install | Press::Repair | Press::Remove => {
-                let Some(world) = line.world.as_ref() else {
-                    return;
-                };
-                let home = world.home().to_path_buf();
-                // A Remove that took one link and was refused the next is a Remove all the same: the person said it, so it is kept for that too.
-                let mut partly = false;
-                let said = if press == Press::Remove {
-                    world
-                        .remove()
-                        .map(|gone| match gone.as_slice() {
-                            [] => tr!("There was no link of Cursio's to remove.").to_string(),
-                            [one] => tr_f!("Removed the link at {}.", command_link::shown(one, Some(&home))),
-                            many => tr_f!("Removed {} links of Cursio's.", many.len()),
-                        })
-                        .map_err(|refused| {
-                            partly = refused.taken > 0;
-                            refused.words
-                        })
-                } else {
-                    world.install().map(|done| done.says(Some(&home)))
-                };
-                let standing = world.state();
-                line.standing = Some(standing);
-                // What the person did is kept: a Remove is the word that Cursio makes no link by itself again, and an Install or a Repair makes the link theirs.
-                if said.is_ok() || partly {
-                    line.keep(if press == Press::Remove { Marker::Removed } else { Marker::Asked });
-                }
-                line.said = Some(match said {
-                    Ok(words) => (words, false),
-                    Err(words) => (words, true),
-                });
-            }
+            Press::Install | Press::Repair | Press::Remove => line.act(press),
         }
         cx.notify();
     }

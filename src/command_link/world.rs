@@ -4,9 +4,9 @@
 //! of the person's folders. A test, a scripted run, the offscreen build and a picture must never write into the home of whoever runs
 //! them, so there the same code (`state`, `install`, `remove`: nothing is faked but the disk and what the shell says) acts on a Mac that
 //! is made of a few entries in memory, with the same words and the same paths every time. `CURSIO_FAKE_COMMAND_LINK` names which Mac:
-//! the app that is missing a link (the default), one that has nowhere to put it, one that has it, one whose link is stale, one with a
-//! `cursio` of somebody else's, one whose shell cannot be asked, one whose Cursio is not in Applications, and two Windows, one whose PATH has
-//! no `cursio` and one whose PATH has it.
+//! the app that is missing a link (the default), one that has nowhere to put it, one that has it, one whose link is stale, one whose link goes
+//! to another install of Cursio that is there, one with a `cursio` of somebody else's, one whose shell cannot be asked, one whose Cursio is
+//! not in Applications, and two Windows, one whose PATH has no `cursio` and one whose PATH has it.
 
 use super::first_run::{self, FirstRun};
 use super::{Disk, Done, Entry, Gathered, Know, OnWindows, Outside, RealDisk, State, by_hand_for};
@@ -25,6 +25,8 @@ pub enum Made {
     Linked,
     /// The link is there and goes to an app that is gone.
     Stale,
+    /// The link is there and goes to another install of Cursio that is there: it is that install's, and a removal leaves it.
+    Another,
     /// A `cursio` of somebody else's is in `/opt/homebrew/bin`.
     Elsewhere,
     /// The shell does not answer.
@@ -44,6 +46,7 @@ impl Made {
             "no_place" => Made::NoPlace,
             "linked" => Made::Linked,
             "stale" => Made::Stale,
+            "another" => Made::Another,
             "elsewhere" => Made::Elsewhere,
             "unknown" => Made::Unknown,
             "outside" => Made::Outside,
@@ -200,6 +203,11 @@ impl World {
                 Some(vec![local.as_str(), "/usr/bin"]),
                 disk.entry_in(&local, Entry::Link { to: PathBuf::from("/Applications/Cursio Old.app/Contents/MacOS/cursio"), works: false }),
             ),
+            Made::Another => (
+                Some(APP),
+                Some(vec![local.as_str(), "/usr/bin"]),
+                disk.entry_in(&local, Entry::Link { to: PathBuf::from("/Applications/Cursio Beta.app/Contents/MacOS/cursio"), works: true }),
+            ),
             Made::Elsewhere => (Some(APP), Some(vec!["/opt/homebrew/bin", local.as_str()]), disk.entry_in("/opt/homebrew/bin", Entry::Other)),
             Made::Unknown => (Some(APP), None, disk),
             Made::Outside => (None, Some(vec![local.as_str(), "/usr/bin"]), disk),
@@ -247,6 +255,11 @@ impl World {
 
     pub fn install(&self) -> Result<Done, String> {
         super::install(&self.know(), &*self.disk)
+    }
+
+    /// Links or mends as a row showed things (`seen`): what stands there is looked at again, and a link that is not the one that was shown is left as it is, with the words that say where it goes now (`command_link::install_shown`).
+    pub fn install_shown(&self, seen: &State) -> Result<Done, String> {
+        super::install_shown(&self.know(), &*self.disk, seen)
     }
 
     /// Takes the links of this install away: a link that another install keeps its command in, or that this copy cannot tell the owner of, is left where it is, and the refusal says so (`command_link::owned`).

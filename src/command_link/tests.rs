@@ -277,7 +277,7 @@ fn a_link_of_cursios_to_an_app_that_is_gone_is_mended_whole() {
     let gone = PathBuf::from("/Applications/Cursio Old.app/Contents/MacOS/cursio");
     symlink(&gone, local.join(COMMAND)).unwrap();
     let path = [local.clone()];
-    assert_eq!(state(&mac.know(&path), &RealDisk), State::Stale { at: local.join(COMMAND), to: gone });
+    assert_eq!(state(&mac.know(&path), &RealDisk), State::Stale { at: local.join(COMMAND), to: gone, another: false });
     assert_eq!(install(&mac.know(&path), &RealDisk), Ok(Done::Repaired(local.join(COMMAND))));
     assert_eq!(Mac::target(&local), Some(mac.binary.clone()));
     let names: Vec<_> = std::fs::read_dir(&local).unwrap().map(|entry| entry.unwrap().file_name()).collect();
@@ -296,7 +296,7 @@ fn a_link_to_another_copy_of_cursio_is_stale_and_is_mended_to_this_one() {
     stage::executable(&other, "#!/bin/sh\n");
     symlink(&other, local.join(COMMAND)).unwrap();
     let path = [local.clone()];
-    assert_eq!(state(&mac.know(&path), &RealDisk), State::Stale { at: local.join(COMMAND), to: other.clone() });
+    assert_eq!(state(&mac.know(&path), &RealDisk), State::Stale { at: local.join(COMMAND), to: other.clone(), another: true });
     assert_eq!(install(&mac.know(&path), &RealDisk), Ok(Done::Repaired(local.join(COMMAND))));
     assert_eq!(Mac::target(&local), Some(mac.binary.clone()));
     assert!(other.exists(), "the other copy is not touched");

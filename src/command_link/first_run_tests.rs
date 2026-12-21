@@ -209,7 +209,7 @@ fn the_made_up_mac_of_a_copy_that_is_outside_says_where_it_stands_and_the_one_in
     let begins = if cfg!(windows) { "New-Item -ItemType SymbolicLink -Force -Path " } else { "ln -sf '/Users/demo/Downloads/Cursio.app/Contents/MacOS/cursio'" };
     assert!(line.as_deref().is_some_and(|line| line.starts_with(begins) && line.contains("/Users/demo/Downloads/Cursio.app/Contents/MacOS/cursio'")), "{line:?}");
     assert_eq!(outside.by_hand(), line, "the button that copies the line copies this one");
-    for made in [world::Made::Missing, world::Made::Linked, world::Made::Stale, world::Made::Elsewhere, world::Made::NoPlace, world::Made::Unknown] {
+    for made in [world::Made::Missing, world::Made::Linked, world::Made::Stale, world::Made::Another, world::Made::Elsewhere, world::Made::NoPlace, world::Made::Unknown] {
         assert_eq!(world::World::made_up(made).outside(), None, "{made:?}: a copy in Applications is linked, not left");
     }
 }

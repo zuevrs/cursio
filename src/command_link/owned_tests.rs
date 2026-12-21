@@ -1,10 +1,11 @@
 //! Tests only: whose the links are that the Remove of Settings takes away (`owned::remove_own`, which `World::remove` is), on a disk of a few entries in memory (`world::MemoryDisk`): nothing real is behind it, so no test takes
 //! away a link of anyone's. A link goes if it goes to this install (to its program, or to a Cursio app that is not there any more); a link that another install keeps its command in, one that cannot be read, and one that this
 //! copy cannot tell the owner of, are left, and the words of the refusal say which and why. What stands at the name is read at each press, so a second press after a failure takes only what is still this install's.
+//! The state says which of its links is another install's (`State::Stale`'s `another`), as the Remove does, and an Install or a Repair that a row offers is not made over a link that is not the one the row showed (`install_shown`).
 
 use super::owned::{Owner, owner_of, remove_own};
 use super::world::{MemoryDisk, World};
-use super::{Disk, Entry, Gathered, Know, LINK_FILE, State};
+use super::{Disk, Done, Entry, Gathered, Know, LINK_FILE, State, install_shown, state};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
@@ -196,6 +197,61 @@ fn the_remove_of_settings_leaves_the_link_of_another_install_and_says_why_and_a_
     let refused = world.remove().expect_err("the link is another install's");
     assert_eq!(refused.taken, 0, "nothing was taken away, so no mark of a removal is kept");
     assert!(refused.words.contains("another install of Cursio") && refused.words.contains("Cursio Beta.app"), "{}", refused.words);
-    assert!(matches!(world.state(), State::Stale { .. }), "the link is still there for the row to show: {:?}", world.state());
+    assert!(matches!(world.state(), State::Stale { another: true, .. }), "the link is still there for the row to show, as another install's: {:?}", world.state());
     assert_eq!(world.remove().expect_err("still another install's"), refused);
+}
+
+#[test]
+fn the_state_says_a_link_to_an_app_that_is_there_is_another_installs_and_one_to_an_app_that_is_gone_is_nobodys() {
+    let path = on_path();
+    let own = Path::new(THIS);
+    let at = Path::new(LOCAL).join(LINK_FILE);
+    let live = disk_with(link_to(BETA, true));
+    assert_eq!(state(&know(Some(own), &path), &live), State::Stale { at: at.clone(), to: PathBuf::from(BETA), another: true });
+    assert_eq!(owner_of(Path::new(LOCAL), Path::new(BETA), true, Some(own)), Owner::Another(PathBuf::from(BETA)), "the Remove says the same of it");
+    let dead = disk_with(link_to(OLD, false));
+    assert_eq!(state(&know(Some(own), &path), &dead), State::Stale { at, to: PathBuf::from(OLD), another: false });
+    assert_eq!(owner_of(Path::new(LOCAL), Path::new(OLD), false, Some(own)), Owner::This, "the Remove takes it");
+}
+
+#[test]
+fn a_repair_is_made_over_the_link_the_row_showed_and_not_over_one_that_another_install_made_since() {
+    let path = on_path();
+    let own = Path::new(THIS);
+    let at = Path::new(LOCAL).join(LINK_FILE);
+    // The row showed a link to an app that is gone, and it is still what stands there: Repair mends it.
+    let disk = disk_with(link_to(OLD, false));
+    let shown = state(&know(Some(own), &path), &disk);
+    assert_eq!(install_shown(&know(Some(own), &path), &disk, &shown), Ok(Done::Repaired(at.clone())));
+    assert_eq!(disk.entry(Path::new(LOCAL)), link_to(THIS, true));
+    // The row showed that link, and another install made its own over the name before the press: it is left as it is, and the words say where it goes now.
+    let disk = disk_with(link_to(OLD, false));
+    let shown = state(&know(Some(own), &path), &disk);
+    disk.link(Path::new(BETA), &at).unwrap();
+    let words = install_shown(&know(Some(own), &path), &disk, &shown).expect_err("the link is not the one that was shown");
+    assert!(words.contains("changed since the row showed it") && words.contains("Cursio Beta.app") && words.contains("left as it is"), "{words}");
+    assert_eq!(disk.entry(Path::new(LOCAL)), link_to(BETA, true), "what the other install made is as it was");
+    // The row reads the disk again, and a Repair over what it shows then is the person's own word.
+    let shown = state(&know(Some(own), &path), &disk);
+    assert_eq!(install_shown(&know(Some(own), &path), &disk, &shown), Ok(Done::Repaired(at)));
+    assert_eq!(disk.entry(Path::new(LOCAL)), link_to(THIS, true));
+}
+
+#[test]
+fn an_install_that_the_row_offered_over_no_link_does_not_replace_one_that_another_install_made_since() {
+    let path = on_path();
+    let own = Path::new(THIS);
+    let at = Path::new(LOCAL).join(LINK_FILE);
+    let disk = MemoryDisk::default().folder(LOCAL, false);
+    let shown = state(&know(Some(own), &path), &disk);
+    assert!(matches!(shown, State::Missing { place: Some(_) }), "{shown:?}");
+    // Over what the row showed, nothing, it links.
+    let empty = MemoryDisk::default().folder(LOCAL, false);
+    assert_eq!(install_shown(&know(Some(own), &path), &empty, &shown), Ok(Done::Linked(at.clone())));
+    assert_eq!(empty.entry(Path::new(LOCAL)), link_to(THIS, true));
+    // Another install is set up while the window is up, and makes its own link at the name: the Install is not made over it.
+    disk.link(Path::new(BETA), &at).unwrap();
+    let words = install_shown(&know(Some(own), &path), &disk, &shown).expect_err("a link stands there now that the row did not show");
+    assert!(words.contains("changed since the row showed it") && words.contains("Cursio Beta.app"), "{words}");
+    assert_eq!(disk.entry(Path::new(LOCAL)), link_to(BETA, true), "what the other install made is as it was");
 }

@@ -47,7 +47,7 @@ fn a_windows_is_told_what_it_is_made_of_and_a_mac_has_none_of_it() {
         // No Applications to be outside of: what a Mac says of a copy that stands elsewhere is not said.
         assert_eq!(world.outside(), None, "{made:?}");
     }
-    for made in [Made::Missing, Made::NoPlace, Made::Linked, Made::Stale, Made::Elsewhere, Made::Unknown, Made::Outside] {
+    for made in [Made::Missing, Made::NoPlace, Made::Linked, Made::Stale, Made::Another, Made::Elsewhere, Made::Unknown, Made::Outside] {
         assert_eq!(World::made_up(made).windows(), None, "{made:?}: a Mac has no facts of a Windows");
     }
     assert!(World::made_up(Made::Outside).outside().is_some(), "a Mac outside Applications is still told so");
@@ -58,6 +58,7 @@ fn the_words_that_name_the_made_up_windows_are_read_and_the_others_are_the_defau
     assert_eq!(Made::from_word("windows"), Made::Windows);
     assert_eq!(Made::from_word("windows_on_path"), Made::WindowsOnPath);
     assert_eq!(Made::from_word("outside"), Made::Outside);
+    assert_eq!(Made::from_word("another"), Made::Another);
     assert_eq!(Made::from_word("anything else"), Made::Missing);
 }
 

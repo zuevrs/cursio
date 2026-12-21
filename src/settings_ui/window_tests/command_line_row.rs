@@ -97,6 +97,35 @@ fn a_stale_link_is_mended_by_repair_and_the_row_then_says_it_goes_to_this_app(cx
 }
 
 #[gpui_kit::test]
+fn a_link_that_another_install_keeps_is_said_to_stay_before_a_press_and_has_repair_and_no_remove(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = on_terminal(cx, Made::Another);
+    let first = page_down_to(cx, handle, &view, "command-line-repair");
+    assert!(!first.has("command-line-remove"), "a Remove would leave the link where it is, so the row offers none: {:?}", first.0.keys().collect::<Vec<_>>());
+    assert!(!first.has("command-line-install"), "a link is there already");
+    assert_eq!(
+        the_row_says(cx, &view),
+        format!("command line: stale, ~/.local/bin/{LINK_FILE} to /Applications/Cursio Beta.app/Contents/MacOS/cursio kept by another install")
+    );
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            let items = flat_items(view.items(Page::Terminal, window, cx));
+            let Some(Item::Row(row)) = items.iter().find(|item| matches!(item, Item::Row(row) if row.title == "Command line")) else { panic!("the page has the row `Command line`") };
+            let words = row.detail.as_ref().map(|(words, _)| words.to_string()).unwrap_or_default();
+            assert!(words.contains("another install of Cursio, so Cursio leaves it as it is"), "the row says before a press that the link stays: {words}");
+        })
+    })
+    .unwrap();
+
+    // Repair is its own button and the person's own word: it puts this app over the link.
+    click(cx, handle, "command-line-repair");
+    page_down_to(cx, handle, &view, "command-line-remove");
+    assert_eq!(
+        the_row_says(cx, &view),
+        format!("command line: linked, ~/.local/bin/{LINK_FILE}, said \"Mended the link at ~/.local/bin/{LINK_FILE}: it goes to this Cursio again.\"")
+    );
+}
+
+#[gpui_kit::test]
 fn with_no_place_to_link_the_row_offers_the_command_to_copy_and_a_press_copies_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = on_terminal(cx, Made::NoPlace);
     let first = page_down_to(cx, handle, &view, "command-line-copy");

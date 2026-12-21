@@ -489,14 +489,19 @@ fn command_line(facts: &CommandFacts) -> Line {
             let how = if facts.first_run == Some(command_link::first_run::Marker::Linked) { ", which Cursio linked when it first ran" } else { "" };
             line(Mark::Ok, what, format!("{} is on your PATH{to}{how}: type cursio in any terminal", shown(at)), None)
         }
-        State::Stale { at, to } => {
+        State::Stale { at, to, another } => {
             let fix = by_hand(at.parent().unwrap_or(Path::new("/")), false);
-            line(
-                Mark::Fix,
-                what,
-                format!("{} goes to {}, which is not this Cursio (the app was moved or replaced): Settings, Terminal, Command line mends it", shown(at), shown(to)),
-                fix.as_deref(),
-            )
+            // A link to an app that is there is another install's: it is said so, and that taking this Cursio away leaves it as it is, where a link to an app that is gone is said to be mended.
+            let words = if *another {
+                format!(
+                    "{} goes to {}, which is another install of Cursio, not this one: taking this Cursio away leaves it as it is, and Settings, Terminal, Command line makes it go to this one",
+                    shown(at),
+                    shown(to)
+                )
+            } else {
+                format!("{} goes to {}, which is not this Cursio (the app was moved or replaced): Settings, Terminal, Command line mends it", shown(at), shown(to))
+            };
+            line(Mark::Fix, what, words, fix.as_deref())
         }
         State::Elsewhere { at } => line(
             Mark::Off,
@@ -1353,15 +1358,29 @@ mod tests {
     fn a_link_of_cursios_that_goes_elsewhere_is_to_be_put_right_and_a_cursio_of_somebody_elses_is_not() {
         use command_link::State;
         let mut facts = facts();
-        facts.command.state = State::Stale { at: "/Users/me/.local/bin/cursio".into(), to: "/Applications/Cursio Old.app/Contents/MacOS/cursio".into() };
+        facts.command.state = State::Stale { at: "/Users/me/.local/bin/cursio".into(), to: "/Applications/Cursio Old.app/Contents/MacOS/cursio".into(), another: false };
         let (text, fine) = says(&facts);
         assert!(!fine, "{text}");
         assert!(text.contains("!!  cursio command") && text.contains("goes to /Applications/Cursio Old.app/Contents/MacOS/cursio, which is not this Cursio"), "{text}");
+        assert!(text.contains("the app was moved or replaced") && !text.contains("another install"), "a link to an app that is gone is not another install's: {text}");
         assert!(text.contains(&format!("-> {}", link_line(Path::new("/Users/me/.local/bin"), false))), "{text}");
         facts.command.state = State::Elsewhere { at: "/opt/homebrew/bin/cursio".into() };
         let (text, fine) = says(&facts);
         assert!(fine && text.contains("--  cursio command") && text.contains("/opt/homebrew/bin/cursio is not a link of Cursio's"), "{text}");
         assert!(!text.contains("-> ln -sf") && !text.contains("-> New-Item"), "nothing is offered over a file that is not ours: {text}");
+    }
+
+    #[test]
+    fn a_link_to_another_install_of_cursio_is_said_to_be_another_installs_and_to_stay_when_this_one_goes() {
+        use command_link::State;
+        let mut facts = facts();
+        facts.command.state = State::Stale { at: "/Users/me/.local/bin/cursio".into(), to: "/Applications/Cursio Beta.app/Contents/MacOS/cursio".into(), another: true };
+        let (text, fine) = says(&facts);
+        assert!(!fine, "a link that does not go to this Cursio is still said to be put right: {text}");
+        assert!(text.contains("goes to /Applications/Cursio Beta.app/Contents/MacOS/cursio, which is another install of Cursio, not this one"), "{text}");
+        assert!(text.contains("taking this Cursio away leaves it as it is"), "{text}");
+        assert!(!text.contains("the app was moved or replaced"), "the app is there: {text}");
+        assert!(text.contains(&format!("-> {}", link_line(Path::new("/Users/me/.local/bin"), false))), "the line that makes it go to this Cursio is the person's to run: {text}");
     }
 
     #[test]
