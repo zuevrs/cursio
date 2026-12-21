@@ -341,3 +341,30 @@ fn a_phrase_that_waits_for_an_agent_that_is_not_ready_is_kept_and_goes_once_when
     assert!(b.at(70_300, Input::Resend).is_empty());
     assert_eq!(b.submitted().len(), 1);
 }
+
+#[test]
+fn a_phrase_that_was_kept_for_an_agent_that_was_not_ready_is_not_sent_by_itself_when_the_agent_is_ready_after_all() {
+    // The window was lent and its client had not the tool, and then the person stopped or the client listed it: the agent is ready, and the words that were kept wait for the person's press.
+    let (mut b, _, _) = waiting();
+    b.at(1700, not_ready());
+    b.at(4000, Input::Tick);
+    b.at(4500, Input::Look(open_look(Agent::Claude)));
+    let fx = b.at(5000, Input::Tick);
+    assert!(b.submitted().is_empty(), "{fx:?}");
+    assert_eq!(b.snap(5000).kept, kept_for_an_agent_that_was_not_ready());
+    stands_by(&mut b, 6000);
+    assert!(b.submitted().is_empty());
+    let fx = b.at(70_000, Input::Resend);
+    assert!(matches!(&fx[..], [Effect::Submit { text, .. }] if text == PHRASE), "{fx:?}");
+}
+
+#[test]
+fn an_agent_that_is_ready_again_before_the_grace_period_of_a_phrase_runs_out_lets_it_go_as_it_always_did() {
+    let (mut b, _, _) = waiting();
+    b.at(1700, not_ready());
+    b.at(2000, Input::Look(open_look(Agent::Claude)));
+    let fx = b.at(4000, Input::Tick);
+    assert!(fx.iter().any(|effect| matches!(effect, Effect::Submit { text, .. } if text == PHRASE)), "{fx:?}");
+    assert_eq!(b.snap(4000).kept, None);
+    assert_eq!(b.submitted().len(), 1);
+}

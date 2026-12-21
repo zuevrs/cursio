@@ -46,27 +46,31 @@ fn is_ready(look: Input) -> bool {
 }
 
 #[test]
-fn the_first_phrase_after_go_is_kept_until_the_client_has_listed_the_tool_under_that_yes_and_goes_once_when_it_is_sent_again() {
+fn the_first_phrase_after_go_and_a_client_that_has_not_refreshed_yet() {
+    // The window is not lent, and the client of the agent has no tool: it asked for its list and was given none.
     let stand = Stand::lent();
     stand.lend(false);
     let client = client_of(&stand);
-    assert!(!client.lists(2), "no window is lent: the client has no tool");
+    let client_has_tool = client.lists(2);
+    assert!(!client_has_tool, "no window is lent: the client has no tool");
     assert!(stand.listed().is_empty(), "and nothing was told to the window");
 
-    // The person says Go while the phrase waits to go: the window is lent under a yes, and the client has not asked for its list since.
+    // The person says Go while the phrase waits to go: the window is lent under a yes, as the window's process names it, and the client has not asked for its list since.
     let (mut b, _, _) = waiting();
     stand.is_lent_under(Under::Named(FIRST.into()));
     stand.lend(true);
     b.at(1700, looks(&stand));
     let fx = b.at(4000, Input::Tick);
-    assert!(b.submitted().is_empty(), "the first phrase after Go did not go before the client had the tool: {fx:?}");
-    assert_eq!(b.snap(4000).kept, Some(Kept { text: PHRASE.into(), why: KeptWhy::NotSent(Refusal::NotReady) }));
-    assert!(stand.listed().is_empty(), "nothing was told: the list is not what the server could give, and no time went by");
+    let sent = fx.iter().filter(|effect| matches!(effect, Effect::Submit { text, .. } if text == PHRASE)).count();
+    assert_eq!(b.snap(4000).kept, Some(Kept { text: PHRASE.into(), why: KeptWhy::NotSent(Refusal::NotReady) }), "the first phrase after Go is kept as words that did not go");
+    assert!(stand.listed().is_empty(), "nothing was told: the list that the server could give is no word of the client's, and no time went by");
     let fx = b.at(5000, Input::Resend);
     assert!(b.submitted().is_empty(), "a press before the client has the tool sends nothing: {fx:?}");
 
     // The client asks for its list, and is given the tool: the server tells the window the yes that the list was of, once, and the person's press sends the words once.
-    assert!(client.lists(3), "the client was given the tool");
+    let refreshed = client.lists(3);
+    assert!(refreshed, "the client was given the tool");
+    assert!(client_has_tool || sent == 0, "the phrase went before the client had the tool: submissions={sent}, and after the client's own list the tool is there={refreshed}");
     assert_eq!(stand.listed(), [FIRST], "told once, under the yes that the window is lent under");
     b.at(6000, looks(&stand));
     let fx = b.at(6100, Input::Resend);
