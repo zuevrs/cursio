@@ -16,6 +16,7 @@ use crate::chat_states::continue_with::{self, Candidate, Next, Ready};
 use crate::chat_ui::agent_list::{self, AgentList, AgentRow, PickAgent};
 use crate::chat_ui::carried::CONTINUED;
 use crate::chat_ui::handoff_preview::Switch;
+use crate::chat_ui::handoff_request::Request;
 use crate::config::{AgentMenu, NewTabOpens};
 use crate::controls::{no_agent_found_line, AgentKind, Host};
 use crate::handoff::back::{self, Why};
@@ -1138,11 +1139,19 @@ impl Workspace {
                 (who, _) => who.to_string(),
             });
         let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
+        let chat = self.panes.get(&pane).and_then(|held| held.chat.clone());
+        // An ask for a card is numbered here, where the window begins to answer it (a press that the door refused above is none): the answer comes back with the number, and only the newest ask's is shown. What a look
+        // begins with is taken with the number, before what is chosen is read just below. A switch is numbered where it is begun, further down.
+        let request = Request::next();
+        if then == Then::Show
+            && let Some(chat) = &chat
+        {
+            chat.update(cx, |chat, _| chat.handoff_asked(request));
+        }
         let (mode, extras) = self.handoff_choice(pane, cx);
         let mut extras = handoff::Extras { reads_threads: self.thread_reads_threads(&line, cwd.as_deref()), ..extras };
         // What the person approved on the card of what this agent would receive is held against what is made now, and what they pinned or left out is what is made with. A switch that no card
         // was shown for has nothing pinned and nothing left out, whatever a card that was put away had.
-        let chat = self.panes.get(&pane).and_then(|held| held.chat.clone());
         let approval = match (then, &chat) {
             (Then::Switch, Some(chat)) => chat.update(cx, |chat, _| chat.take_handoff_approval(&entry.id)),
             _ => None,
@@ -1166,7 +1175,7 @@ impl Workspace {
         // Nothing was asked that a brief could carry (only a thing the agent did): the old messages stay and the new agent starts with nothing to read.
         if brief.asks == 0 && brief.last.is_empty() {
             if then == Then::Show {
-                self.handoff_preview_ready(pane, switch, None, window, cx);
+                self.handoff_preview_ready(pane, request, switch, None, window, cx);
                 return;
             }
             self.note_agent_used(cwd.as_deref(), &entry.id, cx);
@@ -1186,6 +1195,12 @@ impl Workspace {
         // A switch is begun once: a second press, or a second `Switch to ...`, while this one is being made is none (a card that only shows is not a switch).
         if then == Then::Switch && !chat.as_ref().is_none_or(|chat| chat.update(cx, |chat, _| chat.begin_handoff_switch())) {
             return;
+        }
+        // The switch is the newest ask for the card from here: where the payload that it made is not the one that was approved, the card is shown again only if the person has asked for nothing newer since.
+        if then == Then::Switch
+            && let Some(chat) = &chat
+        {
+            chat.update(cx, |chat, _| chat.handoff_asked(request));
         }
         cx.spawn_in(window, async move |this, cx| {
             let (payload, saved, plan, delta_saved, visits, goes, waiting) = cx
@@ -1232,8 +1247,8 @@ impl Workspace {
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match (then, goes) {
-                (Then::Show, _) => this.handoff_preview_ready(pane, switch, Some(payload), window, cx),
-                (Then::Switch, false) => this.handoff_preview_changed(pane, switch, payload, chosen, window, cx),
+                (Then::Show, _) => this.handoff_preview_ready(pane, request, switch, Some(payload), window, cx),
+                (Then::Switch, false) => this.handoff_preview_changed(pane, request, switch, payload, chosen, window, cx),
                 (Then::Switch, true) => {
                     let trip = return_trip::Trip { visits, plan, delta_saved, now };
                     let markdown = payload.markdown;

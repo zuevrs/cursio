@@ -8,6 +8,7 @@
 //! changed, and what is in the field is never touched.
 
 use super::foot_card::{FootCard, Sign, Way};
+use super::handoff_request::Request;
 use super::thread_card::{self, Row, Seat};
 use super::*;
 use crate::controls;
@@ -198,16 +199,31 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The window was asked for the card, or for the card again with what was chosen on it: its answer is waited for.
-    pub(crate) fn handoff_asked(&mut self) {
-        self.handoff.asking += 1;
+    /// The window begins to make what the card asks for (a look at an agent, a pin, a part left out, `Switch to ...`): `request` is the newest ask, and what was on its way before it is not wanted any more, for the
+    /// person asked for something else since. Where the ask is a look, what it begins with is taken now (`handoff_look_begins`), and not before: a press that the window refused never gets here, and the card that
+    /// stands keeps what was chosen on it.
+    pub(crate) fn handoff_asked(&mut self, request: Request) {
+        self.handoff.requests.begin(request);
+        if let Some(look) = self.handoff.look.take() {
+            self.handoff.choices = look;
+        }
     }
 
-    /// An answer came for the card. Whether it is still wanted: it is not where the card was put away, or the turn began, since it was asked.
-    pub(crate) fn handoff_answer_wanted(&mut self) -> bool {
-        let wanted = self.handoff.asking > 0;
-        self.handoff.asking = self.handoff.asking.saturating_sub(1);
-        wanted
+    /// An answer came for `request`. Whether it is still wanted: it is not where the card was put away, or `Switch to ...` was pressed on it, or the person asked for something newer, since it was asked. The answers of two asks come
+    /// back in either order, and only the newest ask's is the card's.
+    pub(crate) fn handoff_answer_wanted(&mut self, request: Request) -> bool {
+        self.handoff.requests.take(request)
+    }
+
+    /// Shift was held on a row of the list of agents: a card that is asked for anew begins with nothing pinned and nothing left out, and a card that stands, pointed at another agent or model, keeps the notes that were left out of
+    /// it (`handoff_choices_for_a_look`). That is held until the window begins to make the card (`handoff_asked`), and let go of when the press is over (`handoff_look_over`).
+    pub(crate) fn handoff_look_begins(&mut self) {
+        self.handoff.look = Some(self.handoff_choices_for_a_look());
+    }
+
+    /// The press of a look is over. Where the window refused it, nothing was taken and what is chosen on the card that stands is as it was; where it did not, the ask has taken what it began with already.
+    pub(crate) fn handoff_look_over(&mut self) {
+        self.handoff.look = None;
     }
 
     /// What the person approved and the window has not yet switched by: taken by the window as it makes the switch to `id`. An approval that was for another agent is gone.
@@ -292,7 +308,7 @@ impl ChatView {
     /// Put the card away, with what was chosen on it and what was approved: nothing is switched, nothing was written, and the field and the draft are as they were.
     fn close_handoff_preview(&mut self, cx: &mut Context<Self>) {
         self.handoff.preview = None;
-        self.handoff.asking = 0;
+        self.handoff.requests.put_away();
         self.handoff.approved = None;
         self.handoff.choices = Choices::default();
         cx.notify();
@@ -341,6 +357,8 @@ impl ChatView {
         let switch = preview.switch.clone();
         self.handoff.approved = Some(Approved { switch: switch.clone(), fingerprint, choices: self.handoff.choices.clone() });
         self.handoff.preview = None;
+        // What was on its way was for the card that the person pressed on, and that card is gone: a late answer must not bring another one up.
+        self.handoff.requests.put_away();
         cx.emit(ChatEvent::HandoffPreview { switch, ask: PreviewAsk::Go(fingerprint) });
         cx.notify();
     }

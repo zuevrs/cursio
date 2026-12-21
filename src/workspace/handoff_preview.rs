@@ -7,6 +7,7 @@ use super::agent_switch::is_at_work;
 use super::*;
 use crate::catalogue;
 use crate::chat_ui::handoff_preview::{PreviewAsk, Switch};
+use crate::chat_ui::handoff_request::Request;
 use crate::handoff::payload::{Choices, Payload};
 use crate::sessions::Product;
 
@@ -24,23 +25,18 @@ impl Workspace {
     /// does at the end told (`Then`), so that every refusal of that door (an agent that is at work, one that cannot be started, a Thread that is a Manager's) is said as it always was.
     pub(super) fn handoff_preview_ask(&mut self, pane: PaneId, switch: Switch, ask: PreviewAsk, window: &mut Window, cx: &mut Context<Self>) {
         let chat = self.panes.get(&pane).and_then(|held| held.chat.clone());
-        if ask == PreviewAsk::Open
-            && let Some(chat) = &chat
-        {
+        let look = ask == PreviewAsk::Open;
+        if look && let Some(chat) = &chat {
             // A card that is asked for anew begins with nothing pinned and nothing left out. A card that stands and is pointed at another agent or model is the same request, so what was left out of it stays
-            // left out.
-            chat.update(cx, |chat, _| {
-                let choices = chat.handoff_choices_for_a_look();
-                chat.restore_handoff_choices(choices);
-            });
+            // left out. That is held here and taken where the ask for the card begins (`continue_in_place`): a look that the door refuses (the agent that the Thread is with already, one that is at work) is no
+            // ask, and what was chosen on the card that stands is as it was.
+            chat.update(cx, |chat, _| chat.handoff_look_begins());
         }
         let then = if matches!(ask, PreviewAsk::Go(_)) { Then::Switch } else { Then::Show };
-        if then == Then::Show
-            && let Some(chat) = &chat
-        {
-            chat.update(cx, |chat, _| chat.handoff_asked());
-        }
         self.pick_agent_then(pane, &switch.id, switch.model.as_deref(), switch.from_tabs, false, then, window, cx);
+        if look && let Some(chat) = &chat {
+            chat.update(cx, |chat, _| chat.handoff_look_over());
+        }
         if then == Then::Switch
             && let Some(chat) = chat
         {
@@ -49,26 +45,31 @@ impl Workspace {
         }
     }
 
-    /// The payload was made for a card: it stands over the field of the Thread in `pane`, or says that nothing goes along (`payload` is none then).
-    /// It is shown only if it is still wanted: not where the card was put away while the payload was made, and not where a turn began meanwhile.
-    pub(super) fn handoff_preview_ready(&mut self, pane: PaneId, switch: Switch, payload: Option<Payload>, window: &mut Window, cx: &mut Context<Self>) {
+    /// The payload was made for a card: it stands over the field of the Thread in `pane`, or says that nothing goes along (`payload` is none then). `request` is the ask that it answers.
+    /// It is shown only if it is still wanted: not where the card was put away while the payload was made, not where the person asked for another card since (the answers of two asks come back in either order,
+    /// and the older one that comes last is for what is no longer asked), and not where a turn began meanwhile.
+    pub(super) fn handoff_preview_ready(&mut self, pane: PaneId, request: Request, switch: Switch, payload: Option<Payload>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(held) = self.panes.get(&pane) else { return };
         let busy = held.terminal.read(cx).chat().is_some_and(is_at_work);
         let Some(chat) = held.chat.clone() else { return };
-        if chat.update(cx, |chat, _| chat.handoff_answer_wanted()) && !busy {
+        if chat.update(cx, |chat, _| chat.handoff_answer_wanted(request)) && !busy {
             chat.update(cx, |chat, cx| chat.show_handoff_preview(switch, payload, None, window, cx));
         }
     }
 
     /// The switch that the person approved was made again at the moment of the switch and was not the same payload (the Thread, the agent, the account, the folder or what was chosen had changed):
-    /// nothing was switched or written, and the card stands again with what it is now and a line that says so.
-    pub(super) fn handoff_preview_changed(&mut self, pane: PaneId, switch: Switch, payload: Payload, choices: Choices, window: &mut Window, cx: &mut Context<Self>) {
+    /// nothing was switched or written, and the card stands again with what it is now and a line that says so. That is the answer of the switch's own ask (`request`): where the person asked for another card
+    /// since, or the card was put away because a turn began, it is not shown, and what was chosen for it is not taken back over what is chosen now.
+    pub(super) fn handoff_preview_changed(&mut self, pane: PaneId, request: Request, switch: Switch, payload: Payload, choices: Choices, window: &mut Window, cx: &mut Context<Self>) {
         let words = tr!("Something changed since you looked, so this is the list as it is now. Look it over, then switch.").to_string();
         if let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone()) {
             chat.update(cx, |chat, cx| {
+                // The switch that was begun is over whatever was asked for since, so that the next may begin.
                 chat.end_handoff_switch();
-                chat.restore_handoff_choices(choices);
-                chat.show_handoff_preview(switch, Some(payload), Some(words), window, cx);
+                if chat.handoff_answer_wanted(request) {
+                    chat.restore_handoff_choices(choices);
+                    chat.show_handoff_preview(switch, Some(payload), Some(words), window, cx);
+                }
             });
         }
     }

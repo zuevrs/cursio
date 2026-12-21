@@ -110,6 +110,8 @@ mod glide;
 mod govern;
 mod handoff_bar;
 pub(crate) mod handoff_preview;
+// Which ask for that card an answer belongs to, so that the answer of an older ask that comes back last shows nothing (`handoff_request.rs`).
+pub(crate) mod handoff_request;
 // A run of the Thread's messages that is picked from their menus and copied as Markdown, after a card that shows it (`range_copy.rs`).
 mod range_copy;
 // `Make an automation…` in the menu of the person's own message (`automate.rs`).

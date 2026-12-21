@@ -38,8 +38,11 @@ pub(super) struct State {
     pub approved: Option<super::handoff_preview::Approved>,
     /// A switch of agent was begun in this Thread and has not ended: a second one is not begun.
     pub switching: bool,
-    /// How many asks for the card that the window has not answered yet (a press, a pin, a part left out): an answer that comes when the card was put away meanwhile finds none, and shows nothing.
-    pub asking: u32,
+    /// The asks for the card that the window has not answered yet (a press, a pin, a part left out), by number: only the answer of the newest one that was not put away is shown, so an answer that comes when the card was
+    /// put away meanwhile, or after a newer ask, shows nothing (`handoff_request.rs`).
+    pub requests: super::handoff_request::Requests,
+    /// What a card that is asked for anew begins with, from the press of a look until the window begins to make the card: a press that the window refuses never gets that far, and the card that stands keeps what was chosen on it.
+    pub look: Option<Choices>,
     changes: Option<Changes>,
     /// Where the changes are being read.
     reading: Option<PathBuf>,

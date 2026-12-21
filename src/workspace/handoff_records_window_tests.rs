@@ -13,6 +13,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 mod none;
+mod order;
 
 /// The notes that a test says were written down. It may change what it says between the look and the press, and it keeps the last question that it was asked.
 struct Notes {
