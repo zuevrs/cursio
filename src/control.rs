@@ -4694,7 +4694,7 @@ mod place_queue;
 mod place_line;
 
 /// `cursio agent start --anywhere` and `cursio agent dispatch`: new work put on whichever allowed Computer fits, and how that stands.
-mod anywhere;
+pub(crate) mod anywhere;
 
 #[cfg(test)]
 #[path = "control_roster_tests.rs"]

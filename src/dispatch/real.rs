@@ -6,7 +6,7 @@
 //! other Computer, as `judge` says): a list is never read from the agent, from another Computer or from what a window keeps by the agent alone.
 
 use super::drive::{Ask, Computers, Sent, Told};
-use super::facts::{AgentFacts, Doing, Facts, Folder, Need, Project, Seen, Standing, Worker};
+use super::facts::{AgentFacts, Doing, Facts, Folder, Need, Project, Seen, Standing, Worker, agents_by_folder};
 use super::judge::Allowance;
 use super::ledger::{Order, Sending, Store};
 use crate::config::Config;
@@ -71,9 +71,14 @@ pub fn seen_of(path: &Path) -> Seen {
     }
 }
 
-/// The program of a start by its name: the first word without the folder it is in.
+/// The program of a start by its name: the first word without the folder it is in. One word is the command line itself (`agents::command_line`, and it is what a Manager's tool gives:
+/// `codex --model x`), so its program is the first word of that line that is no assignment (`agents::binary_of`), and not the whole line, which no Computer has as a program.
 pub fn program_of(words: &[String]) -> String {
-    words.first().map(|word| crate::os_paths::last_part(word.trim()).trim_end_matches(".exe").to_string()).unwrap_or_default()
+    let first = match words {
+        [line] => crate::agents::binary_of(line),
+        _ => words.first().map(String::as_str),
+    };
+    first.map(|word| crate::os_paths::last_part(word.trim()).trim_end_matches(".exe").to_string()).unwrap_or_default()
 }
 
 /// The account that `agent` runs on in `folder`, by its name; none for an agent with no account of Cursio's (it uses its own login).
@@ -105,22 +110,33 @@ pub(super) fn agent_facts_in(agent: &str, folder: Option<&Path>, found: &dyn Fn(
     AgentFacts { found, account, spent, models }
 }
 
-/// What this Computer says to `far::Question::Fit`: the Threads at work and what it lets work, each folder as it is, and the agent. The panes are the session server's to say.
+/// What this Computer says to `far::Question::Fit`: the Threads at work and what it lets work, each folder as it is, and the agent as it is in each folder that holds a project. The panes are the session
+/// server's to say.
 pub fn fit_here(folders: &[String], agent: &str) -> Facts {
     let config = Config::load().0;
     let folders: Vec<Folder> = folders.iter().take(MOST_FOLDERS).map(|path| Folder { path: path.clone(), seen: seen_of(Path::new(path)) }).collect();
-    // The account is the one that the agent runs on in the first folder that is there (a folder of its own may have an account of its own: the first is the one that is asked).
-    let first_there = folders.iter().find(|folder| matches!(folder.seen, Seen::Repo { .. })).map(|folder| PathBuf::from(&folder.path));
+    // A folder of its own may have an account of its own, and the worker begins in the folder that is chosen, which is not known here: each folder that holds a project says the account, the limit and the
+    // models that it has, and the one that is chosen is judged by its own (`judge`).
+    let (home, now) = (crate::config::data_dir(), crate::limits::now());
+    let found = !agent.is_empty() && installed_here(agent);
+    let in_folder = |folder: Option<&Path>| agent_facts_in(agent, folder, &|_| found, &home, now);
+    let (first, by_folder) = if agent.is_empty() {
+        (None, Vec::new())
+    } else {
+        let (first, by_folder) = agents_by_folder(&folders, &in_folder);
+        (Some(first), by_folder)
+    };
     Facts {
         at: 0,
         down: None,
         working: crate::acp::places::held_here(),
         limit: Some(config.max_working_threads().unwrap_or(0)),
-        agent: (!agent.is_empty()).then(|| agent_facts_in(agent, first_there.as_deref(), &installed_here, &crate::config::data_dir(), crate::limits::now())),
+        agent: first,
         folders,
         panes: None,
         server: None,
         workers: None,
+        agent_in_folders: by_folder,
     }
 }
 

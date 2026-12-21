@@ -118,7 +118,19 @@ pub fn judge(target: Target<'_>, facts: &Facts, need: &Need, ours: u32, now: u64
             Err(why) => return Verdict::Not(why),
         },
     };
-    if let Some(why) = agent_trouble(target, facts.agent.as_ref(), need) {
+    // The agent is judged as it is in the folder that was chosen, which is where the worker begins and so where its account, its limit and its models are: never as it is in another folder.
+    let agent = match &folder {
+        // A program that is not installed is not installed in every folder, whichever of them said so.
+        Some(path) => facts.agent_in(path).or(facts.agent.as_ref().filter(|said| !said.found)),
+        None => facts.agent.as_ref(),
+    };
+    if let Some(path) = &folder
+        && agent.is_none()
+        && facts.agent.is_some()
+    {
+        return Verdict::Not(Why::Unsaid { what: format!("which account the agent uses in {path}") });
+    }
+    if let Some(why) = agent_trouble(target, agent, need) {
         return Verdict::Not(why);
     }
     if let Some(why) = capacity_trouble(target, facts, ours) {

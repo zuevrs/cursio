@@ -152,6 +152,9 @@ fn the_clone_at_the_right_commit_is_found_among_several_folders() {
         Folder { path: "/old/app".to_string(), seen: repo(FIRST, "0000000old", false) },
         Folder { path: "/new/app".to_string(), seen: repo(FIRST, HEAD, false) },
     ];
+    // Mended to the new fact: the agent is judged as it is in the folder that is chosen, so a Computer with two folders says it for each (`Facts::agent_in`); the one that is chosen is not the first.
+    let agent = facts.agent.clone().unwrap();
+    facts.agent_in_folders = vec![("/old/app".to_string(), agent.clone()), ("/new/app".to_string(), agent)];
     assert_eq!(there(&both, &facts, &need(), 0), Verdict::Fits { folder: Some("/new/app".to_string()) });
 }
 

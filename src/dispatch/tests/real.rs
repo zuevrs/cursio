@@ -177,6 +177,18 @@ fn a_program_is_named_by_its_first_word_without_its_folder_or_extension() {
 }
 
 #[test]
+fn a_command_that_is_one_word_is_the_command_line_and_the_program_is_the_first_word_of_that_line() {
+    // A Manager's tool gives the command as one text, as it is typed in a terminal (`agents::command_line` runs it as such): the agent that a Computer must have is its program.
+    assert_eq!(real::program_of(&words(&["claude --verbose"])), "claude");
+    assert_eq!(real::program_of(&words(&["codex --model x --add-dir /tmp/y"])), "codex");
+    assert_eq!(real::program_of(&words(&["FOO=1 aider -v"])), "aider", "a setting that comes before the program is not the program");
+    assert_eq!(real::program_of(&words(&["/usr/local/bin/claude --resume"])), "claude");
+    assert_eq!(real::program_of(&words(&["  "])), "");
+    // Several words are the program and what it is given, one word each: the first is the program, whatever it holds.
+    assert_eq!(real::program_of(&words(&["claude", "--model", "x y"])), "claude");
+}
+
+#[test]
 fn an_agent_that_is_not_there_has_no_account_and_nothing_to_spend() {
     let home = crate::testkit::scratch::fresh("dispatch-no-agent");
     let there = real::agent_facts_in("claude", None, &|_| true, &home, 1_000);
@@ -412,11 +424,32 @@ fn the_fit_question_and_its_answer_cross_the_wire_and_an_older_answer_has_no_fit
         panes: None,
         server: None,
         workers: None,
+        agent_in_folders: vec![("/work/app".to_string(), AgentFacts { found: true, account: Some("work".to_string()), spent: false, models: None })],
     };
     let told = Told { id: 3, fit: Some(facts), ..Told::default() };
     assert_eq!(serde_json::from_str::<Told>(&serde_json::to_string(&told).unwrap()).unwrap(), told);
     let older: Told = serde_json::from_str("{\"id\":3,\"error\":\"unknown op\"}").unwrap();
     assert!(older.fit.is_none());
+    // The agent for each folder is a field that an older Cursio does not know and one that it does not say: neither stops the other from reading, and nothing is added to what it reads when nothing is said.
+    let said_before: Facts = serde_json::from_str("{\"at\":0,\"folders\":[],\"agent\":{\"found\":true}}").unwrap();
+    assert!(said_before.agent_in_folders.is_empty() && said_before.agent.is_some());
+    assert!(!serde_json::to_string(&Facts::default()).unwrap().contains("agent_in_folders"));
+}
+
+#[test]
+fn the_agent_is_said_for_each_folder_that_holds_a_project_and_the_first_of_them_is_the_agent_of_the_computer() {
+    let folder = |path: &str, seen: Seen| super::super::facts::Folder { path: path.to_string(), seen };
+    let repo = |first: &str| Seen::Repo { first: first.to_string(), head: "h".to_string(), dirty: false };
+    let folders = vec![folder("/gone", Seen::Missing), folder("/plain", Seen::NotRepo), folder("/a", repo("1")), folder("/b", repo("2"))];
+    let said = |path: Option<&Path>| AgentFacts { found: true, account: path.map(|path| format!("acct{}", path.display())), spent: false, models: None };
+    let (first, by_folder) = super::super::facts::agents_by_folder(&folders, &said);
+    let accounts: Vec<(&str, Option<&str>)> = by_folder.iter().map(|(path, agent)| (path.as_str(), agent.account.as_deref())).collect();
+    assert_eq!(accounts, [("/a", Some("acct/a")), ("/b", Some("acct/b"))], "a folder that holds no project has none of its own");
+    assert_eq!(first.account.as_deref(), Some("acct/a"), "what an older Cursio reads is the first folder's");
+    // With no project among the folders, the agent is said for no folder.
+    let (none, empty) = super::super::facts::agents_by_folder(&folders[..2], &said);
+    assert!(empty.is_empty());
+    assert_eq!(none.account, None);
 }
 
 /// A link that lists its panes with the run of the session server that listed them, or without a run.

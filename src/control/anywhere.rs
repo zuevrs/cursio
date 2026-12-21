@@ -20,6 +20,15 @@ pub(super) fn start(args: &Args) -> Done {
     if machine().is_some() {
         return Err("--anywhere chooses the computer: give it or --machine, not both".into());
     }
+    let request = request_of(args, env_pane().unwrap_or(0))?;
+    let world = real::World::this()?;
+    let (placed, _new) = drive::request(&Store::here(), &world, request).map_err(|fault| fault.to_string())?;
+    say(&placed, args.flag(&["--json"]))
+}
+
+/// What `agent start --anywhere` asks for, from the words of the command (read as `agent start` reads them) and the pane of the Manager that runs it (0: none): the work, and what it needs of a Computer.
+/// It is the whole of what a command says before a Computer is looked at, so that a test can follow a Manager's call to its placement over Computers of its own.
+pub(crate) fn request_of(args: &Args, manager: u32) -> Result<Request, String> {
     if args.option(&["--profile"]).is_some() {
         return Err("--anywhere takes the agent by its name: a profile is the setting of one computer".into());
     }
@@ -42,11 +51,8 @@ pub(super) fn start(args: &Args) -> Done {
         folder,
     };
     let key = args.option(&["--idem"]).map(str::trim).filter(|key| !key.is_empty()).map(str::to_string);
-    let manager = env_pane().unwrap_or(0);
     let need = real::need_of(&order);
-    let world = real::World::this()?;
-    let (placed, _new) = drive::request(&Store::here(), &world, Request { manager, key, need, order }).map_err(|fault| fault.to_string())?;
-    say(&placed, args.flag(&["--json"]))
+    Ok(Request { manager, key, need, order })
 }
 
 /// What the assignment comes to, said as `agent start` says it: the pane for a worker that began (a pane of another computer with the note that its name is not a pane here), and

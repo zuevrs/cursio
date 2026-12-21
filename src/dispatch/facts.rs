@@ -4,6 +4,7 @@
 //! every one of those into a reason not to send work there, never into room.
 
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 /// How old what a Computer said may be, in seconds, before a decision asks again.
 pub const FRESH: u64 = 20;
@@ -33,9 +34,23 @@ pub struct Facts {
     /// The panes that it was asked about, as they stand, for what a Manager is told of its workers there (`relay`); none when it did not say how its panes stand. A pane that is not in the list is gone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workers: Option<Vec<Worker>>,
+    /// The agent as it is in each folder that holds a project, as `(folder, agent)`: a folder may have an account of its own, and so its own account, whether that is spent, and models. `agent` above
+    /// is the agent in the first of those folders, which is all that an older Cursio says (`Facts::agent_in`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub agent_in_folders: Vec<(String, AgentFacts)>,
 }
 
 impl Facts {
+    /// What it said of the agent as it is in the folder `path`, where the work would begin. An older Cursio says the agent only as it is in the first folder that holds a project, so what `agent` says is
+    /// taken for that folder alone: for any folder after it, the account, the limit and the models are not known, and the first folder's are never lent to it.
+    pub fn agent_in(&self, path: &str) -> Option<&AgentFacts> {
+        if let Some((_, agent)) = self.agent_in_folders.iter().find(|(folder, _)| folder == path) {
+            return Some(agent);
+        }
+        let first = self.folders.iter().find(|folder| matches!(folder.seen, Seen::Repo { .. }))?;
+        if first.path == path { self.agent.as_ref() } else { None }
+    }
+
     /// What is known of a Computer that could not be reached: that, and nothing else.
     pub fn down(why: impl Into<String>, at: u64) -> Facts {
         Facts { at, down: Some(why.into()), ..Facts::default() }
@@ -56,6 +71,21 @@ impl Facts {
     pub fn standing_of(&self, pane: u32) -> Option<Option<Standing>> {
         self.panes.as_ref().map(|panes| panes.iter().find(|(number, _)| *number == pane).map(|(_, how)| *how))
     }
+}
+
+/// The agent as each folder that holds a project has it, and as the first of them has it: `said` is asked for the agent in a folder (none: in no folder). That first one is what an older Cursio reads as
+/// the agent of the Computer (`Facts::agent_in`); a folder that holds no project has none of its own.
+pub fn agents_by_folder(folders: &[Folder], said: &dyn Fn(Option<&Path>) -> AgentFacts) -> (AgentFacts, Vec<(String, AgentFacts)>) {
+    let by_folder: Vec<(String, AgentFacts)> = folders
+        .iter()
+        .filter(|folder| matches!(folder.seen, Seen::Repo { .. }))
+        .map(|folder| (folder.path.clone(), said(Some(Path::new(&folder.path)))))
+        .collect();
+    let first = match by_folder.first() {
+        Some((_, agent)) => agent.clone(),
+        None => said(None),
+    };
+    (first, by_folder)
 }
 
 /// One project folder as the Computer found it.

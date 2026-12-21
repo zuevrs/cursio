@@ -6,6 +6,7 @@ mod allowance_rename;
 mod claim_identity;
 mod closed;
 mod competing;
+mod folder_account;
 mod freed;
 mod handover;
 mod helpers;

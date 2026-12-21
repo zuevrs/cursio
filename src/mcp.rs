@@ -4744,6 +4744,7 @@ mod tests {
     mod automation_words;
     mod arrange_more_words;
     mod ending_doors;
+    mod anywhere_start;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()

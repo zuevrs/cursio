@@ -43,6 +43,13 @@ pub struct Host {
     pub limit: Option<u32>,
     pub folders: Vec<Folder>,
     pub agent: Option<AgentFacts>,
+    /// The agent as a folder of its own has it (a folder may have an account of its own), by the folder; what it says besides `agent`, which is the agent in the first folder that holds a project, as
+    /// an older Cursio says it. A folder that is not in it is not said.
+    pub agent_in: BTreeMap<String, AgentFacts>,
+    /// What changes in it between two looks: once it was looked at that many times, the agent in the folder is as given, and the next look says so.
+    pub changes_after_looks: Option<(u32, String, AgentFacts)>,
+    /// What the person does to the settings between two looks: once it was looked at that many times, the folders that it is allowed with are those, and the next step asks for them.
+    pub narrows_after_looks: Option<(u32, Vec<String>)>,
     pub panes: Option<Vec<(u32, Standing)>>,
     /// The run of its session server, and whether its link says so (a link that does not is not confirmed, and a worker is not followed over it).
     pub server: u64,
@@ -80,6 +87,9 @@ impl Host {
             limit: Some(0),
             folders: vec![Folder { path: FOLDER.to_string(), seen: Seen::Repo { first: FIRST.to_string(), head: HEAD.to_string(), dirty: false } }],
             agent: Some(AgentFacts { found: true, account: None, spent: false, models: Some(vec!["fast".to_string(), "deep".to_string()]) }),
+            agent_in: BTreeMap::new(),
+            changes_after_looks: None,
+            narrows_after_looks: None,
             panes: Some(Vec::new()),
             server: 100,
             confirmed: true,
@@ -243,6 +253,12 @@ impl Computers for Sim {
         let mut hosts = self.hosts.lock().unwrap();
         let Some(host) = host_named(&mut hosts, computer) else { return Facts::down("no such Computer", 0) };
         host.looked += 1;
+        if let Some((after, path, agent)) = host.changes_after_looks.clone()
+            && host.looked > after
+        {
+            host.agent_in.insert(path, agent);
+            host.changes_after_looks = None;
+        }
         if !host.up {
             return Facts::down(host.why_down.clone(), 0);
         }
@@ -254,11 +270,20 @@ impl Computers for Sim {
             .collect();
         if !ask.agent.is_empty() {
             facts.agent = host.agent.clone();
+            facts.agent_in_folders = ask.folders.iter().filter_map(|path| host.agent_in.get(path).map(|agent| (path.clone(), agent.clone()))).collect();
         }
         if !ask.panes.is_empty() {
             facts.panes = host.panes.clone();
             facts.server = host.confirmed.then_some(host.server);
             facts.workers = host.confirmed.then(|| host.workers.iter().filter(|worker| ask.panes.contains(&worker.pane)).cloned().collect());
+        }
+        if let Some((after, kept)) = host.narrows_after_looks.clone()
+            && host.looked == after
+        {
+            host.narrows_after_looks = None;
+            for entry in self.allowed.lock().unwrap().iter_mut().filter(|entry| computer == Some(entry.name.as_str())) {
+                entry.folders = kept.clone();
+            }
         }
         facts
     }

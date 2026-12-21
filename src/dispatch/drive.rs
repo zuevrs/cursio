@@ -116,7 +116,8 @@ pub trait Computers: Sync {
 /// How an assignment stands after a step.
 pub type Placed = Assignment;
 
-/// How old what a Computer said may be, in seconds, for the start to go on it without a second look at it.
+/// How old what a Computer said may be, in seconds, for the start to go on it without a second look at it, and for a request that comes soon after another to choose by it without a look of its own. A
+/// Computer other than this one is looked at again right before a start of work that names an account, whatever the age (`send_held`).
 const RECHECK_AFTER: u64 = 5;
 
 /// What was asked of each Computer during one pass, so that many assignments that wait do not ask the same Computer many times.
@@ -166,7 +167,11 @@ fn send_held(store: &Store, world: &dyn Computers, id: &str, computer: Option<&s
     // Looked at again, with the settings as they are now: a Computer that was taken back, or filled, or whose commit moved since the first look is not sent to.
     let mut looks = Looks::default();
     let folders: Vec<String> = world.allowed().iter().find(|allowance| same_computer(Some(&allowance.name), computer)).map(|allowance| allowance.folders.clone()).unwrap_or_default();
-    let known = earlier.of(computer).filter(|facts| now.saturating_sub(facts.at) <= RECHECK_AFTER);
+    // A look of a few seconds ago is not asked for again, except where an account can be confused: the account of the agent on another Computer has to be the one the work names (`judge`), and the start
+    // says nothing of it, so what that Computer says right before the start, of the folder that was chosen, is all that stands between the work and another account. However new the look that chose it
+    // is, and however many folders the Computer lists, or listed when it was chosen. This Computer is not asked for its account: it is the Manager's own.
+    let account_matters = computer.is_some() && item.need.account.is_some();
+    let known = earlier.of(computer).filter(|facts| !account_matters && now.saturating_sub(facts.at) <= RECHECK_AFTER);
     let facts = match known {
         Some(facts) => facts.clone(),
         None => world.look(computer, &Ask { folders: &folders, agent: &item.need.agent, panes: &[] }).said_at(now),
