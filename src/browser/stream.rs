@@ -305,6 +305,20 @@ impl<T> Gate<T> {
         std::mem::take(&mut self.given_up)
     }
 
+    /// The frame that is kept is given up when `old` says it is of what is not on show any more, and whether one was is what comes back. It does
+    /// not go, and since nothing was sent for it the window is not waited for: what is in flight and when the last went stay as they were, so the
+    /// next frame goes as soon as it may. It is handed back with the others (`take_given_up`), to be let go of.
+    pub fn give_up_if(&mut self, old: impl Fn(&T) -> bool) -> bool {
+        if self.held.as_ref().is_some_and(old)
+            && let Some(frame) = self.held.take()
+        {
+            self.dropped += 1;
+            self.given_up.push(frame);
+            return true;
+        }
+        false
+    }
+
     /// Empties the gate for a new stream, returning every given-up and held frame that still needs to be acknowledged to the
     /// browser on the previous session.
     pub fn reset(&mut self) -> Vec<T> {
@@ -974,6 +988,30 @@ mod tests {
         assert_eq!(gate.tick(at(3000)), None);
         assert_eq!(gate.tick(at(3200)), Some(5));
         assert_eq!(gate.wait(at(3200)), None, "nothing is kept");
+    }
+
+    #[test]
+    fn a_kept_frame_that_is_of_what_is_not_on_show_any_more_is_given_up_and_costs_the_pace_nothing() {
+        let began = Instant::now();
+        let at = |ms: u64| began + Duration::from_millis(ms);
+        let mut gate: Gate<u32> = Gate::new(FRAME_GAP);
+        assert_eq!(gate.offer(1, at(0)), Some(1));
+        assert_eq!(gate.offer(2, at(10)), None, "kept: the window has not said it has the first");
+        // A kept frame that is still wanted stays.
+        assert!(!gate.give_up_if(|frame| *frame == 99));
+        assert!(gate.take_given_up().is_empty());
+        assert_eq!(gate.dropped(), 0);
+        // One that is not wanted any more is given up, once, and does not go.
+        assert!(gate.give_up_if(|frame| *frame == 2));
+        assert!(!gate.give_up_if(|_| true), "nothing is kept now");
+        assert_eq!(gate.take_given_up(), vec![2]);
+        assert_eq!(gate.dropped(), 1);
+        // The window has the first: nothing is kept, so nothing goes and nothing is waited for.
+        assert_eq!(gate.ack(at(10)), None);
+        assert_eq!(gate.wait(at(10)), None);
+        // The next goes when the pace lets it: nothing was sent for the one given up, so no word of the window is waited for on it.
+        assert_eq!(gate.offer(3, at(20)), None);
+        assert_eq!(gate.tick(at(33)), Some(3));
     }
 
     #[test]

@@ -1432,6 +1432,20 @@ impl Host {
         }
     }
 
+    /// The frames that the gate gave up are let go of, the browser being told once for each, and the kept one that was made of another page than the one
+    /// on show is among them (`give_up_old`). The window has the picture of the page before, and a page that does not paint again would leave it so,
+    /// so the page is photographed in a moment unless it does (`aimed`).
+    fn let_go_old(&self, session: &str, gate: &mut Gate<Shot>, on_show: &Where, aimed: &mut Option<(String, Instant, bool)>) {
+        let (given_up, of_another_page) = give_up_old(gate, on_show);
+        if of_another_page && let Some(aimed) = aimed.as_mut() {
+            aimed.1 = Instant::now();
+            aimed.2 = true;
+        }
+        for shot in given_up {
+            self.let_go(session, shot.ack);
+        }
+    }
+
     /// Frames, tabs and the agent's words, to the window, until it goes or the browser does. What it ended for is the result.
     fn pump(&self, out: &Arc<Mutex<UnixStream>>, woken: &mpsc::Receiver<Wake>, view_id: u64, tab: Option<usize>, first_size: (u32, u32), quality: u8) -> String {
         let mut size = stream::aim_size(first_size);
@@ -1559,7 +1573,7 @@ impl Host {
                                         if let Some(aimed) = aimed.as_mut() {
                                             aimed.2 = false;
                                         }
-                                        let due = gate.offer(Shot { jpeg, ack }, Instant::now());
+                                        let due = gate.offer(Shot { jpeg, ack, made: now_at.made() }, Instant::now());
                                         for shot in gate.take_given_up() {
                                             self.let_go(&session, shot.ack);
                                         }
@@ -1667,10 +1681,14 @@ impl Host {
                         }
                         Ok(())
                     }
-                    Wake::Ack => match gate.ack(Instant::now()) {
-                        Some(shot) => self.deliver(out, &session, shot, &mut sent, size, &now_at),
-                        None => Ok(()),
-                    },
+                    Wake::Ack => {
+                        // The frame that waited for this word may be of a page that was navigated away from meanwhile: it is let go of, not sent.
+                        self.let_go_old(&session, &mut gate, &now_at, &mut aimed);
+                        match gate.ack(Instant::now()) {
+                            Some(shot) => self.deliver(out, &session, shot, &mut sent, size, &now_at),
+                            None => Ok(()),
+                        }
+                    }
                     Wake::Resize(width, height) => {
                         let wanted = stream::aim_size((width, height));
                         if wanted != size {
@@ -1704,6 +1722,7 @@ impl Host {
             if ended.is_some() {
                 break;
             }
+            self.let_go_old(&session, &mut gate, &now_at, &mut aimed);
             if let Some(shot) = gate.tick(Instant::now())
                 && let Err(error) = self.deliver(out, &session, shot, &mut sent, size, &now_at)
             {
@@ -1715,6 +1734,8 @@ impl Host {
                 if let Some(aimed) = aimed.as_mut() {
                     aimed.2 = false;
                 }
+                // The photograph is of the page that was on show when it was asked for, whatever the page is by the time the answer comes.
+                let made = now_at.made();
                 let shot = self.cdp.call_within(
                     Some(&session),
                     "Page.captureScreenshot",
@@ -1722,7 +1743,7 @@ impl Host {
                     Duration::from_secs(5),
                 );
                 if let Some(jpeg) = shot.ok().and_then(|shot| shot.get("data").and_then(Value::as_str).and_then(unbase64))
-                    && let Some(shot) = gate.offer(Shot { jpeg, ack: None }, Instant::now())
+                    && let Some(shot) = gate.offer(Shot { jpeg, ack: None, made }, Instant::now())
                     && let Err(error) = self.deliver(out, &session, shot, &mut sent, size, &now_at)
                 {
                     ended = Some(error);
@@ -1803,10 +1824,38 @@ impl Host {
     }
 }
 
-/// A frame as the browser made it, and what it is told when it is done with it (a photograph that was asked for has nothing to tell).
+/// A frame as the browser made it, what it is told when it is done with it (a photograph that was asked for has nothing to tell), and the page it was
+/// made of. The frame may wait in the gate for the window to say it has the one before, and a page is navigated meanwhile: the window is told the
+/// address of the page that is on show when the frame goes, so a frame of the page before would be sent under the name of the page after (`give_up_old`).
 struct Shot {
     jpeg: Vec<u8>,
     ack: Option<i64>,
+    made: Made,
+}
+
+/// The page that a frame was made of, as the pump knew it when the frame came (or when the photograph was asked for): the tab, and the address without what
+/// follows a `#`, since the browser tells a page's address without it in one place and with it in another and a move within the page is not another page.
+/// An address that is not known says nothing against any other.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Made {
+    tab: usize,
+    page: String,
+}
+
+impl Made {
+    /// Whether a frame made of this is of the page `on_show`.
+    fn is_of(&self, on_show: &Made) -> bool {
+        self.tab == on_show.tab && (self.page.is_empty() || on_show.page.is_empty() || self.page == on_show.page)
+    }
+}
+
+/// The frame that the gate keeps for the window is given up when it was made of another page than the one on show: it is not sent, since a frame that goes
+/// is stamped with where the page is by then, and one that waited through a navigation (A to B, and back to A) would be taken for the new page's. What
+/// comes back is every frame given up and not let go of yet, in the order it was, and whether the kept one was among them for being of another page.
+fn give_up_old(gate: &mut Gate<Shot>, on_show: &Where) -> (Vec<Shot>, bool) {
+    let page = on_show.made();
+    let of_another_page = gate.give_up_if(|shot| !shot.made.is_of(&page));
+    (gate.take_given_up(), of_another_page)
 }
 
 /// Empties `gate` when the view switches sessions or resizes, returning the `(session, ack)` pairs that must be returned to the
@@ -1862,6 +1911,14 @@ struct Where {
     url: String,
     title: String,
     loading: bool,
+}
+
+impl Where {
+    /// The page that is on show, for a frame to be taken to be of (`Made`).
+    fn made(&self) -> Made {
+        let page = self.url.split_once('#').map_or(self.url.as_str(), |(page, _)| page);
+        Made { tab: self.tab, page: page.to_string() }
+    }
 }
 
 /// What wakes the pump of a view.
@@ -2318,9 +2375,9 @@ mod tests {
         let now = Instant::now();
         let mut gate = Gate::new(FRAME_GAP);
         // Frame 1 goes out immediately (in flight); frame 2 is held; frame 3 replaces frame 2 (so 2 is given up and 3 is held).
-        assert!(gate.offer(Shot { jpeg: vec![1], ack: Some(10) }, now).is_some());
-        assert!(gate.offer(Shot { jpeg: vec![2], ack: Some(20) }, now).is_none());
-        assert!(gate.offer(Shot { jpeg: vec![3], ack: Some(30) }, now).is_none());
+        assert!(gate.offer(Shot { jpeg: vec![1], ack: Some(10), made: Made::default() }, now).is_some());
+        assert!(gate.offer(Shot { jpeg: vec![2], ack: Some(20), made: Made::default() }, now).is_none());
+        assert!(gate.offer(Shot { jpeg: vec![3], ack: Some(30), made: Made::default() }, now).is_none());
 
         let acks = drain_session_acks(Some("S-old"), &mut gate);
         assert_eq!(acks, vec![("S-old".to_string(), 20), ("S-old".to_string(), 30)]);
@@ -2793,6 +2850,8 @@ mod tests {
     mod chooser_tests;
     mod annotate_tests;
     mod first_picture_tests;
+    // A frame that waits for the window while the page is navigated away and back is let go of, and is not sent under the address of the other page.
+    mod navigation_frames_tests;
     // The viewport that a note of a picked element gives is the window the page has, across a width chosen, a reload with late callbacks and a view that begins again.
     mod width_note_tests;
 }
