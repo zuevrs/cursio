@@ -185,7 +185,7 @@ pub(crate) fn is_log_line(line: &str) -> bool {
     if line.starts_with("at ") && line.ends_with(')') && ends_with_line_number(line.trim_end_matches(')')) {
         return true;
     }
-    if is_frame(line) || is_location(line) {
+    if is_frame(line) || is_location(line) || is_compiler_error(line) || is_numbered_frame(line) {
         return true;
     }
     if first.starts_with('[') && first.ends_with(']') && matches!(&first[1..first.len() - 1], "INFO" | "WARN" | "WARNING" | "ERROR" | "DEBUG" | "TRACE" | "FATAL") {
@@ -213,6 +213,29 @@ fn is_pc_prompt(line: &str) -> bool {
             let folder = &path[2..end];
             !folder.contains(['<', '"', '|', '?', '*', ':']) && !folder.contains(". ") && !folder.contains(", ") && !folder.ends_with([' ', '-', '='])
         })
+}
+
+/// MSVC and TypeScript put the line and column after a file name. A parenthesis in a sentence is not a location.
+fn is_compiler_error(line: &str) -> bool {
+    let Some((place, diagnostic)) = line.split_once("):") else { return false };
+    let Some((file, position)) = place.rsplit_once('(') else { return false };
+    let Some((row, column)) = position.split_once(',') else { return false };
+    let Some((_, extension)) = file.rsplit_once('.') else { return false };
+    let error = diagnostic.trim_start().strip_prefix("fatal ").unwrap_or(diagnostic.trim_start());
+    !extension.is_empty() && extension.chars().all(|c| c.is_ascii_alphanumeric())
+        && is_number(row.trim()) && is_number(column.trim())
+        && (error == "error" || error.starts_with("error ") || error.starts_with("error:"))
+}
+
+/// A backtrace numbers its symbols. Keep ordinary numbered directions, even ones that mention a function.
+fn is_numbered_frame(line: &str) -> bool {
+    let Some((index, symbol)) = line.split_once(": ") else { return false };
+    let symbol = symbol.trim_start();
+    let symbol = match symbol.split_once(" - ") {
+        Some((address, name)) if address.strip_prefix("0x").is_some_and(|hex| !hex.is_empty() && hex.chars().all(|c| c.is_ascii_hexdigit())) => name,
+        _ => symbol,
+    };
+    is_number(index) && symbol.contains("::") && !symbol.contains(char::is_whitespace) && !symbol.ends_with(['.', '?', '!'])
 }
 
 fn is_number(text: &str) -> bool {
@@ -420,6 +443,21 @@ mod tests {
 
     fn said(reply: &str) -> String {
         speakable(reply, 1600).text
+    }
+
+    #[test]
+    fn compiler_errors_and_numbered_frames_leave_the_explanation_to_be_read() {
+        for line in [
+            r"C:\My App\main.cpp(10,5): error C2143: syntax error",
+            "src/app.ts(10, 5): error TS2322: type mismatch",
+            "  0: std::backtrace::Backtrace::capture",
+            " 12: 0x7ffabc - app::run::h1234",
+        ] {
+            assert_eq!(said(&format!("Build failed.\r\n{line}\r\nTry again.")), "Build failed. Try again.");
+        }
+        for line in ["1: try app::run again", "2: start here", "At (10,5): error bounds improve.", "app.ts(10,5): useful context"] {
+            assert!(!is_log_line(line), "{line}");
+        }
     }
 
     #[test]
