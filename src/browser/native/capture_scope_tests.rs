@@ -130,6 +130,122 @@ fn a_page_that_is_loaded_again_in_the_attempt_numbers_its_requests_from_one_and_
     assert_eq!(capture.unfinished(), 0, "and the old one is not left waiting");
 }
 
+#[test]
+fn an_attempt_with_escaped_addresses_a_redirect_and_a_cancel_then_a_retry_gives_the_prompt_only_the_rows_chosen_with_their_status_and_time() {
+    let page = capture::minimize(&format!("https://bob:hunter2@app.test/projects/launch?token={SECRET}#frag-{SECRET}"));
+    let private = [SECRET, "hunter2", "bob", "jane", "example.com", "api_key", "code=", "Authorization", "frag-", "?", "#", "@"];
+    let nothing_private = |place: &str, text: &str| {
+        for what in private {
+            assert!(!text.contains(what), "{what:?} is in {place}: {text}");
+        }
+    };
+    let mut first = Capture::new(FIRST.to_string());
+    let attempt = [
+        said(FIRST, json!({"k": "h"})),
+        // An order that is answered with a refusal after a redirect to a sign-in whose address carries an escaped query; its path says a word that leads to a secret, spelled with an escape.
+        said(FIRST, json!({"k": "s", "i": 1, "m": "post", "u": format!("https://api.test/v1/%72eset/{SECRET}/orders?api_key={SECRET}"), "body": SECRET})),
+        said(
+            FIRST,
+            json!({"k": "e", "i": 1, "s": 401, "f": format!("https://login.test/cb%3Fcode%3D{SECRET}%23x"), "d": 412, "headers": {"Authorization": SECRET}}),
+        ),
+        // A request for the address of a person, escaped twice, that times out.
+        said(FIRST, json!({"k": "s", "i": 2, "m": "GET", "u": "https://api.test/users/jane%2540example.com/profile"})),
+        said(FIRST, json!({"k": "x", "i": 2, "w": "timeout", "d": 30000})),
+        // The page gives one request up itself, and one goes well: neither is a row.
+        said(FIRST, json!({"k": "s", "i": 3, "m": "GET", "u": "https://api.test/poll"})),
+        said(FIRST, json!({"k": "x", "i": 3, "w": "abort", "d": 5})),
+        said(FIRST, json!({"k": "s", "i": 4, "m": "GET", "u": "https://api.test/ok"})),
+        said(FIRST, json!({"k": "e", "i": 4, "s": 200, "d": 9})),
+    ];
+    for (n, line) in attempt.iter().enumerate() {
+        assert!(hears(&mut first, 10 * n as u64, line).is_some(), "{line}");
+    }
+    assert_eq!(first.stop(Stop::Stopped), Some(Stop::Stopped), "the person cancels it");
+    assert_eq!(first.summary(), Some(Summary::Failed { failed: 2, seen: 4 }));
+    let both: Vec<&capture::Row> = first.rows().iter().collect();
+    let told = capture::report(&both, &page, first.seen());
+    nothing_private("what both rows say", &told);
+    assert!(
+        told.contains("1. POST https://api.test/v1/%72eset/\u{2026}/orders: status 401, 412 ms (after a redirect to https://login.test/\u{2026})\n2. GET https://api.test/users/\u{2026}/profile: no answer (timed out), 30000 ms\n"),
+        "the status and the time of each row go with it, and what the escapes said is gone: {told}"
+    );
+    assert!(told.starts_with("Failed requests recorded in the browser on https://app.test/projects/launch (2 of 4 requests seen):\n"), "{told}");
+
+    // What the first page says after the cancel is the first record's and nobody else's, and the retry starts from nothing with a word of its own.
+    let late = [
+        said(FIRST, json!({"k": "s", "i": 5, "m": "GET", "u": "https://api.test/late"})),
+        said(FIRST, json!({"k": "e", "i": 5, "s": 500, "d": 1})),
+        said(FIRST, json!({"k": "x", "i": 2, "w": "net", "d": 1})),
+    ];
+    let mut retry = Capture::new(SECOND.to_string());
+    assert_eq!((retry.state(), retry.seen(), retry.rows().len()), (State::Armed, 0, 0));
+    let before = (first.state(), first.seen(), first.rows().to_vec());
+    for line in &late {
+        assert_eq!(hears(&mut first, 1_000, line), Some(None), "an ended record hears its own word and does nothing with it: {line}");
+        assert_eq!(hears(&mut retry, 1_000, line), None, "the word of the cancelled record is nothing to the retry: {line}");
+    }
+    assert_eq!((first.state(), first.seen(), first.rows().to_vec()), before);
+    assert_eq!((retry.seen(), retry.rows().len()), (0, 0));
+
+    let again = [
+        said(SECOND, json!({"k": "h"})),
+        said(SECOND, json!({"k": "s", "i": 1, "m": "POST", "u": format!("https://api.test/v1/orders?api_key={SECRET}")})),
+        said(SECOND, json!({"k": "e", "i": 1, "s": 503, "d": 77})),
+    ];
+    for (n, line) in again.iter().enumerate() {
+        assert!(hears(&mut retry, 10 * n as u64, line).is_some(), "{line}");
+    }
+    assert_eq!(retry.stop(Stop::Done), Some(Stop::Done));
+    let chosen = [&retry.rows()[0]];
+    let told = capture::report(&chosen, &page, retry.seen());
+    nothing_private("what the retry says", &told);
+    assert!(told.contains("1. POST https://api.test/v1/orders: status 503, 77 ms\n"), "{told}");
+    assert!(!told.contains("412") && !told.contains("timed out") && !told.contains("login.test") && !told.contains("late"), "nothing of the cancelled attempt is in the retry's: {told}");
+}
+
+#[test]
+fn a_request_that_hides_a_word_that_leads_to_a_secret_in_escapes_leaves_all_that_follows_it_out_of_the_row_the_redirect_and_the_prompt() {
+    let short = "S3CR3T";
+    let page = capture::minimize("https://app.test/projects/launch");
+    let mut capture = Capture::new(FIRST.to_string());
+    let attempt = [
+        said(FIRST, json!({"k": "h"})),
+        // A refused order whose address says `reset` in more escapes than are read, redirected to a sign-in whose address has an escaped separator that ends with the same word.
+        said(FIRST, json!({"k": "s", "i": 1, "m": "POST", "u": format!("https://api.test/v1/%25252572eset/{short}/orders")})),
+        said(FIRST, json!({"k": "e", "i": 1, "s": 401, "f": format!("https://login.test/cb/x%2Freset/{short}/done"), "d": 412})),
+        // The same word with escapes that are read to the end leads to the next part and no further; a public address is kept whole.
+        said(FIRST, json!({"k": "s", "i": 2, "m": "GET", "u": format!("https://api.test/v1/%72eset/{short}/status")})),
+        said(FIRST, json!({"k": "x", "i": 2, "w": "timeout", "d": 30000})),
+        said(FIRST, json!({"k": "s", "i": 3, "m": "GET", "u": "https://cdn.test/files/my%20file%281%29.txt/info?sig=abc"})),
+        said(FIRST, json!({"k": "e", "i": 3, "s": 404, "d": 9})),
+    ];
+    for (n, line) in attempt.iter().enumerate() {
+        assert!(hears(&mut capture, 10 * n as u64, line).is_some(), "{line}");
+    }
+    assert_eq!(capture.stop(Stop::Done), Some(Stop::Done));
+    let row = |method: &str, address: &str, to: Option<&str>, outcome: Outcome, took_ms: u32| capture::Row {
+        method: method.to_string(),
+        address: address.to_string(),
+        to: to.map(str::to_string),
+        outcome,
+        took_ms,
+    };
+    assert_eq!(
+        capture.rows().to_vec(),
+        vec![
+            row("POST", "https://api.test/v1/\u{2026}", Some("https://login.test/cb/\u{2026}"), Outcome::Status(401), 412),
+            row("GET", "https://api.test/v1/%72eset/\u{2026}/status", None, Outcome::Failed(capture::Why::Timeout), 30000),
+            row("GET", "https://cdn.test/files/my%20file%281%29.txt/info", None, Outcome::Status(404), 9),
+        ],
+        "what leads to a secret, and all that follows it, is a gap; status and time stay"
+    );
+    let chosen: Vec<&capture::Row> = capture.rows().iter().collect();
+    let told = capture::report(&chosen, &page, capture.seen());
+    assert!(!told.contains(short) && !told.contains("72eset/S") && !told.contains("%2Freset"), "nothing that leads to a secret, or what it leads to, is in the prompt: {told}");
+    assert!(told.contains("1. POST https://api.test/v1/\u{2026}: status 401, 412 ms (after a redirect to https://login.test/cb/\u{2026})\n"), "{told}");
+    assert!(told.contains("3. GET https://cdn.test/files/my%20file%281%29.txt/info: status 404, 9 ms\n"), "{told}");
+}
+
 fn text(words: &str) -> Value {
     json!({"nodeType": 3, "nodeName": "#text", "nodeValue": words})
 }

@@ -8,7 +8,7 @@
 use super::life_kit_tests::*;
 use super::sleep_tests::browser_in_front;
 use super::*;
-use crate::browser::native::capture::{Row, Sees, State, Stop};
+use crate::browser::native::capture::{Outcome, Row, Sees, State, Stop};
 use crate::browser::native::model::Change;
 use crate::browser::native::width::PageWidth;
 use crate::chat::Event as Told;
@@ -427,4 +427,70 @@ fn a_network_that_fails_in_one_attempt_after_a_narrow_page_and_a_try_again_and_a
     assert!(!hear(cx, &ws, first, &begins(&attempt, 8, "GET", "https://api.test/late")), "and what the old record was told is nobody's now");
     assert_eq!(draft(cx, &ws), said, "the prompt has what it had, once");
     assert_eq!(look_of(cx, &ws, first), phone.0);
+}
+
+#[gpui_kit::test]
+fn a_tab_that_moves_to_another_page_before_a_frame_has_seen_it_takes_nothing_that_page_does_into_the_attempt_and_a_retry_there_starts_from_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, ws, host) = scene(cx);
+    let first = front(cx, &ws);
+    loaded(cx, &ws, first, PAGE, "Launch");
+    do_page(cx, handle, &ws, PageDo::Record);
+    let attempt = nonce_of(cx, &ws).expect("a record was made");
+    assert!(hear(cx, &ws, first, &hello(&attempt)));
+    assert!(hear(cx, &ws, first, &begins(&attempt, 1, "GET", "https://api.test/v1/items")));
+    assert!(hear(cx, &ws, first, &ends(&attempt, 1, 500, 9)));
+    assert!(hear(cx, &ws, first, &begins(&attempt, 2, "GET", "https://api.test/v1/export")));
+
+    // A link is followed in the tab. The system tells of the move, and then of the words of the page it moved to, which carry the record's own word (the script is put in every document of the
+    // web view): all in one go, with no frame between that has asked where the page is.
+    for change in [Change::Loading(true), Change::Url(OTHER.to_string())] {
+        say(cx, &ws, first, change);
+    }
+    assert!(hear(cx, &ws, first, &hello(&attempt)), "the new page's greeting is the record's word, so the pick never takes it for its own");
+    assert_eq!(held(cx, &ws).map(|held| held.state), Some(State::Ended(Stop::Left)), "the record ended with the first word of the page that the tab moved to");
+    assert_eq!(host.records_of(first).last(), Some(&None), "and the page is told to let go");
+    assert!(hear(cx, &ws, first, &begins(&attempt, 1, "GET", &format!("https://docs.test/search?q=hunter2&key={SECRET}"))));
+    assert!(hear(cx, &ws, first, &ends(&attempt, 1, 404, 7)));
+    assert!(hear(cx, &ws, first, &gives_up(&attempt, 2, "network", 8)));
+    for change in [Change::Title("Guide".to_string()), Change::Loading(false)] {
+        say(cx, &ws, first, change);
+    }
+    settle(cx, handle);
+    let items = Row { method: "GET".to_string(), address: "https://api.test/v1/items".to_string(), to: None, outcome: Outcome::Status(500), took_ms: 9 };
+    assert_eq!(
+        held(cx, &ws),
+        Some(Held { tab: first, state: State::Ended(Stop::Left), seen: 2, rows: vec![items], chosen: vec![false] }),
+        "it has the two requests of the first page and the one that failed, and nothing that the next page did, before or after a frame"
+    );
+
+    // What it found is what the person can choose from: the first page's row goes to the prompt with the first page's name, and nothing of the page that came after.
+    do_page(cx, handle, &ws, PageDo::RecordShow);
+    tick_rows(cx, &ws, &[0]);
+    add(cx, handle, &ws);
+    let said = draft(cx, &ws);
+    assert!(said.contains("app.test/projects/launch") && said.contains("1. GET https://api.test/v1/items: status 500, 9 ms") && said.contains("(1 of 2 requests seen)"), "{said}");
+    assert!(!said.contains("docs.test") && !said.contains("404") && !said.contains("v1/export"), "nothing of the page that came after, and no request that did not fail, is in it: {said}");
+    nothing_private(&said, "the prompt");
+    no_query(&said);
+
+    // The person asks again on the page that the tab is at now: from nothing, with a word of its own, so what the first record was told is nobody's, and what is added has this page's failure and
+    // none of the first attempt.
+    do_page(cx, handle, &ws, PageDo::Record);
+    let again = nonce_of(cx, &ws).expect("a record was made");
+    assert_ne!(again, attempt);
+    assert_eq!(held(cx, &ws).map(|held| (held.tab, held.state, held.seen, held.rows.len())), Some((first, State::Armed, 0, 0)), "a new attempt starts from nothing");
+    assert!(!hear(cx, &ws, first, &ends(&attempt, 2, 500, 3)), "the first record's word is nobody's now");
+    assert!(hear(cx, &ws, first, &hello(&again)));
+    assert!(hear(cx, &ws, first, &begins(&again, 1, "GET", "https://docs.test/api/search")));
+    assert!(hear(cx, &ws, first, &ends(&again, 1, 404, 7)));
+    do_page(cx, handle, &ws, PageDo::RecordStop);
+    tick_rows(cx, &ws, &[0]);
+    add(cx, handle, &ws);
+    let both = draft(cx, &ws);
+    assert!(both.starts_with(&said), "what was in the prompt stays: {both}");
+    let more = &both[said.len()..];
+    assert!(more.contains("docs.test/guide") && more.contains("1. GET https://docs.test/api/search: status 404, 7 ms"), "the retry's failure is added: {more}");
+    assert!(!more.contains("app.test") && !more.contains("api.test") && !more.contains("500"), "and nothing of the first attempt: {more}");
+    nothing_private(more, "what was added");
+    no_query(more);
 }

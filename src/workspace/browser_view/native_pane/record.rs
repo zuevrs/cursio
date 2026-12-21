@@ -30,6 +30,13 @@ fn without_tail(url: &str) -> &str {
     url.split(['?', '#']).next().unwrap_or(url)
 }
 
+impl Recording {
+    /// Whether `url`, which is where the tab's page is now, is still the page that the record was asked on.
+    fn is_on(&self, url: &str) -> bool {
+        same_address(without_tail(url), &self.armed_at)
+    }
+}
+
 /// How a row ended, for the sheet: the status of the answer, or the few words of a request that had none.
 fn outcome_shown(outcome: Outcome) -> String {
     match outcome {
@@ -204,7 +211,7 @@ impl Workspace {
         if recording.capture.state() != State::Armed {
             return;
         }
-        let away = native.current != recording.tab || native.source != Source::Person || !same_address(without_tail(&tab.page.url), &recording.armed_at);
+        let away = native.current != recording.tab || native.source != Source::Person || !recording.is_on(&tab.page.url);
         if away {
             self.native_record_stop(Stop::Left, cx);
         }
@@ -220,11 +227,19 @@ impl Workspace {
         }
     }
 
-    /// The page's script said something. True when it was for the record (and so is not the pick's): it carries the record's own word, from the tab that the record is for.
+    /// The page's script said something. True when it was for the record (and so is not the pick's): it carries the record's own word, from the tab that the record is for. The system hands
+    /// over the move of a page and the words of the page it moved to together, before a frame has seen the page go (`native_record_follow`): a record that is on does not take a word once the tab's
+    /// page is not the one that it was asked on, and ends as it does for a page that was left, so that nothing another page did is in the attempt.
     #[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
     pub(super) fn native_record_hears(&mut self, tab: TabId, json: &str, cx: &mut Context<Self>) -> bool {
-        let Some(recording) = self.browser.native.as_mut().and_then(|native| native.recording.as_mut()).filter(|recording| recording.tab == tab) else { return false };
+        let Some(native) = self.browser.native.as_mut() else { return false };
+        let Some(recording) = native.recording.as_mut().filter(|recording| recording.tab == tab) else { return false };
         let Some(seen) = capture::decode(json, recording.capture.nonce()) else { return false };
+        let moved = recording.capture.state() == State::Armed && native.tabs.iter().any(|entry| entry.id == tab && !recording.is_on(&entry.page.url));
+        if moved {
+            self.native_record_stop(Stop::Left, cx);
+            return true;
+        }
         let now = recording.started.elapsed().as_millis() as u64;
         if let Some(stop) = recording.capture.observe(now, seen) {
             self.native_record_ended(stop, cx);

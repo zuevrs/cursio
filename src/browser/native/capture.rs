@@ -3,7 +3,8 @@
 //! with their method, an address cut down to host and path, what happened and how long it took.
 //!
 //! WHAT IT NEVER HOLDS. The page's script reports a request to the window as it begins and as it ends, and the window keeps only what is in `Row`: the method, the address made small (`minimize`:
-//! the credentials, the query and the fragment are dropped, and so is any part of the path that looks like a key, a token, an id or an address of a person), the status or the way it failed, and
+//! the credentials, the query and the fragment are dropped, and so is any part of the path that looks like a key, a token, an id or an address of a person, and all that follows a part whose
+//! escapes cannot be read to the end), the status or the way it failed, and
 //! the time. No body, header or cookie is read by the script, so none can be kept; nothing is written to a file or to the window's log; the address leaves the page already cut to scheme, host and path
 //! (the script does it) and is cut again here, in a message that lives for the length of one call. A record exists only after the person asked for it (`Capture::new`), only for the tab it was asked for, and only until it ends: nothing that happened before is collected.
 //!
@@ -14,6 +15,7 @@
 
 use crate::browser::annotate::{opaque, secret_name};
 use crate::graphemes;
+use crate::wire;
 use std::collections::BTreeMap;
 
 /// How long an armed record waits for the attempt to begin before it ends with nothing (a minute: the person reproduces the problem in this time).
@@ -349,8 +351,14 @@ fn plain_scheme(word: &str) -> bool {
     !word.is_empty() && word.len() <= 12 && word.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.'))
 }
 
-/// A part of a path with its `%` escapes read, for the looks that tell a secret. What is shown is never this, only the part as it was or the gap.
-fn read_escapes(part: &str) -> String {
+/// How often the escapes of a part are read. A server reads them once and a proxy or a script in front of it may read them again, so an address that was escaped twice (`%2540`) is still the address of a
+/// person, and a part that has an escape left after this many is not a name of anything and cannot be told to the end (`undecided`).
+const ESCAPE_ROUNDS: usize = 3;
+/// What only an escape can put in a part of a path (`%2F`, `%5C`, `%3F`, `%23`, `%26`, `%3D`, `%3B`, `%40`, `%3A`): a part that holds one is an address, a query or a sign-in that was put in a part, and what it holds is not a name.
+const DELIMITERS: [char; 9] = ['/', '\\', '?', '#', '&', '=', ';', '@', ':'];
+
+/// A part of a path with its `%` escapes read once.
+fn read_escapes_once(part: &str) -> String {
     let bytes = part.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;
@@ -367,28 +375,54 @@ fn read_escapes(part: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Whether a part of a path is a value and not a name: an address of a person, a key or token of the kinds that are signed or long, a long number, or too long to be a name of anything.
-fn sensitive_part(part: &str) -> bool {
-    let read = read_escapes(part);
-    read.contains('@')
-        || opaque(&read)
-        || read.chars().count() > 40
-        || (read.len() >= 7 && read.chars().all(|ch| ch.is_ascii_digit()))
-        || (secret_name(&read) && read.contains(['=', ':']))
+/// A part of a path with its `%` escapes read as often as they may be read (`ESCAPE_ROUNDS`), for the looks that tell a secret and a word that leads to one. What is shown is never this, only the part as it was or the gap.
+fn read_escapes(part: &str) -> String {
+    let mut read = read_escapes_once(part);
+    for _ in 1..ESCAPE_ROUNDS {
+        let again = read_escapes_once(&read);
+        if again == read {
+            break;
+        }
+        read = again;
+    }
+    read
 }
 
-/// Whether a part of a path says that the part after it is a secret (`/reset/9f8a…`, `/invite/…`).
-fn secret_lead(part: &str) -> bool {
+/// Whether escapes put a delimiter in a part that the part did not have as it was written: it says more than one thing, as `a%2Freset` does.
+fn escaped_delimiter(part: &str, read: &str) -> bool {
+    DELIMITERS.iter().any(|delimiter| read.matches(*delimiter).count() > part.matches(*delimiter).count())
+}
+
+/// Whether a part of a path is a value and not a name: an address of a person, a key or token of the kinds that are signed or long, a long number, a `name=value` that is a parameter, an address or a query that
+/// escapes put in a part, or too long to be a name of anything. `read` is the part as its escapes read (`read_escapes`): it is judged by what they say and not by how they are spelled.
+fn sensitive_part(part: &str, read: &str) -> bool {
+    escaped_delimiter(part, read)
+        || read.contains(['@', '='])
+        || opaque(read)
+        || read.chars().count() > 40
+        || (read.len() >= 7 && read.chars().all(|ch| ch.is_ascii_digit()))
+        || (secret_name(read) && read.contains(':'))
+}
+
+/// Whether a part of a path cannot be told to the end, so that it may be a word that leads to a secret whatever it seems to say: escapes are left in it after the rounds that are read (`ESCAPE_ROUNDS`), or an
+/// escape put a delimiter in it and a word that leads to a secret stands at its end (`x%2Freset`), which a proxy that reads the escape again takes for two parts. Nothing after such a part is kept (`minimize`).
+fn undecided(part: &str, read: &str) -> bool {
+    read_escapes_once(read) != read || (escaped_delimiter(part, read) && read.rsplit(DELIMITERS).find(|word| !word.is_empty()).is_some_and(secret_lead))
+}
+
+/// Whether a part of a path, as its escapes read, says that the part after it is a secret (`/reset/9f8a…`, `/invite/…`).
+fn secret_lead(read: &str) -> bool {
     matches!(
-        part.to_ascii_lowercase().as_str(),
+        read.to_ascii_lowercase().as_str(),
         "token" | "tokens" | "secret" | "secrets" | "key" | "keys" | "apikey" | "password" | "passwords" | "reset" | "invite" | "invites" | "verify" | "confirm" | "activate" | "magic" | "unsubscribe" | "session" | "sessions" | "share" | "otp"
     )
 }
 
-/// An address as a record keeps it: scheme, host and port, and the path with every part that looks like a secret or a person left out. The credentials before the host, the query, the
-/// fragment and the parameters that a part of the path may carry (`;jsessionid=`) are dropped whole. An address that has no place in it (`blob:`, `data:`) is only its kind.
+/// An address as a record keeps it: scheme, host and port, and the path with every part that looks like a secret or a person left out, as the web view reads it (a backslash is a slash, an escape is what it
+/// says), and a part that cannot be told to the end (`undecided`) is left out with all that follows it. The credentials before the host, the query, the fragment and the parameters that a part of the path may carry
+/// (`;jsessionid=`) are dropped whole, and so is every character that shows nothing or turns the line round. An address that has no place in it (`blob:`, `data:`) is only its kind.
 pub fn minimize(raw: &str) -> String {
-    let one: String = graphemes::head(raw.trim(), 2048).chars().filter(|ch| !ch.is_control()).collect();
+    let one: String = graphemes::head(raw.trim(), 2048).chars().filter(|ch| !ch.is_control() && !wire::is_turning(*ch) && !wire::is_unseen(*ch)).collect();
     let Some(kind) = one.split_once(':').map(|(kind, _)| kind).filter(|kind| plain_scheme(kind)) else { return GAP.to_string() };
     // Only an address with a place in it (`scheme://host`) is more than its kind: `blob:https://x.test/id`, `data:`, `about:blank` are their kind and a gap.
     let Some(rest) = one[kind.len()..].strip_prefix("://") else { return format!("{}:{GAP}", kind.to_ascii_lowercase()) };
@@ -403,15 +437,22 @@ pub fn minimize(raw: &str) -> String {
     let path = &tail[..tail.find(['?', '#']).unwrap_or(tail.len())];
     let mut kept: Vec<String> = Vec::new();
     let mut after_lead = false;
-    for (n, part) in path.split('/').filter(|part| !part.is_empty()).enumerate() {
+    for (n, part) in path.split(['/', '\\']).filter(|part| !part.is_empty()).enumerate() {
         if n >= MOST_SEGMENTS {
             kept.push(GAP.to_string());
             break;
         }
         // A part's parameters are not its name.
         let part = part.split(';').next().unwrap_or("");
-        let hide = after_lead || sensitive_part(part);
-        after_lead = secret_lead(part);
+        let read = read_escapes(part);
+        // A part that cannot be told to the end may lead to a secret: it is left out, and so is all that comes after it.
+        if undecided(part, &read) {
+            kept.push(GAP.to_string());
+            break;
+        }
+        let hide = after_lead || sensitive_part(part, &read);
+        // A part that is only its parameters is no name to lead from, and it does not put an end to a lead before it.
+        after_lead = secret_lead(&read) || (after_lead && part.is_empty());
         kept.push(if hide || part.is_empty() { GAP.to_string() } else { part.to_string() });
     }
     let address = format!("{scheme}://{host}/{}", kept.join("/"));
@@ -597,6 +638,103 @@ mod tests {
         assert_eq!(minimize("https://x.test/a;jsessionid=XYZ/b"), "https://x.test/a/b");
         let long = "n".repeat(41);
         assert_eq!(minimize(&format!("https://x.test/{long}/z")), "https://x.test/\u{2026}/z");
+    }
+
+    #[test]
+    fn a_path_is_judged_by_what_its_escapes_say_and_not_by_how_they_are_spelled() {
+        let secret = "S3CR3T";
+        // A word that says a secret follows leads to it, spelled with escapes or not.
+        assert_eq!(minimize(&format!("https://x.test/%72eset/{secret}/done")), "https://x.test/%72eset/\u{2026}/done");
+        assert_eq!(minimize(&format!("https://x.test/Re%53et/{secret}")), "https://x.test/Re%53et/\u{2026}");
+        assert_eq!(minimize(&format!("https://x.test/api/%74oken/{secret}")), "https://x.test/api/%74oken/\u{2026}");
+        // An address of a person that was escaped twice or three times is still one; a part that is escaped more than that is no name.
+        assert_eq!(minimize("https://x.test/users/jane%2540example.com/profile"), "https://x.test/users/\u{2026}/profile");
+        assert_eq!(minimize("https://x.test/users/jane%252540example.com"), "https://x.test/users/\u{2026}");
+        assert_eq!(minimize("https://x.test/users/jane%25252540example.com"), "https://x.test/users/\u{2026}");
+        // What an escape puts in a part (a slash, a query, a fragment, a parameter, a sign-in) is an address, a query or a sign-in that was put in it, and it is no name whatever its words are.
+        for hidden in [
+            format!("a%2Freset%2F{secret}"),
+            format!("user%2F42%2Fapikey%2F{secret}"),
+            format!("p%3Fcode%3D{secret}"),
+            format!("p%23code%3D{secret}"),
+            format!("a%3Bsid%3D{secret}"),
+            format!("login%26pass%3D{secret}"),
+            format!("https%3A%2F%2Fapp.test%2Fcb%3Fcode%3D{secret}"),
+            format!("u%3A{secret}%40host"),
+        ] {
+            assert_eq!(minimize(&format!("https://x.test/v1/{hidden}/end")), "https://x.test/v1/\u{2026}/end", "{hidden}");
+        }
+        // A `name=value` in a part is a parameter, and no name either.
+        assert_eq!(minimize(&format!("https://x.test/p/code={secret}/x")), "https://x.test/p/\u{2026}/x");
+        // What is a name stays a name, escapes and all.
+        assert_eq!(minimize("https://x.test/files/my%20file%281%29.txt"), "https://x.test/files/my%20file%281%29.txt");
+        assert_eq!(minimize("https://x.test/caf%C3%A9/a%2Bb"), "https://x.test/caf%C3%A9/a%2Bb");
+        assert_eq!(minimize("https://x.test/v1/models/gpt-4:generate"), "https://x.test/v1/models/gpt-4:generate");
+    }
+
+    #[test]
+    fn a_backslash_is_a_slash_and_a_part_of_parameters_does_not_end_a_lead_and_what_shows_nothing_is_not_kept() {
+        let secret = "S3CR3T";
+        // The web view reads `\` as `/`, and so does the record: no secret hides behind one.
+        assert_eq!(minimize(&format!("https://x.test\\reset\\{secret}")), "https://x.test/reset/\u{2026}");
+        assert_eq!(minimize(&format!("https://x.test/api\\invite\\{secret}\\accept")), "https://x.test/api/invite/\u{2026}/accept");
+        // A part that is only parameters, or nothing, stands between a word that leads and what it leads to, and is no end of the lead.
+        assert_eq!(minimize(&format!("https://x.test/reset/;x=1/{secret}")), "https://x.test/reset/\u{2026}/\u{2026}");
+        assert_eq!(minimize(&format!("https://x.test/reset//{secret}")), "https://x.test/reset/\u{2026}");
+        // What turns a line round or shows nothing is not kept, so that what a row says is what is there.
+        assert_eq!(minimize("https://x.test/a\u{202e}fdp.exe"), "https://x.test/afdp.exe");
+        assert_eq!(minimize(&format!("https://x.test/res\u{200b}et/{secret}")), "https://x.test/reset/\u{2026}");
+    }
+
+    #[test]
+    fn a_part_with_an_escape_left_after_the_rounds_that_are_read_may_lead_to_a_secret_and_leaves_out_all_that_follows_it() {
+        let secret = "S3CR3T";
+        // `reset` with its first letter escaped once, twice, three times (read to the end, so a word that leads) and four and five times (not read to the end).
+        assert_eq!(minimize(&format!("https://x.test/api/%72eset/{secret}/done")), "https://x.test/api/%72eset/\u{2026}/done");
+        assert_eq!(minimize(&format!("https://x.test/api/%2572eset/{secret}/done")), "https://x.test/api/%2572eset/\u{2026}/done");
+        assert_eq!(minimize(&format!("https://x.test/api/%252572eset/{secret}/done")), "https://x.test/api/%252572eset/\u{2026}/done");
+        assert_eq!(minimize(&format!("https://x.test/api/%25252572eset/{secret}/done")), "https://x.test/api/\u{2026}");
+        assert_eq!(minimize(&format!("https://x.test/api/%2525252572eset/{secret}/done")), "https://x.test/api/\u{2026}");
+        // The parts before it are kept, and it may stand first.
+        assert_eq!(minimize(&format!("https://x.test/api/v1/%25252572eset/{secret}")), "https://x.test/api/v1/\u{2026}");
+        assert_eq!(minimize(&format!("https://x.test/%25252572eset/{secret}")), "https://x.test/\u{2026}");
+        // What it says is not asked: a part that is escaped too often to be read may be anything, a name that is no lead too.
+        assert_eq!(minimize(&format!("https://x.test/v1/a%25252541b/{secret}/done")), "https://x.test/v1/\u{2026}");
+        // A separator that is escaped too often to be read is no better.
+        assert_eq!(minimize(&format!("https://x.test/api/x%2525252Freset/{secret}/done")), "https://x.test/api/\u{2026}");
+        // Reading is bounded, and a part that is escaped without end costs no more than one that is escaped a little too often.
+        let deep = format!("%{}72eset", "25".repeat(300));
+        assert_eq!(minimize(&format!("https://x.test/api/{deep}/{secret}/done")), "https://x.test/api/\u{2026}");
+    }
+
+    #[test]
+    fn an_escaped_separator_that_ends_a_part_with_a_word_that_leads_to_a_secret_leaves_out_all_that_follows_it() {
+        let secret = "S3CR3T";
+        // Read once, a proxy takes the part for two: `x` and `reset`, and what comes next is the secret.
+        assert_eq!(minimize(&format!("https://x.test/api/x%2Freset/{secret}/done")), "https://x.test/api/\u{2026}");
+        assert_eq!(minimize(&format!("https://x.test/api/x%5Ctoken/{secret}/done")), "https://x.test/api/\u{2026}");
+        assert_eq!(minimize(&format!("https://x.test/api/x%252Fkey/{secret}/done")), "https://x.test/api/\u{2026}");
+        assert_eq!(minimize(&format!("https://x.test/api/p%3Ftoken/{secret}/done")), "https://x.test/api/\u{2026}");
+        assert_eq!(minimize(&format!("https://x.test/api/p%3Dkey/{secret}/done")), "https://x.test/api/\u{2026}");
+        // The word may stand first, or be followed by the separator.
+        assert_eq!(minimize(&format!("https://x.test/api/%2Freset/{secret}/done")), "https://x.test/api/\u{2026}");
+        assert_eq!(minimize(&format!("https://x.test/api/reset%2F/{secret}/done")), "https://x.test/api/\u{2026}");
+        // Where the word does not end the part, what it leads to is in the part, which is left out whole, and what comes after the part is a part of its own.
+        assert_eq!(minimize(&format!("https://x.test/api/a%2Freset%2F{secret}/done")), "https://x.test/api/\u{2026}/done");
+        assert_eq!(minimize("https://x.test/api/a%2Fb/done"), "https://x.test/api/\u{2026}/done");
+    }
+
+    #[test]
+    fn the_public_parts_of_a_path_are_kept_whole_with_what_follows_them_whatever_their_escapes() {
+        // Names, versions, numbers and a part with a colon of its own.
+        assert_eq!(minimize("https://x.test/v1/models/gpt-4:generate/items/42/next"), "https://x.test/v1/models/gpt-4:generate/items/42/next");
+        assert_eq!(minimize("https://x.test/docs/guide/install/linux"), "https://x.test/docs/guide/install/linux");
+        // Escapes that are read to a name: a space, a bracket, a letter with an accent, a plus.
+        assert_eq!(minimize("https://x.test/files/my%20file%281%29.txt/next"), "https://x.test/files/my%20file%281%29.txt/next");
+        assert_eq!(minimize("https://x.test/caf%C3%A9/a%2Bb/next"), "https://x.test/caf%C3%A9/a%2Bb/next");
+        assert_eq!(minimize("https://x.test/100%25/next"), "https://x.test/100%25/next");
+        // A word that leads, spelled with escapes that are read to the end, still leads to the next part and no further.
+        assert_eq!(minimize("https://x.test/%72eset/S3CR3T/next"), "https://x.test/%72eset/\u{2026}/next");
     }
 
     #[test]
