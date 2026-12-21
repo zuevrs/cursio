@@ -561,7 +561,8 @@ pub fn pitch() -> f32 {
 
 /// The rows that a list keeps still when its rows are made again, and how far each was from the top of the list's window. The library keeps a scroll as points from the first row, so a row that
 /// comes in above what is looked at (a burst of files made in a folder that is higher up, or a folder read again) moves what is on the screen by as many rows as came in, and the person has lost
-/// the place. What is looked at is the picked row, when the window shows it (it is the file that was just clicked, and may be about to be pressed again), and else the row at the top.
+/// the place. What is looked at is the picked row, when the window shows it (it is the file that was just clicked, and may be about to be pressed again), and else the row at the top; the rows
+/// that the window shows below those come after them, for a burst that takes the first ones away.
 #[derive(Clone, Debug)]
 pub struct Anchor {
     /// The rows to keep still, the one that is looked at most first: the list puts back the first that it still has.
@@ -596,9 +597,13 @@ impl Anchor {
             rows.push(Held { id: entry.item().id.clone(), inside: top - at as f32 * pitch });
         }
         if top > 0.0 {
-            let at = (top / pitch).floor();
-            if let Some(entry) = list.entry(at as usize) {
-                rows.push(Held { id: entry.item().id.clone(), inside: top - at * pitch });
+            // The row at the top, and behind it the rows that the window shows below it: a burst that renames or removes the row at the top (and the picked row with it, or the picked row is not in the
+            // window) leaves the next row that is still there to hold the place, and not the points that the library keeps, which are another row once rows have come in above.
+            let at = (top / pitch).floor() as usize;
+            let shown = if viewport > 0.0 { (viewport / pitch).ceil() as usize + 1 } else { 1 };
+            for ix in at..at + shown {
+                let Some(entry) = list.entry(ix) else { break };
+                rows.push(Held { id: entry.item().id.clone(), inside: top - ix as f32 * pitch });
             }
         }
         (!rows.is_empty()).then_some(Anchor { rows, viewport, at_top: top <= 0.0 })
@@ -613,7 +618,8 @@ impl Anchor {
             // The row that is below the window now is brought to its foot, which is as little as shows it.
             ((at + 1) as f32 * pitch - self.viewport).max(0.0)
         } else {
-            at as f32 * pitch + inside
+            // A row from lower in the window that is now near the first row has no points above the list to stand at: the list is at its top then.
+            (at as f32 * pitch + inside).max(0.0)
         };
         list.scroll_handle().0.borrow().base_handle.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-top)));
     }

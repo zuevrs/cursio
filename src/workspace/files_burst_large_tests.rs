@@ -361,6 +361,61 @@ fn the_picked_row_stays_in_sight_through_waves_of_writes_around_it(cx: &mut Test
     print_costs(if big { "big" } else { "waves" }, &costs);
 }
 
+/// The files that are picked to be added to a prompt, as the panel counts them.
+fn chosen_of(cx: &mut TestAppContext, scene: &Scene) -> Vec<PathBuf> {
+    scene.view.read_with(cx, |ws, _| ws.files_chosen())
+}
+
+/// Files are picked for a prompt in a project of sixteen folders with eighty files in each, and another program writes a burst around them: many files made, renamed and written over in the folder of the
+/// picked row, and two of the files that are picked removed and renamed. The files that are picked and are still there stay picked, in the order they were picked in, and the ones that are not there are
+/// let go of, so that the bar does not offer a name that is gone. The picked row stays the same row where it was on the screen, and the folders of both levels stay open.
+#[gpui_kit::test]
+fn the_files_picked_for_a_prompt_stay_through_a_burst_and_the_ones_that_are_gone_are_let_go_of(cx: &mut TestAppContext) {
+    let shape = Shape { tops: 4, subs: 4, files: 80 };
+    let dir = project("picks", shape);
+    let scene = scene(cx, &[dir.as_path()]);
+    assert_eq!(root_of(cx, &scene).as_deref(), Some(dir.as_path()), "the panel follows the pane");
+    open_two_levels(cx, &scene, &dir, shape);
+
+    let (folder, at) = (shape.sub(&dir, shape.tops / 2, shape.subs / 2), shape.picked());
+    let file = |n: usize| folder.join(format!("f{n:04}.rs"));
+    let picked = id_of(&file(at));
+    show_picked(cx, &scene, &picked, 0.67);
+    let open_before = open_folders(cx, &scene);
+    let y_before = y_of(cx, &scene, &picked).expect("the picked row is in the list");
+    let (rows_start, index_start) = (rows_in(cx, &scene).len(), index_of(cx, &scene, &picked).unwrap());
+    // Four files are picked, in this order: one below the picked row that stays, the two that are removed and renamed, and one in another open folder that stays.
+    let elsewhere = shape.sub(&dir, 0, 0).join("f0003.rs");
+    let chosen = vec![file(at + 5), file(at + 6), file(at + 7), elsewhere.clone()];
+    scene.view.update(cx, |ws, cx| {
+        for path in &chosen {
+            ws.file_chosen(path, cx);
+        }
+    });
+    assert_eq!(chosen_of(cx, &scene), chosen, "the four files are picked, in the order they were picked in");
+
+    let (above, net) = write_wave(&folder, at, 0);
+    fs::remove_file(file(at + 6)).unwrap();
+    fs::rename(file(at + 7), folder.join(format!("f{:04}-moved.rs", at + 7))).unwrap();
+    wake(cx, &scene);
+    cx.run_until_parked();
+    frames(cx, &scene);
+
+    assert_eq!(chosen_of(cx, &scene), vec![file(at + 5), elsewhere.clone()], "the removed file and the renamed one are let go of, and the two that are there stay picked in their order");
+    assert_eq!(picked_of(cx, &scene), Some(picked.clone()), "the picked row is the same row");
+    assert_eq!(open_folders(cx, &scene), open_before, "the folders of both levels are open as they were");
+    assert_eq!(rows_in(cx, &scene).len() as isize, rows_start as isize + net - 1, "every file that was made is in the tree, a renamed one once and a removed one not at all");
+    assert_eq!(index_of(cx, &scene, &picked), Some(index_start + above), "the files that sort above the picked row came in above it");
+    let y = y_of(cx, &scene, &picked).expect("the picked row is in the list");
+    assert!((y - y_before).abs() < 0.5, "the list stands where it did on the screen: {y_before} then, {y} now");
+    // A window that is idle asks the disk nothing and keeps the same files picked.
+    let idle = readings(cx, &scene);
+    frames(cx, &scene);
+    assert_eq!(readings(cx, &scene), idle, "an idle window reads nothing");
+    assert_eq!(chosen_of(cx, &scene), vec![file(at + 5), elsewhere], "and the files are picked as they were");
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[gpui_kit::test]
 fn a_reading_that_is_out_when_the_project_is_left_changes_nothing_in_the_one_that_is_shown_and_the_one_that_was_left_comes_back_read(cx: &mut TestAppContext) {
     let shape = Shape { tops: 2, subs: 3, files: 80 };

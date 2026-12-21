@@ -233,3 +233,39 @@ fn a_list_at_its_top_is_scrolled_only_as_far_as_keeps_the_picked_row_in_the_wind
         assert!(close(top_of(list), 2.0 * pitch()));
     });
 }
+
+#[gpui_kit::test]
+fn a_burst_that_takes_away_the_row_at_the_top_leaves_the_next_row_of_the_window_to_hold_the_place(cx: &mut TestAppContext) {
+    let rows = names(100, 300, "f");
+    let list = scrolled_list(cx, rows.clone(), 40);
+    list.update(cx, |list, cx| {
+        drawn_as(list, 10.0 * pitch());
+        let next = "/p/f141.rs";
+        let before = y_of(list, next);
+        assert!(before > 0.0 && before + pitch() <= 10.0 * pitch(), "the next row is in the window: {before}");
+        let anchor = Anchor::of(list).expect("a list that is scrolled has a place");
+        assert_eq!(anchor.row().to_string(), "/p/f140.rs", "the row at the top is looked at first");
+        // The row at the top is renamed, and thirty files that sort above everything come in.
+        let mut more = names(0, 30, "a");
+        more.extend(rows.iter().filter(|name| *name != "f140.rs").cloned());
+        list.set_items(flat(more), cx);
+        anchor.keep(list);
+        assert_eq!(list.index_of(&next.into()), Some(70), "the thirty came in above it, and the row that went was above it");
+        assert!(close(y_of(list, next), before), "the next row is where it was on the screen: {before} then, {} now", y_of(list, next));
+    });
+}
+
+#[gpui_kit::test]
+fn a_next_row_that_is_the_first_of_the_list_leaves_the_list_at_its_top_and_not_before_it(cx: &mut TestAppContext) {
+    let rows = names(100, 300, "f");
+    let list = scrolled_list(cx, rows.clone(), 40);
+    list.update(cx, |list, cx| {
+        drawn_as(list, 10.0 * pitch());
+        let anchor = Anchor::of(list).expect("a list that is scrolled has a place");
+        // Everything from the top of the list to the row at the top goes: the next row is the first, and was lower in the window than that.
+        list.set_items(flat(rows[41..].to_vec()), cx);
+        anchor.keep(list);
+        assert_eq!(list.index_of(&"/p/f141.rs".into()), Some(0));
+        assert!(close(top_of(list), 0.0), "there are no points above the first row to stand at: {}", top_of(list));
+    });
+}

@@ -768,10 +768,13 @@ impl Workspace {
         let root = tree.root().to_path_buf();
         let dirs = tree.wanted();
         let show_ignored = tree.show_ignored();
+        // The files that are picked to be added to a prompt as the reading begins: the disk is asked of them with the folders, and the ones that are gone are let go of when it lands (a file that is picked
+        // after it began is not asked about).
+        let picked = self.files_chosen();
         self.files.local_readings.set(self.files.local_readings.get() + 1);
         self.files.refreshing_local = Some(cx.spawn(async move |this, cx| {
             let root_for_work = root.clone();
-            let (branch, listed, removed) = cx
+            let (branch, listed, removed, gone) = cx
                 .background_executor()
                 .spawn(async move {
                     let branch = files::branch_of(&root_for_work);
@@ -785,7 +788,8 @@ impl Workspace {
                             removed.push(dir);
                         }
                     }
-                    (branch, listed, removed)
+                    let gone = super::files_choice::gone_among(picked);
+                    (branch, listed, removed, gone)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -801,8 +805,16 @@ impl Workspace {
                 }
                 changed |= tree.retain_existing_open_dirs(&removed);
                 let chain = tree.take_opened();
+                // What was picked and is not on the disk any more is not offered to a prompt: the others stay picked, in the order they were picked in.
+                let picks = this.files.card.chosen.len();
+                if !gone.is_empty() {
+                    this.files.card.chosen.retain(|path| !gone.contains(path));
+                }
+                let forgotten = this.files.card.chosen.len() != picks;
                 if changed {
                     this.sync_files_list(cx);
+                    cx.notify();
+                } else if forgotten {
                     cx.notify();
                 }
                 for next in chain {

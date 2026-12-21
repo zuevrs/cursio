@@ -89,6 +89,13 @@ fn files_in(rows: &[files::Row]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The files among `picked` that are not on the disk any more: a name that is no file of its folder now, or a folder above it that is gone. A reading of the open folders asks it of what was picked when
+/// it began, as a move to the Trash does of what it moved, so that the bar does not offer the name of a file that another program renamed or removed. A file that cannot be asked about (a folder that is shut
+/// to this person, a disk that does not answer) is not said to be gone. It is asked of the disk, so it is not for the thread that draws the window.
+pub(super) fn gone_among(picked: Vec<PathBuf>) -> HashSet<PathBuf> {
+    picked.into_iter().filter(|path| path.symlink_metadata().is_err_and(|error| matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory))).collect()
+}
+
 /// The key that is held to pick more files: the library's secondary key (`Modifiers::secondary`, which the list reads), as the keys of the system say it: Command on a Mac and Control on a PC.
 fn pick_more_key() -> String {
     crate::keymap::chord::Mods::secondary(crate::keymap::windows::windows_keys()).glyphs()
@@ -686,6 +693,45 @@ mod tests {
         assert_eq!(send_words(12), "Add 12 files to prompt");
         // b205: a count from 1,000 has its thousands told apart, as every count of the window has.
         assert_eq!(send_words(1234), "Add 1,234 files to prompt");
+    }
+
+    #[test]
+    fn the_files_that_were_picked_and_are_not_on_the_disk_any_more_are_told_and_no_other() {
+        let root = std::env::temp_dir().join(format!("cursio-picks-gone-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        // Forty folders of fifteen files, every file of them picked, as the key that picks them all does.
+        let name = |dir: usize, file: usize| root.join(format!("d{dir:02}")).join(format!("f{file:02}.rs"));
+        let mut picked = Vec::new();
+        for dir in 0..40 {
+            std::fs::create_dir_all(root.join(format!("d{dir:02}"))).unwrap();
+            for file in 0..15 {
+                std::fs::write(name(dir, file), "x\n").unwrap();
+                picked.push(name(dir, file));
+            }
+        }
+        assert!(gone_among(picked.clone()).is_empty(), "every file is there: none is told");
+        assert!(gone_among(Vec::new()).is_empty(), "nothing picked, nothing told");
+        // What another program does in bulk: one file in five is removed and the one after it is renamed (the name that was picked is gone, and the new one was never picked), and two folders go with
+        // what is in them.
+        let mut gone = HashSet::new();
+        for dir in 0..38 {
+            for file in (0..15).step_by(5) {
+                std::fs::remove_file(name(dir, file)).unwrap();
+                gone.insert(name(dir, file));
+                std::fs::rename(name(dir, file + 1), name(dir, file + 1).with_extension("moved")).unwrap();
+                gone.insert(name(dir, file + 1));
+            }
+        }
+        for dir in 38..40 {
+            std::fs::remove_dir_all(root.join(format!("d{dir:02}"))).unwrap();
+            gone.extend((0..15).map(|file| name(dir, file)));
+        }
+        assert_eq!(gone.len(), 38 * 6 + 2 * 15);
+        assert_eq!(gone_among(picked.clone()), gone, "the files that are not there are told, and the ones that are there are not");
+        // Only what is given is asked about: a file that is there, and one that is not, among others that were never picked.
+        let asked = vec![name(0, 2), name(0, 0), name(1, 7)];
+        assert_eq!(gone_among(asked), HashSet::from([name(0, 0)]));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
