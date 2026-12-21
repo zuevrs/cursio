@@ -133,7 +133,8 @@ impl Book {
     }
 
     /// What the decisions of `who.assistant` in `who.project` come to as words for the work that `who` says, looked at against the assistants as they are NOW. Only decisions that were said yes to are
-    /// in it, and only those whose reach takes this agent in. Of the ones that fit (`MOST_CONTEXT_ITEMS`, `MOST_CONTEXT_LETTERS`) the newest changed come first, and the rest are counted in `left_out`.
+    /// in it, and only those whose reach takes this agent in. Of the ones that fit (`MOST_CONTEXT_ITEMS`, `MOST_CONTEXT_LETTERS`) the rules come first, since a rule that a person marked as one is what must be kept
+    /// and is never what a newer note pushed out, and then the newest changed; the rest are counted in `left_out`.
     /// It changes nothing: what was told is marked when the work has begun (`Memory::given`). What was chosen for one work is not what starts another: a start asks for the words again from the
     /// assistants and the decisions as they are by then, and what it sends is what that gives, so that nothing taken back or moved to other work in between is still told.
     pub fn context(&self, assistants: &Snapshot, who: &Use<'_>) -> Context {
@@ -148,7 +149,7 @@ impl Book {
                 Reach::Agent { agent } => agent == who.agent,
             })
             .collect();
-        mine.sort_by(|a, b| b.changed.cmp(&a.changed).then_with(|| b.made.cmp(&a.made)).then_with(|| a.id.cmp(&b.id)));
+        mine.sort_by(|a, b| b.required.cmp(&a.required).then_with(|| b.changed.cmp(&a.changed)).then_with(|| b.made.cmp(&a.made)).then_with(|| a.id.cmp(&b.id)));
         let mut chosen: Vec<&Decision> = Vec::new();
         let (mut letters, mut left_out, mut already) = (0usize, 0usize, 0usize);
         for one in mine {

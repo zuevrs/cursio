@@ -50,6 +50,8 @@ mod book_tests;
 #[cfg(test)]
 mod context_tests;
 #[cfg(test)]
+mod context_rules_tests;
+#[cfg(test)]
 mod file_tests;
 #[cfg(test)]
 mod fixtures;
