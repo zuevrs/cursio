@@ -18,6 +18,14 @@
 //! hearing at the stop says none as well, the talk ends with none, and that holds where an earlier request said its words in full too: that is a part of what the person said, and words were shown
 //! after it that nobody said in full, so the part is not sent alone. Every word that was shown is the person's to take in hand, and to send themselves. At the stop the one hearing is made once.
 //!
+//! A recognizer may also tell the end of a request late, or lose the last words at the pause, and the sound that is said while that is on its way is held and heard all the same. A request that failed with
+//! no words is followed by one that is given the newest sound as far back as the recognizer was seen to be late (`Talk::behind`), and no further than `MOST_UNSURE`. Words that were heard again in the
+//! middle of the talk and said as none are heard once more as at the stop, over the stretch that they lie in, and the talk goes on listening after what that says in full. Where the system can say that
+//! the request that was running had ended before the last words were asked for (`Recognizer::is_over`), the sound that came after it ended is heard once, as at the stop; where it cannot say, that
+//! request is taken to have heard to the end. A hearing at the stop that says its words in full and ends before the end of what it was given leaves the rest unheard, and the rest is heard once more
+//! by a request of its own (`Talk::rest_from`): never a chain, and where it cannot be heard, what was said in full is a part of what the person said and is not sent, so the talk ends with none and
+//! the words as they were shown are the person's to take in hand.
+//!
 //! What the system's recognizer is, how its answers are read and where the sound comes from are the other side's (`Recognizer`): this is only the order of things, and it is the same for a stand-in.
 
 use log::info;
@@ -56,6 +64,11 @@ const LATE_TRACED: u32 = 3;
 /// before it said that it was over, which it may not have heard, and no more, so that what it did hear is not heard twice.
 const UNSURE: Duration = Duration::from_millis(1500);
 
+/// The most of the newest sound that the next request is given when the one before it failed with no words and the recognizer was seen to tell the end of a request later than `UNSURE` (`Talk::behind`).
+/// What it hears again is quiet that the one before it heard and made nothing of, so nothing is heard twice; it stays under the stretch of quiet after which a recognizer gives up on a room, so that a
+/// request that is given it at once does not give up before it has heard the sound that follows.
+const MOST_UNSURE: Duration = Duration::from_millis(4000);
+
 /// What the system's recognizer is asked to do for a talk. A request is one stretch of listening, and its epoch is the number that its answers carry back (`Talk::heard`).
 pub trait Recognizer {
     /// A piece of sound as the microphone gave it. It is cheap to copy, and it is given to more than one request when it is held for a restart.
@@ -75,6 +88,11 @@ pub trait Recognizer {
     /// Begins a request that is given all of `sounds` at once and is told that no more comes, and that shows no words as it goes: what it says is its last, and nothing else. It is the one that hears
     /// again at the stop what an earlier request showed and said none of as its last, and it is a request of its own on purpose: none of the words, hints or marks of the live ones.
     fn begin_closed(&mut self, epoch: u64, sounds: &[Self::Sound]) -> Result<Self::Request, String>;
+    /// Whether the system has already ended this request by itself without saying so yet (its last words, or why it failed, are still on their way), where the system can tell: what the request is
+    /// given from then on is heard by nobody. Asked when the last words are asked for. A system that cannot tell says no, and the talk then takes the request for one that heard to the end.
+    fn is_over(&self, _request: &Self::Request) -> bool {
+        false
+    }
     /// What the system says of a request right now, as `name=value` pairs of numbers and kinds and never of words, for the trace of how it ended: where the system says nothing, none.
     fn facts(&self, _request: &Self::Request) -> Option<String> {
         None
@@ -194,6 +212,8 @@ struct Running<Q> {
     /// It is the one hearing at the stop (`Talk::hear_again`): it was given all of its sound at once and shows no words as it goes, so none that it shows are told. Its `text` is the last that it showed,
     /// which is only counted for the trace: it is never its last words, which are what it says as its last.
     closed: bool,
+    /// Where in the talk the last sound that it was given lies, for a request that was given all of its sound at once: what is held after that was given to nobody that could hear it.
+    given_to: Duration,
 }
 
 /// How a request ended by itself.
@@ -281,6 +301,18 @@ pub struct Talk<R: Recognizer> {
     shown_closed: u32,
     /// When the last words were asked for, for the trace of how long a request that says none as its last took to say so.
     asked_stop: Option<Instant>,
+    /// How late the recognizer was seen to tell that a request had ended by itself: the most sound that came after where its words in full reached, before it said so (`ended`), for a request that was
+    /// not begun to hear sound again. A request that failed with no words is followed by one over that much of the newest sound (`unsure`), so that a phrase that was begun while the failure was on its
+    /// way is heard from its first word.
+    behind: Duration,
+    /// The request that was running when the last words were asked for had been ended by the system already (`Recognizer::is_over`): what came after it ended is held and was heard by nobody, so when
+    /// its own words come, the sound after them is heard once, as at the stop (`ended`).
+    over_at_stop: bool,
+    /// Where the sound begins that the one hearing at the stop was not given, when the request that was running at the stop had ended by itself before it (`over_at_stop`): nobody heard it. It is heard
+    /// once, by a request of its own, when that hearing has said its words (`ended`), and where it cannot be, what the talk said is a part of what the person said and is not sent as the whole (`end`).
+    rest_from: Option<Duration>,
+    /// The sound that nobody heard was heard once (`rest_from`): a talk has it once, so that what that says is the end of it and never a loop.
+    rest_heard: bool,
 }
 
 impl<R: Recognizer> Talk<R> {
@@ -301,6 +333,10 @@ impl<R: Recognizer> Talk<R> {
             late: 0,
             shown_closed: 0,
             asked_stop: None,
+            behind: Duration::ZERO,
+            over_at_stop: false,
+            rest_from: None,
+            rest_heard: false,
         }
     }
 
@@ -325,7 +361,8 @@ impl<R: Recognizer> Talk<R> {
         if self.stage != Stage::Listening || self.gone {
             return;
         }
-        if let Some(now) = &self.now {
+        // A request that hears sound again at once (`hear_again`) was told that no more comes: it takes none, and what comes while it hears is held for the request that goes on after it.
+        if let Some(now) = self.now.as_ref().filter(|now| !now.closed) {
             self.rec.append(&now.request, &sound);
         }
         self.held.push(sound, length);
@@ -484,7 +521,12 @@ impl<R: Recognizer> Talk<R> {
         match &self.now {
             Some(now) => {
                 info!("voice talk: stop asked, request {} is told that no more sound comes, {} ms of sound held", now.epoch, self.held.kept.as_millis());
-                self.rec.end_audio(&now.request);
+                // Asked before the request is told that no more comes, which is when a request that ended by itself and one that was ended by that look alike. A request that hears sound again was given
+                // what it was given when it was begun and took none after, so what came after is heard by nobody either.
+                self.over_at_stop = if now.closed { self.held.end > now.given_to.saturating_add(TAIL) } else { self.rec.is_over(&now.request) };
+                if !now.closed {
+                    self.rec.end_audio(&now.request);
+                }
             }
             None => info!("voice talk: stop asked, no request is running"),
         }
@@ -518,6 +560,26 @@ impl<R: Recognizer> Talk<R> {
         let shown = !was.text.trim().is_empty();
         let unsaid = (shown || was.retry) && matches!(ending, Ending::Unsaid | Ending::Failed { again: true, .. });
         let cut = matches!(ending, Ending::Cut);
+        let said_none = matches!(ending, Ending::Unsaid);
+        // Where the words that it said in full end, where it says how far they reach.
+        let reached = match &ending {
+            Ending::Said { covered: Some(covered) } => Some(was.origin.saturating_add(*covered)),
+            _ => None,
+        };
+        // The request that was running at the stop ended by itself before it, so the sound that came after that is still to be heard, and its own end tells where it begins.
+        let over = self.over_at_stop && matches!(ending, Ending::Said { .. } | Ending::Unsaid | Ending::Failed { again: true, .. });
+        // How late the recognizer tells that a request ended by itself is read off a request that listened as the sound came: the sound that came after where its words in full reached, or after the
+        // words that it showed where it said none of them. One that was given sound all at once heard quiet that came long before it was begun, and the talk that is asked for its last words has waited
+        // for the person: neither tells how late a recognizer is.
+        if self.stage == Stage::Listening && !was.retry {
+            let reached = match &ending {
+                Ending::Unsaid if shown => self.shown_last,
+                _ => reached,
+            };
+            if let Some(reached) = reached {
+                self.behind = self.behind.max(self.held.end.saturating_sub(reached));
+            }
+        }
         let how = match (&ending, unsaid) {
             (Ending::Said { .. }, _) => "said_its_last",
             (Ending::Cut, _) => "said_less_than_was_shown",
@@ -533,7 +595,7 @@ impl<R: Recognizer> Talk<R> {
             Ending::Said { covered: None } => (self.held.end.saturating_sub(UNSURE), true, None),
             Ending::Unsaid => (was.origin, true, None),
             Ending::Failed { why, again } if shown => (was.origin, again, Some(why)),
-            Ending::Failed { why, again } => (self.held.end.saturating_sub(UNSURE), again, Some(why)),
+            Ending::Failed { why, again } => (self.held.end.saturating_sub(self.unsure()), again, Some(why)),
             Ending::Cut => (was.origin, false, None),
         };
         let from = from.max(was.origin);
@@ -549,18 +611,71 @@ impl<R: Recognizer> Talk<R> {
                 Ok(()) => return self.tell_words(told),
                 Err(why) => fault = Some(why),
             }
-        } else if self.stage == Stage::Stopping && unsaid && !self.at_stop && !self.held.after(was.origin).is_empty() {
+        } else if self.stage == Stage::Stopping && (unsaid || over) && !self.at_stop && !self.held.after(was.origin).is_empty() {
             // The last words were asked for and the request that had words said none (a request that heard them again in the middle of the talk counts too): the words are heard once more, over what
             // was held of them and no more (a microphone that is gone leaves none, `lost`), by a request that is given all of it at once and shows no words. What it says is the last. Only what a
-            // request says in full is told as the talk's words: the words that were shown are never taken for them.
+            // request says in full is told as the talk's words: the words that were shown are never taken for them. A request that the system had ended by itself before the stop (`over`) is heard
+            // again too, over the sound that came after its words: nobody heard that.
+            match self.rec.allowed().and_then(|()| self.hear_again(at, from)) {
+                Ok(true) => {
+                    self.at_stop = true;
+                    return;
+                }
+                Ok(false) => {}
+                Err(why) => fault = Some(why),
+            }
+        } else if self.stage == Stage::Listening && !self.gone && said_none && was.retry && !was.closed && !self.held.after(was.origin).is_empty() {
+            // The words were heard again over everything that was held, the quiet after them too, and none of them was said as the last: that quiet is what a recognizer takes for the end of everything.
+            // They are heard once more as at the stop, over the stretch that they lie in and none of the quiet after it, and the talk goes on listening over what comes after what that says in full.
             match self.rec.allowed().and_then(|()| self.hear_again(at, was.origin)) {
-                Ok(true) => return,
+                Ok(true) => return self.tell_words(told),
                 Ok(false) => {}
                 Err(why) => fault = Some(why),
             }
         }
+        // The request that was running at the stop ended by itself, so what came after it ended was heard by nobody but the one hearing at the stop. Where that says its words in full and ends before the
+        // end of what it was given, the rest was not heard by it either; where it was not given all of it, that was not heard. It is heard once, over all of what is left.
+        if self.stage == Stage::Stopping && was.closed && self.at_stop && self.over_at_stop && !self.rest_heard && !cut {
+            if let Some(reached) = reached {
+                self.rest_from = (reached.saturating_add(TAIL) < self.held.end).then_some(reached);
+            }
+        }
+        if self.stage == Stage::Stopping && was.closed && !self.rest_heard && !cut && !self.gone && fault.is_none() {
+            if let Some(rest) = self.rest_from.take() {
+                self.rest_heard = true;
+                match self.rec.allowed().and_then(|()| self.hear_rest(at, rest)) {
+                    Ok(true) => return,
+                    Ok(false) => {}
+                    Err(why) => {
+                        // It cannot be heard, so what was said in full is a part of what the person said (`end`).
+                        self.rest_from = Some(rest);
+                        fault = Some(why);
+                    }
+                }
+            }
+        }
         // Words that were shown and never said in full are not taken back where the talk ends with others that were (`end`): they stay as they were last told, for the person.
         self.end(fault, cut, told);
+    }
+
+    /// Begins the one hearing of the sound held from `from` on that no request was given while it could hear it (`rest_from`), all at once and told that no more comes, and that shows no words. False
+    /// where there is none.
+    fn hear_rest(&mut self, at: Instant, from: Duration) -> Result<bool, String> {
+        let replay = self.held.between(from, self.held.end);
+        let Some(origin) = replay.first().map(|(_, start)| *start) else { return Ok(false) };
+        self.began += 1;
+        let epoch = self.began;
+        let count = replay.len();
+        let sounds: Vec<R::Sound> = replay.into_iter().map(|(sound, _)| sound).collect();
+        let request = self.rec.begin_closed(epoch, &sounds)?;
+        info!("voice talk: request {epoch} begun at the stop from {} ms over {count} pieces, {} ms of sound that no request heard, it shows no words", origin.as_millis(), self.held.end.saturating_sub(origin).as_millis());
+        self.now = Some(Running { request, epoch, origin, since: at, text: String::new(), retry: true, closed: true, given_to: self.held.end });
+        Ok(true)
+    }
+
+    /// How much of the newest sound the next request is given when the one before it failed with no words: the moments before the failure was told, and as far back as the recognizer was seen to be late.
+    fn unsure(&self) -> Duration {
+        UNSURE.max(self.behind).min(MOST_UNSURE)
     }
 
     /// Where the sound from `from` on that is worth hearing again begins and ends. Where the system timed the words that were shown of it, that is `LEAD_TIMED` before where the first of them lies and
@@ -595,16 +710,17 @@ impl<R: Recognizer> Talk<R> {
             self.held.end.saturating_sub(origin).as_millis()
         );
         self.held.release_to(origin);
-        self.now = Some(Running { request, epoch, origin, since: at, text: String::new(), retry, closed: false });
+        self.now = Some(Running { request, epoch, origin, since: at, text: String::new(), retry, closed: false, given_to: Duration::ZERO });
         Ok(())
     }
 
-    /// Begins the one hearing at the stop of what a request showed and said none of as its last: the sound held from `from` on, cut to the stretch that the words were shown in (`stretch_from`), is
-    /// given all at once to a request that shows no words and is told that no more comes. False where there is nothing to hear.
+    /// Begins the one hearing of what a request showed and said none of as its last, at the stop or in the middle of the talk: the sound held from `from` on, cut to the stretch that the words were
+    /// shown in (`stretch_from`), is given all at once to a request that shows no words and is told that no more comes. False where there is nothing to hear.
     fn hear_again(&mut self, at: Instant, from: Duration) -> Result<bool, String> {
         let (begins, until) = self.stretch_from(from);
         let replay = self.held.between(begins, until);
         let Some(origin) = replay.first().map(|(_, start)| *start) else { return Ok(false) };
+        self.rest_from = (self.over_at_stop && until < self.held.end).then_some(until);
         self.began += 1;
         let epoch = self.began;
         let count = replay.len();
@@ -625,18 +741,17 @@ impl<R: Recognizer> Talk<R> {
             self.shown_first.map_or(0, |first| first.as_millis()),
             self.shown_last.map_or(0, |last| last.as_millis())
         );
-        self.at_stop = true;
-        self.now = Some(Running { request, epoch, origin, since: at, text: String::new(), retry: true, closed: true });
+        self.now = Some(Running { request, epoch, origin, since: at, text: String::new(), retry: true, closed: true, given_to: until });
         Ok(true)
     }
 
     /// The talk cannot go on, so what it said in full is its last words; where it said none, the fault is what it tells. Where the hearing at the stop said less than was shown (`cut`), or words were
-    /// shown after what was said in full and no request said them (`shown_first`), it ends with none: what was said in full before is a part of what the person said, and a part is not sent as if it
-    /// were the whole. The words as they were last told, all of them, are the person's to take in hand, and the fault, where there is one, is what is told.
+    /// shown after what was said in full and no request said them (`shown_first`), or sound came after the request that was running had ended and nobody heard it (`rest_from`), it ends with none:
+    /// what was said in full before is a part of what the person said, and a part is not sent as if it were the whole. The words as they were last told, all of them, are the person's to take in hand, and the fault, where there is one, is what is told.
     fn end(&mut self, fault: Option<String>, cut: bool, told: &mut Vec<Told>) {
         self.stage = Stage::Over;
         self.held.clear();
-        let part = !self.said.is_empty() && self.shown_first.is_some();
+        let part = !self.said.is_empty() && (self.shown_first.is_some() || self.rest_from.is_some());
         let words = if cut || part { String::new() } else { joined(self.said.iter().map(String::as_str)) };
         info!("voice talk: over, {} characters said in full, cut {cut}, part {part}, failed {}", words.chars().count(), fault.is_some() && words.is_empty());
         told.push(match fault {
@@ -909,6 +1024,8 @@ mod tests {
         me: Option<Weak<Shared<Stand>>>,
         echoes: bool,
         answers_at_once: Option<String>,
+        /// The system says that the request that runs has ended by itself already (`Recognizer::is_over`).
+        over: bool,
     }
 
     impl Recognizer for Stand {
@@ -954,6 +1071,10 @@ mod tests {
             self.end_audio(&request);
             self.closed.push(epoch);
             Ok(request)
+        }
+
+        fn is_over(&self, _request: &u64) -> bool {
+            self.over
         }
     }
 
@@ -1822,7 +1943,7 @@ mod tests {
     }
 
     #[test]
-    fn sound_that_is_heard_again_once_and_still_not_said_ends_the_talk_and_never_loops() {
+    fn sound_that_is_heard_again_and_still_not_said_is_heard_once_more_as_at_the_stop_and_then_ends_the_talk_and_never_loops() {
         let mut scene = Scene::new();
         scene.hear(60);
         scene.says_so_far(1);
@@ -1830,11 +1951,139 @@ mod tests {
         assert_eq!(scene.requests(), 2);
         scene.says_so_far(2);
         says_nothing_as_its_last(&mut scene, 2);
-        assert_eq!(scene.requests(), 2, "a request that was begun to hear again is not followed by another like it");
+        // Mended to the new fact (it said that a request that was begun to hear again is not followed by another like it, and that the talk ends with two requests): the words are heard once more over
+        // the stretch that they lie in, by a request that is given it all at once, and where that says none too the talk ends and it is never heard a fourth time.
+        assert_eq!(scene.talk.rec.closed, vec![3], "the hearing of the words alone is begun");
+        assert_eq!(scene.requests(), 3);
+        says_nothing_as_its_last(&mut scene, 3);
+        assert_eq!(scene.requests(), 3, "and nothing is heard a fourth time");
         assert_eq!(scene.told, vec![Told::Words(FIRST.to_string()), Told::Said(String::new())], "the talk ends, and the words that were shown are the person's, not the talk's");
         assert_eq!(scene.held(), 0);
         scene.hear(5);
-        assert_eq!(scene.given(2).blocks.len(), 60, "no sound is taken once the talk is over");
+        assert_eq!(scene.given(3).blocks.len(), 60, "no sound is taken once the talk is over");
+    }
+
+    /// The first phrase, shown by the request and heard again by one that was given the quiet after it too: both say none as their last, and the second one is heard once more over the stretch of the words.
+    fn heard_again_over_the_quiet() -> Scene {
+        let mut scene = Scene::new();
+        scene.hear(60);
+        scene.says_so_far(1);
+        says_nothing_as_its_last(&mut scene, 1);
+        scene.says_so_far(2);
+        says_nothing_as_its_last(&mut scene, 2);
+        scene
+    }
+
+    #[test]
+    fn words_that_a_hearing_again_says_none_of_in_the_middle_of_the_talk_are_heard_over_their_stretch_and_the_talk_goes_on_after_them() {
+        let mut scene = heard_again_over_the_quiet();
+        assert_eq!(scene.talk.rec.closed, vec![3], "heard once more, by a request of its own");
+        assert_eq!(scene.given(3).blocks, (0..60).collect::<Vec<_>>(), "over what was held, all at once");
+        assert_eq!(scene.talk.rec.ended, vec![3], "and told that no more comes, which no other request was told: they ended by themselves");
+        assert_eq!(scene.told, vec![Told::Words(FIRST.to_string())], "none of it is told yet");
+        // The second phrase comes while that request is heard: it takes none of it, and what it did not take is held.
+        scene.hear(60);
+        assert_eq!(scene.given(3).blocks.len(), 60, "a request that was told that no more comes takes no more sound");
+        scene.says_its_last(3);
+        assert_eq!(scene.requests(), 4, "the talk goes on listening over a request of its own");
+        assert_eq!(scene.given(4).blocks, (40..120).collect::<Vec<_>>(), "from where the words that were said in full end, with the second phrase from its first word and nothing twice");
+        scene.talk.stop();
+        scene.says_its_last(4);
+        assert_eq!(scene.last_words(), Some(format!("{FIRST} {SECOND}").as_str()));
+        assert_eq!(scene.told.iter().filter(|told| matches!(told, Told::Said(_))).count(), 1, "the words are told as the last once");
+        assert_eq!(scene.talk.rec.ended, vec![3, 4], "and no request is told twice that no more comes");
+    }
+
+    #[test]
+    fn a_stop_while_the_words_are_heard_once_more_waits_for_them_and_ends_with_what_they_say() {
+        let mut scene = heard_again_over_the_quiet();
+        scene.talk.stop();
+        assert_eq!(scene.talk.rec.ended, vec![3], "the request that was told already is not told again");
+        assert!(scene.last_words().is_none(), "the last words are what that request says");
+        scene.says_its_last(3);
+        assert_eq!(scene.last_words(), Some(FIRST));
+        assert_eq!(scene.requests(), 3, "nothing is begun after a stop");
+    }
+
+    #[test]
+    fn the_words_heard_once_more_in_the_middle_of_the_talk_that_a_leave_taken_back_cannot_begin_end_the_talk_with_why() {
+        let mut scene = Scene::new();
+        scene.hear(60);
+        scene.says_so_far(1);
+        says_nothing_as_its_last(&mut scene, 1);
+        scene.says_so_far(2);
+        scene.talk.rec.refused = Some("speech recognition is off".to_string());
+        says_nothing_as_its_last(&mut scene, 2);
+        assert_eq!(scene.requests(), 2);
+        assert_eq!(scene.told, vec![Told::Words(FIRST.to_string()), Told::Failed("speech recognition is off".to_string())]);
+    }
+
+    /// The talk of a recognizer whose first request ends at block 70 and tells its final `wait` blocks after that, and whose second request then fails with no words 60 blocks later: the blocks that the
+    /// request begun after that failure is given.
+    fn after_a_late_end_and_a_failure(wait: u32) -> Vec<u32> {
+        let mut scene = at_the_pause();
+        scene.hear(wait);
+        scene.says_its_last(1);
+        scene.hear(60);
+        scene.fails(2, "no speech detected", true);
+        assert_eq!(scene.requests(), 3, "a request that heard nothing is begun again");
+        scene.given(3).blocks.clone()
+    }
+
+    #[test]
+    fn a_request_that_fails_with_no_words_is_begun_again_over_as_far_back_as_the_recognizer_was_seen_to_be_late() {
+        let blocks_in = |span: Duration| (span.as_millis() / BLOCK.as_millis()) as u32;
+        // The words of the first phrase end at block 40, and the first request ends at block 70.
+        // A final soon after that: the recognizer was not seen to be late for long, so the new request is given the usual stretch of the newest sound.
+        let blocks = after_a_late_end_and_a_failure(8);
+        assert_eq!(blocks.len() as u32, blocks_in(UNSURE));
+        assert_eq!(blocks.last(), Some(&(70 + 8 + 60 - 1)), "up to the newest sound");
+        // A final 120 blocks after that: the recognizer was late by all that came after the words it said in full, and the new request is given that, in order and none twice.
+        let blocks = after_a_late_end_and_a_failure(120);
+        let late = 70 + 120 - 40;
+        assert_eq!(blocks.len() as u32, late);
+        assert_eq!(blocks.first(), Some(&(70 + 120 + 60 - late)));
+        assert!(blocks.windows(2).all(|pair| pair[1] == pair[0] + 1), "in order, none twice");
+        // A final later than any recognizer is waited for: no further back than the most.
+        let blocks = after_a_late_end_and_a_failure(300);
+        assert_eq!(blocks.len() as u32, blocks_in(MOST_UNSURE));
+    }
+
+    #[test]
+    fn a_stop_before_the_late_final_of_a_request_that_the_system_had_ended_hears_the_sound_that_came_after_it_ended() {
+        let mut scene = at_the_pause();
+        scene.hear(50);
+        // The system says that the request ended by itself before the last words were asked for: the second phrase, which came after, was heard by nobody.
+        scene.talk.rec.over = true;
+        scene.talk.stop();
+        scene.says_its_last(1);
+        assert_eq!(scene.talk.rec.closed, vec![2], "the sound after what it said in full is heard, once");
+        assert_eq!(scene.given(2).blocks, (40..120).collect::<Vec<_>>(), "from where its words end, with the second phrase from its first word");
+        assert!(scene.last_words().is_none(), "the last words are what that says");
+        scene.says_its_last(2);
+        assert_eq!(scene.last_words(), Some(format!("{FIRST} {SECOND}").as_str()));
+        assert_eq!(scene.told.iter().filter(|told| matches!(told, Told::Said(_))).count(), 1);
+        assert_eq!(scene.requests(), 2, "and nothing is heard a third time");
+        assert_eq!(scene.held(), 0);
+    }
+
+    #[test]
+    fn what_the_hearing_after_a_request_that_ended_before_the_stop_says_none_of_is_not_a_reason_to_lose_what_was_said_before() {
+        let mut scene = at_the_pause();
+        scene.hear(50);
+        scene.talk.rec.over = true;
+        scene.talk.stop();
+        scene.says_its_last(1);
+        says_nothing_as_its_last(&mut scene, 2);
+        assert_eq!(scene.last_words(), Some(FIRST), "what was said in full is the talk's, and nothing was shown after it");
+        assert_eq!(scene.requests(), 2);
+        // A recognizer that cannot say whether a request ended (the default) is taken to have heard to the end: nothing is heard after its words.
+        let mut scene = at_the_pause();
+        scene.hear(50);
+        scene.talk.stop();
+        scene.says_its_last(1);
+        assert_eq!(scene.requests(), 1);
+        assert_eq!(scene.last_words(), Some(FIRST));
     }
 
     #[test]

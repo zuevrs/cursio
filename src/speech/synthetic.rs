@@ -139,11 +139,14 @@ pub struct Ways {
     /// A request that says none as its last for the quiet at the end of what it was given (`unsaid_after`) shows the words that it made out as a result of its own just before, closed or not: a
     /// recognizer that finishes with an empty last after its words were results. Not for a recognizer that does not (false), which is how the others are.
     pub shows_before_none: bool,
+    /// A request that ends by itself at a pause, where the person has stopped speaking, says none of the words that it showed as its last: a recognizer whose last words are lost where it takes the
+    /// quiet after them for the end of everything. Not for a recognizer that does not (false), which is how the others are, and never for the one that hears sound again at the stop.
+    pub unsaid_at_pause: bool,
 }
 
 impl Default for Ways {
     fn default() -> Self {
-        Ways { pause: 700, lag: 400, partial: 150, end_lag: 500, patience: 5000, unsaid_after: 0, deaf_first: 0, timed_words: false, shows_before_none: false }
+        Ways { pause: 700, lag: 400, partial: 150, end_lag: 500, patience: 5000, unsaid_after: 0, deaf_first: 0, timed_words: false, shows_before_none: false, unsaid_at_pause: false }
     }
 }
 
@@ -289,7 +292,12 @@ impl Inner {
         // Where the person pauses after words, the request ends and says them in full; where nobody has said a word for long, it gives up.
         if !request.words.is_empty() && end - request.loud_until >= ways.pause {
             request.closed = true;
-            self.due.push((now + ways.lag, request.seen.epoch, Answer::Final { text: request.said(), covered: request.reach() }));
+            let answer = if ways.unsaid_at_pause && request.partials {
+                Answer::Final { text: String::new(), covered: None }
+            } else {
+                Answer::Final { text: request.said(), covered: request.reach() }
+            };
+            self.due.push((now + ways.lag, request.seen.epoch, answer));
         } else if request.words.is_empty() && end >= ways.patience {
             request.closed = true;
             self.due.push((now + ways.lag, request.seen.epoch, Answer::Failed { why: NO_SPEECH.to_string(), again: true }));
@@ -376,6 +384,13 @@ impl Recognizer for Scripted {
 
     fn begin_closed(&mut self, epoch: u64, sounds: &[Block]) -> Result<usize, String> {
         locked(&self.inner).begin_closed(epoch, sounds)
+    }
+
+    /// A request that ended by itself (a pause, or a room that nobody spoke in) and was not told that no more sound comes: it is over, and its answer is on its way.
+    fn is_over(&self, request: &usize) -> bool {
+        let inner = locked(&self.inner);
+        let request = &inner.requests[*request];
+        request.closed && !request.seen.ended_audio
     }
 }
 
@@ -904,5 +919,183 @@ mod tests {
         let told = bench.told();
         assert_eq!(told.last(), Some(&Told::Said(String::new())), "what it showed lacks the first words: nothing is said in full: {told:?}");
         assert!(told.iter().all(|said| !matches!(said, Told::Said(words) if !words.is_empty())), "and no part of the phrase is sent");
+    }
+
+    /// What a person who says two phrases and goes quiet between them is owed, whatever the recognizer does at the pause: the two phrases are the last words, so that the first word of the second is
+    /// not lost and no word of the first is said twice, they are told once, and they are never told as none.
+    fn both_phrases_once(bench: &Bench, what: &str) {
+        let told = bench.told();
+        assert_eq!(told.last(), Some(&Told::Said(both())), "{what}: the last words are the two phrases, with the first word of the second: {told:?}");
+        assert_eq!(told.iter().filter(|said| matches!(said, Told::Said(_) | Told::Failed(_))).count(), 1, "{what}: told once");
+    }
+
+    /// Where both phrases cannot be had as the last words, nothing is sent of one alone: the talk ends once with none, and the words as they were shown, both phrases, are the person's to take in hand.
+    fn both_phrases_or_a_whole_draft(bench: &Bench, what: &str) {
+        let told = bench.told();
+        let ends: Vec<&Told> = told.iter().filter(|said| matches!(said, Told::Said(_) | Told::Failed(_))).collect();
+        assert_eq!(ends.len(), 1, "{what}: told once: {told:?}");
+        if ends[0] == &Told::Said(both()) {
+            return;
+        }
+        assert_eq!(ends[0], &Told::Said(String::new()), "{what}: neither both phrases nor a draft: {told:?}");
+        let draft = told.iter().rev().find_map(|said| if let Told::Words(words) = said { Some(words.clone()) } else { None });
+        assert_eq!(draft, Some(both()), "{what}: the draft that is left for the person has both phrases: {told:?}");
+    }
+
+    #[test]
+    fn a_long_pause_after_words_whose_last_is_lost_costs_neither_phrase_nor_the_first_word_of_the_second() {
+        // The recognizer shows the first phrase as it goes and says none of it as its last at the pause, and it says none of it again when it is given it over the quiet that came after.
+        let ways = Ways { unsaid_at_pause: true, ..Ways::default() };
+        for gap in [800, 3000, 6000, 12_000, 31_000] {
+            for after in [300, 3000] {
+                let (source, _, second_end) = two_phrases(gap);
+                let mut bench = Bench::open(source, ways);
+                bench.to(second_end + after);
+                bench.run.stop();
+                bench.to(second_end + after + 9000);
+                both_phrases_once(&bench, &format!("a pause of {gap} ms, stopped {after} ms after the second phrase"));
+            }
+        }
+    }
+
+    #[test]
+    fn the_first_phrase_whose_last_words_are_lost_at_the_pause_is_heard_alone_once_and_the_second_goes_on_from_it() {
+        let (source, first_end, second_end) = two_phrases(6000);
+        let mut bench = Bench::open(source.clone(), Ways { unsaid_at_pause: true, ..Ways::default() });
+        bench.to(second_end + 300);
+        bench.run.stop();
+        bench.to(second_end + 9000);
+        both_phrases_once(&bench, "a pause of six seconds");
+        // The talk's words so far only grow by what was said next: nothing is taken back, and nothing is said twice.
+        let mut before = String::new();
+        for said in bench.told() {
+            if let Told::Words(words) = said {
+                assert!(words.starts_with(&before) && words.len() > before.len(), "`{words}` after `{before}`");
+                before = words;
+            }
+        }
+        assert_eq!(before, both());
+        // The first request and the one that heard it again ended by themselves and said none of it; the third heard the words alone and was told that no more comes.
+        let seen = bench.run.callbacks.requests();
+        assert!(!seen[0].ended_audio && !seen[1].ended_audio && seen[2].ended_audio, "the words were heard once more by a request of their own");
+        // The talk goes on from where that request's words end: the requests after it are given none of the first phrase, and the second phrase once, from its first word.
+        let places = bench.places();
+        assert_eq!(places[3][0] as u64, first_end / BLOCK_MS, "the request that goes on begins where the words that were said in full end, and not later");
+        for at in loud_places(&source) {
+            let later = places[3..].iter().filter(|blocks| blocks.contains(&at)).count();
+            let wanted = if (at as u64) * BLOCK_MS < first_end { 0 } else { 1 };
+            assert_eq!(later, wanted, "block {at} of a person's sound was given to {later} of the requests that go on, and wanted {wanted}");
+        }
+    }
+
+    #[test]
+    fn ends_that_the_recognizer_tells_late_after_a_long_pause_cost_no_first_word_and_repeat_none() {
+        // The end of a request, said by its last words or by the failure that says that nobody spoke, comes a second, two and three late: what is said while it is on its way is held, and is heard.
+        for lag in [1000, 2000, 3000] {
+            for gap in (500..=14_000).step_by(250) {
+                for after in [300, 9000] {
+                    let (source, _, second_end) = two_phrases(gap);
+                    let mut bench = Bench::open(source, Ways { lag, ..Ways::default() });
+                    bench.to(second_end + after);
+                    bench.run.stop();
+                    bench.to(second_end + after + 12_000);
+                    both_phrases_once(&bench, &format!("ends told {lag} ms late, a pause of {gap} ms, stopped {after} ms after the second phrase"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_lost_last_that_is_told_late_costs_no_first_word_where_the_room_was_quiet_as_long_as_the_recognizer_waits() {
+        // The recognizer loses the last words at every pause and tells that a request is over a second and a half late. The first phrase is heard again, and a request that hears only quiet gives up
+        // after five seconds, so a second phrase that begins about then is where the sound that is heard again must reach back far enough: to where the words that were shown ended, not to a fixed moment.
+        let ways = Ways { lag: 1500, unsaid_at_pause: true, ..Ways::default() };
+        for gap in [4500, 5000, 5500, 6000] {
+            for after in [300, 3000] {
+                let (source, _, second_end) = two_phrases(gap);
+                let mut bench = Bench::open(source, ways);
+                bench.to(second_end + after);
+                bench.run.stop();
+                bench.to(second_end + after + 15_000);
+                both_phrases_once(&bench, &format!("a pause of {gap} ms, stopped {after} ms after the second phrase"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_second_phrase_said_while_a_lost_last_is_told_late_is_heard_once_and_is_never_left_out_of_the_message() {
+        // The recognizer loses the last words at every pause, and tells that a request is over one and a half and a second late, so the second phrase is said while the words of the first are being
+        // heard again, and the stop comes before that is told: the rest is heard by a request of its own, once, from where the words that were said in full end, and the first phrase is never sent alone.
+        for lag in [1000, 1500] {
+            for gap in [750, 1000, 1500, 2000, 2500, 3000, 3500] {
+                for after in [300, 3000] {
+                    let (source, _, second_end) = two_phrases(gap);
+                    let mut bench = Bench::open(source, Ways { lag, unsaid_at_pause: true, ..Ways::default() });
+                    bench.to(second_end + after);
+                    bench.run.stop();
+                    bench.to(second_end + after + 15_000);
+                    both_phrases_or_a_whole_draft(&bench, &format!("ends told {lag} ms late, a pause of {gap} ms, stopped {after} ms after the second phrase"));
+                    assert!(bench.run.callbacks.requests().len() <= 8, "recognition is bounded: {} requests", bench.run.callbacks.requests().len());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_second_phrase_that_cannot_be_heard_is_kept_for_the_person_and_the_first_is_never_sent_alone() {
+        // The same talk, where the recognizer stops taking requests just as the words of the first phrase have been heard again: the rest cannot be heard. What was said in full is a part of what the
+        // person said, so nothing is sent, and the words as they were shown are the person's to take in hand.
+        let (source, _, second_end) = two_phrases(1500);
+        let mut bench = Bench::open(source, Ways { lag: 1500, unsaid_at_pause: true, ..Ways::default() });
+        bench.to(second_end + 300);
+        bench.run.stop();
+        let mut at = second_end + 300;
+        while bench.run.callbacks.requests().len() < 3 && at < second_end + 20_000 {
+            at += 20;
+            bench.to(at);
+        }
+        assert_eq!(bench.run.callbacks.requests().len(), 3, "the words of the first phrase were heard again at the stop");
+        bench.run.callbacks.refuse("the recognizer is busy");
+        bench.to(at + 15_000);
+        let told = bench.told();
+        assert_eq!(told.last(), Some(&Told::Failed("the recognizer is busy".to_string())), "nothing is sent, and the person is told why: {told:?}");
+        assert!(told.iter().all(|said| !matches!(said, Told::Said(words) if !words.is_empty())), "no part of what was said is sent: {told:?}");
+        assert!(told.contains(&Told::Words(FIRST.to_string())), "the words that were shown stay for the person: {told:?}");
+        assert_eq!(bench.run.callbacks.requests().len(), 3, "and nothing is begun again");
+    }
+
+    #[test]
+    fn a_stop_before_the_late_final_of_a_request_that_had_ended_hears_the_second_phrase_once() {
+        let (source, _, second_end) = two_phrases(800);
+        let mut bench = Bench::open(source.clone(), Ways { lag: 3000, ..Ways::default() });
+        // The first request ended at the pause and its final is three seconds on its way: the second phrase was said and the last words were asked for before it came.
+        bench.to(second_end + 300);
+        bench.run.stop();
+        bench.to(second_end + 9000);
+        both_phrases_once(&bench, "a final told three seconds late");
+        let places = bench.places();
+        assert_eq!(places.len(), 2, "the sound that no request heard was heard once, by one request of its own");
+        for at in loud_places(&source) {
+            let given = places.iter().filter(|blocks| blocks.contains(&at)).count();
+            assert_eq!(given, 1, "block {at} of a person's sound was given to {given} requests");
+        }
+    }
+
+    #[test]
+    fn an_answer_of_a_request_that_was_over_changes_nothing_in_the_phrase_that_follows() {
+        let (source, first_end, second_end) = two_phrases(800);
+        let mut bench = Bench::open(source, Ways::default());
+        // The second phrase is half said when the request of the first, which said its last words long ago, says them again, shows more and fails.
+        bench.to(first_end + 800 + 2 * (WORD_MS + BETWEEN_MS) + 200);
+        let before = bench.told();
+        let covered = Some(Duration::from_millis(phrase_ms(FIRST)));
+        bench.run.talk.answer(1, Answer::Final { text: FIRST.to_string(), covered });
+        bench.run.talk.answer(1, Answer::Words(format!("{FIRST} {FIRST}")));
+        bench.run.talk.answer(1, Answer::Failed { why: "an answer that came late".to_string(), again: false });
+        assert_eq!(bench.told(), before, "what a request that was over says is not the phrase that follows, and ends nothing");
+        bench.to(second_end + 300);
+        bench.run.stop();
+        bench.to(second_end + 3000);
+        both_phrases_once(&bench, "stale answers in the second phrase");
     }
 }
