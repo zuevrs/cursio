@@ -198,7 +198,7 @@ pub trait Platform: Send + Sync {
 
     /// Where the window numbered `window` is on the screen now, in the points of the screens taken as one with y going down: what the person's screen places what the agent points at in the picture it was
     /// handed by, so that nothing is drawn over a picture that the platform cannot say is of that place. A platform that cannot say, and a window that is not on the screen, say none. It never waits for
-    /// a request that is being served.
+    /// a request that is being served. It is asked of a window that is lent and not before: once the person's yes is taken and the platform is armed for it (`Live::lend`), never of one that is only picked.
     fn window_place(&self, _window: u32) -> Option<Rect> {
         None
     }
@@ -259,8 +259,8 @@ type HandedBack = Arc<dyn Fn(&str) + Send + Sync>;
 /// Whoever is told that the window of a lease was seen elsewhere (`Live::on_window_moved`): the Thread that holds the lease, and where the window is now.
 type WindowMoved = Arc<dyn Fn(&str, Rect) + Send + Sync>;
 
-/// The window that the lease being held was given for, and where it was last seen standing: what the tick compares the platform's place for it with (`tell_window_moved`). None where the platform
-/// had no place for it yet.
+/// The window that the lease being held was given for, and where it was last seen standing: what the tick compares the platform's place for it with (`tell_window_moved`). It is first read once the
+/// person's yes is taken and the platform is armed for the lease, and not before. None where the platform had no place for it yet.
 struct Stood {
     lease: String,
     window: u32,
@@ -481,7 +481,8 @@ impl Live {
         lent
     }
 
-    /// A yes, step by step: a pick, the agent seated with it, then a lease, then the platform armed with the lease's own id, and for a screen the person's yes to the picture that they were shown.
+    /// A yes, step by step: a pick, the agent seated with it, then a lease, then the platform armed with the lease's own id, for a screen the person's yes to the picture that they were shown, and last, for
+    /// a window, where it stands (`Stood`): the place is read after the yes and the arm, and no step that refuses reads it.
     fn lend(&self, thread: &str, pick: Pick, chosen: Option<&str>, authority: Authority, ttl_ms: u64, picture: Option<&str>) -> Result<Grant, Refusal> {
         // The agent that is at this Thread, by the key of its card: the one that the Mac's link is told is at it, and that a yes to a screen is made for. A Thread that this has not bound has none.
         let Some(agent) = self.agents.locked().get(thread).cloned() else {
@@ -519,11 +520,6 @@ impl Live {
                 return Err(refusal);
             }
         };
-        // Where the window stands as it is lent is what a place seen later is judged against: the tick that finds it elsewhere says so (`tell_window_moved`), and what is drawn for it is read from here.
-        *self.stood.locked() = match pick {
-            Pick::Window(window) => Some(Stood { lease: grant.lease.clone(), window, at: self.platform.window_place(window) }),
-            Pick::Display(_) => None,
-        };
         let seconds = facts.left_ms.div_ceil(1000).max(1);
         if let Err(why) = self.platform.arm(thread, &grant.lease, &picked, authority == Authority::Do, seconds) {
             // The lease that was made never ran: it is taken back at once, and the controller tells that as a stop. The words are kept first, so that whoever hears of the end says why the yes
@@ -554,6 +550,13 @@ impl Live {
             self.mac.forget();
             return Err(Refusal::new(Code::NoLease, "the lease ended at once"));
         }
+        // Where the window stands as it is lent is what a place seen later is judged against: the tick that finds it elsewhere says so (`tell_window_moved`), and what is drawn for it is read from here. It is
+        // read now, once the person's yes is taken and the platform is armed for it, and never before: a window that was only picked is not asked after, and no refusal above reads one. A platform that says
+        // nothing of a window until it is armed for it has said where it stands by now, so that a move between this and the first tick is a move that the tick tells.
+        *self.stood.locked() = match pick {
+            Pick::Window(window) => Some(Stood { lease: grant.lease.clone(), window, at: self.platform.window_place(window) }),
+            Pick::Display(_) => None,
+        };
         self.hold_what_the_platform_holds(thread);
         self.hold_what_the_controller_holds(thread);
         Ok(grant)
@@ -744,8 +747,9 @@ impl Live {
         self.platform.window_place(window)
     }
 
-    /// The window of the lease that is held was seen at another place than it was last seen at: it is told to the Thread that holds the lease, and to it alone, once for each move. The first place seen is
-    /// where the window is taken to have been, and a place that the platform cannot say (a window off the screen for a moment) is no move and changes nothing. A lease that no Thread holds any more is over, and what
+    /// The window of the lease that is held was seen at another place than it was last seen at: it is told to the Thread that holds the lease, and to it alone, once for each move. The place that was read when
+    /// the platform was armed (`lend`) is where the window is taken to have been, or the first place seen where the platform could not say it then, and a place that the platform cannot say (a window off the
+    /// screen for a moment) is no move and changes nothing. A lease that no Thread holds any more is over, and what
     /// was kept of its window goes with it. Nothing is asked of the controller, the agent or the platform's backend but the place, and no pause, mark or question is touched here.
     fn tell_window_moved(&self) {
         let Some((lease, window)) = self.stood.locked().as_ref().map(|stood| (stood.lease.clone(), stood.window)) else { return };

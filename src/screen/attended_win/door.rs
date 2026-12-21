@@ -17,18 +17,24 @@
 //!   it told, so that no second read is made between the look and the act and the frame that the host holds is the adapter's own.
 //! - Where the lease stands, for the host's `poll`: what the adapter said of its own lease in a refusal (held because the window left the front, ended because the program was
 //!   replaced) is the platform's `standing`. A window that is gone, or whose number another window has now, ends the lease at the poll with no request made (`watch`).
+//! - Where the lent window stands on the screen, for the same poll (`window_place`): the host tells its strip of a window that was moved or resized, so that what the strip drew for the
+//!   old place is taken off. Only the window of the lease that is armed is read, by the name that `arm` was given, and only while the adapter holds that lease at the generation that the
+//!   door holds for it; a window that is not that window any more, is not on a monitor, or cannot be placed says none. Reading it asks the adapter for no look and changes no hold, question
+//!   or yes, and it never waits for a request that is being served.
 //!
 //! The relay's `act` is the act of what was found, and the adapter acts only on what it showed: the door shows the element and acts on it at once. The person's yes for that act is
 //! the host's (its policy asks before the request is made, and the lease must have been lent to act), and a pause or a stop that comes between the two is the adapter's to honour,
 //! as it does.
 
 use super::backend::{Backend, Process};
+use super::geometry::{self, Geometry};
 use super::identity::{self, Identity};
+use super::revoke::State;
 use super::{ADAPTER, Adapter, handle, wire};
-use crate::screen::attended::{PausedBy, Picked, Platform, Standing};
+use crate::screen::attended::{PausedBy, Picked, Platform, Rect, Standing};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Map, Value, json};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, TryLockError};
 use std::time::Instant;
 
 /// Milliseconds since the first time that anyone asked, on the one steady clock of the program: the gate's time (`Boundary::now`) and the system's own (`system::System`) are this, so that a time
@@ -57,6 +63,13 @@ pub(super) trait Gate: Send + Sync {
         true
     }
 
+    /// Where the window that the lease `lease` was lent for (`window` is its name, `generation` the adapter's word for the lease) stands on the screen now, in the physical pixels of the virtual
+    /// screen that the adapter counts in, or none: the adapter does not hold that lease at that generation, the window is not that window now, is not on a monitor, or cannot be placed, or the
+    /// gate cannot say. Nothing is looked into and nothing is asked of any other window. It never waits for a request that is being served: it says none, and is asked again at the next poll.
+    fn place(&self, _lease: &str, _window: &str, _generation: &str) -> Option<Rect> {
+        None
+    }
+
     /// Milliseconds, never going back.
     fn now(&self) -> u64;
 }
@@ -80,6 +93,23 @@ impl<B: Backend> Adapter<B> {
     pub(super) fn is_there(&self, token: &str) -> bool {
         Identity::parse(token).is_ok_and(|named| identity::verify(&self.backend, &named, None).is_ok())
     }
+
+    /// Where the window that the lease `lease` was made for stands now (`Gate::place`): the one window that `window` names, in the physical pixels of the virtual screen, and only while this
+    /// adapter holds the lease (not ended) at `generation`. The window is asked after as it is before every look: the same handle, program, start and thread, a top-level window. A window that
+    /// is hidden, minimized or on another desktop is not on the screen, and neither is one that is on no monitor; nor is a place believed where the program does not count in the real pixels
+    /// of every monitor, the monitors cannot be, or the window's scale cannot be told (`geometry`). No other window is read, and no tree.
+    pub(super) fn place_of(&self, lease: &str, window: &str, generation: &str) -> Option<Rect> {
+        let binding = self.bindings.get(lease)?;
+        if binding.generation_word() != generation || matches!(binding.state, State::Revoked(_)) {
+            return None;
+        }
+        let live = identity::verify(&self.backend, &Identity::parse(window).ok()?, None).ok()?;
+        if !live.window.visible || live.window.minimized || live.window.cloaked || geometry::counted(&self.backend).is_err() {
+            return None;
+        }
+        let place = Geometry::of(&live.window, self.backend.monitors()).ok()?.window;
+        Some(Rect { x: f64::from(place.x), y: f64::from(place.y), w: f64::from(place.w), h: f64::from(place.h) })
+    }
 }
 
 /// The shipped gate: the boundary of the adapter, which has no backend until one is wired, so that no window can be named and nothing is served.
@@ -96,6 +126,16 @@ impl Gate for Boundary {
 
     fn is_there(&self, window: &str) -> bool {
         ADAPTER.locked().is_there(window)
+    }
+
+    fn place(&self, lease: &str, window: &str, generation: &str) -> Option<Rect> {
+        // A request that the adapter is serving holds it, and the host's poll does not wait for that: it is told none, and asks again at its next tick.
+        let adapter = match ADAPTER.try_lock() {
+            Ok(adapter) => adapter,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return None,
+        };
+        adapter.place_of(lease, window, generation)
     }
 
     fn now(&self) -> u64 {
@@ -574,6 +614,23 @@ impl<G: Gate> Platform for Door<G> {
     fn standing(&self) -> Standing {
         self.watch();
         self.inner.locked().standing
+    }
+
+    /// Where the window that is lent stands on the screen now, for the host's poll: the one window of the lease that is armed, whose number (as `pick` was given it) this is, and no other. A lease that
+    /// is not armed, one that ended or whose time is over, and a number that is not the lent window's say none, and so does a window that is not the one that was lent, the adapter's lease being at another
+    /// generation than the door holds, and a request that the adapter is serving. A lease that is held back says where its window is all the same: nothing is shown, done or handed back by asking.
+    fn window_place(&self, window: u32) -> Option<Rect> {
+        let (armed, standing) = {
+            let inner = self.inner.locked();
+            (inner.armed.clone(), inner.standing)
+        };
+        let armed = armed.filter(|_| standing != Standing::Revoked)?;
+        if self.gate.now() >= armed.until || Identity::parse(&armed.window).ok()?.hwnd != u64::from(window) {
+            return None;
+        }
+        let place = self.gate.place(&armed.lease, &armed.window, &armed.inside)?;
+        // What was read is for the lease that was armed when it was asked, and for no other: a lease that was let go of or replaced meanwhile is told nothing.
+        (self.inner.locked().epoch == armed.epoch).then_some(place)
     }
 }
 

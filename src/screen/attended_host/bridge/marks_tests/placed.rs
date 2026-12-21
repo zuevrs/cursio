@@ -159,6 +159,32 @@ fn a_window_that_something_else_moves_takes_its_ring_and_outline_off_at_the_next
 }
 
 #[test]
+fn a_window_that_moves_before_the_first_tick_of_a_share_takes_its_ring_and_outline_off_at_that_tick_where_the_platform_says_where_it_stands_only_once_armed() {
+    let scene = scene();
+    // The platform says nothing of a window that is only picked, and says where it stands once it is armed for the share: that is the place that the share began at, and no tick has come yet.
+    let machine = Arc::downgrade(&scene.open.machine);
+    *scene.open.machine.during_arm.locked() = Some(Arc::new(move || {
+        if let Some(machine) = machine.upgrade() {
+            *machine.place.locked() = Some(stood(0.0));
+        }
+    }));
+    scene.bridge.request(scene.share());
+    scene.bridge.heard(&pointed(THREAD, &save()));
+    scene.bridge.heard(&approval(THREAD, "a1", &save()));
+    let question = scene.strip.live().asking.expect("a question stands");
+    assert_eq!(scene.marking(), Some(ring(SAVE_AT, "Save")));
+
+    // Something moves the window as soon as the share is made and before any tick has come: the first tick finds it, takes off what was drawn for the place it had, and the question waits as it was.
+    *scene.open.machine.place.locked() = Some(stood(250.0));
+    scene.open.live.poll();
+    assert_eq!(scene.marking(), None, "the ring over the old place is off at the first tick");
+    let mut kept = question.clone();
+    kept.target.rect = ui::Rect::default();
+    assert_eq!(scene.strip.live().asking, Some(kept), "the question waits for the person, and its outline is off");
+    assert!(scene.open.live.controller().lease_of(THREAD).is_some(), "the lease goes on");
+}
+
+#[test]
 fn the_persons_hands_on_a_window_that_moves_hold_the_share_and_the_move_in_the_same_tick_changes_nothing_else() {
     let scene = scene();
     *scene.open.machine.place.locked() = Some(stood(0.0));

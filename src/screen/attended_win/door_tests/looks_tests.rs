@@ -4,7 +4,9 @@
 //! The list is the permission: what is not in it cannot be lent, the system's own number of a window is no window to the strip, a ticket names the window as it was when the list was made, and
 //! the person's taking the lease back tears the list up. The lease is for looking: a yes to work is refused where it is made, and the door refuses a press whatever it is asked.
 
+use super::super::fake_tests::WINDOW_AT;
 use super::super::platform::{LOOKS_ONLY, Looks, MOST_TICKETS, Offer, TICKET_MS};
+use super::place_tests::{MOVED, at, told_of_moves};
 use super::*;
 
 /// The fake Windows behind a gate that says whether the window of a lease is still there, as the shipped one does.
@@ -21,6 +23,10 @@ impl Gate for Watching {
 
     fn is_there(&self, window: &str) -> bool {
         self.0.adapter.locked().is_there(window)
+    }
+
+    fn place(&self, lease: &str, window: &str, generation: &str) -> Option<crate::screen::attended::Rect> {
+        self.0.place(lease, window, generation)
     }
 
     fn now(&self) -> u64 {
@@ -284,4 +290,46 @@ fn a_list_that_cannot_be_made_says_why_and_offers_nothing() {
     assert!(offer.unlisted.is_some_and(|why| why.contains("locked")), "the words of why are the system's");
     let refusal = looking.live.share(THREAD, 1, Authority::View, 60_000).expect_err("there is nothing to choose");
     assert!(refusal.reason.contains("not in the list"), "{}", refusal.reason);
+}
+
+#[test]
+fn a_lent_window_is_read_by_the_ticket_it_was_lent_by_and_by_no_other_number_and_its_moves_are_told() {
+    let looking = looking(World::new());
+    let (notes, mail) = (looking.ticket_of("Notes"), looking.ticket_of("Mail"));
+    looking.live.share(THREAD, notes, Authority::View, 60_000).expect("a window of the list is lent");
+    let moves = told_of_moves(&looking.live);
+    looking.live.poll();
+    assert_eq!(looking.looks.window_place(notes), Some(at(WINDOW_AT)));
+    // Another ticket of the list, one that nobody gave, and the system's own numbers are not the window that is lent: nothing is read for them.
+    for number in [mail, notes + 1000, WINDOW as u32, OTHER as u32, 0] {
+        assert_eq!(looking.looks.window_place(number), None, "{number:#x}");
+    }
+    looking.world.fake(|fake| fake.window_mut(WINDOW).rect = MOVED);
+    looking.live.poll();
+    assert_eq!(*moves.locked(), [(THREAD.to_string(), at(MOVED))]);
+    assert_eq!(looking.asked(), 1, "the one look that made the lease: no request was made to know where the window is");
+    looking.world.nothing_was_done();
+
+    // The person's taking the lease back tears the tickets up, and the window is no ticket's.
+    looking.live.take_back();
+    assert_eq!(looking.looks.window_place(notes), None);
+}
+
+#[test]
+fn the_window_that_was_lent_last_answers_to_its_own_ticket_and_the_one_that_it_took_the_place_of_answers_to_none() {
+    let looking = looking(World::new());
+    looking.world.fake(|fake| { fake.trees.insert(OTHER, Ok(super::super::fake_tests::mail_tree())); });
+    let (notes, mail) = (looking.ticket_of("Notes"), looking.ticket_of("Mail"));
+    looking.live.share(THREAD, notes, Authority::View, 60_000).expect("the first window is lent");
+    assert_eq!(looking.looks.window_place(notes), Some(at(WINDOW_AT)));
+
+    looking.live.share(THREAD, mail, Authority::View, 2 * TICKET_MS).expect("the second window takes its place");
+    let mail_at = looking.world.fake(|fake| fake.window_mut(OTHER).rect);
+    assert_eq!(looking.looks.window_place(notes), None, "the window that was let go of is not read");
+    assert_eq!(looking.looks.window_place(mail), Some(at(mail_at)));
+
+    // A ticket that is old is no reason to stop: the lease goes on while its window is the one that was lent, and the ticket's time is not the lease's.
+    looking.world.fake(|fake| fake.now += TICKET_MS + 1);
+    assert_eq!(looking.looks.window_place(mail), Some(at(mail_at)));
+    looking.world.nothing_was_done();
 }

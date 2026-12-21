@@ -12,12 +12,16 @@
 //!   reading is to ask the adapter, which asks for nothing that works a window.
 //!
 //! A lease ends by itself when its window does: `Door::standing` asks whether the window is still the one that was lent (`Door::watch`), at each of the host's polls.
+//!
+//! Where the lent window stands is asked at the same poll (`window_place`), so that the host's strip is told of a window that was moved or resized, and takes off what it drew for the old place.
+//! The number that is asked about is the ticket that the strip knows the window by, and only the window that was picked last answers to it (`Looks::last`): a ticket is for choosing, and a lease
+//! that outlives its ticket is still told when its window moves. What is read is the one window of the lease that is armed (`Door::window_place`), and no other.
 
 use super::backend::Backend;
 use super::door::{Boundary, Door, Gate};
 use super::offer::choices;
 use crate::screen::Window;
-use crate::screen::attended::{Picked, Platform, Standing};
+use crate::screen::attended::{Picked, Platform, Rect, Standing};
 use crate::unpoisoned::Locked as _;
 use serde_json::Value;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -52,11 +56,13 @@ pub(super) struct Looks<G: Gate> {
     door: Door<G>,
     table: Mutex<Vec<Offered>>,
     tickets: AtomicU32,
+    /// The ticket of the window that was picked last, and the system's number for it: what the poll asks the door about, when the lease that it was picked for has outlived the ticket's time.
+    last: Mutex<Option<(u32, u32)>>,
 }
 
 impl<G: Gate> Looks<G> {
     pub(super) fn new(gate: G) -> Self {
-        Looks { door: Door::new(gate), table: Mutex::new(Vec::new()), tickets: AtomicU32::new(0) }
+        Looks { door: Door::new(gate), table: Mutex::new(Vec::new()), tickets: AtomicU32::new(0), last: Mutex::new(None) }
     }
 
     /// The list: up to `most` windows of `backend`'s system that may be chosen, each as the strip is told of it, with a ticket for its number. `backend` is the one that the gate's adapter
@@ -83,9 +89,10 @@ impl<G: Gate> Looks<G> {
         Offer { windows, unlisted }
     }
 
-    /// The tickets are torn up: nothing that was offered can be chosen again.
+    /// The tickets are torn up: nothing that was offered can be chosen again, and no window is remembered as the one that was picked.
     fn tear_up(&self) {
         self.table.locked().clear();
+        *self.last.locked() = None;
     }
 }
 
@@ -109,6 +116,7 @@ impl<G: Gate> Platform for Looks<G> {
         if picked.window != token {
             return Err("that window was closed, or another window has its number now: open the list and choose again".to_string());
         }
+        *self.last.locked() = Some((window, hwnd));
         Ok(picked)
     }
 
@@ -134,6 +142,16 @@ impl<G: Gate> Platform for Looks<G> {
 
     fn standing(&self) -> Standing {
         self.door.standing()
+    }
+
+    /// Where the window that is lent stands now, by the ticket that it was lent by: the window that was picked last answers to its own ticket, and a ticket that was never given, or is another's,
+    /// or a number of the system's own is no window to ask about. The door says the rest: it reads the window of the lease that is armed, and no other.
+    fn window_place(&self, window: u32) -> Option<Rect> {
+        let (ticket, hwnd) = (*self.last.locked())?;
+        if ticket != window {
+            return None;
+        }
+        self.door.window_place(hwnd)
     }
 }
 

@@ -91,6 +91,8 @@ pub struct Machine {
     pub mark_left_beaten: Mutex<bool>,
     /// What `window_place` says: where the window stands on the screen, once a test says so. None, as on a platform that cannot say.
     pub place: Mutex<Option<Rect>>,
+    /// The lease that was armed at each `window_place` call, in order, and none where none was: where a window stands is asked after only once the platform is armed for the lease that lent it.
+    pub place_reads: Mutex<Vec<Option<String>>>,
     /// What `peek_display` says to a person who was warned: a refusal, as on a computer that lends no screen, until a test says that it lends some (`lends`).
     pub peeks: Mutex<Result<Peek, String>>,
     /// What `confirm_screen` says before it looks at what the yes is for.
@@ -129,6 +131,7 @@ impl Machine {
             mark_left: Mutex::new(None),
             mark_left_beaten: Mutex::new(false),
             place: Mutex::new(None),
+            place_reads: Mutex::new(Vec::new()),
             peeks: Mutex::new(Err("this computer does not lend a screen".to_string())),
             confirms: Mutex::new(Ok(())),
             shown: Mutex::new(None),
@@ -241,6 +244,8 @@ impl Platform for Machine {
     }
 
     fn window_place(&self, _window: u32) -> Option<Rect> {
+        let armed = self.armed.locked().as_ref().map(|(_, lease)| lease.clone());
+        self.place_reads.locked().push(armed);
         *self.place.locked()
     }
 

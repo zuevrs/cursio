@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 mod looks_tests;
 mod pause_tests;
+mod place_tests;
 mod replace_tests;
 mod seams;
 
@@ -98,6 +99,10 @@ impl Gate for Arc<World> {
         self.adapter.locked().named(window)
     }
 
+    fn place(&self, lease: &str, window: &str, generation: &str) -> Option<crate::screen::attended::Rect> {
+        self.adapter.locked().place_of(lease, window, generation)
+    }
+
     fn now(&self) -> u64 {
         self.fake(|fake| fake.now)
     }
@@ -149,6 +154,10 @@ impl Platform for Wire {
 
     fn standing(&self) -> Standing {
         self.door.standing()
+    }
+
+    fn window_place(&self, window: u32) -> Option<crate::screen::attended::Rect> {
+        self.door.window_place(window)
     }
 }
 
