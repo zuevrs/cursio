@@ -5,7 +5,7 @@
 //!
 //! The move is made by a helper, a second run of this program (`cursio uninstall --recycle-after PID FOLDER`), which the window starts before it quits. It waits for the window to have ended and
 //! for nothing else, looks at the folder again, moves it through `os_recycle` and says nothing, whatever comes of it: nobody is there to read what it would say, and a folder that could not be
-//! moved stays where it was. The helper is no script: no file is written for it.
+//! moved stays where it was. A try that did not end is followed by another, and the folder is looked at again before that one too (`is_still_alone`). The helper is no script: no file is written for it.
 
 use crate::os_recycle::Refused;
 use crate::win_install as install;
@@ -132,6 +132,13 @@ fn is_alone(folder: &Path) -> bool {
     matches!(leaving(Some(folder), &entries_in(folder)), Leaving::Folder(found) if found == folder)
 }
 
+/// Whether what stands in `folder` is, as the disk shows it now, still all Cursio's own and no link: the look that is made again before each try of the move after the first. It does not ask for the
+/// pointer and the launcher that `is_alone` asks for: the shell goes item by item where it cannot take a folder whole, so a try that was held may have taken them to the bin already, and what is left of an
+/// install is still the install's to finish. A folder that cannot be read is not seen, so it is not moved.
+fn is_still_alone(folder: &Path) -> bool {
+    folder.parent().is_some() && !is_a_link(folder) && std::fs::read_dir(folder).is_ok() && entries_in(folder).iter().all(is_ours)
+}
+
 /// Whether `uninstaller` is, as the disk shows it now, the uninstaller that the sheet showed (`leaving`): the one that Setup left in its folder, and not a link or a name that the folder does not hold.
 #[cfg(any(windows, test))]
 fn is_setups(uninstaller: &Path) -> bool {
@@ -199,7 +206,8 @@ const REAL: Pace = Pace { most: Duration::from_secs(90), step: Duration::from_mi
 /// What `cursio uninstall --recycle-after PID FOLDER` is: the helper of the last button of the zip's sheet. It waits until the program `PID` has ended, and then moves `FOLDER` to the Recycle
 /// Bin, if `FOLDER` is the folder of an install that holds nothing but Cursio's own (`leaving`): what it is asked for is what the sheet said, and no word on a command line may make it move any
 /// other folder. It prints nothing. The code that it ends with is for a test to read: 0 moved, 1 not moved, 2 not asked as it is, 3 not a folder of Cursio's alone (one that holds something else, is a link,
-/// or has a link in it that stands for a build), 4 the program did not end.
+/// or has a link in it that stands for a build; it is looked at again before each try after the first, and then what is left of an install that a held try began to move is Cursio's alone as well), 4 the
+/// program did not end.
 pub fn recycle_after(args: &[String]) -> i32 {
     recycle_with(args, &crate::os_process::exists, &move_to_bin, REAL)
 }
@@ -224,6 +232,10 @@ fn recycle_with(args: &[String], alive: &dyn Fn(crate::os_process::Pid) -> bool,
         return 3;
     }
     for attempt in 0..pace.tries {
+        // A try that did not end is followed by another after a pause, and what came into the folder in that pause is someone's own: it is looked at again before each try after the first.
+        if attempt > 0 && !is_still_alone(&folder) {
+            return 3;
+        }
         match mover(&folder) {
             Ok(()) => return 0,
             // The person answered No to the question that the shell asks: it is not put to them again as often as there are tries.

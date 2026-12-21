@@ -269,6 +269,47 @@ fn a_move_that_fails_is_tried_again_and_a_folder_that_cannot_be_moved_is_left_wh
 }
 
 #[test]
+fn a_file_that_comes_into_the_folder_after_a_try_that_was_held_is_not_moved_by_the_next_try() {
+    let scratch = Scratch::new("pc-helper-late-after-try");
+    let folder = zip_folder(&scratch);
+    let tries = Cell::new(0);
+    // The first try is held by another program for a moment, and in that moment the person puts a file of their own into the folder: a second try would take it to the bin with the rest.
+    let held = |_: &Path| -> Result<(), Refused> {
+        tries.set(tries.get() + 1);
+        assert_eq!(tries.get(), 1, "a folder that a file of someone's own came into was tried again");
+        std::fs::write(folder.join("holiday.jpg"), "x").unwrap();
+        Err(Refused::Stopped("held by another program".to_string()))
+    };
+    assert!(quick().tries > 1, "a pace that tries again, or the test says nothing");
+    assert_eq!(recycle_with(&asked("1", &folder), &|_: Pid| false, &held, quick()), 3);
+    assert_eq!(tries.get(), 1, "one try, and no other");
+    assert!(folder.is_dir() && folder.join("holiday.jpg").is_file() && folder.join("current").is_file(), "the folder and what is in it stay where they were");
+}
+
+#[test]
+fn a_try_that_moved_part_of_the_folder_is_finished_by_the_next_and_not_given_up() {
+    let scratch = Scratch::new("pc-helper-part-moved");
+    let folder = zip_folder(&scratch);
+    let tries = Cell::new(0);
+    // The shell goes item by item where it cannot take a folder whole: the first try has taken the pointer and the launcher to the bin and is held by the program in the build. What stands there is
+    // still Cursio's own, though a pointer and a launcher no longer stand beside the build, so the next try finishes the move.
+    let part = |what: &Path| -> Result<(), Refused> {
+        tries.set(tries.get() + 1);
+        if tries.get() > 1 {
+            return Ok(());
+        }
+        for file in ["cursio.cmd", "current"] {
+            std::fs::remove_file(what.join(file)).unwrap();
+        }
+        Err(Refused::Stopped("held by another program".to_string()))
+    };
+    assert_eq!(recycle_with(&asked("1", &folder), &|_: Pid| false, &part, quick()), 0);
+    assert_eq!(tries.get(), 2, "the second try was made");
+    assert!(!is_alone(&folder), "what is left has no pointer and no launcher, which the look before the first try asks for");
+    assert!(is_still_alone(&folder), "and the look before a later try does not");
+}
+
+#[test]
 fn a_no_to_the_question_of_the_shell_is_not_asked_again() {
     // The shell asks before it deletes for good a folder that is too big for the bin; the person says No. The helper that asked again would put the same question to them, as often as it has tries.
     let scratch = Scratch::new("pc-helper-declined");

@@ -416,7 +416,8 @@ pub enum Login {
     /// Registered, and macOS waits for the person to allow it in System Settings.
     #[cfg(any(feature = "gui", test))]
     WaitingForApproval,
-    /// The system does not say (Cursio is not run from an app in Applications).
+    /// The system does not say: a Mac, for a Cursio that is not run from an app in Applications; a PC, where Windows would not say what is there, or for a Cursio that runs from the folder of a build and
+    /// has no launcher beside it to tell an entry of its own by (`login_cannot_be_told`).
     #[cfg(any(feature = "gui", test))]
     CannotTell,
     /// There is a login item, and it starts something else than this install: another install of Cursio on the same PC, or an entry that this one cannot read as its own. It is not this
@@ -697,15 +698,32 @@ fn take_the_links(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, Str
     Ok(if left.is_empty() { Told::Done } else { Told::Skipped })
 }
 
+/// Where a person switches Open Cursio at login off on a Mac when the command could not.
+#[cfg(any(feature = "gui", test))]
+const SWITCH_OFF_ON_A_MAC: &str = "switch it off in System Settings, General, Login Items";
+
 /// Where a person switches Open Cursio at login off when the command could not.
 #[cfg(any(feature = "gui", test))]
-const SWITCH_OFF_BY_HAND: &str = if cfg!(windows) { "switch it off in Cursio's Settings, General" } else { "switch it off in System Settings, General, Login Items" };
+const SWITCH_OFF_BY_HAND: &str = if cfg!(windows) { "switch it off in Cursio's Settings, General" } else { SWITCH_OFF_ON_A_MAC };
 
 /// What is said of a login item that starts something else than this install: a Remove of this install leaves it, so it is said in the words of what stands and not of what would be done, and
 /// the same line serves the plan and the run. The switch of Settings turns off whatever the item starts, so the person who wants it off has the same way as for one that could not be read.
 #[cfg(any(feature = "gui", test))]
 fn login_is_anothers() -> String {
     format!("Open Cursio at login starts something other than this install of Cursio (another install, perhaps), so it is left as it is. If you want it off, {SWITCH_OFF_BY_HAND}.")
+}
+
+/// What is said of a login item that cannot be read, in the words of the system that is `windows` or is not, so that one test says both. A Mac says nothing of a Cursio that does not run from an app in
+/// Applications. A PC may be refused when the entry is read, and a Cursio that runs from the folder of a build has no launcher beside it to tell an entry of its own by: the switch in its own Settings stands
+/// off for it, so a person is not sent there but to the list that Windows keeps of what starts when they sign in, which shows the entry whichever install wrote it.
+#[cfg(any(feature = "gui", test))]
+fn login_cannot_be_told(windows: bool) -> String {
+    let (why, off) = if windows {
+        ("Windows did not say what starts when you sign in, or this copy of Cursio runs from the folder of a build and has no entry of its own", "switch it off in Windows Settings, under Apps, Startup")
+    } else {
+        ("a Mac says nothing of a Cursio that does not run from an app in Applications", SWITCH_OFF_ON_A_MAC)
+    };
+    format!("Cursio cannot tell whether Open Cursio at login is on here ({why}). If it is, {off}.")
 }
 
 fn the_login_item(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, String> {
@@ -728,7 +746,7 @@ fn the_login_item(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, Str
         }
         #[cfg(any(feature = "gui", test))]
         Login::CannotTell => {
-            let _ = writeln!(out, "Cursio cannot tell whether Open Cursio at login is on here (a Mac says nothing of a Cursio that does not run from an app in Applications). If it is, {SWITCH_OFF_BY_HAND}.");
+            let _ = writeln!(out, "{}", login_cannot_be_told(cfg!(windows)));
             Ok(Told::Skipped)
         }
         #[cfg(any(feature = "gui", test))]

@@ -319,6 +319,37 @@ fn a_login_item_that_is_this_installs_is_switched_off_and_a_plan_says_it_would_b
 }
 
 #[test]
+fn a_login_item_that_cannot_be_read_is_left_and_the_line_names_the_place_of_the_system_that_runs_it() {
+    // Each system's words, so that a test on either asks for both: a PC is not sent to the System Settings of a Mac, nor to a switch of Cursio's own that stands off for a copy with no launcher, and a Mac is
+    // not sent to the list of Windows.
+    let pc = login_cannot_be_told(true);
+    assert!(pc.contains("Windows Settings, under Apps, Startup"), "{pc}");
+    for of_a_mac in ["Mac", "Applications", "System Settings", "Login Items", "Cursio's Settings"] {
+        assert!(!pc.contains(of_a_mac), "a PC is told of `{of_a_mac}`: {pc}");
+    }
+    let mac = login_cannot_be_told(false);
+    assert!(mac.contains("a Mac says nothing") && mac.ends_with("switch it off in System Settings, General, Login Items."), "{mac}");
+    assert!(!mac.contains("Windows"), "{mac}");
+    // The step says the words of the system that runs it: as the window ticks it, and as the command line says it as a plan and for real. It is left to the person and is no failure, and nothing is
+    // asked to be switched off: what cannot be read is not known to be this install's.
+    let at = step_of("Settings, General");
+    let here = login_cannot_be_told(cfg!(windows));
+    let host = host();
+    let stand = Stand::with_login(Login::CannotTell, Login::Off);
+    let ran = Runner::new(&host, &stand).step(at, &[]);
+    assert_eq!(ran.came, Came::Skipped, "{ran:?}");
+    assert_eq!(ran.lines, [here.clone()], "{ran:?}");
+    assert_eq!(stand.events(), ["login read"], "no call was made to switch it off");
+    for dry in [true, false] {
+        let stand = Stand::with_login(Login::CannotTell, Login::Off);
+        let (said, failed) = said_by(&stand, at, dry);
+        assert_eq!(failed, 0, "dry {dry}: {said}");
+        assert!(said.contains(&here), "dry {dry}: {said}");
+        assert_eq!(stand.events(), ["login read"], "dry {dry}: nothing was asked to be switched off");
+    }
+}
+
+#[test]
 fn a_safe_start_has_no_session_server_of_its_own_and_leaves_the_servers_of_the_person_to_them_without_saying_that_none_runs() {
     let at = step_of("cursio --kill-server");
     // The folder of a safe start is an empty one: whatever the stand-in says of a server there, the step does not take it for the person's own. It ends none, says what the person can do, and is no failure.
