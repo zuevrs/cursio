@@ -670,7 +670,7 @@ previous-pane = ["alt-n"]
             "windows",
         );
         let mut preview = Preview::build(&doc, Some(THIS_PC), None).expect("builds");
-        // The rows of the first look: one of the two for Alt+Shift+Y is given it, and the other says so; Show agents only says whose key it wants.
+        // The rows of the first look: neither of the two for Alt+Shift+Y is given it, and each says so; Show agents only says whose key it wants.
         assert!(preview.part_is_ticked(Section::Keys));
         preview.set_section(Section::Keys, false);
         assert!(!preview.part_is_ticked(Section::Keys), "nothing is ticked");

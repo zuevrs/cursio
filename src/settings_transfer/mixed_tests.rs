@@ -278,23 +278,26 @@ fn a_key_that_another_row_lets_go_of_is_free_until_that_row_is_unticked() {
 }
 
 #[test]
-fn two_new_bindings_for_one_key_leave_one_of_them_and_the_other_says_who_has_it() {
+fn two_new_bindings_for_one_key_leave_neither_of_them_and_each_says_who_else_wants_it() {
     as_a_pc(|| {
         let doc = doc_text("[keys]\nsplit-right = [\"alt-shift-y\"]\nsplit-down = [\"alt-shift-y\"]\n", "windows");
         let mut preview = Preview::build(&doc, None, None).expect("builds");
-        assert_eq!(preview.ticked(), 1, "{:?}", preview.rows.iter().map(|row| (&row.title, row.ticked, &row.meets)).collect::<Vec<_>>());
         let (right, down) = (index_of(&preview, "split-right"), index_of(&preview, "split-down"));
-        let (kept, lost) = if preview.rows[right].ticked { (right, down) } else { (down, right) };
-        assert!(preview.rows[kept].meets.is_empty());
-        assert_eq!(preview.rows[lost].meets, [preview.rows[kept].title.as_str()]);
+        assert_eq!(preview.ticked(), 0, "{:?}", preview.rows.iter().map(|row| (&row.title, row.ticked, &row.meets)).collect::<Vec<_>>());
+        assert_eq!(preview.rows[right].meets, [preview.rows[down].title.as_str()]);
+        assert_eq!(preview.rows[down].meets, [preview.rows[right].title.as_str()]);
+        assert!(keys_written(&preview, "split-right").is_none() && keys_written(&preview, "split-down").is_none(), "a key that is no one's yet is not written");
 
-        // A tick on the one that lost is not given while the other has the key; when the other lets go, it is the other that is told.
-        preview.toggle(lost);
-        assert!(!preview.rows[lost].ticked && preview.rows[kept].ticked);
-        preview.toggle(kept);
-        preview.toggle(lost);
-        assert!(preview.rows[lost].ticked && !preview.rows[kept].ticked);
-        assert_eq!(preview.rows[kept].meets, [preview.rows[lost].title.as_str()]);
+        // A tick on one of them gives it the key, and the other says so; a tick on the other is not given while the first has the key, and when the first lets go, it is the first that is told.
+        preview.toggle(right);
+        assert!(preview.rows[right].ticked && !preview.rows[down].ticked);
+        assert_eq!(preview.rows[down].meets, [preview.rows[right].title.as_str()]);
+        preview.toggle(down);
+        assert!(!preview.rows[down].ticked && preview.rows[right].ticked);
+        preview.toggle(right);
+        preview.toggle(down);
+        assert!(preview.rows[down].ticked && !preview.rows[right].ticked);
+        assert_eq!(preview.rows[right].meets, [preview.rows[down].title.as_str()]);
         let written: Vec<Vec<Chord>> = ["split-right", "split-down"].iter().filter_map(|id| keys_written(&preview, id)).collect();
         assert_eq!(written, [keys(&["alt-shift-y"])], "the key is written for one command only");
     });

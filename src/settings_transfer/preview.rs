@@ -4,8 +4,8 @@
 //!
 //! A row that changes nothing is not a row; it is counted. A row that cannot be applied here has no tick and says why. A row that can is ticked unless the person has reason to look at it first: a key that
 //! comes over by changing Command for Control or the other way (the file never does that for them, so it is theirs to tick), and a setting that points at a font this computer does not have. A tick that would
-//! give a key to a command while another has it is not given: the commands that have the key now, in this computer's file and in the rows that are ticked, are named instead. A press that ticks a whole part
-//! does not choose between two rows that want one key: neither is ticked, each names the other as a row names a command that has its key, and the person ticks the one they mean.
+//! give a key to a command while another has it is not given: the commands that have the key now, in this computer's file and in the rows that are ticked, are named instead. Two rows that want one key are
+//! not chosen between, at the first look or by a press that ticks a whole part: neither is ticked, each names the other as a row names a command that has its key, and the person ticks the one they mean.
 //!
 //! Nothing here reads or writes a file. The caller gives the text of this computer's `config.toml` as it is, and `apply.rs` later checks that it still is.
 
@@ -99,8 +99,16 @@ impl Preview {
         for entry in &doc.keys {
             preview.add_keys(entry.id, &entry.chords);
         }
-        preview.refresh();
+        preview.settle_the_first_look();
         Ok(preview)
+    }
+
+    /// The rows of keys that come ticked are settled as a press on the whole part settles its rows, so that the first look and the press say the same of two rows that want one key: neither is ticked, each
+    /// names the other, and the place of a row does not give the key to one of them. A row that comes without a tick, for a key that only comes by changing the modifier or for a font, is not one of them.
+    fn settle_the_first_look(&mut self) {
+        let offered: Vec<usize> = (0..self.rows.len()).filter(|&at| matches!(self.rows[at].what, What::Keys { .. }) && self.rows[at].ticked).collect();
+        self.untick_the_rows_that_meet(offered);
+        self.refresh();
     }
 
     pub fn base(&self) -> &str {
@@ -309,16 +317,21 @@ impl Preview {
             .collect()
     }
 
-    /// Ticks the rows of `section` that have no tick and can have one, then takes the tick back from the rows that meet a key. A row that meets the same command whether the rows of this press are ticked or
-    /// not (a key of this computer's file or of a row that was ticked before, a Send key) can never be ticked, and goes first with every other such row; the rows that were only in its way stay ticked.
-    /// When there is no such row, the rows that meet are in each other's way and go together, so that the place of a row does not decide which of two gets the key; each of them is left with the commands of the
-    /// rows that it was in the way of, and says them (`refresh`).
+    /// Ticks the rows of `section` that have no tick and can have one, then takes the tick back from the rows that meet a key (`untick_the_rows_that_meet`). A row that was ticked before stays ticked.
     fn tick_the_rows_that_meet_nothing(&mut self, section: Section) {
-        let mut offered: Vec<usize> = (0..self.rows.len()).filter(|&at| self.rows[at].section == section && !self.rows[at].ticked && self.rows[at].can_tick()).collect();
+        let offered: Vec<usize> = (0..self.rows.len()).filter(|&at| self.rows[at].section == section && !self.rows[at].ticked && self.rows[at].can_tick()).collect();
         for &at in &offered {
             self.release(at);
             self.rows[at].ticked = true;
         }
+        self.untick_the_rows_that_meet(offered);
+    }
+
+    /// Takes the tick back from the rows of `offered`, all of which are ticked, that meet a key. A row that meets the same command whether the rows of `offered` are ticked or not (a key of this computer's
+    /// file or of a row that was ticked before, a Send key) can never be ticked, and goes first with every other such row; the rows that were only in its way stay ticked. When there is no such row, the rows
+    /// that meet are in each other's way and go together, so that the place of a row does not decide which of two gets the key; each of them is left with the commands of the rows that it was in the way of,
+    /// and says them (`refresh`).
+    fn untick_the_rows_that_meet(&mut self, mut offered: Vec<usize>) {
         loop {
             let met: Vec<(usize, Vec<String>)> = offered.iter().map(|&at| (at, self.meets_of(at))).filter(|(_, meets)| !meets.is_empty()).collect();
             if met.is_empty() {

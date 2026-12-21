@@ -190,17 +190,84 @@ fn two_commands_may_swap_their_keys_and_two_may_not_want_the_same_one() {
     let both = doc_text("[keys]\nfind-next = [\"primary-alt-l\"]\ngo-back = [\"primary-alt-l\"]\n", "mac");
     let mut preview = Preview::build(&both, None, None).unwrap();
     let state = |preview: &Preview| (row(preview, "Find next").ticked, row(preview, "Back").ticked, row(preview, "Find next").meets.clone(), row(preview, "Back").meets.clone());
-    // The one that comes later in the file is given the key; the one before it says who has it.
-    assert_eq!(state(&preview), (false, true, vec!["Back".to_string()], vec![]));
+    // Neither is given the key at the first look, as neither is by a press on the whole part: each says who else wants it, and the place of a row in the file or in the window decides nothing.
+    assert_eq!(state(&preview), (false, false, vec!["Back".to_string()], vec!["Find next".to_string()]));
+    assert_eq!(preview.ticked(), 0);
+    assert!(preview.changes().is_empty(), "a key that is no one's yet is not written");
     let find_next = preview.rows.iter().position(|row| row.title == "Find next").unwrap();
-    preview.toggle(find_next);
-    assert!(!preview.rows[find_next].ticked, "the key is taken: the tick is not given");
     let back = preview.rows.iter().position(|row| row.title == "Back").unwrap();
-    preview.toggle(back);
-    assert!(!preview.rows[back].ticked);
+    // The person gives the key to one of them: it is theirs, and the other says so.
     preview.toggle(find_next);
-    assert!(preview.rows[find_next].ticked && preview.rows[find_next].meets.is_empty(), "once the other lets go, the key is free");
-    assert!(!preview.rows[back].ticked && preview.rows[back].meets == ["Find next"]);
+    assert_eq!(state(&preview), (true, false, vec![], vec!["Find next".to_string()]));
+    preview.toggle(back);
+    assert!(!preview.rows[back].ticked, "the key is taken: the tick is not given");
+    // The key is free again when the one that has it lets go, and then it is the person's to give to the other.
+    preview.toggle(find_next);
+    assert_eq!(state(&preview), (false, false, vec![], vec![]));
+    preview.toggle(back);
+    assert!(preview.rows[back].ticked && preview.rows[back].meets.is_empty(), "once the other lets go, the key is free");
+    assert!(!preview.rows[find_next].ticked && preview.rows[find_next].meets == ["Back"]);
+}
+
+/// What each row says of itself at a look: its title, whether it is ticked, and the commands that are in its way.
+fn looks(preview: &Preview) -> Vec<(String, bool, Vec<String>)> {
+    preview.rows.iter().map(|row| (row.title.clone(), row.ticked, row.meets.clone())).collect()
+}
+
+#[test]
+fn the_first_look_says_of_two_rows_for_one_key_what_a_press_on_the_part_says() {
+    as_a_pc(|| {
+        // Every file is a Windows file on a PC, so no key comes by changing a modifier and every row comes ticked until it meets a key.
+        let cases = [
+            // Two commands on one key, and a third on a key of its own.
+            ("[keys]\nsplit-right = [\"alt-shift-y\"]\nsplit-down = [\"alt-shift-y\"]\nnext-pane = [\"alt-m\"]\n", None),
+            // Command and Control are one key on a PC.
+            ("[keys]\nnext-tab = [\"primary-shift-y\"]\nprevious-tab = [\"control-shift-y\"]\n", None),
+            // Two commands on a key that this computer's file has for a third.
+            ("[keys]\nsplit-right = [\"alt-j\"]\ntoggle-activity = [\"alt-j\"]\n", Some("[keys]\ntab-2 = [\"alt-j\"]\n")),
+            // Two commands that swap their keys are in no one's way.
+            ("[keys]\nnext-pane = [\"alt-k\"]\ntoggle-activity = [\"alt-j\"]\n", Some("[keys]\nnext-pane = [\"alt-j\"]\n")),
+        ];
+        let split = cases[0].0;
+        for (file, dest) in cases {
+            let opening = Preview::build(&doc_text(file, "windows"), dest, None).expect("builds");
+            let mut pressed = opening.clone();
+            pressed.set_section(Section::Keys, true);
+            assert_eq!(looks(&pressed), looks(&opening), "a press on the part changes nothing of the first look: {file}");
+            let mut cleared = opening.clone();
+            cleared.set_section(Section::Keys, false);
+            cleared.set_section(Section::Keys, true);
+            assert_eq!(looks(&cleared), looks(&opening), "and clearing the part before the press makes no difference: {file}");
+        }
+
+        let opening = Preview::build(&doc_text(split, "windows"), None, None).expect("builds");
+        let expected: [(&str, bool, &[&str]); 3] = [("Next pane", true, &[]), ("Split right", false, &["Split down"]), ("Split down", false, &["Split right"])];
+        for (title, ticked, meets) in expected {
+            let found = row(&opening, title);
+            assert_eq!(found.ticked, ticked, "{title}");
+            assert_eq!(found.meets, meets, "{title}");
+        }
+        assert_eq!(opening.changes().len(), 1, "only the row that meets nothing is written");
+    });
+}
+
+#[test]
+fn a_key_that_the_person_gave_to_one_of_two_rows_stays_theirs_when_the_part_is_pressed() {
+    as_a_pc(|| {
+        let doc = doc_text("[keys]\nsplit-right = [\"alt-shift-y\"]\nsplit-down = [\"alt-shift-y\"]\n", "windows");
+        for (mine, other, id) in [("Split right", "Split down", "split-right"), ("Split down", "Split right", "split-down")] {
+            let mut preview = Preview::build(&doc, None, None).expect("builds");
+            assert_eq!(preview.ticked(), 0, "the first look gives the key to neither of them");
+            let at = preview.rows.iter().position(|row| row.title == mine).unwrap();
+            preview.toggle(at);
+            preview.set_section(Section::Keys, true);
+            assert!(row(&preview, mine).ticked && row(&preview, mine).meets.is_empty(), "{mine}: the tick of the person stays after a press on the part");
+            assert!(!row(&preview, other).ticked && row(&preview, other).meets == [mine], "{other}: the key is not given to it in its place");
+            let said = format!("{:?}", preview.changes());
+            assert_eq!(preview.changes().len(), 1, "{said}");
+            assert!(said.contains(id), "the key is written for the row that the person ticked: {said}");
+        }
+    });
 }
 
 #[test]
