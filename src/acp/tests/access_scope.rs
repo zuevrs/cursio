@@ -30,6 +30,8 @@ mod fork_access;
 mod made_again;
 // What a session that is made again and lists no access at all holds back, and what lets it go, is in `access_scope/absent_profile.rs`.
 mod absent_profile;
+// What a Thread had is found again for a folder that Windows spells in more than one way, with a space and other letters in its name, is in `access_scope/windows_folders.rs`.
+mod windows_folders;
 
 /// A permission profile of the person's config as the adapter lists it: the value that it is picked by, its name and its line.
 type Profile = (&'static str, &'static str, &'static str);

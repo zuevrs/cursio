@@ -129,9 +129,21 @@ fn line_of(choice: &chat::Choose) -> String {
     crate::graphemes::head(choice.note.trim(), MOST_WORDS).to_string()
 }
 
-/// Where the record of the access of a session is kept in the state folder `home`: by the folder and the session.
+/// Where the record of the access of a session is kept in the state folder `home`: by the place of the folder and the session. The place is the folder as the system names it (`os_fs::place_text`): on Windows
+/// `C:\Users\Анна\проект`, `c:/users/анна/проект/` and `\\?\C:\Users\Анна\проект` are one folder, and a Thread that goes back to its session in the folder spelled otherwise than it was left in is the same
+/// Thread, held to what it had there. Found by the spelling alone, it would be taken for a new Thread, and would take whatever access its agent gave it. On a Unix the place is the folder as it is written. The
+/// messages that wait are the other way (`Engine::queue_key`): a message that is kept for a folder goes only to the folder that it was said in, as it was spelled, and a record of access never sends anything.
 fn scope_file(home: &Path, cwd: &Path, session: &str) -> PathBuf {
-    let key = format!("scope-session:{}:{session}", cwd.display());
+    scope_file_keyed(home, &format!("scope-session:{}:{session}", crate::os_fs::place_text(cwd)))
+}
+
+/// Where a record was kept before the place of the folder was the key: by the folder as it was spelled (`scope_file` where a system has one spelling). It is read, so that a Thread that was left under an
+/// earlier build is held to what it had, and never written again.
+fn spelled_file(home: &Path, cwd: &Path, session: &str) -> PathBuf {
+    scope_file_keyed(home, &format!("scope-session:{}:{session}", cwd.display()))
+}
+
+fn scope_file_keyed(home: &Path, key: &str) -> PathBuf {
     home.join("scopes").join(format!("{:016x}.scope.json", crate::scrollsave::checksum(key.as_bytes())))
 }
 
@@ -142,10 +154,16 @@ fn read_scope(path: &Path, agent: &str) -> Option<Scope> {
     (record.agent == agent && !record.value.is_empty()).then_some(record)
 }
 
+/// The record that `agent` kept for the session `session` in the folder `cwd`: the one under the place of the folder, else the one that an earlier build kept under the folder as it was spelled.
+fn read_kept(home: &Path, cwd: &Path, session: &str, agent: &str) -> Option<Scope> {
+    let (place, spelled) = (scope_file(home, cwd, session), spelled_file(home, cwd, session));
+    read_scope(&place, agent).or_else(|| if spelled == place { None } else { read_scope(&spelled, agent) })
+}
+
 /// What `agent` last said the access of the session `session` was, in the folder `cwd`: the id of the value of its `mode` setting, as the engine of that Thread kept it in the state folder `home`. It is
 /// what the Thread had, and the only word of it: the chip of a window shows also a pick that the agent never answered, or took back, or answered late. None where nothing was kept.
 pub(crate) fn kept_access_in(home: &Path, cwd: &Path, session: &str, agent: &str) -> Option<String> {
-    read_scope(&scope_file(home, cwd, session), agent).map(|record| record.value)
+    read_kept(home, cwd, session, agent).map(|record| record.value)
 }
 
 /// `kept_access_in` in the state folder of this computer: what a window asks before it gives a Thread that goes on from another the access that the other had.
@@ -169,15 +187,21 @@ fn spelled(folder: &Path) -> Vec<PathBuf> {
 /// folder (`Continue in project`) is a program that is begun there for the session, and it looks for what the Thread had under the folder that it works in. It is judged by it as a session that is gone back to is.
 /// True where the record was there and is kept under the new folder; nothing is copied where `agent` kept none for the session in `from`, and a record that was kept under `to` already is written over.
 pub(crate) fn carry_access_in(home: &Path, from: &Path, to: &Path, session: &str, agent: &str) -> bool {
-    let Some(record) = spelled(from).iter().find_map(|folder| read_scope(&scope_file(home, folder, session), agent)) else { return false };
+    let Some(record) = spelled(from).iter().find_map(|folder| read_kept(home, folder, session, agent)) else { return false };
     let Ok(bytes) = serde_json::to_vec(&record) else { return false };
     let mut kept = false;
+    let mut written: Vec<PathBuf> = Vec::new();
     for folder in spelled(to) {
         let path = scope_file(home, &folder, session);
+        // Two spellings of a folder that are one place (Windows) are one file.
+        if written.contains(&path) {
+            continue;
+        }
         // Written on the window's own thread, which does not wait for the disk: a record that a power cut leaves empty is no record, and the Thread is then judged by nothing, as it was.
         if crate::atomic_file::write_quick(&path, &bytes, crate::atomic_file::Mode::Exact(0o600)).is_ok() {
             kept = true;
         }
+        written.push(path);
     }
     if let Some(folder) = scope_file(home, to, session).parent() {
         prune(folder);
@@ -524,7 +548,7 @@ impl Engine {
 
     /// What the access of the session `session` was when it was last said, kept on disk: none where nothing was kept, where it cannot be read, or where another agent said it.
     fn scope_read(&self, session: &str) -> Option<Scope> {
-        read_scope(&self.scope_path(session), &self.who)
+        read_kept(&self.queue_home(), &self.opts.cwd, session, &self.who)
     }
 
     /// What the agent last said of the access is kept under the session, once for each value. A record that cannot be written is the Thread's loss only: what comes of it is that a Thread

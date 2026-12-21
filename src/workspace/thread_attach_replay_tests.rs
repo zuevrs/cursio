@@ -240,9 +240,9 @@ fn terminal_of_pane(scene: &Scene, pane: PaneId, cx: &gpui_kit::App) -> Entity<T
 }
 
 /// What the agent last said the access of a session was in `folder`, as its engine keeps it in the state folder (`acp::kept_access` reads it back): written by hand, for no agent runs in a window
-/// test. The name of the file is the engine's (`scope_file`: the folder and the session), so a test that finds nothing under it says that this has to follow.
+/// test. The name of the file is the engine's (`scope_file`: the place of the folder and the session), so a test that finds nothing under it says that this has to follow.
 fn keeps_access(folder: &Path, session: &str, agent: &str, value: &str) {
-    let key = format!("scope-session:{}:{session}", folder.display());
+    let key = format!("scope-session:{}:{session}", crate::os_fs::place_text(folder));
     let file = crate::config::data_dir().join("scopes").join(format!("{:016x}.scope.json", crate::scrollsave::checksum(key.as_bytes())));
     std::fs::create_dir_all(file.parent().expect("a folder of records")).expect("the folder of records is made");
     std::fs::write(file, serde_json::json!({ "agent": agent, "value": value, "name": value, "words": "" }).to_string()).expect("the record is written");
