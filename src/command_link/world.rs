@@ -249,9 +249,16 @@ impl World {
         super::install(&self.know(), &*self.disk)
     }
 
-    /// Takes the links away. A refusal says how many links it took away all the same (`command_link::Refused`).
+    /// Takes the links of this install away: a link that another install keeps its command in, or that this copy cannot tell the owner of, is left where it is, and the refusal says so (`command_link::owned`).
+    /// A refusal says how many links it took away all the same (`command_link::Refused`). What stands at each name is read when this runs, so a second press looks again.
     pub fn remove(&self) -> Result<Vec<PathBuf>, super::Refused> {
-        super::remove_some(&self.know(), &*self.disk)
+        super::owned::remove_own(&self.know(), &*self.disk)
+    }
+
+    /// A Mac of a test's own making: what is known of it, and its disk. It is where a test puts a link that another install made.
+    #[cfg(test)]
+    pub fn of(gathered: Gathered, disk: MemoryDisk) -> World {
+        World { gathered, disk: Box::new(disk), running: None, windows: None }
     }
 
     /// The command for the person to run for the link, where this app has one to link, or, for a copy that stands outside Applications in an

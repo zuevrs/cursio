@@ -100,3 +100,45 @@ fn a_server_that_this_command_runs_in_is_not_said_to_end_and_a_trouble_is_not_a_
     stand.server = Server::Troubled("it does not answer".to_string());
     assert_eq!(ahead(&host, &stand).server, Server::Troubled("it does not answer".to_string()));
 }
+
+/// The program of the Cursio app `app` in the Applications folder of the home of the test, where a second install of Cursio keeps its own.
+fn program_of(host: &Host, app: &str) -> PathBuf {
+    host.home().join("Applications").join(app).join("Contents").join("MacOS").join("cursio")
+}
+
+#[test]
+fn a_link_that_another_install_made_over_the_name_after_the_sheet_was_read_is_not_said_to_go_and_is_left_by_the_press() {
+    let (_scratch, host, link) = world("uninstall-ahead-another");
+    let stand = Stand::new(&link);
+    assert_eq!(ahead(&host, &stand).links, ["~/.local/bin/cursio"], "the sheet says that the link would be taken away");
+    // While the sheet is up, another install of Cursio is set up and makes its own link over the name: it is Cursio's, and it is not this install's.
+    let other = program_of(&host, "Cursio Beta.app");
+    std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+    crate::testkit::stage::executable(&other, "#!/bin/sh\nexit 0\n");
+    std::fs::remove_file(&link).unwrap();
+    crate::os_fs::symlink(&other, &link).unwrap();
+    // A sheet that is read now does not offer the link of another install to go: it says under the step that the link stays, and why.
+    let said = ahead(&host, &stand).links;
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("another install of Cursio") && said[0].contains("~/.local/bin/cursio") && !said[0].starts_with("~/.local/bin/cursio"), "{said:?}");
+    let ran = Runner::new(&host, &stand).step(LINK_AT, &[]);
+    assert_eq!(ran.came, Came::Skipped, "a link that is left is left to the person: {ran:?}");
+    assert_eq!(ran.lines.last(), Some(&said[0]), "the press ends the step with the line that the sheet showed: {ran:?}");
+    assert_eq!(std::fs::read_link(&link).unwrap(), other, "the link of the other install is as it was");
+    assert_eq!(first_run::read(&host.data), None, "nothing was taken away, so no mark of a removal is kept");
+    assert!(stand.events.borrow().is_empty(), "nothing that changes was asked of the machine: {:?}", stand.events.borrow());
+}
+
+#[test]
+fn a_link_to_a_cursio_app_that_is_not_there_any_more_is_taken_away_by_the_press_as_the_sheet_said() {
+    let (_scratch, host, link) = world("uninstall-ahead-dead");
+    std::fs::remove_file(&link).unwrap();
+    // The app that the command was linked to was moved away or deleted: the link goes nowhere, and no install's command runs through it.
+    crate::os_fs::symlink(program_of(&host, "Cursio Old.app"), &link).unwrap();
+    let stand = Stand::new(&link);
+    assert_eq!(ahead(&host, &stand).links, ["~/.local/bin/cursio"]);
+    let ran = Runner::new(&host, &stand).step(LINK_AT, &[]);
+    assert_eq!(ran.came, Came::Done, "{ran:?}");
+    assert!(!still_there(&link), "the link that went nowhere is gone");
+    assert_eq!(first_run::read(&host.data), Some(Marker::Removed));
+}

@@ -36,14 +36,21 @@ pub struct Entry {
     pub build: bool,
 }
 
-/// What is in `root`, as the folder shows it: none where it cannot be read.
+/// Whether `path` is a link: a symbolic link, or on Windows a junction, which `std` reads as one. The link is not followed, and a place that cannot be looked at is not taken for one.
+fn is_a_link(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
+}
+
+/// What is in `root`, as the folder shows it: none where it cannot be read. A link in it is no folder of a build, though it leads to a folder that holds a program of a build's name: where it leads is not this
+/// folder's own, so the folder that has one is no folder of Cursio's alone (`leaving`).
 pub fn entries_in(root: &Path) -> Vec<Entry> {
     let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
     entries
         .flatten()
         .map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
-            let build = install::is_version(&name) && entry.path().join(install::EXE).is_file();
+            let link = entry.file_type().is_ok_and(|kind| kind.is_symlink());
+            let build = !link && install::is_version(&name) && entry.path().join(install::EXE).is_file();
             Entry { name, build }
         })
         .collect()
@@ -76,7 +83,8 @@ pub enum Leaving {
     Nothing,
 }
 
-/// What is done for the install whose folder is `root` and which holds `entries` (`install_root`, `entries_in`).
+/// What is done for the install whose folder is `root` and which holds `entries` (`install_root`, `entries_in`). A folder that is a link is shown and never moved, and an uninstaller that is a link is never started: the
+/// names that are read through a link are the names of what it leads to, which is not known to be Cursio's to take away, and a list of names does not say that it was read through one.
 pub fn leaving(root: Option<&Path>, entries: &[Entry]) -> Leaving {
     let Some(root) = root else { return Leaving::Nothing };
     let has = |wanted: &str| entries.iter().any(|entry| entry.name.eq_ignore_ascii_case(wanted));
@@ -84,8 +92,15 @@ pub fn leaving(root: Option<&Path>, entries: &[Entry]) -> Leaving {
     if !has(install::CURRENT) && !has(install::LAUNCHER) {
         return Leaving::Nothing;
     }
+    if is_a_link(root) {
+        return Leaving::Shared(root.to_path_buf());
+    }
     if let Some(uninstaller) = entries.iter().find(|entry| entry.name.eq_ignore_ascii_case(UNINSTALLER)) {
-        return Leaving::Setup(root.join(&uninstaller.name));
+        let uninstaller = root.join(&uninstaller.name);
+        if is_a_link(&uninstaller) {
+            return Leaving::Shared(root.to_path_buf());
+        }
+        return Leaving::Setup(uninstaller);
     }
     // The root of a drive is never the folder of a program, and a folder that holds anything else is one that someone else uses too.
     if root.parent().is_none() || !entries.iter().all(is_ours) {
@@ -112,10 +127,25 @@ fn run_apart(program: &Path, args: &[std::ffi::OsString]) -> Result<(), String> 
     started_apart(program, args).map_err(|error| tr_f!("cannot run {}: {}", program.display(), crate::io_words::why_not_run(program.display(), &error)))
 }
 
+/// Whether the folder `folder` is, as the disk shows it now, one that goes to the Recycle Bin as it stands: what the sheet showed (`leaving`), asked again.
+fn is_alone(folder: &Path) -> bool {
+    matches!(leaving(Some(folder), &entries_in(folder)), Leaving::Folder(found) if found == folder)
+}
+
+/// Whether `uninstaller` is, as the disk shows it now, the uninstaller that the sheet showed (`leaving`): the one that Setup left in its folder, and not a link or a name that the folder does not hold.
+#[cfg(any(windows, test))]
+fn is_setups(uninstaller: &Path) -> bool {
+    let root = uninstaller.parent();
+    matches!(leaving(root, &root.map(entries_in).unwrap_or_default()), Leaving::Setup(found) if found == uninstaller)
+}
+
 /// Starts the uninstaller of Windows Setup, which asks once more before it takes anything away. The window quits as soon as this has returned, so no program of this one is in the folder that
-/// the uninstaller takes away when the person says yes.
+/// the uninstaller takes away when the person says yes. The sheet was read some time ago, so what stands there is asked again first, and what is not the uninstaller that the sheet showed is not started.
 #[cfg(windows)]
 pub fn start_uninstaller(uninstaller: &Path) -> Result<(), String> {
+    if !is_setups(uninstaller) {
+        return Err(tr!("the uninstaller is no longer the one that Setup left beside Cursio's builds (the folder changed, or it stands behind a link), so it was not started").to_string());
+    }
     run_apart(uninstaller, &[])
 }
 
@@ -132,9 +162,13 @@ fn helper_args(pid: u32, folder: &Path) -> Vec<std::ffi::OsString> {
 }
 
 /// Starts the helper that moves `folder` to the Recycle Bin once this program has ended, and returns at once. The helper runs from the same program file, which a folder that is moved is no
-/// hindrance to: Windows renames a folder that a program runs from, and a test of this file moves one with a program running in it.
+/// hindrance to: Windows renames a folder that a program runs from, and a test of this file moves one with a program running in it. The sheet was read some time ago, so the folder is asked again first (the helper asks
+/// it again before it moves), and no helper is started for what is not an install of Cursio's alone now.
 #[cfg(windows)]
 pub fn recycle_after_quit(folder: &Path) -> Result<(), String> {
+    if !is_alone(folder) {
+        return Err(tr!("the folder is no longer just Cursio's own files (it changed, or it is or holds a link that leads elsewhere), so it was left where it is").to_string());
+    }
     let exe = std::env::current_exe().map_err(|error| crate::io_words::cannot("find", "cursio", &error))?;
     run_apart(&exe, &helper_args(std::process::id(), folder))
 }
@@ -164,7 +198,8 @@ const REAL: Pace = Pace { most: Duration::from_secs(90), step: Duration::from_mi
 
 /// What `cursio uninstall --recycle-after PID FOLDER` is: the helper of the last button of the zip's sheet. It waits until the program `PID` has ended, and then moves `FOLDER` to the Recycle
 /// Bin, if `FOLDER` is the folder of an install that holds nothing but Cursio's own (`leaving`): what it is asked for is what the sheet said, and no word on a command line may make it move any
-/// other folder. It prints nothing. The code that it ends with is for a test to read: 0 moved, 1 not moved, 2 not asked as it is, 3 not a folder of Cursio's alone, 4 the program did not end.
+/// other folder. It prints nothing. The code that it ends with is for a test to read: 0 moved, 1 not moved, 2 not asked as it is, 3 not a folder of Cursio's alone (one that holds something else, is a link,
+/// or has a link in it that stands for a build), 4 the program did not end.
 pub fn recycle_after(args: &[String]) -> i32 {
     recycle_with(args, &crate::os_process::exists, &move_to_bin, REAL)
 }
@@ -173,7 +208,7 @@ fn recycle_with(args: &[String], alive: &dyn Fn(crate::os_process::Pid) -> bool,
     let [pid, folder] = args else { return 2 };
     let Ok(pid) = pid.parse::<crate::os_process::Pid>() else { return 2 };
     let folder = PathBuf::from(folder);
-    let holds_cursio_alone = || matches!(leaving(Some(&folder), &entries_in(&folder)), Leaving::Folder(_));
+    let holds_cursio_alone = || is_alone(&folder);
     if !holds_cursio_alone() {
         return 3;
     }

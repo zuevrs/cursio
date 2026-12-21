@@ -11,10 +11,15 @@
 //! that stay, section 8 of `docs/INSTALL.md` is held to its `says` and `way_words`, and `agent_files_tests::removal_leaves_tests` reads it to see that every place a
 //! home really has left over is a row, and that the page says the row. A new place that Cursio writes to is a row here, and then the page says it.
 //!
+//! The link of the command is taken only where it is this install's (`Owned`): a link that goes to another install of Cursio is left where it is, and says so as the last
+//! line of its step, and what stands at the name is read again at the press and at a second try, so a command that another install put there after the sheet was shown is
+//! never taken, and a step that is retried looks at the disk again, so it takes only what is still there and is this install's.
+//!
 //! Everything that reaches beyond the files of the home (the session server, the login item, zsh, the verbs that edit the agents' files) goes through `Outside`, so a
 //! test gives a stand-in that records what it was asked and no test ends a real server, turns a real login item off or edits a real agent's file.
 
 use crate::command_link::first_run::{self, Marker};
+use crate::command_link::owned::{Owned, left_words};
 use crate::command_link::{self, Disk, Entry, Gathered, RealDisk};
 use crate::vendors::VendorId;
 use std::io::{BufRead, Write};
@@ -22,6 +27,8 @@ use std::path::{Path, PathBuf};
 
 #[cfg(all(test, unix))]
 mod ahead_tests;
+#[cfg(test)]
+mod own_tests;
 #[cfg(test)]
 mod retry_tests;
 #[cfg(test)]
@@ -644,10 +651,25 @@ fn the_command_link(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, S
         let _ = writeln!(out, "Windows has no link of Cursio's: the launcher cursio.cmd is in the folder of the program, which goes when the program is taken away.");
         return Ok(Told::Nothing);
     }
+    take_the_links(ctx, dry, out)
+}
+
+/// The step of the link on a system that has one: it takes away the links that go to this install, and says of each link that it left why it did. A link that went to this install when the plan was read and goes to another
+/// when this runs is left, and a second try after a failure takes the links that are this install's then, which are the ones that failed and none that another install has made since.
+fn take_the_links(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, String> {
     let gathered = &ctx.host.gathered;
     let path = link_path(ctx.host);
     let know = command_link::Know { binary: gathered.binary.as_deref(), path: path.as_deref(), home: &gathered.home };
-    let done = if dry { command_link::remove_some(&know, &Looking(&*ctx.host.disk)) } else { command_link::remove_some(&know, &*ctx.host.disk) };
+    let looking = Looking(&*ctx.host.disk);
+    let disk: &dyn Disk = if dry { &looking } else { &*ctx.host.disk };
+    let owned = Owned::new(disk, gathered.binary.as_deref());
+    let done = command_link::remove_some(&know, &owned);
+    let left = owned.into_left();
+    let say_what_was_left = |out: &mut dyn Write| {
+        for one in &left {
+            let _ = writeln!(out, "{}", left_words(one, ctx.host.home()));
+        }
+    };
     let gone = match done {
         Ok(gone) => gone,
         Err(refused) => {
@@ -655,21 +677,24 @@ fn the_command_link(ctx: &Ctx, dry: bool, out: &mut dyn Write) -> Result<Told, S
             if !dry && refused.taken > 0 {
                 first_run::write(&ctx.host.data, Marker::Removed);
             }
+            say_what_was_left(out);
             return Err(refused.words);
         }
     };
-    if gone.is_empty() {
+    if gone.is_empty() && left.is_empty() {
         let _ = writeln!(out, "There is no link of Cursio's to take away.");
         return Ok(Told::Nothing);
     }
     for link in &gone {
         let _ = writeln!(out, "{} the link {}", if dry { "Would take away" } else { "Took away" }, command_link::shown(link, Some(ctx.host.home())));
     }
-    if !dry {
+    if !dry && !gone.is_empty() {
         // What Settings does when Remove is pressed: Cursio does not make the link again by itself at its next start.
         first_run::write(&ctx.host.data, Marker::Removed);
     }
-    Ok(Told::Done)
+    // What was left is the last line: it is the one that a window shows of a step that was left to the person.
+    say_what_was_left(out);
+    Ok(if left.is_empty() { Told::Done } else { Told::Skipped })
 }
 
 /// Where a person switches Open Cursio at login off when the command could not.
@@ -911,16 +936,20 @@ impl<'a> Runner<'a> {
             return Ran { came, trouble, lines: Vec::new() };
         }
         let fpath: &[PathBuf] = if at == COMPLETIONS_AT { self.fpath.get_or_init(|| self.outside.zsh_folders()) } else { &[] };
-        let ctx = Ctx { host: self.host, outside: self.outside, fpath };
-        let mut out = Vec::new();
-        let came = match (step.go)(&ctx, false, &mut out) {
-            Ok(Told::Done) => Came::Done,
-            Ok(Told::Nothing) => Came::Nothing,
-            Ok(Told::Skipped) => Came::Skipped,
-            Err(why) => Came::Failed(why),
-        };
-        Ran { came, trouble: Vec::new(), lines: String::from_utf8_lossy(&out).lines().map(str::to_string).collect() }
+        ran_of(step.go, &Ctx { host: self.host, outside: self.outside, fpath })
     }
+}
+
+/// Runs `go` for real, once, and says how it ended as a window ticks it, with the lines it said.
+fn ran_of(go: Go, ctx: &Ctx) -> Ran {
+    let mut out = Vec::new();
+    let came = match go(ctx, false, &mut out) {
+        Ok(Told::Done) => Came::Done,
+        Ok(Told::Nothing) => Came::Nothing,
+        Ok(Told::Skipped) => Came::Skipped,
+        Err(why) => Came::Failed(why),
+    };
+    Ran { came, trouble: Vec::new(), lines: String::from_utf8_lossy(&out).lines().map(str::to_string).collect() }
 }
 
 /// What a second try is for, from how the steps ended (`ticks`, in order) and what the agents have now (`now`, read again before the try): each step that could not be done, and for the four about
@@ -939,7 +968,8 @@ pub fn omitted(ticks: &[Ran], now: &[Has]) -> Vec<(usize, Vec<Has>)> {
 /// without the answer, would say too little; the title of the step says what it takes out.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ahead {
-    /// The links of the command that would be taken away, as a person is shown a path.
+    /// The lines under the step of the link: the links of the command that would be taken away, as a person is shown a path, and then, for each link that would be left, why, in the words that the step ends with after the
+    /// press, so that the sheet says before the press what it says after.
     pub links: Vec<String>,
     pub login: Login,
     pub server: Server,
@@ -955,7 +985,12 @@ pub fn ahead(host: &Host, outside: &dyn Outside) -> Ahead {
     } else {
         let path = link_path(host);
         let know = command_link::Know { binary: gathered.binary.as_deref(), path: path.as_deref(), home: &gathered.home };
-        command_link::remove_some(&know, &Looking(&*host.disk)).unwrap_or_default().iter().map(|link| command_link::shown(link, Some(host.home()))).collect()
+        // The links of this install only, as the press then reads them: a link that another install keeps its command in is not said to go, and is said to stay, in the words that the step ends with.
+        let looking = Looking(&*host.disk);
+        let owned = Owned::new(&looking, gathered.binary.as_deref());
+        let mut lines: Vec<String> = command_link::remove_some(&know, &owned).unwrap_or_default().iter().map(|link| command_link::shown(link, Some(host.home()))).collect();
+        lines.extend(owned.into_left().iter().map(|one| left_words(one, host.home())));
+        lines
     };
     Ahead { links, login: outside.login_item(), server: outside.server(), in_a_pane: outside.in_a_pane() }
 }

@@ -10,7 +10,7 @@
 //! The rules, each of them a test below: only the app's program is linked, and only from an `Applications` folder (a link to a copy on a
 //! disk image, in a build folder or in a place that the system moves it from would break); a folder that does not exist is not made; a
 //! folder that cannot be written is skipped, never asked for a password; a `cursio` that is not Cursio's own link (a file, a link to a
-//! build, Homebrew's) is never replaced, moved or removed; a link of Cursio's that goes where this app is not (the app was moved) is
+//! build, Homebrew's) is never replaced, moved or removed, and a removal takes only the links of this install (`owned`: another install's is left); a link of Cursio's that goes where this app is not (the app was moved) is
 //! mended in one step, by a new link put over it whole; and a shell that cannot be asked, or does not answer in time, means nothing is done.
 //!
 //! The pure parts take what they read as arguments, so that a test says what the Mac is like: the app's program, the folders of the PATH,
@@ -592,6 +592,7 @@ impl Gathered {
     }
 }
 
+pub mod owned;
 pub mod world;
 
 #[cfg(test)]
@@ -607,3 +608,5 @@ mod first_run_tests;
 mod windows_words_tests;
 #[cfg(test)]
 mod home_tests;
+#[cfg(test)]
+mod owned_tests;

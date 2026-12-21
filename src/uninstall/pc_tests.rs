@@ -192,7 +192,10 @@ fn a_file_that_comes_into_the_folder_while_the_helper_waits_keeps_the_folder_whe
         looks.get() < 4
     };
     let never_moves = |_: &Path| -> Result<(), Refused> { panic!("a folder that a file of someone's own came into was moved") };
-    assert_eq!(recycle_with(&asked("1", &folder), &alive, &never_moves, quick()), 3);
+    // The most that the helper waits is long, as in the test of the uninstaller below: a disk that is slow to take the file (the scan of a file that was just written, on a machine that has one) is no window that went on,
+    // and a pace of 80 ms ended this test with the 4 of a program that did not end on a machine under load.
+    let pace = Pace { most: Duration::from_secs(10), ..quick() };
+    assert_eq!(recycle_with(&asked("1", &folder), &alive, &never_moves, pace), 3);
     assert!(folder.join("holiday.jpg").is_file() && folder.is_dir());
 }
 
@@ -296,6 +299,126 @@ fn the_helper_is_started_with_the_words_that_it_reads_and_a_folder_with_spaces_i
     assert_eq!(helper_args(4242, &folder), [OsString::from("uninstall"), OsString::from(RECYCLE_AFTER), OsString::from("4242"), folder.clone().into_os_string()]);
 }
 
+// ---- what leads out of the folder -------------------------------------------------------------------------------------------------------
+
+/// Makes `link` lead to the folder `to`, as this machine may: a symbolic link, and where Windows makes none for want of a right, a junction, which needs none. Both are links to `std`.
+fn lead_to(to: &Path, link: &Path) {
+    crate::os_fs::link_folder(to, link).unwrap_or_else(|error| panic!("this machine makes no link to a folder: {error}"));
+}
+
+/// A folder that looks like the folder of a build (the program is in it) with a file of the person's own beside the program, made beside the install in the folder of the test, for a link to lead to.
+fn tools_build(scratch: &Scratch) -> PathBuf {
+    let build = scratch.create().join("Tools").join("0.1.0");
+    std::fs::create_dir_all(&build).unwrap();
+    std::fs::write(build.join(crate::win_install::EXE), "x").unwrap();
+    std::fs::write(build.join("notes.txt"), "the person's own").unwrap();
+    build
+}
+
+#[test]
+fn a_folder_that_is_a_link_is_not_an_install_to_move_in_what_the_button_shows_and_in_what_the_helper_does() {
+    let scratch = Scratch::new("pc-root-link");
+    let real = zip_folder(&scratch);
+    let link = scratch.create().join("Cursio-link");
+    lead_to(&real, &link);
+    // Seen through the link, the folder holds Cursio's own and nothing else: what stands at the name is no folder of Cursio's, though, and where it leads is not known to be Cursio's to take.
+    assert_eq!(leaving(Some(&real), &entries_in(&real)), Leaving::Folder(real.clone()), "the folder that the link leads to is an install, where it stands");
+    assert_eq!(leaving(Some(&link), &entries_in(&link)), Leaving::Shared(link.clone()), "a link is shown, and never moved");
+    let never_moves = |_: &Path| -> Result<(), Refused> { panic!("a folder that is a link was moved") };
+    let never_waits = |_: Pid| -> bool { panic!("the helper waited for a folder that it will not move") };
+    assert_eq!(recycle_with(&asked("1", &link), &never_waits, &never_moves, quick()), 3);
+    assert!(real.join("0.1.0").join(crate::win_install::EXE).is_file() && real.join("current").is_file(), "what the link leads to is as it was");
+    crate::os_fs::remove_link(&link).unwrap();
+    assert!(real.is_dir(), "taking the link away took nothing of what it leads to");
+}
+
+#[test]
+fn a_build_that_is_a_link_to_a_folder_of_the_person_is_no_build_of_this_install_and_the_folder_is_left() {
+    let scratch = Scratch::new("pc-build-link");
+    let folder = zip_folder(&scratch);
+    let elsewhere = tools_build(&scratch);
+    std::fs::remove_dir_all(folder.join("0.1.0")).unwrap();
+    lead_to(&elsewhere, &folder.join("0.1.0"));
+    // The name is a build's and the program is where a build's is, through the link: it is the person's folder all the same.
+    assert_eq!(entries_in(&folder).iter().find(|entry| entry.name == "0.1.0"), Some(&other("0.1.0")), "a link is no build");
+    assert_eq!(leaving(Some(&folder), &entries_in(&folder)), Leaving::Shared(folder.clone()));
+    let never_moves = |_: &Path| -> Result<(), Refused> { panic!("a folder with a link to the person's own folder in it was moved") };
+    let never_waits = |_: Pid| -> bool { panic!("the helper waited for a folder that it will not move") };
+    assert_eq!(recycle_with(&asked("1", &folder), &never_waits, &never_moves, quick()), 3);
+    assert_eq!(std::fs::read_to_string(elsewhere.join("notes.txt")).unwrap(), "the person's own");
+}
+
+#[test]
+fn a_build_that_becomes_a_link_while_the_helper_waits_keeps_the_folder_where_it_is() {
+    let scratch = Scratch::new("pc-build-link-late");
+    let folder = zip_folder(&scratch);
+    let elsewhere = tools_build(&scratch);
+    assert_eq!(leaving(Some(&folder), &entries_in(&folder)), Leaving::Folder(folder.clone()), "what the sheet showed");
+    let looks = Cell::new(0);
+    let alive = |_: Pid| -> bool {
+        looks.set(looks.get() + 1);
+        if looks.get() == 2 {
+            // While the window ends, the build is taken out and a link to a folder of the person's own is put in its place: it is looked at again before the move.
+            std::fs::remove_dir_all(folder.join("0.1.0")).unwrap();
+            lead_to(&elsewhere, &folder.join("0.1.0"));
+        }
+        looks.get() < 4
+    };
+    let never_moves = |_: &Path| -> Result<(), Refused> { panic!("a folder that a link came into was moved") };
+    // A junction is made by a program of the system that is started for it, which takes longer than the 80 ms of `quick`.
+    let pace = Pace { most: Duration::from_secs(30), ..quick() };
+    assert_eq!(recycle_with(&asked("1", &folder), &alive, &never_moves, pace), 3);
+    assert_eq!(std::fs::read_to_string(elsewhere.join("notes.txt")).unwrap(), "the person's own");
+    assert!(folder.join("current").is_file(), "the folder is as it is");
+}
+
+#[test]
+fn what_the_press_asks_again_is_what_the_sheet_asked_and_nothing_else_goes() {
+    let scratch = Scratch::new("pc-asked-again");
+    let folder = zip_folder(&scratch);
+    // A folder as a zip leaves it is the one that goes to the bin; nothing else is, and a name that is not there is none.
+    assert!(is_alone(&folder));
+    assert!(!is_alone(&scratch.join("nowhere")) && !is_alone(scratch.path()));
+    std::fs::write(folder.join("holiday.jpg"), "x").unwrap();
+    assert!(!is_alone(&folder), "a file of someone's own came in");
+    std::fs::remove_file(folder.join("holiday.jpg")).unwrap();
+    assert!(is_alone(&folder), "and it went");
+    // An uninstaller of Setup is the uninstaller of the folder that holds it, whatever else is in the folder, and no other name is.
+    let uninstaller = folder.join(UNINSTALLER);
+    assert!(!is_setups(&uninstaller), "the folder holds none");
+    std::fs::write(&uninstaller, "x").unwrap();
+    assert!(is_setups(&uninstaller) && !is_alone(&folder), "a folder that Setup left is the uninstaller's to take away, and not the bin's");
+    assert!(!is_setups(&folder.join("unins001.exe")) && !is_setups(&scratch.join("nowhere").join(UNINSTALLER)) && !is_setups(Path::new(UNINSTALLER)));
+    std::fs::write(folder.join("holiday.jpg"), "x").unwrap();
+    assert!(is_setups(&uninstaller), "Setup takes away what it put there and nothing else, so what else is in the folder is no matter to it");
+}
+
+#[test]
+fn an_uninstaller_that_stands_behind_a_link_is_not_the_one_that_was_shown() {
+    let scratch = Scratch::new("pc-setup-behind-link");
+    let real = zip_folder(&scratch);
+    std::fs::write(real.join(UNINSTALLER), "x").unwrap();
+    let link = scratch.create().join("Cursio-link");
+    lead_to(&real, &link);
+    assert!(is_setups(&real.join(UNINSTALLER)));
+    assert!(!is_setups(&link.join(UNINSTALLER)), "the folder is a link");
+    assert!(!is_alone(&link));
+    crate::os_fs::remove_link(&link).unwrap();
+}
+
+#[test]
+fn a_folder_that_is_a_link_to_an_install_is_not_followed_by_the_uninstaller_either() {
+    // The check that a Setup install has is the same one: a folder that is a link is shown, and the uninstaller that stands behind it is not what the button starts.
+    let scratch = Scratch::new("pc-setup-link");
+    let real = zip_folder(&scratch);
+    std::fs::write(real.join(UNINSTALLER), "x").unwrap();
+    let link = scratch.create().join("Cursio-link");
+    lead_to(&real, &link);
+    assert_eq!(leaving(Some(&real), &entries_in(&real)), Leaving::Setup(real.join(UNINSTALLER)));
+    assert_eq!(leaving(Some(&link), &entries_in(&link)), Leaving::Shared(link.clone()));
+    crate::os_fs::remove_link(&link).unwrap();
+}
+
 // ---- starting a program --------------------------------------------------------------------------------------------------------------
 
 #[cfg(windows)]
@@ -303,10 +426,50 @@ fn the_helper_is_started_with_the_words_that_it_reads_and_a_folder_with_spaces_i
 fn a_program_that_is_started_apart_is_not_waited_for_and_one_that_is_not_there_says_why() {
     // The shell of Windows reads nothing from a closed input and ends at once: a program that really starts, with no window of its own.
     let shell = std::env::var_os("ComSpec").map(PathBuf::from).expect("Windows names its command shell");
-    assert_eq!(start_uninstaller(&shell), Ok(()), "a program that runs is started and not waited for");
+    assert_eq!(run_apart(&shell, &[]), Ok(()), "a program that runs is started and not waited for");
     let nowhere = std::env::temp_dir().join("cursio-no-such-folder").join("unins000.exe");
-    let said = start_uninstaller(&nowhere).unwrap_err();
+    let said = run_apart(&nowhere, &[]).unwrap_err();
     assert!(said.starts_with("cannot run ") && said.contains("unins000.exe") && said.ends_with(": it is not there"), "{said}");
+}
+
+/// What the press of the button does is what the sheet said and no more: what stands in the folder is asked again when the button is pressed, as the helper asks it again before it moves. The file that
+/// stands in for the uninstaller here is no program, so that a press that is let through could start nothing, and the words of a refusal tell it from a start that failed.
+#[cfg(windows)]
+#[test]
+fn the_press_starts_no_uninstaller_that_stands_behind_a_link_or_is_not_the_one_the_folder_holds() {
+    let scratch = Scratch::new("pc-press-uninstaller");
+    let setup = zip_folder(&scratch);
+    std::fs::write(setup.join(UNINSTALLER), "not a program").unwrap();
+    assert_eq!(leaving(Some(&setup), &entries_in(&setup)), Leaving::Setup(setup.join(UNINSTALLER)), "what the sheet showed");
+    // The install is behind a link now: the name leads somewhere that the sheet did not show.
+    let link = scratch.create().join("Cursio-link");
+    lead_to(&setup, &link);
+    let said = start_uninstaller(&link.join(UNINSTALLER)).unwrap_err();
+    assert!(said.contains("is no longer the one that Setup left"), "{said}");
+    // The name is one that the folder does not hold (the uninstaller that was shown went, or the folder is another).
+    let said = start_uninstaller(&setup.join("unins001.exe")).unwrap_err();
+    assert!(said.contains("is no longer the one that Setup left"), "{said}");
+    crate::os_fs::remove_link(&link).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn the_press_moves_no_folder_that_is_not_an_install_of_cursios_alone_now_and_starts_no_helper_for_it() {
+    let scratch = Scratch::new("pc-press-recycle");
+    let folder = zip_folder(&scratch);
+    // Something of the person's own came into the folder while the sheet was read.
+    std::fs::write(folder.join("holiday.jpg"), "x").unwrap();
+    let said = recycle_after_quit(&folder).unwrap_err();
+    assert!(said.contains("is no longer just Cursio's own files"), "{said}");
+    // The folder is a link to one that is an install of Cursio's alone.
+    let apart = Scratch::new("pc-press-recycle-real");
+    let real = zip_folder(&apart);
+    let link = scratch.create().join("Cursio-link");
+    lead_to(&real, &link);
+    let said = recycle_after_quit(&link).unwrap_err();
+    assert!(said.contains("is no longer just Cursio's own files"), "{said}");
+    crate::os_fs::remove_link(&link).unwrap();
+    assert!(folder.join("holiday.jpg").is_file() && real.join("current").is_file());
 }
 
 /// The fact that the helper stands on: it is a second run of the program, which stands in the folder that it moves, and Windows moves a folder that a program stands in while that program runs.

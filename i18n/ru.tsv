@@ -9876,6 +9876,8 @@ Cursio keeps its data in {folder}. Your projects stay where they are.	Cursio х�
 Show the data folder	Показать папку с данными
 only a PC has the uninstaller of Windows Setup	удаление, которое оставляет программа установки Windows, есть только на ПК
 only a PC has the Recycle Bin that this uses	Корзина, которую это использует, есть только на ПК
+the uninstaller is no longer the one that Setup left beside Cursio's builds (the folder changed, or it stands behind a link), so it was not started	это уже не то удаление, которое программа установки оставила рядом со сборками Cursio (папка изменилась или оно стоит за ссылкой), поэтому оно не запущено
+the folder is no longer just Cursio's own files (it changed, or it is or holds a link that leads elsewhere), so it was left where it is	в папке теперь не только собственные файлы Cursio (она изменилась, или она сама либо что-то в ней — ссылка, ведущая в другое место), поэтому она оставлена на месте
 Take Cursio's status out of your agents	Убрать из ваших агентов то, что сообщает Cursio об их состоянии
 Take the cursio skill link out of your agents	Убрать из ваших агентов ссылку на навык cursio
 Take Cursio's tools off your agents' lists	Убрать инструменты Cursio из списков ваших агентов
