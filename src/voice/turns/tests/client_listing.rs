@@ -126,14 +126,53 @@ fn a_window_whose_process_names_no_yes_is_told_nothing_of_a_list() {
 }
 
 #[test]
-fn only_an_agent_that_starts_its_tool_servers_is_waited_for_and_only_while_the_window_is_lent_and_the_tool_was_not_offered() {
+fn a_live_tool_server_is_waited_for_and_only_while_the_window_is_lent_and_the_tool_was_not_offered() {
     assert!(tool_awaited(ToolsDoor::Stdio, true, false), "lent, and the client was not offered the tool");
     assert!(!tool_awaited(ToolsDoor::Stdio, true, true), "offered");
     assert!(!tool_awaited(ToolsDoor::Stdio, false, false), "not lent: nothing is waited for, as after a Stop");
-    // An address or a file gives the client no way to be told that the list changed, and the window no signal to wait for: the words go as they always did.
-    for door in [ToolsDoor::Http, ToolsDoor::File] {
-        assert!(!tool_awaited(door, true, false), "{door:?}");
-    }
+    // HTTP now confirms the write of the list under the active grant, just as stdio does.
+    assert!(tool_awaited(ToolsDoor::Http, true, false));
+    assert!(!tool_awaited(ToolsDoor::Http, false, false));
+    assert!(!tool_awaited(ToolsDoor::File, true, false));
     assert_eq!(crate::vendors::by_key("claude").map(|agent| agent.spec().tools_door), Some(ToolsDoor::Stdio));
     assert_eq!(crate::vendors::by_key("codex").map(|agent| agent.spec().tools_door), Some(ToolsDoor::Http));
+}
+
+#[test]
+fn the_codex_http_turn_does_not_send_on_an_old_list_or_after_a_grant_change() {
+    let stand = Stand::lent();
+    stand.lend(false);
+    let list = crate::mcp_http::listing_probe(&stand);
+    assert!(!list());
+    let mut b = Bench::with(Agent::Codex, hands_free_config());
+    b.at(0, Input::Listen);
+    let id = b.id();
+    let look = || {
+        let offered = match stand.lent_under() {
+            Under::Named(now) => stand.listed().contains(&now),
+            _ => false,
+        };
+        let held = tool_awaited(ToolsDoor::Http, stand.is_lent(), offered);
+        Input::Look(Look { binding: Some(binding(Agent::Codex)), facts: Facts { ready: !held, awaits_tool: held, ..Facts::open() } })
+    };
+    stand.is_lent_under(Under::Named(FIRST.into()));
+    stand.lend(true);
+    b.at(450, look());
+    b.at(500, words(id, "open the settings"));
+    b.at(1500, said(id, PHRASE));
+    b.at(1600, look());
+    b.at(4100, Input::Tick);
+    let early = b.submitted().len();
+    stand.lend(false);
+    b.at(4200, look());
+    stand.is_lent_under(Under::Named(SECOND.into()));
+    stand.lend(true);
+    assert!(list());
+    assert!(stand.listed().contains(&SECOND.to_string()));
+    b.at(4300, look());
+    b.at(7500, Input::Tick);
+    assert_eq!((early, b.submitted().len()), (0, 0), "delayed HTTP refresh followed by grant replacement");
+    b.at(7600, Input::Resend);
+    b.at(7700, Input::Resend);
+    assert_eq!(b.submitted().len(), 1);
 }

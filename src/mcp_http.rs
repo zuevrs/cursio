@@ -22,6 +22,8 @@ mod wire;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::listing_probe;
 
 pub use door::{Door, Wish, open_lent};
 #[cfg(test)]

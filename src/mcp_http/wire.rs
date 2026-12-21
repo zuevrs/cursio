@@ -312,6 +312,10 @@ fn reason(status: u16) -> &'static str {
 
 /// Writes one answer and ends the connection: a client that wants another request makes another connection.
 pub(super) fn respond(stream: &mut TcpStream, status: u16, content_type: Option<&str>, more: &[(&str, &str)], body: &[u8]) {
+    respond_then(stream, status, content_type, more, body, |_| {});
+}
+
+pub(super) fn respond_then(stream: &mut TcpStream, status: u16, content_type: Option<&str>, more: &[(&str, &str)], body: &[u8], sent: impl FnOnce(bool)) {
     let mut head = format!("HTTP/1.1 {status} {}\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: {}\r\n", reason(status), body.len());
     if let Some(content_type) = content_type {
         head.push_str(&format!("Content-Type: {content_type}\r\n"));
@@ -321,9 +325,8 @@ pub(super) fn respond(stream: &mut TcpStream, status: u16, content_type: Option<
     }
     head.push_str("\r\n");
     let _ = stream.set_write_timeout(Some(WRITE_WITHIN));
-    let _ = stream.write_all(head.as_bytes());
-    let _ = stream.write_all(body);
-    let _ = stream.flush();
+    let written = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(body)).and_then(|()| stream.flush());
+    sent(written.is_ok());
     let _ = stream.shutdown(Shutdown::Write);
     let_go(stream);
 }

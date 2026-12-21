@@ -471,8 +471,12 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
     if shared.is_closed() {
         return wire::respond(&mut stream, 503, None, &[], b"");
     }
-    match answers(shared, &stream, &message) {
-        Some(answer) => wire::respond(&mut stream, 200, Some("application/json"), &[], answer.to_string().as_bytes()),
+    // Even simultaneous requests with the same JSON-RPC id have distinct responses.
+    let receipt = Mutex::new(None);
+    match answers(shared, &stream, &message, &receipt) {
+        Some(answer) => wire::respond_then(&mut stream, 200, Some("application/json"), &[], answer.to_string().as_bytes(), |written| {
+            shared.server.settle_receipt(&receipt, written && !shared.is_closed());
+        }),
         // What was only told to the server, or answered an answer of its own: accepted, with nothing to say.
         None => wire::respond(&mut stream, 202, None, &[], b""),
     }
@@ -554,20 +558,20 @@ fn stream_notices(stream: &mut TcpStream, shared: &Shared) {
 }
 
 /// The answer to a message, or to each of a batch of them; none when there is nothing to answer.
-fn answers(shared: &Shared, stream: &TcpStream, message: &Value) -> Option<Value> {
+fn answers(shared: &Shared, stream: &TcpStream, message: &Value, receipt: &Mutex<Option<String>>) -> Option<Value> {
     match message {
         Value::Array(batch) if !batch.is_empty() => {
-            let said: Vec<Value> = batch.iter().filter_map(|one| answer(shared, stream, one)).collect();
+            let said: Vec<Value> = batch.iter().filter_map(|one| answer(shared, stream, one, receipt)).collect();
             (!said.is_empty()).then_some(Value::Array(said))
         }
         Value::Array(_) => Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32600, "message": "not a request"}})),
-        one => answer(shared, stream, one),
+        one => answer(shared, stream, one, receipt),
     }
 }
 
 /// The answer to one message. A request is worked on while the connection is looked at: a client that goes away, and a door that is
 /// shut, take back what is being done for it.
-fn answer(shared: &Shared, stream: &TcpStream, message: &Value) -> Option<Value> {
+fn answer(shared: &Shared, stream: &TcpStream, message: &Value, receipt: &Mutex<Option<String>>) -> Option<Value> {
     let method = message.get("method").and_then(Value::as_str);
     let id = message.get("id").filter(|id| !id.is_null());
     let Some(id) = id.filter(|_| method.is_some()) else {
@@ -590,7 +594,7 @@ fn answer(shared: &Shared, stream: &TcpStream, message: &Value) -> Option<Value>
         let (done, wait) = mpsc::channel();
         let (server, taken_back) = (&shared.server, &cancel);
         scope.spawn(move || {
-            let _ = done.send(server.answer(message, taken_back));
+            let _ = done.send(server.answer_with_receipt(message, taken_back, receipt));
         });
         loop {
             match wait.recv_timeout(LOOK_EVERY) {

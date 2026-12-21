@@ -483,11 +483,9 @@ pub fn the_app() -> Option<Arc<Station>> {
 }
 
 /// Whether what is said to the agent of a Thread is to wait, because the window is lent to the Thread (`lent`) and the client of its agent has not been offered the tool under that very yes
-/// (`offered`, `Station::offered_under`). `door` is how the agent's card gives it its tools: only a program that the agent starts (`ToolsDoor::Stdio`) says that its list changed and so gives the client a
-/// reason to ask again, and a way to be told that it did. An address or a file gives neither, so there is nothing to wait for there, and the words go as they always did (the agent works the window by the
-/// command its briefing names where it has no tool). What the window cannot learn is not guessed from the list that the server could give: nothing is waited for by the clock either.
+/// (`offered`, `Station::offered_under`). Both live transports can report a written list. A file cannot.
 pub fn tool_awaited(door: crate::vendors::ToolsDoor, lent: bool, offered: bool) -> bool {
-    lent && !offered && door == crate::vendors::ToolsDoor::Stdio
+    lent && !offered && matches!(door, crate::vendors::ToolsDoor::Stdio | crate::vendors::ToolsDoor::Http)
 }
 
 /// `tool_awaited` for the Thread `thread` whose agent is `who`, as the window stands now: the lease that the Thread holds, whether its client was offered the tool under it, and the card of the agent.
@@ -497,7 +495,11 @@ pub fn awaits_its_tool(who: &str, thread: &str) -> bool {
     let Some(station) = the_app() else { return false };
     let lease = crate::screen::attended::live().and_then(|live| live.controller().lease_of(thread));
     let offered = lease.as_deref().is_some_and(|lease| station.offered_under(thread, lease));
-    tool_awaited(agent.spec().tools_door, lease.is_some(), offered)
+    let door = agent.spec().tools_door;
+    if door == crate::vendors::ToolsDoor::Http && !crate::screen::attended_agent::capabilities::offered_here(agent.spec().id) {
+        return false;
+    }
+    tool_awaited(door, lease.is_some(), offered)
 }
 
 /// How often the platform's word of the lease is taken in.

@@ -141,3 +141,31 @@ fn a_server_that_an_agent_started_follows_a_stop_and_a_new_grant_and_ends_with_t
     assert!(has_picture(&next.looks(21)));
     next.ends();
 }
+
+#[test]
+fn concurrent_http_replies_cannot_confirm_another_list_or_a_replaced_grant() {
+    use super::Under;
+    use std::sync::Mutex;
+    let stand = Stand::lent();
+    stand.is_lent_under(Under::Named("first".into()));
+    let server = server_with(stand.window());
+    let ask = |method: &str| {
+        let receipt = Mutex::new(None);
+        let message = json!({"jsonrpc": "2.0", "id": 1, "method": method});
+        server.answer_with_receipt(&message, &Cancel::default(), &receipt).unwrap();
+        receipt
+    };
+    let stale = ask("tools/list");
+    server.settle_receipt(&ask("ping"), true);
+    assert!(stand.listed().is_empty());
+    stand.is_lent_under(Under::Named("second".into()));
+    let failed = ask("tools/list");
+    server.settle_receipt(&stale, true);
+    server.settle_receipt(&failed, false);
+    server.settle_receipt(&failed, true);
+    assert!(stand.listed().is_empty());
+    let current = ask("tools/list");
+    server.settle_receipt(&current, true);
+    server.settle_receipt(&current, true);
+    assert_eq!(stand.listed(), ["second"]);
+}

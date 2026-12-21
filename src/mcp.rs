@@ -3678,20 +3678,27 @@ impl Server {
     /// The tool of the window was listed in the answer to the client's own `tools/list`: the yes that the window was lent under is noted for the window's process, to be told once the answer has been
     /// written to the client (`settle_listed`), so that a list that did not reach the client is no list that it was offered. `before` is what the window named when the list began, and it is noted only
     /// where the window names the same yes still, so that a Stop and a new Go that fell in between do not make this the list of the new yes. A window that names none, or cannot say, is noted for none.
-    fn note_the_list_for_the_window(&self, before: Option<window::Under>) {
+    fn note_the_list_for_the_window(&self, before: Option<window::Under>, receipt: &Mutex<Option<String>>) {
         let Some(lent) = &self.window else { return };
         let (Some(window::Under::Named(first)), window::Under::Named(now)) = (before, lent.lent_under()) else { return };
         if first == now {
-            *locked(&self.listed_under) = Some(now);
+            *locked(receipt) = Some(now);
         }
     }
 
     /// The answer to a request has been written to the client (`written`), or has not: what `note_the_list_for_the_window` noted is told to the window's process only when it was, and is let go of
     /// either way. A write or a flush that failed means that the client was not given the list; nothing is told for it, and nothing is told again.
     fn settle_listed(&self, written: bool) {
-        let noted = locked(&self.listed_under).take();
+        self.settle_receipt(&self.listed_under, written);
+    }
+
+    /// A concurrent HTTP reply owns its receipt until that reply alone has been flushed.
+    pub(crate) fn settle_receipt(&self, receipt: &Mutex<Option<String>>, written: bool) {
+        let noted = locked(receipt).take();
         if let (true, Some(under), Some(lent)) = (written, noted, &self.window) {
-            lent.client_listed(&under);
+            if matches!(lent.lent_under(), window::Under::Named(now) if now == under) {
+                lent.client_listed(&under);
+            }
         }
     }
 
@@ -4015,6 +4022,10 @@ impl Server {
 
     /// The answer to one message; none for what is not to be answered.
     pub fn answer(&self, message: &Value, cancel: &Cancel) -> Option<Value> {
+        self.answer_with_receipt(message, cancel, &self.listed_under)
+    }
+
+    pub(crate) fn answer_with_receipt(&self, message: &Value, cancel: &Cancel, receipt: &Mutex<Option<String>>) -> Option<Value> {
         let method = message.get("method").and_then(Value::as_str);
         let id = message.get("id").filter(|id| !id.is_null());
         let params = message.get("params").cloned().unwrap_or(Value::Null);
@@ -4043,10 +4054,10 @@ impl Server {
                         let under = self.window.as_ref().map(|lent| lent.lent_under());
                         let lent = self.window_listed();
                         *locked(&self.last_window) = Some(lent);
-                        *locked(&self.listed_under) = None;
+                        *locked(receipt) = None;
                         if lent {
                             list.push(window::listed());
-                            self.note_the_list_for_the_window(under);
+                            self.note_the_list_for_the_window(under, receipt);
                         }
                     }
                     reply(id, json!({ "tools": list }))

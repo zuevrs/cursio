@@ -179,3 +179,16 @@ fn a_stream_that_the_door_had_open_when_it_was_shut_ends_and_says_nothing_of_the
     assert_eq!(stream.next_event(told_within()), None, "nothing is said to a client of a session that is over");
     assert!(stream.ended, "the door ended the stream when it was shut");
 }
+
+pub(crate) fn listing_probe(stand: &Arc<Stand>) -> impl Fn() -> bool {
+    let (door, _runner) = lent_door(stand).expect("loopback in the stand");
+    let stand = Arc::clone(stand);
+    move || {
+        let before = stand.listed().len();
+        let listed = is_listed(&door);
+        if listed {
+            wait_for("the list response to finish", || stand.listed().len() > before);
+        }
+        listed
+    }
+}
