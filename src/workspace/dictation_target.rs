@@ -138,6 +138,19 @@ impl Workspace {
         });
     }
 
+    /// The screen control of the Thread that the talk which began at `seat` was said in is told whether the agent of that Thread is at work, as the Thread knows it now (`ChatView::agent_at_work`).
+    /// Words said to an agent at rest are the order that sets it to work and hold nothing back from it; words said over one in motion hold its window back until the person goes on
+    /// (`attended::Controller::agent_works`). Only the Thread that the talk began in is told. Where the pane shows another meanwhile, or the Thread says nothing, nothing is said, and what is not
+    /// said is taken as at work.
+    pub(crate) fn dictation_works(&self, seat: &Seat, cx: &App) {
+        let Form::Thread { chat: began_in, .. } = seat.form else { return };
+        let Some(chat) = self.panes.get(&seat.pane).and_then(|pane| pane.chat.as_ref()).filter(|held| held.entity_id() == began_in) else { return };
+        let Some(working) = chat.read(cx).agent_at_work(cx) else { return };
+        if let Some(ears) = crate::screen::attended::Ears::shared(crate::screen::attended::thread_name(began_in.as_u64())) {
+            ears.agent_works(working);
+        }
+    }
+
     /// Whether the place that a talk's words were for is there still, for the second try that a failed talk's sound is held for: the tab and the pane where it began, the Thread it began in (the pane
     /// may be showing its program's screen meanwhile, which is the same Thread), and the agent and account that Thread had then. A talk that began in a program's screen or in a Browser with no element picked has
     /// no Thread to keep words in, and no sound is held for it; one that began in a Browser for the draft of a picked element is held for the Thread that holds the element, wherever that Thread stands now.

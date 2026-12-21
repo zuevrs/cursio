@@ -49,11 +49,14 @@ fn a_stop_that_the_screen_control_takes_is_not_typed_into_the_thread_and_no_retu
     assert!(o.shell.read_with(cx, |shell, _| shell.dictating.is_none()), "the talk is over, and its place with it");
 }
 
+/// MENDED TO THE NEW FACT: the agent is at work (`at_work`), as a person who speaks over it finds it. The first words said to an agent at rest hold nothing back from it, and the test after this one pins
+/// that. What is pinned here is a real interruption: the window is held back before the sentence is over, and the words are written as always.
 #[gpui_kit::test]
 fn other_words_are_written_as_ever_and_hold_the_agent_back_from_the_window_while_the_person_talks(cx: &mut TestAppContext) {
     let _alone = ALONE.locked();
     let _store = no_accounts("shell-dictation-screen-talk");
     let o = scene(cx);
+    at_work(cx, &o);
     let thread = named(cx, &o);
     let screen = Screen::new();
     screen.open(&thread);
@@ -62,10 +65,37 @@ fn other_words_are_written_as_ever_and_hold_the_agent_back_from_the_window_while
     assert_eq!(screen.look(&thread, &grant)["ok"], true);
     begin_a_talk(cx, &o, "wait why did you click that");
     assert_eq!(screen.look(&thread, &grant)["code"], "paused", "held back before the sentence was over: nobody is worked over");
+    assert_eq!(screen.fake.pauses(), 1, "the window's backend was told to drop what it had queued");
     stop_listening(cx, &o);
     hears(cx, &o, Heard::Said("wait why did you click that".to_string()));
     assert_eq!(draft_of(cx, &o, THREAD), "wait why did you click that ", "the words are the person's to the agent, written as always");
     assert!(screen.controller.lease_of(&thread).is_some(), "held back, not ended");
+}
+
+#[gpui_kit::test]
+fn the_first_order_dictated_to_an_agent_at_rest_holds_nothing_back_from_the_window_and_is_written_as_ever(cx: &mut TestAppContext) {
+    let _alone = ALONE.locked();
+    let _store = no_accounts("shell-dictation-screen-order");
+    let o = scene(cx);
+    let thread = named(cx, &o);
+    let screen = Screen::new();
+    screen.open(&thread);
+    let grant = screen.grant_for(&thread, Authority::Do, 600_000);
+    let _installed = Installed::by(&screen);
+    assert_eq!(screen.look(&thread, &grant)["ok"], true);
+    // The person has just lent the window and the agent is at rest: what they say is the order that sets it to work, not a word said over its work, and nothing is held back, not even before the
+    // sentence is over.
+    begin_a_talk(cx, &o, "run the tests");
+    assert_eq!(screen.look(&thread, &grant)["ok"], true, "the window is not held back from the agent that is being given its order");
+    stop_listening(cx, &o);
+    hears(cx, &o, Heard::Said("run the tests".to_string()));
+    assert_eq!(draft_of(cx, &o, THREAD), "run the tests ", "the order is written as always");
+    let seen = screen.look(&thread, &grant);
+    assert_eq!(seen["ok"], true, "the window is the agent's to work with: {seen}");
+    let saved = screen.click(&thread, &grant, &seen["frame"], "Save");
+    assert_eq!(saved["ok"], true, "the agent can work the window at once: {saved}");
+    assert_eq!(screen.fake.pauses(), 0, "nothing told the window to hold back");
+    assert!(screen.controller.lease_of(&thread).is_some(), "and the window is still lent");
 }
 
 #[gpui_kit::test]

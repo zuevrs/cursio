@@ -81,6 +81,22 @@ fn go_to(cx: &mut TestAppContext, o: &Opened, pane: PaneId) {
     });
 }
 
+/// The agent of the Thread was given an order and is at work on it: a person who speaks now speaks over its work.
+fn at_work(cx: &mut TestAppContext, o: &Opened) {
+    ask(cx, o, |shell, _, cx| {
+        let terminal = shell.local().read(cx).terminal_of(THREAD).expect("the pane is there");
+        let told = [
+            Event::User { text: "run the tests".into(), queued: false, files: Vec::new() },
+            Event::Started,
+            Event::Working { doing: Some("thinking".into()), secs: 0 },
+        ];
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&told, cx);
+            cx.notify();
+        });
+    });
+}
+
 /// The dictation key goes down or comes up.
 fn key(cx: &mut TestAppContext, o: &Opened, down: bool) {
     ask(cx, o, move |shell, window, cx| shell.voice_key(down, window, cx));

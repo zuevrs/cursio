@@ -249,11 +249,14 @@ fn a_talk_that_ends_by_itself_darkens_the_strip_and_a_later_end_for_it_does_not_
     assert!(listening(cx, &o) && lit());
 }
 
+/// MENDED TO THE NEW FACT: the agent is at work (`at_work`), as a person who speaks over it finds it: the first words said to an agent at rest hold nothing back from it (`screen.rs` pins that for a talk
+/// of every kind), so only a talk over its work holds the window back.
 #[gpui_kit::test]
 fn the_words_of_a_talk_that_the_strip_began_are_written_as_every_talks_are_and_hold_the_agent_back_from_the_window(cx: &mut TestAppContext) {
     let _alone = ALONE.locked();
     let _store = no_accounts("shell-strip-mic-words");
     let o = scene(cx);
+    at_work(cx, &o);
     let thread = named(cx, &o);
     let screen = Screen::new();
     screen.open(&thread);

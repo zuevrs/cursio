@@ -293,12 +293,18 @@ fn the_whole_path(cx: &mut TestAppContext, who: &str, agent: Agent) {
     g.same(s.standing(cx).map(|call| call.phase), Some(Phase::Listening), "6. it listens again, as after any talk");
 
     g.stood("6", s.glance(cx));
-    // 7. The person lends the window again and says a second phrase: it goes once, to this Thread, and the window is held back for as long as the person talks to the agent.
+    // 7. The person lends the window again and says a second phrase to the agent, which is at rest: it goes once, to this Thread, and it is the order that sets the agent to work, so the window is not held
+    // back from it and the agent works the window with that order at once. MENDED TO THE NEW FACT: this step said that the window was held back by the first words of an order to an agent at rest, which
+    // they no longer do (the hold is for a person who speaks over an agent at work, and `screen_words` pins it: a real interruption, and what holds it, on its own).
     let grant = screen.grant_for(&thread, Authority::Do, 600_000);
+    let held_before = screen.fake.pauses();
     let went2 = s.speaks_free(cx, over + 200, &SECOND_AS_HEARD, SECOND, over + 40_000);
     g.same(spoken(), vec![FIRST.to_string(), SECOND.to_string()], "7. the second phrase went once, whole");
-    let code = screen.look(&thread, &grant)["code"].clone();
-    g.holds(code == "paused", &format!("7. talk to the agent holds the window: {code}"));
+    let seen = screen.look(&thread, &grant);
+    g.holds(seen["ok"] == true, &format!("7. the first order after the go holds the window back from nobody: {}", seen["code"]));
+    let worked = screen.click(&thread, &grant, &seen["frame"], "Save");
+    g.holds(worked["ok"] == true, &format!("7. and the agent works the window with it: {}", worked["code"]));
+    g.same(screen.fake.pauses(), held_before, "7. nothing told the window to hold back");
     g.holds(s.line_hears_the_words(cx), "7. the Thread was handed the second phrase and is followed");
     s.at(cx, went2 + 300);
     g.same(s.standing(cx).map(|call| call.phase), Some(Phase::Waiting), "7. the agent is at work again");

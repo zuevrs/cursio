@@ -5325,7 +5325,7 @@ impl Shell {
         }
         // The screen control of the Thread where the talk began hears what is said as it is said (`dictation_target.rs`).
         if let crate::speech::Heard::Words(words) = &heard {
-            self.dictation_partial(words);
+            self.dictation_partial(words, cx);
         }
         let typed = self.voice.heard(heard, Instant::now());
         self.voice_moved(typed, window, cx);

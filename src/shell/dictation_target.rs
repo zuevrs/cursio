@@ -27,6 +27,8 @@ impl Shell {
         let Some(workspace) = self.workspace() else { return };
         let seat = workspace.update(cx, |workspace, cx| workspace.dictation_begins(talk, window, cx));
         self.dictating = Some(Begun { workspace: workspace.downgrade(), computers: self.computers_moved, seat });
+        // The screen control hears this talk knowing whether the agent of its Thread is at work: the first words of an order to one at rest hold nothing back.
+        Self::dictation_works(self.dictating.as_ref(), cx);
         // The words of this talk are no older than its key: what the screen control holds back after this is newer than they are, and they let go of none of it.
         if let Some(mut ears) = Self::dictation_ears(self.dictating.as_ref()) {
             ears.opened(&format!("dictation-{talk}"), std::time::Duration::ZERO);
@@ -62,8 +64,19 @@ impl Shell {
         Ears::shared(thread_name(thread))
     }
 
+    /// The screen control of the Thread that the talk began in is told whether its agent is at work (`Workspace::dictation_works`) before it hears the talk. What is told is not believed for long,
+    /// so it is told again at each of the words so far and before the last words, for a talk may last longer than that: a person who gives an agent at rest its order is no interruption of it,
+    /// and one who speaks over an agent at work holds its window back. A talk that did not begin in a Thread tells nothing.
+    fn dictation_works(began: Option<&Begun>, cx: &App) {
+        let Some(Begun { workspace, seat: Some(seat), .. }) = began else { return };
+        if let Some(workspace) = workspace.upgrade() {
+            workspace.read(cx).dictation_works(seat, cx);
+        }
+    }
+
     /// The words so far of the talk are heard by the screen control of its Thread: a person who speaks over an agent at work holds it back before the sentence is over.
-    pub(super) fn dictation_partial(&self, words: &str) {
+    pub(super) fn dictation_partial(&self, words: &str, cx: &App) {
+        Self::dictation_works(self.dictating.as_ref(), cx);
         if let Some(mut ears) = Self::dictation_ears(self.dictating.as_ref()) {
             ears.partial(&format!("dictation-{}", self.voice.talks()), words);
         }
@@ -74,6 +87,7 @@ impl Shell {
     /// ones and for those said in a conversation (`ChatView::screen_heard`): a line of what was done or why not, and the question on the screen that words waiting for the person's hand ask.
     pub(super) fn dictation_taken(&mut self, began: Option<&Begun>, words: &str, cx: &mut Context<Self>) -> bool {
         let Some(mut ears) = Self::dictation_ears(began) else { return false };
+        Self::dictation_works(began, cx);
         let hearing = ears.said(&format!("dictation-{}", self.voice.talks()), words);
         if hearing != Hearing::Go
             && let Some(Begun { workspace, seat: Some(seat), .. }) = began
