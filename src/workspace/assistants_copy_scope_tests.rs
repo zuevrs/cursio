@@ -176,24 +176,24 @@ fn ties_of(one: &Assistant) -> Vec<String> {
 }
 
 /// The Project of `folder` as `who` was allowed in it: the place that a decision of its person is kept for.
-fn project_in(store: &Store, who: &AssistantId, folder: &Path) -> ProjectId {
+pub(super) fn project_in(store: &Store, who: &AssistantId, folder: &Path) -> ProjectId {
     let kept = store.read();
     let one = kept.get(who).expect("the assistant is kept");
     one.allowed.iter().find(|allowed| crate::os_fs::same_place(Path::new(&allowed.root), folder)).map(|allowed| allowed.project.clone()).expect("it is allowed in that folder")
 }
 
 /// The decisions of a test, kept in a file of their own: the same file for a window that is opened again.
-fn decisions_at(dir: &Path) -> Memory {
+pub(super) fn decisions_at(dir: &Path) -> Memory {
     Memory::at(crate::assistant_memory::file::place_in(dir)).with_clock(|| 1_000)
 }
 
 /// The window is told to keep its decisions in `memory`, and not where a person's own are.
-fn keeps_decisions_in(cx: &mut TestAppContext, ws: &Entity<Workspace>, memory: &Memory) {
+pub(super) fn keeps_decisions_in(cx: &mut TestAppContext, ws: &Entity<Workspace>, memory: &Memory) {
     cx.update(|cx| ws.update(cx, |ws, _| ws.assistants.notes.memory = memory.clone()));
 }
 
 /// A decision that the person said yes to for `who` in `project`, as its card keeps it.
-fn decide(store: &Store, memory: &Memory, who: &AssistantId, project: &ProjectId, words: &str) {
+pub(super) fn decide(store: &Store, memory: &Memory, who: &AssistantId, project: &ProjectId, words: &str) {
     let at = Anchor::check(&store.read(), who, project).expect("the assistant is allowed in that Project");
     memory.change(|book, now| book.save(&at, words, None, now)).expect("kept");
 }
