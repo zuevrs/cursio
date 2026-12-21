@@ -221,9 +221,9 @@ impl Log {
         self.topics.iter().find(|topic| topic.id == id)
     }
 
-    /// The first topic that began after `born` topics had: what a panel that asked a new question reads to find it.
-    pub fn after(&self, born: u64) -> Option<&Topic> {
-        self.topics.iter().find(|topic| topic.born > born)
+    /// The topics that began after `born` topics had, in the order they began: what a panel that asked a new question looks through to find the one that came of it (`same_question`).
+    pub fn began_after(&self, born: u64) -> impl Iterator<Item = &Topic> {
+        self.topics.iter().filter(move |topic| topic.born > born)
     }
 
     /// The oldest topic that is not at work goes when the log holds more than `MOST_TOPICS`.
@@ -256,6 +256,13 @@ pub fn clean(text: &str, most: usize) -> String {
     let mut cut = crate::graphemes::head_bytes(&kept, most.saturating_sub('\u{2026}'.len_utf8())).to_string();
     cut.push('\u{2026}');
     cut
+}
+
+/// Whether `kept`, a question as a record of omp has it, is the question that was typed as `typed`: the same words in the same order, however the lines and the spaces between them lie.
+/// What omp keeps of a question is what the engine sent it (`clean`, trimmed), so the typed words are cleaned the same way first. A panel takes a record for the answer to the
+/// question it asked by this, because a list that omp gives again, or a record that was on its way while the link broke, is also a record that began after the question went.
+pub fn same_question(typed: &str, kept: &str) -> bool {
+    clean(typed.trim(), MOST_QUESTION).split_whitespace().eq(kept.split_whitespace())
 }
 
 /// The words of a failure as they are shown: one line, cut (`wire::tidy`).

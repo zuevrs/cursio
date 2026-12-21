@@ -71,17 +71,36 @@ fn an_answer_stops_at_its_bound_at_the_end_of_a_whole_letter() {
     assert!(answer.ends_with(' '), "cut at the end of a whole family of letters, never inside one: {:?}", &answer[answer.len().saturating_sub(24)..]);
 }
 
+/// MENDED to the new fact: the panel looks through all the topics that began after its question went (`began_after`, which was `after` and gave the first), for it takes the one that
+/// has the question's words and not the first that came (`record_of` of the panel's model); the fact that a topic told before the count is never one of them is what stays.
 #[test]
-fn the_topic_that_began_after_a_count_is_the_one_a_new_question_made() {
+fn the_topics_that_began_after_a_count_are_the_ones_a_new_question_may_have_made() {
     let mut log = ChatLog::default();
     log.apply(told("old-1", 0, "first", "done", Status::Complete));
     let before = log.btw.born;
-    assert!(log.btw.after(before).is_none(), "nothing began since");
+    let ids = |log: &ChatLog| log.btw.began_after(before).map(|topic| topic.id.clone()).collect::<Vec<_>>();
+    assert!(ids(&log).is_empty(), "nothing began since");
     log.apply(told("new-2", 0, "second", "", Status::Running));
-    assert_eq!(log.btw.after(before).map(|topic| topic.id.as_str()), Some("new-2"));
+    assert_eq!(ids(&log), ["new-2"]);
     // The topic that was told before the count is never the answer to a question asked after it, even when it is told again.
     log.apply(told("old-1", 0, "first", "done", Status::Complete));
-    assert_eq!(log.btw.after(before).map(|topic| topic.id.as_str()), Some("new-2"));
+    assert_eq!(ids(&log), ["new-2"]);
+    log.apply(told("new-3", 0, "third", "", Status::Running));
+    assert_eq!(ids(&log), ["new-2", "new-3"], "in the order they began");
+}
+
+#[test]
+fn a_question_is_the_one_a_record_has_by_its_words_however_the_spaces_lie_and_by_nothing_else() {
+    assert!(btw::same_question("which file starts it?", "which file starts it?"));
+    assert!(btw::same_question("  which file\tstarts   it?\n", "which file starts it?"), "the spaces and the line breaks between the words are no part of the question");
+    assert!(btw::same_question("one\r\ntwo", "one\ntwo"), "a line break as a terminal writes it is the line break of the record");
+    assert!(btw::same_question("a\u{202e}b", "ab"), "what turns a line round was taken out of the question that omp kept, so it is taken out of the one that was typed");
+    assert!(!btw::same_question("which file starts it?", "which file starts the tests?"));
+    assert!(!btw::same_question("which file starts it?", ""), "a topic that was made by the words of an answer, before its record, has no question yet and is nobody's");
+    assert!(!btw::same_question("which file", "which file starts it?"), "a part of a question is not the question");
+    let long = "x ".repeat(btw::MOST_QUESTION);
+    let kept = btw::clean(long.trim(), btw::MOST_QUESTION);
+    assert!(btw::same_question(&long, &kept), "a question that was cut by the engine is the cut question that omp kept");
 }
 
 #[test]

@@ -138,20 +138,37 @@ impl BtwCard {
             // The Thread's program tells something: the card is taken away with a Thread that ended or went to the agent's own screen, and takes in what the log was told of
             // side questions, which is drawn again only when it changed (the Thread's own words come all the time).
             cx.observe_in(&terminal, window, |this, terminal, window, cx| {
-                let (gone, changes, again) = {
+                let (gone, changes, again, down) = {
                     let terminal = terminal.read(cx);
                     let log = terminal.chat();
-                    (log.is_none() || terminal.ended().is_some(), log.map(|log| log.btw.changes), log.map_or(0, |log| log.btw.again))
+                    (
+                        log.is_none() || terminal.ended().is_some(),
+                        log.map(|log| log.btw.changes),
+                        log.map_or(0, |log| log.btw.again),
+                        terminal.reconnecting || terminal.lost,
+                    )
                 };
                 if gone {
                     cx.emit(Closed);
                     return;
+                }
+                // The link to the Thread's Computer is broken: a question that waits for its record may have gone into the break. That alone says nothing of it (an answer that is slow is
+                // not one that is gone); the list that omp gives once the link is mended does (`Ui::settle`).
+                if down {
+                    this.ui.link_broke();
                 }
                 // The session was told to the window again (the link to its Computer was mended, or another window asked for it): omp went on while this card was not told, so an answer that
                 // ended meanwhile would stand here as one at work for good. omp lists the topics with the partial answer of one that still runs, and what it lists settles the card. A card
                 // that could not ask (the link is down) asks again at the next word that the Thread hears.
                 if again != this.again && this.tell(&chat::Input::ReadBtw, cx) {
                     this.again = again;
+                    // A Stop that went into a break was heard by nobody, and the list will say whether the answer still runs: the square is the live one again until it says it does not, and the
+                    // press that stops it is the person's, as the first was.
+                    this.stopping = false;
+                    let mended = this.ui.waited().is_some_and(|waited| terminal.read(cx).mended_within(waited));
+                    if let Some(log) = terminal.read(cx).chat() {
+                        this.ui.relisted(&log.btw, mended);
+                    }
                 }
                 if let Some(changes) = changes.filter(|changes| *changes != this.seen) {
                     this.seen = changes;
@@ -248,6 +265,9 @@ impl BtwCard {
         // The answer that held a question is over (b4311): the question goes now, as one that begins a topic, and the line that said it waited goes with it. One at a time: the answer to
         // it is on its way, which holds the next.
         if let Some(question) = self.held.released(busy) {
+            // The question that went before it may have been lost to a break while this one waited: the card shows the one that goes now, so a line under the list names the lost one,
+            // which is not asked again for the person and is not let go of unseen.
+            let lost = self.ui.lost_question();
             self.ui.start_over();
             if !self.go(question.clone(), None, cx) {
                 if self.field.read(cx).value().trim().is_empty() {
@@ -259,6 +279,8 @@ impl BtwCard {
                     let why = self.said.take().unwrap_or_default();
                     self.said = Some(tr_f!("{why}. Your question: {question}", why = why, question = question_shown(&question)).into());
                 }
+            } else if let Some(lost) = lost {
+                self.said = Some(tr_f!("{why}. Your question: {question}", why = tr!(model::LOST).trim_end_matches('.'), question = question_shown(&lost)).into());
             }
         }
         cx.notify();
@@ -764,6 +786,14 @@ impl BtwCard {
     /// What the card shows, for the tests of the window: each question with its answer and how far it has come.
     pub(in crate::chat_ui) fn turns_shown(&self, cx: &App) -> Vec<(String, String, &'static str)> {
         self.body(cx).turns.into_iter().map(|turn| (turn.question, turn.answer, turn.state.word())).collect()
+    }
+
+    /// The sentence that stands in the place of the newest question's answer when omp did not take the question, as the card draws it.
+    pub(in crate::chat_ui) fn refusal_said(&self, cx: &App) -> Option<String> {
+        self.body(cx).turns.pop().and_then(|turn| match turn.state {
+            State::Refused(why) | State::Unavailable(why) => Some(why),
+            _ => None,
+        })
     }
 
     /// The topics before the one that is shown, as the list has them: the question each began with and how it ended.

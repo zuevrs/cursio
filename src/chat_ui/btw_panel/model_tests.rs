@@ -1,6 +1,6 @@
 //! What the panel of a side question shows, state by state: each is data of the log and of what the panel remembers, so each is a test of logic.
 
-use super::model::{Row, Shown, State, Ui, body};
+use super::model::{LOST, Row, Shown, State, Ui, body};
 use crate::chat::btw::{Log, Status, Turn};
 
 fn turn(n: usize, question: &str, answer: &str, status: Status) -> Turn {
@@ -243,4 +243,240 @@ fn a_new_question_puts_away_the_list_of_earlier_ones_and_what_failed() {
     ui.failed = Some(super::model::Failed { question: "x".to_string(), topic: None, why: "y".to_string(), lasting: false });
     ui.start_over();
     assert_eq!(ui, Ui::default());
+}
+
+/// omp's list of its topics, as the log keeps it (`Event::BtwHistory`).
+fn listed(log: &mut Log, order: &[&str]) {
+    log.listed(order.iter().map(|id| id.to_string()).collect(), None);
+}
+
+/// A question that went into a break of the link: nothing says it is lost until omp lists its topics after the link was mended and the question is not among them; the question
+/// is then shown as one omp did not take, with `Try again`, and asking it again is the person's to do.
+#[test]
+fn a_question_that_went_into_a_break_is_lost_only_when_omp_lists_its_topics_after_the_link_was_mended_without_it() {
+    let mut log = Log::default();
+    told(&mut log, "old", 5, vec![turn(0, "before", "answered", Status::Complete)]);
+    listed(&mut log, &["old"]);
+    let mut ui = Ui::default();
+    ui.asked(&log, "what is this".to_string(), None);
+    ui.link_broke();
+    ui.settle(&log);
+    assert!(ui.pending.is_some() && ui.failed.is_none(), "a break is no word on the question: it may be slow");
+    assert_eq!(states(&log, &ui), [State::Waiting]);
+    // The card asks omp for its topics when the Thread is told again; the list that was told before that is not what it asks for.
+    ui.relisted(&log, false);
+    ui.settle(&log);
+    assert!(ui.pending.is_some() && ui.failed.is_none(), "the list that came before the ask says nothing of it");
+    listed(&mut log, &["old"]);
+    ui.settle(&log);
+    assert!(ui.pending.is_none(), "omp's list after the mending does not have the question: it did not reach omp");
+    let now = body(&log, &ui);
+    assert_eq!(now.turns, [Shown { question: "what is this".to_string(), answer: String::new(), state: State::Refused(LOST.to_string()) }]);
+    assert!(now.can_retry && !now.busy && !now.settled, "the arrow is back and Try again is offered: the square would stop nothing");
+    assert_eq!(ui.lost_question().as_deref(), Some("what is this"));
+    assert!(ui.shown.is_none(), "no topic was made by it");
+    // Asked again, by the person, the lost word goes and the question is waited for as any other.
+    let failed = ui.failed.clone().expect("the lost question is remembered with its words");
+    assert_eq!((failed.question.as_str(), failed.topic.as_deref(), failed.lasting), ("what is this", None, false));
+    ui.asked(&log, failed.question, failed.topic);
+    assert!(ui.failed.is_none() && ui.lost_question().is_none());
+    assert_eq!(states(&log, &ui), [State::Waiting]);
+}
+
+/// How long an answer takes is no word on whether the question went: a Thread that is told again for another reason (a second window asked for it), a list that comes with no break, and
+/// a list that omp could not give are all no proof.
+#[test]
+fn a_question_that_is_only_slow_is_never_called_lost() {
+    let mut log = Log::default();
+    let mut ui = Ui::default();
+    ui.asked(&log, "what is this".to_string(), None);
+    // The Thread was told again and the card asked for the topics, but the link never broke after the question went.
+    ui.relisted(&log, false);
+    listed(&mut log, &[]);
+    ui.settle(&log);
+    assert!(ui.pending.is_some() && ui.failed.is_none(), "a list that has not the question, with no break, is a question that omp has not answered yet");
+    assert_eq!(states(&log, &ui), [State::Waiting]);
+    // A break, and omp that could not list its topics: it said nothing of the question either.
+    ui.link_broke();
+    ui.relisted(&log, true);
+    log.listed(Vec::new(), Some("Unknown command: get_btw_history".to_string()));
+    ui.settle(&log);
+    assert!(ui.pending.is_some() && ui.failed.is_none(), "a list that omp could not give has no word on the question");
+    // The answer comes, slowly, and is the question's.
+    told(&mut log, "t1", 10, vec![turn(0, "what is this", "", Status::Running)]);
+    ui.settle(&log);
+    assert!(ui.pending.is_none() && ui.failed.is_none());
+    assert_eq!(ui.shown.as_deref(), Some("t1"));
+}
+
+/// The link was mended in one breath with its breaking (`mended` is what the Thread's own link says), so the card never saw it down: the list that omp gives after it is as good a word.
+#[test]
+fn a_break_that_the_card_did_not_see_is_told_by_the_link_that_was_mended() {
+    let mut log = Log::default();
+    let mut ui = Ui::default();
+    ui.asked(&log, "what is this".to_string(), None);
+    ui.relisted(&log, true);
+    listed(&mut log, &[]);
+    ui.settle(&log);
+    assert!(ui.pending.is_none());
+    assert_eq!(states(&log, &ui), [State::Refused(LOST.to_string())]);
+}
+
+/// A follow-up that was lost leaves its topic where it was: the topic's own questions and their answers stay on the card, the follow-up is the one that failed, and the person asks it
+/// again of the same topic.
+#[test]
+fn a_follow_up_that_was_lost_keeps_its_topic_and_its_answers_and_is_asked_again_of_the_same_topic() {
+    let mut log = Log::default();
+    told(&mut log, "t1", 1, vec![turn(0, "first", "one", Status::Complete)]);
+    listed(&mut log, &["t1"]);
+    let mut ui = Ui::default();
+    ui.show("t1");
+    ui.asked(&log, "and then".to_string(), Some("t1".to_string()));
+    ui.link_broke();
+    ui.relisted(&log, false);
+    listed(&mut log, &["t1"]);
+    ui.settle(&log);
+    assert_eq!(ui.shown.as_deref(), Some("t1"), "the topic that was shown is the one that is shown");
+    let now = body(&log, &ui);
+    assert_eq!(now.turns.len(), 2);
+    assert_eq!(now.turns[0], Shown { question: "first".to_string(), answer: "one".to_string(), state: State::Done }, "what the topic had is as it was");
+    assert_eq!(now.turns[1], Shown { question: "and then".to_string(), answer: String::new(), state: State::Refused(LOST.to_string()) });
+    assert!(now.can_retry && !now.busy);
+    let failed = ui.failed.clone().expect("remembered");
+    assert_eq!(failed.topic.as_deref(), Some("t1"), "and asked of the topic it was asked of");
+    ui.asked(&log, failed.question, failed.topic);
+    assert_eq!(ui.stop_topic().as_deref(), Some("t1"));
+    // Its record comes: it is the topic's next question.
+    log.turn("t1", turn(1, "and then", "", Status::Running), None);
+    ui.settle(&log);
+    assert!(ui.pending.is_none() && ui.failed.is_none());
+    assert_eq!(body(&log, &ui).turns.len(), 2, "and is not shown twice");
+}
+
+/// A list that omp gives after the question went has topics that began after it and are none of it: the first listed old topic is not the answer (the card opens with a question while
+/// omp is yet to list the topics that it keeps for the session).
+#[test]
+fn a_topic_that_omp_lists_after_a_question_went_is_not_its_answer_unless_it_has_its_words() {
+    let mut log = Log::default();
+    let mut ui = Ui::default();
+    ui.asked(&log, "what is this".to_string(), None);
+    told(&mut log, "old-a", 1, vec![turn(0, "an old question", "an old answer", Status::Complete)]);
+    told(&mut log, "old-b", 2, vec![turn(0, "another old one", "answered", Status::Cancelled)]);
+    listed(&mut log, &["old-a", "old-b"]);
+    ui.settle(&log);
+    assert!(ui.pending.is_some() && ui.shown.is_none(), "the topics that omp kept before are not the question's: it is still waited for");
+    assert_eq!(states(&log, &ui), [State::Waiting]);
+    told(&mut log, "new-c", 3, vec![turn(0, "what is this", "", Status::Running)]);
+    ui.settle(&log);
+    assert_eq!(ui.shown.as_deref(), Some("new-c"), "the topic that has its words is the one");
+    assert!(ui.pending.is_none());
+}
+
+/// The words of a record are what say it is the question's after a break; before one, an answer that is at work right after the question went is taken as well, whatever its words are.
+#[test]
+fn a_record_with_other_words_is_taken_for_the_question_only_while_the_link_has_not_broken() {
+    let mut log = Log::default();
+    let mut ui = Ui::default();
+    ui.asked(&log, "what is this".to_string(), None);
+    told(&mut log, "odd", 1, vec![turn(0, "what is this?!", "", Status::Running)]);
+    ui.settle(&log);
+    assert_eq!(ui.shown.as_deref(), Some("odd"), "no break: an answer that is at work and began after the question is the question's");
+
+    let mut log = Log::default();
+    let mut ui = Ui::default();
+    ui.asked(&log, "what is this".to_string(), None);
+    ui.link_broke();
+    told(&mut log, "odd", 1, vec![turn(0, "somebody else's question", "", Status::Running)]);
+    ui.settle(&log);
+    assert!(ui.pending.is_some() && ui.shown.is_none(), "after a break a record that is not worded as the question may be an old one on its way");
+    told(&mut log, "mine", 2, vec![turn(0, "what  is\nthis", "", Status::Running)]);
+    ui.settle(&log);
+    assert_eq!(ui.shown.as_deref(), Some("mine"), "the one with its words is, however the spaces lie");
+
+    // What the panel saw of the link stays seen when a new question is begun.
+    let mut ui = Ui::default();
+    ui.asked(&log, "first".to_string(), None);
+    ui.link_broke();
+    ui.start_over();
+    ui.asked(&log, "second".to_string(), None);
+    told(&mut log, "stray", 3, vec![turn(0, "first", "", Status::Running)]);
+    ui.settle(&log);
+    assert!(ui.pending.is_some() && ui.shown.is_none(), "the record of the first question that was on its way is not the second's");
+}
+
+/// A question that was said to be lost and whose record comes after all (the list was early, or the link slow) is answered, and the word that it was lost goes with the failure.
+#[test]
+fn a_record_that_comes_after_the_question_was_said_to_be_lost_takes_the_word_back() {
+    let mut log = Log::default();
+    let mut ui = Ui::default();
+    ui.asked(&log, "what is this".to_string(), None);
+    ui.link_broke();
+    ui.relisted(&log, false);
+    listed(&mut log, &[]);
+    ui.settle(&log);
+    assert_eq!(states(&log, &ui), [State::Refused(LOST.to_string())]);
+    // Somebody else's record is none of it.
+    told(&mut log, "other", 1, vec![turn(0, "a question of another window", "", Status::Running)]);
+    ui.settle(&log);
+    assert_eq!(states(&log, &ui), [State::Refused(LOST.to_string())]);
+    told(&mut log, "late", 2, vec![turn(0, "what is this", "", Status::Running)]);
+    ui.settle(&log);
+    assert!(ui.failed.is_none() && ui.lost_question().is_none(), "the question reached omp: nothing failed");
+    assert_eq!(ui.shown.as_deref(), Some("late"));
+    assert_eq!(states(&log, &ui), [State::Waiting]);
+}
+
+/// A record of the first try that comes after the person asked again is the answer to what was asked: it has the words, and it is shown once. The record of the second try is a topic of its own
+/// and is among the earlier ones.
+#[test]
+fn a_stale_record_after_a_retry_is_shown_once_and_what_was_not_asked_is_not_taken() {
+    let mut log = Log::default();
+    let mut ui = Ui::default();
+    ui.asked(&log, "what is this".to_string(), None);
+    ui.link_broke();
+    ui.relisted(&log, false);
+    listed(&mut log, &[]);
+    ui.settle(&log);
+    let failed = ui.failed.clone().expect("lost");
+    ui.asked(&log, failed.question, failed.topic);
+    told(&mut log, "first-try", 2, vec![turn(0, "what is this", "It is a card.", Status::Complete)]);
+    ui.settle(&log);
+    assert_eq!(ui.shown.as_deref(), Some("first-try"));
+    told(&mut log, "second-try", 3, vec![turn(0, "what is this", "It is a card.", Status::Complete)]);
+    ui.settle(&log);
+    let now = body(&log, &ui);
+    assert_eq!(now.turns.len(), 1, "one question, one answer");
+    assert_eq!(now.earlier.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["second-try"]);
+
+    // A different question that is asked after the loss is not answered by the stale record of the one before it.
+    let mut log = Log::default();
+    let mut ui = Ui::default();
+    ui.asked(&log, "what is this".to_string(), None);
+    ui.link_broke();
+    ui.relisted(&log, false);
+    listed(&mut log, &[]);
+    ui.settle(&log);
+    ui.start_over();
+    ui.asked(&log, "and the tests?".to_string(), None);
+    told(&mut log, "stale", 4, vec![turn(0, "what is this", "", Status::Running)]);
+    ui.settle(&log);
+    assert!(ui.pending.is_some() && ui.shown.is_none(), "the stale record is not the answer to the other question");
+    told(&mut log, "fresh", 5, vec![turn(0, "and the tests?", "", Status::Running)]);
+    ui.settle(&log);
+    assert_eq!(ui.shown.as_deref(), Some("fresh"));
+}
+
+/// A refusal is omp's own word and wins over the list: a lasting one stays the one sentence it was, with no Try again.
+#[test]
+fn a_refusal_that_comes_with_the_list_after_a_break_is_the_refusal_and_not_a_lost_question() {
+    let mut log = Log::default();
+    let mut ui = Ui::default();
+    ui.asked(&log, "what is this".to_string(), None);
+    ui.link_broke();
+    ui.relisted(&log, false);
+    log.refuse_with(None, "This omp has no side questions.".to_string(), true);
+    listed(&mut log, &[]);
+    ui.settle(&log);
+    assert_eq!(states(&log, &ui), [State::Unavailable("This omp has no side questions.".to_string())]);
+    assert!(ui.lost_question().is_none() && !body(&log, &ui).can_retry);
 }

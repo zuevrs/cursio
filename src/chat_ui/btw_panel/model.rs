@@ -2,7 +2,12 @@
 //! topic that is shown with how far each has come, the question that went and has no record yet, the one that omp did not take, and the topics before this one. The card
 //! (`card`) draws it and does nothing but draw, so each state that a person can see is a test of data (`model_tests`).
 
-use crate::chat::btw::{Log, Status, Topic, Turn};
+use crate::chat::btw::{self, Log, Status, Topic, Turn};
+use std::time::{Duration, Instant};
+
+/// What a question says in the place of an answer when the link to the Thread's Computer broke after it went and omp, asked again for its topics once the link was mended, did not have it:
+/// the question never reached omp, and asking it again is the person's to do (`Try again`).
+pub(super) const LOST: &str = tr_const!("The connection broke before omp took the question.");
 
 /// How far a question has come, as the panel says it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,18 +76,30 @@ fn shown_of(turn: &Turn) -> Shown {
     Shown { question: turn.question.clone(), answer: turn.answer.clone(), state: state_of(turn) }
 }
 
+/// Where the log stood when a question went: what its record is looked for after (`record_of`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Seek {
+    /// How many topics the log had begun: the topic that comes of a question that begins one is among those that began after.
+    born: u64,
+    /// For a question that goes on from a topic: how many questions that topic had, so that a record with one more is the one that came.
+    turns: usize,
+}
+
 /// A question that went from the panel and has no record in the log yet: the panel shows it at once, so that it answers from the press.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Pending {
     pub question: String,
     /// The topic it goes on from, none for one that begins a topic.
     pub topic: Option<String>,
-    /// How many topics the log had begun when it went: the topic that comes of it is the first that began after.
-    born: u64,
-    /// For a question that goes on from a topic: how many questions that topic had, so that a record with one more is the one that came.
-    turns: usize,
+    seek: Seek,
     /// How many questions omp had refused when it went: a refusal after that is this one's.
     refused: u64,
+    /// When it went, on the window's clock of waits: the Thread's link is asked whether it was mended since (`Ui::waited`).
+    sent: Instant,
+    /// The link to the Thread's Computer broke after it went (`Ui::link_broke`): what the card said then may have gone into the break, and omp may never have had it.
+    broke: bool,
+    /// How many times omp had listed its topics when the card asked for them again once the link was mended: a list that is told after that is omp's own word on whether it has this question.
+    read: Option<u64>,
 }
 
 /// A question that omp did not take, with why: shown in the place of the answer, and asked again by `Try again`, except where the program has no side questions at all
@@ -102,6 +119,12 @@ pub(super) struct Ui {
     pub shown: Option<String>,
     pub pending: Option<Pending>,
     pub failed: Option<Failed>,
+    /// Where the log stood when the question that `failed` holds went, while that question is one that was said to be lost: omp may have had it after all, and its record, if it comes,
+    /// takes the word back (`settle`).
+    pub lost: Option<Seek>,
+    /// The link to the Thread's Computer broke while a question waited for its record, in the life of this panel: a record that comes after a break may be one that was on its way
+    /// before it, or one that omp lists again, so a question's record is taken for its own by its words alone (`record_of`).
+    pub strict: bool,
     /// The list of the topics before this one is open.
     pub earlier: bool,
 }
@@ -109,6 +132,26 @@ pub(super) struct Ui {
 /// How many questions of a topic the log has been told: the number after its newest.
 fn count_of(topic: &Topic) -> usize {
     topic.turns.last().map_or(0, |turn| turn.n + 1)
+}
+
+/// The topic that has the record of a question that went, when the log has been told it. A question that begins a topic is the one that the first topic that began after it went
+/// opens with; one that goes on from a topic is the one that topic has with a number that it did not have then. The words of a record are what says it is the question's, for a list
+/// that omp gives again has topics that began after the question went and are none of it, and so has a record that was on its way while the link broke. Where the link has not broken
+/// (`strict` is false) a record that is at work is taken as well, whatever its words are: what omp kept of a question is what the engine sent, but an answer that is being written
+/// right after the question went is the one that is on its way.
+fn record_of(log: &Log, question: &str, topic: Option<&str>, seek: &Seek, strict: bool) -> Option<String> {
+    match topic {
+        None => {
+            let began = || log.began_after(seek.born);
+            let found = began().find(|other| btw::same_question(question, other.opening())).or_else(|| if strict { None } else { began().find(|other| other.running()) });
+            found.map(|other| other.id.clone())
+        }
+        Some(id) => {
+            let newer = || log.topic(id).into_iter().flat_map(|other| other.turns.iter()).filter(|turn| turn.n >= seek.turns);
+            let found = newer().find(|turn| btw::same_question(question, &turn.question)).or_else(|| if strict { None } else { newer().find(|turn| !turn.status.over()) });
+            found.map(|_| id.to_string())
+        }
+    }
 }
 
 impl Ui {
@@ -120,31 +163,84 @@ impl Ui {
             self.shown = None;
         }
         self.failed = None;
+        self.lost = None;
         self.earlier = false;
-        self.pending = Some(Pending { question, topic, born: log.born, turns, refused: log.refused.as_ref().map_or(0, |refused| refused.seq) });
+        self.pending = Some(Pending {
+            question,
+            topic,
+            seek: Seek { born: log.born, turns },
+            refused: log.refused.as_ref().map_or(0, |refused| refused.seq),
+            sent: crate::widgets::now(),
+            broke: false,
+            read: None,
+        });
     }
 
-    /// The log was told something: the question that went has its record, or omp did not take it.
+    /// The log was told something: the question that went has its record, omp did not take it, or omp has told that it does not have it.
     pub(super) fn settle(&mut self, log: &Log) {
-        let Some(pending) = &self.pending else { return };
+        // A question that was said to be lost and that omp had after all (its record came late) is answered: the word that it was lost goes.
+        if let (Some(seek), Some(failed)) = (&self.lost, &self.failed) {
+            if let Some(id) = record_of(log, &failed.question, failed.topic.as_deref(), seek, true) {
+                self.shown = Some(id);
+                self.failed = None;
+                self.lost = None;
+            }
+        }
+        let Some(pending) = self.pending.clone() else { return };
         if let Some(refused) = log.refused.as_ref().filter(|refused| refused.seq > pending.refused) {
-            self.failed = Some(Failed { question: pending.question.clone(), topic: pending.topic.clone(), why: refused.why.clone(), lasting: refused.lasting });
+            self.failed = Some(Failed { question: pending.question, topic: pending.topic, why: refused.why.clone(), lasting: refused.lasting });
             self.pending = None;
             return;
         }
-        match &pending.topic {
-            None => {
-                if let Some(topic) = log.after(pending.born) {
-                    self.shown = Some(topic.id.clone());
-                    self.pending = None;
-                }
+        if let Some(id) = record_of(log, &pending.question, pending.topic.as_deref(), &pending.seek, self.strict) {
+            if pending.topic.is_none() {
+                self.shown = Some(id);
             }
-            Some(id) => {
-                if log.topic(id).is_some_and(|topic| count_of(topic) > pending.turns) {
-                    self.pending = None;
-                }
-            }
+            self.pending = None;
+            return;
         }
+        // omp's own word: the link broke after the question went, the card asked for omp's topics once it was mended, and the list that came after that has no record with these words.
+        // omp serves its commands in the order it reads them, so a question that it had read before the list is in the list. Nothing but that list says the question is lost: how long
+        // an answer takes is no word on whether the question went.
+        let listed = pending.read.is_some_and(|read| log.history.as_ref().is_some_and(|told| told.seq > read && told.why.is_none()));
+        if listed {
+            self.lost = Some(pending.seek);
+            self.failed = Some(Failed { question: pending.question, topic: pending.topic, why: tr!(LOST).to_string(), lasting: false });
+            self.pending = None;
+        }
+    }
+
+    /// The link to the Thread's Computer is broken (down, or being picked up again) while a question waits for its record: what the card said went into the break, and omp may never
+    /// have had it. Nothing is lost for that alone: an answer that is slow is not one that is gone.
+    pub(super) fn link_broke(&mut self) {
+        if let Some(pending) = &mut self.pending {
+            pending.broke = true;
+            self.strict = true;
+        }
+    }
+
+    /// How long the question that waits for its record has waited, on the window's clock of waits: what the Thread's link is asked whether it was mended within (`Terminal::mended_within`).
+    pub(super) fn waited(&self) -> Option<Duration> {
+        self.pending.as_ref().map(|pending| crate::widgets::now().saturating_duration_since(pending.sent))
+    }
+
+    /// The card asked omp for its topics again, because the Thread was told again. `mended` says the link was mended since the question went, which `link_broke` may have missed
+    /// (a break and its mending told in one breath): the question is then not known to have reached omp, and the list that omp gives from now on says whether it has it. Without a break
+    /// the Thread is told again for another reason (a second window asked for it) and no list proves anything of a question that is only slow.
+    pub(super) fn relisted(&mut self, log: &Log, mended: bool) {
+        let Some(pending) = &mut self.pending else { return };
+        if mended {
+            pending.broke = true;
+            self.strict = true;
+        }
+        if pending.broke {
+            pending.read = Some(log.history.as_ref().map_or(0, |told| told.seq));
+        }
+    }
+
+    /// The question that was said to be lost and has not been asked again: a question that takes its place names it (`BtwCard::heard`), so that it does not go unseen.
+    pub(super) fn lost_question(&self) -> Option<String> {
+        self.lost.as_ref().and(self.failed.as_ref()).map(|failed| failed.question.clone())
     }
 
     /// The topic with this id is shown, and the list of earlier ones is put away.
@@ -152,12 +248,13 @@ impl Ui {
         self.shown = Some(id.to_string());
         self.pending = None;
         self.failed = None;
+        self.lost = None;
         self.earlier = false;
     }
 
-    /// A new question is to be written: nothing is shown.
+    /// A new question is to be written: nothing is shown. What was seen of the link stays seen.
     pub(super) fn start_over(&mut self) {
-        *self = Ui::default();
+        *self = Ui { strict: self.strict, ..Ui::default() };
     }
 
     /// The topic that a question written now goes on from: the one that is shown, when it is one the log has.

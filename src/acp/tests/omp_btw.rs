@@ -365,6 +365,31 @@ fn a_question_goes_the_whole_way_and_comes_back_as_a_topic_that_is_gone_on_from_
     assert_eq!(history_told(&told), Some((vec![id], None)));
 }
 
+/// What the panel's word that a question was lost to a broken link stands on: omp serves its commands in the order it reads them, so the list that is asked for after a question has its
+/// topic and the one asked for before it has not. The engine and the bridge keep the commands in the order the window said them, and that order is all the window can know of what omp had.
+#[test]
+fn the_list_that_is_asked_for_after_a_question_has_its_topic_and_the_one_asked_for_before_it_has_not() {
+    let folder = work_folder("btw-list-order");
+    let mut wired = Wired::start(omp_rpc_options(&folder, None), Vec::new());
+    wired.heard();
+    wired.talk.says(chat::Input::ReadBtw);
+    wired.talk.says(chat::Input::Btw { question: "why is it slow?".into(), topic: None });
+    wired.talk.says(chat::Input::ReadBtw);
+    wired.run();
+    let told = wired.heard();
+    let lists: Vec<Vec<String>> = told
+        .iter()
+        .filter_map(|event| match event {
+            chat::Event::BtwHistory { order, .. } => Some(order.clone()),
+            _ => None,
+        })
+        .collect();
+    let log = log_of(told);
+    assert_eq!(log.btw.topics.len(), 1);
+    assert_eq!(lists, [Vec::new(), vec![log.btw.topics[0].id.clone()]], "the list asked for first was read before the question, the one asked for last after it");
+    assert_eq!(wired.omp.types().iter().filter(|kind| *kind == "btw").count(), 1, "the question went to omp once");
+}
+
 #[test]
 fn an_omp_before_18_6_3_refuses_in_a_sentence_and_lists_nothing_without_an_error() {
     let folder = work_folder("btw-old-omp");
