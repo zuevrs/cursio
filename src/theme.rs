@@ -1484,6 +1484,20 @@ pub fn library_wears(window: gpui_kit::EntityId, colours: &Theme, cx: &mut gpui_
     }
 }
 
+/// The library goes back to `saved`, the colours of a window that is made while others try colours on, which are the look that is kept: every window that still holds the library is told these are what it
+/// goes back to (`library_released`), where it knew the colours it tried. Whether any window holds the library, which is whether it may be in colours that no window keeps and has to be painted with `saved`.
+pub fn library_falls_back_to(saved: &Theme, cx: &mut gpui_kit::App) -> bool {
+    if !cx.has_global::<LibraryHeld>() {
+        return false;
+    }
+    let mut any = false;
+    for hold in cx.global_mut::<LibraryHeld>().holds.iter_mut().filter(|hold| hold.stands()) {
+        hold.colours = Some(*saved);
+        any = true;
+    }
+    any
+}
+
 /// `window` let go of its hold: the picker was put away, or the editor of a scheme closed. When its hold was the newest, the library is in its colours still, and it is the colours of the window whose
 /// hold is under it, which still tries some on, that the library goes back to: these are returned, to be painted. Nothing when no other window tries colours on, or when a window that took the library up
 /// after this one still does (it has the library, and the colours it has are its own).

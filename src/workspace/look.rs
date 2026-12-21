@@ -290,7 +290,8 @@ impl Workspace {
         self.fields_dress(theme, cx);
         // The library has one theme for the whole process, and the menus, the selection of a field and the warnings of every window are drawn with it. Colours that are only tried (the picker, the
         // settings, the sheet) go into it while no other window that has a look of its own is open (`library_is_shared_with_another_look`), and never while one is: that window would wear what was
-        // not kept. A window that is dressed again while another one tries colours on leaves it as it is (`hold_library`); what is kept is put in it by `keep_scheme`.
+        // not kept. A window that is dressed again while another one tries colours on leaves it as it is (`hold_library`); what is kept is put in it by `keep_scheme`. A window that is made after
+        // colours were tried puts the look that is kept back in it (`library_back_to_saved`).
         let kept_out = self.look.trying_on() && self.library_is_shared_with_another_look(cx);
         if !kept_out {
             theme::library_wears(cx.entity_id(), &theme, cx);
@@ -591,10 +592,28 @@ impl Workspace {
             .unwrap_or_else(|| *schemes::default_for(self.theme.appearance))
     }
 
-    /// The scheme that a window made now (a computer that is reached, a window taken out for an agent) is dressed in: the look this window keeps, never one that is only being tried
+    /// The scheme that a window made now (a computer that is reached, a window taken out for an agent, the settings window: `kept_theme`) is dressed in: the look this window keeps, never one that is only being tried
     /// on here by the picker, the settings or the editor. A new window has no way back from colours that were not its own to begin with, since what it was before is not in it.
     pub(crate) fn scheme_for_a_new_window(&self) -> &'static Scheme {
         schemes::find(self.kept_scheme()).unwrap_or_else(|| schemes::default_for(self.theme.appearance))
+    }
+
+    /// The colours this window wears when nothing is only tried on it: what it wears now, or, while the picker, the settings or the editor of a scheme is trying colours on, the look it
+    /// began with, dressed as it is dressed. A window that is made beside this one and is no part of it, the settings window, is drawn in these and not in the colours that are tried.
+    pub(crate) fn kept_theme(&self) -> Theme {
+        if self.look.trying_on() { self.look.dress(self.scheme_for_a_new_window()) } else { self.theme }
+    }
+
+    /// A window beside this one is about to draw its menus, fields and warnings with the library, which colours that were only tried may have been painted on (`library_back_to_saved`):
+    /// the library goes back to `saved`, which is the look that is kept. The window that tries goes on wearing what it tries.
+    pub(crate) fn put_library_back_in(saved: &Theme, cx: &mut gpui_kit::App) {
+        library_back_to_saved(saved, cx);
+    }
+
+    /// The picker moves onto the look `id`, as the palette does at each row it reaches, for the tests of the shell, which cannot reach it.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn preview_for_test(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.preview_scheme(id, window, cx);
     }
 
     /// The window is dressed again in the scheme it wears, as the style, the glass and what the system says of transparency now make it (`access`): the colours, the fills and, on
@@ -745,6 +764,16 @@ fn paint_library(theme: &Theme, cx: &mut gpui_kit::App) {
     theme::apply_component_theme(theme, cx);
     crate::controls::tune(cx);
     theme::sync_scrollbar_motion(cx);
+}
+
+/// A window is made while another tries colours on (the picker, the settings, the editor of a scheme). With no other window open what is tried was painted on the library (`Workspace::set_scheme`), and the
+/// new window, which draws its menus, fields and warnings with it, would wear colours that nobody kept. The library goes back to `saved`, the colours of the new window, which are the look that is kept, before
+/// that window is drawn. The window that tries goes on wearing what it tries; what it tries next is kept out of the library now that another window is open (`agent_window::any_open`), so Esc leaves
+/// the library as it is and Enter, which keeps the look, puts it in. Nothing is painted where no window tries colours on, for the library is in the kept look already.
+pub(super) fn library_back_to_saved(saved: &Theme, cx: &mut gpui_kit::App) {
+    if theme::library_falls_back_to(saved, cx) {
+        paint_library(saved, cx);
+    }
 }
 
 /// What the system is in, as the window reads it: the family that a look that is `auto` or that is gone falls back to.

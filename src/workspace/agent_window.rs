@@ -311,6 +311,10 @@ pub(in crate::workspace) fn open_agent_window(setup: Setup, carried: Carried, cx
         let _ = (&look, &behind);
         let carried = waiting.take().expect("the window is built once");
         let workspace = cx.new(|cx| Workspace::for_agent_window(scheme, config, session, machine, machines, font_size, home, &chrome, window, cx));
+        // A window of the process that only tries colours on (the picker, the settings, the editor of a scheme) painted them on the library that this window draws its menus, fields and warnings with: it
+        // goes back to the colours of this window, which are the look that is kept, before this window is drawn, and the window that tries goes on wearing what it tries.
+        let saved = workspace.read(cx).theme;
+        super::look::library_back_to_saved(&saved, cx);
         workspace.update(cx, |workspace, cx| {
             workspace.receive_pane(carried, None, window, cx);
         });

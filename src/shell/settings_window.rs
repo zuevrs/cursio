@@ -263,7 +263,10 @@ impl Shell {
         let (counted, opens_again) = (local.clone(), self.reopen.is_some());
         let (theme, choice, standing, updates, last_editor, server, running) = {
             let workspace = local.read(cx);
-            (workspace.theme, workspace.theme_choice(), workspace.update_standing(), workspace.agent_update_said(), workspace.last_editor(), workspace.server_reader(), workspace.panes_running(cx))
+            // The settings window is a window beside the first and is made in the look that is kept, whatever the first only tries on (the picker, the editor of a scheme, a theme under review); the sheet
+            // of Customize is over the first window and wears what that wears.
+            let theme = if sheet.is_none() { workspace.kept_theme() } else { workspace.theme };
+            (theme, workspace.theme_choice(), workspace.update_standing(), workspace.agent_update_said(), workspace.last_editor(), workspace.server_reader(), workspace.panes_running(cx))
         };
         // How the update from this window stands (`workspace/update_told.rs`), for the row of Cursio on the Updates page.
         let inside = local.read(cx).update_told();
@@ -348,7 +351,8 @@ impl Shell {
     /// Makes the window: a second window dressed as the first, in the look of the first, where it stood last (or in the middle of the first), with the view in it. It opens in front
     /// and takes the keyboard. Where the system will not make a window nothing is opened and the log says so.
     fn open_settings_window(&mut self, main: &mut Window, cx: &mut Context<Self>) {
-        let theme = self.local().read(cx).theme;
+        // In the look that is kept: where the first window only tries colours on, they are not the look of this window, which is made beside it.
+        let theme = self.local().read(cx).kept_theme();
         let (bounds, display) = self.settings_bounds(main, cx);
         let config = self.config.clone();
         let mut options = crate::app::window_options(&config, WindowBounds::Windowed(bounds), display, true, true);
@@ -369,6 +373,9 @@ impl Shell {
                 #[cfg(windows)]
                 crate::backdrop::wear(new, behind, theme.appearance == crate::theme::Appearance::Dark, theme.tint);
                 let _ = (&behind, &theme);
+                // Colours that the first window only tried on were painted on the library, which this window draws its menus, fields and warnings with: it goes back to the look that is kept before this
+                // window is drawn, and the first window goes on wearing what it tries.
+                Workspace::put_library_back_in(&theme, cx);
                 shell.make_settings(None, new, cx)
             })
         };
