@@ -932,3 +932,7 @@ impl Workspace {
 // A carry that is taken back by an undo, and the answers that come late for a text that stands on another file.
 #[cfg(all(test, feature = "offscreen"))]
 mod carry_back_tests;
+
+// A text that was put away, whose file another program renamed over with one of the same size and time: the comparison, and the way back.
+#[cfg(all(test, feature = "offscreen"))]
+mod same_size_tests;

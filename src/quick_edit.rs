@@ -134,8 +134,9 @@ pub struct Revision {
 }
 
 impl Revision {
-    fn of(meta: &Metadata, path: &Path, bytes: &[u8]) -> Revision {
-        Revision { id: identity_of(meta, path), len: bytes.len() as u64, modified: meta.modified().ok(), hash: hash_of(bytes) }
+    /// `id` is that of the file that the bytes were read from (`held_identity_of`), and `meta` what that file said of itself.
+    fn of(meta: &Metadata, id: Option<(u64, u64)>, bytes: &[u8]) -> Revision {
+        Revision { id, len: bytes.len() as u64, modified: meta.modified().ok(), hash: hash_of(bytes) }
     }
 }
 
@@ -193,7 +194,7 @@ fn place(root: &Path, rel: &str) -> Result<PathBuf, Refusal> {
     if real.starts_with(&top) { Ok(path) } else { Err(Refusal::Outside) }
 }
 
-/// The device and the number of a file on it, as the system tells them for that kind of file.
+/// The device and the number of the file that a name leads to now, as the system tells them for that kind of file (`meta` is what the system said of it).
 fn identity_of(meta: &Metadata, path: &Path) -> Option<(u64, u64)> {
     #[cfg(unix)]
     {
@@ -204,6 +205,21 @@ fn identity_of(meta: &Metadata, path: &Path) -> Option<(u64, u64)> {
     {
         let _ = meta;
         crate::os_query::file_identity(path)
+    }
+}
+
+/// The same for a file that is held open (`meta` is what it said of itself): the number of the file whose bytes are being read, which is not the number of what its name leads to if another program puts
+/// another file at the name meanwhile. A save checks the file at the name against the number, the size and the time that were taken down, so the number must be that of the file that was read.
+fn held_identity_of(file: &std::fs::File, meta: &Metadata) -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        let _ = file;
+        crate::os_fs::file_identity(meta)
+    }
+    #[cfg(windows)]
+    {
+        let _ = meta;
+        crate::os_query::held_identity(file)
     }
 }
 

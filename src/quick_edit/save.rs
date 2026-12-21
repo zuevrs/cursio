@@ -100,6 +100,12 @@ fn open_nowait(path: &Path) -> std::io::Result<std::fs::File> {
     std::fs::OpenOptions::new().read(true).custom_flags(crate::os_fs::O_NONBLOCK).open(path)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// What a test does in the instants after the bytes of a file were read and before the file is told of (`see`): another program that puts another file at the name.
+    pub(super) static AFTER_READ: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+}
+
 /// Reads the file at `path`, whole, and what the disk says of it. A file that is more than `MOST_BYTES` is not read past its first byte after them.
 pub(super) fn see(path: &Path) -> Result<Seen, Unseen> {
     let refused = |error: &Error| Unseen::Refused(Refusal::unreadable(error));
@@ -116,12 +122,18 @@ pub(super) fn see(path: &Path) -> Result<Seen, Unseen> {
     if meta.len() > MOST_BYTES {
         return Err(Unseen::Refused(Refusal::TooBig));
     }
+    // Which file it is, is asked of the file that is open and before its bytes are read: the name may lead to another file by the time they are.
+    let id = held_identity_of(&file, &meta);
     let mut bytes = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or_default());
     file.take(MOST_BYTES + 1).read_to_end(&mut bytes).map_err(|error| refused(&error))?;
+    #[cfg(test)]
+    if let Some(act) = AFTER_READ.with(|slot| slot.borrow_mut().take()) {
+        act();
+    }
     if !writable_len(bytes.len()) {
         return Err(Unseen::Refused(Refusal::TooBig));
     }
-    let revision = Revision::of(&meta, &target, &bytes);
+    let revision = Revision::of(&meta, id, &bytes);
     let mode = meta.permissions().mode() & 0o7777;
     Ok(Seen { target, meta, bytes, revision, mode })
 }

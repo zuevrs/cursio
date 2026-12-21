@@ -326,3 +326,41 @@ fn a_look_tells_a_file_that_is_the_same_from_one_that_is_not() {
     std::fs::remove_file(root.join("f.txt")).unwrap();
     assert_eq!(look(&root.join("f.txt"), &base.revision), Look::Gone(Gone::Missing));
 }
+
+/// Another program renames a file with `bytes` over `name`, dated as the file that is there is dated: what is at the name has its size and its time, and only which file it is, and what it holds, differ.
+fn put_over(root: &Path, name: &str, bytes: &[u8], time: std::time::SystemTime) {
+    let aside = root.join("aside.tmp");
+    std::fs::write(&aside, bytes).unwrap();
+    let file = std::fs::OpenOptions::new().write(true).open(&aside).unwrap();
+    file.set_modified(time).unwrap();
+    drop(file);
+    std::fs::rename(&aside, root.join(name)).unwrap();
+}
+
+#[test]
+fn a_file_of_the_same_size_and_time_that_took_the_place_after_the_last_look_is_not_written_over() {
+    let root = project(&[("f.txt", b"aaaa\n")]);
+    let path = root.join("f.txt");
+    let base = read(&root, "f.txt").unwrap();
+    let (place, time) = (root.clone(), base.revision.modified.expect("the disk says when the file was written"));
+    save::MEANWHILE.with(|slot| *slot.borrow_mut() = Some(Box::new(move || put_over(&place, "f.txt", b"bbbb\n", time))));
+    assert_eq!(save(&path, &base, "cccc\n"), Saved::Raced, "only which file it is tells it from the one that was read");
+    assert_eq!(on_disk(&root, "f.txt"), b"bbbb\n", "the file that took the place is as it came");
+    assert_eq!(names_in(&root), vec!["f.txt".to_string()], "the piece that was made is taken away");
+}
+
+#[test]
+fn a_file_of_the_same_size_and_time_that_took_the_place_while_the_bytes_were_read_is_not_written_over() {
+    let root = project(&[("f.txt", b"aaaa\n")]);
+    let path = root.join("f.txt");
+    let base = read(&root, "f.txt").unwrap();
+    let (place, time) = (root.clone(), base.revision.modified.expect("the disk says when the file was written"));
+    save::AFTER_READ.with(|slot| *slot.borrow_mut() = Some(Box::new(move || put_over(&place, "f.txt", b"bbbb\n", time))));
+    // The bytes that were read are the first file's, and the number that goes with them is the first file's too: not that of what the name leads to when the read is over.
+    assert_eq!(save(&path, &base, "cccc\n"), Saved::Raced, "the file at the name is not the one that was read");
+    assert_eq!(on_disk(&root, "f.txt"), b"bbbb\n", "the file that took the place is as it came");
+    assert_eq!(names_in(&root), vec!["f.txt".to_string()], "the piece that was made is taken away");
+    // What the next look says is what the disk holds, and a save that is made from that is checked against it.
+    let Look::Changed(theirs) = look(&path, &base.revision) else { panic!("the file at the name is another one now") };
+    assert_eq!(theirs.now.unwrap().text, "bbbb\n");
+}
