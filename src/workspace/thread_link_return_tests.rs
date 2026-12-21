@@ -137,7 +137,9 @@ fn scene(cx: &mut TestAppContext, linked: Linked) -> Scene {
 /// What the agent of the pane `pane` says.
 fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, pane: PaneId, told: &[Event]) {
     let terminal = cx.update(|cx| workspace.read(cx).panes[&pane].terminal.clone());
-    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(told, cx)));
+    // A replay reaches the pane as a batch. Its final notification lets the Thread replace the preview and resolve the pending link before the next frame.
+    let frames = told.iter().map(|event| serde_json::to_string(event).expect("a chat event")).collect();
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears_batch(frames, cx)));
     settle(cx, handle);
 }
 
