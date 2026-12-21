@@ -3,3 +3,4 @@
 
 pub(crate) use crate::mcp::window::stand::{Agent, Stand};
 pub(crate) use crate::mcp::window_tests::Quiet;
+pub(crate) use crate::mcp_http::listing_probe;

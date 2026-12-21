@@ -142,7 +142,7 @@ fn a_live_tool_server_is_waited_for_and_only_while_the_window_is_lent_and_the_to
 fn the_codex_http_turn_does_not_send_on_an_old_list_or_after_a_grant_change() {
     let stand = Stand::lent();
     stand.lend(false);
-    let list = crate::mcp_http::listing_probe(&stand);
+    let list = crate::testkit::mcp_stand::listing_probe(&stand);
     assert!(!list());
     let mut b = Bench::with(Agent::Codex, hands_free_config());
     b.at(0, Input::Listen);
