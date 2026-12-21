@@ -333,3 +333,7 @@ fn a_snoozed_session_that_asks_while_two_stacks_are_compared_is_woken_once_and_a
 fn a_snoozed_session_that_asks_while_the_screen_is_gone_and_two_stacks_are_compared_is_woken_once_and_a_restart_keeps_what_the_person_had(cx: &mut TestAppContext) {
     through_a_restart(cx, Arrives::WhileTheScreenIsGone);
 }
+
+// The same restart with named layouts kept, and with comparisons and an early wake in the window that was opened again: it shares the helpers above.
+#[path = "session_sleep_layouts_restart_tests.rs"]
+mod layouts;
