@@ -47,6 +47,9 @@ pub enum Stand {
     /// Something is there that is no whole worktree of the task: a making that git did not finish, a folder that git does not list, a folder of another project or on another branch.
     /// It is told as it is and left where it is.
     Partial { why: String },
+    /// A folder is there and git could not be asked what it lists for it (`said`: what git said, or why it was not run): nothing is known of the folder, so it is not told as one that git does not
+    /// list. It is left where it is, and the next look asks again.
+    Silent { said: String },
 }
 
 /// Whether two folders are one place, one of which may be gone: each is made whole as far as it is there (`whole`), so that a link in the path is the same on both, and what is left of one that is gone
@@ -59,13 +62,18 @@ pub(super) fn same_place(a: &Path, b: &Path) -> bool {
 /// What stands at `path`, where a Worktree of the project `main` on `branch` was being made. Only looks: git is asked what it lists and the folder is read, and nothing is written.
 pub fn stand(main: &Path, path: &Path, branch: &str) -> Stand {
     let there = fs::symlink_metadata(path).is_ok();
-    // The first of the worktrees is the project itself, which is no task's place.
-    let listed = list(main).ok().and_then(|all| all.into_iter().skip(1).find(|entry| same_place(&entry.path, path)));
+    // The first of the worktrees is the project itself, which is no task's place. A git that does not answer lists nothing for any folder, and that is no word on this one.
+    let listing = list(main);
+    let unanswered = listing.as_ref().err().cloned();
+    let listed = listing.ok().and_then(|all| all.into_iter().skip(1).find(|entry| same_place(&entry.path, path)));
     let partial = |why: String| Stand::Partial { why };
     match (there, listed) {
         (false, None) => Stand::Nothing,
         (false, Some(_)) => partial(tr!("git lists the folder, but it is not there").to_string()),
-        (true, None) => partial(tr!("the folder is there, but git does not list it as a worktree of the project").to_string()),
+        (true, None) => match unanswered {
+            Some(said) => Stand::Silent { said },
+            None => partial(tr!("the folder is there, but git does not list it as a worktree of the project").to_string()),
+        },
         (true, Some(entry)) if entry.prunable => partial(tr!("git says the worktree is broken").to_string()),
         (true, Some(entry)) if entry.branch.as_deref() != Some(branch) => match entry.branch {
             Some(other) => partial(tr_f!("it is on {other}, not on {branch}", other = other, branch = branch)),
@@ -87,6 +95,8 @@ pub fn left_behind(plan: &Plan, home: Option<&Path>) -> Option<String> {
         Stand::Nothing => None,
         Stand::Whole { .. } => Some(tr_f!("{folder} is a Worktree of this project already, on {branch}, and was not touched", folder = folder, branch = plan.branch)),
         Stand::Partial { why } => Some(tr_f!("part of a Worktree is left in {folder} ({why}), and nothing was removed", folder = folder, why = why)),
+        // Git did not answer, so nothing is known of what is there: nothing is told of it, and nothing is touched.
+        Stand::Silent { .. } => None,
     }
 }
 
@@ -123,12 +133,15 @@ impl Leftover {
 pub struct Unmade {
     pub why: String,
     pub left: Option<Leftover>,
+    /// Git could not be asked whether `left` is still as it was left (what it said, or why it was not run): the Retry that came decided nothing and made nothing, `left` is still the Worktree to go on
+    /// in, and the record of the making stands as it was kept. None for every other refusal.
+    pub silent: Option<String>,
 }
 
 impl From<String> for Unmade {
     /// A refusal that came before git was asked has no Worktree with it.
     fn from(why: String) -> Unmade {
-        Unmade { why, left: None }
+        Unmade { why, left: None, silent: None }
     }
 }
 
@@ -146,15 +159,21 @@ const NOT_AS_LEFT: &str = tr_const!("The Worktree is not as it was left any more
 /// the folder before git was asked: a Worktree that stood there already, or that another making has made and marked, is somebody's, is never told as the leftover, and is not touched.
 pub fn make_files_leaving(plan: &Plan, stop: &Stop) -> Result<Made, Unmade> {
     let free = fs::symlink_metadata(&plan.path).is_err();
-    make_files_unless(plan, stop).map_err(|why| Unmade { left: if free { leftover(plan) } else { None }, why })
+    make_files_unless(plan, stop).map_err(|why| Unmade { left: if free { leftover(plan) } else { None }, why, silent: None })
 }
 
 /// A Retry that goes on in `left`: the Worktree is marked as a task and given the submodules and the files that the making had not come to. Git is asked to make nothing, so no branch is made
 /// and no hook is run again, and nothing that is there is written over or removed. None where the folder is not as it was left (it is gone, or is a part of one, or is on another branch or
 /// commit, or was marked since, or git lists no such folder for the project): the caller then makes the Worktree afresh, which plans again. Else the answer of going on, which can be that the
-/// mark could not be written (the Worktree is then left as it is, and told again as the leftover, to be tried again).
+/// mark could not be written (the Worktree is then left as it is, and told again as the leftover, to be tried again). Where git cannot be asked at all (it did not answer, or could not be run) the
+/// folder is not judged: that says nothing of it, so the answer is an `Unmade::silent` that tells the same Worktree as the leftover, and nothing is made in its place, written or taken away. The next
+/// Retry asks git again.
 pub fn resume(left: &Leftover, stop: &Stop) -> Option<Result<Made, Unmade>> {
     let Some(now) = leftover(&left.plan).filter(|now| now.head == left.head && same_place(&now.admin, &left.admin)) else {
+        // `stand` reads a git that did not answer as a git that lists nothing for the folder, and a Worktree that is judged gone on that is made again beside the one that stands, on a second branch.
+        if let Err(said) = list(&left.plan.project.main) {
+            return Some(Err(Unmade { why: said.clone(), left: Some(left.clone()), silent: Some(said) }));
+        }
         // A Worktree that was found again after the window that held it ended is never made afresh: the Retry says that it is not as it was left, and the person decides.
         return left.strict.then(|| Err(Unmade::from(tr!(NOT_AS_LEFT).to_string())));
     };
@@ -163,7 +182,7 @@ pub fn resume(left: &Leftover, stop: &Stop) -> Option<Result<Made, Unmade>> {
     }
     Some(match mark(&now.plan) {
         Ok(created) => Ok(carry_to(&now.plan, created, stop)),
-        Err(why) => Err(Unmade { why, left: Some(now) }),
+        Err(why) => Err(Unmade { why, left: Some(now), silent: None }),
     })
 }
 
@@ -236,6 +255,8 @@ pub enum Drift {
     NoStep,
     /// The folder is not the Worktree that was made: git keeps another folder for it, or none that names it (`same_registration`), so it was replaced, or made again, since.
     Identity,
+    /// Git could not be asked (it did not answer, or could not be run): nothing is known of the folder, so it is not said to have moved. Nothing is run or made, and the next press asks again.
+    Silent,
 }
 
 /// The line that `stage` would run now: the project's setup as its file says it today, or the command of the config that the window gives as `own_now`.
@@ -257,7 +278,8 @@ pub fn moved(seal: &Seal) -> Option<Drift> {
     if !seal.main.is_dir() || !seal.top.is_dir() {
         return Some(Drift::Project);
     }
-    let Ok(all) = list(&seal.main) else { return Some(Drift::Project) };
+    // A git that does not answer is told as that: it is no word on the project, which a listing that does not hold the folder is.
+    let Ok(all) = list(&seal.main) else { return Some(Drift::Silent) };
     let Some(entry) = all.iter().skip(1).find(|entry| same_place(&entry.path, &seal.path)) else { return Some(Drift::Project) };
     // A folder that git lists on the branch and the commit but that is another Worktree than the one that was made (the folder was replaced, or its registration made again) is not gone on in.
     if !same_registration(&seal.admin, &seal.path) {
@@ -266,11 +288,12 @@ pub fn moved(seal: &Seal) -> Option<Drift> {
     if entry.branch.as_deref() != Some(seal.branch.as_str()) {
         return Some(Drift::Branch);
     }
-    // The commit is asked of the folder itself, as it is now, and not of what the listing said.
-    if ask(&seal.path, &["rev-parse", "HEAD"]).map_or(true, |head| head != seal.head) {
-        return Some(Drift::Revision);
+    // The commit is asked of the folder itself, as it is now, and not of what the listing said. A commit that git does not say is no other commit than the one that was kept.
+    match ask(&seal.path, &["rev-parse", "HEAD"]) {
+        Err(_) => Some(Drift::Silent),
+        Ok(head) if head != seal.head => Some(Drift::Revision),
+        Ok(_) => None,
     }
-    None
 }
 
 /// What is not as it was for a step of `stage` that failed on `seal`: the folder, the project, its registration, the branch, the commit and the line to run, in that order, and none where all

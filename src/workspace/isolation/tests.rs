@@ -452,3 +452,5 @@ mod recover;
 mod restart_process;
 #[cfg(unix)]
 mod late_refusal;
+#[cfg(unix)]
+mod silent_retry;

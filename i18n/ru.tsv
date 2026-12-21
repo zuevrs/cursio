@@ -12499,6 +12499,10 @@ There is nothing to run again for this step.	Для этого шага нече
 The folder is not the Worktree that was made for this task any more, so nothing was run.	Эта папка больше не то рабочее дерево, которое было сделано для этой задачи, поэтому ничего не запущено.
 it is not the Worktree that was made	это не то рабочее дерево, которое было сделано
 The Worktree is not as it was left any more, so nothing was made.	Рабочее дерево уже не такое, каким его оставили, поэтому ничего не сделано.
+Git did not answer, so nothing was run. Retry asks again.	Git не ответил, поэтому ничего не запущено. «Повторить» спросит снова.
+Git did not answer, so nothing was made. Retry asks again.	Git не ответил, поэтому ничего не сделано. «Повторить» спросит снова.
+Git did not answer ({said}), so nothing was made. Retry asks again.	Git не ответил ({said}), поэтому ничего не сделано. «Повторить» спросит снова.
+Git did not answer ({said}), so the Thread cannot go on in the folder yet. Continue asks again.	Git не ответил ({said}), поэтому Тред пока не может продолжить в этой папке. «Продолжить» спросит снова.
 The folder of the Worktree is gone, so the Thread cannot go on in it. The project's own folder is not used in its place.	Папки рабочего дерева больше нет, поэтому Тред не может в ней продолжить. Папка самого проекта вместо неё не используется.
 The folder is no whole Worktree of this task any more ({why}), so the Thread cannot go on in it.	Эта папка больше не целое рабочее дерево этой задачи ({why}), поэтому Тред не может в ней продолжить.
 The Worktree is in {folder}. Retry runs the line again there, and what it did the first time stays as it is.	Рабочее дерево в {folder}. «Повторить» снова запустит там эту строку; то, что шаг сделал в первый раз, останется как есть.

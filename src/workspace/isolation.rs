@@ -451,6 +451,20 @@ impl Workspace {
                         };
                         let made = match made {
                             Ok(made) => made,
+                            // A Retry that could not ask git whether the Worktree that git left is as it was left decided nothing: the record that kept the making is not written again (it holds what git said
+                            // the first time, which stays what the card says), and the Worktree stays the one that was being made. Where the record cannot be read the card has only what git said now.
+                            Err(unmade) if unmade.silent.is_some() => {
+                                let first = unmade
+                                    .left
+                                    .as_ref()
+                                    .and_then(|left| worktree::halt::held::Held::read(left.admin()))
+                                    .map(|held| held.problem)
+                                    .filter(|problem| !problem.trim().is_empty());
+                                return Err(match first {
+                                    Some(first) => worktree::halt::Unmade { why: first, ..unmade },
+                                    None => worktree::halt::Unmade { silent: None, ..unmade },
+                                });
+                            }
                             // What git left where it stopped is said with what it said (a Worktree of the project that was there whole, or a part of one that is not removed): only looked at.
                             Err(unmade) if unmade.why != worktree::STOPPED_FIRST => {
                                 let home = crate::procinfo::home();
@@ -462,7 +476,7 @@ impl Workspace {
                                 if let Some(left) = unmade.left.as_ref().filter(|_| !stop.asked()) {
                                     let _ = worktree::halt::held::Held::after_git(left, &sentence(&why), &first_message, began.elapsed()).store(left.admin());
                                 }
-                                return Err(worktree::halt::Unmade { why, left: unmade.left });
+                                return Err(worktree::halt::Unmade { why, left: unmade.left, silent: None });
                             }
                             Err(unmade) => return Err(unmade),
                         };
@@ -477,7 +491,10 @@ impl Workspace {
             let (plan, made) = match first {
                 Ok(done) => done,
                 Err(unmade) => {
-                    let _ = this.update_in(cx, |this, _, cx| this.isolation_failed(token, sentence(&unmade.why), unmade.left, old_admin, cx));
+                    // What the record kept of a refusal is a sentence already (`Held::after_git` was given one); what git says now is not.
+                    let silent = unmade.silent;
+                    let problem = if silent.is_some() { unmade.why } else { sentence(&unmade.why) };
+                    let _ = this.update_in(cx, |this, _, cx| this.isolation_failed(token, problem, unmade.left, old_admin, silent, cx));
                     return;
                 }
             };
@@ -559,8 +576,10 @@ impl Workspace {
     /// The worktree could not be made: the Thread says why in its own words, in a note of the pane and on the card that holds the making (`halt::Stopped`), and keeps what was typed, with
     /// the chip as it was. The making stays held until the person presses Retry, which makes the Worktree afresh from the same message and files (or goes on in the one that git made whole
     /// before it stopped, `left`), or Cancel, which lets go with the words still in the field: nothing is made again by itself. After a Cancel that came while git worked the reason is said
-    /// in a note of the window (the person asked to be out of it).
-    fn isolation_failed(&mut self, token: u64, problem: String, left: Option<worktree::halt::Leftover>, old: Option<PathBuf>, cx: &mut Context<Self>) {
+    /// in a note of the window (the person asked to be out of it). A Retry that could not ask git whether the Worktree that git left is as it was left says `silent` (what git said, or why it was
+    /// not run): `problem` is then what git said when it stopped the making, as the record kept it, and `left` is the same Worktree, so the card is the one that was there, with the line that says
+    /// git did not answer, and Retry stays offered. The record of the making is not taken away (`old` is that Worktree's own folder of git's, which `left` names again).
+    fn isolation_failed(&mut self, token: u64, problem: String, left: Option<worktree::halt::Leftover>, old: Option<PathBuf>, silent: Option<String>, cx: &mut Context<Self>) {
         // A Worktree that a Retry went on in is held by its record no more, unless git stopped on that same Worktree again (the job kept the record as it stands then).
         if let Some(old) = old.as_deref().filter(|old| left.as_ref().map(|left| left.admin()) != Some(*old)) {
             halt::let_go(old);
@@ -581,14 +600,16 @@ impl Workspace {
             let said = if problem == sentence(worktree::STOPPED_FIRST) { tr!("Stopped: nothing was made.").to_string() } else { tr_f!("Stopped. {problem}", problem = problem) };
             cx.emit(WorkspaceEvent::Tell(said));
         } else {
-            making.stopped = Some(halt::Stopped::new(&problem, left));
+            making.stopped = Some(halt::Stopped::new(&problem, left).told_silent(silent.as_deref()));
             if let Some(admin) = making.stopped.as_ref().and_then(halt::Stopped::admin) {
                 halt::hold_here(admin);
             }
+            // Where git did not answer, the note says that and not what it said the first time, which stands on the card.
+            let said = making.stopped.as_ref().and_then(halt::Stopped::silent_said).map_or(problem, str::to_string);
             if let Some(held) = self.isolation.panes.get_mut(&id) {
                 held.making = Some(making);
             }
-            self.say_why(id, problem, true, cx);
+            self.say_why(id, said, true, cx);
         }
         cx.notify();
     }

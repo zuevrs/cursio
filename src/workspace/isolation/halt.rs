@@ -14,7 +14,8 @@
 //! person cancels. A press while a step runs, or after the making was let go of, finds nothing to do.
 //!
 //! A making that git stopped before it had made the Worktree is held on the same card (`Stopped`), with two ways: Retry makes the Worktree afresh from the message and files that the
-//! Thread kept, and Cancel lets go with the words still in the field. The first message is never lost and nothing is made again by itself.
+//! Thread kept, and Cancel lets go with the words still in the field. The first message is never lost and nothing is made again by itself. Where git does not answer a Retry (or the look at a
+//! making that was found again) nothing is judged: the card keeps what git said when it stopped, says that git did not answer, and offers Retry for the same Worktree, which asks git again.
 
 use super::*;
 use crate::chat_ui::IsolationHalt;
@@ -101,23 +102,40 @@ pub(super) struct Stopped {
     /// Why a making that was found again after a window ended is not gone on in: what stands at its folder is not the Worktree that git made whole before it stopped. Nothing is made in its
     /// place, so Retry is not offered, and Cancel lets go of the making with the words still in the field.
     refused: Option<String>,
+    /// Git did not answer when a Retry, or the look at a making that was found again, asked whether the Worktree in `left` is as it was left: the card says so in the ink of a warning, under what git
+    /// said the first time, and Retry stays offered for the same Worktree. Nothing was made, decided or taken away, and the record of the making stands as it was.
+    silent: Option<String>,
 }
 
 impl Stopped {
     pub(super) fn new(problem: &str, left: Option<ground::Leftover>) -> Stopped {
         let admin = left.as_ref().map(|left| left.admin().to_path_buf());
-        Stopped { rows: ground::rows_of(problem, ground::OUTPUT_LINES, STOPPED_WIDTH), left, admin, refused: None }
+        Stopped { rows: ground::rows_of(problem, ground::OUTPUT_LINES, STOPPED_WIDTH), left, admin, refused: None, silent: None }
+    }
+
+    /// The card says that git did not answer a Retry (`said`: what it said, or why it was not run), beside the rows that it already has, which are what git said when it stopped the making. None leaves
+    /// the card as it is.
+    pub(super) fn told_silent(mut self, said: Option<&str>) -> Stopped {
+        self.silent = said.map(|said| silent_words(Some(said)));
+        self
+    }
+
+    /// The sentence that the card says for it, where it says one (`told_silent`, or a making that was found again while git did not answer).
+    pub(super) fn silent_said(&self) -> Option<&str> {
+        self.silent.as_deref()
     }
 
     /// A making that git stopped, found again after the window that held it ended: the Worktree that git made whole is gone on in by Retry where it stands as it was left, and where it does
     /// not the reason is on the card and nothing is offered but Cancel (`worktree::halt::held`).
-    fn found(checked: &Checked, project: &worktree::Project) -> Stopped {
+    pub(super) fn found(checked: &Checked, project: &worktree::Project) -> Stopped {
         let held = &checked.found.held;
-        let (left, refused) = match checked.moved {
-            None => (Some(held.leftover(&checked.found.admin, project)), None),
-            Some(moved) => (None, Some(drift_words(moved))),
+        let (left, refused, silent) = match checked.moved {
+            None => (Some(held.leftover(&checked.found.admin, project)), None, None),
+            // Git did not answer when the Worktree was looked at, which says nothing of it: it is held as it was kept, with Retry, and the Retry asks git again before it goes on in it or says that it moved.
+            Some(Drift::Silent) => (Some(held.leftover(&checked.found.admin, project)), None, Some(silent_words(None))),
+            Some(moved) => (None, Some(drift_words(moved)), None),
         };
-        Stopped { rows: ground::rows_of(&held.problem, ground::OUTPUT_LINES, STOPPED_WIDTH), left, admin: Some(checked.found.admin.clone()), refused }
+        Stopped { rows: ground::rows_of(&held.problem, ground::OUTPUT_LINES, STOPPED_WIDTH), left, admin: Some(checked.found.admin.clone()), refused, silent }
     }
 
     /// Git's folder for the Worktree that holds the record of this making, where it was kept.
@@ -147,7 +165,7 @@ impl Stopped {
                 (None, Some(_)) => tr!("Retry goes on in the Worktree that was made, from the same message and files.").to_string(),
                 (None, None) => tr!("Retry makes the Worktree again from the same message and files.").to_string(),
             },
-            refused: self.refused.clone(),
+            refused: self.refused.clone().or_else(|| self.silent.clone()),
             busy: false,
             age: Duration::ZERO,
             retry: self.refused.is_none(),
@@ -216,8 +234,23 @@ fn drift_words(moved: Drift) -> String {
         Drift::Setup => tr!("The line to run is not the one that failed any more, so nothing was run."),
         Drift::NoStep => tr!("There is nothing to run again for this step."),
         Drift::Identity => tr!("The folder is not the Worktree that was made for this task any more, so nothing was run."),
+        Drift::Silent => tr!("Git did not answer, so nothing was run. Retry asks again."),
     }
     .to_string()
+}
+
+/// What the card says where git could not be asked whether the Worktree that it left is as it was left: `said` is what git said, or why it was not run (its first line, cut as a line of the card
+/// is), and none where that is not known (a making that was found again while git did not answer). Nothing was made, and Retry asks again.
+fn silent_words(said: Option<&str>) -> String {
+    match said.and_then(said_line) {
+        Some(said) => tr_f!("Git did not answer ({said}), so nothing was made. Retry asks again.", said = said),
+        None => tr!("Git did not answer, so nothing was made. Retry asks again.").to_string(),
+    }
+}
+
+/// The first line of what git said, cut as a line of the card is, for the words that tell a person that git did not answer. None where it said nothing.
+fn said_line(said: &str) -> Option<String> {
+    said.lines().map(str::trim).find(|line| !line.is_empty()).map(|line| shortened(line, COMMAND_MOST))
 }
 
 /// Why the Thread does not go on in the folder, in words.
@@ -226,6 +259,11 @@ fn stand_words(stood: &Stand) -> String {
         Stand::Whole { .. } => String::new(),
         Stand::Nothing => tr!("The folder of the Worktree is gone, so the Thread cannot go on in it. The project's own folder is not used in its place.").to_string(),
         Stand::Partial { why } => tr_f!("The folder is no whole Worktree of this task any more ({why}), so the Thread cannot go on in it.", why = why),
+        // Git did not answer: nothing is known of the folder, so it is not said to be less than a Worktree, and Continue asks again.
+        Stand::Silent { said } => {
+            let said = said_line(said).unwrap_or_else(|| tr!("git failed without saying why").to_string());
+            tr_f!("Git did not answer ({said}), so the Thread cannot go on in the folder yet. Continue asks again.", said = said)
+        }
     }
 }
 

@@ -68,7 +68,7 @@ fn a_refusal_told_late_from_another_repository_after_its_thread_was_closed_drops
     // and the record that it had just kept.
     let late = there.held.leftover(&there.admin, &there.project);
     cx.update(|cx| {
-        second.2.update(cx, |ws, cx| ws.isolation_failed(9001, "the post-checkout hook exited with code 1".to_string(), Some(late), Some(there.admin.clone()), cx));
+        second.2.update(cx, |ws, cx| ws.isolation_failed(9001, "the post-checkout hook exited with code 1".to_string(), Some(late), Some(there.admin.clone()), None, cx));
     });
     cx.run_until_parked();
     assert!(soon(|| records(&there.repo) == 0), "nobody holds that making, so no window after this one is offered it");

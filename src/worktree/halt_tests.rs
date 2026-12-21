@@ -219,7 +219,7 @@ fn a_retry_that_is_asked_to_stop_ends_the_step_and_says_so() {
 
 #[test]
 fn every_drift_is_a_case_of_its_own_and_the_output_is_bounded() {
-    let all = [Drift::Folder, Drift::Project, Drift::Branch, Drift::Revision, Drift::Setup, Drift::NoStep, Drift::Identity];
+    let all = [Drift::Folder, Drift::Project, Drift::Branch, Drift::Revision, Drift::Setup, Drift::NoStep, Drift::Identity, Drift::Silent];
     for (ix, one) in all.iter().enumerate() {
         assert!(all.iter().skip(ix + 1).all(|other| other != one));
     }
