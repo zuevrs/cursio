@@ -53,6 +53,8 @@ fn reason_of(status: Status, note: Option<&str>) -> String {
 impl Row {
     pub fn of(machine: Option<&str>, item: &Item, now: i64) -> Row {
         let when = match item.finished {
+            // The end of a run that a start of the server ended is when the server was found stopped: it says when that was, and no time that the run took.
+            Some(end) if item.end_unknown() => ago(now - end),
             Some(end) => tr_f!("{ago}, took {took}", ago = ago(now - end), took = took_secs(end - item.started)),
             None => tr_f!("asked {ago}", ago = ago(now - item.started)),
         };
@@ -183,6 +185,23 @@ mod tests {
         assert_eq!(row.when, "3m ago, took 1m 4s");
         assert!(row.can_be_read());
         assert_eq!(row.seats[0].name, "job1-1/run");
+    }
+
+    #[test]
+    fn a_run_that_a_start_of_the_server_ended_says_when_it_was_found_and_no_time_that_it_took() {
+        // Its line was written at 1000 and the server was found stopped seven hours later: that end is when it became news, and no time that the run took.
+        let found = 1000 + 7 * 3600;
+        let hours = took_secs(found - 1000);
+        for note in [runs::STOPPED_BEFORE_SEAT, runs::STOPPED_WHILE_RAN] {
+            let one = Run { finished: Some(found), ..run(3, Status::Failed, 1000, Some(note)) };
+            let listed = rows(None, &[one], found + 190);
+            assert!(!listed[0].when.contains(&hours), "{}", listed[0].when);
+            assert_eq!(listed[0].reason, note, "what the run said is still its reason");
+        }
+        // Any other run that failed keeps the time that it took, so the check above can fail.
+        let other = Run { finished: Some(found), ..run(5, Status::Failed, 1000, Some("ended with code 3")) };
+        let listed = rows(None, &[other], found + 190);
+        assert!(listed[0].when.contains(&hours), "{}", listed[0].when);
     }
 
     #[test]

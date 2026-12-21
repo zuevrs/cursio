@@ -52,6 +52,10 @@ pub fn summary_lines(summary: &Summary) -> Vec<String> {
         (tr!("Another reason"), skipped.other),
     ];
     lines.extend(tally(&parts).map(|parts| format!("{}: {parts}", tr!("Not made"))));
+    // A run that Cursio's background server stopped on before it was known whether its agent was started is neither made nor failed, and is not said to be either: it has its line.
+    if summary.start_unknown > 0 {
+        lines.push(tr_n!(summary.start_unknown, "{n} run not known to have started: Cursio's background server stopped first", "{n} runs not known to have started: Cursio's background server stopped first"));
+    }
     // Only a check that printed nothing is none; the rest is not known, which is said as that.
     let findings = summary.findings;
     if findings.none + findings.unknown > 0 {

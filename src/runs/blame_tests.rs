@@ -113,6 +113,10 @@ fn a_program_that_ended_with_a_code_a_check_that_failed_and_a_server_that_stoppe
         }
     }
     assert_eq!(Blame::of("Cursio's background server stopped while it ran"), Blame::Itself);
+    // Both sentences that a start of the server writes are Cursio's own, so a run that it ended keeps counting as it did, whichever of them its line says.
+    for said in [crate::runs::STOPPED_WHILE_RAN, crate::runs::STOPPED_BEFORE_SEAT] {
+        assert_eq!(Blame::of(said), Blame::Itself, "{said}");
+    }
     assert_eq!(Blame::of("oops-3/run ended with code 3"), Blame::Itself);
     assert_eq!(Blame::of(""), Blame::Itself, "no words are no cause");
     assert_eq!(Blame::of("   \n"), Blame::Itself);

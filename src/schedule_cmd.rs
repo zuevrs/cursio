@@ -145,7 +145,7 @@ fn stamp(at: Unix) -> String {
 /// How a run went, in a few words.
 fn went(run: &Run, now: Unix) -> String {
     match run.finished {
-        Some(end) if !matches!(run.status, Status::Skipped | Status::Quiet) => format!("{}, {} ({} long)", run.ending().word(), stamp(run.started), took_secs(end - run.started)),
+        Some(end) if !matches!(run.status, Status::Skipped | Status::Quiet) && !run.end_unknown() => format!("{}, {} ({} long)", run.ending().word(), stamp(run.started), took_secs(end - run.started)),
         Some(_) => format!("{}, {}", run.ending().word(), stamp(run.started)),
         None => format!("{}, since {} ({})", run.ending().word(), stamp(run.started), took_secs(now - run.started)),
     }
@@ -270,6 +270,8 @@ fn history_in(path: &std::path::Path) -> Result<Vec<Run>, String> {
 /// One line of the history.
 fn history_line(run: &Run, now: Unix) -> String {
     let took = match run.finished {
+        // The end of a run that a start of the server ended is when the server was found stopped, which is no time that the run took.
+        Some(_) if run.end_unknown() => "not known".to_string(),
         Some(end) => took_secs(end - run.started),
         None => format!("{} so far", took_secs(now - run.started)),
     };
@@ -417,6 +419,23 @@ mod tests {
         assert!(line.ends_with(&format!("  {:>11}  schedule  no seat came up", "42s")), "{line}");
         let going = history_line(&run(13, Status::Running, None), 1_760_000_100);
         assert!(going.contains("1m 40s so far"), "{going}");
+    }
+
+    #[test]
+    fn a_run_that_a_start_of_the_server_ended_says_no_time_that_it_took() {
+        // The server stopped and was found so seven hours and thirteen minutes after the run began: the end of its line is when it was found, and no time that the run took.
+        let found = 1_760_000_000 + 7 * 3600 + 13 * 60;
+        let ended = |note: &str, seats: Vec<Seat>| Run { finished: Some(found), seats, ..run(14, Status::Failed, Some(note)) };
+        let hours = took_secs(found - 1_760_000_000);
+        let lost = ended(crate::runs::STOPPED_BEFORE_SEAT, Vec::new());
+        let went_on = ended(crate::runs::STOPPED_WHILE_RAN, vec![Seat { pane: 1 << 20, name: "nightly-14/run".into(), machine: None, watch: true }]);
+        for one in [&lost, &went_on] {
+            let (line, how) = (history_line(one, found + 60), went(one, found + 60));
+            assert!(!line.contains(&hours) && !how.contains(&hours), "{line} / {how}");
+        }
+        // Any other failure keeps the time that it took, so the check above can fail.
+        let other = ended("no seat came up", Vec::new());
+        assert!(history_line(&other, found + 60).contains(&hours) && went(&other, found + 60).contains(&hours));
     }
 
     #[test]

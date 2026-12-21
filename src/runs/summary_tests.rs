@@ -565,6 +565,37 @@ fn only_a_check_that_printed_nothing_is_none_and_what_is_not_told_is_unknown() {
     assert_eq!(counted.findings.none + counted.findings.unknown, counted.runs);
 }
 
+// ---- a run that a start of the server ended ------------------------------------------------------------------------------------
+
+#[test]
+fn a_run_that_the_server_stopped_on_with_no_seat_is_counted_by_itself_and_one_with_a_seat_is_a_failure_with_no_time() {
+    // The line of each ends twelve hours after it was written: that is when the server was found stopped. The first had its seat written, so it went on and failed; the second was written before its pane was asked for.
+    let found = |mut one: Run, note: &str| {
+        one.finished = Some(one.started + 12 * HOUR);
+        told(one, "schedule", note)
+    };
+    let went_on = found(run(2, "night", Status::Failed, 30 * HOUR, None), STOPPED_WHILE_RAN);
+    let lost = found(run(3, "night", Status::Failed, 20 * HOUR, None), STOPPED_BEFORE_SEAT);
+    assert!(!went_on.start_unknown() && lost.start_unknown());
+    assert!(went_on.end_unknown() && lost.end_unknown());
+    let history = [run(1, "night", Status::Done, 40 * HOUR, Some(600)), went_on, lost.clone()];
+    let counted = week(&history, "night");
+    // Two runs were made and one of them failed by its own fault; the third is not one of them and is not a failure.
+    assert_eq!((counted.runs, counted.said, counted.failed.itself, counted.failed.all(), counted.start_unknown), (2, 1, 1, 1, 1));
+    assert_eq!(counted.findings, Findings { none: 0, unknown: 2 }, "no finding is counted of a run that is not known to have started");
+    // It may have started an agent, so it is one of the runs that what they used is not known for: the twelve hours are no time of either failed run, and no use is a zero.
+    assert_eq!(counted.usage.time, Measure { total: Some(600), covered: 1, of: 3 });
+    for measure in [counted.usage.tokens, counted.usage.cost] {
+        assert_eq!(measure, Measure { total: None, covered: 0, of: 3 });
+    }
+    // Alone it is something that happened in the period, so the period does not say that nothing did.
+    assert!(!week(&[lost.clone()], "night").is_empty());
+    // A line that has a seat is a run whose pane was started, whatever its note says.
+    let with_seat = Run { seats: vec![Seat { pane: 1, name: "night-3/run".into(), machine: None, watch: true }], ..lost };
+    assert!(!with_seat.start_unknown());
+    assert_eq!(week(&[with_seat], "night").start_unknown, 0);
+}
+
 // ---- usage ------------------------------------------------------------------------------------------------------------------
 
 #[test]

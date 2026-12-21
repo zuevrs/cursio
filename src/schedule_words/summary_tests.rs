@@ -54,6 +54,27 @@ fn a_line_is_made_only_for_what_there_is_to_say() {
 }
 
 #[test]
+fn a_run_that_the_server_stopped_on_before_its_start_was_known_has_a_line_of_its_own_and_is_not_a_failure() {
+    let well = run(1, Status::Done, Some(600), None);
+    // Its line was written twenty hours ago and the server was found stopped twelve hours ago: the eight hours between are what a time of it would wrongly say.
+    let lost = Run { started: NOW - 20 * 3600, finished: Some(NOW - 12 * 3600), ..run(2, Status::Failed, None, Some(crate::runs::STOPPED_BEFORE_SEAT)) };
+    // It is not one of the runs that were made, and it is not one that failed: the first line counts one run that said, and no line says a failure.
+    let said = lines(&[well.clone(), lost.clone()], Period::Week);
+    let alone = lines(&[well.clone()], Period::Week);
+    assert_eq!(said.len(), alone.len() + 1, "one line more, and no more: {said:?}");
+    assert!(said[0].starts_with('1') && said[0] == alone[0], "{said:?}");
+    assert!(said[1].contains('1') && said[1] != alone[1], "the line of its own comes after the count: {said:?}");
+    // What the runs used is told of the runs that it is known of, and the eight hours between the line and the start of the server are no time that it took.
+    let used = said.last().unwrap();
+    assert!(used.contains(&crate::elapsed::took_secs(600)) && !used.contains(&crate::elapsed::took_secs(8 * 3600)), "{used}");
+    assert!(used.contains('1') && used.contains('2'), "the time is known for 1 of 2 runs, for it may have started an agent: {used}");
+    // Alone in a period it is not nothing: the period does not say that no run was made and stop there.
+    let only = lines(&[lost.clone()], Period::Week);
+    assert!(only.len() >= 2 && only[0] != lines(&[], Period::Week)[0], "{only:?}");
+    assert!(!Summary::of(&[lost], "night", Period::Week, NOW).is_empty());
+}
+
+#[test]
 fn a_history_that_is_full_says_that_it_may_hold_less_than_happened() {
     let full: Vec<Run> = (1..=crate::runs::MOST_RUNS as u64).map(|id| run(id, Status::Done, Some(1), None)).collect();
     let shown = lines(&full, Period::Week);

@@ -224,12 +224,98 @@ fn what_the_agents_used_is_told_of_the_runs_it_is_known_of_and_a_run_that_a_rest
     after.step(NINE + DAY + 4, &mut host);
     save(&mut after, &disk);
     let summary = Summary::of(&read(&disk), "digest", Period::All, NINE + DAY + 60);
-    assert_eq!(summary.runs, 3);
-    // Each measure is the sum of the runs that it is told of, over the runs that started something: the run that the restart ended adds nothing, and it is not counted as a zero.
+    // The run that the restart ended had no seat on its line, so it is not known to have started: it is counted by itself and no longer as a run that was made (it was, before it was told apart).
+    assert_eq!((summary.runs, summary.start_unknown), (2, 1));
+    // Each measure is the sum of the runs that it is told of, over the runs that may have started something: the run that the restart ended adds nothing, and it is not counted as a zero.
     let (tokens, cost) = (summary.usage.tokens, summary.usage.cost);
     assert_eq!((tokens.total, tokens.covered, tokens.of), (Some(900), 1, 3));
     assert_eq!((cost.total, cost.covered, cost.of), (Some(40_000_000), 1, 3));
     assert!(!tokens.is_whole() && !cost.is_whole());
+}
+
+#[test]
+fn a_run_that_the_server_left_before_its_pane_was_known_is_not_known_to_have_started_and_only_a_person_tries_it_again() {
+    let text = agent_entry("daily 09:00");
+    let disk = disk_of(vec![old_run(4, "digest", NINE - DAY)]);
+    let (mut before, _) = start(&text, &disk, NINE - 3600);
+    let mut host = Seen::new(&disk);
+    // Its time comes on its own, its pane is asked for, and the server ends before the turn that writes what the step made: the line that the history holds has no seat.
+    before.step(NINE, &mut host);
+    assert_eq!(names(&host), ["digest-5/run"]);
+    drop(before);
+    // The server is started again that evening. The run is told as one that is not known to have started, and never as one that went on.
+    let evening = NINE + 8 * 3600;
+    let (mut after, recovered) = start(&text, &disk, evening);
+    let [lost] = recovered.as_slice() else { panic!("one run was left going: {recovered:?}") };
+    assert_eq!((lost.id, lost.status, lost.note.as_deref()), (5, Status::Failed, Some(runs::STOPPED_BEFORE_SEAT)));
+    assert!(lost.start_unknown() && !lost.read, "it is not known to have started, and it is news for the person");
+    // It is not given again by itself.
+    let mut host = Seen::new(&disk);
+    for at in [evening, evening + 600] {
+        after.step(at, &mut host);
+    }
+    assert!(host.started.is_empty(), "it was given again: {:?}", names(&host));
+    // A person tries it once: Run now starts one run by hand, and not a second while that goes on.
+    let again = after.run_now("digest", evening + 1200, &mut host).unwrap();
+    assert_eq!((again.id, again.why.as_str(), again.status), (6, "manual", Status::Running));
+    let error = after.run_now("digest", evening + 1201, &mut host).unwrap_err();
+    assert!(error.contains("running already (run 6)"), "{error}");
+    host.look = Look::Done;
+    after.step(evening + 1300, &mut host);
+    after.step(NINE + DAY - 1, &mut host);
+    assert_eq!(names(&host), ["digest-6/run"], "one start by hand, and none by itself");
+    // The next time comes once, as it always does.
+    after.step(NINE + DAY, &mut host);
+    assert_eq!(names(&host), ["digest-6/run", "digest-7/run"]);
+    let kept: Vec<(u64, &str)> = after.runs().iter().map(|run| (run.id, run.why.as_str())).collect();
+    assert_eq!(kept, [(4, "schedule"), (5, "schedule"), (6, "manual"), (7, "schedule")]);
+    // What the history comes to tells the run that is not known by itself: it is no run that was made and no failure.
+    after.step(NINE + DAY + 4, &mut host);
+    save(&mut after, &disk);
+    let summary = Summary::of(&read(&disk), "digest", Period::All, NINE + DAY + 60);
+    assert_eq!((summary.runs, summary.said, summary.failed.all(), summary.start_unknown), (3, 3, 0, 1));
+}
+
+#[test]
+fn a_run_whose_seat_was_written_is_told_as_one_that_went_on_when_the_server_ended() {
+    let text = agent_entry("daily 09:00");
+    let disk = disk_of(vec![old_run(4, "digest", NINE - DAY)]);
+    let (mut before, _) = start(&text, &disk, NINE - 3600);
+    let mut host = Seen::new(&disk);
+    before.step(NINE, &mut host);
+    // This time the turn after the step writes what it made, the run with its seat, and then the server ends.
+    save(&mut before, &disk);
+    drop(before);
+    let found = NINE + 8 * 3600;
+    let (_, recovered) = start(&text, &disk, found);
+    let [went_on] = recovered.as_slice() else { panic!("one run was left going: {recovered:?}") };
+    assert_eq!((went_on.id, went_on.seats.len(), went_on.note.as_deref()), (5, 1, Some(runs::STOPPED_WHILE_RAN)));
+    assert!(!went_on.start_unknown(), "its pane was started");
+    // It is a run that was made and failed, and the eight hours until the server was found are no time that it took.
+    let summary = Summary::of(&read(&disk), "digest", Period::All, found);
+    assert_eq!((summary.runs, summary.failed.itself, summary.start_unknown), (2, 1, 0));
+    let time = summary.usage.time;
+    assert_eq!((time.total, time.covered, time.of), (Some(60), 1, 2), "only the earlier run has a time");
+}
+
+#[test]
+fn a_moment_that_the_server_left_before_its_pane_was_known_is_not_given_again_by_a_start_of_the_server() {
+    // `at ...` is one time: the entry is told done when it comes, and the history has the run of it, whether or not the line that ended it says more.
+    let moment = crate::zone::days_from_civil(2026, 11, 6) * DAY + 9 * 3600;
+    let text = "[[schedule]]\nname = \"deploy\"\nwhen = \"at 2026-11-06 09:00\"\ntz = \"UTC\"\nagent = \"claude\"\nprompt = \"ship it\"\nproject = \"/tmp\"\n";
+    let disk = disk_of(Vec::new());
+    let (mut before, _) = start(&text, &disk, moment - 3600);
+    let mut host = Seen::new(&disk);
+    before.step(moment, &mut host);
+    assert_eq!(names(&host), ["deploy-1/run"]);
+    drop(before);
+    let (mut after, recovered) = start(&text, &disk, moment + 8 * 3600);
+    assert_eq!(recovered.iter().map(|run| (run.id, run.start_unknown())).collect::<Vec<_>>(), [(1, true)]);
+    let mut host = Seen::new(&disk);
+    after.step(moment + 8 * 3600, &mut host);
+    after.step(moment + 3 * DAY, &mut host);
+    assert!(host.started.is_empty(), "a moment that was used is not used again: {:?}", names(&host));
+    assert_eq!(after.runs().len(), 1, "and it is not told as missed either: {:?}", after.runs());
 }
 
 #[test]

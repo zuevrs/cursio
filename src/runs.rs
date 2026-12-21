@@ -165,6 +165,18 @@ pub struct Run {
     pub spent: Option<Spent>,
 }
 
+/// What the note of a run says when a start of the server found it going and its line had a seat: its pane was started, and went with the server that held it.
+pub const STOPPED_WHILE_RAN: &str = "Cursio's background server stopped while it ran";
+
+/// What the note of a run says when a start of the server found it going and its line had no seat. A run is written down before its pane is asked for (`scheduler::Engine::write_ahead`), so a server that
+/// stopped just then leaves a line that cannot say whether the pane was ever started: the agent may never have been asked for, or may have been started a moment before the server went. The words say that and no more.
+pub const STOPPED_BEFORE_SEAT: &str = "Cursio's background server stopped before it was known whether this run started";
+
+/// Whether a run with this status and note is one that a start of the server ended (`STOPPED_WHILE_RAN`, `STOPPED_BEFORE_SEAT`). Both `Run` and `Item` ask it of the words that they hold, so that a card and the history say it alike.
+fn ended_by_a_start_of_the_server(status: Status, note: Option<&str>) -> bool {
+    status == Status::Failed && note.is_some_and(|note| note.starts_with(STOPPED_WHILE_RAN) || note.starts_with(STOPPED_BEFORE_SEAT))
+}
+
 impl Run {
     /// When the news of it happened: its end, or its start while it goes on.
     pub fn at(&self) -> i64 {
@@ -179,6 +191,18 @@ impl Run {
     /// Whether this line is the guard's: it says that an Automation was switched off, and it is no run of it.
     pub fn is_guard(&self) -> bool {
         self.status == Status::Skipped && self.why == GUARD
+    }
+
+    /// Whether a start of the server ended this run with no seat on its line (`STOPPED_BEFORE_SEAT`): it is not known to have started, and not known to have not. It is counted by itself and is no failure of the
+    /// Automation (`summary::Summary::start_unknown`), what it used is told of nobody, and nothing makes it again: its time was used up when its line was written, so only a person's Run now tries it once more.
+    pub fn start_unknown(&self) -> bool {
+        self.status == Status::Failed && self.seats.is_empty() && self.note.as_deref().is_some_and(|note| note.starts_with(STOPPED_BEFORE_SEAT))
+    }
+
+    /// Whether how long this run went is not known, because a start of the server ended it (`STOPPED_WHILE_RAN`, `STOPPED_BEFORE_SEAT`): the end that its line holds is when the server was found stopped, which can be
+    /// hours after the run was over or never began, so it is no time that the run took.
+    pub fn end_unknown(&self) -> bool {
+        ended_by_a_start_of_the_server(self.status, self.note.as_deref())
     }
 
     /// Whose failure this run was: its own, unless its note says that the provider, a limit or the network failed (`Blame`). Only a run that failed is asked: one that timed out ran past its
@@ -460,6 +484,13 @@ pub struct Item {
     pub note: Option<String>,
     /// Its panes, to open the run as tabs.
     pub seats: Vec<Seat>,
+}
+
+impl Item {
+    /// Whether how long the run went is not known, because a start of the server ended it (`Run::end_unknown`): its end is when the server was found stopped, which is when it became news and no time that it took.
+    pub fn end_unknown(&self) -> bool {
+        ended_by_a_start_of_the_server(self.status, self.note.as_deref())
+    }
 }
 
 /// Whether a run is news for the person: it is over and not read yet, or it waits on the person (then it is news until

@@ -494,7 +494,9 @@ pub struct Engine {
 
 impl Engine {
     /// An engine for a config, with the history as it was. A run that was going when the server stopped is over: its
-    /// panes died with the server. Those runs, as they are now, are the second answer, to be written down.
+    /// panes died with the server. Those runs, as they are now, are the second answer, to be written down. A line with a seat is a run that went on, and says so. A line with none is the one that was written before
+    /// its pane was asked for (`write_ahead`), and the server may have stopped before the agent was asked for or just after: it says that it is not known whether the run started, and never that it went on. Neither is
+    /// given again by itself, for the time of each was used up when its line was written (`counted_from`); a person's Run now is the one more try.
     pub fn new(config: Config, history: Vec<Run>, now: Unix) -> (Engine, Vec<Run>) {
         let mut runs = history;
         let mut recovered = Vec::new();
@@ -502,7 +504,8 @@ impl Engine {
             if !run.status.over() {
                 run.status = Status::Failed;
                 run.finished = Some(now);
-                run.note = Some("Cursio's background server stopped while it ran".to_string());
+                let said = if run.seats.is_empty() { crate::runs::STOPPED_BEFORE_SEAT } else { crate::runs::STOPPED_WHILE_RAN };
+                run.note = Some(said.to_string());
                 run.read = false;
                 recovered.push(run.clone());
             }
@@ -2470,6 +2473,22 @@ mod tests {
         assert_eq!((recovered[0].status, recovered[0].finished), (Status::Failed, Some(T0)));
         assert_eq!(engine.runs()[0].status, Status::Failed);
         assert_eq!(engine.next_id, 8);
+    }
+
+    #[test]
+    fn a_server_that_stopped_says_that_a_run_went_on_only_when_its_line_has_a_seat() {
+        // The two lines that a server can leave of a run that was going: the one written before its pane was asked for has no seat, and the one written after the step has.
+        let mut before_pane = old_run(7, "tests", T0 - 100);
+        (before_pane.status, before_pane.finished) = (Status::Running, None);
+        let mut with_seat = old_run(8, "tests", T0 - 50);
+        (with_seat.status, with_seat.finished) = (Status::Running, None);
+        with_seat.seats = vec![Seat { pane: 180, name: "tests-8/run".into(), machine: None, watch: true }];
+        let (engine, recovered) = Engine::new(config(&entry("tests", "every 30m", "")), vec![before_pane, with_seat], T0);
+        let told: Vec<(u64, Status, Option<&str>)> = recovered.iter().map(|run| (run.id, run.status, run.note.as_deref())).collect();
+        assert_eq!(told, [(7, Status::Failed, Some(runs::STOPPED_BEFORE_SEAT)), (8, Status::Failed, Some(runs::STOPPED_WHILE_RAN))]);
+        assert_eq!(recovered.iter().map(Run::start_unknown).collect::<Vec<_>>(), [true, false], "only the line with no seat is a run that is not known to have started");
+        assert!(recovered.iter().all(|run| !run.read && run.end_unknown()), "both are news for the person, and neither has a time that it took");
+        assert_eq!(engine.next_id, 9);
     }
 
     #[test]

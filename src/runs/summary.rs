@@ -8,6 +8,12 @@
 //!   of time zone moves no run in or out of it, and the night the clocks go back, when one hour of the clock comes twice, makes no two runs one.
 //!   A run that began after `now` (its line was written by a clock that was ahead and has been put back) is in no stretch back from now, and what it
 //!   used is not a use of that stretch: it is in `Period::All`, and in the period that holds it once `now` has reached it.
+//! - A run that a start of the server found going with no seat on its line is not known to have started (`Run::start_unknown`): the line was written
+//!   before its pane was asked for, and the server stopped before the line said more. It is counted by itself (`Summary::start_unknown`), and is no run
+//!   made, no failure and no finding, for none of that is known of it. It may have started an agent that used something, so it stays among the runs that
+//!   time, tokens and cost are told of, and is one of them that they are not told of: their totals say how many runs they are known for. A run that a
+//!   start of the server ended after its seat was written is a run that went on and failed, but the end of its line is when the server was found
+//!   stopped, so its time is not told (`Run::end_unknown`).
 //! - The file keeps the newest `MOST_RUNS` runs of ALL Automations and lets the quiet ones go first (`forget_oldest`). When it is full what it holds may
 //!   be less than what happened, and the summary says so (`may_be_less`) and not that nothing else happened.
 //! - A finding is counted only where a run records one in a structured way, and no line of the history does. The one explicit outcome is a run
@@ -215,6 +221,10 @@ pub struct Summary {
     pub going: usize,
     pub failed: Failures,
     pub skipped: Skips,
+    /// Runs that the server stopped on before their pane was known (`Run::start_unknown`): they may have started an agent and may not. They are in none
+    /// of the counts above and in no finding, and only among the runs that the measures of use are of (`Measure::of`), where they are runs that those are
+    /// not known for.
+    pub start_unknown: usize,
     pub findings: Findings,
     pub usage: Usage,
     /// The history is full, so that it may hold less than happened (`MOST_RUNS`).
@@ -241,6 +251,7 @@ impl Summary {
             going: 0,
             failed: Failures::default(),
             skipped: Skips::default(),
+            start_unknown: 0,
             findings: Findings::default(),
             usage: Usage { time: Measure::default(), tokens: Measure::default(), cost: Measure::default() },
             may_be_less: history.len() >= MOST_RUNS,
@@ -249,6 +260,13 @@ impl Summary {
         // Whether an instant has gone by as the clock reads: any instant, for all of the history, and one that is not after `now`, for a period back from it.
         let gone_by = |at: i64| since.is_none() || at <= now;
         for run in once.values().filter(|run| since.is_none_or(|since| (since..=now).contains(&run.started))) {
+            if run.start_unknown() {
+                // It may have started an agent that used something, so it stays among the runs that what the agents used is told of, as one that
+                // it is not: its use is never a zero.
+                summary.start_unknown += 1;
+                started += 1;
+                continue;
+            }
             match run.status {
                 Status::Skipped => {
                     summary.skipped.add(skip_reason(run));
@@ -277,7 +295,7 @@ impl Summary {
             // was put back), has none: nothing is made up for it. Nor has a run in a period back from now whose end is after now (a clock that was ahead
             // wrote the end and has been put back): that is no time that has gone by, and the part of it before now is not made into one. The run is
             // still counted, by its start, as one that the time is not known of yet; it is told when now reaches the end.
-            if let Some(end) = run.finished.filter(|end| *end >= run.started && gone_by(*end)) {
+            if let Some(end) = run.finished.filter(|end| *end >= run.started && gone_by(*end) && !run.end_unknown()) {
                 summary.usage.time.add((end - run.started) as u64);
             }
             // What the agent recorded is a fact of the run, whenever it was written; a recorded zero is told as a zero, and what was not recorded is not told.
@@ -296,8 +314,8 @@ impl Summary {
         summary
     }
 
-    /// Nothing was made or skipped in the period.
+    /// Nothing was made, skipped or left not known to have started in the period.
     pub fn is_empty(&self) -> bool {
-        self.runs == 0 && self.skipped.all() == 0
+        self.runs == 0 && self.skipped.all() == 0 && self.start_unknown == 0
     }
 }

@@ -276,7 +276,8 @@ pub fn history_words(run: &Run, now: i64) -> String {
     let why = why_words(&run.why);
     // A quiet run says in its word that its check had nothing to tell, and its note would only say it again.
     let said = if run.status == Status::Quiet { String::new() } else { first_line(&run.note).map(|line| format!(": {line}")).unwrap_or_default() };
-    match (run.finished, !matches!(run.status, Status::Skipped | Status::Quiet)) {
+    // A run that a start of the server ended has the end of its line from when the server was found stopped: that is no time that it took.
+    match (run.finished, !matches!(run.status, Status::Skipped | Status::Quiet) && !run.end_unknown()) {
         (Some(end), true) => tr_f!("{status}, {when}, took {took}, {why}{said}", status = status, when = when, took = took_secs(end - run.started), why = why, said = said),
         _ => tr_f!("{status}, {when}, {why}{said}", status = status, when = when, why = why, said = said),
     }
@@ -296,7 +297,7 @@ pub fn history_row_words(run: &Run, now: i64, status_told: bool, said_told: bool
         return history_words(run, now);
     }
     let when = ago(now - run.at());
-    let timed = match (run.finished, !matches!(run.status, Status::Skipped | Status::Quiet)) {
+    let timed = match (run.finished, !matches!(run.status, Status::Skipped | Status::Quiet) && !run.end_unknown()) {
         (Some(end), true) => tr_f!("{ago}, took {took}", ago = when, took = took_secs(end - run.started)),
         _ => when,
     };
@@ -439,6 +440,22 @@ mod tests {
         assert_eq!(newest, [4, 2]);
         assert_eq!(history_words(&history[1], now), "Failed, 4m ago, took 1s, by hand: exit 3");
         assert_eq!(history_words(&history[3], now), "Skipped, just now, by hand: the run before it was still going");
+    }
+
+    #[test]
+    fn a_run_that_a_start_of_the_server_ended_says_no_time_that_it_took() {
+        // The server stopped and was found so seven hours and thirteen minutes after the run began: the end of its line is when it was found, and no time that the run took.
+        let found = 9_000 + 7 * 3600 + 13 * 60;
+        let ended = |note: &str| run(1, "nightly", Status::Failed, 9_000, Some(found), Some(note));
+        let hours = took_secs(found - 9_000);
+        for note in [runs::STOPPED_BEFORE_SEAT, runs::STOPPED_WHILE_RAN] {
+            let lost = ended(note);
+            let (whole_line, open_row) = (history_words(&lost, found + 60), history_row_words(&lost, found + 60, false, false));
+            assert!(!whole_line.contains(&hours) && !open_row.contains(&hours), "{whole_line} / {open_row}");
+        }
+        // Any other failure keeps the time that it took, so the check above can fail.
+        let other = ended("exit 3");
+        assert!(history_words(&other, found + 60).contains(&hours) && history_row_words(&other, found + 60, false, false).contains(&hours));
     }
 }
 
