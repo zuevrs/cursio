@@ -1,6 +1,8 @@
 //! A settings transfer and its undo when a program holds the file that keeps the way back (`settings-transfer-undo.json`). A scanner, an indexer or a backup that has the file open for reading, and has not let others delete it, can read it,
 //! and Windows does not let it be taken away, or have another file put over it, for as long as that lasts. The undo then put the keys back, could not take the way back away, said nothing of it and counted the keys as done. Asked again it found the way
 //! back there and used it once more, and counted the same keys as changed after the transfer. A transfer that was refused after its way back was kept left that one in the place of the one before it, unsaid, when it could not take it away either.
+//! The way back is now the last thing that a transfer writes before its file is replaced, so a transfer that is refused for what is known before that (the disk is full for the new file, the file is read only) does not touch the way back of the one
+//! before it, held or not; what is left is the refusal of the replacement itself, after the way back was kept, and the last tests of `held` make it happen, as a program that holds the settings file or as the agent that saves its own.
 //!
 //! The tests of `held` hold the file as such a program does, with a real handle on the real file, and say what a person meets: the words, the settings file, the way back and the state folder. A hold is Windows's own, so they are Windows's alone. The
 //! words that an undo and a refused transfer say of a way back that stays are made by the code for every system, and are tested for every system at the top.
@@ -39,13 +41,15 @@ fn a_refused_transfer_whose_way_back_stays_says_what_refused_it_and_then_that_th
 #[cfg(windows)]
 mod held {
     use super::super::apply::{self, Fault, Undone};
-    use super::super::fixtures_tests::{Place, ReadOnly, doc_text};
+    use super::super::fixtures_tests::{Place, ReadOnly, doc_text, was_reached, when_the_way_back_is_kept};
     use super::super::preview::Preview;
     use super::{LEFT, WHY};
     use crate::testkit::atomic_file::kit::{DISK_FULL, WRITE_CUT, WriteCut};
+    use std::cell::RefCell;
     use std::fs::{File, OpenOptions};
     use std::os::windows::fs::OpenOptionsExt as _;
     use std::path::Path;
+    use std::rc::Rc;
     use toml::Value;
 
     /// What the transfer brings: two keys of the look.
@@ -341,4 +345,86 @@ mod held {
         drop(held);
         assert_eq!(read(), earlier, "it stays as it was");
     }
+
+    /// The disk is full for the new file of a transfer while a program holds the way back of the one before it. The way back is written last, after the new file is whole on the disk, so the disk is what refuses and is told as that: the record is not so much as asked for,
+    /// there is no refusal of it to hide the disk's, and nothing of the first is lost. The disk has room and the program lets go: the same transfer is made once, with a way back of its own.
+    #[test]
+    fn a_disk_that_is_full_for_the_new_file_while_the_way_back_is_held_is_told_as_that_and_leaves_the_way_back_whole() {
+        let place = Place::new(Some(FIRST));
+        transfer(&place);
+        let (record, kept, made) = (place.data.join(RECORD), kept_way_back(&place.data), text(&place));
+        let preview = later(&place);
+        let held = hold_for_reading(&record);
+        cut_after(0, 0);
+        let refused = apply::apply_in(&place.config, &place.data, &preview);
+        assert!(was_met(), "the write was not cut, so this shows nothing: {refused:?}");
+        let Err(Fault::Words(said)) = refused else { panic!("a disk that is full is told in words: {refused:?}") };
+        assert!(said.contains("the disk is full") && !said.contains("take it back"), "it is the disk that refuses, and not the way back that the program holds: {said}");
+        assert_eq!((text(&place), kept_way_back(&place.data), names_in(&place.data)), (made, kept.clone(), vec![RECORD.to_string()]), "the file and the way back are as they were, and nothing is left beside the way back");
+        // The program lets go and the disk has room: the same transfer is made once, and its way back is its own.
+        drop(held);
+        apply::apply_in(&place.config, &place.data, &preview).expect("applies once the program lets go");
+        assert_ne!(kept_way_back(&place.data), kept, "the way back is the one of the second transfer");
+        assert_eq!(apply::undo_in(&place.config, &place.data), Ok(Undone { restored: 1, kept: 0 }));
+        assert_eq!((at(&place, "theme"), at(&place, "ui_scale")), (Some(Value::String("nord".into())), Some(Value::Integer(110))), "the first transfer stands as it was made");
+        assert_eq!(apply::undo_in(&place.config, &place.data), Err(Fault::NothingToUndo), "a way back is used once");
+    }
+
+    /// The refusal that comes after the way back was kept, as it comes in a day: a program holds the settings file itself (open for reading, not to be deleted), so the new file cannot take its place, which Windows refuses for as long as the writer waits, and then the writer says
+    /// so. The way back that the transfer kept is taken away and the first's is put back (`give_back`); the file and the state folder are as they were, and the same transfer is made once the program lets go.
+    #[test]
+    fn a_settings_file_that_a_program_holds_refuses_the_transfer_after_its_way_back_was_kept_and_the_way_back_of_the_first_is_put_back() {
+        let place = Place::new(Some(FIRST));
+        transfer(&place);
+        let (kept, made) = (kept_way_back(&place.data), text(&place));
+        let preview = later(&place);
+        let held = hold_for_reading(&place.config);
+        let refused = apply::apply_in(&place.config, &place.data, &preview);
+        let Err(Fault::Words(said)) = refused else { panic!("a file that a program holds is told in words: {refused:?}") };
+        assert!(said.contains("config.toml") && said.contains("nothing was changed") && !said.contains("take it back"), "{said}");
+        assert_eq!((text(&place), kept_way_back(&place.data), names_in(&place.data)), (made, kept.clone(), vec![RECORD.to_string()]), "the file is as it was, and the way back is the first's, as it was kept");
+        drop(held);
+        apply::apply_in(&place.config, &place.data, &preview).expect("applies once the program lets go");
+        assert_ne!(kept_way_back(&place.data), kept, "the way back is the one of the second transfer");
+        assert_eq!(apply::undo_in(&place.config, &place.data), Ok(Undone { restored: 1, kept: 0 }));
+        assert_eq!((at(&place, "theme"), at(&place, "ui_scale")), (Some(Value::String("nord".into())), Some(Value::Integer(110))), "the first transfer stands as it was made");
+        assert_eq!(apply::undo_in(&place.config, &place.data), Err(Fault::NothingToUndo), "a way back is used once");
+    }
+
+    /// What stays open (`apply`): the refusal that comes after the way back was kept, when a program holds the record that was just made. The agent saves its own settings in the moment between the way back being kept and the file being replaced, and a scanner has the new
+    /// record open in the same moment: the way back of the first can be neither put over it nor can it be taken away, so it is lost, and this is said after what refused the transfer. The record that stays is of a transfer that was not made, so an undo that uses it once the program lets
+    /// go puts nothing back, leaves the file as it is and uses the record up.
+    #[test]
+    fn a_transfer_refused_after_its_way_back_was_kept_says_so_when_a_program_holds_that_way_back_and_what_stays_puts_nothing_back() {
+        let place = Place::new(Some(FIRST));
+        transfer(&place);
+        let (record, kept) = (place.data.join(RECORD), kept_way_back(&place.data));
+        let preview = later(&place);
+        let held: Rc<RefCell<Option<File>>> = Rc::default();
+        when_the_way_back_is_kept({
+            let (config, record, held) = (place.config.clone(), record.clone(), held.clone());
+            move || {
+                let now = std::fs::read_to_string(&config).expect("the file is there");
+                std::fs::write(&config, format!("{now}{AGENT_LINE}")).expect("the agent saves its settings");
+                *held.borrow_mut() = Some(hold_for_reading(&record));
+            }
+        });
+        let refused = apply::apply_in(&place.config, &place.data, &preview);
+        assert!(was_reached(), "the moment after the way back was kept was not reached, so this shows nothing: {refused:?}");
+        let Err(Fault::Words(said)) = refused else { panic!("a refusal is told in words: {refused:?}") };
+        assert!(said.contains("was changed by something else") && said.ends_with(LEFT), "what refused the transfer is told, and then that the way back stays: {said}");
+        let saved = text(&place);
+        assert!(saved.ends_with(AGENT_LINE) && saved.contains("ui_scale = 110"), "the file is as the agent saved it:\n{saved}");
+        assert_ne!(kept_way_back(&place.data), kept, "the record that stays is the one that the refused transfer kept: the first's could be put back over it by no one");
+        assert_eq!(names_in(&place.data), [RECORD], "and nothing else is left in the state folder");
+        // The program lets go. The record is of a transfer that was not made, so no key says what it wrote: an undo puts nothing back, and uses it up.
+        drop(held.borrow_mut().take());
+        assert_eq!(apply::undo_in(&place.config, &place.data), Ok(Undone { restored: 0, kept: 1 }));
+        assert_eq!(text(&place), saved, "the file is as it was");
+        assert!(names_in(&place.data).is_empty(), "the record is used up");
+        assert_eq!(apply::undo_in(&place.config, &place.data), Err(Fault::NothingToUndo));
+    }
+
+    /// What the agent adds to the settings file in the moment between the way back being kept and the file being replaced.
+    const AGENT_LINE: &str = "# saved by the agent in the meantime\n";
 }

@@ -1,9 +1,9 @@
 //! Putting the ticked rows of a preview into this computer's `config.toml`, and taking them back.
 //!
-//! The write is one piece. Under the turn that `install::rewrite_keeping_first` takes on the folder (the same turn every other writer of the file waits for) the file is read once more and must still be
+//! The write is one piece. Under the turn that `install::rewrite_keeping_first_staged` takes on the folder (the same turn every other writer of the file waits for) the file is read once more and must still be
 //! the text that the preview was made from; the changes are made to that text by `config_edit::apply`, which keeps what the person wrote there (comments, order, every key it does not touch, every
-//! setting that stays on this computer) and refuses a result that the reader of the file would not read; what came out is read back, and each key must say what the row said; and last the way back is
-//! kept, before the file is replaced. The file is replaced whole or not at all, so what is on the disk is the file as it was or the file with every ticked row in it, and never a part.
+//! setting that stays on this computer) and refuses a result that the reader of the file would not read; what came out is read back, and each key must say what the row said; and last, with the new file whole on the disk and the copy
+//! of the file as it was beside it, the way back is kept, a moment before the file is replaced. The file is replaced whole or not at all, so what is on the disk is the file as it was or the file with every ticked row in it, and never a part.
 //!
 //! The way back is one entry for each key that was written: what it was and what it was made. Taking it back puts a key as it was only while the key still says what the transfer wrote; a key
 //! that the person has changed since is theirs and is left, and so is every other line of the file.
@@ -15,10 +15,15 @@
 //! before anything is written or used up (`target::still_reaches`): an undo whose name leads elsewhere by then writes nothing, uses nothing up and says `Fault::OtherFile`, and an apply says `Fault::Changed`
 //! and leaves the way back of the transfer before it alone. A name that is pointed away after that last look is not followed, since the write is at the place; what stays open is in `target`.
 //!
-//! The way back of a transfer takes the place of the one of the transfer before it, before the file is replaced. A write that is refused after that (the disk is full, a folder stands where the copy of the file is kept) has made no transfer, so
-//! the way back that it kept is taken away and the earlier one is put back (`give_back`), and only while the one in the folder is still the one that it kept: another is a newer transfer's, and is neither taken away nor put over. What can be told before it is
-//! told before it, so that the way back of the transfer before this one is not replaced for a write that is known to be refused: a settings file that is read only is refused first, with the words that the writer has for it, and the way back is not written to at all.
-//! A refusal that cannot be told before (the disk is full, a program holds the file for the replacement) still comes after the way back was replaced, and the earlier one is put back only while no program holds the record.
+//! The way back of a transfer takes the place of the one of the transfer before it, and that is the last thing that is done before the file is replaced: the writer asks for it (`staged`) once the new file is whole on the disk, the copy of the file
+//! as it was is kept and the file has been looked at for the last time. Every refusal that can be told before the replacement (a settings file that is read only, a disk that is full for the new file or for the copy, a folder where the copy is kept, a file
+//! that was changed or moved) has been met by then, so the way back of the transfer before this one is not touched for a write that is refused for any of them, whoever holds the record. A way back that cannot be kept (the disk is full for it, a program
+//! holds the record that it would take the place of) refuses the write too, before the file is replaced, and the writer leaves the file and the copy as they were; the way back that was there stays what it was.
+//!
+//! What stays open is a refusal of the replacement itself, which comes after the way back was kept: a program that holds the settings file for longer than the writer waits for it, or an agent that saves its own settings in that moment. That write has made no
+//! transfer, so the way back that it kept is taken away and the earlier one is put back (`give_back`), and only while the one in the folder is still the one that it kept: another is a newer transfer's, and is neither taken away nor put over. This is the one
+//! place where the way back of the transfer before can still be lost: a program that holds the record that was just kept, or a disk that fills in that moment, does not let the earlier one be put back, and the refusal says so (`refused`). A record that stays so
+//! (or one that the program leaves if it is stopped between the two steps) is of a transfer that was not made: an undo that uses it puts nothing back, since no key says what that transfer wrote, and uses it up.
 //!
 //! The state folder is one for every settings file and every window, and the way back in it is one for all of them, so each writer of it works under the turn of the folder (`install::hold`). An apply holds it from before it reads the way back of the transfer
 //! before it until its own is kept or, for a write that is refused, given back; `give_back` and `use_up` hold it for their look at the record and the step that follows it. A newer transfer waits for the turn, so it is never made between a look and a step,
@@ -41,6 +46,7 @@ use super::target;
 use crate::config;
 use crate::config_edit::{self, Change, Setting};
 use crate::install;
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use toml::Value;
 
@@ -192,8 +198,10 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, preview: &Preview) -> Resul
     // The turn of the state folder is held to the end of the apply: the way back of the transfer before this one is read, replaced and, for a write that is refused, given back with no other writer of the record between, and no other apply reads, as
     // the one before it, a way back that this one has kept for a write that is not made yet. It is asked for here, before the turn of the settings file that the writer takes, and nothing is waited for with that one held.
     let _turn = install::hold(&record);
+    // What the first step of the write settles for the second (`install::rewrite_keeping_first_staged` asks for both, one after the other, under the same turn).
+    let ready: Cell<Option<Ready>> = Cell::new(None);
     let mut kept: Option<Kept> = None;
-    let result = install::rewrite_keeping_first(Path::new(&place), |before| {
+    let edit = |before: Option<&str>| -> Result<Option<String>, String> {
         // The file must be what the person saw.
         if stamp(before) != preview.base() {
             return Err(CHANGED.to_string());
@@ -210,23 +218,36 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, preview: &Preview) -> Resul
         if let Some(wrong) = items.iter().find(|item| lookup(&written, item.table, item.key) != item.after.as_ref()) {
             return Err(tr_f!("`{key}` would not read back as it was asked to be, so nothing was changed", key = wrong.key));
         }
-        // The last look, before the way back is touched (the one of the transfer before this stays as it is when this is refused): the name must still lead to the place that is written.
+        // The last look at the name, before anything is written: it must still lead to the place that is written.
         if !target::still_reaches(config_file, &place) {
             return Err(CHANGED.to_string());
         }
-        // What the writer refuses after this closure, and what can be told before it, is said here, before the way back of the transfer before this one is touched: a file that is read only is the person's, and is not written over. A write that is known
-        // to be refused must not cost that way back its place, which `give_back` can put back only while no program holds the record. The words are the writer's own, and the writer puts the name of the file before them here too.
+        // The writer refuses a file that is read only too, but only after this closure, and what is done next here can be refused first (a record that cannot be read). The file is the person's, and it is told first, in the writer's own words
+        // (the writer puts the name of the file before them here too).
         if std::fs::metadata(&place).is_ok_and(|metadata| metadata.permissions().readonly()) {
             return Err(tr!("is read only, so nothing was changed; make it writable, then try again").to_string());
         }
-        // The way back is kept before the file is replaced: a file that cannot be taken back is never written. The one that it takes the place of is read first, for a write that is refused after this: one that cannot be
-        // read could not be put back, so the apply is refused here, before it is replaced.
+        // The way back that this one takes the place of is read now, before anything is written, for a write that is refused after the way back is kept: one that cannot be read could not be put back, so the apply is refused here, with
+        // nothing written and the record as it is.
         let earlier = earlier_way_back(&record)?;
-        let saved = keep_the_way_back(undo_dir, config_file, &place, &items, &after)?;
-        kept = Some(Kept { earlier, text: saved });
+        ready.set(Some(Ready { items, earlier }));
         Ok(Some(after))
-    });
-    // A way back that was kept for a write that did not happen would say that a transfer was made, and it has taken the place of the one of the transfer before it: a file that was never written is as it was, and so is the way back.
+    };
+    let staged = |after: &str| -> Result<(), String> {
+        // The writer asks for this last: the new file is whole on the disk, the copy of the file as it was is kept and the file has been looked at again, so what a write is refused for and is known before the replacement is behind it. The way back takes the
+        // place of the one of the transfer before this one only now, a moment before the file takes its own. A way back that cannot be kept refuses the write here, and the writer leaves the file and the copy as they were; a file that cannot be taken back is never written.
+        // The step above always settles it before the writer asks for this one; were it not there, the write is refused and nothing is kept.
+        let Some(Ready { items, earlier }) = ready.take() else { return Err(CHANGED.to_string()) };
+        let saved = keep_the_way_back(undo_dir, config_file, &place, &items, after)?;
+        kept = Some(Kept { earlier, text: saved });
+        // A test makes another program act in the moment that follows.
+        #[cfg(test)]
+        super::fixtures_tests::the_way_back_is_kept();
+        Ok(())
+    };
+    let result = install::rewrite_keeping_first_staged(Path::new(&place), edit, staged);
+    // What the writer refuses after the way back was kept (a program holds the settings file for longer than the writer waits, or the file was changed once more in the moment between) is a write that did not happen, and the way back says that a transfer was
+    // made while it has taken the place of the one of the transfer before it: a file that was never written is as it was, and so is the way back.
     let mut stuck = None;
     if !matches!(result, Ok(install::Wrote::Changed { .. }))
         && let Some(kept) = &kept
@@ -255,6 +276,12 @@ fn keep_the_way_back(undo_dir: &Path, config_file: &Path, place: &str, items: &[
     Ok(text)
 }
 
+/// What the write of an apply settles before it asks for the way back to be kept: the entries of the way back that the ticked rows make, and the way back of the transfer before this one as it is in the folder (none when there is none).
+struct Ready {
+    items: Vec<Item>,
+    earlier: Option<Vec<u8>>,
+}
+
 /// What an apply put in the state folder: the way back that was there before it (none when there was none), and the one that it kept in its place.
 struct Kept {
     earlier: Option<Vec<u8>>,
@@ -277,9 +304,9 @@ fn is_not_there(error: &std::io::Error) -> bool {
     matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory)
 }
 
-/// What a write that was refused leaves in the state folder when its way back was kept first: the way back of the transfer before it as it was (`earlier`), and none of its own (`kept`). It is done only while the way back that is there is
-/// the one that was kept: any other is a newer transfer's, and is neither taken away nor put over by an older one, and a record that cannot be read now is left too, since it cannot be told whose it is. Where the earlier one cannot be put back (the disk
-/// is full) none is left, as there is none after a first transfer that is refused. One that could not be read is never met here: the apply is refused before it is replaced (`earlier_way_back`).
+/// What a write leaves in the state folder when it is refused after its way back was kept, which is when the replacement of the file was refused: the way back of the transfer before it as it was (`earlier`), and none of its own (`kept`). It is done
+/// only while the way back that is there is the one that was kept: any other is a newer transfer's, and is neither taken away nor put over by an older one, and a record that cannot be read now is left too, since it cannot be told whose it is. Where the earlier
+/// one cannot be put back (the disk is full) none is left, as there is none after a first transfer that is refused. One that could not be read is never met here: the apply is refused before anything is written (`earlier_way_back`).
 /// The look and the step that follows it are made under the turn of the state folder, which the apply that calls this holds already: a newer transfer is not made between them, so it is neither put over nor taken away.
 /// What cannot be done is told, as the cause in words (`io_words::why_at`): the record that this apply kept stays where it is when it cannot be read (it cannot be told whose it is) or taken away (a program holds it), and the way back of the transfer
 /// before it is then not what is in the folder, which is what the apply that was refused has to say after what refused it (`left_over`).

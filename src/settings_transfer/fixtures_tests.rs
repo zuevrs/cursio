@@ -216,3 +216,27 @@ impl Drop for ReadOnly {
         let _ = crate::os_fs::set_mode(&self.0, 0o644);
     }
 }
+
+thread_local! {
+    /// What a test makes happen on this thread once the way back of a transfer is kept and before its file is replaced (`when_the_way_back_is_kept`).
+    static WHEN_KEPT: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Makes `what` happen, once, on this thread, in the moment of a transfer between the way back being kept and the file being replaced: what another program can do there, with no wait that a clock decides (an agent that saves its own settings, a
+/// scanner that opens the record that was just kept). A transfer that is refused before that moment does nothing of it (`was_reached`).
+pub fn when_the_way_back_is_kept(what: impl FnOnce() + 'static) {
+    WHEN_KEPT.with(|slot| *slot.borrow_mut() = Some(Box::new(what)));
+}
+
+/// What `apply::apply_in` calls in that moment: does what was set, if anything, once.
+pub fn the_way_back_is_kept() {
+    let what = WHEN_KEPT.with(|slot| slot.borrow_mut().take());
+    if let Some(what) = what {
+        what();
+    }
+}
+
+/// Whether what was set was done: one that no transfer reached shows nothing, and is taken off so that it does not wait for whatever comes next.
+pub fn was_reached() -> bool {
+    WHEN_KEPT.with(|slot| slot.borrow_mut().take()).is_none()
+}

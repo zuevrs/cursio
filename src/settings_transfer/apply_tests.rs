@@ -209,12 +209,12 @@ fn a_write_that_the_disk_refuses_leaves_the_file_whole_and_no_way_back_behind() 
 }
 
 /// The test above makes the disk refuse with a folder whose permissions forbid a new file, which only a Unix has. A disk that fills up needs no folder, so here the cut is made by the writer's own seam and is
-/// the same on every system: it falls on the way back (the first write of an apply), on the new file (the second) and on the copy of the file as it was (the third).
+/// the same on every system: it falls on the new file (the first write of an apply), on the copy of the file as it was (the second) and on the way back (the third, which the writer asks for last, a moment before it replaces the file).
 #[test]
 fn a_disk_that_fills_during_the_write_leaves_the_file_whole_and_no_way_back_behind() {
     let place = Place::new(Some(THEIRS));
     let preview = preview_of(INCOMING, "mac", &place);
-    for (skip, cut) in [(0, "the way back"), (1, "the new file"), (2, "the copy of the file as it was")] {
+    for (skip, cut) in [(0, "the new file"), (1, "the copy of the file as it was"), (2, "the way back")] {
         for kept in [0, 9] {
             cut_after(skip, kept);
             let result = apply::apply_in(&place.config, &place.data, &preview);

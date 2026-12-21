@@ -2,7 +2,9 @@
 //! was looked at, and the file that it then leads to may say the very thing that the transfer wrote, which is all that an undo asks of a key. No test here makes a link: the test says where a name leads and from
 //! which asking on (`target::told`), for a name that is not there or for the place of a file that is. Every file and folder is made for the test.
 //!
-//! The tests after those are of a second transfer that is refused after its way back was kept, which has taken the place of the way back of the first: the first is still there to be used, once, and only for its own file.
+//! The tests after those are of a second transfer that is refused, and of the way back of the first, which it would take the place of: the way back is the last thing that a transfer writes before its file is replaced, so the disk that fills for the new file, a way
+//! back that cannot be put in place or a folder where the copy is kept leave the way back of the first as it was kept, and the one refusal that comes after it (the file is changed once more in the moment between, which a test makes happen there) puts it back (`give_back`).
+//! Either way the first is still there to be used, once, and only for its own file.
 //!
 //! The last tests are of a way back that is there and cannot be read (shut to this person, a folder where the file should be, not text): it is not a way back that is not there. A transfer is refused before it takes its place, an undo says that it cannot read it, and
 //! neither takes away or puts over it or any other file of the state folder. Where there is none (no record, no state folder, a file for the folder) nothing is different.
@@ -11,7 +13,7 @@
 //! has it, so that a newer transfer is not made between its look at the way back and the step that follows it.
 
 use super::apply::{self, Fault, Undone};
-use super::fixtures_tests::{Place, ReadOnly, doc_text};
+use super::fixtures_tests::{Place, ReadOnly, doc_text, was_reached, when_the_way_back_is_kept};
 use super::preview::Preview;
 use super::target::{self, told};
 use crate::testkit::atomic_file::kit::{DISK_FULL, WRITE_CUT, WriteCut};
@@ -312,26 +314,122 @@ fn names_in(data: &Path) -> Vec<String> {
     names
 }
 
-/// The way back of a transfer is kept before the file is written, as the first write of the transfer, and the new file of the file is the second: a disk that fills there refuses the transfer after the way back of the one before it has been replaced.
+/// When the way back in the state folder `data` was last written.
+fn dated(data: &Path) -> std::time::SystemTime {
+    std::fs::metadata(data.join(RECORD)).and_then(|metadata| metadata.modified()).expect("the way back is dated")
+}
+
+/// In the next transfer on this thread the agent saves its own settings in the moment between the way back being kept and the file being replaced, which is what the writer looks for once more: a line of its own is added at the end of the file.
+fn the_agent_saves_when_the_way_back_is_kept(config: &Path) {
+    let config = config.to_path_buf();
+    when_the_way_back_is_kept(move || {
+        let now = std::fs::read_to_string(&config).expect("the file is there");
+        std::fs::write(&config, format!("{now}{AGENT_LINE}")).expect("the agent saves its settings");
+    });
+}
+
+/// What the agent adds to the file in that moment.
+const AGENT_LINE: &str = "# saved by the agent in the meantime\n";
+
+/// The way back of a transfer is the last thing that is written before its file is replaced (`install::rewrite_keeping_first_staged` asks for it once the new file is whole on the disk), so a disk that fills for the new file, or for the way back itself, refuses the
+/// transfer with the way back of the first as it was kept: for the new file it is not so much as written to, and for the way back itself what was to take its place is cut short and taken away. The copy of the file as it was is as the first transfer made it.
 #[test]
-fn a_second_transfer_that_the_disk_refuses_after_its_way_back_was_kept_leaves_the_way_back_of_the_first_to_be_used_once() {
+fn a_second_transfer_that_the_disk_refuses_leaves_the_way_back_of_the_first_to_be_used_once() {
+    // A transfer to a file that has its copy already writes the new file first and the way back second.
+    for (skip, cut, the_way_back_says) in [(0, "the new file", false), (1, "the way back", true)] {
+        for kept_bytes in [0, 9] {
+            let first = Place::new(Some(FIRST));
+            transfer(&first.config, &first.data);
+            let (kept, keys, made, copy, dated_then) = (kept_way_back(&first.data), written(&first.data), text(&first), copy_of(&first), dated(&first.data));
+            let later = later_preview(&first);
+            cut_after(skip, kept_bytes);
+            let result = apply::apply_in(&first.config, &first.data, &later);
+            assert!(was_met(), "{cut}, kept {kept_bytes}: the write was not cut, so this shows nothing: {result:?}");
+            let Err(Fault::Words(said)) = result else { panic!("{cut}, kept {kept_bytes}: a write that the disk cuts is told in words: {result:?}") };
+            assert!(said.contains("the disk is full"), "{cut}, kept {kept_bytes}: {said}");
+            assert_eq!(said.contains("take it back"), the_way_back_says, "{cut}, kept {kept_bytes}: the way back is what the disk refuses only where the way back was what was cut: {said}");
+            assert_eq!((text(&first), copy_of(&first)), (made, copy), "{cut}, kept {kept_bytes}: the file and the copy of it are as the first transfer left them");
+            assert_eq!(kept_way_back(&first.data), kept, "{cut}, kept {kept_bytes}: the way back is the one of the first transfer, as it was kept");
+            assert_eq!(dated(&first.data), dated_then, "{cut}, kept {kept_bytes}: and it was not put over, not even with the same bytes");
+            assert_eq!(names_in(&first.data), [RECORD], "{cut}, kept {kept_bytes}: and nothing else is left in the state folder");
+            // It is used once, for the file that it was kept for.
+            assert_eq!(apply::undo_in(&first.config, &first.data), Ok(Undone { restored: keys, kept: 0 }), "{cut}, kept {kept_bytes}");
+            let now = text(&first);
+            assert_eq!((at(&now, "theme"), at(&now, "ui_scale")), (Some(Value::String("dark".into())), Some(Value::Integer(100))), "{cut}, kept {kept_bytes}");
+            assert_eq!(apply::undo_in(&first.config, &first.data), Err(Fault::NothingToUndo), "{cut}, kept {kept_bytes}: a way back is used once");
+        }
+    }
+}
+
+/// A way back that cannot be put in place, as it cannot be where a program holds the record that it would take the place of (the rename is refused, which a test makes happen on every system), refuses the transfer when the writer asks for it: after the new file is
+/// whole and before the file is replaced. The writer takes away what it made and leaves the file as it was, and the way back is the first's; the same transfer is made once the record can be put over, and has a way back of its own.
+#[test]
+fn a_way_back_that_cannot_be_put_in_place_refuses_the_transfer_with_the_file_and_the_way_back_of_the_first_as_they_were() {
     let first = Place::new(Some(FIRST));
     transfer(&first.config, &first.data);
-    let (kept, keys, made) = (kept_way_back(&first.data), written(&first.data), text(&first));
+    let (kept, made, copy, dated_then) = (kept_way_back(&first.data), text(&first), copy_of(&first), dated(&first.data));
     let later = later_preview(&first);
-    cut_after(1, 0);
+    crate::testkit::atomic_file::kit::fail_next_rename(libc::EXDEV);
     let result = apply::apply_in(&first.config, &first.data, &later);
-    assert!(was_met(), "the write was not cut, so this shows nothing: {result:?}");
-    let Err(Fault::Words(said)) = result else { panic!("a write that the disk cuts is told in words: {result:?}") };
-    assert!(said.contains("the disk is full"), "{said}");
-    assert_eq!(text(&first), made, "the file is as the first transfer left it");
-    assert_eq!(kept_way_back(&first.data), kept, "the way back is the one of the first transfer, as it was kept");
-    assert_eq!(names_in(&first.data), [RECORD], "and nothing else is left in the state folder");
-    // It is used once, for the file that it was kept for.
+    let Err(Fault::Words(said)) = result else { panic!("a way back that cannot be put in place is told in words: {result:?}") };
+    assert!(said.contains("cannot keep how to take it back") && said.contains("config.toml"), "{said}");
+    assert_eq!((text(&first), copy_of(&first)), (made.clone(), copy), "the file and the copy of it are as the first transfer left them");
+    assert_eq!((kept_way_back(&first.data), dated(&first.data), names_in(&first.data)), (kept.clone(), dated_then, vec![RECORD.to_string()]), "the way back is the first's, as it was kept, and nothing is left beside it");
+    // The record can be put over now: the transfer is made, once, and the way back is its own.
+    apply::apply_in(&first.config, &first.data, &later).expect("applies once the way back can be put in place");
+    assert_ne!(kept_way_back(&first.data), kept, "the way back is the one of the second transfer");
+    assert_eq!(apply::undo_in(&first.config, &first.data), Ok(Undone { restored: 1, kept: 0 }));
+    let back = text(&first);
+    assert_eq!((at(&back, "theme"), at(&back, "ui_scale")), (Some(Value::String("nord".into())), Some(Value::Integer(110))), "the first transfer stands as it was made");
+    assert_eq!(apply::undo_in(&first.config, &first.data), Err(Fault::NothingToUndo), "a way back is used once");
+}
+
+/// The one refusal that comes after the way back was kept: the agent saves its own settings in the moment between, the writer looks at the file once more and writes nothing, and the way back that the transfer kept is given back for the first's (`give_back`).
+/// What the agent saved is as it saved it, nothing of the refused transfer is left, and the first transfer is taken back, once.
+#[test]
+fn a_transfer_that_is_refused_after_its_way_back_was_kept_gives_back_the_way_back_of_the_first() {
+    let first = Place::new(Some(FIRST));
+    transfer(&first.config, &first.data);
+    let (kept, keys, copy) = (kept_way_back(&first.data), written(&first.data), copy_of(&first));
+    let later = later_preview(&first);
+    the_agent_saves_when_the_way_back_is_kept(&first.config);
+    let result = apply::apply_in(&first.config, &first.data, &later);
+    assert!(was_reached(), "the moment after the way back was kept was not reached, so this shows nothing: {result:?}");
+    let Err(Fault::Words(said)) = result else { panic!("a write that is refused after its way back was kept is told in words: {result:?}") };
+    assert!(said.contains("was changed by something else") && !said.contains("take it back"), "{said}");
+    let saved = text(&first);
+    assert!(saved.ends_with(AGENT_LINE) && saved.contains("ui_scale = 110"), "what the agent saved is in the file, and the transfer did not write over it:\n{saved}");
+    assert_eq!((kept_way_back(&first.data), names_in(&first.data), copy_of(&first)), (kept, vec![RECORD.to_string()], copy), "the way back is the first's, as it was kept, and nothing of the refused transfer is left");
+    // It is used once, for the file that it was kept for: the keys that the first transfer wrote are put back, and the line of the agent stays.
     assert_eq!(apply::undo_in(&first.config, &first.data), Ok(Undone { restored: keys, kept: 0 }));
     let now = text(&first);
     assert_eq!((at(&now, "theme"), at(&now, "ui_scale")), (Some(Value::String("dark".into())), Some(Value::Integer(100))));
+    assert!(now.ends_with(AGENT_LINE), "{now}");
     assert_eq!(apply::undo_in(&first.config, &first.data), Err(Fault::NothingToUndo), "a way back is used once");
+}
+
+/// The same refusal, and the person says it again from the file as the agent left it: the transfer is made once, its way back is its own, and the way back of the first is not given back after it.
+#[test]
+fn a_transfer_that_is_said_again_after_a_refusal_that_came_after_its_way_back_was_kept_is_made_once() {
+    let first = Place::new(Some(FIRST));
+    transfer(&first.config, &first.data);
+    let kept = kept_way_back(&first.data);
+    the_agent_saves_when_the_way_back_is_kept(&first.config);
+    let refused = apply::apply_in(&first.config, &first.data, &later_preview(&first));
+    assert!(was_reached(), "the moment after the way back was kept was not reached, so this shows nothing: {refused:?}");
+    assert!(matches!(refused, Err(Fault::Words(_))), "{refused:?}");
+    let again = later_preview(&first);
+    let done = apply::apply_in(&first.config, &first.data, &again).expect("applies when it is said again");
+    assert_eq!(done.rows, 1);
+    let now = text(&first);
+    assert_eq!((at(&now, "theme"), at(&now, "ui_scale")), (Some(Value::String("nord".into())), Some(Value::Integer(125))));
+    assert_eq!((now.matches("ui_scale").count(), now.ends_with(AGENT_LINE)), (1, true), "the key is there once, and what the agent saved is kept:\n{now}");
+    assert_ne!(kept_way_back(&first.data), kept, "the way back is the one of the second transfer");
+    assert_eq!((written(&first.data), names_in(&first.data)), (1, vec![RECORD.to_string()]));
+    assert_eq!(apply::undo_in(&first.config, &first.data), Ok(Undone { restored: 1, kept: 0 }));
+    let back = text(&first);
+    assert_eq!((at(&back, "theme"), at(&back, "ui_scale")), (Some(Value::String("nord".into())), Some(Value::Integer(110))), "the first transfer stands as it was made");
+    assert_eq!(apply::undo_in(&first.config, &first.data), Err(Fault::NothingToUndo), "a way back is used once, and the one of the first transfer is not given back after it");
 }
 
 #[test]
@@ -359,19 +457,19 @@ fn a_refused_second_transfer_leaves_what_the_person_changed_since_the_first_and_
 
 /// The state folder is one for every settings file: a transfer to another file that is refused must leave the way back of the first file for the first file, and write neither.
 #[test]
-fn a_transfer_to_another_file_that_is_refused_after_its_way_back_was_kept_leaves_the_way_back_of_the_first_for_the_first() {
+fn a_transfer_to_another_file_that_is_refused_for_its_copy_leaves_the_way_back_of_the_first_for_the_first() {
     let first = Place::new(Some(FIRST));
     let second = sharing_with(&first, Some(OTHER));
     transfer(&first.config, &first.data);
-    let (kept, keys, made) = (kept_way_back(&first.data), written(&first.data), text(&first));
+    let (kept, keys, made, dated_then) = (kept_way_back(&first.data), written(&first.data), text(&first), dated(&first.data));
     let later = later_preview(&second);
-    // A folder stands where the copy of the second file is to be kept: the change is refused after the way back was kept, with no write cut at all.
+    // A folder stands where the copy of the second file is to be kept: the change is refused before its way back is kept, with no write cut at all.
     std::fs::create_dir(crate::install::backup_path(&second.config)).expect("a folder is made");
     let result = apply::apply_in(&second.config, &second.data, &later);
     let Err(Fault::Words(said)) = result else { panic!("a change that is refused is told in words: {result:?}") };
     assert!(said.contains("nothing was changed"), "{said}");
     assert_eq!((text(&first), text(&second)), (made, OTHER.to_string()), "neither file is written");
-    assert_eq!(kept_way_back(&first.data), kept, "the way back is the one of the first file, as it was kept");
+    assert_eq!((kept_way_back(&first.data), dated(&first.data)), (kept, dated_then), "the way back is the one of the first file, as it was kept, and it was not put over");
     // The second file is not the one that it is for: refused, and nothing is used up. The first file takes it back, once.
     assert_eq!(apply::undo_in(&second.config, &second.data), Err(Fault::OtherFile));
     assert_eq!(text(&second), OTHER, "the second file is not written by the way back of the first");
@@ -380,21 +478,22 @@ fn a_transfer_to_another_file_that_is_refused_after_its_way_back_was_kept_leaves
     assert_eq!(apply::undo_in(&first.config, &first.data), Err(Fault::NothingToUndo), "a way back is used once");
 }
 
+/// What stays open: a refusal that comes after the way back was kept, and a disk that is full in the same moment for putting the way back of the first back. A transfer that was not made cannot be taken back, so the way back that it kept is taken away and none is left:
+/// the way back of the first is lost, which is the residual that `apply` tells of.
 #[test]
 fn a_way_back_that_cannot_be_put_back_leaves_none_of_the_refused_transfer() {
     let first = Place::new(Some(FIRST));
-    let second = sharing_with(&first, Some(OTHER));
     transfer(&first.config, &first.data);
-    let made = text(&first);
-    let later = later_preview(&second);
-    std::fs::create_dir(crate::install::backup_path(&second.config)).expect("a folder is made");
-    // The way back of the second transfer is the first write and its new file the second, and the disk is full for the third, which is where the way back of the first would be put back.
+    let later = later_preview(&first);
+    // The new file is the first write of the second transfer and its way back the second; the refusal that comes after them puts the way back of the first back, which is the third write, and the disk is full for it.
+    the_agent_saves_when_the_way_back_is_kept(&first.config);
     cut_after(2, 0);
-    let result = apply::apply_in(&second.config, &second.data, &later);
-    assert!(was_met(), "the write was not cut, so this shows nothing: {result:?}");
-    assert!(matches!(result, Err(Fault::Words(_))), "{result:?}");
+    let result = apply::apply_in(&first.config, &first.data, &later);
+    assert!(was_reached() && was_met(), "the moment after the way back was kept, or the write after it, was not reached, so this shows nothing: {result:?}");
+    let Err(Fault::Words(said)) = result else { panic!("a refusal is told in words: {result:?}") };
+    assert!(said.contains("was changed by something else"), "{said}");
     assert!(!apply::has_undo(&first.data), "a transfer that was not made cannot be taken back, so none is left of it");
-    assert_eq!((text(&first), text(&second)), (made, OTHER.to_string()), "neither file is written");
+    assert!(text(&first).ends_with(AGENT_LINE), "the file is as the agent saved it");
     assert_eq!(apply::undo_in(&first.config, &first.data), Err(Fault::NothingToUndo));
 }
 
@@ -433,9 +532,9 @@ fn a_second_transfer_that_changes_nothing_leaves_the_way_back_of_the_first_alone
 /// What the writer says of a settings file that is read only, after the name of the file.
 const READ_ONLY: &str = "is read only, so nothing was changed; make it writable, then try again";
 
-/// A transfer that the writer is going to refuse, because the file is read only, is refused before the way back of the transfer before it is touched: the first write of the old order, which was the way back, is not made (the cut that
-/// is set for it is still there), the way back is the very one that was kept, and the words are the writer's own. The person makes the file writable and brings the file in again (the sheet that refused has only Close): the
-/// transfer is made once, with a way back of its own, and Apply pressed with either preview makes nothing twice.
+/// A transfer that the writer is going to refuse, because the file is read only, is refused before anything is written, the way back of the transfer before it included: a write of any kind is cut if it is made (the cut that is set for the first write is still
+/// there when it is over), the way back is the very one that was kept, and the words are the writer's own. The person makes the file writable and brings the file in again (the sheet that refused has only Close): the transfer is made once, with a way back of its own,
+/// and Apply pressed with either preview makes nothing twice.
 #[test]
 fn a_second_transfer_to_a_read_only_file_is_refused_before_the_way_back_of_the_first_is_touched_and_is_made_once_when_the_file_is_writable() {
     let first = Place::new(Some(FIRST));
@@ -448,10 +547,10 @@ fn a_second_transfer_to_a_read_only_file_is_refused_before_the_way_back_of_the_f
     let writer = crate::install::rewrite_keeping_first(&first.config, |_| Ok(Some("theme = \"x\"\n".to_string()))).expect_err("the writer refuses a file that is read only");
     assert!(writer.ends_with(READ_ONLY), "{writer}");
 
-    // A write to the state folder would meet this cut: none is made.
+    // A write of the new file or of the way back would meet this cut: none is made.
     cut_after(0, 0);
     let result = apply::apply_in(&first.config, &first.data, &later);
-    assert!(!was_met(), "the way back was written to, though the file was known to be refused: {result:?}");
+    assert!(!was_met(), "something was written, though the file was known to be refused: {result:?}");
     let Err(Fault::Words(said)) = result else { panic!("a file that is read only is told in words: {result:?}") };
     assert!(said.ends_with(READ_ONLY) && said.contains("config.toml"), "{said}");
     assert!(!said.contains("take it back"), "it is not the way back that refuses: {said}");
@@ -569,7 +668,6 @@ fn way_back_now(data: &Path) -> Option<String> {
 }
 
 /// The copy of the file as it was before Cursio first changed it, which a transfer keeps beside the file.
-#[cfg(unix)]
 fn copy_of(place: &Place) -> Option<Vec<u8>> {
     std::fs::read(crate::install::backup_path(&place.config)).ok()
 }
@@ -609,8 +707,8 @@ fn a_way_back_that_cannot_be_read_is_not_replaced_by_a_transfer_that_the_disk_wo
     let Some(shut) = Shut::the(&record) else { return };
     let reason = why_it_cannot_be_read(&record);
     let later = later_preview(&first);
-    // The way back is the first write of a transfer and the new file of the settings the second: the disk refuses the second, after the way back of the first transfer would have been taken away.
-    cut_after(1, 0);
+    // The disk would refuse the first write of the transfer, which is its new file: the way back that cannot be read is told before that, with nothing written at all.
+    cut_after(0, 0);
     let result = apply::apply_in(&first.config, &first.data, &later);
     let a_write_was_made = was_met();
     drop(shut);
@@ -632,7 +730,7 @@ fn a_way_back_that_cannot_be_read_is_not_replaced_by_a_transfer_that_the_disk_wo
 #[cfg(unix)]
 #[test]
 fn a_way_back_that_cannot_be_read_is_not_replaced_by_a_transfer_that_is_refused_for_another_reason_either() {
-    // A folder stands where the copy of the second file is kept, so the transfer to it is refused after its way back would have been kept, with no write cut at all.
+    // A folder stands where the copy of the second file is kept, so the transfer to it would be refused for its copy, with no write cut at all: the way back that cannot be read is told before that.
     let first = Place::new(Some(FIRST));
     let second = sharing_with(&first, Some(OTHER));
     transfer(&first.config, &first.data);
@@ -696,7 +794,7 @@ fn a_folder_where_the_way_back_is_kept_is_not_read_nor_replaced_and_both_the_app
 }
 
 #[test]
-fn a_way_back_that_is_not_text_is_told_by_the_undo_and_is_given_back_whole_by_a_refused_transfer() {
+fn a_way_back_that_is_not_text_is_told_by_the_undo_and_is_left_whole_by_a_transfer_that_is_refused_and_given_back_whole_by_one_that_is_refused_late() {
     let first = Place::new(Some(FIRST));
     put_theirs(&first.data);
     let record = first.data.join(RECORD);
@@ -706,15 +804,23 @@ fn a_way_back_that_is_not_text_is_told_by_the_undo_and_is_given_back_whole_by_a_
     let reason = why_it_cannot_be_read(&record);
     assert_eq!(apply::undo_in(&first.config, &first.data), Err(Fault::Words(reason)), "a way back that cannot be read is told as that, and is not nothing to take back");
     assert_eq!(std::fs::read(&record).expect("it is there"), bytes, "it is left as it is");
-    // A transfer reads it as the bytes that it is, so a refusal after it gives those very bytes back.
+    // A transfer reads it as the bytes that it is. A file that has no copy yet writes the new file first, the copy second and the way back third: the disk is full for the way back, and the bytes are as they were.
     let preview = Preview::build(&doc_text(INCOMING, "mac"), first.text().as_deref(), None).expect("the file is previewed");
-    cut_after(1, 0);
+    cut_after(2, 0);
     let refused = apply::apply_in(&first.config, &first.data, &preview);
     assert!(was_met(), "the write was not cut, so this shows nothing: {refused:?}");
     assert!(matches!(refused, Err(Fault::Words(_))), "{refused:?}");
     assert_eq!(std::fs::read(&record).expect("it is there"), bytes, "the bytes are as they were");
     assert_only_theirs_and_the_record_are_in(&first.data);
-    assert_eq!(text(&first), FIRST, "the file is as it was");
+    assert_eq!((text(&first), copy_of(&first)), (FIRST.to_string(), None), "the file is as it was, and no copy is left of a change that was not made");
+    // The refusal after the way back was kept gives those very bytes back.
+    the_agent_saves_when_the_way_back_is_kept(&first.config);
+    let refused = apply::apply_in(&first.config, &first.data, &preview);
+    assert!(was_reached(), "the moment after the way back was kept was not reached, so this shows nothing: {refused:?}");
+    assert!(matches!(refused, Err(Fault::Words(_))), "{refused:?}");
+    assert_eq!(std::fs::read(&record).expect("it is there"), bytes, "the bytes are as they were");
+    assert_only_theirs_and_the_record_are_in(&first.data);
+    assert_eq!((text(&first), copy_of(&first)), (format!("{FIRST}{AGENT_LINE}"), None), "the file is as the agent saved it, and no copy is left of a change that was not made");
 }
 
 #[test]
@@ -724,14 +830,14 @@ fn a_way_back_that_is_not_there_is_nothing_to_take_back_and_a_transfer_is_refuse
     assert_eq!(apply::undo_in(&place.config, &place.data), Err(Fault::NothingToUndo), "no state folder");
     put_theirs(&place.data);
     assert_eq!(apply::undo_in(&place.config, &place.data), Err(Fault::NothingToUndo), "a state folder with no way back in it");
-    // A first transfer that the disk refuses after its way back was kept leaves none, as there was none before it, and nothing else of the folder is touched.
+    // A first transfer that the disk refuses for its way back (the third write, after the new file and the copy of the file) leaves none, as there was none before it, and nothing else of the folder is touched.
     let preview = Preview::build(&doc_text(INCOMING, "mac"), Some(FIRST), None).expect("the file is previewed");
-    cut_after(1, 0);
+    cut_after(2, 0);
     let refused = apply::apply_in(&place.config, &place.data, &preview);
     assert!(was_met(), "the write was not cut, so this shows nothing: {refused:?}");
     assert!(matches!(refused, Err(Fault::Words(_))), "{refused:?}");
     assert_eq!(names_in(&place.data), ["import-undo.json", "notes.txt"], "none is left of the transfer that was refused, and the files of the folder are there");
-    assert_eq!(text(&place), FIRST, "the file is as it was");
+    assert_eq!((text(&place), copy_of(&place)), (FIRST.to_string(), None), "the file is as it was, and no copy is left of a change that was not made");
     // A file where the state folder should be holds no way back either, and a transfer says that the folder cannot be made, not that a way back cannot be read.
     let odd = Place::new(Some(FIRST));
     std::fs::write(&odd.data, "a file where the folder should be").expect("a file is made");
@@ -740,7 +846,7 @@ fn a_way_back_that_is_not_there_is_nothing_to_take_back_and_a_transfer_is_refuse
     let Err(Fault::Words(said)) = refused else { panic!("a folder that cannot be made is told in words: {refused:?}") };
     assert!(!said.contains(RECORD), "it is about the folder, not about a way back that could not be read: {said}");
     assert_eq!(std::fs::read_to_string(&odd.data).ok().as_deref(), Some("a file where the folder should be"), "the file is not taken for the folder");
-    assert_eq!(text(&odd), FIRST, "the file is as it was");
+    assert_eq!((text(&odd), copy_of(&odd)), (FIRST.to_string(), None), "the file is as it was, and no copy is left of a change that was not made");
 }
 
 #[test]

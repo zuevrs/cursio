@@ -674,9 +674,6 @@ fn rewrite_pausing(
 /// comes before it, and what it puts in place is never put in place for a change that was known to be refused. What it refuses is said after the name of the file, as what `edit` refuses is, and leaves the file and the copy as
 /// they were. The file is looked at once more after it. What is refused after it (a program that holds the file longer than it is waited for) is the caller's to give back: the step was made. It runs under the same turn as
 /// `edit`, and for a file that is not there as for one that is.
-///
-/// Only a test asks for it until a settings transfer does (an item that only tests call stands behind `cfg(test)`: `dead_rules`), and the transfer that asks takes that attribute off.
-#[cfg(test)]
 pub fn rewrite_keeping_first_staged(
     path: &Path,
     edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
