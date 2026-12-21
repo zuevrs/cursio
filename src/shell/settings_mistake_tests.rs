@@ -331,9 +331,9 @@ fn an_undo_said_again_over_a_mistake_of_the_persons_keeps_the_settings_in_use_an
     let o = opened(cx, Config::default());
     let (handle, view) = dialog(cx, &o);
 
-    // The undo that the person says puts the settings file back (two writes: the copy that the writer keeps beside it, then the file) and the disk is full at the colours of the look, the third.
-    press_with_cut(cx, handle, "import-undo", 2);
-    assert!(was_met(), "the colours of the look are not the third write of an undo");
+    // Staging the settings and preserving both backups now take three writes before the colours are restored.
+    press_with_cut(cx, handle, "import-undo", 3);
+    assert!(was_met(), "the colours of the look are not the fourth write of an undo");
     assert_eq!(place.config_text(), world.config, "the settings file is back");
     assert_ne!(std::fs::read(&world.look).expect("the look"), world.colours, "the colours are as the second import wrote them");
     let before = in_use(cx, &o);
