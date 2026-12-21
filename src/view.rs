@@ -497,6 +497,8 @@ impl TerminalView {
                 // What was being composed goes with the keyboard: the input method has another view to ask now, and
                 // would never say that this one's text is over.
                 this.marked_text = None;
+                // A link is offered while the key of it is held (⌘ or Control), and the let-go of the key is heard by the pane that has the keyboard: one that lost it first would keep its underline.
+                this.hover_link = None;
                 cx.notify();
             }),
             // A key makes a blinking cursor solid again (every key of the window is heard, one that runs an action too); the window coming to
@@ -1061,7 +1063,7 @@ impl TerminalView {
     /// A key as the program is to read it (`key_down`, with the swap of Control and Command already taken back when the file says so).
     fn key_down_read(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         // The press came to the pane: no binding or wait of the window took it first (`taken_presses`).
-        taken_presses::reached(&event.keystroke.key);
+        taken_presses::reached(&event.keystroke.key, cx.entity_id());
         // A press is a key that the program was not told of, until the end of this says that it was: the pane takes keys for itself, the system keeps some and the text has the rest, and the release
         // of a key that none of these told of is no key's to tell (`text_keys`). A repeat says nothing new of the press that it repeats.
         let mode = self.mode(cx);
@@ -1283,8 +1285,8 @@ impl TerminalView {
     /// A key is let go. Only a program that asked, with the kitty keyboard protocol, is told.
     fn key_up(&mut self, event: &KeyUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
         // A press that a binding ran, that a wait took, that was made in another element or that the system kept (the key of the Quick Terminal, the Tab of Alt-Tab) came to no pane: its release comes to
-        // whatever has the keyboard now, and tells of no key (`taken_presses`).
-        let taken = taken_presses::released(&event.keystroke.key);
+        // whatever has the keyboard now, and tells of no key. Nor does the release of a press that came to another pane: the keyboard moved between the two (`taken_presses`).
+        let taken = taken_presses::released(&event.keystroke.key, cx.entity_id());
         // The keys of copy mode are not the program's, a release of one included.
         if self.copy_mode.is_some() {
             return;
@@ -4393,6 +4395,9 @@ mod altgr_window_tests;
 // What a program that asked for the release of each key is told of the presses that went to the text (an accent, the letter it made, a space that ended one, what AltGr types).
 #[cfg(all(test, feature = "offscreen"))]
 mod windows_release_tests;
+// The same keys when the keyboard moves between the panes before AltGr is let go of: the release is told to no program that never saw the press, and nothing is typed twice, swallowed or left behind.
+#[cfg(all(test, feature = "offscreen"))]
+mod altgr_switch_window_tests;
 // The card that asks before a link opens another program (build186, l1).
 #[cfg(all(test, feature = "offscreen"))]
 mod app_link_window_tests;
