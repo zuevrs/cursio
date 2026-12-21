@@ -3,7 +3,8 @@
 //! words of a quote of a Terminal and of a pasted text are kept, so a restart is when a chip of that kind goes.
 //!
 //! The chip stays in the field now, in its place, as a card that says it is not there (`missing_card`), and the draft keeps its path, so that a second restart finds it too. The words and the
-//! other files come back whole. It is taken off as any card is (its x, or a press on it), and a file that is back is attached over it where it stood (`replace_missing`). A message does not go while
+//! other files come back whole. It is taken off as any card is (its x, or a press on it), and a file that is back is attached over it where it stood (`replace_missing`): one that is picked or dropped
+//! again, and the words of a quote or a mention that are kept again under the same name (`keep_context_as`). A message does not go while
 //! one is in the field (`refuses_missing`): it says which file is not there and the field stays as it was. The card takes no room of the message (`plain_files`): the files that are there never
 //! wait for one that is not.
 

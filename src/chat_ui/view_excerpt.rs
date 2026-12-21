@@ -30,13 +30,15 @@ pub(super) struct Words {
     pub(super) tip: String,
 }
 
-/// What of a quote does not change while the chip is shown, read once from its file and its record.
+/// What of a quote does not change while the chip is shown, read once from its file and its record, and made again where its record is written again.
 struct Known {
     label: String,
     /// Where the words were taken from and their first lines: what the chip says before the line that tells what a press does.
     head: String,
     /// The record has a command and its lines, so a press can go back to them.
     goes: bool,
+    /// The record that all of this was made from: a quote that is taken again writes its record again (`excerpt::keep_record`), and the chip says what the record says now.
+    record: Option<Record>,
 }
 
 thread_local! {
@@ -117,15 +119,17 @@ fn last_line(path: &str, goes: bool) -> String {
 
 /// What the chip of the quote in the file `path` is called and says, read once. None where the file is gone or holds no words (the chip is then a file as any other).
 pub(super) fn sent_words(path: &str) -> Option<Words> {
-    let known = match KNOWN.with(|known| known.borrow().get(path).cloned()) {
+    // The record is read once (`excerpt::record_of`), so asking for it is no read of a file; what was made of an older one is made again.
+    let record = excerpt::record_of(path);
+    let known = match KNOWN.with(|known| known.borrow().get(path).filter(|known| known.record == record).cloned()) {
         Some(known) => known,
         None => {
             let words = excerpt::words_of_file(path)?;
-            let record = excerpt::record_of(path);
             let made = Rc::new(Known {
                 label: excerpt::label_of(record.as_ref(), &words),
                 head: head_of(record.as_ref(), &words),
                 goes: record.as_ref().is_some_and(|record| record.run.is_some()),
+                record,
             });
             KNOWN.with(|known| {
                 let mut known = known.borrow_mut();

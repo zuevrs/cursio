@@ -170,6 +170,59 @@ fn a_draft_that_comes_back_without_the_file_of_a_quote_keeps_its_words_and_the_c
 }
 
 #[gpui_kit::test]
+fn the_same_words_quoted_again_are_the_chip_again_where_the_card_of_their_gone_file_stood_and_once_more_adds_nothing(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("excerpt-quoted-again");
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let (first, second, third) = (quote("alpha\nbeta", "seq 1 2", 111_000), quote("beta", "make", 112_000), quote("gamma", "ls -l", 113_000));
+        for made in [&first, &second, &third] {
+            assert!(view.update(cx, |view, cx| view.add_excerpt(made, cx)));
+        }
+        let paths = view.read(cx).attached();
+        assert_eq!(paths.len(), 3);
+        // What each chip said of where its words were taken from when the quote was taken.
+        let heads: Vec<Option<String>> = view.read(cx).files.iter().map(|file| file.pill.as_ref().and_then(|pill| pill.tip.clone())).collect();
+        assert!(heads.iter().all(Option::is_some), "{heads:?}");
+        // The draft was kept with the three quotes and the words of the person. The file of the second is gone when the window comes up again: it is the card that says so, and the others are chips.
+        let keys = view.read(cx).current_draft_keys(cx);
+        scrollsave::write_chat_draft_in(drafts.path(), &keys, &ChatDraft { text: "why does this fail".into(), files: paths.clone(), ..Default::default() }).unwrap();
+        std::fs::remove_file(&paths[1]).unwrap();
+        view.update(cx, |view, _| {
+            view.files.clear();
+            view.draft_edited = false;
+            view.draft_keys.clear();
+        });
+        view.update(cx, |view, cx| view.draft_restore(window, cx));
+        assert_eq!(view.read(cx).attached(), paths);
+        assert!(view.read(cx).is_missing(&paths[1]) && !view.read(cx).is_missing(&paths[0]) && !view.read(cx).is_missing(&paths[2]));
+        // The person selects the same words of the same run again and quotes them: the file is written again under its name, and the card is the chip again, in its place and not after the others.
+        assert!(view.update(cx, |view, cx| view.add_excerpt(&second, cx)));
+        let field = view.read(cx);
+        assert_eq!(field.attached(), paths, "once, where the card stood");
+        assert!(!field.is_missing(&paths[1]), "the field no longer says that its file is not there");
+        assert_eq!((field.files[1].size, field.files[1].lines), (5, Some(1)), "with what the file weighs now");
+        assert_eq!(std::fs::read_to_string(&paths[1]).unwrap(), "beta\n");
+        let drawn = frames_of(window, cx);
+        assert!(drawn.contains_key("chat-excerpt-1") && !drawn.contains_key("chat-file-1"), "{:?}", drawn.keys().collect::<Vec<_>>());
+        // Each of the three is the chip that it was, in the order the quotes were put in: called by the command of its own quote, and saying of its place what it said when the quote was taken.
+        let called: Vec<Option<String>> = paths.iter().map(|path| view_excerpt::sent_words(path).map(|words| words.label)).collect();
+        assert_eq!(called, [Some("seq 1 2".to_string()), Some("make".to_string()), Some("ls -l".to_string())]);
+        for (path, head) in paths.iter().zip(&heads) {
+            let said = view_excerpt::sent_words(path).expect("the words of each quote are there");
+            assert!(said.tip.starts_with(head.as_deref().unwrap_or_default()), "{} / {head:?}", said.tip);
+        }
+        assert_eq!(view.read(cx).draft_now(cx).files, paths, "and the draft that the next window reads has the same three");
+        // The same words once more are the same chip.
+        assert!(view.update(cx, |view, cx| view.add_excerpt(&second, cx)));
+        assert_eq!(view.read(cx).attached(), paths);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn a_draft_whose_quotes_are_all_there_comes_back_as_the_chips_that_they_were_and_says_nothing(cx: &mut TestAppContext) {
     let drafts = crate::testkit::scrollsave::use_test_draft_dir("excerpt-kept-quote");
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());

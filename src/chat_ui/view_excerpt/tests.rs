@@ -97,6 +97,26 @@ fn a_file_that_is_gone_or_holds_no_words_is_no_chip_of_a_quote() {
 }
 
 #[test]
+fn a_chip_says_what_its_record_says_now_when_the_same_quote_is_taken_again_and_writes_its_record_again() {
+    let dir = crate::testkit::scratch::fresh("view-excerpt-again");
+    let path = dir.join(format!("excerpt-{:08x}-0123456789ad.txt", std::process::id()));
+    std::fs::write(&path, "alpha\nbeta\n").unwrap();
+    let said = path.to_str().unwrap();
+    // The record was tidied away with the temporary folder: the chip says its words and that there is nowhere to go.
+    let before = sent_words(said).expect("the words are the quote's whatever the record says");
+    assert_eq!(before.label, "alpha");
+    assert!(before.tip.ends_with(last_line(said, false).as_str()), "{}", before.tip);
+    // The same words are quoted again from the Terminal, which writes the record again: the chip is called by its command and says where the lines are, with no restart in between.
+    excerpt::keep_record(&path, &record(Some(run(Part::Output, 2, 2, Some("seq 1 5"), Some(0))))).unwrap();
+    let after = sent_words(said).expect("the words are still the quote's");
+    assert_eq!(after.label, "seq 1 5");
+    assert!(after.tip.lines().next().is_some_and(|line| line.contains("seq 1 5")), "{}", after.tip);
+    assert!(after.tip.ends_with(last_line(said, true).as_str()), "{}", after.tip);
+    // What it says is made once: nothing changes while the record stays as it is.
+    assert_eq!(sent_words(said).map(|words| words.tip), Some(after.tip));
+}
+
+#[test]
 fn a_chip_says_that_its_lines_are_gone_only_while_the_last_press_found_them_so() {
     let path = format!("/tmp/cursio-context/excerpt-{:08x}-0123456789ac.txt", std::process::id());
     let pill = Pill { kind: Kind::Excerpt, label: "make".into(), tip: None };

@@ -1105,7 +1105,9 @@ impl ChatView {
             return false;
         }
         let Some(text) = path.to_str().map(str::to_string) else { return false };
-        if self.files.iter().any(|file| file.path == text) {
+        // A card that says its file is not there does not hold the place of that file against it (`draft_missing`): the same words kept again are that file, and take the card's place below.
+        let standing = self.files.iter().any(|file| file.path == text);
+        if standing && !self.is_missing(&text) {
             return true;
         }
         if !self.room_for(&text) {
@@ -1114,7 +1116,16 @@ impl ChatView {
             return false;
         }
         let lines = lines_in(&bytes);
-        self.files.push(Attached { path: text, size: bytes.len() as u64, lines, pill: Some(context::Pill { kind: snapshot.kind, label: snapshot.label, tip }) });
+        let pill = context::Pill { kind: snapshot.kind, label: snapshot.label, tip };
+        if standing {
+            // The card is the chip again where it stood, with what the file weighs now and the pill that a draft that came back from the disk never had.
+            self.replace_missing(&text, bytes.len() as u64, lines);
+            if let Some(file) = self.files.iter_mut().find(|file| file.path == text) {
+                file.pill = Some(pill);
+            }
+        } else {
+            self.files.push(Attached { path: text, size: bytes.len() as u64, lines, pill: Some(pill) });
+        }
         self.draft_edited = true;
         self.draft_save_now(cx);
         true
