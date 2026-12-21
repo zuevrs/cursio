@@ -15,6 +15,10 @@ use crate::plugin_host::actions::OnDraft;
 use crate::plugin_proto::PluginDraftTransformSpec;
 use std::ops::Range;
 
+// The second provider going under a rewrite of the draft that has the same id and the same title as the rewrite of the plugin of the list.
+#[path = "plugin_list_same_id_window_tests.rs"]
+mod same_id;
+
 /// The words `nobody` of `WORDS_ONE` and of `WORDS_TWO`: what is selected in both drafts when a rewrite is picked.
 const SELECTED: Range<usize> = 6..12;
 
