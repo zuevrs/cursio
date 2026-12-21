@@ -91,3 +91,52 @@ fn a_wait_for_a_quiet_moment_never_lets_text_that_is_not_saved_go(cx: &mut TestA
     assert_eq!(texts(cx, &view), 1, "the text is kept");
     assert!(nothing_moved(&kit) && quits.get() == 0);
 }
+
+/// A wait that the person asked for (`Update when idle`) is not forgotten when the last look stops its start for text that was changed since: the old app is put back, the wait goes on and the card says what
+/// it waits for. `Cancel` ends it and holds the start back for this launch, and the press that comes after it asks about the text as any press does and goes on from the same copy.
+#[gpui_kit::test]
+fn a_wait_that_the_last_look_stops_goes_on_and_says_why_and_cancel_and_a_press_after_it_end_it_as_the_person_says(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let kit = kit("mac-window-held-text-wait-on", Image::Good(crate::wire::VERSION));
+    let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
+    let quits = count_quits(cx, &view);
+    assert_eq!(to_ready(cx, handle, &view), Some(Phase::Ready(Language::Same)));
+    // Nothing is in the way when the wait is asked for, so the copy begins to be put in place in the background.
+    cx.update(|cx| view.update(cx, |ws, cx| ws.update_restart_when_idle(cx)));
+    // Before that step is heard the person changes a file and does not save it.
+    unsaved_text(cx, handle, &view, "notes.txt");
+    settle(cx, handle);
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the last look stopped the restart, and the card is at its button again");
+    assert_eq!(texts(cx, &view), 1, "the text is where it was");
+    assert!(nothing_moved(&kit) && quits.get() == 0, "nothing was ended or started");
+    assert!(cx.update(|cx| view.read(cx).update.when_idle.is_some()), "the wait that the person asked for goes on");
+    let said = cx.update(|cx| {
+        let ws = view.read(cx);
+        ws.update_wait_words(ws.update_agents_busy(cx), cx)
+    });
+    assert_eq!(said, tr!(WAIT_TEXTS), "and the card says what it waits for");
+    // `Cancel` ends it, and the switch does not carry it on behind the person's back.
+    cx.update(|cx| view.update(cx, |ws, cx| ws.update_idle_cancel(cx)));
+    assert!(cx.update(|cx| view.read(cx).update.when_idle.is_none()), "Cancel ends the wait");
+    assert!(!cx.update(|cx| view.read(cx).update_goes_by_itself()), "and holds the start back for this launch");
+    for _ in 0..3 {
+        cx.update(|cx| view.update(cx, |ws, _| ws.age_quit_confirm_for_test(Duration::from_secs(1))));
+        cx.update(|cx| view.update(cx, |ws, cx| ws.update_auto(cx)));
+        settle(cx, handle);
+    }
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "no look moves anything after Cancel");
+    assert_eq!(texts(cx, &view), 1, "the text is kept");
+    assert!(nothing_moved(&kit) && quits.get() == 0);
+    // The person presses `Restart` again: the text is asked about as at any press, and the press after the time to read the question goes on from the same copy.
+    press_at_once(cx, handle, &view);
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the first press asks and begins nothing");
+    assert_eq!(texts(cx, &view), 1, "asking lets nothing go");
+    assert!(nothing_moved(&kit) && quits.get() == 0);
+    cx.update(|cx| view.update(cx, |ws, _| ws.age_quit_confirm_for_test(Duration::from_secs(1))));
+    crate::widgets::advance_clock(READ_FOR);
+    press(cx, handle, &view);
+    assert_eq!(phase(cx, &view), Some(Phase::Leaving), "the press after the time to read it begins the restart");
+    assert_eq!(texts(cx, &view), 0, "and the text is let go, as the question said");
+    assert_eq!(kit.version_of(&kit.app), NEWEST);
+    assert_eq!(quits.get(), 1);
+}

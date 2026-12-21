@@ -57,10 +57,8 @@ impl Workspace {
         if self.update_ends_a_program(cx) {
             items.insert(Item::new(Kind::Terminal, QUICK_TERMINAL));
         }
-        // A window that holds its panes itself ends them with every restart. A test's window and a script's is no one's own (`own_run`), and its session is a stand-in that holds nothing for long: it is the
-        // server's panes that the card has always spoken of there.
-        let holds_itself = crate::update_check::own_run() && matches!(self.session.holder(), Holder::ThisWindow);
-        let ends_panes = end_panes || holds_itself;
+        // A window that holds its panes itself ends them with every restart (`update_holds_its_panes`).
+        let ends_panes = end_panes || self.update_holds_its_panes();
         if ends_panes {
             if end_panes && self.session.persistent() && self.session.condition() != Condition::Up {
                 return Impact::Unknown;
@@ -71,6 +69,23 @@ impl Workspace {
             }
         }
         Impact::known(items)
+    }
+
+    /// Whether this window holds its panes itself: it is a person's own window, and no server outlives it, so every restart ends them. A test's window and a script's is no one's own (`own_run`), and its
+    /// session is a stand-in that holds nothing for long: it is the server's panes that the card has always spoken of there, unless a test says it is a person's own (`OwnRun`).
+    pub(super) fn update_holds_its_panes(&self) -> bool {
+        (crate::update_check::own_run() || says_it_is_own()) && matches!(self.session.holder(), Holder::ThisWindow)
+    }
+
+    /// Whether a program runs in front of a Terminal that this restart ends because this window holds its panes itself, in this window or in a window that holds an agent taken out of it: a command,
+    /// an editor, a build, or a login on another computer. A start that nobody pressed for waits for it as it waits for an agent at work, and the card says so (`Held::programs`); where a server holds the
+    /// panes the same program stays with it and holds nothing back.
+    pub(super) fn update_ends_a_terminal_program(&self, cx: &gpui_kit::App) -> bool {
+        if !self.update_holds_its_panes() {
+            return false;
+        }
+        let ends = |items: Vec<Item>| items.iter().any(|item| matches!(item.kind, Kind::Terminal | Kind::Remote));
+        ends(self.live_items(cx)) || self.agent_window_workspaces().iter().any(|window| ends(window.read(cx).live_items(cx)))
     }
 
     /// The panes of this window that hold something that ending them would stop, each by its identity (`alive_in` counts the same ones): a Thread that is up, a program that runs in front of the shell,
@@ -128,8 +143,11 @@ impl Workspace {
 
     /// The restart that was about to begin is stopped at its last look because more would end than the person was shown, or because words that only the windows hold were not part of the yes: the card is at
     /// its button again, with what ends now in its words where something does, and the next press is the answer to them (or asks about those words afresh). Nothing was ended and no program was started.
+    /// A start that began by itself for a wait that the person asked for (`Update when idle`) does not end that wait where the stop was for words that only the windows hold, which such a start never asks about
+    /// but waits for (`update_auto`): it goes on, and the card says what it waits for now. Where the card asks about what ends, the wait is over, as it is where the card asks at the press (`Leave::Ask`).
     pub(super) fn update_asks_again(&mut self, end_panes: bool, cx: &mut Context<Self>) {
         let now = crate::widgets::clock_elapsed();
+        let waited = self.update.inside.as_mut().and_then(|inside| inside.waited.take());
         if let Some(inside) = self.update.inside.as_mut()
             && let Some(language) = inside.readied
         {
@@ -139,7 +157,47 @@ impl Workspace {
             inside.asked = (!end_panes && inside.shown.as_ref().is_some_and(|shown| !shown.is_nothing())).then_some(now);
         }
         self.update.when_idle = None;
+        let asks = self.update.inside.as_ref().is_some_and(|inside| inside.asked.is_some());
+        if let Some(quiet) = waited.filter(|_| !end_panes && !asks) {
+            self.update.idle_for = quiet;
+            self.update_idle_watch(cx);
+        }
         self.update_inside_show();
         cx.notify();
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Whether a test says that its window is a person's own, for the one decision that a window of that kind takes differently: it holds its panes itself (`update_holds_its_panes`).
+    static OWN_RUN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A test says that its window is a person's own for as long as this value lives. Nothing else of `own_run` changes, so no file, account or network of a person is reached: only what a restart ends.
+#[cfg(test)]
+pub(super) struct OwnRun;
+
+#[cfg(test)]
+impl OwnRun {
+    pub(super) fn begins() -> OwnRun {
+        OWN_RUN.with(|own| own.set(true));
+        OwnRun
+    }
+}
+
+#[cfg(test)]
+impl Drop for OwnRun {
+    fn drop(&mut self) {
+        OWN_RUN.with(|own| own.set(false));
+    }
+}
+
+#[cfg(test)]
+fn says_it_is_own() -> bool {
+    OWN_RUN.with(std::cell::Cell::get)
+}
+
+#[cfg(not(test))]
+fn says_it_is_own() -> bool {
+    false
 }

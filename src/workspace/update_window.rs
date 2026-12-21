@@ -26,6 +26,8 @@
 mod drafts;
 #[cfg(all(test, feature = "offscreen"))]
 mod drafts_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod wait_tests;
 mod impact;
 #[cfg(test)]
 mod impact_tests;
@@ -207,13 +209,16 @@ pub(super) struct Inside {
     /// The words that only the windows hold, as they stood when the person had said yes to every question that the press asked about them (`drafts`): the last look before the app exits compares what
     /// stands then with them, draft by draft. None while no press has been answered.
     pub(super) confirmed: Option<crate::restart_drafts::Drafts>,
+    /// The quiet moment that `Update when idle` was waiting for when the start began by itself (`update_auto`): where the last look stops that start, the wait goes on for it (`update_asks_again`).
+    /// None for a start that a press began, which a last look that stops it asks the person about again.
+    waited: Option<Quiet>,
     /// The language of the new build, once it is there: where a restart that was stopped at its last look goes back to.
     readied: Option<Language>,
 }
 
 impl Inside {
     pub(super) fn new(version: &str, phase: Phase) -> Inside {
-        Inside { version: version.to_string(), phase, task: None, look: None, by_hand: false, asked: None, shown: None, confirmed: None, readied: None }
+        Inside { version: version.to_string(), phase, task: None, look: None, by_hand: false, asked: None, shown: None, confirmed: None, waited: None, readied: None }
     }
 
     /// Whether the card offers the page of the release as a second way: the update has stopped, and on a failure that a download by hand can help.
@@ -328,7 +333,13 @@ impl Workspace {
         let Some(row) = self.update_rows().iter().find(|row| row.action == Action::InWindow).cloned() else { return };
         match self.update.inside_of(&row).map(|inside| inside.phase.clone()) {
             None | Some(Phase::Failed(_)) => self.update_inside_begin(&row, cx),
-            Some(Phase::Ready(Language::Same)) => self.update_inside_leave(false, cx),
+            Some(Phase::Ready(Language::Same)) => {
+                // A press is the person's own word: no wait is carried on behind it, and a last look that stops it asks them again.
+                if let Some(inside) = self.update.inside.as_mut() {
+                    inside.waited = None;
+                }
+                self.update_inside_leave(false, cx);
+            }
             Some(Phase::Ready(Language::Another { .. }) | Phase::File | Phase::Open | Phase::Check | Phase::Leaving) => {}
         }
         self.close_update_list(window, cx);
@@ -816,6 +827,12 @@ pub(super) const WAIT_WORKS: &str = tr_const!("Cursio restarts when the agents a
 pub(super) const WAIT_COMMENTS: &str = tr_const!("Cursio restarts when your review comments are added to a prompt or put away.");
 /// The same while the words of a spoken conversation that it has not sent are what holds it: the window holds them alone, and the person is the one who sends them or puts them away.
 pub(super) const WAIT_CALL: &str = tr_const!("Cursio restarts when the message of your voice call is sent or put away.");
+/// The same while text that was changed in a file and not saved is what holds it: only the windows hold it, and the person is the one who saves it or lets it go.
+pub(super) const WAIT_TEXTS: &str = tr_const!("Cursio restarts when your changed files are saved or discarded.");
+/// The same while the words that a dictation kept are what holds it: the person is the one who puts them in or puts them away.
+pub(super) const WAIT_KEPT: &str = tr_const!("Cursio restarts when the words you dictated are put in or put away.");
+/// The same while a program that runs in a Terminal is what holds it: the window holds its panes itself, so the restart would end the program, and the person is the one who lets it finish.
+pub(super) const WAIT_PROGRAMS: &str = tr_const!("Cursio restarts when the programs in your Terminals have finished.");
 /// The same where no agent holds it but something else of the window does (the palette's wait, which also waits for the person to be away).
 pub(super) const WAIT_QUIET: &str = tr_const!("Cursio restarts when nothing is running and you have been away for a few minutes.");
 /// The same for the instant between the last agent stopping and the next look.
@@ -836,6 +853,39 @@ pub(super) fn wait_words(agents: Busy, quiet: Quiet) -> &'static str {
         tr!(WAIT_QUIET)
     } else {
         tr!(WAIT_NEXT)
+    }
+}
+
+/// What the windows hold, besides what `Busy` counts, that a start nobody pressed for waits for (`update_auto`): text that was changed in a file and not saved, the words that a dictation kept, and, in a
+/// window that holds its panes itself, a program that runs in a Terminal. None is any agent's, so they are looked at apart from `Busy`: they say what the card waits for, and they do not make
+/// `Update when idle` offered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Held {
+    pub(super) texts: bool,
+    pub(super) kept: bool,
+    pub(super) programs: bool,
+}
+
+impl Held {
+    /// Whether anything of the windows holds the start.
+    pub(super) fn any(self) -> bool {
+        self.texts || self.kept || self.programs
+    }
+}
+
+/// What the card says it waits for where the windows hold something too (`Held`): what the agents, the review comments and a call hold is said as `wait_words` says it; where none of that holds, text that
+/// is not saved, then words that a dictation kept, then a program of a Terminal, and then the quiet.
+pub(super) fn wait_words_held(agents: Busy, held: Held, quiet: Quiet) -> &'static str {
+    if agents.asking || agents.working || agents.unsent || agents.call {
+        wait_words(agents, quiet)
+    } else if held.texts {
+        tr!(WAIT_TEXTS)
+    } else if held.kept {
+        tr!(WAIT_KEPT)
+    } else if held.programs {
+        tr!(WAIT_PROGRAMS)
+    } else {
+        wait_words(agents, quiet)
     }
 }
 
@@ -894,8 +944,9 @@ impl Workspace {
         // Words that a dictation kept for the person to put in are held by their pane alone, and the quit that this start ends in asks nothing (`update_is_leaving`): a start that nobody pressed for
         // waits for them, as it waits for review comments, and does not go on a look that comes while their question stands (`kept_words_hold_the_start`). Text that was changed in a file and not
         // saved is held by the windows alone as well, and its question ("do it again to confirm") takes the next look at the same moment for the person's second press: the start waits for it to be saved
-        // or let go, and never asks.
-        let held = ready && (self.kept_words_hold_the_start(cx) || self.unsaved_texts_everywhere(cx) > 0);
+        // or let go, and never asks. A program that runs in a Terminal of a window that holds its panes itself ends with the restart and no agent says so (`Busy` never counts it): it is waited for in
+        // the same way, so that the restart does not ask a question that nobody is there to answer.
+        let held = ready && self.update_held(cx).any();
         let go = go && !held;
         let step = auto_step(phase.as_ref(), whole, !go);
         match step {
@@ -905,6 +956,11 @@ impl Workspace {
                 // The yes of a question that the card asked is the person's press and nobody else's (`update_start_unasked`).
                 self.update_start_unasked();
                 self.update_inside_leave(false, cx);
+                // The wait that the person asked for (`Update when idle`) goes on where the last look stops this start (`update_asks_again`); a start that the switch began asks for no wait.
+                let waited = asked.then_some(self.update.idle_for);
+                if let Some(inside) = self.update.inside.as_mut() {
+                    inside.waited = waited;
+                }
             }
         }
         // The switch alone, with the window out of sight, waits for work to end that nothing tells it of: it looks again soon. What `Update when idle` waits for has its own watch.
@@ -963,6 +1019,20 @@ impl Workspace {
             busy = window.read(cx).update_agents_busy_in_panes(busy, cx);
         }
         busy
+    }
+
+    /// What the windows hold that a start nobody pressed for waits for besides `Busy` (`Held`), as `update_auto` looks at it: cheap enough for the card to ask at every frame it is drawn while it waits.
+    pub(super) fn update_held(&self, cx: &gpui_kit::App) -> Held {
+        Held {
+            texts: self.unsaved_texts_everywhere(cx) > 0,
+            kept: self.kept_words_hold_the_start(cx),
+            programs: self.update_ends_a_terminal_program(cx),
+        }
+    }
+
+    /// What the card says it waits for while `Update when idle` waits, given what the agents hold back now (`agents`): the one place that joins what the agents and the windows hold.
+    pub(super) fn update_wait_words(&self, agents: Busy, cx: &gpui_kit::App) -> &'static str {
+        wait_words_held(agents, self.update_held(cx), self.update.idle_for)
     }
 
     /// What the agents in the panes of this window alone add to `busy`.

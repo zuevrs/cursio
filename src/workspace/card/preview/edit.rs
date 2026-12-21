@@ -895,6 +895,38 @@ impl Workspace {
         };
         self.files.card.drafts.keep(path.to_path_buf(), edit);
     }
+
+    /// A text of the file at `path` as `unsaved_text_for_test` puts it away, but standing on a file that held `base`, as a read leaves it: the field holds `words`, and the text is changed while they are
+    /// not what the file held (`edit_heard`), which is what makes a change of the words that keeps their count a change. Nothing is read from a disk, and nothing is written.
+    pub(crate) fn unsaved_text_on_a_base_for_test(&mut self, path: &Path, base: &str, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let field = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).submit_on_enter(false));
+        field.update(cx, |field, cx| field.set_value(words.to_string(), window, cx));
+        let typing = cx.subscribe_in(&field, window, |this, field, event: &InputEvent, _, cx| this.edit_heard(field, event, cx));
+        let format = quick_edit::Format { encoding: quick_edit::Encoding::Utf8, newline: quick_edit::Newline::Lf };
+        let revision = quick_edit::Revision { id: None, len: base.len() as u64, modified: None, hash: quick_edit::hash_of(base.as_bytes()) };
+        let edit = Edit {
+            field,
+            base: Some(Base { text: base.to_string(), format, revision, mode: 0o644 }),
+            stage: Stage::Editing,
+            dirty: words != base,
+            said: None,
+            sure: None,
+            window: window.window_handle(),
+            epoch: 0,
+            _typing: typing,
+            work: None,
+            look_owed: false,
+            pinned: Vec::new(),
+        };
+        self.files.card.drafts.keep(path.to_path_buf(), edit);
+    }
+
+    /// The words of the text of the file at `path` that was put away are written over by `words`, as the input method does: the field says that it changed, and the text works out whether it differs from
+    /// what the file held (`edit_heard`). Nothing happens for a path that holds no text.
+    pub(crate) fn type_over_unsaved_text_for_test(&mut self, path: &Path, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(field) = self.files.card.drafts.find(path).map(|edit| edit.field.clone()) else { return };
+        field.update(cx, |field, cx| field.replace_all(words.to_string(), window, cx));
+    }
 }
 
 // A carry that is taken back by an undo, and the answers that come late for a text that stands on another file.

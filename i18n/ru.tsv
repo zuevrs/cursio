@@ -6687,6 +6687,9 @@ Cursio restarts when you have answered your agents’ questions.	Cursio пере
 Cursio restarts when the agents at work have stopped.	Cursio перезапустится, когда агенты закончат работу.
 Cursio restarts when your review comments are added to a prompt or put away.	Cursio перезапустится, когда ваши комментарии к правкам будут добавлены в промпт или убраны.
 Cursio restarts when the message of your voice call is sent or put away.	Cursio перезапустится, когда сообщение вашего голосового звонка будет отправлено или убрано.
+Cursio restarts when your changed files are saved or discarded.	Cursio перезапустится, когда изменённые файлы будут сохранены или отброшены.
+Cursio restarts when the words you dictated are put in or put away.	Cursio перезапустится, когда надиктованные слова будут вставлены или убраны.
+Cursio restarts when the programs in your Terminals have finished.	Cursio перезапустится, когда программы в ваших Терминалах завершатся.
 Cursio restarts when nothing is running and you have been away for a few minutes.	Cursio перезапустится, когда ничего не работает, а вы отошли на несколько минут.
 Cursio restarts in a moment.	Cursio сейчас перезапустится.
 The quick terminal is running a program that the restart would end.	В быстром терминале работает программа, которую завершит перезапуск.

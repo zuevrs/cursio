@@ -1675,7 +1675,7 @@ impl Workspace {
         let foot = if stacked { anatomy::foot_column(buttons) } else { anatomy::foot(buttons) };
         let mut lines = vec![anatomy::sub(theme.text_dim).child(SharedString::from(self.update_card_detail(&card)))];
         if waiting {
-            lines.push(anatomy::sub(theme.text_dim).child(SharedString::from(super::update_window::wait_words(agents, self.update.idle_for))));
+            lines.push(anatomy::sub(theme.text_dim).child(SharedString::from(self.update_wait_words(agents, cx))));
         }
         lines.extend(self.update_inside_note(&card).map(|note| anatomy::sub(theme.text_faint).child(SharedString::from(note))));
         Some(controls::mount(

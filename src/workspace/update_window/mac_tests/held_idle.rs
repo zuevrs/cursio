@@ -54,3 +54,23 @@ fn a_wait_for_a_quiet_moment_goes_on_at_once_where_the_program_that_was_asked_ab
     assert_eq!(kit.version_of(&kit.app), NEWEST);
     assert_eq!(quits.get(), 1);
 }
+
+/// The wait that the person asked for goes on where the last look stops its start for words that only the windows hold (`held_text.rs`), and is over where the stop is for a program that began since: the
+/// card asks about it, as it does where it asks at the press, and the person's own press is what goes on from there.
+#[gpui_kit::test]
+fn a_wait_that_the_last_look_stops_for_a_program_that_began_since_is_over_and_the_card_asks_about_it(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let kit = kit("mac-window-held-idle-refused-late", Image::Good(crate::wire::VERSION));
+    let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
+    let quits = count_quits(cx, &view);
+    assert_eq!(to_ready(cx, handle, &view), Some(Phase::Ready(Language::Same)));
+    // Nothing is in the way when the wait is asked for, so the copy begins to be put in place in the background.
+    cx.update(|cx| view.update(cx, |ws, cx| ws.update_restart_when_idle(cx)));
+    // Before that step is heard a program starts in the quick terminal, which the restart would end.
+    let _shell = a_shell_of_the_panel(cx, &view, "sleep");
+    settle(cx, handle);
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the last look put the old app back");
+    assert_eq!(detail(cx, &view), tr!(HELD_WORDS), "and the card asks about the program");
+    assert!(nothing_moved(&kit) && quits.get() == 0, "nothing was replaced, started or ended");
+    assert!(cx.update(|cx| view.read(cx).update.when_idle.is_none()), "the wait is over: the person's press is what goes on from here");
+}

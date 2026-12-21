@@ -157,6 +157,54 @@ fn comments_written_over_at_the_same_count_after_the_yes_stop_the_restart_at_its
     assert_eq!(images_opened(&kit), 1, "one copy, made once");
 }
 
+/// Text that was changed in a file and not saved is asked about at the press, and the yes lets it go: what the person confirmed holds no text, so a text that stands at the last look is one that the yes did
+/// not cover, even where there are as many as there were and it is of the same file. The last look stops the restart as it does for a text that came since, the old app is put back, the copy is in its
+/// stage again and nothing is started; the text is where it was, and the press that comes next asks about it again, and the one after the time to read the question goes on from the same copy.
+#[gpui_kit::test]
+fn text_changed_again_at_the_same_count_after_the_yes_stops_the_restart_at_its_last_look_and_the_next_press_asks_again(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (kit, _guard, handle, view, quits) = ready(cx, "mac-window-refused-late-same-text");
+    let notes = Path::new("notes.txt");
+    // The file was read as it was, and its text was changed and not saved.
+    handle.update(cx, |_, window, cx| view.update(cx, |ws, cx| ws.unsaved_text_on_a_base_for_test(notes, "one\n", "two\n", window, cx))).expect("the window is open");
+    // The first press asks about the text and moves nothing.
+    press_now(cx, handle, &view);
+    cx.run_until_parked();
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the text is asked about before anything is moved");
+    assert_eq!(cx.update(|cx| view.read(cx).unsaved_texts()), 1, "asking lets nothing go");
+    left_as_it_was(&kit, &quits);
+    // The press after the time to read the question says yes: the text is let go, and the copy begins to be put in place in the background.
+    cx.update(|cx| view.update(cx, |ws, _| ws.age_quit_confirm_for_test(Duration::from_secs(1))));
+    crate::widgets::advance_clock(READ_FOR);
+    press_now(cx, handle, &view);
+    assert_eq!(cx.update(|cx| view.read(cx).unsaved_texts()), 0, "the yes let the text go");
+    // Before that step is heard the person changes the file again: there is as much to lose as there was, and it is other words.
+    handle.update(cx, |_, window, cx| view.update(cx, |ws, cx| ws.unsaved_text_on_a_base_for_test(notes, "one\n", "six\n", window, cx))).expect("the window is open");
+    assert_eq!(cx.update(|cx| view.read(cx).unsaved_texts()), 1, "as many files with text that is not saved as were asked about");
+    settle(cx, handle);
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the card is at its button again");
+    assert_eq!(cx.update(|cx| view.read(cx).unsaved_texts()), 1, "and the text is where it was");
+    assert_eq!(detail(cx, &view), Phase::Ready(Language::Same).sentence(), "the card asks about no program: none ends, and the next press asks about the text");
+    assert_eq!(kit.version_of(&kit.app), INSTALLED, "the person has the app that ran");
+    left_as_it_was(&kit, &quits);
+    // The press that comes next asks about the text again, and moves nothing.
+    crate::widgets::advance_clock(READ_FOR);
+    press_now(cx, handle, &view);
+    cx.run_until_parked();
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the first press asks and begins nothing");
+    assert_eq!(cx.update(|cx| view.read(cx).unsaved_texts()), 1, "asking lets nothing go");
+    left_as_it_was(&kit, &quits);
+    // The press after the time to read the question lets the text go and goes on from the same copy, which is not opened a second time.
+    cx.update(|cx| view.update(cx, |ws, _| ws.age_quit_confirm_for_test(Duration::from_secs(1))));
+    crate::widgets::advance_clock(READ_FOR);
+    press(cx, handle, &view);
+    assert_eq!(phase(cx, &view), Some(Phase::Leaving));
+    assert_eq!(cx.update(|cx| view.read(cx).unsaved_texts()), 0, "the text was let go, as the question said");
+    assert_eq!(kit.version_of(&kit.app), NEWEST);
+    assert_eq!(quits.get(), 1);
+    assert_eq!(images_opened(&kit), 1, "one copy, made once");
+}
+
 /// Review comments that the person said yes to and that stand as they were at the last look are no reason to stop the restart, though the yes leaves them in the window until it quits (it lets go of
 /// their files and nothing else): the press after the time to read the question goes on, once, with the comments still there.
 #[gpui_kit::test]
