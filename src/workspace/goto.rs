@@ -1337,4 +1337,8 @@ mod goto_late_answer_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "goto_task_account_tests.rs"]
 mod goto_task_account_tests;
+// Two alike messages of other projects and other agents under the chips of the author, the period and the archive: Return or a click goes to the lit one, Back brings the search as it was left, the Threads read again keep the row that was chosen, and a row of a project that is not listed any more opens nothing.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "goto_scope_return_tests.rs"]
+mod goto_scope_return_tests;
 

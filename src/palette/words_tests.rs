@@ -263,3 +263,147 @@ fn what_is_said_when_there_is_nothing_to_list_tells_where_it_looked_and_what_to_
     assert_eq!(nothing_in_one(&one, Narrow::Agents, "").0, "No agents or sessions to show yet");
     assert_eq!(nothing_in_one(&one, Narrow::Agents, "zebrafish").0, "Nothing matches");
 }
+
+/// A Thread of the project `cwd` that says the sentence, last written to at `at`, as the index read it when its file had `stamp`.
+fn written(id: &str, cwd: &str, at: u64, stamp: u64) -> Arc<Record> {
+    Arc::new(Record {
+        product: Product::Claude,
+        id: id.to_string(),
+        cwd: cwd.to_string(),
+        title: format!("Thread {id}"),
+        at,
+        file: std::env::current_exe().unwrap(),
+        len: 1,
+        stamp,
+        messages: vec![Said { who: Who::You, at: None, text: "please clear the cache before the release".into() }],
+    })
+}
+
+/// The messages that say it in the Threads `records`, as the rows of the words have them.
+fn said_in(records: Vec<Arc<Record>>) -> Vec<Choice> {
+    search(&[], &one_with(records), Narrow::Words, "cache").iter().map(|row| row.entry.choice.clone()).collect()
+}
+
+/// The message of the Thread `id` among them.
+fn of_thread(choices: &[Choice], id: &str) -> Choice {
+    choices.iter().find(|choice| matches!(choice, Choice::Words(hit) if hit.id == id)).cloned().expect("the Thread says it")
+}
+
+#[test]
+fn a_message_of_a_thread_that_was_written_to_is_the_same_row_and_the_alike_message_of_another_thread_is_not() {
+    let before = said_in(vec![written("api", "/work/api", NOW, 1), written("web", "/work/web", NOW - 100, 1)]);
+    let after = said_in(vec![written("api", "/work/api", NOW, 1), written("web", "/work/web", NOW - 100, 2)]);
+    let (api, web) = (of_thread(&before, "api"), of_thread(&before, "web"));
+    let (api_now, web_now) = (of_thread(&after, "api"), of_thread(&after, "web"));
+    assert_ne!(web, web_now, "what the index read of the file of a Thread that was written to is not what it was, and so the hit is not");
+    assert!(same_row(&web, &web_now), "it is the same message of the same Thread");
+    assert!(same_row(&api, &api_now), "a Thread that was not written to is the same");
+    assert!(!same_row(&web, &api_now) && !same_row(&api, &web_now), "the alike message of another Thread of another project is another row");
+    // Whatever is not a message is the same row when it is equal.
+    let tab = Choice::Tab(0);
+    assert!(same_row(&tab, &tab.clone()) && !same_row(&tab, &Choice::Tab(1)) && !same_row(&tab, &web));
+}
+
+#[cfg(feature = "offscreen")]
+mod window_tests {
+    use super::*;
+    use crate::testkit::steps::settle;
+    use crate::theme::Appearance;
+    use gpui_kit::{AnyWindowHandle, TestAppContext};
+    use std::{cell::RefCell, rc::Rc};
+
+    fn sources_of(records: Vec<Arc<Record>>) -> Sources {
+        Sources { words: Some(Arc::new(Index::build(records))), ..Sources::default() }
+    }
+
+    /// The one search opened on what was said of the cache, over the Threads `records`.
+    fn open_over(cx: &mut TestAppContext, records: Vec<Arc<Record>>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Palette>) {
+        let guard = crate::probe::lock_window();
+        let (handle, palette) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+                let go = Go { entries: vec![Entry::command(Command::NewTab)], sources: sources_of(records), recent: Vec::new(), query: "\"cache".to_string(), mono: "Menlo".into() };
+                cx.new(|cx| Palette::new(go, Theme::new(Appearance::Dark), window, cx))
+            })
+            .expect("a window")
+        });
+        settle(cx, handle);
+        (guard, handle, palette)
+    }
+
+    /// The Thread of the message that is lit.
+    fn lit_thread(cx: &mut TestAppContext, palette: &Entity<Palette>) -> String {
+        cx.update(|cx| {
+            let palette = palette.read(cx);
+            match palette.rows.get(palette.selected).map(|row| &row.entry.choice) {
+                Some(Choice::Words(hit)) => hit.id.clone(),
+                other => panic!("a message of a Thread is lit, and not {other:?}"),
+            }
+        })
+    }
+
+    /// The Threads that the search was asked to go to, as the window hears it.
+    fn goes_to(cx: &mut TestAppContext, palette: &Entity<Palette>) -> (Rc<RefCell<Vec<String>>>, gpui_kit::Subscription) {
+        let heard = Rc::new(RefCell::new(Vec::<String>::new()));
+        let ears = heard.clone();
+        let listening = cx.update(|cx| {
+            cx.subscribe(palette, move |_, event: &PaletteEvent, _| {
+                if let PaletteEvent::Run { choice: Choice::Words(hit), .. } = event {
+                    ears.borrow_mut().push(hit.id.clone());
+                }
+            })
+        });
+        (heard, listening)
+    }
+
+    #[gpui_kit::test]
+    fn the_message_that_a_hand_lit_stays_lit_when_the_threads_are_read_again_and_its_thread_was_written_to(cx: &mut TestAppContext) {
+        let threads = |stamp_of_web: u64| vec![written("api", "/work/api", NOW, 1), written("web", "/work/web", NOW - 100, stamp_of_web)];
+        let (_guard, handle, palette) = open_over(cx, threads(1));
+        assert_eq!(lit_thread(cx, &palette), "api", "the newest message is the best row, and the light is on it of its own accord");
+        // A hand puts the light on the alike message of the other project.
+        cx.update_window(handle, |_, _, cx| palette.update(cx, |palette, cx| palette.step(1, cx))).expect("the window is open");
+        assert_eq!(lit_thread(cx, &palette), "web");
+        // The Thread of the other project was written to and the Threads are read again, while another Thread is the newest still: the light stays on the message that was chosen.
+        cx.update_window(handle, |_, _, cx| palette.update(cx, |palette, cx| palette.set_sources(sources_of(threads(2)), cx))).expect("the window is open");
+        assert_eq!(lit_thread(cx, &palette), "web", "the message that a hand lit is the one that stays lit, and the best row is not");
+    }
+
+    #[gpui_kit::test]
+    fn a_message_that_was_pressed_is_the_chosen_one_though_no_hand_had_lit_it(cx: &mut TestAppContext) {
+        let threads = |web_at: u64, stamp_of_api: u64| vec![written("api", "/work/api", NOW, stamp_of_api), written("web", "/work/web", web_at, 1)];
+        let (_guard, handle, palette) = open_over(cx, threads(NOW - 100, 1));
+        let (heard, _listening) = goes_to(cx, &palette);
+        // Return on the message that the list lit of its own accord, the newest one.
+        assert_eq!(lit_thread(cx, &palette), "api");
+        cx.update_window(handle, |_, window, cx| palette.update(cx, |palette, cx| palette.run_lit(false, false, window, cx))).expect("the window is open");
+        settle(cx, handle);
+        assert_eq!(heard.borrow().clone(), vec!["api".to_string()]);
+        // The Threads are read again when the search is in front again: the Thread of the message was written to, and the Thread of the other project is the newest now. The message that was pressed stays lit.
+        cx.update_window(handle, |_, _, cx| palette.update(cx, |palette, cx| palette.set_sources(sources_of(threads(NOW + 100, 2)), cx))).expect("the window is open");
+        assert_eq!(lit_thread(cx, &palette), "api", "the message that was pressed is the one that was chosen, and the newest message of another project is not");
+    }
+
+    #[gpui_kit::test]
+    fn return_asks_for_the_message_that_was_chosen_when_it_is_gone_from_the_rows_and_for_the_row_that_is_lit_once_a_hand_moves_the_light(cx: &mut TestAppContext) {
+        let api = || written("api", "/work/api", NOW, 1);
+        let old = || written("old", "/work/old", NOW - 200, 1);
+        let (_guard, handle, palette) = open_over(cx, vec![api(), written("web", "/work/web", NOW - 100, 1), old()]);
+        let (heard, _listening) = goes_to(cx, &palette);
+        // A hand puts the light on the message of the web project, and the Threads are read again with no Thread of that project in them.
+        cx.update_window(handle, |_, _, cx| palette.update(cx, |palette, cx| palette.step(1, cx))).expect("the window is open");
+        assert_eq!(lit_thread(cx, &palette), "web");
+        cx.update_window(handle, |_, _, cx| palette.update(cx, |palette, cx| palette.set_sources(sources_of(vec![api(), old()]), cx))).expect("the window is open");
+        assert_eq!(lit_thread(cx, &palette), "api", "the light is on the best row of what is left");
+        // Return is the pick of the message that was chosen: the window is asked for that one, which it turns away, and for no other.
+        cx.update_window(handle, |_, window, cx| palette.update(cx, |palette, cx| palette.run_lit(false, false, window, cx))).expect("the window is open");
+        settle(cx, handle);
+        assert_eq!(heard.borrow().clone(), vec!["web".to_string()], "the message of the Thread that is gone, and not the one of the row that the light went to");
+        // A hand moves the light: the row it is on is what is chosen now, and Return is the pick of it.
+        cx.update_window(handle, |_, _, cx| palette.update(cx, |palette, cx| palette.step(1, cx))).expect("the window is open");
+        assert_eq!(lit_thread(cx, &palette), "old");
+        cx.update_window(handle, |_, window, cx| palette.update(cx, |palette, cx| palette.run_lit(false, false, window, cx))).expect("the window is open");
+        settle(cx, handle);
+        assert_eq!(heard.borrow().clone(), vec!["web".to_string(), "old".to_string()]);
+    }
+}

@@ -4572,6 +4572,9 @@ pub struct Palette {
     /// A key or the pointer has put the light on a row since what was typed last changed the rows. Rows that come late (the sessions, the files) keep the light where a hand put it, and
     /// take it to the best row where none did: a light that nobody moved is the list's own and stays on its first row, whatever comes above the row it had.
     by_hand: bool,
+    /// The message that a hand chose has gone from the rows that came late (the Threads were read again, and it is not among them), and the light went to another row of its own accord: Return is the
+    /// pick of the message that was chosen and not of that row (`run_lit`). Let go of when a key, the pointer or what is typed moves the light, and when the message is among the rows again.
+    lost: Option<Choice>,
     /// The list that draws the rows that are in sight, and scrolls them.
     list: Entity<Rows>,
     /// The rows are to be made again from `rows`, and the list is to be taken to the row that is chosen,
@@ -5062,6 +5065,7 @@ impl Palette {
             rows: Vec::new(),
             selected: 0,
             by_hand: false,
+            lost: None,
             list,
             remake: true,
             reveal: true,
@@ -5152,6 +5156,12 @@ impl Palette {
     /// This page was opened from another one that stays under it (`returns`), or it has none under it any more.
     pub fn set_returns(&mut self, returns: bool) {
         self.returns = returns;
+    }
+
+    /// The row that was run was not gone to, because the window turned it away: what a hand chose is no choice now, and the light is the list's own again, on its best row when the list is made again.
+    pub fn run_refused(&mut self) {
+        self.by_hand = false;
+        self.lost = None;
     }
 
     /// Where the keyboard was before this page took it (`came_from`).
@@ -5258,9 +5268,14 @@ impl Palette {
         // The project may be known now (the files came), and the words after `%` wait for it.
         self.look_in_text(cx);
         self.look_in_tasks(cx);
+        // The row that a hand chose stays lit where the new rows have it: a message of a Thread that was written to since is the same message (`same_row`), and one of another Thread is not.
         let chosen = self.rows.get(self.selected).map(|row| row.entry.choice.clone()).filter(|_| self.by_hand);
+        let wanted = self.lost.take().or(chosen);
         self.rank_with(&self.query(cx));
-        self.selected = chosen.and_then(|chosen| self.rows.iter().position(|row| row.entry.choice == chosen)).unwrap_or_else(|| self.best.unwrap_or(0));
+        let at = wanted.as_ref().and_then(|wanted| self.rows.iter().position(|row| same_row(&row.entry.choice, wanted)));
+        // A message that is not among the rows any more leaves the light on the best row, which is no choice of a hand: Return is the pick of the message that was chosen (`run_lit`).
+        self.lost = wanted.filter(|wanted| at.is_none() && matches!(wanted, Choice::Words(_)));
+        self.selected = at.unwrap_or_else(|| self.best.unwrap_or(0));
         self.keep_selected_in_view();
         cx.notify();
     }
@@ -5450,7 +5465,7 @@ impl Palette {
         self.entries = entries;
         self.rank_with(&self.query(cx));
         // Where a hand put the light, it stays on that row if the new list has it; where none did, the light is on the best row of the list that is there now.
-        self.selected = match chosen.and_then(|chosen| self.rows.iter().position(|row| row.entry.choice == chosen)) {
+        self.selected = match chosen.and_then(|chosen| self.rows.iter().position(|row| same_row(&row.entry.choice, &chosen))) {
             Some(at) => at,
             None if self.by_hand => self.selected,
             None => self.best.unwrap_or(0),
@@ -5591,6 +5606,7 @@ impl Palette {
         // The rows of a tree come in the order of the tree, not of the match: the light is on the best match, wherever it stands.
         self.selected = self.best.unwrap_or(0);
         self.by_hand = false;
+        self.lost = None;
         self.reveal = true;
         self.moved(cx);
         cx.notify();
@@ -5791,6 +5807,7 @@ impl Palette {
         if self.selected != row {
             self.selected = row;
             self.by_hand = true;
+            self.lost = None;
             // A key that is recorded for a command is left when the pointer goes to another row.
             let elsewhere = self.key_recording.as_ref().is_some_and(|now| !matches!(self.rows.get(row).map(|row| &row.entry.choice), Some(Choice::Command(command)) if *command == now.command));
             if elsewhere {
@@ -5826,6 +5843,7 @@ impl Palette {
         }
         self.selected = (self.selected as isize + delta).rem_euclid(count) as usize;
         self.by_hand = true;
+        self.lost = None;
         self.keep_selected_in_view();
         self.moved(cx);
         cx.notify();
@@ -5842,15 +5860,32 @@ impl Palette {
     fn light(&mut self, at: usize, cx: &mut Context<Self>) {
         self.selected = at;
         self.by_hand = true;
+        self.lost = None;
         self.keep_selected_in_view();
         self.moved(cx);
         cx.notify();
     }
 
+    /// Return, or Tab, on the row that is lit. Where the message that a hand chose has gone from the rows since (`lost`), the light went to another row of its own accord and that row is not what was chosen:
+    /// the window is given the message that was chosen, which it goes to where it can and says why it cannot where it cannot (`Workspace::found_is_gone`), and nothing else is opened in its place.
+    fn run_lit(&mut self, alternate: bool, other: bool, window: &mut Window, cx: &mut Context<Self>) {
+        match self.lost.take() {
+            Some(choice) => cx.emit(PaletteEvent::Run { choice, alternate, other }),
+            None => self.run(self.selected, alternate, other, window, cx),
+        }
+    }
+
     fn run(&mut self, at: usize, alternate: bool, other: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // A row that is pressed is what is chosen, whatever was chosen before it.
+        self.lost = None;
         let Some(choice) = self.rows.get(at).map(|row| row.entry.choice.clone()) else {
             return;
         };
+        // A message that is pressed is the one that was chosen, whether or not a hand had put the light on it: when the search is in front again after the message was gone to, that one is lit again (`set_sources`).
+        if matches!(choice, Choice::Words(_)) {
+            self.selected = at;
+            self.by_hand = true;
+        }
         // A plugin's question is answered by the list itself: its rows are never run as commands.
         if self.picking.is_some() {
             self.pick_run(choice, alternate, cx);
@@ -5894,7 +5929,7 @@ impl Palette {
             }
             return true;
         }
-        self.run(self.selected, false, false, window, cx);
+        self.run_lit(false, false, window, cx);
         true
     }
 
@@ -6114,7 +6149,7 @@ impl Palette {
             }
             ("enter", ..) => match command_key::enter(m) {
                 command_key::Enter::Copy => self.copy(self.selected, window, cx),
-                command_key::Enter::Run { alternate, other } => self.run(self.selected, alternate, other, window, cx),
+                command_key::Enter::Run { alternate, other } => self.run_lit(alternate, other, window, cx),
             },
             ("up", ..) => self.step(-1, cx),
             ("down", ..) => self.step(1, cx),
@@ -6337,6 +6372,16 @@ fn words_of(narrow: Narrow, query: &str) -> &str {
     match goto::split(query) {
         (Narrow::Settings, _) if narrow == Narrow::All => query.trim_start(),
         (_, rest) => rest,
+    }
+}
+
+/// Whether two choices are the same row for a light that is to stay on it when the rows are made again. A message of a Thread is the same message when the Thread was written to since (the size and the time
+/// of its file, and so the hit that stands for it, are not what they were): it is the same agent's Thread of the same project, at the same place and beginning the same way. A message of another Thread,
+/// though it says the same words, is not. Every other choice is the same when it is equal.
+fn same_row(then: &Choice, now: &Choice) -> bool {
+    match (then, now) {
+        (Choice::Words(then), Choice::Words(now)) => then.product == now.product && then.id == now.id && then.cwd == now.cwd && then.place == now.place && then.anchor == now.anchor,
+        _ => then == now,
     }
 }
 

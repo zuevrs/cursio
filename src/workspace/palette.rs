@@ -227,6 +227,12 @@ impl Workspace {
                     // A message that was gone to leaves the search whole behind it: Back brings it in front again as it was left (`reopen_search`).
                     let found_in = this.goto.found_in.take();
                     this.nav.search_return = found_in.zip(picked).map(|(pane, hit)| (page.clone(), pane, hit));
+                    // A message that was not gone to (its Thread is not there any more, or its project is not looked through now) opened nothing and moved nobody, and the line that was told says why: the search is in front
+                    // again as it was left, with its words, its filters and the rows made again, to pick another message from or to be put away. What it lists is read again, as it is for Back (`reopen_search`).
+                    if message && found_in.is_none() && this.palette.is_none() {
+                        page.update(cx, |page, _| page.run_refused());
+                        this.reopen_search(page, window, cx);
+                    }
                 }
                 PaletteEvent::Preview(id) => this.preview_scheme(id, window, cx),
                 PaletteEvent::Answer { what, state, text } => {
