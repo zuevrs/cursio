@@ -35,6 +35,8 @@ impl Machine {
             None => Message::new(),
         };
         self.clear_sticky_notice();
+        // Words that the person writes over are theirs: nothing of them goes by itself while they do or after they let them go.
+        self.tool_wait = None;
         if self.sent.take().is_some() {
             fx.push(Effect::Disarm);
         }

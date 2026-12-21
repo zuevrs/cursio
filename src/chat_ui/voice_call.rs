@@ -52,17 +52,18 @@ impl ChatView {
     }
 
     /// `voice_facts` for the Thread that window control knows as `entity` (`attended::thread_name` of the id of this view), and the agent is not ready for words while the window is lent to this Thread and the
-    /// client of its agent has not been offered the tool under that very yes (`station::awaits_its_tool`): a turn that begins now may begin without the tool, and the person said Go to give the agent a window.
-    /// What is said then is kept as words that did not go and the person sends it again once the client has the tool; nothing is sent again by itself and no time is waited. Where the window is not lent, or
-    /// the card gives the agent no tool to wait for, this is `voice_facts`: words go as they always did.
+    /// client of its agent has not been offered the tool under that very yes (`station::tool_wait_of`): a turn that begins now may begin without the tool, and the person said Go to give the agent a window.
+    /// What is said then is kept as words that did not go, and goes by itself, once, when the client has the tool under the same yes (`Facts::lent_under` is what the call tells that from a Stop and from
+    /// another Go by); after a Stop or another Go the person sends it again by a press. No time is waited. Where the window is not lent, or the card gives the agent no tool to wait for, this is
+    /// `voice_facts` with the yes of the lease: words go as they always did.
     pub(crate) fn voice_facts_for(&self, entity: u64, cx: &App) -> Facts {
         let mut facts = self.voice_facts(cx);
-        if facts.ready {
-            let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
-            if crate::screen::attended_host::station::awaits_its_tool(&who, &crate::screen::attended::thread_name(entity)) {
-                facts.ready = false;
-                facts.awaits_tool = true;
-            }
+        let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
+        let (awaited, lent_under) = crate::screen::attended_host::station::tool_wait_of(&who, &crate::screen::attended::thread_name(entity));
+        facts.lent_under = lent_under;
+        if facts.ready && awaited {
+            facts.ready = false;
+            facts.awaits_tool = true;
         }
         facts
     }
@@ -99,6 +100,7 @@ impl ChatView {
             // Where a message may go beside the turn, as the session says it (only asked while a turn is at work: there is nothing to be beside before).
             at_work: if working { self.voice_at_work(false, cx) } else { Default::default() },
             awaits_tool: false,
+            lent_under: None,
         }
     }
 

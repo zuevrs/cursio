@@ -369,13 +369,16 @@ fn an_agent_that_is_ready_again_before_the_grace_period_of_a_phrase_runs_out_let
     assert_eq!(b.submitted().len(), 1);
 }
 
-// The window is lent to the Thread and the client of its agent has not the tool (`Facts::awaits_tool`): a phrase that waits is held at once, and what makes the agent ready later does not send it.
+// The window is lent to the Thread and the client of its agent has not the tool (`Facts::awaits_tool`): a phrase that waits is held at once. Where the window names no yes that it is lent under
+// (`Facts::lent_under` is none, as in the looks here), what makes the agent ready later does not send it; where it names one, the phrase goes by itself under that very yes (`client_listing.rs`).
 
-/// The window shows the Thread that `waiting` was begun with, its agent is not ready for words, and the reason is the tool that its client has not been offered.
+/// The window shows the Thread that `waiting` was begun with, its agent is not ready for words, and the reason is the tool that its client has not been offered. The window names no yes.
 fn awaiting_the_tool() -> Input {
     Input::Look(Look { binding: Some(binding(Agent::Claude)), facts: Facts { ready: false, awaits_tool: true, ..Facts::open() } })
 }
 
+// MENDED TO THE NEW FACT: the pin holds where the window names no yes (this look names none), which is the only case in which no look sends the held phrase. Under a named yes the next look that finds
+// the client with the tool under that yes sends it once, and a Stop, another Go and another Thread leave it for the person's press (`client_listing.rs`).
 #[test]
 fn a_phrase_that_waits_while_the_client_has_not_the_tool_is_held_at_once_and_no_later_look_sends_it() {
     let (mut b, _, second) = waiting();

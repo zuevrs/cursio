@@ -161,6 +161,9 @@ pub enum Effect {
 struct Cap {
     /// Speech heard while the client lacked the window tool stays local even if Stop restores ordinary readiness before the final transcript.
     heard_without_tool: bool,
+    /// The yes that the window was lent under while that speech was heard (`Facts::lent_under`), and None where the talk was heard under none or under two: only a talk that was heard under one yes
+    /// from its first words to its last can go by itself once the client has the tool under that yes (`Machine::tool_wait`).
+    heard_under: Option<String>,
     id: CaptureId,
     opened: Instant,
     /// The key is down (push to talk).
@@ -186,6 +189,25 @@ struct Cap {
     before: String,
     /// What the levels of this talk's microphone say of a person's sound in it (`goes_on`).
     sound: Sounding,
+}
+
+impl Cap {
+    /// Words of this talk were heard (or are there) at a look that says the window is lent under `under` and the client of the agent has not the tool. Heard under the same yes throughout, the talk
+    /// keeps it; under another yes, or under none, in the middle, it keeps none, and is never sent by itself later.
+    fn heard_awaiting(&mut self, under: Option<&String>) {
+        self.heard_under = if self.heard_without_tool && self.heard_under.as_ref() != under { None } else { under.cloned() };
+        self.heard_without_tool = true;
+    }
+}
+
+/// A phrase that was held as words that did not go because the window was lent and the client of the agent had not the tool, which goes once by itself when the client is offered the tool under the
+/// same yes: the person gave that Go, and the words were said inside it. It ends, and the words wait for the person's own press, at a Stop, another Go (another yes), a Thread that is not the one
+/// the call was begun with, a pause of the call, and anything that takes the words that were kept away or puts other words in their place. No clock ends it and none sends it.
+struct ToolWait {
+    text: String,
+    under: String,
+    /// The call was listening hands-free when the words were held: once they have gone it listens again after the answer, as it would have, had they gone at once.
+    armed: bool,
 }
 
 /// The message that was handed to the Thread, and what is known of it.
@@ -306,6 +328,8 @@ pub struct Machine {
     held: Option<clean::Speakable>,
     notice: Option<(Notice, Option<Instant>)>,
     kept: Option<Kept>,
+    /// The kept words that go by themselves, once, when the client of the agent has the window tool under the yes that they were held under (`ToolWait`).
+    tool_wait: Option<ToolWait>,
     /// The message that the person puts together, while they do (`editing`).
     edit: Option<Edit>,
     /// The message that was handed to the Thread and is not yet known to have been taken: given back to the person if the Thread refuses it.
@@ -368,6 +392,7 @@ impl Machine {
             held: None,
             notice: None,
             kept: None,
+            tool_wait: None,
             edit: None,
             carried: None,
             ask_waits: false,
@@ -681,6 +706,8 @@ impl Machine {
         if matches!(self.phase, Phase::Paused(Pause::Uncertain)) && why != Pause::Uncertain {
             return;
         }
+        // Words that were to go by themselves inside the Go that they were said in wait for the person's press from now on: a call that stands still sends nothing, whatever the client does.
+        self.tool_wait = None;
         // A conversation that stands still says nothing of its helpers, and what waited to be said is not said when it goes on: it is no longer news.
         self.news.clear();
         if self.phase == Phase::Speaking {
@@ -794,9 +821,15 @@ impl Machine {
         if self.sent.take().is_some() {
             fx.push(Effect::Disarm);
         }
+        // A press before the client has the tool is refused again, and the words still go by themselves when it has: the person asked for them to go, and the Go they were said inside is not over.
+        let wait = self.tool_wait.take().filter(|wait| wait.text == kept.text);
         self.kept = None;
         self.phase = Phase::Idle;
         self.commit(kept.text, now, fx);
+        self.tool_wait = wait.filter(|wait| {
+            matches!(&self.kept, Some(Kept { text, why: KeptWhy::NotSent(Refusal::NotReady) }) if *text == wait.text)
+                && self.look.as_ref().is_some_and(|look| look.facts.awaits_tool && look.facts.lent_under.as_deref() == Some(wait.under.as_str()))
+        });
     }
 
     fn discard(&mut self, now: Instant, fx: &mut Vec<Effect>) {
@@ -806,6 +839,7 @@ impl Machine {
         if self.kept.take().is_none() {
             return;
         }
+        self.tool_wait = None;
         self.clear_sticky_notice();
         if self.phase == Phase::Paused(Pause::Uncertain) {
             if self.sent.take().is_some() {
@@ -861,7 +895,7 @@ impl Machine {
     fn begin_capture(&mut self, held: bool, now: Instant) -> CaptureId {
         self.captures += 1;
         let id = CaptureId::new(self.call, self.captures);
-        self.cap = Some(Cap { id, heard_without_tool: false, opened: now, held, words: String::new(), words_at: now, last: None, over: false, stopped: None, grace: None, evidence: Evidence::default(), unopened: false, since: now, before: String::new(), sound: Sounding::default() });
+        self.cap = Some(Cap { id, heard_without_tool: false, heard_under: None, opened: now, held, words: String::new(), words_at: now, last: None, over: false, stopped: None, grace: None, evidence: Evidence::default(), unopened: false, since: now, before: String::new(), sound: Sounding::default() });
         self.levels.clear();
         self.reopen_at = None;
         if matches!(self.notice, Some((Notice::NoSound | Notice::Faint, _))) {
@@ -920,7 +954,7 @@ impl Machine {
                     return self.end(End::Person, fx);
                 }
                 self.cut_talk_ended(cap.id, &text, now);
-                self.commit_heard(text, cap.heard_without_tool, now, fx)
+                self.commit_heard(text, cap.heard_without_tool, cap.heard_under, now, fx)
             }
             None => {
                 // The recognizer ended with nothing to say, and what it had heard before is no phrase and is never sent. It is the person's still, and it is kept as text to write over by hand
@@ -968,7 +1002,9 @@ impl Machine {
             return;
         }
         if !words.is_empty() {
-            cap.heard_without_tool |= self.look.as_ref().is_some_and(|look| look.facts.awaits_tool);
+            if let Some(look) = self.look.as_ref().filter(|look| look.facts.awaits_tool) {
+                cap.heard_awaiting(look.facts.lent_under.as_ref());
+            }
             cap.evidence.note_words();
             self.stretch.note_words();
         }
@@ -997,7 +1033,9 @@ impl Machine {
         cap.over = true;
         let own = squeezed(&text);
         let text = joined(&cap.before, &own);
-        cap.heard_without_tool |= self.look.as_ref().is_some_and(|look| look.facts.awaits_tool);
+        if let Some(look) = self.look.as_ref().filter(|look| look.facts.awaits_tool) {
+            cap.heard_awaiting(look.facts.lent_under.as_ref());
+        }
         cap.last = Some(text).filter(|text| !text.is_empty());
         // A last that comes empty after words that the recognizer showed, behind a part that was said in full, does not make the part the whole: it is not sent alone, and all that was heard is kept (`finished`).
         // It ends the talk where it was asked for, and where a recognizer ends by itself hands-free or under the key, which leave nothing for a grace period or a next recognizer to go on over.
@@ -1190,6 +1228,8 @@ impl Machine {
         let awaits_tool = look.facts.awaits_tool;
         self.ask_waits = look.facts.ask_waits;
         self.look = Some(look);
+        // Before the call's own pause is looked at: a Stop or another Go that came while the call stood still ends what would have gone by itself, as it does while the call listens.
+        self.follow_the_tool_wait(now, fx);
         if matches!(self.phase, Phase::Paused(_)) {
             return;
         }
@@ -1208,11 +1248,40 @@ impl Machine {
             // A message that is put together stays under the person's hands, and says what stops it from going.
             self.pause(Pause::Link, now, fx);
         } else if awaits_tool {
-            if let Some(cap) = &mut self.cap {
-                cap.heard_without_tool |= !cap.words.is_empty() || !cap.before.is_empty();
+            let under = self.look.as_ref().and_then(|look| look.facts.lent_under.clone());
+            if let Some(cap) = &mut self.cap
+                && (!cap.words.is_empty() || !cap.before.is_empty())
+            {
+                cap.heard_awaiting(under.as_ref());
             }
-            // The window is lent and the client has not the tool: a phrase that waits is held now, and no later look sends it (`hold_what_waits_for_the_tool`).
+            // The window is lent and the client has not the tool: a phrase that waits is held now, and goes by itself only when the client has the tool under this yes (`hold_what_waits_for_the_tool`).
             self.hold_what_waits_for_the_tool(now, fx);
+        }
+    }
+
+    /// What a phrase that was held for the tool does at a look (`ToolWait`). The look says whether the window is still lent under the yes that the phrase was held under, and whether the client has the tool
+    /// under it now. A Stop (no yes), another Go (another yes), another Thread, and kept words that are not the held ones any more end it, and the words stay kept for the person's press, which is what
+    /// a pause of the call does too (`pause`). Where the yes is the same and the client has the tool, the phrase is sent again once, as the person's press would, and the Thread says no to it
+    /// in its own words if it must: nothing is tried a second time by itself. While the client has not the tool, or the call is busy with something else, it waits as it is.
+    fn follow_the_tool_wait(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        let Some(wait) = &self.tool_wait else { return };
+        let Some(look) = &self.look else { return };
+        let still_kept = matches!(&self.kept, Some(Kept { text, why: KeptWhy::NotSent(Refusal::NotReady) }) if *text == wait.text);
+        let same_thread = look.binding.as_ref() == Some(&self.binding);
+        let same_yes = look.facts.lent_under.as_deref() == Some(wait.under.as_str());
+        if !still_kept || !same_thread || !same_yes {
+            self.tool_wait = None;
+            return;
+        }
+        if look.facts.awaits_tool || self.phase != Phase::Idle || self.edit.is_some() {
+            return;
+        }
+        let armed = wait.armed;
+        self.tool_wait = None;
+        self.resend(now, fx);
+        // Words that went leave the call listening as it was; words that were refused stay kept, and the call stands by for the person, as it does for any refusal.
+        if self.mode == Mode::HandsFree && self.kept.is_none() && self.phase == Phase::Sending {
+            self.armed = armed;
         }
     }
 
@@ -1632,10 +1701,15 @@ impl Machine {
 
     /// Hands words that were said to the Thread, when it takes them.
     fn commit(&mut self, text: String, now: Instant, fx: &mut Vec<Effect>) {
-        self.commit_heard(text, false, now, fx);
+        self.commit_heard(text, false, None, now, fx);
     }
 
-    fn commit_heard(&mut self, text: String, heard_without_tool: bool, now: Instant, fx: &mut Vec<Effect>) {
+    /// `commit` for words that were said in a talk: `heard_without_tool` says that some of them were heard while the window was lent and the client of the agent had not the tool, and `heard_under` the
+    /// one yes that the window was lent under all that time (`Cap::heard_under`). Such words go only inside that Go: where the client has the tool by now and the window is lent under the same yes
+    /// still. After a Stop, another Go, or a talk that was heard under two yes, they are kept for the person. Where the client has not the tool yet they are kept too, and go by themselves when it
+    /// has (`follow_the_tool_wait`).
+    fn commit_heard(&mut self, text: String, heard_without_tool: bool, heard_under: Option<String>, now: Instant, fx: &mut Vec<Effect>) {
+        self.tool_wait = None;
         // What goes is what the message hands over (`Message::to_send`): the blank lines at its ends and the blanks after its last word are taken off, and nothing inside it is changed, the
         // indentation of its first line too. The words that were said are one line already (`words`, `said`).
         let text = Message::of(&text).to_send();
@@ -1667,9 +1741,15 @@ impl Machine {
             self.pause(Pause::Target, now, fx);
             return;
         }
-        let ready = verdict(&look.facts, &text).and_then(|_| if heard_without_tool { Err(Refusal::NotReady) } else { Ok(()) });
+        let inside = heard_under.is_some() && heard_under == look.facts.lent_under;
+        let ready = verdict(&look.facts, &text).and_then(|_| if heard_without_tool && !inside { Err(Refusal::NotReady) } else { Ok(()) });
         if let Err(why) = ready {
+            let armed = self.armed;
+            let wait = heard_under
+                .filter(|under| why == Refusal::NotReady && heard_without_tool && look.facts.awaits_tool && look.facts.lent_under.as_ref() == Some(under))
+                .map(|under| ToolWait { text: text.clone(), under, armed });
             self.keep(text, KeptWhy::NotSent(why.clone()), Notice::NotSent(why), now);
+            self.tool_wait = wait;
             self.armed = false;
             self.rest(now, Duration::ZERO);
             return;

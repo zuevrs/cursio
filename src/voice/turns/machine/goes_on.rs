@@ -141,6 +141,7 @@ impl Machine {
         if let Some(cap) = self.cap.as_mut() {
             cap.opened = old.opened;
             cap.heard_without_tool = old.heard_without_tool;
+            cap.heard_under = old.heard_under;
             cap.evidence = old.evidence;
             cap.before = text;
             cap.grace = old.grace.map(|(at, _)| (at, String::new()));
@@ -199,9 +200,10 @@ impl Machine {
     }
 
     /// The window is lent to the Thread and the client of its agent has not been offered the tool (`Facts::awaits_tool`) while a phrase that was said in full waits out its grace period, with nothing
-    /// more said after it. The phrase is kept at once as words that did not go, and the talk that waited with it is let go of. What opens the way later is no word of the person's about these words: the
-    /// client's own list, a Stop that ended the lend, another Go and a Thread that is shown in the window again make the agent ready, and none of them sends what was kept. The person sends it again, and
-    /// it goes once. Words that are being said over it, and a message that is put together, are not touched: `commit` asks again when they come to it.
+    /// more said after it. The phrase is kept at once as words that did not go, and the talk that waited with it is let go of. It is then the person's Go that the words were said inside, and it is
+    /// what lets them go: once the client is offered the tool under that very yes, in the Thread they were said to, they are sent again once by the next look (`follow_the_tool_wait`), without a
+    /// press. A Stop, another Go, another Thread or a pause of the call end that, as does a talk that was heard under more than one yes or under none (`Cap::heard_under`): those words wait for the
+    /// person's press. Words that are being said over it, and a message that is put together, are not touched: `commit` asks again when they come to it.
     pub(super) fn hold_what_waits_for_the_tool(&mut self, now: Instant, fx: &mut Vec<Effect>) {
         if self.mode != Mode::HandsFree || self.edit.is_some() || self.kept.is_some() || self.phase != Phase::Pending {
             return;
@@ -210,8 +212,11 @@ impl Machine {
             return;
         }
         let Some(text) = self.said_in_full() else { return };
+        let under = self.cap.as_ref().and_then(|cap| cap.heard_under.clone());
+        let armed = self.armed;
         self.drop_capture(fx);
-        self.keep(text, KeptWhy::NotSent(Refusal::NotReady), Notice::NotSent(Refusal::NotReady), now);
+        self.keep(text.clone(), KeptWhy::NotSent(Refusal::NotReady), Notice::NotSent(Refusal::NotReady), now);
+        self.tool_wait = under.map(|under| ToolWait { text, under, armed });
         self.armed = false;
         self.rest(now, Duration::ZERO);
     }

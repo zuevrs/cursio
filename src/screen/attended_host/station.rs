@@ -488,18 +488,21 @@ pub fn tool_awaited(door: crate::vendors::ToolsDoor, lent: bool, offered: bool) 
     lent && !offered && matches!(door, crate::vendors::ToolsDoor::Stdio | crate::vendors::ToolsDoor::Http)
 }
 
-/// `tool_awaited` for the Thread `thread` whose agent is `who`, as the window stands now: the lease that the Thread holds, whether its client was offered the tool under it, and the card of the agent.
-/// A Thread that holds no lease, an agent that no card knows and an app with no station wait for nothing.
-pub fn awaits_its_tool(who: &str, thread: &str) -> bool {
-    let Some(agent) = crate::vendors::by_name(who) else { return false };
-    let Some(station) = the_app() else { return false };
+/// `tool_awaited` for the Thread `thread` whose agent is `who`, as the window stands now, and the mark of the yes that the window is lent to the Thread under (the name made of the lease's id and not the
+/// id, as the window's process names it; none where it is not lent), both from one reading of the lease: the lease that the Thread holds, whether its client was offered the tool under it, and the card
+/// of the agent. A Thread that holds no lease, an agent that no card knows and an app with no station wait for nothing. The mark is what tells the call whether a Thread that is ready again is so
+/// because the client listed the tool under the person's Go, or because of a Stop or another Go (`voice::turns::Facts::lent_under`).
+pub fn tool_wait_of(who: &str, thread: &str) -> (bool, Option<String>) {
     let lease = crate::screen::attended::live().and_then(|live| live.controller().lease_of(thread));
+    let mark = lease.as_deref().map(crate::screen::attended_agent::mcp::mark_of);
+    let Some(agent) = crate::vendors::by_name(who) else { return (false, mark) };
+    let Some(station) = the_app() else { return (false, mark) };
     let offered = lease.as_deref().is_some_and(|lease| station.offered_under(thread, lease));
     let door = agent.spec().tools_door;
     if door == crate::vendors::ToolsDoor::Http && !crate::screen::attended_agent::capabilities::offered_here(agent.spec().id) {
-        return false;
+        return (false, mark);
     }
-    tool_awaited(door, lease.is_some(), offered)
+    (tool_awaited(door, lease.is_some(), offered), mark)
 }
 
 /// How often the platform's word of the lease is taken in.

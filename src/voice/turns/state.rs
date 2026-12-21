@@ -181,8 +181,12 @@ pub struct Facts {
     /// Where a message may go while a turn is at work, as the session of the Thread says it (`vendors::session_actions`): read for the offers beside the turn and for nothing else.
     pub at_work: AtWork,
     /// The window is lent to the Thread and the client of its agent has not been offered the tool under that yes: `ready` is false for that reason alone. A phrase that waits to go while this is so
-    /// is held at once as words that did not go, so that what opens the way later (the client's list, a Stop, another Go) is no word of the person's about it and does not send it.
+    /// is held at once as words that did not go. It goes by itself, once, only when the client is offered the tool under the very yes that the phrase was held under (`lent_under`) and the Thread is
+    /// the one it was said to; a Stop, another Go or another Thread ends that, and the words then wait for the person's own press.
     pub awaits_tool: bool,
+    /// The mark of the yes that the window is lent to this Thread under now (the name that is made of the lease's id, and not the id), whether or not the client has the tool yet: None where the
+    /// window is not lent, or where the window names none. It is the only way to tell a client that listed the tool under the person's Go from a Stop that made the agent ready, and from another Go.
+    pub lent_under: Option<String>,
 }
 
 impl Facts {
@@ -200,6 +204,7 @@ impl Facts {
             first_choice: false,
             at_work: AtWork::default(),
             awaits_tool: false,
+            lent_under: None,
         }
     }
 }
