@@ -99,22 +99,25 @@ fn a_ring_drawn_after_the_move_is_a_fresh_mark_and_a_late_word_of_the_move_does_
 
 #[test]
 fn a_pause_of_the_persons_stays_a_pause_and_a_move_after_it_draws_and_brings_back_nothing() {
-    let mut told = drawn_at(THREAD, Some(stood(0.0)));
-    told.hear(&held(THREAD, attended::Pause::Manual));
-    let paused = told.paused();
-    assert!(paused.is_some() && told.ring().is_none() && told.asked().is_none(), "the hands on the window drop what stood");
+    // The person's hands on the window, and the person's own press of Pause.
+    for why in [attended::Pause::Manual, attended::Pause::Person] {
+        let mut told = drawn_at(THREAD, Some(stood(0.0)));
+        told.hear(&held(THREAD, why));
+        let paused = told.paused();
+        assert!(paused.is_some() && told.ring().is_none() && told.asked().is_none(), "{why:?}: the hold drops what stood");
 
-    tell_moved(&mut told.strip, &mut told.asks, THREAD, stood(250.0));
-    assert_eq!(told.paused(), paused);
-    assert!(told.ring().is_none() && told.asked().is_none());
+        tell_moved(&mut told.strip, &mut told.asks, THREAD, stood(250.0));
+        assert_eq!(told.paused(), paused, "{why:?}");
+        assert!(told.ring().is_none() && told.asked().is_none(), "{why:?}");
 
-    // What the agent points at while the share is held is not drawn, and a move does not let it go: going on is the person's own press.
-    told.asks.window_at = Some(stood(250.0));
-    told.hear(&pointed(THREAD, &cancel()));
-    tell_moved(&mut told.strip, &mut told.asks, THREAD, stood(500.0));
-    assert_eq!((told.paused(), told.ring()), (paused, None));
-    told.hear(&resumed(THREAD));
-    assert_eq!(told.paused(), None);
+        // What the agent points at while the share is held is not drawn, and a move does not let it go: going on is the person's own press.
+        told.asks.window_at = Some(stood(250.0));
+        told.hear(&pointed(THREAD, &cancel()));
+        tell_moved(&mut told.strip, &mut told.asks, THREAD, stood(500.0));
+        assert_eq!((told.paused(), told.ring()), (paused, None), "{why:?}");
+        told.hear(&resumed(THREAD));
+        assert_eq!(told.paused(), None, "{why:?}");
+    }
 }
 
 #[test]
