@@ -326,11 +326,11 @@ impl Workspace {
             return;
         }
         let quoted = !card.preview.parcel.selection.is_empty();
-        self.deliver(Delivery { act, source: card.pane, quoted, handing: card.handing, beside: card.beside, sendable }, window, cx);
+        self.put_handed_message(Delivery { act, source: card.pane, quoted, handing: card.handing, beside: card.beside, sendable }, window, cx);
     }
 
     /// One message goes to the Thread of its assistant, which `delivery.act` opens, and is put on the line of that Thread once the Thread is up.
-    fn deliver(&mut self, delivery: Delivery, window: &mut Window, cx: &mut Context<Self>) {
+    fn put_handed_message(&mut self, delivery: Delivery, window: &mut Window, cx: &mut Context<Self>) {
         let Delivery { act, source, quoted, handing, beside, sendable } = delivery;
         if matches!(self.assistant_do(act, window, cx), Said::Refused(_)) {
             return;
@@ -392,7 +392,7 @@ impl Workspace {
         // The Threads are begun or brought forward from the last to the first, so that the Thread of the one named first is the one in front.
         for (at, act, sendable) in ready.into_iter().rev() {
             let delivery = Delivery { act, source: pane, quoted, handing: handings[at].clone(), beside: Some(handings[1 - at].clone()), sendable };
-            self.deliver(delivery, window, cx);
+            self.put_handed_message(delivery, window, cx);
         }
         // What changed is looked at again, and the card opens again for it as it is now, alone where the other went its own way.
         let mut fresh = Vec::new();
