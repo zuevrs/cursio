@@ -1167,6 +1167,12 @@ mod lost_answer_tests;
 #[path = "transfer_after_rename_tests.rs"]
 mod after_rename_tests;
 
+/// A send and a fetch that are broken before the file is whole, the connection lost and made again, and the second try that follows: the far end is in memory, so this runs on every system. Nothing is
+/// resumed, the plans of the first try are no yes for what is there after it, and each file is put in place once.
+#[cfg(test)]
+#[path = "transfer_reconnect_tests.rs"]
+mod reconnect_tests;
+
 /// A move that is cut off after some of its bytes, or that the person ends part way, and the second try that follows: the file that was at the place is as it was, nothing of the new one is under its
 /// name or beside it, and the second try is held to what is at the place then.
 #[cfg(all(test, unix))]
