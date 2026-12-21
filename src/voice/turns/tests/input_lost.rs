@@ -155,3 +155,40 @@ fn a_held_key_whose_input_is_lost_after_a_phrase_was_said_in_full_keeps_the_word
     assert!(sent(&b).is_empty(), "nothing is sent: {:?}", sent(&b));
     assert_eq!(b.log.iter().filter(|effect| matches!(effect, Effect::Open { .. })).count(), 1, "nothing is opened again by itself");
 }
+
+#[test]
+fn a_held_key_whose_recognizer_ended_by_itself_in_under_a_second_and_whose_input_is_lost_before_the_release_keeps_the_words_once_and_is_tried_again_on_a_press() {
+    // The recognizer ended by itself in less than a second with its words said, and the talk does not go on over another. The port goes on looking at the microphone and tells that it went in a beat of
+    // its own, with the key still down: the words are kept and told once, the release sends nothing, and the press that follows is heard on a capture of its own.
+    let mut b = Bench::new(Config::default());
+    b.at(0, down());
+    let only = b.id();
+    b.at(300, words(only, "run the tests"));
+    let fx = b.at(700, said(only, "run the tests"));
+    assert!(opens(&fx).is_empty(), "under a second the talk does not go on over another recognizer: {fx:?}");
+    assert!(sent(&b).is_empty(), "the words wait for the release");
+    b.at(1200, Input::MicLost { capture: only, why: GONE.into() });
+    assert_eq!(b.snap(1200).notice, Some(Notice::Failed(GONE.into())), "one notice");
+    assert_eq!(b.snap(1200).kept.map(|kept| kept.text), Some("run the tests".to_string()), "the words were said in full: they are kept");
+    b.at(1800, Input::KeyUp);
+    for ms in (1900..5000).step_by(100) {
+        assert!(b.at(ms, Input::Tick).is_empty());
+    }
+    assert!(sent(&b).is_empty(), "nothing is sent at the release, nor after it: {:?}", sent(&b));
+    assert_eq!(b.log.iter().filter(|effect| matches!(effect, Effect::Open { .. })).count(), 1, "nothing is opened again by itself");
+    assert_eq!(b.snap(5000).kept.map(|kept| kept.text), Some("run the tests".to_string()), "the words are kept, once");
+    // What the recognizer of the first says late is let go of and counted.
+    let ignored = b.m.ignored();
+    assert!(b.at(5100, Input::MicLost { capture: only, why: GONE.into() }).is_empty());
+    assert_eq!(b.m.ignored(), ignored + 1);
+    // The press that follows is heard on a capture of its own, and what they say now is all that goes.
+    let fx = b.at(6000, down());
+    let fresh = opens(&fx);
+    assert_eq!(fresh.len(), 1, "{fx:?}");
+    assert_ne!(fresh[0], only);
+    b.at(6200, words(fresh[0], "run the tests again"));
+    b.at(6600, Input::KeyUp);
+    let fx = b.at(6700, said(fresh[0], "run the tests again"));
+    assert!(matches!(&fx[..], [Effect::Submit { text, .. }] if text == "run the tests again"), "{fx:?}");
+    assert_eq!(sent(&b), ["run the tests again"]);
+}

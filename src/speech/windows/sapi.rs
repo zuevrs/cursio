@@ -6,7 +6,7 @@
 
 use super::facts::{Offline, Takes};
 use super::meter::Meter;
-use super::provider::{Event, Recognizer, Stamped, look};
+use super::provider::{Event, Gauge, Recognizer, Stamped, look};
 use super::tag::Tag;
 use super::trouble::Trouble;
 use std::ffi::c_void;
@@ -237,6 +237,13 @@ impl Recognizer for Dictating {
 
     fn abort(&mut self) {
         self.close();
+    }
+
+    /// The input is stopped and the recognizer goes quiet here, and every handle of SAPI is let go of when this value is dropped at the end of the call. What is kept is the meter that it already
+    /// held (it takes no sound and opens no stream), and none is opened.
+    fn into_watch(mut self: Box<Self>) -> Option<Box<dyn Gauge>> {
+        self.close();
+        self.meter.take().map(|meter| Box::new(meter) as Box<dyn Gauge>)
     }
 }
 

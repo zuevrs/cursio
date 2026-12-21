@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::speech::windows::tests::fake::{Fake, capture_id, wait_until};
-use crate::speech::windows::{Event, Mic, Trouble, Way};
+use crate::speech::windows::{Event, Mic, Reading, Trouble, Way};
 use crate::speech::{held_by_calls, listening};
 use std::cell::Cell;
 use std::sync::Arc;
@@ -280,6 +280,33 @@ fn a_talk_that_fails_before_its_tail_is_over_says_why_once_and_is_not_asked_for_
 }
 
 #[test]
+fn a_recognizer_that_ends_by_itself_while_the_tail_of_a_stopped_talk_is_waited_out_is_not_watched_after_its_words() {
+    set(0);
+    let pc = Fake::english();
+    let mut mic = input(&pc).with_clock(room_clock);
+    let id = capture_id();
+    assert_eq!(mic.open(id, "en-US", true), Ok(()));
+    wait_until("the recognizer is open", || pc.opened().len() == 1);
+    pc.tell(Event::Listening);
+    pc.phrase("run the tests", 1);
+    mic.stop(id);
+    // The recognizer ends by itself before the tail is over: its words are the talk's last, and the microphone of the program is let go of with them.
+    pc.tell(Event::Ended);
+    let told = told_until(&mut mic, "the capture says its last", last_is_told);
+    assert_eq!(told.last(), Some(&MicEvent::Heard(id, Heard::Said("run the tests".into()))), "{told:?}");
+    assert_eq!(mic.holds(), 0);
+    // The stop that waited is passed on with them, and the port lets go of what it watched of the microphone: it is not kept for the rest of its time.
+    wait_until("the meter is let go of", || pc.watching() == 0);
+    wait_until("the port is free", || {
+        assert!(mic.poll().is_empty(), "its words were told, and what ended is no failure");
+        !mic.busy()
+    });
+    set(1000);
+    assert!(mic.poll().is_empty(), "the tail of a talk that is over asks nobody for anything");
+    assert_eq!(pc.script().finish_asked, 0);
+}
+
+#[test]
 fn a_microphone_that_goes_before_the_tail_of_a_talk_is_over_is_told_once_as_lost_and_the_recognizer_is_not_asked_for_its_last_words_after_it() {
     set(0);
     let pc = Fake::english();
@@ -354,4 +381,69 @@ fn a_talk_that_goes_on_over_an_input_that_is_gone_is_told_as_the_loss_and_holds_
     let told = told_until(&mut mic, "the capture says its last", last_is_told);
     assert_eq!(told, vec![MicEvent::Heard(press, Heard::Failed(Trouble::NoDevice.say()))]);
     assert_eq!(mic.holds(), 0);
+}
+
+/// A talk whose recognizer ends by itself with its words said, with the key still down: the capture that has said them, with its claim on the microphone let go of and the port still looking at it.
+fn said_by_itself(pc: &Arc<Fake>, mic: &mut WindowsInput) -> CaptureId {
+    let id = capture_id();
+    assert_eq!(mic.open(id, "en-US", true), Ok(()));
+    assert_eq!(mic.holds(), 1);
+    wait_until("the recognizer is open", || pc.opened().len() == 1);
+    pc.tell(Event::Listening);
+    pc.phrase("run the tests", 1);
+    pc.tell(Event::Ended);
+    let told = told_until(mic, "the capture says its last", last_is_told);
+    assert_eq!(told.last(), Some(&MicEvent::Heard(id, Heard::Said("run the tests".into()))), "{told:?}");
+    assert_eq!(mic.holds(), 0, "the claim on the microphone goes with the words: nothing listens");
+    wait_until("the recognizer is dropped and its meter is kept", || pc.released() == 1 && pc.watching() == 1);
+    assert!(mic.busy(), "the talk is not let go of: the port goes on looking at its microphone");
+    id
+}
+
+#[test]
+fn an_input_that_is_lost_after_the_recognizer_ended_by_itself_is_told_once_and_a_press_again_is_a_capture_of_its_own() {
+    let pc = Fake::english();
+    let mut mic = input(&pc);
+    let id = said_by_itself(&pc, &mut mic);
+    assert!(mic.poll().is_empty(), "a microphone that is there is nothing to tell");
+
+    // The input goes before the key is let go of: told once, as the loss, with no words and nothing sent; nothing is held, opened or read for it.
+    pc.reads(vec![Reading::Lost, Reading::Lost]);
+    let told = told_until(&mut mic, "the loss is told", last_is_told);
+    assert_eq!(told, vec![MicEvent::Lost(id, Trouble::DeviceLost.say())]);
+    assert_eq!(mic.holds(), 0);
+    wait_until("the meter is let go of", || pc.watching() == 0);
+    assert!(!mic.busy());
+    assert!(mic.poll().is_empty(), "it is told once");
+    assert_eq!(pc.opened().len(), 1);
+    assert_eq!(pc.script().finish_asked, 0);
+
+    // The conversation lets go of it, and the press that follows at another beat is a capture of its own, on the input that is there now, with a claim that its release lets go of.
+    mic.cancel(id);
+    assert!(mic.poll().is_empty());
+    let again = capture_id();
+    assert_eq!(mic.open(again, "en-US", true), Ok(()));
+    assert_eq!(mic.holds(), 1);
+    wait_until("the second recognizer is open", || pc.opened().len() == 2);
+    mic.cancel(again);
+    assert_eq!(mic.holds(), 0);
+    wait_until("the second recognizer is dropped", || pc.released() == 2);
+    assert!(!mic.busy());
+}
+
+#[test]
+fn a_talk_that_ended_by_itself_is_let_go_of_at_the_release_with_its_microphone_still_there_and_nothing_is_looked_at_after_it() {
+    let pc = Fake::english();
+    let mut mic = input(&pc);
+    let id = said_by_itself(&pc, &mut mic);
+    mic.cancel(id);
+    assert!(!mic.busy(), "it is let go of at once");
+    wait_until("the meter is let go of", || pc.watching() == 0);
+    let looked = pc.watched();
+    pc.reads(vec![Reading::Lost, Reading::Lost]);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(pc.watched(), looked, "what the meter would say now is nobody's");
+    assert!(mic.poll().is_empty());
+    assert_eq!(mic.holds(), 0);
+    assert_eq!(pc.script().readings.len(), 2);
 }

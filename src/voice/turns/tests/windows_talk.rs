@@ -10,9 +10,9 @@ use super::super::*;
 use super::fixtures::*;
 use crate::chat::{Event as Told, How as Ended};
 use crate::speech::windows::tests::fake::{Fake, pc, recognizer, wait_until};
-use crate::speech::windows::{Event, Mic, Takes, Trouble, Way, WindowsMic};
+use crate::speech::windows::{Event, Mic, Reading, Takes, Trouble, Way, WindowsMic};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const REPLY: &str = "The fix is in the parser. Nothing else changed.";
 const RUSSIAN: &str = "Исправил разбор. Больше ничего не менялось.";
@@ -136,6 +136,29 @@ impl Talk {
     fn voice_ends(&mut self) {
         self.voice.finish();
         self.until("the conversation knows that the voice is done", |snapshot| snapshot.phase != Phase::Speaking);
+    }
+
+    /// The person holds the key, and the recognizer of the PC says `text` in full and ends by itself, within a second of the key going down: the PC closes it and keeps the meter of the input alone,
+    /// and the conversation has the words and waits for the key, which is still down.
+    fn holds_while_the_recognizer_ends_by_itself(&mut self, text: &str) {
+        let pc = Arc::clone(&self.pc);
+        let opened = pc.opened().len();
+        let at = self.at();
+        assert_eq!(self.turns.key_down(false, false, at), None);
+        self.until_opened(opened + 1);
+        let (closed, watching) = (pc.released(), pc.watching());
+        pc.tell(Event::Listening);
+        pc.phrase(text, 1);
+        self.until("the words are on the screen", |snapshot| snapshot.words == text);
+        pc.tell(Event::Ended);
+        wait_until("the recognizer is closed and only its meter is kept", || pc.released() == closed + 1 && pc.watching() == watching + 1);
+        // The meter is looked at after the words were sent on, and the input is there: the window takes the words at its next look.
+        let looked = pc.watched();
+        wait_until("the meter is looked at", || pc.watched() > looked);
+        assert_eq!(self.look(), None);
+        let shown = self.snap();
+        assert_eq!((shown.phase, shown.words.as_str(), shown.notice), (Phase::Listening, text, None), "the key is down, and the words wait for it");
+        assert_eq!(pc.opened().len(), opened + 1, "within a second the talk does not go on over another recognizer");
     }
 }
 
@@ -728,4 +751,137 @@ fn a_reply_that_is_being_read_when_the_pc_changes_its_output_is_cut_without_a_no
     assert_eq!(talk.snap().phase, Phase::Speaking);
     talk.voice_ends();
     assert_eq!(talk.snap().phase, Phase::Idle);
+}
+
+#[test]
+fn a_held_key_whose_recognizer_ended_by_itself_in_under_a_second_and_whose_input_is_lost_before_the_release_sends_nothing_and_keeps_the_words_once_for_the_person() {
+    let mut talk = Talk::new(Agent::Claude, Fake::english(), Config::default());
+    talk.holds_while_the_recognizer_ends_by_itself("run the tests");
+    // The input goes with the key still down. Windows says so at two looks of the meter, and the second is not taken: the loss is told once, with no words of its own, since the words were said.
+    talk.pc.reads(vec![Reading::Lost, Reading::Lost]);
+    let sent = talk.until("the conversation says that the input is gone", |snapshot| snapshot.notice == Some(Notice::Failed(Trouble::DeviceLost.say())));
+    assert_eq!(sent, None, "a loss sends nothing");
+    let shown = talk.snap();
+    assert_eq!((shown.phase, shown.words.as_str()), (Phase::Idle, ""), "what was on the screen is let go of with the talk");
+    assert_eq!(shown.kept, Some(Kept { text: "run the tests".into(), why: KeptWhy::NotSent(Refusal::Declined(Trouble::DeviceLost.say())) }), "the words were said in full: they are kept, once");
+    assert!(shown.kept_ways.resend, "and the person is offered them");
+    assert_eq!(talk.turns.unsent().as_deref(), Some("run the tests"), "the end of the call would hand them to the composer, and not take them away");
+    // The meter is let go of with the loss, and the recognizer was closed once, when it ended, and never asked for anything.
+    wait_until("the meter is let go of", || talk.pc.watching() == 0);
+    {
+        let script = talk.pc.script();
+        assert_eq!((script.readings.len(), script.abort_asked, script.finish_asked), (1, 1, 0), "the second reading was never taken");
+    }
+    assert_eq!((talk.pc.opened().len(), talk.pc.released()), (1, 1));
+    // The key is let go after the loss: that is the end of a talk that is over, and it sends nothing. Nothing listens behind the person's back, however long they wait.
+    talk.jump(900);
+    let at = talk.at();
+    assert_eq!(talk.turns.key_up(at), None);
+    for _ in 0..30 {
+        talk.jump(1000);
+        assert_eq!(talk.look(), None, "nothing is sent after a loss");
+    }
+    assert_eq!(talk.pc.opened().len(), 1, "nothing is opened again by itself");
+    let shown = talk.snap();
+    assert_eq!((shown.phase, shown.notice), (Phase::Idle, None), "the loss was told once, and is not told again");
+    assert_eq!(shown.kept.as_ref().map(|kept| kept.text.as_str()), Some("run the tests"), "the words wait for the person");
+    // The person sends them again, on their word: once, as a message of its own, and they are not kept a second time.
+    let at = talk.at();
+    let again = talk.turns.resend(at).expect("sent again, on the person's word");
+    assert_eq!(again.text, "run the tests");
+    assert_eq!(talk.turns.resend(at), None, "and only once");
+    assert_eq!(talk.snap().kept, None);
+}
+
+#[test]
+fn a_press_after_an_input_was_lost_under_a_talk_that_ended_by_itself_is_heard_on_a_capture_of_its_own_and_only_what_is_said_now_goes() {
+    let mut talk = Talk::new(Agent::Claude, Fake::english(), Config::default());
+    talk.holds_while_the_recognizer_ends_by_itself("run the tests");
+    let stamp = talk.pc.stamp();
+    talk.pc.reads(vec![Reading::Lost]);
+    let sent = talk.until("the conversation says that the input is gone", |snapshot| snapshot.notice == Some(Notice::Failed(Trouble::DeviceLost.say())));
+    assert_eq!(sent, None, "a loss sends nothing");
+    talk.jump(900);
+    let at = talk.at();
+    assert_eq!(talk.turns.key_up(at), None);
+    wait_until("the meter is let go of", || talk.pc.watching() == 0);
+    // What the first recognizer says late is nobody's: it waits where the next one looks, and is not taken for what that one hears.
+    talk.pc.tell_for(stamp, Event::Phrase { text: "and quit".into(), at: Some(2) });
+    talk.pc.tell_for(stamp, Event::Trouble(Trouble::DeviceLost));
+    talk.pc.tell_for(stamp, Event::Ended);
+    // The next press is on the input that is there now, a capture of its own, and what is said into it is all that goes.
+    talk.jump(5000);
+    let sent = talk.says("and the linter");
+    assert_eq!(sent.text, "and the linter", "nothing of the first talk is in it");
+    assert_eq!(talk.pc.opened().len(), 2);
+    assert_ne!(talk.pc.stamp(), stamp, "it was heard by a recognizer of its own");
+    assert_eq!(talk.snap().kept, None, "the words that were kept are not kept to be sent a second time");
+    let at = talk.at();
+    assert_eq!(talk.turns.resend(at), None);
+}
+
+#[test]
+fn a_talk_that_the_person_cancels_while_only_its_meter_is_kept_is_let_go_of_cleanly_and_the_next_press_hears_a_capture_of_its_own() {
+    let mut talk = Talk::new(Agent::Claude, Fake::english(), Config::default());
+    talk.holds_while_the_recognizer_ends_by_itself("delete every file");
+    let stamp = talk.pc.stamp();
+    let at = talk.at();
+    assert_eq!(talk.turns.cancel(at), None);
+    // The meter is let go of at once. The recognizer was closed once, when it ended, and is not closed again, and nothing looks at the input after the person has let go of the talk.
+    wait_until("the meter is let go of", || talk.pc.watching() == 0);
+    {
+        let script = talk.pc.script();
+        assert_eq!((script.abort_asked, script.finish_asked), (1, 0));
+    }
+    let looked = talk.pc.watched();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(talk.pc.watched(), looked, "nothing looks at it again");
+    let shown = talk.snap();
+    assert_eq!((shown.phase, shown.notice, shown.kept), (Phase::Idle, None, None), "a talk that is cancelled sends nothing, and says nothing of it");
+    // The key is let go after it: that sends nothing either, and the words that were said are nobody's.
+    talk.jump(900);
+    let at = talk.at();
+    assert_eq!(talk.turns.key_up(at), None);
+    for _ in 0..30 {
+        talk.jump(100);
+        assert_eq!(talk.look(), None, "nothing is sent after a cancel");
+    }
+    assert_eq!(talk.pc.opened().len(), 1);
+    // What the first recognizer says late is nobody's, and the next press is heard on a capture of its own.
+    talk.pc.tell_for(stamp, Event::Phrase { text: "and quit".into(), at: Some(2) });
+    talk.pc.tell_for(stamp, Event::Ended);
+    talk.jump(5000);
+    let sent = talk.says("never mind");
+    assert_eq!(sent.text, "never mind", "nothing of the first talk is in it");
+    assert_eq!(talk.pc.opened().len(), 2);
+}
+
+#[test]
+fn a_held_key_whose_recognizer_ended_by_itself_in_under_a_second_sends_the_words_once_at_the_release_and_lets_go_of_the_meter() {
+    let mut talk = Talk::new(Agent::Claude, Fake::english(), Config::default());
+    talk.holds_while_the_recognizer_ends_by_itself("run the tests");
+    // Nothing goes while the key is down, and the meter is kept for as long as it is: the input is there, and it is all that is looked at.
+    for _ in 0..10 {
+        talk.jump(50);
+        assert_eq!(talk.look(), None);
+    }
+    assert_eq!(talk.pc.watching(), 1);
+    talk.jump(500);
+    let at = talk.at();
+    let sent = talk.turns.key_up(at).or_else(|| talk.until("the words go", |_| false)).expect("the words go when the key is let go");
+    assert_eq!(sent.text, "run the tests", "once, and as they were said");
+    // The talk is let go of with them: the meter is dropped, nothing is asked of the recognizer, and what the meter would say now is nobody's.
+    wait_until("the meter is let go of", || talk.pc.watching() == 0);
+    {
+        let script = talk.pc.script();
+        assert_eq!((script.abort_asked, script.finish_asked), (1, 0));
+    }
+    let looked = talk.pc.watched();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(talk.pc.watched(), looked, "nothing looks at it again");
+    for _ in 0..20 {
+        talk.jump(100);
+        assert_eq!(talk.look(), None, "and nothing goes a second time");
+    }
+    assert_eq!(talk.pc.opened().len(), 1);
 }

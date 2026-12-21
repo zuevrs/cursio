@@ -7,7 +7,7 @@
 
 use super::facts::Online;
 use super::meter::Meter;
-use super::provider::{Event, Recognizer, Stamped, look};
+use super::provider::{Event, Gauge, Recognizer, Stamped, look};
 use super::settings;
 use super::tag::Tag;
 use super::trouble::{Slow, Trouble};
@@ -201,6 +201,13 @@ impl Recognizer for Listening {
 
     fn abort(&mut self) {
         self.close();
+    }
+
+    /// The session is cancelled and the handlers come off here, and the recognizer is closed when this value is dropped at the end of the call. What is kept is the meter that it already held (it
+    /// takes no sound and opens no stream), and none is opened.
+    fn into_watch(mut self: Box<Self>) -> Option<Box<dyn Gauge>> {
+        self.close();
+        self.meter.take().map(|meter| Box::new(meter) as Box<dyn Gauge>)
     }
 }
 

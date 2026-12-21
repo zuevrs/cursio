@@ -12,6 +12,11 @@
 //! A conversation whose key is still down goes on over a capture that said its last words by itself: it lets that one go (`cancel`) and opens the next at once. A PC that has no microphone for that
 //! next capture has lost the one that the talk was listened to with, and the capture is told as that (`MicEvent::Lost`): it is not a PC that never had one, which is what a fresh press finds.
 //!
+//! A capture whose recognizer ended by itself with words said stays open to the conversation until it lets go of it, as the Mac's does, but listens to nothing: its recognizer and input are closed
+//! when its last words are told, and the meter of its microphone is all that is kept (`Told::Ended`). A microphone that goes before the conversation lets go of it is told once as `MicEvent::Lost`,
+//! with no words (they were its last words), so that what was said is kept and not sent by a release that comes after a loss that nobody told. The watch ends when the conversation lets go of the
+//! capture or asks it to stop, when the port is dropped, and at the latest with the capture's whole time (`Limits::whole`), and tells nothing then.
+//!
 //! Nothing is remembered here beyond the captures that are open: not the facts of the PC (they are read for each capture, and a device that comes or goes is seen by the next one), not the
 //! microphone, not a transcript. The person's yes to the online dictation (`allow_online`) is held for the life of this port and is never written anywhere.
 
@@ -35,6 +40,9 @@ pub(super) fn next_stamp() -> u64 {
 struct Live {
     id: CaptureId,
     worker: Worker,
+    /// Its recognizer ended by itself with words said, and was told so (`Told::Ended`): the capture is kept for as long as it watches its microphone, which is where it is still the conversation's
+    /// to let go of, and what it tells then is the microphone going and nothing else.
+    watching: bool,
 }
 
 pub struct WindowsMic {
@@ -100,9 +108,14 @@ impl Microphone for WindowsMic {
         if self.live.iter().any(|live| live.id == id) {
             return Err(tr!("The microphone is already open for this talk").to_string());
         }
-        let ask = Ask { language: Tag::parse(language), policy: Policy { local_only: on_device, consent: self.consent }, continues: std::mem::take(&mut self.going_on) };
+        let ask = Ask {
+            language: Tag::parse(language),
+            policy: Policy { local_only: on_device, consent: self.consent },
+            continues: std::mem::take(&mut self.going_on),
+            watches: true,
+        };
         let worker = Worker::spawn(self.provider.clone(), next_stamp(), ask, self.limits.clone())?;
-        self.live.push(Live { id, worker });
+        self.live.push(Live { id, worker, watching: false });
         Ok(())
     }
 
@@ -113,9 +126,13 @@ impl Microphone for WindowsMic {
     }
 
     fn cancel(&mut self, id: CaptureId) {
-        // A capture that ended is let go of by the conversation as every one is, and where it goes on over a new one it opens it at once: that one is the talk's, and what it finds is told as such.
-        if self.ended == Some(id) {
+        // A capture that ended (it is over, or its recognizer ended by itself and its microphone is still watched) is let go of by the conversation as every one is, and where it goes on over a new
+        // one it opens it at once: that one is the talk's, and what it finds is told as such.
+        let was_over = self.ended == Some(id);
+        if was_over {
             self.ended = None;
+        }
+        if was_over || self.live.iter().any(|live| live.id == id && live.watching) {
             self.going_on = true;
         }
         // What the recognizer says after this has nowhere to go: the capture's channel is dropped with it.
@@ -129,7 +146,7 @@ impl Microphone for WindowsMic {
         self.going_on = false;
         let mut events = Vec::new();
         let mut over = Vec::new();
-        for (at, live) in self.live.iter().enumerate() {
+        for (at, live) in self.live.iter_mut().enumerate() {
             loop {
                 match live.worker.try_recv() {
                     Ok(Told::Heard(heard)) => {
@@ -139,6 +156,12 @@ impl Microphone for WindowsMic {
                             over.push(at);
                             break;
                         }
+                    }
+                    // The recognizer ended by itself with its words said: they are told once, as the last words of the talk, and the capture is kept, for its microphone alone, until the conversation
+                    // lets go of it. What is told after it is that microphone going, once, or nothing.
+                    Ok(Told::Ended(said)) => {
+                        events.push(MicEvent::Heard(live.id, Heard::Said(said)));
+                        live.watching = true;
                     }
                     // The microphone went from under a talk that was listened to: told once, after what the recognizer said before it went, and the capture is let go of with it. It is not a failure of
                     // the recognizer and not a quiet room, and nothing is opened in its place: the next press, or the resume of a call, opens one on the input that is there then. What the talk had
@@ -153,8 +176,10 @@ impl Microphone for WindowsMic {
                     }
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => {
-                        // It ended without a last word: it says so, and without a why.
-                        events.push(MicEvent::Heard(live.id, Heard::Failed(String::new())));
+                        // It ended without a last word: it says so, and without a why. One that was watching its microphone had said its last, and its watch ended with its time or a stop: that is no word.
+                        if !live.watching {
+                            events.push(MicEvent::Heard(live.id, Heard::Failed(String::new())));
+                        }
                         over.push(at);
                         break;
                     }

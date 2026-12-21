@@ -37,10 +37,13 @@ pub struct Script {
     pub on_finish: Vec<Event>,
     pub finish_asked: u32,
     pub abort_asked: u32,
-    /// What the meter of the input gives at its next looks, in order, one at each look of the recognizer. Where none is left, a look gives no reading.
+    /// What the meter of the input gives at its next looks, in order, one at each look of the recognizer, or of the meter that is all that is left of one that ended by itself. Where none is left, a
+    /// look gives no reading.
     pub readings: VecDeque<Reading>,
     /// How many times a recognizer was looked at.
     pub looks: u32,
+    /// How many times the meter of a recognizer that ended by itself was looked at.
+    pub watched: u32,
 }
 
 /// The PC, as a provider.
@@ -55,6 +58,8 @@ pub struct Fake {
     pub opened: Mutex<Vec<(u64, Way)>>,
     /// How many recognizers were dropped.
     pub released: Arc<AtomicUsize>,
+    /// How many meters are kept now, each of a recognizer that ended by itself and was handed over (`Recognizer::into_watch`).
+    pub watching: Arc<AtomicUsize>,
     /// How many times the PC was read.
     pub reads: AtomicUsize,
 }
@@ -69,6 +74,7 @@ impl Fake {
             script: Arc::new(Mutex::new(Script::default())),
             opened: Mutex::new(Vec::new()),
             released: Arc::new(AtomicUsize::new(0)),
+            watching: Arc::new(AtomicUsize::new(0)),
             reads: AtomicUsize::new(0),
         })
     }
@@ -87,6 +93,16 @@ impl Fake {
 
     pub fn released(&self) -> usize {
         self.released.load(Ordering::SeqCst)
+    }
+
+    /// How many meters of recognizers that ended by themselves are kept now.
+    pub fn watching(&self) -> usize {
+        self.watching.load(Ordering::SeqCst)
+    }
+
+    /// How many times such a meter was looked at, in all.
+    pub fn watched(&self) -> u32 {
+        self.script().watched
     }
 
     /// The stamp of the capture that was opened last.
@@ -140,7 +156,28 @@ struct Open {
     capture: u64,
     script: Arc<Mutex<Script>>,
     released: Arc<AtomicUsize>,
+    watching: Arc<AtomicUsize>,
     gauge: Option<Endpoint>,
+}
+
+/// What is left of the meter of a recognizer that ended by itself: it gives the script's next reading at each look, and is counted for as long as it is kept.
+struct Watch {
+    script: Arc<Mutex<Script>>,
+    watching: Arc<AtomicUsize>,
+}
+
+impl Gauge for Watch {
+    fn read(&self) -> Reading {
+        let mut script = self.script.lock().expect("the script");
+        script.watched += 1;
+        script.readings.pop_front().unwrap_or(Reading::Unread)
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.watching.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl Recognizer for Open {
@@ -169,6 +206,14 @@ impl Recognizer for Open {
     fn abort(&mut self) {
         self.script.lock().expect("the script").abort_asked += 1;
     }
+
+    /// Its input is closed here, as the system's is, and it is dropped (and counted) at the end of the call: what is kept is its meter, where the input has one.
+    fn into_watch(mut self: Box<Self>) -> Option<Box<dyn Gauge>> {
+        self.abort();
+        self.gauge.take()?;
+        self.watching.fetch_add(1, Ordering::SeqCst);
+        Some(Box::new(Watch { script: self.script.clone(), watching: self.watching.clone() }))
+    }
 }
 
 impl Drop for Open {
@@ -193,7 +238,7 @@ impl Provider for Fake {
         }
         self.opened.lock().expect("the opened").push((capture, way.clone()));
         let gauge = self.has_meter.load(Ordering::SeqCst).then(|| Endpoint { gives: Cell::new(Reading::Unread) });
-        Ok(Box::new(Open { capture, script: self.script.clone(), released: self.released.clone(), gauge }))
+        Ok(Box::new(Open { capture, script: self.script.clone(), released: self.released.clone(), watching: self.watching.clone(), gauge }))
     }
 }
 

@@ -83,6 +83,12 @@ pub trait Recognizer {
     fn finish(&mut self);
     /// Closes at once. What it would still say is no matter.
     fn abort(&mut self);
+    /// The recognizer ended by itself, with words said and nothing asked of it, and the key of the talk may still be down. Its input and its recognition are closed here, and what is handed on is
+    /// the meter of the microphone and nothing else, so that a microphone that goes before the talk is let go of is still seen: the meter takes no sound and opens no stream, and it is the one
+    /// that this recognizer already held, so that nothing is asked of the PC for it. None where there is no meter (or it could not be had): there is then nothing to watch, and the talk is over.
+    fn into_watch(self: Box<Self>) -> Option<Box<dyn Gauge>> {
+        None
+    }
 }
 
 /// What opens a recognizer, and tells what can be opened.

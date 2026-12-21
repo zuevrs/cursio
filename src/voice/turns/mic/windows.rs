@@ -121,6 +121,11 @@ impl Microphone for WindowsInput {
                 continue;
             }
             let id = *id;
+            // A talk that was asked to stop and said its last words by itself before its tail was over has nothing left to be asked: the stop that waits is passed on now, so that a port that goes on
+            // watching its microphone (`Told::Ended`) lets go of it, and does not keep it for the rest of its time.
+            if matches!(heard, Heard::Said(_)) && self.stopping.iter().any(|(stopping, _)| *stopping == id) {
+                self.mic.stop(id);
+            }
             self.let_go(id);
             // A capture that ends because Windows no longer lets the program listen ends as that, and not as a recognizer that failed.
             if matches!(heard, Heard::Failed(_))
