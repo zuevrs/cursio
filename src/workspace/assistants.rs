@@ -414,17 +414,16 @@ impl Workspace {
     /// not said its conversation yet waits for. The one place that says which assistant a Thread is, and for which Project, agent and account.
     pub(super) fn tie_of_pane(&self, pane: PaneId, snapshot: &Snapshot, cx: &gpui_kit::App) -> Option<Of> {
         let session = self.panes.get(&pane)?.terminal.read(cx).session().map(str::to_string);
+        // A conversation that two assistants both say is theirs is the Thread of neither: it is not chosen for the person (`Snapshot::sole_holder_of`).
         let tied = session.and_then(|session| {
-            snapshot.active().find_map(|one| {
-                let binding = one.bindings.iter().find(|binding| binding.is_active() && binding.conversation.as_deref() == Some(session.as_str()))?;
-                Some(Of {
-                    assistant: one.id.clone(),
-                    project: binding.project.clone(),
-                    host: binding.who.host.clone(),
-                    agent: binding.who.agent.clone(),
-                    account: binding.who.account.clone(),
-                    binding: Some(binding.id.clone()),
-                })
+            let (one, binding) = snapshot.sole_holder_of(&session)?;
+            Some(Of {
+                assistant: one.id.clone(),
+                project: binding.project.clone(),
+                host: binding.who.host.clone(),
+                agent: binding.who.agent.clone(),
+                account: binding.who.account.clone(),
+                binding: Some(binding.id.clone()),
             })
         });
         tied.or_else(|| {
@@ -768,9 +767,8 @@ impl Workspace {
         };
         let Some(session) = session else { return };
         let snapshot = self.assistants.store.read();
-        let tie = snapshot.active().find_map(|one| {
-            one.bindings.iter().find(|binding| binding.is_active() && binding.conversation.as_deref() == Some(session.as_str())).map(|binding| (one.clone(), binding.id.clone()))
-        });
+        // Where two assistants both say the conversation is theirs, no tie is ended for the person: it is not told whose it is (`Snapshot::sole_holder_of`).
+        let tie = snapshot.sole_holder_of(&session).map(|(one, binding)| (one.clone(), binding.id.clone()));
         let Some((one, binding)) = tie else { return };
         if let Err(fault) = opening::start_over(&self.assistants.store, &one.id, &binding) {
             self.say_here(fault.to_string(), true, cx);

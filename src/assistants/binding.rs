@@ -369,6 +369,16 @@ impl Snapshot {
         })
     }
 
+    /// The assistant in use that has a tie in use to the conversation `session`, and that tie, where ONE assistant has it. Where two both say it is theirs (a file that was written another way than
+    /// `attach_conversation` allows), it is not told whose Thread it is: neither is chosen for the person, and what asks (the standing words, a hand-over, the end of a tie) is told that there is none.
+    pub fn sole_holder_of(&self, session: &str) -> Option<(&Assistant, &Binding)> {
+        let mut holders = self.active().filter_map(|one| {
+            one.bindings.iter().find(|have| have.is_active() && have.conversation.as_deref() == Some(session)).map(|have| (one, have))
+        });
+        let first = holders.next()?;
+        holders.next().is_none().then_some(first)
+    }
+
     /// The assistant and the binding that the task `task` was given in, one that ended too.
     #[cfg(test)]
     pub fn owner_of_task(&self, task: &str) -> Option<(&Assistant, &Binding)> {

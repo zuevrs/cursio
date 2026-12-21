@@ -589,9 +589,8 @@ impl Workspace {
         let terminal = self.panes.get(&pane).map(|pane| pane.terminal.clone()).ok_or_else(|| tr!("That Thread is not here any more").to_string())?;
         let session = terminal.read(cx).session().map(str::to_string).ok_or_else(|| tr!("This Thread has not begun yet, so nothing can be handed over from it").to_string())?;
         let snapshot = self.delegate.stores.people.read();
-        let tie = snapshot.active().find_map(|one| {
-            one.bindings.iter().find(|binding| binding.is_active() && binding.conversation.as_deref() == Some(session.as_str())).map(|binding| (one.id.clone(), binding.who.clone(), binding.id.clone()))
-        });
+        // A conversation that two assistants both say is theirs is the Thread of neither, so it hands nothing over for either (`Snapshot::sole_holder_of`).
+        let tie = snapshot.sole_holder_of(&session).map(|(one, binding)| (one.id.clone(), binding.who.clone(), binding.id.clone()));
         let (owner, who, binding) = tie.ok_or_else(|| tr!("This Thread is not an assistant's, so it hands nothing over").to_string())?;
         Ok((owner, Caller { host: who.host, agent: who.agent, thread: session, binding: Some(binding) }))
     }
@@ -599,7 +598,7 @@ impl Workspace {
     /// The assistant whose Thread has the conversation `session`, as the records tie it.
     fn delegate_owner_of(&self, session: &str) -> Option<AssistantId> {
         let snapshot = self.delegate.stores.people.read();
-        snapshot.active().find(|one| one.bindings.iter().any(|binding| binding.is_active() && binding.conversation.as_deref() == Some(session))).map(|one| one.id.clone())
+        snapshot.sole_holder_of(session).map(|(one, _)| one.id.clone())
     }
 
     /// The pane that holds the conversation `thread` of an assistant, if one is here.
