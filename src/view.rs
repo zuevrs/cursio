@@ -193,6 +193,18 @@ fn is_a_dead_key(event: &KeyDownEvent) -> bool {
     cfg!(windows) && event.prefer_character_input && !modifiers.control && !modifiers.alt && !modifiers.platform && event.keystroke.key_char.is_some()
 }
 
+/// A key is let go of in a window, wherever the keyboard is there: the program that saw it pressed in a pane that has lost the keyboard since is told of the release, once, and the pane that has the keyboard now is
+/// told of none (`taken_presses`). Heard by the root of a window, before the line of the keyboard hears it, so that a release that comes to a field or to nothing is not lost.
+pub(crate) fn hand_over_release(keystroke: &gpui_kit::Keystroke, window: &Window, cx: &mut App) {
+    taken_presses::hand_over(keystroke, window, cx);
+}
+
+/// A key goes down at the root of a window, before the line of the keyboard hears it. A press that is new (the system does not say that it is held) is no pane's, whatever is written down of an earlier press of the same
+/// key: that one was let go of where this app had no keyboard, so its release never came, and the release of this press is told to no pane that heard the old one (`taken_presses::arrived`).
+pub(crate) fn press_arrived(event: &KeyDownEvent) {
+    taken_presses::arrived(&event.keystroke.key, event.is_held);
+}
+
 /// How far, in rows, the top of what the pane shows is from the top of the
 /// history.
 fn rows_from_top(history: usize, display_offset: usize) -> usize {
@@ -1062,8 +1074,10 @@ impl TerminalView {
 
     /// A key as the program is to read it (`key_down`, with the swap of Control and Command already taken back when the file says so).
     fn key_down_read(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        // The press came to the pane: no binding or wait of the window took it first (`taken_presses`).
-        taken_presses::reached(&event.keystroke.key, cx.entity_id());
+        // The press came to the pane: no binding or wait of the window took it first (`taken_presses`). A repeat of a key that another pane heard is that pane's still: see `press` below. The press is kept as the system
+        // gave it, which is the swap taken back once more, for the release that a change of layout gives the pane (`taken_presses::layout_changed`, which is read by `let_go` as any release is).
+        let given = if swap_keys::on() { swap_keys::keystroke(&event.keystroke) } else { event.keystroke.clone() };
+        let press = taken_presses::reached(&given, &cx.weak_entity(), event.is_held);
         // A press is a key that the program was not told of, until the end of this says that it was: the pane takes keys for itself, the system keeps some and the text has the rest, and the release
         // of a key that none of these told of is no key's to tell (`text_keys`). A repeat says nothing new of the press that it repeats.
         let mode = self.mode(cx);
@@ -1253,6 +1267,12 @@ impl TerminalView {
         }
         let kind = if event.is_held { keys::Event::Repeat } else { keys::Event::Press };
         let told = keys::encode_event(keystroke, mode, self.option_is_alt(keystroke), kind);
+        // The keyboard came here while a key that another pane heard was held, and the key repeats: a program that hears of releases never saw it go down, so it is told of no repeat, and no release is told to it
+        // for the key either. The pane takes the repeat, so that it is not typed as text, and the key stays that pane's, which is told when it is let go of (`taken_presses`).
+        if press == taken_presses::Press::Theirs && told.is_some() && mode.contains(TermMode::REPORT_EVENT_TYPES) {
+            cx.stop_propagation();
+            return;
+        }
         self.remember_press(keystroke, told.is_none(), mode);
         if let Some(bytes) = told {
             self.note_key(keystroke, cx);
@@ -1285,24 +1305,43 @@ impl TerminalView {
     /// A key is let go. Only a program that asked, with the kitty keyboard protocol, is told.
     fn key_up(&mut self, event: &KeyUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
         // A press that a binding ran, that a wait took, that was made in another element or that the system kept (the key of the Quick Terminal, the Tab of Alt-Tab) came to no pane: its release comes to
-        // whatever has the keyboard now, and tells of no key. Nor does the release of a press that came to another pane: the keyboard moved between the two (`taken_presses`).
-        let taken = taken_presses::released(&event.keystroke.key, cx.entity_id());
+        // whatever has the keyboard now, and tells of no key. The release of a press that came to another pane (the keyboard moved between the two) is that pane's: it is told, if it is still there, once,
+        // and this pane tells its program of no key (`taken_presses`).
+        let taken = match taken_presses::released(&event.keystroke.key, cx.entity_id()) {
+            taken_presses::Release::Own => false,
+            taken_presses::Release::Nobody => true,
+            taken_presses::Release::Theirs(owner) => {
+                if let Some(owner) = owner.upgrade() {
+                    owner.update(cx, |owner, cx| owner.let_go(&event.keystroke, false, cx));
+                }
+                true
+            }
+        };
+        if self.let_go(&event.keystroke, taken, cx) {
+            cx.stop_propagation();
+        }
+    }
+
+    /// What the program of this pane is told when `keystroke` is let go, and whether it was told. `taken` says that the release is no key's to tell: the press was taken before it came to a pane, or came to
+    /// another one (`taken_presses`). The pane that heard the press asks itself the rest, wherever the keyboard is by then (`taken_presses::hand_over`), so every way that a program is kept from a release is here.
+    fn let_go(&mut self, keystroke: &gpui_kit::Keystroke, taken: bool, cx: &mut Context<Self>) -> bool {
         // The keys of copy mode are not the program's, a release of one included.
         if self.copy_mode.is_some() {
-            return;
+            return false;
         }
         let mode = self.mode(cx);
         // What went to the text (what AltGr types, an accent, the letter that it made, the space that ended it, a letter of another alphabet) told the program of no key: its release is no key's either,
         // whatever the key says once the layout is done with the press (`text_keys`).
-        let left_to_text = self.text_keys.released(&event.keystroke.key);
-        if !mode.contains(TermMode::REPORT_EVENT_TYPES) || left_to_text || taken || types_with_altgr(&event.keystroke) {
-            return;
+        let left_to_text = self.text_keys.released(&keystroke.key);
+        if !mode.contains(TermMode::REPORT_EVENT_TYPES) || left_to_text || taken || types_with_altgr(keystroke) {
+            return false;
         }
-        let keystroke = if swap_keys::on() { swap_keys::keystroke(&event.keystroke) } else { event.keystroke.clone() };
-        if let Some(bytes) = keys::encode_event(&keystroke, mode, self.option_is_alt(&keystroke), keys::Event::Release) {
-            self.terminal.read(cx).write(bytes);
-            cx.stop_propagation();
-        }
+        let keystroke = if swap_keys::on() { swap_keys::keystroke(keystroke) } else { keystroke.clone() };
+        let Some(bytes) = keys::encode_event(&keystroke, mode, self.option_is_alt(&keystroke), keys::Event::Release) else {
+            return false;
+        };
+        self.terminal.read(cx).write(bytes);
+        true
     }
 
     // ---- the rest of a command ---------------------------------------------
@@ -4398,6 +4437,9 @@ mod windows_release_tests;
 // The same keys when the keyboard moves between the panes before AltGr is let go of: the release is told to no program that never saw the press, and nothing is typed twice, swallowed or left behind.
 #[cfg(all(test, feature = "offscreen"))]
 mod altgr_switch_window_tests;
+// A key that a program saw go down, let go of after the keyboard moved to another pane, to a field or to another window: the release is told to the pane that heard the press, once, and to no other.
+#[cfg(all(test, feature = "offscreen"))]
+mod release_recipient_window_tests;
 // The card that asks before a link opens another program (build186, l1).
 #[cfg(all(test, feature = "offscreen"))]
 mod app_link_window_tests;

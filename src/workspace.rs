@@ -4578,8 +4578,14 @@ impl Render for Workspace {
             .child(update_window::hear_the_clicks())
             // The first listener of the window, for the keys that are held down and let go of: a held Escape goes no further than here, and the table that tells a held key from a second press is kept
             // (`key_repeat.rs`). It is called also when an interceptor has taken the press.
-            .capture_key_down(|event, window, cx| crate::key_repeat::heard(event, window, cx))
+            .capture_key_down(|event, window, cx| {
+                // A key that goes down anew is no pane's until a pane hears it, whatever is written down of an earlier press of the key (`view/taken_presses.rs`).
+                crate::view::press_arrived(event);
+                crate::key_repeat::heard(event, window, cx)
+            })
             .capture_key_up(|event, window, _| crate::key_repeat::released(window, &event.keystroke))
+            // A key that a pane's program saw pressed, let go of after the keyboard left the pane, is let go of to that pane and to no other (`view/taken_presses.rs`).
+            .capture_key_up(|event, window, cx| crate::view::hand_over_release(&event.keystroke, window, cx))
             // A key typed while a float is over the pane that has the keyboard: the float turns see-through over where the person types.
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 this.float_key(cx);

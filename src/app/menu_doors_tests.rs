@@ -159,11 +159,15 @@ fn a_pane_leaves_alt_f4_alt_space_alt_escape_and_control_escape_to_windows_and_w
         assert!(!left_to_the_system(key, &modifiers), "the window of a test is a Mac's: {key}");
     }
     as_a_pc(|| assert!(left_to_the_system("f4", &held(false, true, false, false)), "the answer follows the system the window is on"));
-    // The pane asks before it writes anything: the question is the first thing its key handler does.
+    // The pane asks before it writes anything: nothing in its key handler sends a key, takes the press or leaves the handler before the question. What stands before it only writes down that the press came
+    // (`taken_presses`, `text_keys`).
     let view = include_str!("../view.rs");
     let handler = &view[view.find("fn key_down_read").expect("the pane's key handler")..];
-    let first = handler.lines().skip(1).find(|line| !line.trim_start().starts_with("//")).expect("a line");
-    assert!(first.contains("left_to_the_system("), "the first line of the handler asks the question: {first}");
+    let asks = handler.find("left_to_the_system(").expect("the question");
+    let before: Vec<&str> = handler[..asks].lines().filter(|line| !line.trim_start().starts_with("//")).collect();
+    for acts in ["input(", "input_typed(", "write(", "stop_propagation(", "emit(", "return"] {
+        assert!(!before.iter().any(|line| line.contains(acts)), "the handler does `{acts}` before it asks the question: {before:?}");
+    }
 }
 
 /// Close tab, the menu bar's line with Windows' own key (k8): Ctrl-F4 closes the tab of every Windows program that has tabs, beside Alt-Shift-W, the key that the PC's table has for it; Ctrl-W

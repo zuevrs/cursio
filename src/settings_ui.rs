@@ -6458,8 +6458,15 @@ impl Render for SettingsView {
             // ground is a click on the page, and the keys that follow are the page's. What it points at has taken its own press first.
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| window.focus(&this.focus, cx)))
             // The first listener of the window, for the keys that are held down and let go of (`key_repeat.rs`).
-            .capture_key_down(|event, window, cx| crate::key_repeat::heard(event, window, cx))
+            .capture_key_down(|event, window, cx| {
+                // A key that goes down anew here is no pane's, whatever is written down of an earlier press of the key that was let go of elsewhere (`view/taken_presses.rs`).
+                crate::view::press_arrived(event);
+                crate::key_repeat::heard(event, window, cx)
+            })
             .capture_key_up(|event, window, _| crate::key_repeat::released(window, &event.keystroke))
+            // A key that a pane's program saw pressed, let go of here after the keyboard left the pane for this window, is let go of to that pane and to no other. A key that no pane heard is no pane's,
+            // so what is typed here is told to no program (`view/taken_presses.rs`).
+            .capture_key_up(|event, window, cx| crate::view::hand_over_release(&event.keystroke, window, cx))
             // While a shortcut is recorded every key is for it, and no
             // action of the app takes the key before it is seen.
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
