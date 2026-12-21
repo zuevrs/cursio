@@ -194,8 +194,9 @@ fn place(root: &Path, rel: &str) -> Result<PathBuf, Refusal> {
     if real.starts_with(&top) { Ok(path) } else { Err(Refusal::Outside) }
 }
 
-/// The device and the number of the file that a name leads to now, as the system tells them for that kind of file (`meta` is what the system said of it).
-fn identity_of(meta: &Metadata, path: &Path) -> Option<(u64, u64)> {
+/// The device and the number of the file that a name leads to now, as the system tells them for that kind of file (`meta` is what the system said of it). The viewer asks the same of the file that it
+/// follows, so that it and a save agree on which file it is (`Stamp` in `workspace/card/preview.rs`).
+pub(crate) fn identity_of(meta: &Metadata, path: &Path) -> Option<(u64, u64)> {
     #[cfg(unix)]
     {
         let _ = path;

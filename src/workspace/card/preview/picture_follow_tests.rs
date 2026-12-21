@@ -176,7 +176,7 @@ fn a_picture_that_was_not_written_to_is_drawn_from_what_the_cache_holds_when_it_
 #[test]
 fn a_picture_that_was_written_to_since_it_was_last_noted_is_told_from_one_that_was_not() {
     let (path, other) = (PathBuf::from("/p/a.png"), PathBuf::from("/p/b.png"));
-    let (one, two) = ((10, SystemTime::UNIX_EPOCH + Duration::from_secs(1)), (12, SystemTime::UNIX_EPOCH + Duration::from_secs(2)));
+    let (one, two) = (Stamp { len: 10, modified: SystemTime::UNIX_EPOCH + Duration::from_secs(1), id: None }, Stamp { len: 12, modified: SystemTime::UNIX_EPOCH + Duration::from_secs(2), id: None });
     let mut seen = Seen::default();
     assert!(!seen.note(&path, Some(one)), "a picture that was not noted before is not said to have changed: nothing tells what the cache holds of it");
     assert!(!seen.note(&path, Some(one)), "the size and the time that it had are the picture that it was");

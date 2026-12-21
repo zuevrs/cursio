@@ -933,6 +933,6 @@ impl Workspace {
 #[cfg(all(test, feature = "offscreen"))]
 mod carry_back_tests;
 
-// A text that was put away, whose file another program renamed over with one of the same size and time: the comparison, and the way back.
+// A text that is open or was put away, whose file another program renamed over with one of the same size and time: the next look, the comparison, and the way back.
 #[cfg(all(test, feature = "offscreen"))]
 mod same_size_tests;

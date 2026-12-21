@@ -71,6 +71,8 @@ mod edit_large_tree_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod moved_tests;
 #[cfg(test)]
+mod stamp_tests;
+#[cfg(test)]
 mod text_folding_tests;
 #[cfg(test)]
 mod page_table_tests;
@@ -236,13 +238,52 @@ impl Opened {
 /// to makes it a net: `safety_net`).
 const PREVIEW_EVERY: Duration = Duration::from_secs(2);
 
-/// How big a file was and when it was written: what tells that it is not what was read.
-type Stamp = (u64, std::time::SystemTime);
+/// How big a file was, when it was written and which file it was: what tells that it is not what was read. A write changes the size or the time. A program that puts another file at the name (it writes
+/// beside the file and renames it over, or it copies a file and keeps the time it had) can leave both as they were, and then only the number that the system gives each file tells that it is another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stamp {
+    len: u64,
+    modified: std::time::SystemTime,
+    /// The device and the number of the file (`quick_edit::identity_of`), none where the system gives none. The size and the time alone tell then, as they did before the number was asked.
+    id: Option<(u64, u64)>,
+}
 
-/// The size of a file and the time it was written, or none when it is not there (or cannot be asked).
+impl Stamp {
+    /// What `meta` says of a file, and the number `id` that the system gives it.
+    fn of(meta: &std::fs::Metadata, id: Option<(u64, u64)>) -> Stamp {
+        Stamp { len: meta.len(), modified: meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH), id }
+    }
+
+    /// Whether this stamp, taken now, is of the file that `then` was taken of: the same size and the same time, and the same number where both have one. A number that one of them lacks (a disk that
+    /// numbers nothing, a file that could not be asked for the moment) leaves the size and the time to tell, so a file is never taken for another because a number was missing.
+    fn is_of_the_file_that(&self, then: &Stamp) -> bool {
+        let same_number = match (self.id, then.id) {
+            (Some(ours), Some(theirs)) => ours == theirs,
+            _ => true,
+        };
+        self.has_the_size_and_time_of(then) && same_number
+    }
+
+    /// Whether the size and the time are those of `then`, whichever file has them: a file that was moved keeps both, and the look for it asks no more (`moved`).
+    fn has_the_size_and_time_of(&self, then: &Stamp) -> bool {
+        self.len == then.len && self.modified == then.modified
+    }
+}
+
+/// The size of a file, the time it was written and which file it is, or none when it is not there (or cannot be asked). The number is asked of the system by the name, at each look: one more question
+/// of the same file that is already asked about, and no read of it.
 fn stamp_of(path: &Path) -> Option<Stamp> {
     let meta = std::fs::metadata(path).ok()?;
-    Some((meta.len(), meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH)))
+    Some(Stamp::of(&meta, crate::quick_edit::identity_of(&meta, path)))
+}
+
+/// Whether two looks at a file found the same of it: neither found it, or both did and the later one found the file that the earlier one found (`Stamp::is_of_the_file_that`).
+fn found_alike(now: Option<Stamp>, then: Option<Stamp>) -> bool {
+    match (now, then) {
+        (Some(now), Some(then)) => now.is_of_the_file_that(&then),
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 /// What the next look reads again, when a read of a file that is there (`stamp`) went wrong for the moment: another program had it open (a scan of the disk, a tool that was writing it) or the disk
@@ -252,10 +293,10 @@ fn retry_after(read: &Result<(u64, Shown), String>, stamp: Option<Stamp>, form: 
     (read.is_err() && stamp.is_some()).then_some(form)
 }
 
-/// Whether a look at a file that found `now` of it may leave it as it is: it has the stamp it had when it was read, and that read did not go wrong. A file that could not be read is read again though
-/// it was not written to, since a lock that is lifted writes nothing.
+/// Whether a look at a file that found `now` of it may leave it as it is: it is the file that was read, with the size and the time it had then (`found_alike`), and that read did not go wrong. A file that
+/// could not be read is read again though it was not written to, since a lock that is lifted writes nothing.
 fn is_as_read(now: Option<Stamp>, had: Option<Stamp>, retry: Option<Form>) -> bool {
-    now == had && retry.is_none()
+    found_alike(now, had) && retry.is_none()
 }
 
 /// What a file that is named as a picture is, as the disk says (`picture_on_disk`).
@@ -348,7 +389,7 @@ impl Seen {
         if self.0.len() > MOST_SEEN {
             self.0.remove(0);
         }
-        before.is_some_and(|before| before != now)
+        before.is_some_and(|before| !found_alike(now, before))
     }
 }
 
@@ -827,8 +868,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The file that is looked at is the file as it is now. When an agent, an editor or a script has written to it, or taken it away, since it was
-    /// read (its size or the time it was written is not what it was), it is read again and what shows is what is in it: the place that was scrolled
+    /// The file that is looked at is the file as it is now. When an agent, an editor or a script has written to it, or taken it away, or put another file at its name, since it was
+    /// read (its size or the time it was written is not what it was, or the number that the system gives the file is not: another file can have the size and the time of the first), it is read again and what shows is what is in it: the place that was scrolled
     /// to stays, and so do the lines that were picked while the file still has them, and a table stays a table while the text of a file that may be
     /// a table stays its text (a table that was written over with bytes that are no text is the table again when it is one). The disk is asked about it (one look, out of the way of the window) at most once in `PREVIEW_EVERY` and the file is
     /// read only when it has changed, so nothing is read for every frame; `forced` is for when the folder was heard to change (`card_catch_up`),

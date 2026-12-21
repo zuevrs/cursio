@@ -1,13 +1,14 @@
 //! Where a file that was open went when it was moved (`Workspace::preview_follow`). A move changes neither the size of a file nor the time it was written, so the file that was taken away is
-//! looked for, by the stamp it had, among what git lists as new: the files that are new, renamed or not tracked yet, and inside the folders that git lists in one piece.
+//! looked for, by the size and the time it had, among what git lists as new: the files that are new, renamed or not tracked yet, and inside the folders that git lists in one piece.
 
-use super::{Stamp, stamp_of};
+use super::Stamp;
 use std::path::{Path, PathBuf};
 
 /// The most paths that one look is willing to ask the disk about: a folder of thousands of new files costs a look no more than this.
 const MOST_LOOKED: usize = 2_000;
 
-/// The path of the file that has the stamp `was` among `places` (the new files and folders that git lists, as whole paths): a folder is looked inside. None where no file has it.
+/// The path of the file that has the size and the time of the stamp `was` among `places` (the new files and folders that git lists, as whole paths): a folder is looked inside. None where no file has them.
+/// The number that the system gives a file is not asked: a file that was moved keeps it on one disk and not on another, and a look passes up to `MOST_LOOKED` files.
 pub(super) fn find_moved(places: &[PathBuf], was: Stamp) -> Option<PathBuf> {
     let mut looked = 0;
     for place in places {
@@ -21,12 +22,12 @@ pub(super) fn find_moved(places: &[PathBuf], was: Stamp) -> Option<PathBuf> {
     None
 }
 
-/// The file at `path` if it has the stamp, or the first file under it that does; a link is never followed, so that a loop of folders ends.
+/// The file at `path` if it has the size and the time of the stamp, or the first file under it that does; a link is never followed, so that a loop of folders ends.
 fn look(path: &Path, was: Stamp, looked: &mut usize) -> Option<PathBuf> {
     *looked += 1;
     let meta = std::fs::symlink_metadata(path).ok()?;
     if meta.is_file() {
-        return (stamp_of(path) == Some(was)).then(|| path.to_path_buf());
+        return Stamp::of(&meta, None).has_the_size_and_time_of(&was).then(|| path.to_path_buf());
     }
     if !meta.is_dir() {
         return None;
@@ -44,6 +45,7 @@ fn look(path: &Path, was: Stamp, looked: &mut usize) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::stamp_of;
     use super::*;
     use std::fs;
     use std::time::{Duration, SystemTime};
@@ -83,6 +85,7 @@ mod tests {
         write(&folder.0.join("new/deep/inside/b.txt"), "the words of the file\n", 5);
         fs::remove_file(&before).unwrap();
 
+        // The file at the new place may be another file to the system, with a number of its own (a move to another disk is a copy and a delete): the size and the time are what find it.
         let by_file = [folder.0.join("other.txt"), folder.0.join("new/deep/inside/b.txt")];
         assert_eq!(find_moved(&by_file, was), Some(folder.0.join("new/deep/inside/b.txt")), "the same size and time: it is the file that was moved");
         let by_folder = [folder.0.join("other.txt"), folder.0.join("new/")];
@@ -95,7 +98,7 @@ mod tests {
     #[test]
     fn a_folder_with_more_than_the_most_that_is_looked_at_ends_the_look_and_a_link_is_not_followed() {
         let folder = Folder::new("most");
-        let was = (1, SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_001));
+        let was = Stamp { len: 1, modified: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_001), id: None };
         for ix in 0..(MOST_LOOKED + 50) {
             let path = folder.0.join(format!("many/{ix}.txt"));
             fs::create_dir_all(path.parent().unwrap()).unwrap();
