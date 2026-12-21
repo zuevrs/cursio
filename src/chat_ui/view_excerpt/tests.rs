@@ -71,19 +71,25 @@ fn the_head_of_the_chip_names_the_command_and_its_lines_and_then_the_words() {
 }
 
 #[test]
-fn what_a_press_is_said_to_do_is_one_of_three_things_by_the_record_and_by_what_a_press_has_found() {
+fn what_a_press_is_said_to_do_is_one_of_four_things_by_the_record_and_by_what_a_press_has_found() {
     let path = format!("/tmp/cursio-context/excerpt-{:08x}-0123456789ab.txt", std::process::id());
     assert!(!excerpt::is_lost(&path));
-    let goes = last_line(&path, true);
-    let nowhere = last_line(&path, false);
+    let goes = last_line(&path, Way::Goes);
+    let nowhere = last_line(&path, Way::NoCommand);
+    // Mended to the new fact: a record that is gone used to say what a record with no run says, which is not known of it. It is a fourth thing now and says that its source is unavailable.
+    let unknown = last_line(&path, Way::Unknown);
     assert_eq!(nowhere, tr!(excerpt::NOT_ONE_COMMAND), "words that were taken from no one command have nowhere to go back to");
+    assert_eq!(unknown, tr!(excerpt::SOURCE_UNAVAILABLE), "words that nothing is kept of say so, and not that they came from no command");
     assert_ne!(goes, nowhere);
+    assert_ne!(unknown, nowhere);
+    assert_ne!(unknown, goes);
     assert!(under(&path, &Pill { kind: Kind::Excerpt, label: "make".into(), tip: None }) == kind_under(&Pill { kind: Kind::Excerpt, label: "make".into(), tip: None }));
     // A press found that its lines are not in the Terminal: the chip says so from then on, whatever its record says.
     excerpt::mark_lost(&path);
     assert!(excerpt::is_lost(&path));
-    assert_eq!(last_line(&path, true), tr!(excerpt::NOT_IN_THE_TERMINAL));
-    assert_eq!(last_line(&path, false), tr!(excerpt::NOT_IN_THE_TERMINAL));
+    for way in [Way::Goes, Way::NoCommand, Way::Unknown] {
+        assert_eq!(last_line(&path, way), tr!(excerpt::NOT_IN_THE_TERMINAL), "{way:?}");
+    }
     assert_ne!(under(&path, &Pill { kind: Kind::Excerpt, label: "make".into(), tip: None }), kind_under(&Pill { kind: Kind::Excerpt, label: "make".into(), tip: None }));
 }
 
@@ -102,16 +108,16 @@ fn a_chip_says_what_its_record_says_now_when_the_same_quote_is_taken_again_and_w
     let path = dir.join(format!("excerpt-{:08x}-0123456789ad.txt", std::process::id()));
     std::fs::write(&path, "alpha\nbeta\n").unwrap();
     let said = path.to_str().unwrap();
-    // The record was tidied away with the temporary folder: the chip says its words and that there is nowhere to go.
+    // The record was tidied away with the temporary folder: the chip says its words and that its source is unavailable (and not that it was taken from no command).
     let before = sent_words(said).expect("the words are the quote's whatever the record says");
     assert_eq!(before.label, "alpha");
-    assert!(before.tip.ends_with(last_line(said, false).as_str()), "{}", before.tip);
+    assert!(before.tip.ends_with(last_line(said, Way::Unknown).as_str()), "{}", before.tip);
     // The same words are quoted again from the Terminal, which writes the record again: the chip is called by its command and says where the lines are, with no restart in between.
     excerpt::keep_record(&path, &record(Some(run(Part::Output, 2, 2, Some("seq 1 5"), Some(0))))).unwrap();
     let after = sent_words(said).expect("the words are still the quote's");
     assert_eq!(after.label, "seq 1 5");
     assert!(after.tip.lines().next().is_some_and(|line| line.contains("seq 1 5")), "{}", after.tip);
-    assert!(after.tip.ends_with(last_line(said, true).as_str()), "{}", after.tip);
+    assert!(after.tip.ends_with(last_line(said, Way::Goes).as_str()), "{}", after.tip);
     // What it says is made once: nothing changes while the record stays as it is.
     assert_eq!(sent_words(said).map(|words| words.tip), Some(after.tip));
 }
@@ -123,9 +129,41 @@ fn a_chip_says_that_its_lines_are_gone_only_while_the_last_press_found_them_so()
     let before = under(&path, &pill);
     excerpt::mark_lost(&path);
     assert_ne!(under(&path, &pill), before, "a press found them gone");
-    assert_eq!(last_line(&path, true), tr!(excerpt::NOT_IN_THE_TERMINAL));
+    assert_eq!(last_line(&path, Way::Goes), tr!(excerpt::NOT_IN_THE_TERMINAL));
     // A press that finds them (the Terminal was closed and is open again) puts the chip back as it was, in the small print and in the tip.
     excerpt::clear_lost(&path);
     assert_eq!(under(&path, &pill), before);
-    assert_ne!(last_line(&path, true), tr!(excerpt::NOT_IN_THE_TERMINAL));
+    assert_ne!(last_line(&path, Way::Goes), tr!(excerpt::NOT_IN_THE_TERMINAL));
+}
+
+#[test]
+fn a_chip_whose_record_is_gone_says_that_its_source_is_unavailable_and_one_whose_record_holds_no_run_says_that_it_was_taken_from_no_command() {
+    let dir = crate::testkit::scratch::fresh("view-excerpt-record-states");
+    let words_in = |tag: &str, words: &str| {
+        let file = dir.join(format!("excerpt-{:08x}-0123456789{tag}.txt", std::process::id()));
+        std::fs::write(&file, format!("{words}\n")).unwrap();
+        file
+    };
+    let (gone, loose, bound) = (words_in("e1", "alpha"), words_in("e2", "beta"), words_in("e3", "gamma"));
+    excerpt::keep_record(&loose, &record(None)).unwrap();
+    excerpt::keep_record(&bound, &record(Some(run(Part::Output, 1, 1, Some("make"), Some(0))))).unwrap();
+    let tip = |file: &std::path::Path| sent_words(file.to_str().unwrap()).expect("the words are the quote's").tip;
+    // Nothing kept of where it came from: it is not told that it came from no command, for that is not known.
+    let unknown = tip(&gone);
+    assert!(unknown.ends_with(tr!(excerpt::SOURCE_UNAVAILABLE)), "{unknown}");
+    assert!(!unknown.contains(tr!(excerpt::NOT_ONE_COMMAND)), "{unknown}");
+    // A record that says that the words lay in no run of a command says so, which is so.
+    let none = tip(&loose);
+    assert!(none.ends_with(tr!(excerpt::NOT_ONE_COMMAND)) && !none.contains(tr!(excerpt::SOURCE_UNAVAILABLE)), "{none}");
+    // A record with a run says where a press goes.
+    let goes = tip(&bound);
+    assert!(goes.ends_with(way_words().as_str()), "{goes}");
+    // The chip is called by its words where there is no run to name it by, and the words are the quote's in each.
+    let label = |file: &std::path::Path| sent_words(file.to_str().unwrap()).map(|words| words.label);
+    assert_eq!((label(&gone).as_deref(), label(&loose).as_deref(), label(&bound).as_deref()), (Some("alpha"), Some("beta"), Some("make")));
+    // A record that cannot be read is no record: the chip, which was made from one, is made again and says what it says of one that was never kept.
+    crate::testkit::small::lose_record(bound.to_str().unwrap());
+    std::fs::write(excerpt::record_path(&bound), "not a record").unwrap();
+    let unread = tip(&bound);
+    assert!(unread.ends_with(tr!(excerpt::SOURCE_UNAVAILABLE)), "{unread}");
 }

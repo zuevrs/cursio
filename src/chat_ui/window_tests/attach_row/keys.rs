@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// The window is drawn until a plan that was made after a change of width, and what was asked for after it, have come.
-fn frames(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(in crate::chat_ui::window_tests) fn frames(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     for _ in 0..4 {
         let _ = boxes(cx, handle);
         cx.run_until_parked();
@@ -17,7 +17,7 @@ fn frames(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 }
 
 /// The keyboard comes to the stop called `name`, as Tab brings it, and the window draws.
-fn focus_stop(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, name: &str) {
+pub(in crate::chat_ui::window_tests) fn focus_stop(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, name: &str) {
     cx.update_window(handle, |_, window, cx| {
         let stop = view.read(cx).stop_handle(name, cx);
         window.focus(&stop, cx);
@@ -29,7 +29,7 @@ fn focus_stop(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Ch
 
 /// Where the keyboard is, for a check and for the message of one that fails: `field` for the line to write in, the name of the stop that the last frame draws with the keyboard on it, `not drawn`
 /// where it is on a handle that no frame has, `nowhere` where nothing has it.
-fn keyboard_in(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) -> String {
+pub(in crate::chat_ui::window_tests) fn keyboard_in(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) -> String {
     cx.update_window(handle, |_, window, cx| {
         if view.read(cx).focus.is_focused(window) {
             "field".to_string()
@@ -59,7 +59,7 @@ fn draft_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Chat
 }
 
 /// Enter is a key down and a key up on what has the keyboard (GPUI takes the two for a click).
-fn enter(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(in crate::chat_ui::window_tests) fn enter(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.update_window(handle, |_, window, cx| window.press("enter", cx)).unwrap();
     cx.run_until_parked();
     frames(cx, handle);

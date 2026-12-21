@@ -9,7 +9,7 @@ use crate::chat_ui::attach_row::{Kind, Strip, more_width};
 use gpui_kit::MouseButton;
 
 // Where the keyboard is when the row changes under it, and after a picture of the list is chosen.
-mod keys;
+pub(super) mod keys;
 
 fn a_picture(name: &str) -> PathBuf {
     let path = a_file(name);
@@ -35,7 +35,7 @@ fn paths_of(files: &[PathBuf]) -> Vec<String> {
 }
 
 /// The frame as the window has it once the row has measured itself (the first frame plans from a guess, the second from the width that was drawn).
-fn settled(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
+pub(super) fn settled(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
     let _ = boxes(cx, handle);
     boxes(cx, handle)
 }
@@ -58,7 +58,7 @@ fn file_box(found: &Boxes, n: usize) -> (f32, f32, f32, f32) {
 }
 
 /// The count that a chip says in a frame, from the name that a script knows its words by (`chat-file-more-words-more-4`); none where the chip is not drawn.
-fn chip_says(found: &Boxes, chip: &str) -> Option<usize> {
+pub(super) fn chip_says(found: &Boxes, chip: &str) -> Option<usize> {
     let words = format!("{chip}-words-more-");
     found.keys().find_map(|name| name.strip_prefix(&words).and_then(|count| count.parse().ok()))
 }
@@ -81,7 +81,7 @@ fn field_with(cx: &mut TestAppContext, pictures: usize, cards: usize) -> (Window
     (guard, handle, view, files)
 }
 
-fn attached(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) -> Vec<String> {
+pub(super) fn attached(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) -> Vec<String> {
     cx.update_window(handle, |_, _, cx| view.read(cx).attached()).unwrap()
 }
 

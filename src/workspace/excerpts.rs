@@ -13,10 +13,13 @@ impl Workspace {
     /// a full-screen program in the Terminal only hides them until it ends, and a Terminal that let go of its older lines while it was out of sight has them back when it is shown. The words of the
     /// quote are the quote's whatever the Terminal does.
     pub(super) fn open_excerpt_source(&mut self, from: PaneId, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // Where nothing is kept of where the words came from (the record is gone) or the words are gone, it is not known whether they were taken from one command, and that is not said; no chip is marked either,
+        // for nothing is known of the lines.
         let (Some(record), Some(words)) = (excerpt::record_of(path), excerpt::words_of_file(path)) else {
-            self.say_for(from, tr!(excerpt::NOT_ONE_COMMAND).to_string(), true, TROUBLED, cx);
+            self.say_for(from, tr!(excerpt::SOURCE_UNAVAILABLE).to_string(), true, TROUBLED, cx);
             return;
         };
+        // The record says that they were taken from no one command, which is so.
         if record.run.is_none() {
             self.say_for(from, tr!(excerpt::NOT_ONE_COMMAND).to_string(), true, TROUBLED, cx);
             return;

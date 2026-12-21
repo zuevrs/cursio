@@ -7,7 +7,9 @@
 //!
 //! When it is rested on, the chip says where the words were taken from and their first lines. A press on it (or Return where the keyboard is on it), in the field and in a message that was sent,
 //! asks the window to show the lines in the Terminal they came from (`ChatEvent::ExcerptSource`, `Workspace::open_excerpt_source`); the window shows them only where that pane still has the same
-//! command and the same lines, and otherwise says why not, here, and the chip says so until a press finds them again (`excerpt::mark_lost`, `excerpt::clear_lost`). The words are the quote's however the pane changes.
+//! command and the same lines, and otherwise says why not, here, and the chip says so until a press finds them again (`excerpt::mark_lost`, `excerpt::clear_lost`) or the same lines are selected and
+//! quoted again with a run to go back to, which clears the mark of that quote and of no other (`excerpt::keep_record`). The words are the quote's however the pane changes. Where nothing is kept of where
+//! they came from (the record is gone) the chip says that its source is unavailable, and not that they were taken from no command (`Way`).
 //!
 //! What is decided here (what the chip is called and says) is a plain function with a test; the drawing is `ChatView::excerpt_chip`.
 
@@ -30,13 +32,34 @@ pub(super) struct Words {
     pub(super) tip: String,
 }
 
+/// Where a press on a chip can go, by what its record says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Way {
+    /// The record has a command and its lines, so a press can go back to them.
+    Goes,
+    /// The record says that the words were not taken from one command that the shell marked, so there is nowhere to go back to.
+    NoCommand,
+    /// Nothing is kept of where the words came from (the record is gone or cannot be read): whether they were taken from one command is not known, and is not said.
+    Unknown,
+}
+
+impl Way {
+    fn of(record: Option<&Record>) -> Way {
+        match record {
+            Some(record) if record.run.is_some() => Way::Goes,
+            Some(_) => Way::NoCommand,
+            None => Way::Unknown,
+        }
+    }
+}
+
 /// What of a quote does not change while the chip is shown, read once from its file and its record, and made again where its record is written again.
 struct Known {
     label: String,
     /// Where the words were taken from and their first lines: what the chip says before the line that tells what a press does.
     head: String,
-    /// The record has a command and its lines, so a press can go back to them.
-    goes: bool,
+    /// Where a press goes, by the record.
+    way: Way,
     /// The record that all of this was made from: a quote that is taken again writes its record again (`excerpt::keep_record`), and the chip says what the record says now.
     record: Option<Record>,
 }
@@ -107,13 +130,14 @@ fn way_words() -> String {
 }
 
 /// The last line of the chip's tip, which is the one thing about it that changes: where a press goes, or why it does not.
-fn last_line(path: &str, goes: bool) -> String {
+fn last_line(path: &str, way: Way) -> String {
     if excerpt::is_lost(path) {
-        tr!(excerpt::NOT_IN_THE_TERMINAL).to_string()
-    } else if goes {
-        way_words()
-    } else {
-        tr!(excerpt::NOT_ONE_COMMAND).to_string()
+        return tr!(excerpt::NOT_IN_THE_TERMINAL).to_string();
+    }
+    match way {
+        Way::Goes => way_words(),
+        Way::NoCommand => tr!(excerpt::NOT_ONE_COMMAND).to_string(),
+        Way::Unknown => tr!(excerpt::SOURCE_UNAVAILABLE).to_string(),
     }
 }
 
@@ -128,7 +152,7 @@ pub(super) fn sent_words(path: &str) -> Option<Words> {
             let made = Rc::new(Known {
                 label: excerpt::label_of(record.as_ref(), &words),
                 head: head_of(record.as_ref(), &words),
-                goes: record.as_ref().is_some_and(|record| record.run.is_some()),
+                way: Way::of(record.as_ref()),
                 record,
             });
             KNOWN.with(|known| {
@@ -141,7 +165,7 @@ pub(super) fn sent_words(path: &str) -> Option<Words> {
             made
         }
     };
-    Some(Words { label: known.label.clone(), tip: format!("{}\n\n{}", known.head, last_line(path, known.goes)) })
+    Some(Words { label: known.label.clone(), tip: format!("{}\n\n{}", known.head, last_line(path, known.way)) })
 }
 
 /// The small print under the name of the chip: the kind, or that the lines are not in the Terminal any more.

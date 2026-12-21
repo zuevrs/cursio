@@ -20,6 +20,12 @@ pub fn log_of(told: Vec<chat::Event>) -> chat::ChatLog {
     log
 }
 
+/// The record of the Terminal quote whose words are in the file `path` goes as the system tidies the temporary folder: the file, and what the window knows of it.
+pub fn lose_record(path: &str) {
+    let _ = std::fs::remove_file(crate::excerpt::record_path(Path::new(path)));
+    crate::excerpt::forget(path);
+}
+
 /// A name that is no text: not valid UTF-8 on a Unix, and on Windows an unpaired half of a pair.
 pub fn not_text() -> std::ffi::OsString {
     #[cfg(windows)]

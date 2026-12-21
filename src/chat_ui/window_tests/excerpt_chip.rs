@@ -1,11 +1,19 @@
 //! The chip of words that were selected in a Terminal, in the field of a Thread: ONE chip for each quote, holding the selected words and nothing else; a second quote is a second chip, after
 //! the files that are there; the same quote twice is one; a chip is taken off and put back alone; a draft that comes back from the disk has the chips as files and calls them again by their
-//! files; and a Thread that cannot read a file of this computer takes none. What the rules under the chip are is `view_excerpt/tests.rs`, and how a quote comes from the Terminal is
-//! `terminal/excerpt/tests.rs` and `workspace::excerpt_window_tests`.
+//! files; and a Thread that cannot read a file of this computer takes none. A quote that a narrow row has no room for stays one press or Enter away, in the list that `More` opens. What the rules
+//! under the chip are is `view_excerpt/tests.rs`, and how a quote comes from the Terminal is `terminal/excerpt/tests.rs` and `workspace::excerpt_window_tests`.
+use super::attach_row::keys::{enter, focus_stop, frames, keyboard_in};
+use super::attach_row::{attached, chip_says, settled};
+use super::edit_and_revert::drawn_at;
+use super::message_time::{Boxes, at, middle, size_to};
+use super::small_hands::press;
 use super::*;
+use crate::chat_ui::attach_row::Strip;
 use crate::cmdblocks::Part;
+use crate::config::ThreadWidth;
 use crate::excerpt::{self, Capture, Record, Run};
 use crate::scrollsave::{self, ChatDraft};
+use gpui_kit::MouseButton;
 
 /// A quote of `words` taken from the output of `command`, which began at `started`, in the pane of a Project that no Thread of these tests works in.
 fn quote(words: &str, command: &str, started: u64) -> Capture {
@@ -13,8 +21,74 @@ fn quote(words: &str, command: &str, started: u64) -> Capture {
     Capture::new(words, Record { pane: 7, run: Some(run), project: Some("/projects/secret-app".to_string()), at: started }).expect("words to quote")
 }
 
+/// A quote of `words` that lay in no run of a command (the selection began in a prompt, or ran over two commands, or the shell marks nothing): the words are kept, and there is nowhere to go back to.
+fn loose(words: &str) -> Capture {
+    Capture::new(words, Record { pane: 7, run: None, project: Some("/projects/secret-app".to_string()), at: 1 }).expect("words to quote")
+}
+
+/// The quotes that the Thread asked the window to show the lines of, by their files, in the order it asked.
+fn excerpts_asked_for(cx: &mut TestAppContext, view: &Entity<ChatView>) -> std::rc::Rc<std::cell::RefCell<Vec<String>>> {
+    let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let heard = asked.clone();
+    cx.update(|cx| {
+        cx.subscribe(view, move |_, event: &ChatEvent, _| {
+            if let ChatEvent::ExcerptSource(path) = event {
+                heard.borrow_mut().push(path.clone());
+            }
+        })
+        .detach()
+    });
+    asked
+}
+
+/// The places, among the four files of the test, of the ones that a frame leaves out of the row: a file is drawn as `chat-file-{n}` and a quote as `chat-excerpt-{n}`.
+fn left_out(found: &Boxes) -> Vec<usize> {
+    (0..4).filter(|n| !found.contains_key(&format!("chat-file-{n}")) && !found.contains_key(&format!("chat-excerpt-{n}"))).collect()
+}
+
+/// What a hand does to reach a file that the row left out: a press on the chip `More`, and a press on the line of that file in the list that opens.
+fn reach_by_press(cx: &mut TestAppContext, handle: AnyWindowHandle, place: usize) {
+    let found = settled(cx, handle);
+    let (x, y) = middle(at(&found, "chat-file-more"));
+    press(cx, handle, x, y, MouseButton::Left, 1);
+    let list = settled(cx, handle);
+    let (line_x, line_y) = middle(at(&list, &format!("chat-file-list-{place}")));
+    press(cx, handle, line_x, line_y, MouseButton::Left, 1);
+    frames(cx, handle);
+}
+
+/// What the keyboard does to reach it: Enter on the chip, Down to the line of that file, and Enter on the line.
+fn reach_by_key(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, place: usize) {
+    focus_stop(cx, handle, view, "chat-file-more");
+    enter(cx, handle);
+    for _ in 0..=place {
+        cx.simulate_keystrokes(handle, "down");
+    }
+    cx.run_until_parked();
+    assert_eq!(keyboard_in(cx, handle, view), format!("chat-file-list-{place}"), "the line of the file has the keyboard");
+    enter(cx, handle);
+}
+
+/// The last of the four files, a quote that the row has left out, is reached from the list that `More` opens: by a press, with the keyboard in the line to write in, and by the keyboard, from the chip.
+/// Each asks the window once, for the lines of that quote and no other, and the list goes: the keyboard is in the line to write in after the press and on the chip after the keys, where it was.
+fn the_last_quote_is_reached(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, asked: &std::rc::Rc<std::cell::RefCell<Vec<String>>>, last: &str) {
+    asked.borrow_mut().clear();
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| window.focus(&view.focus.clone(), cx))).unwrap();
+    frames(cx, handle);
+    reach_by_press(cx, handle, 3);
+    assert_eq!(*asked.borrow(), [last.to_string()], "a press on the line of the last quote asks for its lines, and for no other's");
+    assert!(!settled(cx, handle).keys().any(|name| name.starts_with("chat-file-list")), "the list is put away");
+    assert_eq!(keyboard_in(cx, handle, view), "field", "the keyboard is in the line to write in, where it was");
+    // The list is opened a second time, and the line is still there.
+    reach_by_key(cx, handle, view, 3);
+    assert_eq!(*asked.borrow(), [last.to_string(), last.to_string()], "Enter on the line asks for the same lines");
+    assert!(!settled(cx, handle).keys().any(|name| name.starts_with("chat-file-list")), "the list is put away");
+    assert_eq!(keyboard_in(cx, handle, view), "chat-file-more", "the keyboard is on the chip that opened the list");
+}
+
 #[gpui_kit::test]
 fn a_quote_is_one_chip_that_holds_the_selected_words_and_the_next_is_another_after_the_files_that_are_there(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("excerpt-more-list");
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
     forget_told();
     let plain = a_file("excerpt-notes.txt");
@@ -44,11 +118,60 @@ fn a_quote_is_one_chip_that_holds_the_selected_words_and_the_next_is_another_aft
         let again = quote("alpha\nbeta", "seq 1 2", 13_000);
         assert!(view.update(cx, |view, cx| view.add_excerpt(&again, cx)));
         assert_eq!(view.read(cx).attached().len(), 4);
-        let drawn = frames_of(window, cx);
+        // Mended to the new fact: the files go along in ONE row (`attach_row`), and in the normal column the four cards (the file and three quotes) no longer stand side by side. What the row has no room
+        // for is counted by `More N`, which opens the complete list, so in any width no file is lost from the row: each is drawn or counted.
+        let compact = drawn_at(window, cx, 860.0);
+        let standing = (0..4).filter(|at| compact.contains_key(&format!("chat-file-{at}")) || compact.contains_key(&format!("chat-excerpt-{at}"))).count();
+        let counted: usize = compact.keys().find_map(|name| name.strip_prefix("chat-file-more-words-more-")).and_then(|count| count.parse().ok()).unwrap_or(0);
+        assert_eq!(standing + counted, 4, "{:?}", compact.keys().collect::<Vec<_>>());
+        // A pane of the Wide step has the room for all four, and then each quote is a chip of its own, drawn, as it was held before.
+        view.update(cx, |view, cx| view.set_column_look(ThreadWidth::Wide, false, cx));
+        let drawn = drawn_at(window, cx, 1100.0);
         assert!(drawn.contains_key("chat-excerpt-1") && drawn.contains_key("chat-excerpt-2") && drawn.contains_key("chat-excerpt-3"), "{:?}", drawn.keys().collect::<Vec<_>>());
         assert!(!drawn.contains_key("chat-excerpt-0"), "the plain file has a card of its own");
+        view.update(cx, |view, cx| view.set_column_look(ThreadWidth::Normal, false, cx));
     })
     .unwrap();
+    // What `More N` counts is still within reach. The complete list that the chip opens has a line for each file, and the line of a quote asks the window for the lines it was taken from, as its chip does:
+    // by a press and by the keyboard, at the width of the compact row above, in a narrow pane that leaves out more, and after the draft has come back from the disk.
+    let paths = attached(cx, handle, &view);
+    // The last quote has the words and the command of the first, and was printed by another run: its source is its own run's, and no other file is it.
+    let started = |path: &str| excerpt::record_of(path).and_then(|record| record.run).map(|run| run.started);
+    assert_eq!((started(&paths[1]), started(&paths[3])), (Some(11_000), Some(13_000)));
+    let asked = excerpts_asked_for(cx, &view);
+    size_to(cx, handle, 860.0, 760.0);
+    let found = settled(cx, handle);
+    assert_eq!(chip_says(&found, "chat-file-more").unwrap_or(0), left_out(&found).len(), "the chip counts what the row leaves out: {:?}", found.keys().collect::<Vec<_>>());
+    // Where the compact row leaves the last quote out, it is behind `More`. Where it has room for it, its chip is drawn and a press on that is what the other tests do.
+    if left_out(&found).contains(&3) {
+        the_last_quote_is_reached(cx, handle, &view, &asked, &paths[3]);
+    }
+    // A narrow pane has room for the first card and leaves the quotes out.
+    size_to(cx, handle, 380.0, 760.0);
+    let found = settled(cx, handle);
+    assert!(left_out(&found).contains(&3) && chip_says(&found, "chat-file-more").is_some(), "the narrow row leaves the last quote out and counts it: {:?}", found.keys().collect::<Vec<_>>());
+    the_last_quote_is_reached(cx, handle, &view, &asked, &paths[3]);
+    assert_eq!(attached(cx, handle, &view), paths, "nothing was taken off");
+    // The window comes up again with the draft that was kept: the chips come back from their files, the narrow row leaves the last quote out and counts it, the line of the list is called by what
+    // the chip of that quote says and not by the name of its file, and the line is reached as before.
+    cx.update_window(handle, |_, window, cx| {
+        let keys = view.read(cx).current_draft_keys(cx);
+        scrollsave::write_chat_draft_in(drafts.path(), &keys, &ChatDraft { text: "why does this fail".into(), files: paths.clone(), ..Default::default() }).unwrap();
+        view.update(cx, |view, _| {
+            view.files.clear();
+            view.draft_edited = false;
+            view.draft_keys.clear();
+        });
+        view.update(cx, |view, cx| view.draft_restore(window, cx));
+    })
+    .unwrap();
+    assert_eq!(attached(cx, handle, &view), paths, "the draft comes back with every quote");
+    let found = settled(cx, handle);
+    assert!(left_out(&found).contains(&3) && chip_says(&found, "chat-file-more").is_some(), "the last quote is behind the chip again: {:?}", found.keys().collect::<Vec<_>>());
+    let lines = cx.update_window(handle, |_, _, cx| view.read(cx).attach_entries(Strip::draft(), cx)).unwrap();
+    assert_eq!(lines.len(), 4);
+    assert_eq!(Some(lines[3].label.name.clone()), view_excerpt::sent_words(&paths[3]).map(|words| words.label), "the line of a quote that came back is called by what its chip says");
+    the_last_quote_is_reached(cx, handle, &view, &asked, &paths[3]);
 }
 
 #[gpui_kit::test]
@@ -217,6 +340,98 @@ fn the_same_words_quoted_again_are_the_chip_again_where_the_card_of_their_gone_f
         assert_eq!(view.read(cx).draft_now(cx).files, paths, "and the draft that the next window reads has the same three");
         // The same words once more are the same chip.
         assert!(view.update(cx, |view, cx| view.add_excerpt(&second, cx)));
+        assert_eq!(view.read(cx).attached(), paths);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_quote_taken_again_with_a_run_stops_saying_its_lines_are_gone_and_no_other_chip_and_no_quote_without_a_run_changes_what_a_press_left(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        // A fresh selection: two quotes of runs of commands and one of words that lay in no run. None says that its lines are gone: only a press that found them so does.
+        let (first, second, third) = (quote("alpha", "seq 1 2", 311_000), quote("beta", "make", 312_000), loose("gamma"));
+        for made in [&first, &second, &third] {
+            assert!(view.update(cx, |view, cx| view.add_excerpt(made, cx)));
+        }
+        let paths = view.read(cx).attached();
+        assert_eq!(paths.len(), 3);
+        assert!(paths.iter().all(|path| !excerpt::is_lost(path)));
+        let tip = |path: &str| view_excerpt::sent_words(path).expect("the words of a quote").tip;
+        let fresh: Vec<String> = paths.iter().map(|path| tip(path)).collect();
+        // A press found the lines of the first two gone (their Terminal was out of sight): both chips say so.
+        excerpt::mark_lost(&paths[0]);
+        excerpt::mark_lost(&paths[1]);
+        assert!(tip(&paths[0]) != fresh[0] && tip(&paths[1]) != fresh[1]);
+        // The person selects the lines of the first again and quotes them: its mark goes, it is the chip that it was and no new chip, and the other is left as the press left it.
+        assert!(view.update(cx, |view, cx| view.add_excerpt(&first, cx)));
+        assert_eq!(view.read(cx).attached(), paths);
+        assert!(!excerpt::is_lost(&paths[0]) && excerpt::is_lost(&paths[1]));
+        assert_eq!(tip(&paths[0]), fresh[0]);
+        // The same words taken from no run have no lines to go back to: they are kept as a chip of their own, with their words, and no mark is taken from any other chip.
+        excerpt::mark_lost(&paths[0]);
+        assert!(view.update(cx, |view, cx| view.add_excerpt(&loose("alpha"), cx)));
+        let kept = view.read(cx).attached();
+        assert_eq!(kept.len(), 4, "{kept:?}");
+        assert_eq!(&kept[..3], &paths[..]);
+        assert_eq!(std::fs::read_to_string(&kept[3]).unwrap(), "alpha\n");
+        assert!(excerpt::is_lost(&paths[0]) && excerpt::is_lost(&paths[1]) && !excerpt::is_lost(&kept[3]));
+        for path in &kept {
+            excerpt::clear_lost(path);
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn after_a_restart_each_quote_has_its_own_source_and_one_whose_record_is_gone_says_so_until_it_is_taken_again(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("excerpt-restart-source");
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let (first, second, third) = (quote("alpha", "seq 1 2", 321_000), quote("beta", "make", 322_000), loose("delta"));
+        for made in [&first, &second, &third] {
+            assert!(view.update(cx, |view, cx| view.add_excerpt(made, cx)));
+        }
+        let paths = view.read(cx).attached();
+        assert_eq!(paths.len(), 3);
+        let tip = |path: &str| view_excerpt::sent_words(path).expect("the words of a quote").tip;
+        let fresh: Vec<String> = paths.iter().map(|path| tip(path)).collect();
+        // The window comes up again with the draft that was kept: the chips come back from their files, each saying what it said, and a record that was kept for each is read again.
+        let keys = view.read(cx).current_draft_keys(cx);
+        scrollsave::write_chat_draft_in(drafts.path(), &keys, &ChatDraft { text: "why does this fail".into(), files: paths.clone(), ..Default::default() }).unwrap();
+        view.update(cx, |view, _| {
+            view.files.clear();
+            view.draft_edited = false;
+            view.draft_keys.clear();
+        });
+        view.update(cx, |view, cx| view.draft_restore(window, cx));
+        assert_eq!(view.read(cx).attached(), paths);
+        let restored: Vec<String> = paths.iter().map(|path| tip(path)).collect();
+        assert_eq!(restored, fresh, "no chip is another for the restart");
+        // A press after the restart finds the lines of the second gone, and selecting them again clears that mark and no other.
+        excerpt::mark_lost(&paths[1]);
+        assert_ne!(tip(&paths[1]), fresh[1]);
+        assert!(view.update(cx, |view, cx| view.add_excerpt(&second, cx)));
+        assert_eq!(tip(&paths[1]), fresh[1]);
+        assert_eq!(view.read(cx).attached(), paths);
+        // The record of the first goes with the temporary folder: its chip is called by its words and says that its source is unavailable, which is all that is known; it does not say that it was
+        // taken from no command. The chip of the words that lay in no run still says that, for its record says so.
+        crate::testkit::small::lose_record(&paths[0]);
+        let unknown = tip(&paths[0]);
+        assert!(unknown.ends_with(tr!(excerpt::SOURCE_UNAVAILABLE)) && !unknown.contains(tr!(excerpt::NOT_ONE_COMMAND)), "{unknown}");
+        assert_eq!(view_excerpt::sent_words(&paths[0]).map(|words| words.label).as_deref(), Some("alpha"));
+        assert!(tip(&paths[2]).ends_with(tr!(excerpt::NOT_ONE_COMMAND)), "{}", tip(&paths[2]));
+        assert_eq!(view.read(cx).attached(), paths, "the words stay in the draft whatever is kept of where they came from");
+        // The same lines selected and quoted again write the record again: the chip is what it was.
+        assert!(view.update(cx, |view, cx| view.add_excerpt(&first, cx)));
+        assert_eq!(tip(&paths[0]), fresh[0]);
+        assert_eq!(view_excerpt::sent_words(&paths[0]).map(|words| words.label).as_deref(), Some("seq 1 2"));
         assert_eq!(view.read(cx).attached(), paths);
     })
     .unwrap();

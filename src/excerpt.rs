@@ -16,8 +16,11 @@ use std::path::{Path, PathBuf};
 /// The word that begins the name of the file of a quote (`excerpt-3fa2b1c4-0123456789ab.txt`): what a kept file is the chip of is told by it (`chat_ui::context::kind_of_file`).
 pub const WORD: &str = "excerpt";
 
-/// What a quote says where it has no way back to the Terminal because it was not taken from one command that the shell marked.
+/// What a quote says where its record says that it has no way back to the Terminal, because it was not taken from one command that the shell marked.
 pub const NOT_ONE_COMMAND: &str = tr_const!("It was not taken from one command, so there is nowhere to go back to");
+
+/// What a quote says where nothing is kept of where it came from (its record is gone, or cannot be read): whether it was taken from one command is not known, so that is not said.
+pub const SOURCE_UNAVAILABLE: &str = tr_const!("Source unavailable");
 
 /// What it says where the lines of its command are not in the Terminal any more.
 pub const NOT_IN_THE_TERMINAL: &str = tr_const!("Its lines are no longer in the Terminal, so there is nowhere to go");
@@ -297,7 +300,13 @@ pub fn keep_record(path: &Path, record: &Record) -> std::io::Result<()> {
 fn keep_record_in(dir: &Path, path: &Path, record: &Record) -> std::io::Result<()> {
     crate::atomic_file::private_folder(dir)?;
     crate::atomic_file::write_quick(&record_path_in(dir, path), record.to_json().as_bytes(), crate::atomic_file::PRIVATE)?;
-    forget(path.to_str().unwrap_or_default());
+    let name = path.to_str().unwrap_or_default();
+    forget(name);
+    // The same lines selected and quoted again with a run to go back to are in the Terminal just now: what a press found of them before (`mark_lost`) is not said of this quote any more, and of no other.
+    // A selection that lay in no run has nothing to be found by, so it leaves every mark as it was.
+    if record.run.is_some() {
+        clear_lost(name);
+    }
     Ok(())
 }
 
@@ -306,15 +315,15 @@ thread_local! {
     static KNOWN: std::cell::RefCell<HashMap<String, Option<Record>>> = Default::default();
 }
 
-/// What is known of the record of `path` is let go of: it was written again.
-fn forget(path: &str) {
+/// What is known of the record of `path` is let go of: it was written again (or, for a test, the system tidied the file away).
+pub(crate) fn forget(path: &str) {
     KNOWN.with(|known| {
         known.borrow_mut().remove(path);
     });
 }
 
 /// The record of a quote that was kept for a message, read once. None where there is none (it was never written, or the temporary folder was cleared of it) or it is not one of this program's:
-/// the chip then says its words and nothing of where they came from, and a press on it says that there is nowhere to go.
+/// the chip then says its words and nothing of where they came from, and a press on it says that its source is unavailable (`SOURCE_UNAVAILABLE`), not that it was taken from no command.
 pub fn record_of(path: &str) -> Option<Record> {
     if let Some(known) = KNOWN.with(|known| known.borrow().get(path).cloned()) {
         return known;
@@ -331,12 +340,13 @@ pub fn record_of(path: &str) -> Option<Record> {
 }
 
 thread_local! {
-    /// The quotes (by their files) that were pressed when the lines they were taken from were not in the pane any more: their chips say so until a press finds the lines again (`clear_lost`).
+    /// The quotes (by their files) that were pressed when the lines they were taken from were not in the pane any more: their chips say so until a press finds the lines again (`clear_lost`), or
+    /// the same lines are quoted again with a run to go back to (`keep_record`). They are the process's own: a restart brings the chips of a draft back unmarked, and a press finds out again.
     static LOST: std::cell::RefCell<std::collections::HashSet<String>> = Default::default();
 }
 
 /// A press on the chip of `path` found that its lines are not in the pane any more (they were drawn over, the history let go of them, the screen was cleared, the tab of the Terminal was closed).
-/// The chip says so from then on, until a press finds the lines again (`clear_lost`), and keeps the words as they were selected.
+/// The chip says so from then on, until a press finds the lines again (`clear_lost`) or the same lines are selected and quoted again with a run to go back to (`keep_record`), and keeps the words as they were selected.
 pub fn mark_lost(path: &str) {
     LOST.with(|lost| {
         let mut lost = lost.borrow_mut();
@@ -353,7 +363,8 @@ pub fn is_lost(path: &str) -> bool {
 }
 
 /// A press on the chip of `path` found its lines in the pane after all: the chip does not go on saying that they are gone. A Terminal that was closed and is open again (a tab that comes back
-/// with its programs, `Reopen Closed Tab`) is the case: the press that found its tab closed marked the chip, and only a press that finds the lines can take that mark away.
+/// with its programs, `Reopen Closed Tab`) is the case: the press that found its tab closed marked the chip, and only a press that finds the lines, or the same lines quoted again with a run to go
+/// back to (`keep_record`), can take that mark away.
 pub fn clear_lost(path: &str) {
     LOST.with(|lost| {
         lost.borrow_mut().remove(path);

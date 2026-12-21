@@ -497,7 +497,8 @@ impl ChatView {
                 all_pictures[place].clone().or_else(|| all_pastes[place].clone()).or_else(|| match drafted(place) {
                     // A card of a file that is not there is called by what it was where its name is a number (`draft_missing`).
                     Some(file) if self.is_missing(&file.path) => context::kind_of_file(&file.path, &context_dir()).map(|kind| kind.title().to_string()),
-                    Some(file) => file.pill.as_ref().map(|pill| pill.label.clone()),
+                    // A quote that came back from the disk has no pill: it is called by what its chip says of it, and not by the name of its file.
+                    Some(file) => file.pill.as_ref().map(|pill| pill.label.clone()).or_else(|| view_excerpt::is_excerpt(&file.path).then(|| view_excerpt::sent_words(&file.path)).flatten().map(|words| words.label)),
                     None => context::kind_of_file(all[place], &context_dir()).map(|kind| kind.title().to_string()),
                 })
             })
@@ -647,7 +648,8 @@ impl ChatView {
 
     /// One line of the list: the glyph of the file, its name and the folder that tells it from another of the same name, what it weighs, and at its end the buttons of the row's kind: for the
     /// field and the box that edits, a pencil on a picture and an x on each file; none for a message that was sent. The line is a stop of the Tab key, and a picture's line (and a pasted
-    /// text's) is a press: it shows the picture in the viewer, as a double press on a thumbnail does, and a text in the field again.
+    /// text's) is a press: it shows the picture in the viewer, as a double press on a thumbnail does, and a text in the field again. The line of a quote of a Terminal is a press as its chip
+    /// is: the window is asked for the lines it was taken from, so a quote that the row had no room for is no further away than one that it drew.
     fn attach_list_row(&self, strip: Strip, entry: Entry, view: &WeakEntity<ChatView>, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let dim = dim(theme);
@@ -655,9 +657,13 @@ impl ChatView {
         let name = format!("{prefix}-{}", entry.at);
         // What a press acts on is the file's own place, which is not the line's where a picture of the field stands in its words.
         let at = entry.file;
+        // The box that edits a message has no press on the chip of a quote, so its list has none on the line.
+        let quote = strip.kind != Kind::Edit && view_excerpt::is_excerpt(&entry.path);
         let tip = match (entry.picture, entry.pasted) {
             (true, _) => tr!("Look at the picture").to_string(),
             (false, true) => tr!("Show the text in the field again").to_string(),
+            // What the chip says of it: where the words were taken from, and what a press does.
+            _ if quote => view_excerpt::sent_words(&entry.path).map_or_else(|| entry.path.clone(), |words| words.tip),
             _ => entry.path.clone(),
         };
         let icon = if entry.picture { assets::FILE_IMAGE } else { crate::files_list::icon_of(&entry.path, false, false) };
@@ -684,7 +690,7 @@ impl ChatView {
             .pl(px(S2))
             .pr(px(S1))
             .shaped(Form::Chip)
-            .when(picture || pasted, |this| this.cursor_pointer())
+            .when(picture || pasted || quote, |this| this.cursor_pointer())
             .tooltip(widgets::tip_of(tip, None, theme))
             .on_click(move |_: &ClickEvent, window, cx| {
                 press
@@ -695,6 +701,10 @@ impl ChatView {
                         } else if pasted && strip.kind == Kind::Draft {
                             this.close_attach_list(window, cx);
                             this.show_paste(at, window, cx);
+                        } else if quote {
+                            // The list goes first, so that the keyboard is where it was when the window comes back from the Terminal.
+                            this.close_attach_list(window, cx);
+                            this.jump_to_excerpt(&press_path, cx);
                         }
                     })
                     .ok();

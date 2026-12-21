@@ -209,3 +209,34 @@ fn a_chip_that_was_found_gone_is_not_marked_once_its_lines_are_found_or_its_pane
     clear_lost(two);
     clear_lost(loose.to_str().unwrap());
 }
+
+#[test]
+fn a_quote_taken_again_with_a_run_to_go_back_to_clears_the_mark_of_its_own_chip_and_no_other_and_one_with_none_clears_nothing() {
+    let dir = crate::testkit::scratch::fresh("excerpt-lost-and-quoted-again");
+    let files = [dir.join("excerpt-0000ab01-0123456789ab.txt"), dir.join("excerpt-0000ab02-0123456789ab.txt"), dir.join("excerpt-0000ab03-0123456789ab.txt")];
+    let bound = |pane: u32| record(pane, Some(run(5, "make", 1, 2)));
+    for file in &files {
+        std::fs::write(file, "one\ntwo\n").unwrap();
+        keep_record(file, &bound(41)).unwrap();
+    }
+    let (one, two, three) = (files[0].to_str().unwrap(), files[1].to_str().unwrap(), files[2].to_str().unwrap());
+    // A fresh quote is not marked, and quoting it is no press that marks it.
+    assert!(!is_lost(one) && !is_lost(two) && !is_lost(three));
+    for found_gone in [one, two, three] {
+        mark_lost(found_gone);
+    }
+    // The first is selected again, where its lines are, and quoted: its record is written again with its run, and its own mark goes and no other.
+    keep_record(&files[0], &bound(41)).unwrap();
+    assert!(!is_lost(one), "its lines were selected in the Terminal just now");
+    assert!(is_lost(two) && is_lost(three), "no other quote is touched");
+    // The same again is the same: nothing is marked by it, and the others stay as they were.
+    keep_record(&files[0], &bound(41)).unwrap();
+    assert!(!is_lost(one) && is_lost(two) && is_lost(three));
+    // A selection that lay in no run has no lines to be found by: a record without one clears nothing, the mark of the quote that it is kept for included.
+    mark_lost(one);
+    keep_record(&files[0], &record(41, None)).unwrap();
+    assert!(is_lost(one) && is_lost(two) && is_lost(three));
+    for found in [one, two, three] {
+        clear_lost(found);
+    }
+}

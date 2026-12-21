@@ -651,3 +651,5 @@ fn with_several_threads_and_none_beside_the_shell_the_quote_is_offered_to_the_li
 
 /// A chip pressed after the shell spent its time in a tab behind the Thread.
 mod hidden;
+/// A quote whose record is gone, and the same lines quoted again after a press found them gone.
+mod source;
