@@ -12,6 +12,8 @@ use gpui_kit::TestAppContext;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+mod none;
+
 /// The notes that a test says were written down. It may change what it says between the look and the press, and it keeps the last question that it was asked.
 struct Notes {
     says: Mutex<Result<Vec<Record>, Unread>>,
