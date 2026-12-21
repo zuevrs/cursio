@@ -97,7 +97,7 @@ fn a_start_that_the_computer_refuses_for_want_of_access_is_final_and_is_not_trie
 }
 
 #[test]
-fn an_answer_that_comes_after_the_start_was_held_for_the_person_changes_nothing_and_sends_nothing_more() {
+fn a_success_that_comes_after_the_start_was_held_for_the_person_changes_nothing_and_sends_nothing_more() {
     let sim = Sim::new();
     sim.add("devbox", 2);
     sim.with(None, |host| {
@@ -118,17 +118,50 @@ fn an_answer_that_comes_after_the_start_was_held_for_the_person_changes_nothing_
     })
     .unwrap();
     assert!(matches!(state(&store, &id), State::Unknown { .. }), "an answer to a start that is no longer waiting for one is dropped");
-    // Nor does a late refusal free the place: a retry could begin a second worker beside the one that runs.
-    store.change(|ledger, now| {
-        ledger.result(&id, Sent::Refused("too late".to_string()), now);
-        Ok(())
-    })
-    .unwrap();
-    assert!(matches!(state(&store, &id), State::Unknown { .. }));
+    // This test once went on to say that a late refusal after this success did not free the place either (a retry could begin a second worker beside the one that runs). A start is made once, so it has one
+    // answer: a refusal after a success is none that a Computer gives, and a refusal that is the answer takes the place free (`a_refusal_that_comes_after_...` below). Only the success is left here.
     assert_eq!(store.read().unwrap().ours_on(Some("devbox"), None), 1, "it runs there, so it still takes its place");
     pass_through(&sim, &store, &[600, 3_600]);
     assert_eq!(sim.of(Some("devbox"), |host| host.sent.clone()), vec![id.clone()], "one start was sent, and none after the late answer");
     assert_eq!(sim.began(), 1);
+}
+
+#[test]
+fn a_refusal_that_comes_after_the_start_was_held_for_the_person_ends_it_and_frees_its_place_once() {
+    let sim = Sim::new();
+    sim.add("devbox", 2);
+    sim.with(None, |host| {
+        host.working = Some(1);
+        host.limit = Some(1);
+    });
+    let said = "refused: pane 7 may not start agents on devbox";
+    sim.with(Some("devbox"), |host| host.start = Start::Refuses(said.to_string()));
+    let store = store(&sim, "late-refusal");
+    let id = hold_a_place(&sim, &store, "a");
+    // The program wrote the start down as sent and made it, devbox said no, and the program is a long while in hearing it (the machine slept in between).
+    let sending = store.change(|ledger, now| Ok(ledger.mark_sent(&id, now))).unwrap().expect("the place was held");
+    let answer = sim.send(&sending);
+    assert_eq!(answer, Sent::Refused(said.to_string()));
+    pass_through(&sim, &store, &[ACK_WAIT + 2]);
+    assert!(matches!(state(&store, &id), State::Unknown { .. }), "no answer was written for longer than the wait: it is held for the person");
+    assert_eq!(store.read().unwrap().ours_on(Some("devbox"), None), 1, "while it is held it may be running, so it takes its place");
+    // The refusal comes, and comes again as when the acknowledgement of the first is lost: nothing began, so the place is free and the work is refused, and the second finds it ended.
+    for _ in 0..2 {
+        store.change(|ledger, now| {
+            ledger.result(&id, answer.clone(), now);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(state(&store, &id), State::Refused { why: said.to_string() });
+        assert_eq!(store.read().unwrap().ours_on(Some("devbox"), None), 0, "nothing began there, so no place is held");
+    }
+    pass_through(&sim, &store, &[600, 3_600]);
+    assert_eq!(sim.of(Some("devbox"), |host| host.sent.clone()), vec![id.clone()], "one start was sent, and none after the late refusal");
+    assert_eq!(sim.began(), 0);
+    // The Manager that asks again with its key is told the one answer.
+    let (again, new) = request(&store, &sim, ask("a")).unwrap();
+    assert!(!new, "the same key is the same assignment");
+    assert_eq!(again.state, State::Refused { why: said.to_string() });
 }
 
 #[test]

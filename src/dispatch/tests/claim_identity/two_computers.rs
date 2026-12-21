@@ -279,6 +279,41 @@ fn an_answer_that_comes_after_the_start_was_held_for_the_person_is_one_result_an
 }
 
 #[test]
+fn a_refusal_that_comes_after_the_start_was_held_for_the_person_is_the_one_result_and_frees_the_place() {
+    let sim = alpha_and_beta();
+    let said = "refused: pane 7 already started 6 agents";
+    sim.with(Some("alpha"), |host| host.start = Start::Refuses(said.to_string()));
+    let store = store(&sim, "late-refusal");
+    let id = id_from(7, "a");
+    let held = Mutex::new(None);
+    let world = Cut::new(&sim);
+    // alpha says no and is a long while in saying it: the timer finds a start that was written down as sent and was never answered, and holds it for the person, with its place counted.
+    world.at(Moment::Send(1), |world| {
+        sim.tick(ACK_WAIT + 5);
+        tick(&store, world).unwrap();
+        *held.lock().unwrap() = Some((state(&store, &id), store.read().unwrap().ours_on(Some("alpha"), None)));
+    });
+    let (placed, _) = request(&store, &world, ask("a")).unwrap();
+    let (while_held, place_while_held) = held.lock().unwrap().take().expect("the timer came while the start was made");
+    assert!(matches!(&while_held, State::Unknown { computer: Some(name), .. } if name == "alpha"), "{while_held:?}");
+    assert_eq!(place_while_held, 1, "while it is held it may be running, so it takes its place");
+    // The refusal that came late is the one answer of the start, and says that nothing began: the pass that made the start is told it, and the place is free.
+    assert_eq!(placed.state, State::Refused { why: said.to_string() });
+    let ledger = store.read().unwrap();
+    assert_eq!((ledger.ours_on(Some("alpha"), None), ledger.ours_on(Some("beta"), None)), (0, 0), "nothing began, so no place is held");
+    // Asked again, and passes of the timer, are told the same. A refusal is final: it is not sent again, and the other Computer is not asked to do it instead.
+    for seconds in [600, 3_600] {
+        sim.tick(seconds);
+        tick(&store, &sim).unwrap();
+        let (again, new) = request(&store, &sim, ask("a")).unwrap();
+        assert!(!new);
+        assert_eq!(again.state, placed.state, "asked again it is the same result");
+    }
+    assert_eq!((sim.began(), sent_to(&sim, "alpha")), (0, vec![id.clone()]), "alpha was asked once, and nothing began");
+    assert!(sent_to(&sim, "beta").is_empty(), "and the other Computer was not asked to do it instead");
+}
+
+#[test]
 fn a_pass_whose_place_was_let_go_of_by_its_lease_leaves_the_place_that_another_pass_holds_on_the_other_computer() {
     let sim = alpha_and_beta();
     let store = store(&sim, "lease");
@@ -451,8 +486,8 @@ fn kind(state: &State) -> &'static str {
     }
 }
 
-/// Whether an assignment may be seen to go from `from` to `to`: forward, a place that is let go of waits again, and an end stays what it is (but for a worker that is over, and a held start
-/// that the person lets go of).
+/// Whether an assignment may be seen to go from `from` to `to`: forward, a place that is let go of waits again, and an end stays what it is (but for a worker that is over, a held start that the
+/// person lets go of, and a start that was held for want of an answer and is then answered with a refusal: nothing began, so it ends as refused).
 fn may_go(from: &State, to: &State) -> bool {
     let rank = |state: &State| match state {
         State::Waiting => 0,
@@ -462,7 +497,7 @@ fn may_go(from: &State, to: &State) -> bool {
         State::Over { .. } => 4,
     };
     kind(from) == kind(to)
-        || matches!((from, to), (State::Reserved { .. }, State::Waiting) | (State::Started { .. }, State::Over { .. }) | (State::Unknown { .. }, State::Cancelled { .. }))
+        || matches!((from, to), (State::Reserved { .. }, State::Waiting) | (State::Started { .. }, State::Over { .. }) | (State::Unknown { .. }, State::Cancelled { .. } | State::Refused { .. }))
         || (rank(from) < 3 && rank(to) >= rank(from))
 }
 

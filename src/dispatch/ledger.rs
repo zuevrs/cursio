@@ -7,7 +7,7 @@
 //!   step that finds the assignment somewhere else than it expects does nothing, so of two programs that reserve the same place one takes it, and of two that send, one sends.
 //! - A start is written down as sent BEFORE it is made. A program that dies in between leaves `Sent`, which is held for the person once `ACK_WAIT` has passed (`Unknown`) and is never sent
 //!   again: the Computer may have made it, and sending it a second time could make a second one. A program that dies before leaves `Reserved`, whose lease runs out and which goes back to
-//!   waiting, because nothing was sent.
+//!   waiting, because nothing was sent. A program that is only slow, and hears a refusal after that hold, ends the assignment as refused and frees its place (`result`): a refusal says that nothing began.
 //! - A place is counted for as long as an assignment may be using it: reserved, sent, started and not known to be over, or held for the person (`Unknown`). A Computer that does not say how its
 //!   panes stand keeps every started worker counted.
 //! - What a Computer said of its Threads at work is true of the moment it was asked: a place held, a start on its way, or a worker that began after that look is counted with it (`judged`), so
@@ -217,6 +217,10 @@ pub const EARLIER_RUN: &str = "the Manager that asked for it was in a session th
 
 /// Why a start that was made is held for the person: the session server was started again while it was made, so the worker may be a child of the pane that has its Manager's number now.
 pub const RESTARTED_DURING_START: &str = "the session server was started again while the start was made, so the worker may be a child of another Manager's pane";
+
+/// Why a start that was written down as sent, with no answer written after it, is held for the person once `ACK_WAIT` has passed (`Ledger::hold_unanswered`). It is also the one hold that the program
+/// that made the start may still answer, when it was only slow to hear (`Ledger::result`): a start that is held because its answer said it was lost has had its one answer.
+pub const UNANSWERED: &str = "the start was written down as sent and no answer was written: the program that made it ended before it heard";
 
 /// What a step of the ledger could not do.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -571,11 +575,20 @@ impl Ledger {
         Some(Sending { id: item.id.clone(), computer, folder, manager: item.manager, order: item.order.clone() })
     }
 
-    /// Writes down what the start of `id` came to. An answer to something that is not sent is dropped. A start whose answer was lost is held for the person: the Computer may have made it.
+    /// Writes down what the start of `id` came to. An answer to something that is not sent is dropped, but for one kind (below). A start whose answer was lost is held for the person: the Computer may have made it.
+    ///
+    /// The one kind is a refusal that comes after the start was held only because no answer was written in time (`hold_unanswered`): the program that made it was slow to hear (the machine slept), and the Computer
+    /// said no. A start is made once, so that refusal is its one answer, and it says that nothing began: the place that was held for it is free, and the assignment ends as refused, whichever of the timer and the
+    /// program reached the ledger first. The same refusal again finds it ended and changes nothing. A success that comes this late is still dropped, for the pane that it names may be another worker's by now, and so is
+    /// an answer that says it was lost, which says nothing new.
     pub fn result(&mut self, id: &str, sent: Sent, now: u64) {
         let Some(at) = self.at(id) else { return };
         let item = &mut self.items[at];
-        let State::Sent { computer, .. } = item.state.clone() else { return };
+        let computer = match &item.state {
+            State::Sent { computer, .. } => computer.clone(),
+            State::Unknown { computer, why, .. } if why == UNANSWERED && matches!(sent, Sent::Refused(_)) => computer.clone(),
+            _ => return,
+        };
         item.state = match sent {
             Sent::Pane(pane) => State::Started { computer, pane, at: now },
             Sent::Refused(why) => State::Refused { why },
@@ -599,7 +612,7 @@ impl Ledger {
             if let State::Sent { computer, at, .. } = &item.state
                 && now.saturating_sub(*at) > ACK_WAIT
             {
-                item.state = State::Unknown { computer: computer.clone(), why: "the start was written down as sent and no answer was written: the program that made it ended before it heard".to_string(), at: now };
+                item.state = State::Unknown { computer: computer.clone(), why: UNANSWERED.to_string(), at: now };
                 item.updated = now;
                 held.push(item.id.clone());
             }

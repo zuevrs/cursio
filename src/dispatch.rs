@@ -19,7 +19,8 @@
 //!
 //! The older work stays where it is: a start that was sent is never moved to another Computer, a Thread that is working is never touched, and a start whose answer was lost is held for the
 //! person (`State::Unknown`) and never sent again by Cursio. The Computer may have made it, and a Computer forgets a key once its worker has ended, so asking again could make a second one:
-//! the person looks there, and lets the assignment go (`cursio agent dispatch cancel`) or starts the work again by hand.
+//! the person looks there, and lets the assignment go (`cursio agent dispatch cancel`) or starts the work again by hand. A start that was held only because its answer was slow is the one exception, and
+//! only for a refusal that comes after the hold: the Computer said that nothing began, so the assignment ends as refused and its place is free.
 
 pub mod drive;
 pub mod facts;

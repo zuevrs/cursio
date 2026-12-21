@@ -1,5 +1,6 @@
 //! Work that competes for the places of two Computers: what a Computer said before another start went there is not taken for room, each request is sent to one Computer only and with its own model
-//! and key, a success that comes late for a start that was held changes nothing, and what comes back of two workers is told to their Manager by the Computer each began on. Computers are simulated
+//! and key, a success that comes late for a start that was held changes nothing, a refusal that comes late ends it as refused and frees its place, and what comes back of two workers is told to their
+//! Manager by the Computer each began on. Computers are simulated
 //! one by one (`testkit::dispatch_sim`); nothing here starts an agent or reaches a network.
 
 use super::super::ACK_WAIT;
@@ -8,7 +9,7 @@ use super::super::facts::{Doing, FRESH, Facts};
 use super::super::judge::{Allowance, Why};
 use super::super::ledger::{Assignment, Request, Sending, State, Store};
 use super::super::real::start_args;
-use crate::testkit::dispatch_sim::{Sim, ask, hold_a_place, store};
+use crate::testkit::dispatch_sim::{Sim, Start, ask, hold_a_place, store};
 use std::sync::Mutex;
 
 fn state_of(store: &Store, id: &str) -> State {
@@ -265,6 +266,84 @@ fn a_success_that_comes_late_for_a_start_that_was_held_changes_neither_it_nor_th
     assert_eq!((sim.of(Some("alpha"), |host| host.began.len()), sim.of(Some("beta"), |host| host.began.len())), (1, 1));
     let ledger = store.read().unwrap();
     assert_eq!((ledger.ours_on(Some("alpha"), None), ledger.ours_on(Some("beta"), None)), (1, 1));
+}
+
+#[test]
+fn a_refusal_that_comes_late_for_a_start_that_was_held_ends_it_once_and_leaves_the_work_that_went_to_the_other_computer() {
+    let sim = Sim::new();
+    sim.add("alpha", 1).add("beta", 1);
+    sim.with(None, |host| {
+        host.working = Some(1);
+        host.limit = Some(1);
+    });
+    let said = "refused: this Manager may not start agents on alpha";
+    sim.with(Some("alpha"), |host| host.start = Start::Refuses(said.to_string()));
+    let store = store(&sim, "late-refusal");
+    // A program wrote the start for alpha down as sent and made it. alpha said no, and the program is a long while in hearing it: the link to alpha fell, and the machine slept in between.
+    let scout = hold_a_place(&sim, &store, "scout");
+    let sending = store.change(|ledger, now| Ok(ledger.mark_sent(&scout, now))).unwrap().expect("the place was held");
+    assert_eq!(sending.computer.as_deref(), Some("alpha"));
+    let refusal = sim.send(&sending);
+    assert_eq!(refusal, Sent::Refused(said.to_string()));
+    sim.with(Some("alpha"), |host| {
+        host.up = false;
+        host.why_down = "ssh: connect timed out".to_string();
+    });
+    pass_through(&sim, &store, &[ACK_WAIT + 2]);
+    assert!(matches!(state_of(&store, &scout), State::Unknown { computer: Some(ref name), .. } if name == "alpha"), "no answer was written for longer than the wait: it is held for the person");
+    // The next work finds alpha out of reach and its place held, and goes to beta, which takes it.
+    let builder = request(&store, &sim, ask("builder")).unwrap().0;
+    assert!(matches!(state_of(&store, &builder.id), State::Started { computer: Some(ref name), pane: 10, .. } if name == "beta"), "{builder:?}");
+    // alpha is reachable again, and its refusal comes, and comes again when the acknowledgement of the first is lost: one end, and the place that was held for it is free.
+    sim.with(Some("alpha"), |host| host.up = true);
+    for _ in 0..2 {
+        store
+            .change(|ledger, now| {
+                ledger.result(&scout, refusal.clone(), now);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(state_of(&store, &scout), State::Refused { why: said.to_string() });
+        let ledger = store.read().unwrap();
+        assert_eq!((ledger.ours_on(Some("alpha"), None), ledger.ours_on(Some("beta"), None)), (0, 1), "nothing began on alpha, and the work on beta keeps its place");
+    }
+    assert!(matches!(state_of(&store, &builder.id), State::Started { computer: Some(ref name), pane: 10, .. } if name == "beta"), "the work on beta is as it was");
+    // The freed place is there for the next work, which alpha takes as the first of the two.
+    sim.with(Some("alpha"), |host| host.start = Start::Works);
+    let tester = request(&store, &sim, ask("tester")).unwrap().0;
+    assert!(matches!(state_of(&store, &tester.id), State::Started { computer: Some(ref name), pane: 10, .. } if name == "alpha"), "{tester:?}");
+    // The work on beta ends, and its result is handed to the Manager, whose pane does not take it the first time (the acknowledgement is lost): it is handed over again, and taken once.
+    let beat = || {
+        sim.tick(15);
+        tick(&store, &sim).unwrap();
+    };
+    beat();
+    assert_eq!(sim.handed_over(), 0, "at work, nothing is wanted of anyone");
+    sim.with(Some("beta"), |host| host.worker_says(10, Doing::Finished, Some("Done: the tests pass.")));
+    sim.tells.lock().unwrap().push_back(Told::Refused("it waits for its user".to_string()));
+    beat();
+    assert_eq!((sim.handed_over(), sim.told().len()), (1, 0), "it was handed over and not taken");
+    for _ in 0..8 {
+        beat();
+    }
+    let told = sim.told();
+    assert_eq!((sim.handed_over(), told.len()), (2, 1), "it was handed over again, and taken once: {told:?}");
+    assert_eq!(told[0].0, 7, "only the Manager that handed the work out is told");
+    for part in ["builder", "beta", "Done: the tests pass."] {
+        assert!(told[0].1.contains(part), "{part}: {}", told[0].1);
+    }
+    for part in ["scout", "tester", "alpha"] {
+        assert!(!told[0].1.contains(part), "{part} is another work's: {}", told[0].1);
+    }
+    // One start for each work that was sent, none for the one that was refused, and no place held but the one that runs.
+    assert_eq!(sim.of(Some("alpha"), |host| host.sent.clone()), vec![scout.clone(), tester.id.clone()], "alpha was sent each of its two once");
+    assert_eq!(sim.of(Some("beta"), |host| host.sent.clone()), vec![builder.id.clone()], "and beta only the one that it took");
+    assert_eq!((sim.of(Some("alpha"), |host| host.began.len()), sim.of(Some("beta"), |host| host.began.len())), (1, 1));
+    let ledger = store.read().unwrap();
+    assert_eq!((ledger.ours_on(Some("alpha"), None), ledger.ours_on(Some("beta"), None)), (1, 0), "the one that runs on alpha, and nothing for the one that ended on beta");
+    let relay = ledger.get(&builder.id).unwrap().relay.as_ref().expect("a worker on another Computer is followed");
+    assert_eq!((relay.told, relay.lost, relay.notice.is_none()), (1, 0, true));
+    assert_eq!(state_of(&store, &scout), State::Refused { why: said.to_string() }, "and the refused one is as it was");
 }
 
 #[test]
