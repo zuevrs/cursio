@@ -408,6 +408,71 @@ fn a_page_whose_process_ended_between_the_choosing_of_rows_and_the_press_that_ad
     no_query(&added);
 }
 
+/// The person writes in the prompt of the Thread beside the Browser, as the words of a page are put there: after what is written.
+fn typed(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, words: &str) {
+    handle
+        .update(cx, |_, window, cx| {
+            let chat = ws.read(cx).panes[&THREAD].chat.clone().expect("the pane is a Thread");
+            chat.update(cx, |chat, cx| chat.add_text(words, window, cx));
+        })
+        .expect("the window is open");
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn a_record_that_went_with_its_page_in_the_middle_of_an_attempt_keeps_what_it_found_for_the_press_that_adds_it_and_a_record_that_is_refused_and_asked_for_again_leaves_the_prompt_as_it_was(cx: &mut TestAppContext) {
+    let (_guard, handle, ws, host) = scene(cx);
+    let tab = front(cx, &ws);
+    loaded(cx, &ws, tab, PAGE, "Launch");
+    typed(cx, handle, &ws, "My own words about this page.");
+    let written = draft(cx, &ws);
+    assert!(written.starts_with("My own words about this page."), "what the person wrote is in the prompt: {written}");
+    do_page(cx, handle, &ws, PageDo::Record);
+    let first = nonce_of(cx, &ws).expect("a record was made");
+    assert!(hear(cx, &ws, tab, &hello(&first)), "the page's greeting is the record's");
+    assert!(hear(cx, &ws, tab, &begins(&first, 1, "POST", &format!("https://api.test/v1/orders?api_key={SECRET}"))));
+    assert!(hear(cx, &ws, tab, &begins(&first, 3, "GET", &format!("https://cdn.test/download/0123456789/file.bin?sig={SECRET}"))));
+    assert!(hear(cx, &ws, tab, &ends(&first, 1, 500, 80)));
+    assert!(hear(cx, &ws, tab, &gives_up(&first, 3, "network", 30)));
+
+    // The browser process of the web view ends in the middle of the attempt and the page is made again with no record (`Event::RecordLost`): the record ends as it does for a page that was left, and what it found is
+    // held for the menu to show and covers nothing by itself.
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.native_record_lost(tab, cx)));
+    cx.run_until_parked();
+    assert_eq!(chosen(cx, &ws), Some(vec![false, false]), "the two requests that failed are held, and none is ticked for the person");
+    assert!(!sheet_is_open(cx, &ws), "a record that went with its page says so in the foot and puts no sheet over the page");
+    assert_eq!(record_lines(cx, &ws), vec![PageDo::RecordShow, PageDo::Record], "what it found can be looked at, and a new record asked for");
+    assert_eq!(draft(cx, &ws), written, "and nothing went to the prompt by itself");
+    do_page(cx, handle, &ws, PageDo::RecordShow);
+    assert!(sheet_is_open(cx, &ws));
+    tick_rows(cx, &ws, &[1]);
+    add(cx, handle, &ws);
+    let added = draft(cx, &ws);
+    assert!(added.starts_with(&written), "what was written stays where it was: {added}");
+    assert!(added.contains("cdn.test") && !added.contains("api.test"), "the row that was ticked is added, and the other is not: {added}");
+    nothing_private(&added, "the prompt");
+    no_query(&added);
+
+    // The person asks again and the page cannot take the script: no record is held, the prompt is as it was, and a record that is asked for once more is a record of its own.
+    host.refuse_record.set(true);
+    do_page(cx, handle, &ws, PageDo::Record);
+    assert_eq!(nonce_of(cx, &ws), None, "a record that the page refused is no record");
+    assert_eq!(draft(cx, &ws), added, "and the prompt is as it was");
+    let before = host.records_of(tab).iter().filter(|script| script.is_some()).count();
+    let second = recorded(cx, handle, &ws, tab);
+    assert_ne!(second, first, "the record that is asked for again has a word of its own");
+    assert_eq!(host.records_of(tab).iter().filter(|script| script.is_some()).count(), before + 1, "and the page was asked for it once");
+    assert!(!hear(cx, &ws, tab, &begins(&first, 1, "GET", "https://late.test/x")), "the words that the page before says late are nobody's");
+    tick_rows(cx, &ws, &[0]);
+    add(cx, handle, &ws);
+    let again = draft(cx, &ws);
+    assert!(again.starts_with(&added), "what was in the prompt stays and the rows of this record are put after it: {again}");
+    assert!(again.contains("api.test") && !again.contains("late.test"), "the row of this record is added, and no word of the one before: {again}");
+    assert_eq!(again.matches("cdn.test").count(), added.matches("cdn.test").count(), "and the row that was added before is not added again: {again}");
+    nothing_private(&again, "the prompt");
+    no_query(&again);
+}
+
 #[gpui_kit::test]
 fn a_web_view_that_ends_between_the_choosing_of_rows_and_the_press_that_adds_them_leaves_the_prompt_and_the_layout_and_the_next_start_opens_the_same_pages(cx: &mut TestAppContext) {
     let (_guard, handle, ws, _old) = scene(cx);

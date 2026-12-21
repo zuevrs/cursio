@@ -279,6 +279,36 @@ fn a_record_goes_with_the_page_that_the_browser_process_took_and_the_page_that_i
 }
 
 #[test]
+fn a_record_that_is_asked_for_again_while_the_page_is_made_again_is_refused_and_is_put_once_in_the_page_that_comes_and_its_end_is_told_once_more() {
+    let (log, ground, tabs, _pages) = three_pages();
+    assert!(tabs.record(2, Some("SCRIPT")));
+    ground.ended.set(true);
+    assert_eq!(placed(&tabs), Ok(()));
+    assert_eq!(tabs.news(), [Event::RecordLost { tab: 2 }]);
+    lines(&log);
+    // The window asks again while the pages are being made: no page is there, so no page is asked and nothing is kept for the one that comes.
+    assert!(!tabs.record(2, Some("SCRIPT")), "a page that is being made again is no page to record in");
+    assert!(lines(&log).is_empty(), "and no page was asked");
+    let again = ["n1", "n2", "n3"].map(|name| page(name, &log));
+    for (which, page) in again.iter().enumerate() {
+        assert!(ground.answer(3 + which, came(page)).is_some(), "{}", page.name);
+    }
+    let made = lines(&log);
+    assert!(made.iter().all(|line| !line.contains("record")), "the refusal left nothing for the pages that came: {made:?}");
+    assert!(again.iter().all(|page| !page.recording.get()));
+    assert!(tabs.news().is_empty(), "and the window is told of no loss that did not happen");
+    // Asked once more, with the page there, it is put in that page once and in no other.
+    assert!(tabs.record(2, Some("SCRIPT")));
+    assert_eq!(lines(&log), ["n2 record Some(\"SCRIPT\")"]);
+    assert!(again[1].recording.get() && !again[0].recording.get() && !again[2].recording.get());
+    // The browser process ends again: the record that was put in is the one that is lost, and the window is told of it once more.
+    ground.ended.set(true);
+    assert_eq!(placed(&tabs), Ok(()));
+    assert_eq!(tabs.news(), [Event::RecordLost { tab: 2 }]);
+    assert!(tabs.news().is_empty());
+}
+
+#[test]
 fn a_tab_that_waits_for_its_page_when_the_browser_process_ends_and_a_tab_that_was_let_go_of_have_no_record_to_lose() {
     let (log, ground) = (new_log(), Rc::new(Ground::default()));
     let tabs = Tabs::new(ground.clone() as Rc<dyn System>, Rc::new(Seat), pads(2));
