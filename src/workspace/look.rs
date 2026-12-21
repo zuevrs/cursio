@@ -17,6 +17,9 @@ pub(super) struct Look {
     tried: Option<Scheme>,
     /// While the window tries colours on, picker or editor: the library's one theme is kept for it (`theme::hold_library`). Set with `before` and gone with it, and with the window.
     library: Option<theme::LibraryHold>,
+    /// While the look that is tried is one that the settings point at (`Workspace::try_choice`): the settings window is dressed in it as well, so the library may be in its colours for both.
+    /// What the picker or the editor tries on is shown in this window alone. Set with `before` and gone with it.
+    in_settings: bool,
     /// Whether the window is asked to be Glass: the setting `interface_style` (and `glass`, which is kept equal to it). Whether a window can
     /// be glass at all is `theme::glass_supported`, and whether it is, with the system's Reduce transparency, `glassy`.
     pub(super) glass: bool,
@@ -49,6 +52,7 @@ impl Look {
             before: None,
             tried: None,
             library: None,
+            in_settings: false,
             glass,
             extended_palette: [false, false],
             display_p3: true,
@@ -116,6 +120,7 @@ impl Look {
         self.before = None;
         self.tried = None;
         self.library = None;
+        self.in_settings = false;
     }
 
     /// Whether the picker is trying a scheme on now: the window wears what is only tried, and Escape puts the first back.
@@ -143,14 +148,19 @@ impl Look {
     /// looks has, for a window that is dressed again while they are on it.
     pub(super) fn try_colours_on(&mut self, worn: &'static str, colours: &Scheme) {
         self.try_on(worn);
+        self.in_settings = false;
         self.tried = Some(*colours);
     }
 
     /// The window is about to wear what it only tries on, as the picker or the editor asks: the library's one theme is kept for it until it stops (`settle`, `put_back`), whatever
-    /// another window is dressed in meanwhile. `worn` is what the window wears as it takes the library up, for the day another window that tries colours on lets go of it.
+    /// another window is dressed in meanwhile. `worn` is what the window wears as it takes the library up, for the day another window that tries colours on lets go of it. It is told once, at
+    /// the first take-up: the looks that the picker moves on to afterwards are not what the window goes back to, and where they are painted on the library `set_scheme` tells it.
     pub(super) fn hold_library(&mut self, window: gpui_kit::EntityId, worn: &Theme, cx: &mut gpui_kit::App) {
+        let first = self.library.is_none();
         self.library = Some(theme::hold_library(window, cx));
-        theme::library_wears(window, worn, cx);
+        if first {
+            theme::library_wears(window, worn, cx);
+        }
     }
 
     /// The colours that the editor is trying on, when the window wears them (`worn` is the id of what it wears): the id is asked, so that colours that were tried and have
@@ -165,6 +175,7 @@ impl Look {
         let before = self.before.take()?;
         self.tried = None;
         self.library = None;
+        self.in_settings = false;
         if worn == before { None } else { schemes::find(before) }
     }
 
@@ -277,10 +288,15 @@ impl Workspace {
         self.ship_dress(cx);
         self.plugin_dress(cx);
         self.fields_dress(theme, cx);
-        // The library has one theme for the whole process: a window that is dressed again while another one tries colours on (the picker, the sheet) leaves it in the colours of that one (`hold_library`).
-        theme::library_wears(cx.entity_id(), &theme, cx);
-        if theme::library_is_open_to(cx.entity_id(), cx) {
-            paint_library(&theme, cx);
+        // The library has one theme for the whole process, and the menus, the selection of a field and the warnings of every window are drawn with it. Colours that are only tried (the picker, the
+        // settings, the sheet) go into it while no other window that has a look of its own is open (`library_is_shared_with_another_look`), and never while one is: that window would wear what was
+        // not kept. A window that is dressed again while another one tries colours on leaves it as it is (`hold_library`); what is kept is put in it by `keep_scheme`.
+        let kept_out = self.look.trying_on() && self.library_is_shared_with_another_look(cx);
+        if !kept_out {
+            theme::library_wears(cx.entity_id(), &theme, cx);
+            if theme::library_is_open_to(cx.entity_id(), cx) {
+                paint_library(&theme, cx);
+            }
         }
         #[cfg(target_os = "macos")]
         crate::macos::set_appearance(window, theme.appearance, theme.tint);
@@ -336,16 +352,32 @@ impl Workspace {
             self.say_no_look(id, cx);
             return;
         };
-        self.look.settle();
-        // By what the look is now and not by its id: a file saved while the picker was on it has other colours under the id the window wears.
-        if self.look.dress(scheme) != self.theme {
-            self.set_scheme(scheme, window, cx);
-        }
+        self.wear_kept_look(scheme, window, cx);
         self.look.remember(scheme);
         self.appearance_chosen = true;
         self.touch(cx);
         // The file is written from where all the machines are known; each takes it up from there.
         cx.emit(WorkspaceEvent::Setting(Pick::Theme(ThemeChoice::from_word(scheme.id))));
+    }
+
+    /// Whether another window that has a look of its own draws its menus, fields and warnings with the library that this window would paint what it tries on in: the window of an agent that is
+    /// out, or the settings window, which is dressed in the look this window keeps. Where what is tried is a look that the settings point at, the settings window wears it as well and is no such window.
+    fn library_is_shared_with_another_look(&self, cx: &gpui_kit::App) -> bool {
+        super::agent_window::any_open(cx) || (!self.look.in_settings && crate::shell::settings_window::open_handle(cx).is_some())
+    }
+
+    /// The window keeps `scheme` as its look: what it only tried on is let go of, and it is dressed in `scheme` unless it wears that look already. That is told by what the look is now and
+    /// not by its id: a file saved while the picker was on it has other colours under the id the window wears. A window that wears it already is the usual case (what is kept is what the picker
+    /// or the sheet was on), and where that was kept out of the library while another window with a look of its own was open (`set_scheme`), the library is put in the look now: the first
+    /// time it moves for it.
+    pub(super) fn wear_kept_look(&mut self, scheme: &Scheme, window: &mut Window, cx: &mut Context<Self>) {
+        let was_trying = self.look.trying_on();
+        self.look.settle();
+        if self.look.dress(scheme) != self.theme {
+            self.set_scheme(scheme, window, cx);
+        } else if was_trying && theme::library_is_open_to(cx.entity_id(), cx) {
+            paint_library(&self.theme, cx);
+        }
     }
 
     /// A row of the picker that is no look to keep was chosen: what is wrong with it is said, and nothing is changed.
@@ -421,6 +453,12 @@ impl Workspace {
     /// The picker moved onto a scheme (with the keys, by typing, or by pointing at it): the window shows it. Nothing is saved
     /// until it is chosen, and the scheme that was in use is kept for Escape.
     pub(super) fn preview_scheme(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.preview_look(id, false, window, cx);
+    }
+
+    /// `preview_scheme`, for a look that the picker (`in_settings` false) or the settings (true, `try_choice`) moved onto: the settings window wears what they point at, and what the picker
+    /// moves onto is shown in this window alone (`library_is_shared_with_another_look`).
+    fn preview_look(&mut self, id: &'static str, in_settings: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(scheme) = schemes::find(id) else {
             // A row of a file that has a mistake has no look to show: the window shows the one that was in use, as it does for a search that
             // matches no look.
@@ -432,6 +470,7 @@ impl Workspace {
             return;
         };
         self.look.try_on(self.theme.scheme);
+        self.look.in_settings = in_settings;
         self.look.hold_library(cx.entity_id(), &self.theme, cx);
         if self.theme.scheme != scheme.id {
             self.set_scheme(scheme, window, cx);
@@ -470,7 +509,7 @@ impl Workspace {
     /// is on. Nothing is saved: a pick of the look in the settings is `choose_theme`, which keeps what is worn.
     pub fn try_choice(&mut self, choice: ThemeChoice, window: &mut Window, cx: &mut Context<Self>) {
         let scheme = choice.scheme_in(system_appearance(cx), self.config.theme_pair());
-        self.preview_scheme(scheme.id, window, cx);
+        self.preview_look(scheme.id, true, window, cx);
     }
 
     /// The settings are not pointed at any look now: the look the window wore before one was tried on is back. Nothing happens where none was tried.

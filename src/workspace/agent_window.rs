@@ -56,6 +56,13 @@ pub(crate) fn is_agent(window: WindowId, cx: &App) -> bool {
     cx.try_global::<AgentWindows>().is_some_and(|open| open.0.contains(&window))
 }
 
+/// Whether any window that holds an agent taken out of another is open. Then two windows have a look of their own, that one and the one it came from, and what either only tries on (the picker, the
+/// editor of a scheme) is not to go into the one theme of the component library that both draw their menus, fields and warnings with (`Workspace::set_scheme`). The settings window is told apart
+/// (`Workspace::library_is_shared_with_another_look`): it is dressed in the look of the first window, and in what the settings point at, but not in what the picker or the editor tries.
+pub(crate) fn any_open(cx: &App) -> bool {
+    cx.try_global::<AgentWindows>().is_some_and(|open| !open.0.is_empty())
+}
+
 /// The window of an agent that was opened last and is still open: the other window that a script's steps may be for (`harness::step_window`), as the settings window is.
 pub(crate) fn newest_handle(cx: &App) -> Option<AnyWindowHandle> {
     let open = &cx.try_global::<AgentWindows>()?.0;

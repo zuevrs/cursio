@@ -7,7 +7,9 @@
 //! and from nothing else in the file, what the file loses is told in the sheet, a question and a warning that come while it is looked at end nothing, the window of the other computer is not
 //! touched, and putting it away, with the system turned or not, keeps nothing and leaves each window in the look it should have. The component library has ONE theme for the whole process and
 //! paints the menus, the selection and the caret of a field and the colours of a warning with it: while the sheet looks at colours it is in the colours of the window that the sheet is over, and a
-//! window of another computer or of an agent that is dressed again meanwhile (the system turns, a look is picked there) paints nothing over it; it is free again when the sheet is gone. Save (the way the sheet applies what it shows)
+//! window of another computer or of an agent that is dressed again meanwhile (the system turns, a look is picked there) paints nothing over it; it is free again when the sheet is gone. Where the window of an agent
+//! that was taken out is open as well, it draws its menus, fields and warnings with that same library, so what is only looked at is kept out of it altogether (the window beside it is as it was, Esc and Discard leave
+//! the library where it was) and it is Enter or Save that puts the look that is kept in it. Save (the way the sheet applies what it shows)
 //! keeps what was looked at, the same on the Terminal, in the code and in the chrome of every window, for a window that follows the system and for one that has a look picked, and Esc puts
 //! the look back. The picker of looks, which tries a look on the same way, keeps the library in the colours of the look it is on while another window turns with the system, and Esc and Enter end it in both
 //! windows. The shell is GPUI's test platform over a session that is closed; no program is started and no real agent is asked, and what Save and Enter write goes to a folder and a settings file of the test's own.
@@ -613,7 +615,9 @@ enum Beside {
 }
 
 /// A shared theme is looked at in the first window, a question comes and something is wrong, the system turns and the sheet is put away: at each step the library, which the windows of the process share, is in the
-/// colours of the window that the sheet is over and not in those of the window beside it, and when the sheet is gone it is free to follow another window again.
+/// colours of the window that the sheet is over and not in those of the window beside it, and when the sheet is gone it is free to follow another window again. Where the window beside it is a window of
+/// an agent that is out, which draws its menus, fields and warnings with the same library, what is only looked at is kept out of the library altogether (a window with a look of its own would wear it), so at
+/// each step the library is as it was before the sheet was opened (changed to this fact from the library being in the colours of the window that looks, which the window beside it wore).
 fn library_while_a_shared_theme_is_looked_at_and_the_system_turns(cx: &mut TestAppContext, beside: Beside, folder: &str) {
     let _link = crate::terminal::pretend_link_up();
     let reading = shared_theme(&crate::testkit::import::tests_folder(folder));
@@ -630,10 +634,16 @@ fn library_while_a_shared_theme_is_looked_at_and_the_system_turns(cx: &mut TestA
             (o, first, out, HOME)
         }
     };
+    // Beside another computer, which is in the same window, the library is in the colours of the window that looks. Beside the window of an agent that is out it is where it was.
+    let library_before = library(cx);
+    let in_the_library = |cx: &mut TestAppContext, why: &str| match beside {
+        Beside::Computer => assert_library_is_worn_by(cx, &first, why),
+        Beside::Agent => assert_eq!(library(cx), library_before, "the library is as it was before the colours were looked at: {why}"),
+    };
     ask(cx, &o, move |shell, window, cx| shell.open_theme_review(reading, window, cx));
     let tried = theme_of(cx, &first);
     assert_eq!(tried.scheme, TRYING_ID, "the window wears the shared theme while it is looked at");
-    assert_library_is_worn_by(cx, &first, "while a theme is looked at the menus, the selection of the fields and the warnings of the window are its colours");
+    in_the_library(cx, "while a theme is looked at the menus, the selection of the fields and the warnings of the window are its colours");
     // The control: the window beside it wears a look of another make, so that what follows is told from an equality of two things that never differ.
     let beside_it = theme_of(cx, &other);
     let (mine, theirs) = (library_of(cx, &tried), library_of(cx, &beside_it));
@@ -643,14 +653,13 @@ fn library_while_a_shared_theme_is_looked_at_and_the_system_turns(cx: &mut TestA
     sync(cx, &o);
     ask(cx, &o, |shell, _, cx| shell.local().update(cx, |ws, cx| ws.say_here("The link to far-one dropped".to_string(), true, cx)));
     assert!(waits(cx, &o, pane), "the agent's question is in the queue");
-    assert_library_is_worn_by(cx, &first, "a question and a warning that come while the colours are tried move nothing of what the library paints with");
+    in_the_library(cx, "a question and a warning that come while the colours are tried move nothing of what the library paints with");
     // The system turns to light, and the window beside it turns with it.
     ask(cx, &o, |shell, window, cx| shell.system_look_is(Appearance::Light, window, cx));
     assert_eq!(theme_of(cx, &other).appearance, Appearance::Light, "the window beside it turns with the system");
     assert_eq!(protected(&theme_of(cx, &first)), protected(&tried), "and the window that looks does not: what a look keeps for warnings is what it was");
-    assert_library_is_worn_by(
+    in_the_library(
         cx,
-        &first,
         "the system turning while the colours are looked at leaves the library in the colours of the window the sheet is over: its menus, the selection of its fields and its warnings are not those of the window that turned",
     );
     close_the_sheet(cx, &o);
@@ -779,7 +788,8 @@ fn the_library_goes_back_to_the_look_the_picker_of_the_other_window_is_still_on_
 }
 
 /// The window of an agent that is out is closed (its red button) while its picker is on a look: what was only tried goes with the window, and the library, which every window shares, is left in the colours of the
-/// look that the window which stays wears, and not in those of the look that was tried.
+/// look that the window which stays wears, and not in those of the look that was tried. While the picker is on the look the library is not in its colours either (changed to this fact from the
+/// library being in them): the window the agent came from draws its menus, fields and warnings with the same library and is to wear none of what is only tried.
 #[gpui_kit::test]
 fn closing_the_window_of_an_agent_while_its_picker_is_on_a_look_leaves_the_library_in_the_colours_of_the_window_that_stays(cx: &mut TestAppContext) {
     let o = opened(cx, nord());
@@ -787,17 +797,182 @@ fn closing_the_window_of_an_agent_while_its_picker_is_on_a_look_leaves_the_libra
     let (agent_window, agent) = two_threads_one_out(cx, &o);
     let first = local(cx, &o);
     let before = theme_of(cx, &first);
+    let library_before = library(cx);
     agent_window
         .update(cx, |_, window, cx| agent.update(cx, |ws, cx| ws.try_choice(ThemeChoice::from_word("solarized-light"), window, cx)))
         .expect("the window is open");
     cx.run_until_parked();
-    assert_eq!(theme_of(cx, &agent).scheme, "solarized-light", "the picker of the window of the agent is on a look");
-    assert_library_is_worn_by(cx, &agent, "and the library is in its colours");
+    let tried = theme_of(cx, &agent);
+    assert_eq!(tried.scheme, "solarized-light", "the picker of the window of the agent is on a look");
+    assert_eq!(library(cx), library_before, "and the library is as it was: the window the agent came from is not to wear what is only tried");
+    assert_ne!(library(cx), library_of(cx, &tried), "so it is not in the colours of that look");
     assert_eq!(theme_of(cx, &first).scheme, before.scheme, "while the window the agent came from stays in the look it was in");
     assert!(cx.update(crate::workspace::agent_window::give_back_newest), "the window is closed with its picker on the look");
     cx.run_until_parked();
     assert_eq!(theme_of(cx, &first).scheme, before.scheme, "the window that stays is where it was");
     assert_library_is_worn_by(cx, &first, "and the library is in its colours, not left in those of the look that the closed window tried");
+}
+
+/// The picker is on a look in the first window while the window of an agent that was taken out is open. The two windows draw their menus, the selection of their fields and their warnings with the one
+/// library, so a look that is only tried, on the other side of light and dark as well, is kept out of it: the window beside it is as it was at each step, Esc leaves the library where it was, and only
+/// Enter, which keeps the look, puts the look in it.
+#[gpui_kit::test]
+fn a_look_that_the_picker_tries_is_kept_out_of_the_library_while_an_agent_window_is_open_and_only_enter_puts_it_in(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    let _settings = ConfigHere::held("picker-with-an-agent-window", "");
+    let (_agent_window, agent) = two_threads_one_out(cx, &o);
+    let first = local(cx, &o);
+    let (before, agent_before) = (theme_of(cx, &first), theme_of(cx, &agent));
+    // The library as a window that is dressed in the look leaves it: what each step is compared with.
+    crate::testkit::look_surfaces::paint_library(cx, &before);
+    let library_before = library(cx);
+    // The picker moves onto a look, onto one of the other side and back.
+    for word in ["dracula", "solarized-light", "dracula"] {
+        tries_look_in(cx, &o, &first, Some(word));
+        assert_eq!(theme_of(cx, &first).scheme, word, "the window wears the look that the picker is on");
+        assert_eq!(library(cx), library_before, "{word}: what is only tried is not in the library, so the window beside it draws its menus, fields and warnings as it did");
+    }
+    assert_ne!(surfaces(&theme_of(cx, &first)), surfaces(&before), "the window itself wears it, on the Terminal, in the code and in the chrome");
+    assert_eq!(surfaces(&theme_of(cx, &agent)), surfaces(&agent_before), "and the window beside it wears none of it");
+    // Esc.
+    tries_look_in(cx, &o, &first, None);
+    assert_eq!(surfaces(&theme_of(cx, &first)), surfaces(&before), "Esc puts the window back in the look it was in: the Terminal, the code and the chrome");
+    assert_eq!(library(cx), library_before, "and the library is as it was");
+    // The picker is on the look again, and Enter: the look is kept first, and the picker going away puts nothing back over it, as the palette does it.
+    tries_look_in(cx, &o, &first, Some("dracula"));
+    assert_eq!(library(cx), library_before, "the picker is on the look again and the library is still as it was");
+    ask(cx, &o, |shell, window, cx| {
+        shell.local().update(cx, |ws, cx| {
+            ws.keep_scheme("dracula", window, cx);
+            ws.untry_choice(window, cx);
+        })
+    });
+    cx.run_until_parked();
+    assert_eq!(theme_of(cx, &first).scheme, "dracula", "Enter keeps the look");
+    assert_library_is_worn_by(cx, &first, "and the library is in the colours of the look that was kept, which the window wears as the picker showed it");
+    assert_ne!(library(cx), library_before, "the first time the library moves");
+}
+
+/// A shared theme is looked at in the first window while the window of an agent that was taken out is open, and the sheet is put away with Discard: nothing of the file was in the library, and the library, the
+/// look of the first window and the look of the window beside it are as they were. The look is not kept.
+#[gpui_kit::test]
+fn discarding_a_shared_theme_while_an_agent_window_is_open_leaves_the_library_and_both_windows_as_they_were(cx: &mut TestAppContext) {
+    let reading = shared_theme(&crate::testkit::import::tests_folder("discard-with-an-agent-window"));
+    let o = opened(cx, nord());
+    let (_agent_window, agent) = two_threads_one_out(cx, &o);
+    let first = local(cx, &o);
+    let (before, agent_before) = (theme_of(cx, &first), theme_of(cx, &agent));
+    crate::testkit::look_surfaces::paint_library(cx, &before);
+    let library_before = library(cx);
+    ask(cx, &o, move |shell, window, cx| shell.open_theme_review(reading, window, cx));
+    assert_eq!(theme_of(cx, &first).scheme, TRYING_ID, "the window wears the shared theme while it is looked at");
+    assert_ne!(surfaces(&theme_of(cx, &first)), surfaces(&before), "on the Terminal, in the code and in the chrome");
+    assert_eq!(surfaces(&theme_of(cx, &agent)), surfaces(&agent_before), "and the window beside it wears none of it");
+    assert_eq!(library(cx), library_before, "the library, which that window draws its menus, fields and warnings with, is as it was");
+    close_the_sheet(cx, &o);
+    assert_eq!(surfaces(&theme_of(cx, &first)), surfaces(&before), "put away, the window is in the look it began with: the Terminal, the code and the chrome");
+    assert_eq!(surfaces(&theme_of(cx, &agent)), surfaces(&agent_before), "and the window beside it never moved");
+    assert_eq!(library(cx), library_before, "the library is as it was");
+    assert!(schemes::all().iter().all(|scheme| scheme.name != "Dusk Harbor"), "nothing of the file is kept");
+}
+
+/// Save over a shared theme that is looked at while the window of an agent that was taken out is open: the library is as it was while the file is only looked at, and it is Save that puts the look that was kept in
+/// it, which the window wears as it was looked at.
+#[gpui_kit::test]
+fn saving_a_shared_theme_while_an_agent_window_is_open_puts_the_look_that_was_kept_in_the_library(cx: &mut TestAppContext) {
+    let files = crate::testkit::import::tests_folder("saving-with-an-agent-window-files");
+    let looks = crate::testkit::import::tests_folder("saving-with-an-agent-window-looks");
+    let reading = shared_file(&files, "dusk-harbor.jsonc", SHARED);
+    let config = Config { theme: ThemeChoice::from_word("nord"), ..Config::default() };
+    let o = opened_with(cx, nord(), config);
+    let _settings = ConfigHere::held("saving-with-an-agent-window", "theme = \"nord\"\n");
+    let own = OwnList::begin();
+    assert!(own.reload(&looks).is_empty(), "an empty folder has no mistake");
+    let (_agent_window, agent) = two_threads_one_out(cx, &o);
+    let first = local(cx, &o);
+    let (before, agent_before) = (theme_of(cx, &first), theme_of(cx, &agent));
+    crate::testkit::look_surfaces::paint_library(cx, &before);
+    let library_before = library(cx);
+    ask(cx, &o, move |shell, window, cx| shell.open_theme_review(reading, window, cx));
+    let tried = theme_of(cx, &first);
+    assert_eq!(tried.scheme, TRYING_ID, "the window wears the shared theme while it is looked at");
+    assert_ne!(surfaces(&tried), surfaces(&before), "on the Terminal, in the code and in the chrome");
+    assert_eq!(surfaces(&theme_of(cx, &agent)), surfaces(&agent_before), "and the window beside it wears none of it");
+    assert_eq!(library(cx), library_before, "the library, which that window draws its menus, fields and warnings with, is as it was");
+    let sheet = the_sheet(cx, &o).expect("the sheet is open");
+    o.handle.update(cx, |_, _, cx| sheet.update(cx, |sheet, cx| sheet.press_save(cx))).expect("the window is open");
+    cx.run_until_parked();
+    assert!(the_sheet(cx, &o).is_none(), "saving puts the sheet away");
+    let written: Vec<String> = std::fs::read_dir(&looks).expect("the folder of looks").flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(written.len(), 1, "the look is one file of the folder of looks: {written:?}");
+    let id = written[0].strip_suffix(".toml").unwrap_or_else(|| panic!("a file of a look: {written:?}")).to_string();
+    let saved = schemes::find(&id).expect("the look is in the list now");
+    let kept = theme_of(cx, &first);
+    assert_eq!(kept.scheme, saved.id, "the window wears what was kept");
+    assert_eq!(surfaces(&kept), surfaces(&tried), "as it was looked at: the Terminal, the code and the chrome");
+    assert_library_is_worn_by(cx, &first, "and the library is in its colours now that they are kept");
+    assert_ne!(library(cx), library_before, "which is the first time the library moves");
+}
+
+/// The settings point at a look in the first window and the look is then picked there (`choose_theme`, where Enter in the picker is `keep_scheme`), while the window of an agent that was taken out is open: the
+/// window wears the look already, and the library, which was kept out of it while the look was only tried, is put in the look by the pick.
+#[gpui_kit::test]
+fn a_look_that_the_settings_point_at_and_then_pick_is_put_in_the_library_while_an_agent_window_is_open(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    let (_agent_window, _agent) = two_threads_one_out(cx, &o);
+    let first = local(cx, &o);
+    let before = theme_of(cx, &first);
+    crate::testkit::look_surfaces::paint_library(cx, &before);
+    let library_before = library(cx);
+    tries_look_in(cx, &o, &first, Some("dracula"));
+    assert_eq!(theme_of(cx, &first).scheme, "dracula", "the window wears the look that the settings point at");
+    assert_eq!(library(cx), library_before, "and the library is as it was");
+    ask(cx, &o, |shell, window, cx| shell.local().update(cx, |ws, cx| ws.choose_theme(ThemeChoice::from_word("dracula"), window, cx)));
+    cx.run_until_parked();
+    assert_eq!(theme_of(cx, &first).scheme, "dracula", "the pick keeps the look the window wears");
+    assert_library_is_worn_by(cx, &first, "and the library is in the colours of that look, which is the first time it moves");
+    assert_ne!(library(cx), library_before, "so it is no longer as it was");
+}
+
+/// The settings window is open beside the first window, whose sheet tries colours on: the settings window is dressed in the look the first window keeps and not in what the sheet tries, and draws its
+/// menus, fields and warnings with the library, so the library is as it was while the colours are tried and when the sheet is put away.
+#[gpui_kit::test]
+fn colours_that_the_sheet_tries_are_kept_out_of_the_library_while_the_settings_window_is_open(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
+    let first = local(cx, &o);
+    let before = theme_of(cx, &first);
+    crate::testkit::look_surfaces::paint_library(cx, &before);
+    let library_before = library(cx);
+    open_the_sheet(cx, &o);
+    typed(cx, &o, Well::Background, "#fdf6e3");
+    assert_eq!(theme_of(cx, &first).scheme, TRYING_ID, "the first window wears the colours that are typed");
+    assert_eq!(settings_wear(cx, &o), before.scheme, "while the settings window stays in the look the first window keeps");
+    assert_eq!(library(cx), library_before, "and the library, which that window draws its menus, fields and warnings with, is as it was");
+    close_the_sheet(cx, &o);
+    assert_eq!(theme_of(cx, &first).scheme, before.scheme, "put away, the first window is back in its look");
+    assert_eq!(settings_wear(cx, &o), before.scheme, "and the settings window never left it");
+    assert_eq!(library(cx), library_before, "and the library is as it was");
+}
+
+/// The settings point at a look while the settings window is open: it wears the look beside the first window, so the library, which both draw their menus, fields and warnings with, is in its colours, and
+/// it is as it was when the pointer leaves.
+#[gpui_kit::test]
+fn a_look_that_the_settings_point_at_is_in_the_library_for_the_first_window_and_the_settings_window_alike(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
+    let first = local(cx, &o);
+    let before = theme_of(cx, &first);
+    crate::testkit::look_surfaces::paint_library(cx, &before);
+    let library_before = library(cx);
+    ask(cx, &o, |shell, window, cx| shell.try_looks(Some(ThemeChoice::from_word("dracula")), window, cx));
+    assert_eq!(theme_of(cx, &first).scheme, "dracula", "the first window wears the look that the settings point at");
+    assert_eq!(settings_wear(cx, &o), "dracula", "and the settings window wears it beside it");
+    assert_library_is_worn_by(cx, &first, "so the library is in the colours of that look for both");
+    assert_ne!(library(cx), library_before, "which is not what it was");
+    ask(cx, &o, |shell, window, cx| shell.try_looks(None, window, cx));
+    assert_eq!(settings_wear(cx, &o), before.scheme, "the pointer leaves and the settings window is back in its look");
+    assert_eq!(library(cx), library_before, "and so is the library");
 }
 
 /// What the hold is for: a window that looks at colours and has let go of the library, as every window did before there was a hold, loses the menus, the fields and the warnings of its look to the window beside it

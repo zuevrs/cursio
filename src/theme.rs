@@ -1448,6 +1448,8 @@ impl gpui_kit::Global for LibraryHeld {}
 
 /// What a window keeps for as long as it tries colours on: a look that the picker or the settings point at, or the colours of the sheet that edits a scheme. The library's theme, which every
 /// window of the process shares, is in the colours of that window meanwhile (of the one that took it up last, where several try colours on), and no other window paints it (`library_is_open_to`).
+/// Where a window of an agent that is out is open as well, the colours that are only tried are not painted on the library at all (`Workspace::set_scheme`, so that the window beside it wears none of
+/// them), and the hold only keeps that window from painting its own over what the library stands in.
 /// It is let go of by being dropped, which a window does when it stops trying and when it is gone; the window that stops then gives the library back to the one under it (`library_released`).
 pub struct LibraryHold {
     _kept: std::rc::Rc<()>,

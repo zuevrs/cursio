@@ -370,11 +370,8 @@ impl Workspace {
         let system = super::theme_pair::system_appearance(cx);
         let scheme = choice.scheme_in(system, self.config.theme_pair());
         self.appearance_chosen = choice != ThemeChoice::Auto;
-        self.look.settle();
         // By what the look is now and not by its id (`keep_scheme`).
-        if self.look.dress(scheme) != self.theme {
-            self.set_scheme(scheme, window, cx);
-        }
+        self.wear_kept_look(scheme, window, cx);
         self.look.remember(scheme);
         self.touch(cx);
     }
