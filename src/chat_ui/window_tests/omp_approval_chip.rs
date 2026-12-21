@@ -61,6 +61,11 @@ impl ApprovalRunner {
     fn cannot_be_read(&self) {
         *self.unreadable.lock().unwrap() = true;
     }
+
+    /// `get` works again.
+    fn can_be_read_again(&self) {
+        *self.unreadable.lock().unwrap() = false;
+    }
 }
 
 impl Runner for ApprovalRunner {
@@ -107,6 +112,20 @@ fn native_settings() -> Event {
 /// A Thread of omp that is up, as omp's own protocol tells it.
 fn omp_says() -> Vec<Event> {
     vec![hello("omp"), Event::Rewindable { can: true }, native_settings()]
+}
+
+/// What the program says first when it is begun again (an `Event::Hello` that is not ready): the same Thread, whose agent is not up yet.
+fn begins_again() -> Event {
+    Event::Hello { who: "omp".into(), cwd: "/w".into(), ready: false, session: Some("s-omp".into()) }
+}
+
+/// The program of the Thread goes away and is begun again, and `meanwhile` happens while it is gone; then omp over its own protocol says that it is up. The pane notifies its watchers after each batch (`hears` does not).
+fn reconnects(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, meanwhile: impl FnOnce()) {
+    step(cx, handle, |_, cx| terminal.update(cx, |terminal, cx| { terminal.hears(&[begins_again()], cx); cx.notify(); }));
+    cx.run_until_parked();
+    meanwhile();
+    step(cx, handle, |_, cx| terminal.update(cx, |terminal, cx| { terminal.hears(&omp_says(), cx); cx.notify(); }));
+    cx.run_until_parked();
 }
 
 /// The list of omp's approval, opened as a hand opens it (the owner's A1399): the chip of the model, and the row `Mode` of its first menu.
@@ -414,4 +433,75 @@ fn a_thread_that_omp_was_started_on_with_a_flag_that_sets_the_mode_has_no_row_an
     press(cx, handle, "chat-setting-model");
     let boxes = seen(cx, handle);
     assert!(!boxes.contains_key("chat-opt-mode"), "{:?}", names_with(&boxes, "chat-"));
+}
+
+#[gpui_kit::test]
+fn a_thread_of_omp_that_comes_back_says_the_mode_that_the_config_holds_when_it_is_up_again_whichever_way_it_changed_while_the_program_was_away(cx: &mut TestAppContext) {
+    let omp = ApprovalRunner::holding("always-ask");
+    let (_in_place, _guard, handle, terminal, view) = omp_window(cx, &omp, false);
+    assert_eq!(words_of(cx, &view), "Supervised");
+    // The config is the one that every omp on the computer shares: omp's own screen, or another Thread, sets a wider mode while the program of this Thread is away.
+    reconnects(cx, handle, &terminal, || omp.changed_outside("yolo"));
+    assert_eq!(omp.calls(), [ASKED, ASKED], "the config is read again where the Thread is up again");
+    let plan = chip(cx, &view).expect("a chip");
+    assert_eq!((plan.words.as_str(), plan.level), ("Full access", Some(Level::Full)), "the chip says the mode in force now and not the one it had before");
+    // And one that is narrower than the one before.
+    reconnects(cx, handle, &terminal, || omp.changed_outside("write"));
+    assert_eq!(omp.calls(), [ASKED, ASKED, ASKED]);
+    assert_eq!(words_of(cx, &view), "Auto-accept edits");
+}
+
+#[gpui_kit::test]
+fn a_thread_of_omp_that_comes_back_to_a_config_that_cannot_be_read_has_no_chip_and_has_one_again_when_it_comes_back_to_a_config_that_can(cx: &mut TestAppContext) {
+    let omp = ApprovalRunner::holding("always-ask");
+    let (_in_place, _guard, handle, terminal, view) = omp_window(cx, &omp, false);
+    assert_eq!(words_of(cx, &view), "Supervised");
+    // The mode is changed while the program is away, and what is left cannot be read: nothing says that the mode that the Thread had is still in force, and the chip does not say it.
+    reconnects(cx, handle, &terminal, || {
+        omp.changed_outside("yolo");
+        omp.cannot_be_read();
+    });
+    assert_eq!(omp.calls(), [ASKED, ASKED], "it was asked when the Thread was up again");
+    assert!(chip(cx, &view).is_none(), "nothing is made up for a mode that was not read, and the one from before the program went away is not one: {:?}", chip(cx, &view));
+    step(cx, handle, |_, cx| terminal.update(cx, |terminal, cx| { terminal.hears(&[native_settings()], cx); cx.notify(); }));
+    cx.run_until_parked();
+    assert_eq!(omp.calls(), [ASKED, ASKED], "asked once for the return and not at every word of omp's");
+    // The config can be read when the program comes back once more: the chip is there again, with the mode that is in force.
+    reconnects(cx, handle, &terminal, || {
+        omp.can_be_read_again();
+        omp.changed_outside("write");
+    });
+    assert_eq!(omp.calls(), [ASKED, ASKED, ASKED]);
+    assert_eq!(words_of(cx, &view), "Auto-accept edits");
+}
+
+#[gpui_kit::test]
+fn a_draft_that_waits_while_omp_comes_back_to_another_mode_is_not_sent_by_the_window_and_goes_by_the_press_on_send_now_alone(cx: &mut TestAppContext) {
+    let omp = ApprovalRunner::holding("always-ask");
+    let _in_place = crate::chat_ui::stand_in_for_omp(omp.clone());
+    // A message that waits for the person's word, in a Thread of omp that is up (the program tells a message that it holds back as queued, with no turn at work).
+    let mut told = omp_says();
+    told.push(Event::User { text: "then do this".into(), queued: true, files: Vec::new() });
+    let (_guard, handle, terminal, view) = chat_window(cx, true, told);
+    cx.run_until_parked();
+    assert_eq!(words_of(cx, &view), "Supervised");
+    forget_told();
+    reconnects(cx, handle, &terminal, || omp.changed_outside("yolo"));
+    assert_eq!(words_of(cx, &view), "Full access", "the chip says the mode that the draft would go in");
+    let waits = cx.update(|cx| terminal.read(cx).chat().is_some_and(|log| log.items.iter().any(|item| matches!(item, chat::Item::User { queued: true, text, .. } if text == "then do this"))));
+    assert!(waits, "the draft waits where it was: nothing took it up");
+    let by_itself = said_so().into_iter().any(|input| match input {
+        chat::Input::Say { .. } | chat::Input::SendNow { .. } | chat::Input::SendNowStopping { .. } => true,
+        chat::Input::Set { id, .. } => id == "mode" || id == ID,
+        _ => false,
+    });
+    assert!(!by_itself, "the window sends no word and picks no access of its own: {:?}", said_so());
+    cx.update(|cx| {
+        forget_told();
+        view.update(cx, |view, cx| view.queue_send_now(0, "then do this".into(), cx));
+    });
+    let pressed = said_so();
+    let said_once = pressed.iter().filter(|input| matches!(input, chat::Input::SendNowStopping { at: 0, text } if text == "then do this")).count();
+    assert_eq!(said_once, 1, "the press says that one line: {pressed:?}");
+    assert!(!pressed.iter().any(|input| matches!(input, chat::Input::Say { .. })), "and it is the only way that the line is sent: {pressed:?}");
 }

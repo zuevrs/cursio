@@ -125,6 +125,8 @@ pub(super) struct State {
     ready: bool,
     /// The last read did not come: it is not asked again until the Thread comes back to ready or the settings sheet is closed.
     failed: bool,
+    /// The read that is under way was asked because the Thread came back to ready: what the chip says is of the time before it went away, and a read that does not come does not make it so again.
+    returning: bool,
 }
 
 impl ChatView {
@@ -166,6 +168,7 @@ impl ChatView {
             state.failed = false;
         }
         if state.task.is_none() && (came_up || (state.value.is_none() && !state.failed)) {
+            state.returning = came_up;
             self.approval_read(cx);
         }
     }
@@ -192,6 +195,7 @@ impl ChatView {
     fn approval_read_done(&mut self, read: Result<String, Error>, cx: &mut Context<Self>) {
         let state = &mut self.memory.approval;
         state.task = None;
+        let returning = std::mem::take(&mut state.returning);
         match read {
             Ok(value) => {
                 // A pick that is waiting to be written is what the chip says, whatever the file held when it was read.
@@ -201,8 +205,15 @@ impl ChatView {
                 state.held = Some(value);
                 state.failed = false;
             }
-            // What was known stays where a read after it did not come; with nothing known there is no chip, as it was before.
-            Err(_) => state.failed = true,
+            // What was known stays where a read after it did not come, unless the Thread had been away: omp's own screen or another Thread may have changed the mode meanwhile, and the chip does not say
+            // an access that nothing says is still the one in force. A pick that waits to be written stays, for it is the person's word. With nothing known there is no chip, as it was before.
+            Err(_) => {
+                state.failed = true;
+                if returning && state.pending.is_none() {
+                    state.value = None;
+                    state.held = None;
+                }
+            }
         }
         self.approval_next(cx);
         cx.notify();
