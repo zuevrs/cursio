@@ -185,6 +185,9 @@ pub(crate) fn is_log_line(line: &str) -> bool {
     if line.starts_with("at ") && line.ends_with(')') && ends_with_line_number(line.trim_end_matches(')')) {
         return true;
     }
+    if is_frame(line) || is_location(line) {
+        return true;
+    }
     if first.starts_with('[') && first.ends_with(']') && matches!(&first[1..first.len() - 1], "INFO" | "WARN" | "WARNING" | "ERROR" | "DEBUG" | "TRACE" | "FATAL") {
         return true;
     }
@@ -212,16 +215,30 @@ fn is_pc_prompt(line: &str) -> bool {
         })
 }
 
-/// Whether `text` ends in `:12` or `:12:5`, a place in a file.
+fn is_number(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|c| c.is_ascii_digit())
+}
+
+/// Whether `text` ends in `:12` or `:12:5`, a place in a file. The colon of a drive is no part of it: `C:\work\a.rs:12` is a place as `/work/a.rs:12` is.
 fn ends_with_line_number(text: &str) -> bool {
-    let numbers = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+    let text = without_drive_colons(text);
     let mut parts = text.rsplitn(3, ':');
     let last = parts.next().unwrap_or_default();
     let before = parts.next().unwrap_or_default();
     match parts.next() {
-        Some(file) => !file.is_empty() && numbers(last) && numbers(before),
-        None => numbers(last) && !before.is_empty(),
+        Some(file) => !file.is_empty() && is_number(last) && is_number(before),
+        None => is_number(last) && !before.is_empty(),
     }
+}
+
+/// `text` without the colon of every drive that is written in it (`C:\work\a.rs:12`, `file:///C:/work/a.rs:12`), so that the colons that are left are the ones of a place. A letter that ends a longer
+/// word (the `e` of `file://`) is no drive.
+fn without_drive_colons(text: &str) -> String {
+    let bytes = text.as_bytes();
+    text.char_indices()
+        .filter(|&(at, mark)| !(mark == ':' && at > 0 && bytes[at - 1].is_ascii_alphabetic() && (at < 2 || !bytes[at - 2].is_ascii_alphanumeric()) && matches!(bytes.get(at + 1), Some(b'\\' | b'/'))))
+        .map(|(_, mark)| mark)
+        .collect()
 }
 
 fn has_timestamp(line: &str) -> bool {
@@ -244,10 +261,33 @@ fn is_commit_line(first: &str, line: &str) -> bool {
         && line.len() > first.len()
 }
 
-/// `src/main.rs:12:5:` at the head of a line: a compiler's or a linter's.
+/// `src/main.rs:12:5:` at the head of a line: a compiler's or a linter's. So is `C:\work\main.rs:12:`, which a drive and a backslash write.
 fn is_place(first: &str) -> bool {
     let place = first.trim_end_matches(':');
-    ends_with_line_number(place) && (place.contains('/') || place.contains('.'))
+    ends_with_line_number(place) && (place.contains(['/', '\\']) || place.contains('.'))
+}
+
+/// A frame of a stack that no bracket holds: `at /work/app/index.js:10:5`, `at C:\work\app\index.js:10`, and the frame of .NET, `at App.Main(String[] args) in C:\work\app\Program.cs:line 15`. A place
+/// and nothing else follows the `at`, so that `at src/main.rs:10 the loop ends.` and `at 10:30` are sentences.
+fn is_frame(line: &str) -> bool {
+    let Some(rest) = line.strip_prefix("at ").map(str::trim) else { return false };
+    if let Some((head, number)) = rest.rsplit_once(":line ") {
+        return is_number(number) && head.rsplit_once(" in ").is_some_and(|(_, file)| file.contains(['/', '\\', '.']));
+    }
+    is_a_place_alone(rest)
+}
+
+/// The place of a compiler's diagnostic on a line of its own: rustc's `--> src/main.rs:3:9` and `::: src/lib.rs:10:1`. As for a frame, nothing but the place follows the arrow, so that a line that
+/// says what the arrow means is a sentence.
+fn is_location(line: &str) -> bool {
+    line.strip_prefix("--> ").or_else(|| line.strip_prefix("::: ")).is_some_and(|rest| is_a_place_alone(rest.trim()))
+}
+
+/// A place and nothing else: one word, or a path on a drive or on a share, which may have spaces in it (`C:\Program Files\app\main.rs:10`).
+fn is_a_place_alone(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let on_a_drive = bytes.len() > 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'\\' | b'/');
+    is_place(text) && (!text.contains(char::is_whitespace) || on_a_drive || text.starts_with("\\\\"))
 }
 
 /// The words of a line without the marks of Markdown.
@@ -420,6 +460,92 @@ mod tests {
     fn stack_frames_and_diffs_and_commit_lists_are_logs() {
         let reply = "It crashed.\nat run (src/lib.rs:10:3)\n@@ -1,2 +1,3 @@\n3ff3542 Keep file bytes intact\nSee the trace.";
         assert_eq!(said(reply), "It crashed. See the trace.");
+    }
+
+    /// A frame of a stack that no bracket holds, the frame of .NET and the place of a compiler's diagnostic are no words, however a path is written: with a drive and backslashes, on a share, with
+    /// slashes. A place that a drive writes ends in a line as one without a drive does.
+    #[test]
+    fn a_frame_without_brackets_and_the_place_of_a_diagnostic_are_logs_in_both_ways_of_writing_a_path() {
+        for line in [
+            "at C:\\work\\app\\index.js:10:5",
+            "at C:\\work\\app\\index.js:10",
+            "at C:/work/app/index.js:10:5",
+            "at src\\index.js:10:5",
+            "at .\\src\\index.js:10:5",
+            "at \\\\srv\\share\\app\\index.js:10:5",
+            "at C:\\Users\\Anna Smith\\app\\index.js:10:5",
+            "at file:///C:/work/app/index.js:10:5",
+            "at /work/app/index.js:10:5",
+            "at /work/app/index.js:10",
+            "at ./src/index.js:10",
+            "at App.Program.Main(String[] args) in C:\\work\\app\\Program.cs:line 15",
+            "at App.Program.Main(String[] args) in /work/app/Program.cs:line 15",
+            "at run (C:\\work\\app\\lib.rs:10)",
+            "at run (C:\\work\\app\\lib.rs:10:3)",
+            "at run (src/lib.rs:10:3)",
+            "--> src\\main.rs:3:9",
+            "--> src/main.rs:3:9",
+            "--> src/main.rs:3",
+            "--> C:\\work\\app\\src\\main.rs:3:9",
+            "--> \\\\?\\C:\\work\\app\\src\\main.rs:3",
+            "--> \\\\srv\\share\\app\\src\\main.rs:3:9",
+            "--> C:\\Users\\Anna Smith\\app\\src\\main.rs:3:9",
+            "::: src\\lib.rs:10:1",
+            "::: /work/app/src/lib.rs:10:1",
+            "C:\\work\\app\\x.py:10: error: Incompatible types",
+            "C:\\work\\app\\x.py:10:5: error: Incompatible types",
+            "src\\x.py:10: error: Incompatible types",
+            "/work/app/x.py:10: error: Incompatible types",
+        ] {
+            assert!(is_log_line(line), "{line:?}");
+        }
+    }
+
+    /// A sentence or a line that only looks like a frame or a place is words, and is read with its path.
+    #[test]
+    fn a_sentence_that_only_looks_like_a_frame_or_a_place_is_still_a_sentence() {
+        for line in [
+            "The panic is at src/main.rs:3:9 in the parser.",
+            "The panic is at C:\\work\\app\\src\\main.rs:3:9 in the parser.",
+            "at src/main.rs:10 the loop ends.",
+            "at C:\\work\\app\\index.js:10 the loop ends.",
+            "at the end of src/main.rs:10",
+            "at C:\\work\\app is where it lives.",
+            "at C:\\work\\a.rs:10 and C:\\work\\b.rs:20",
+            "at 10:30 the build ran.",
+            "at 10:30",
+            "at src/main.rs:10.",
+            "at C:\\work\\app\\index.js:10, and then it stops.",
+            "Look at C:\\work\\app\\index.js:10:5 for the bug.",
+            "--> means the next step.",
+            "--> src/main.rs is the file.",
+            "--> the build is next",
+            "C:\\work\\app is the folder.",
+            "I fixed it in src/main.rs:12 and in C:\\work\\app\\src\\lib.rs:3.",
+            "Then it ran in 3:09 minutes.",
+            "in C:\\work\\app\\Program.cs:line 15 the loop ends.",
+            "at the library in C:\\work\\app\\Program.cs the loop ends.",
+            "http://localhost:3000 is running",
+        ] {
+            assert!(!is_log_line(line), "{line:?}");
+        }
+    }
+
+    /// What is left of a reply once its frame and the place of its diagnostic are left out is read whole, with the paths of its sentences, the words of the compiler and the rest of the reply, the same on a PC as on a Mac.
+    #[test]
+    fn a_frame_and_the_place_of_a_diagnostic_are_left_out_of_a_reply_and_the_rest_of_it_is_read_with_its_paths() {
+        let on_a_pc = "The panic is at src/main.rs:3:9, and the fix is in C:\\work\\app\\src\\lib.rs:3.\r\n    at C:\\work\\app\\index.js:10:5\r\nerror[E0308]: mismatched types\r\n --> src\\main.rs:3:9\r\nRun it again.";
+        let on_a_mac = "The panic is at src/main.rs:3:9, and the fix is in /work/app/src/lib.rs:3.\n    at /work/app/index.js:10:5\nerror[E0308]: mismatched types\n --> src/main.rs:3:9\nRun it again.";
+        for (reply, path) in [(on_a_pc, "C:\\work\\app\\src\\lib.rs:3"), (on_a_mac, "/work/app/src/lib.rs:3")] {
+            let out = speakable(reply, 1600);
+            assert!(out.text.starts_with(&format!("The panic is at src/main.rs:3:9, and the fix is in {path}. ")), "{:?}", out.text);
+            assert!(out.text.contains("mismatched types") && out.text.ends_with(" Run it again."), "{:?}", out.text);
+            assert!(!out.text.contains("index.js") && !out.text.contains("-->"), "{:?}", out.text);
+            assert!(out.left_out.log && !out.left_out.code && !out.left_out.table, "{:?}", out.left_out);
+        }
+        let (pc, mac) = ("Fixed it.\r\n    at C:\\work\\app\\index.js:10:5\r\nAll good.", "Fixed it.\n    at /work/app/index.js:10:5\nAll good.");
+        assert_eq!(said(pc), "Fixed it. All good.");
+        assert_eq!(said(mac), "Fixed it. All good.");
     }
 
     /// What a PC prints at its prompt is a log and no words, whichever shell it is: the prompt of PowerShell and the one of cmd are left out as the one of a Mac is, with their lines ended by CR LF.

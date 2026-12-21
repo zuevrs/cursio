@@ -711,6 +711,13 @@ impl Machine {
             Pause::Link if self.look.as_ref().is_some_and(|look| !look.facts.link_up || look.facts.over) => return,
             _ => {}
         }
+        // A call is tied to the Thread that it was begun with, and nothing that stopped it makes the window's Thread the call's: not the person's pause and not a sleep, which `pause` lets take the place of the stop
+        // for the Thread that `looked` made, and which may as well have come before the window left. While the window shows another Thread, what was put aside is not read and no microphone is opened for it:
+        // the call stands still for its own, and goes on where it was when the person resumes it once the window is back.
+        if self.look.as_ref().is_some_and(|look| look.binding.as_ref() != Some(&self.binding)) {
+            self.phase = Phase::Paused(Pause::Target);
+            return;
+        }
         if !self.focus {
             return;
         }

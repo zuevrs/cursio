@@ -1,6 +1,6 @@
 //! A second spoken turn in the same conversation, with each of the three agents, as a window runs a conversation: the first reply is read to its end or is cut, the person speaks again, and
 //! only the reply to the second message is read. Around it, what must not disturb it: the end of the first reading that comes late, the wait that the person gives up, the agent that is
-//! started again between the two turns, and a conversation that is begun anew in the same Thread.
+//! started again between the two turns, a conversation that is begun anew in the same Thread, and a call that is paused and resumed while the window shows another Thread (`target_then_pause`).
 //!
 //! What each agent tells the Thread is what its adapter tells (`fixtures::turn_of`, held against the wires of the agents by `adapters`). The three of them differ in what a reply is made of,
 //! so each scenario is run with every one. Nothing here opens a device, starts an agent or waits for time.
@@ -13,6 +13,7 @@ use std::collections::VecDeque;
 use std::time::Instant;
 
 mod hands_free;
+mod target_then_pause;
 
 const FIRST: &str = "Run the tests.";
 const SECOND: &str = "And then the lint.";
