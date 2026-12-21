@@ -15,20 +15,30 @@ use super::pane_view::place_beside;
 use super::profile_tab::NoProgramsOnPath;
 use super::tab_list_rows_tests::open;
 use super::*;
+use crate::assistant_memory::context::Use;
 use crate::assistant_memory::scope::Anchor;
 use crate::assistant_memory::store::Memory;
-use crate::assistants::id::{AssistantId, ProjectId};
+use crate::assistant_space::{Tab as PageTab, View as PageView};
+use crate::assistants::id::{AssistantId, BindingId, ProjectId};
 use crate::assistants::record::Draft;
 use crate::assistants::store::{Store, is_home};
+use crate::chat::{Event, How, Input, Item};
+use crate::chat_ui::ChatView;
 use crate::open_door::Said;
 use crate::projects::Recents;
+use crate::testkit::acp::capture_rows::{Rig, Step};
 use crate::testkit::assistants::{of_project, personal, place, store_at};
+use crate::testkit::steps::settle;
+use crate::vendors::VendorId;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+use serde_json::{Value, json};
 use std::path::Path;
 
 // Numbers that no other test gives a pane: what the window knows of what an agent does is kept for each pane number for the whole run.
 const TAB: PaneId = 9771;
 const NEXT: PaneId = 9772;
+const FIRST: PaneId = 9775;
+const AGAIN: PaneId = 9776;
 
 /// The decisions of this test, kept in a file of its own that the window is told to use, so that a card never reads the person's.
 fn kept_in(cx: &mut TestAppContext, ws: &Entity<Workspace>, tag: &str) -> Memory {
@@ -387,4 +397,241 @@ fn the_window_of_another_computer_calls_no_folder_by_an_assistant_of_this_mac(cx
     let (name, known, label) = ws.read_with(cx, |ws, _| (ws.home_name_of(&home), ws.home_names().len(), ws.folder_label(&home)));
     assert_eq!((name, known), (None, 0), "the assistants are this Mac's: another Computer's window has none to name a folder by");
     assert_eq!(label, "Mira", "a folder that it lists is called as it is on the disk");
+}
+
+// ---- one journey: no Project, a helper made by its sheet, its first message, and a window opened again
+//
+// The pieces are the window's own (the sheet, the page of the helper, the Thread, the files of the helpers and of their decisions) and the adapter's own: the engine that `cursio acp` runs, which is given what
+// the Thread said and answers as an agent does, from a stand-in agent that is lines in a test and no program. The seams are these. The pane of a Thread is a stand-in: nothing is started, so what the Thread
+// says to its adapter is read from `ChatView::said_so` and handed to the engine by the test, and what the engine tells the Thread is told to its pane as JSON events (`Terminal::hears`, the pipe's own
+// encoding); the pipe between the two programs is the one thing not run. The rule is kept as the card keeps it (`Book::save`), not by pressing the card's buttons. The task is the first message of the
+// Thread and its result is the agent's answer to it; work that the helper hands to another agent has its own tests (`workspace/delegate/tests`).
+
+/// The conversation that the stand-in agent opens, and the words of the journey: what the person asks, the rule that they kept before they asked it, and what the agent answers.
+const SESSION: &str = "own-journey-session";
+const ASK: &str = "check the parser";
+const RULE: &str = "Keep the answers under ten lines";
+const ANSWER: &str = "Two inputs fail: the empty one and the long one.";
+
+/// A window of Cursio started over the files that `store` and `memory` keep, with no Project to list, Claude Code on the path and nothing started. What it holds while it runs is put away in the order in
+/// which a test puts away its own: the window's model first, the clock, the window and the program lookup after it.
+struct Run {
+    handle: AnyWindowHandle,
+    ws: Entity<Workspace>,
+    _holds: Vec<Box<dyn std::any::Any>>,
+}
+
+fn started(cx: &mut TestAppContext, tag: &str, first: PaneId, store: &Store, memory: &Memory) -> Run {
+    let no_path = NoProgramsOnPath::new();
+    let link = crate::terminal::pretend_link_up();
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir(&format!("own-journey-{tag}"));
+    let opened = open(cx, &[(first, "one")], false);
+    let (guard, handle, ws, clock) = opened;
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            ws.assistants.store = store.clone();
+            ws.assistants.notes.memory = memory.clone();
+        })
+    });
+    found_agents(cx, &ws, &["claude"]);
+    no_projects(cx, &ws);
+    changed(cx, &ws);
+    Run { handle, ws, _holds: vec![Box::new(clock), Box::new(guard), Box::new(drafts), Box::new(link), Box::new(no_path)] }
+}
+
+/// What the engine told its Thread since the last time it was heard, told to the pane `pane` as the pipe of a real Thread carries it, and the window is let look.
+fn carry(cx: &mut TestAppContext, run: &Run, pane: PaneId, adapter: &Rig, heard: &mut usize) {
+    let events: Vec<Event> = adapter.events[*heard..].to_vec();
+    *heard = adapter.events.len();
+    let terminal = cx.update(|cx| run.ws.read(cx).panes[&pane].terminal.clone());
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&events, cx)));
+    cx.run_until_parked();
+}
+
+/// The person types `words` in the Thread of `pane` and sends them: the messages that the Thread handed to its adapter, which is what the stand-in pane keeps of them.
+fn said_in(cx: &mut TestAppContext, run: &Run, pane: PaneId, words: &str) -> Vec<String> {
+    let at = run.ws.read_with(cx, |ws, _| ws.tabs.iter().position(|tab| tab.root.leaves().contains(&pane))).expect("the Thread has its tab");
+    with(cx, run.handle, &run.ws, move |ws, window, cx| ws.select_tab_at(at, window, cx));
+    settle(cx, run.handle);
+    let chat = cx.update(|cx| run.ws.read(cx).panes[&pane].chat.clone()).expect("the Thread's view");
+    ChatView::forget_told();
+    cx.update_window(run.handle, |_, window, cx| chat.update(cx, |chat, cx| chat.type_text(words, window, cx))).expect("the window is open");
+    cx.run_until_parked();
+    cx.update_window(run.handle, |_, window, cx| chat.update(cx, |chat, cx| chat.send_written(window, cx))).expect("the window is open");
+    cx.run_until_parked();
+    settle(cx, run.handle);
+    settle(cx, run.handle);
+    ChatView::said_so()
+        .into_iter()
+        .filter_map(|input| match input {
+            Input::Say { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The rows of the Thread in `pane`, as its window keeps them.
+fn items_in(cx: &mut TestAppContext, run: &Run, pane: PaneId) -> Vec<Item> {
+    cx.update(|cx| run.ws.read(cx).panes[&pane].terminal.read(cx).chat().map(|log| log.items.clone()).unwrap_or_default())
+}
+
+/// Which tab of the page of the helper the Thread in `pane` shows, and whether the person has gone on into the conversation.
+fn page_of(cx: &mut TestAppContext, run: &Run, pane: PaneId) -> PageView {
+    let chat = cx.update(|cx| run.ws.read(cx).panes[&pane].chat.clone()).expect("the pane shows a Thread");
+    cx.update(|cx| chat.read(cx).space_view())
+}
+
+/// The tie of the helper `id` to the conversation `session`, as the file of the helpers keeps it.
+fn binding_of(store: &Store, id: &AssistantId, session: &str) -> BindingId {
+    let kept = store.read();
+    let one = kept.get(id).expect("the helper is kept");
+    one.bindings.iter().find(|binding| binding.is_active() && binding.conversation.as_deref() == Some(session)).map(|binding| binding.id.clone()).expect("tied to that conversation")
+}
+
+/// What the decisions of the helper in its folder of its own come to for the conversation of `binding`: how many of them it would still be told, and how many it was told already.
+fn still_to_tell(store: &Store, memory: &Memory, id: &AssistantId, project: &ProjectId, binding: &BindingId) -> (usize, usize) {
+    let using = Use { assistant: id, project, host: "", agent: "claude", account: "", key: binding.as_str(), binding: None };
+    let words = memory.read().context(&store.read(), &using);
+    (words.items.len(), words.already)
+}
+
+/// The words of the text blocks of a `session/prompt` request, one under the other: what the agent was given.
+fn prompt_words(request: &Value) -> String {
+    let blocks = request["params"]["prompt"].as_array().cloned().unwrap_or_default();
+    blocks.iter().filter(|block| block["type"] == "text").filter_map(|block| block["text"].as_str()).collect::<Vec<_>>().join("\n")
+}
+
+/// The stand-in agent's answer to `initialize`: what Claude Code's adapter says of itself, cut to what a Thread reads, with `capabilities` of the session.
+fn agent_up(capabilities: Value) -> Step {
+    let result = json!({"protocolVersion": 1, "agentInfo": {"name": "stand-in", "title": "Claude Code", "version": "1"}, "agentCapabilities": capabilities, "authMethods": []});
+    Step::Reply { method: "initialize".into(), nth: 0, body: json!({"jsonrpc": "2.0", "id": 0, "result": result}) }
+}
+
+/// The stand-in agent's answer to the request `method` that the engine made, which is `result`.
+fn agent_answers(method: &str, result: Value) -> Step {
+    Step::Reply { method: method.into(), nth: 0, body: json!({"jsonrpc": "2.0", "id": 0, "result": result}) }
+}
+
+/// What the stand-in agent tells of its session: `what` is the update.
+fn agent_tells(what: Value) -> Step {
+    Step::Agent(json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": SESSION, "update": what}}))
+}
+
+#[gpui_kit::test]
+fn a_helper_made_with_no_project_keeps_its_id_its_conversation_and_its_one_result_from_its_first_message_to_a_window_opened_again(cx: &mut TestAppContext) {
+    // The files of the journey: the helpers, and what its person decided for them. Both windows are started over them.
+    let file = place("own-journey");
+    let decisions = crate::testkit::scratch::fresh("own-journey-memory");
+    let kept = || Memory::at(crate::assistant_memory::file::place_in(&decisions)).with_clock(|| 1_000);
+
+    let (id, home, binding, on_the_wire) = {
+        let store = store_at(&file);
+        let memory = kept();
+        let run = started(cx, "first", FIRST, &store, &memory);
+
+        // No Project: the person makes Ada by the sheet, and her Thread opens in a folder of her own, on the page that every helper's Thread opens on.
+        with(cx, run.handle, &run.ws, |ws, window, cx| ws.open_assistant_sheet(None, window, cx));
+        type_name(cx, run.handle, &run.ws, "Ada");
+        press_save(cx, run.handle, &run.ws);
+        let (id, roots) = the_one_named(&store, "Ada");
+        assert!(roots.len() == 1 && is_home(&roots[0]), "allowed in a folder of its own alone: {roots:?}");
+        let home = roots[0].clone();
+        let pane = run.ws.read_with(cx, |ws, _| ws.front_pane_for_test()).expect("her Thread is in front");
+        assert_ne!(pane, FIRST, "a Thread of her own");
+        let project = store.read().get(&id).map(|one| one.allowed[0].project.clone()).expect("allowed in her folder");
+        settle(cx, run.handle);
+        settle(cx, run.handle);
+        assert_eq!(page_of(cx, &run, pane), PageView { tab: PageTab::Overview, away: false }, "her Thread opens on her page, at its Overview");
+        is_called_its_own_folder(cx, run.handle, &run.ws, &id, pane, "just made");
+
+        // The person kept a rule for her. Her adapter starts, opens a conversation and says which it is, and the window ties her to it.
+        keep(&store, &memory, &id, &project, RULE);
+        let mut adapter = Rig::in_folder(VendorId::Claude, None, std::path::PathBuf::from(&home));
+        adapter.play(&agent_up(json!({"loadSession": true})));
+        adapter.play(&agent_answers("session/new", json!({"sessionId": SESSION})));
+        let mut heard = 0;
+        carry(cx, &run, pane, &adapter, &mut heard);
+        changed(cx, &run.ws);
+        let binding = binding_of(&store, &id, SESSION);
+        assert_eq!(still_to_tell(&store, &memory, &id, &project, &binding), (1, 0), "nothing was told to this conversation yet");
+
+        // The first message: the person writes it on her page, the Thread hands it to the adapter with the rule in front of the words, and the page gives way to the conversation.
+        let first = said_in(cx, &run, pane, ASK);
+        assert_eq!(first.len(), 1, "one message went: {first:?}");
+        assert!(first[0].contains("ten lines"), "the rule that was kept goes with the first message: {first:?}");
+        assert_eq!(crate::acp::after_the_note(&first[0]), Some(ASK), "and the person's own words follow it");
+        assert_eq!(page_of(cx, &run, pane), PageView { tab: PageTab::Overview, away: true }, "the page gave way to her conversation");
+        assert_eq!(still_to_tell(&store, &memory, &id, &project, &binding), (0, 1), "the message took the rule: it is marked as told to this conversation");
+
+        // The adapter is given what the Thread said, as its pipe carries it, and the stand-in agent answers and ends its turn.
+        adapter.play(&Step::Say(first[0].clone()));
+        let asked = adapter.sent("session/prompt");
+        assert_eq!(asked.len(), 1, "the agent was asked once: {asked:?}");
+        let on_the_wire = prompt_words(&asked[0]);
+        assert!(on_the_wire.contains("ten lines") && on_the_wire.contains(ASK), "what the agent was given holds the rule and the words: {on_the_wire}");
+        adapter.play(&agent_tells(json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": ANSWER}})));
+        adapter.play(&agent_answers("session/prompt", json!({"stopReason": "end_turn"})));
+        adapter.play(&Step::Wait(15.0));
+        assert!(adapter.left_out.is_empty(), "the stand-in agent said nothing that the engine could not meet: {:?}", adapter.left_out);
+        carry(cx, &run, pane, &adapter, &mut heard);
+        settle(cx, run.handle);
+        settle(cx, run.handle);
+
+        // The result: one answer in her Thread, and the turn ended well.
+        let items = items_in(cx, &run, pane);
+        let answers: Vec<&str> = items.iter().filter_map(|item| if let Item::Said(text) = item { Some(text.as_str()) } else { None }).collect();
+        assert!(answers.len() == 1 && answers[0].contains(ANSWER), "the result stands once in her Thread: {items:?}");
+        assert!(items.iter().any(|item| matches!(item, Item::Footer { how: How::Fine, .. })), "and the turn ended well: {items:?}");
+        is_called_its_own_folder(cx, run.handle, &run.ws, &id, pane, "after her first answer");
+        (id, home, binding, on_the_wire)
+    };
+
+    // Cursio is closed and opened again: a new window over the same files, and a new adapter, which goes back to the conversation and is told it again by its agent.
+    let store = store_at(&file);
+    let memory = kept();
+    let run = started(cx, "again", AGAIN, &store, &memory);
+    assert_eq!(the_one_named(&store, "Ada"), (id.clone(), vec![home.clone()]), "the same helper, by the same id, in the same folder of its own");
+    assert_eq!(binding_of(&store, &id, SESSION), binding, "tied to the same conversation, by the same tie");
+    let act = run.ws.read_with(cx, |ws, cx| ws.assistant_act(id.as_str(), cx));
+    let Act::Resume { past, .. } = act else { panic!("a press on her goes back to her conversation") };
+    assert_eq!(past.id, SESSION, "the conversation that she was tied to, and no new one");
+    let said = with(cx, run.handle, &run.ws, |ws, window, cx| ws.talk_to_assistant(id.as_str(), window, cx));
+    assert!(matches!(said, Said::Opened), "her Thread opens");
+    let pane = run.ws.read_with(cx, |ws, _| ws.front_pane_for_test()).expect("her Thread is in front");
+    assert_ne!(pane, AGAIN, "a Thread of her own");
+
+    let mut adapter = Rig::in_folder(VendorId::Claude, Some(SESSION.to_string()), std::path::PathBuf::from(&home));
+    adapter.play(&agent_up(json!({"loadSession": true})));
+    adapter.play(&agent_tells(json!({"sessionUpdate": "user_message_chunk", "messageId": "m1", "content": {"type": "text", "text": on_the_wire}})));
+    adapter.play(&agent_tells(json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": ANSWER}})));
+    adapter.play(&agent_answers("session/load", json!({})));
+    adapter.play(&Step::Wait(15.0));
+    assert!(adapter.left_out.is_empty(), "the stand-in agent said nothing that the engine could not meet: {:?}", adapter.left_out);
+    let mut heard = 0;
+    carry(cx, &run, pane, &adapter, &mut heard);
+    changed(cx, &run.ws);
+    settle(cx, run.handle);
+    settle(cx, run.handle);
+
+    // The conversation is what she had: her message once and her result once, told by the session and not put again, and no second conversation was tied for it.
+    let items = items_in(cx, &run, pane);
+    let asked: Vec<&str> = items.iter().filter_map(|item| if let Item::User { text, .. } = item { Some(text.as_str()) } else { None }).collect();
+    assert!(asked.len() == 1 && asked[0].contains(ASK), "the person's message stands once: {items:?}");
+    let answers: Vec<&str> = items.iter().filter_map(|item| if let Item::Said(text) = item { Some(text.as_str()) } else { None }).collect();
+    assert!(answers.len() == 1 && answers[0].contains(ANSWER), "the result stands once: {items:?}");
+    assert_eq!(binding_of(&store, &id, SESSION), binding, "still the one tie");
+    let ties = store.read().get(&id).map(|one| one.bindings.iter().filter(|binding| binding.is_active()).count());
+    assert_eq!(ties, Some(1), "and no other conversation was tied to her");
+
+    // What the first message told is not told again: the rule is marked for that tie, which is the one that the Thread is of now.
+    let project = store.read().get(&id).map(|one| one.allowed[0].project.clone()).expect("allowed in her folder");
+    assert_eq!(still_to_tell(&store, &memory, &id, &project, &binding), (0, 1), "the rule that the first message took is still marked as told to it");
+    let made = run.ws.read_with(cx, |ws, cx| ws.standing_of(pane, cx)).expect("her Thread is a helper's");
+    assert!(made.told.is_none(), "and her Thread has no rule to tell again");
+
+    // Her page lists that one conversation by its tie, and her folder is called what it is, in the window that was opened again.
+    let space = run.ws.read_with(cx, |ws, cx| ws.space_of(pane, true, cx)).and_then(|given| given.space).expect("her Thread has a page");
+    assert_eq!((space.name.as_str(), space.assistant.as_str()), ("Ada", id.as_str()), "it is her page");
+    assert_eq!(space.chats.iter().map(|chat| chat.binding.clone()).collect::<Vec<_>>(), vec![binding.as_str().to_string()], "with her one conversation on it");
+    is_called_its_own_folder(cx, run.handle, &run.ws, &id, pane, "after the window was opened again");
 }

@@ -399,9 +399,15 @@ pub(crate) struct Rig {
 
 impl Rig {
     pub(crate) fn new(vendor: VendorId, resume: Option<String>) -> Rig {
+        Rig::in_folder(vendor, resume, PathBuf::from("/tmp/work"))
+    }
+
+    /// A Thread that works in `folder`, which is the place its `Hello` names and the one a window that holds the Thread ties it to its work by. The recordings are run in a folder that is not on the
+    /// disk; a test of the window that needs the folder of its own to be there says which.
+    pub(crate) fn in_folder(vendor: VendorId, resume: Option<String>, folder: PathBuf) -> Rig {
         let spec = vendor.spec();
         let mut opts = parse_args(&[spec.tui_binary.to_string()], true, false, 80).unwrap_or_else(|error| panic!("{} parse_args failed: {error}", spec.key));
-        opts.cwd = PathBuf::from("/tmp/work");
+        opts.cwd = folder;
         opts.chat = true;
         opts.approve = Approve::Ask;
         opts.prompt = None;
@@ -470,6 +476,11 @@ impl Rig {
             return;
         };
         self.input(chat::Input::Answer { ask, choice: Some(choice) });
+    }
+
+    /// What the engine said to the agent under `method`, whole and in the order it said it: for a test of the window that holds what the agent was given against what the Thread handed to the engine.
+    pub(crate) fn sent(&self, method: &str) -> Vec<Value> {
+        self.talk.sent.iter().filter(|frame| frame["method"] == method).cloned().collect()
     }
 
     /// The id that the engine gave the `nth` request of `method` that it sent.
