@@ -124,7 +124,12 @@ fn nothing_written_down_leaves_a_brief_exactly_as_it_always_was() {
     for mode in HandoffMode::ALL {
         assert_eq!(brief.to_markdown_for(mode, &extras, DEFAULT_LIMIT), brief.to_markdown_for(mode, &Extras::default(), DEFAULT_LIMIT), "{mode:?}");
     }
-    assert!(brief.to_markdown(DEFAULT_LIMIT).contains("## Decisions\n\nNone recorded: nobody wrote them down"), "the line that says nobody wrote them down stays where nothing was");
+    // Leaving every note out must reveal no more than a keeper that has no records.
+    let omitted = picked(&Everything(vec![record("private", Kind::Memory, "Only for this project.")]), &here, &["private"]);
+    assert_eq!(omitted.absent(), Some(crate::handoff::recall::Absent::LeftOut));
+    let full = brief.to_markdown(DEFAULT_LIMIT);
+    assert_eq!(full, brief.to_markdown_for(HandoffMode::Full, &with(omitted), DEFAULT_LIMIT));
+    assert!(full.contains(crate::handoff::recall::NONE_RECORDED));
 }
 
 #[test]

@@ -14,7 +14,7 @@ fn note(id: &str, text: &str) -> Record {
 }
 
 /// The words that a text puts under its decisions, one record each, in the order it says them: what the next agent reads as written down for the work, and nothing else of the text. None where the text
-/// has no place for them, or says that nothing was written down.
+/// has no place for them, or includes no records.
 fn decisions_of(text: &str) -> Vec<String> {
     let Some((_, under)) = text.split_once("## Decisions\n\n") else { return Vec::new() };
     let captions = ["Rules that must be kept:", "Decisions that were written down for this work:"];
@@ -56,13 +56,13 @@ fn the_packet_is_what_the_card_lists(records: Vec<Record>, left: &[&str], state:
                 }
                 match card.absent() {
                     Some(_) if matches!(mode, HandoffMode::Full) && which == "the brief" => {
-                        assert!(text.contains(&format!("## Decisions\n\n{NONE_RECORDED}")), "{at}: the full brief says that nothing was written down, in the place of its decisions:\n{text}");
+                        assert!(text.contains(&format!("## Decisions\n\n{NONE_RECORDED}")), "{at}: the full brief includes no decisions, in the place of its decisions:\n{text}");
                     }
                     Some(_) => assert!(!text.contains("## Decisions"), "{at}: where none goes along this text has no place for decisions:\n{text}"),
                     None => {
                         let section = card.section().expect("a record goes along, so there are words for it");
                         assert!(text.contains(&section), "{at}: the words that the card was made from are in the packet, whole:\n{text}");
-                        assert!(!text.contains("None recorded"), "{at}: it does not say that nobody wrote anything down where somebody did");
+                        assert!(!text.contains(NONE_RECORDED), "{at}: it never claims that an included record was omitted");
                     }
                 }
             }

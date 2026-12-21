@@ -28,8 +28,8 @@ pub const MOST_LETTERS: usize = 400;
 /// The most letters of the id of a record.
 const MOST_ID: usize = 120;
 
-/// What a brief says in the place of its decisions where nothing that was written down goes along with it.
-pub const NONE_RECORDED: &str = "None recorded: nobody wrote them down, and they are not guessed here.\n";
+/// An empty selection says nothing about whether records exist. Keep the same line when the person left every note out.
+pub const NONE_RECORDED: &str = "No decisions are included in this hand-off. Do not infer any.\n";
 
 /// How a record binds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
