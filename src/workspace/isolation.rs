@@ -400,8 +400,8 @@ impl Workspace {
         // What the person gave to run in a new Worktree (`worktree_made_command`): after the project's setup, if it has one.
         let own = self.config.worktree_made_command.clone();
         // What the record of this making keeps (`worktree::halt::held`), should a step stop it: the message as it was said, the words that stood in the field when it was pressed (the Thread that
-        // holds the same words after a window ended is the one the making is held for) and the files. The Worktree that a Retry goes on in is the old record's, which is taken away if the making
-        // does not hold again at it.
+        // holds the same words after a window ended is the one the making is held for) and the files. The Worktree that a Retry goes on from has the old record, which is taken away once the making
+        // went well in another Worktree (`forget_moved`) or git stopped on another and kept a record of its own, and stands where the Retry is refused or stopped (`isolation_failed`).
         let raw = self.panes.get(&id).and_then(|pane| pane.chat.clone()).and_then(|chat| chat.read(cx).pressed_words()).unwrap_or_else(|| said.clone());
         let (first_message, setup_message) = {
             let message = worktree::halt::held::Message { said: said.clone(), raw, files: files.clone() };
@@ -480,9 +480,12 @@ impl Workspace {
                             }
                             Err(unmade) => return Err(unmade),
                         };
-                        // A Worktree that was gone on in after git stopped is held for no more: the record that kept the making is taken away, and a step of the setup that fails writes it again.
+                        // A Worktree that was gone on in after git stopped is held for no more: the record that kept the making is taken away, and a step of the setup that fails writes it again. So is the record
+                        // of one that was found not as it was left once the Worktree is made afresh elsewhere and went well, and only then: where the making is refused or stopped it is kept (`forget_moved`).
                         if resumed_whole {
                             worktree::halt::held::Held::forget_at(&made.path);
+                        } else if let Some(left) = leftover.as_ref() {
+                            worktree::halt::forget_moved(left, &made.path, &stop);
                         }
                         Ok::<_, worktree::halt::Unmade>((plan, made))
                     }
@@ -578,29 +581,34 @@ impl Workspace {
     /// before it stopped, `left`), or Cancel, which lets go with the words still in the field: nothing is made again by itself. After a Cancel that came while git worked the reason is said
     /// in a note of the window (the person asked to be out of it). A Retry that could not ask git whether the Worktree that git left is as it was left says `silent` (what git said, or why it was
     /// not run): `problem` is then what git said when it stopped the making, as the record kept it, and `left` is the same Worktree, so the card is the one that was there, with the line that says
-    /// git did not answer, and Retry stays offered. The record of the making is not taken away (`old` is that Worktree's own folder of git's, which `left` names again).
+    /// git did not answer, and Retry stays offered. The record of the making is not taken away (`old` is that Worktree's own folder of git's, which `left` names again). Nor is it where the Retry
+    /// was refused before a Worktree was made, or a Cancel stopped it: nothing carries the making on then, so the record stands with what git said when it stopped the making, and the card says where it
+    /// is, so that Cancel lets go of it (`Stopped::keeping`). It is taken away only where git stopped on another Worktree and kept a record of its own, which carries the making on, and where the
+    /// Thread was closed.
     fn isolation_failed(&mut self, token: u64, problem: String, left: Option<worktree::halt::Leftover>, old: Option<PathBuf>, silent: Option<String>, cx: &mut Context<Self>) {
-        // A Worktree that a Retry went on in is held by its record no more, unless git stopped on that same Worktree again (the job kept the record as it stands then).
-        if let Some(old) = old.as_deref().filter(|old| left.as_ref().map(|left| left.admin()) != Some(*old)) {
-            halt::let_go(old);
-        }
         let Some((id, mut making)) = self.isolation_done(token) else {
-            // Its Thread was closed while git worked, and nobody holds the making now: the record that the job kept just before is taken away, as it is for a held making whose Thread is closed
-            // (`isolation_forget`), so that no window after this one offers it again. What git left stays where it is.
-            if let Some(left) = &left {
-                halt::let_go(left.admin());
+            // Its Thread was closed while git worked, and nobody holds the making now: the record that the job kept just before, and the one that the Retry went on from, are taken away, as they are
+            // for a held making whose Thread is closed (`isolation_forget`), so that no window after this one offers it again. What git left stays where it is.
+            for admin in left.iter().map(|left| left.admin()).chain(old.as_deref()) {
+                halt::let_go(admin);
             }
             return;
         };
-        if making.stop.asked() {
-            // A record that the job kept just before the Cancel came is taken away: the person let go.
-            if let Some(left) = &left {
+        let asked = making.stop.asked();
+        // The Worktree that a Retry went on from is held by its record no more where git stopped on another one and kept a record of its own (a Cancel that came is the last word: none was kept then).
+        let replaced = old.as_deref().filter(|old| left.as_ref().is_some_and(|left| left.admin() != *old));
+        if let Some(old) = replaced.filter(|_| !asked) {
+            halt::let_go(old);
+        }
+        if asked {
+            // A record that the job kept just before the Cancel came is taken away: the person let go. The record that the Retry went on from is not that one, and stands.
+            if let Some(left) = left.as_ref().filter(|left| old.as_deref() != Some(left.admin())) {
                 halt::let_go(left.admin());
             }
             let said = if problem == sentence(worktree::STOPPED_FIRST) { tr!("Stopped: nothing was made.").to_string() } else { tr_f!("Stopped. {problem}", problem = problem) };
             cx.emit(WorkspaceEvent::Tell(said));
         } else {
-            making.stopped = Some(halt::Stopped::new(&problem, left).told_silent(silent.as_deref()));
+            making.stopped = Some(halt::Stopped::new(&problem, left).told_silent(silent.as_deref()).keeping(old));
             if let Some(admin) = making.stopped.as_ref().and_then(halt::Stopped::admin) {
                 halt::hold_here(admin);
             }

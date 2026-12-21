@@ -454,3 +454,5 @@ mod restart_process;
 mod late_refusal;
 #[cfg(unix)]
 mod silent_retry;
+#[cfg(unix)]
+mod moved_retry;

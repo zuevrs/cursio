@@ -109,6 +109,8 @@ mod halt_silent_tests;
 #[cfg(all(test, unix))]
 mod leftover_silent_tests;
 #[cfg(test)]
+mod halt_forget_tests;
+#[cfg(test)]
 mod late_look_tests;
 #[cfg(test)]
 mod prefix_tests;

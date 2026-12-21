@@ -125,6 +125,15 @@ impl Stopped {
         self.silent.as_deref()
     }
 
+    /// The record of the making stands in `admin`, git's folder for a Worktree that no Worktree is handed over with the card for (a Retry that was refused before it made one, or that a Cancel
+    /// stopped): the card says where it is, so that Cancel, a Retry that is pressed again, and a Thread that is closed let go of it. A card that has a place for it already keeps that.
+    pub(super) fn keeping(mut self, admin: Option<PathBuf>) -> Stopped {
+        if self.admin.is_none() {
+            self.admin = admin;
+        }
+        self
+    }
+
     /// A making that git stopped, found again after the window that held it ended: the Worktree that git made whole is gone on in by Retry where it stands as it was left, and where it does
     /// not the reason is on the card and nothing is offered but Cancel (`worktree::halt::held`).
     pub(super) fn found(checked: &Checked, project: &worktree::Project) -> Stopped {

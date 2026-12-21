@@ -186,6 +186,25 @@ pub fn resume(left: &Leftover, stop: &Stop) -> Option<Result<Made, Unmade>> {
     })
 }
 
+/// A Retry found `left` not as it was left (`resume` said none) and made the Worktree afresh at `made`, which went well: the making is done, so the record that kept it is taken away and no window
+/// after this one is offered a making that was made good in another Worktree. Only the record that git's stop kept for this folder, branch and commit is taken away. One that says otherwise (another
+/// making wrote its own in the same folder of git's, after a step of its setup failed there) and a Worktree that bears a mark of a task (somebody went on in it) are not this making's and stay, as
+/// does the record where `made` is the same folder, and where a Cancel came: that is the last word, and what was kept is kept, as it is for a Retry that is refused. No Worktree, branch or file is
+/// touched. True where a record was taken away.
+pub fn forget_moved(left: &Leftover, made: &Path, stop: &Stop) -> bool {
+    if stop.asked() || same_place(&left.plan.path, made) {
+        return false;
+    }
+    let ours = held::Held::read(&left.admin).is_some_and(|kept| {
+        kept.kind == held::Kind::Git && kept.branch == left.plan.branch && kept.head == left.head && same_place(Path::new(&kept.path), &left.plan.path)
+    });
+    if !ours || fs::symlink_metadata(left.admin.join(MARKER)).is_ok() {
+        return false;
+    }
+    held::Held::forget(&left.admin);
+    true
+}
+
 /// What a step that failed stood on. A retry is run only where all of it still stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Seal {
