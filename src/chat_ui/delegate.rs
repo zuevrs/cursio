@@ -296,15 +296,7 @@ impl ChatView {
         let busy = self.delegate.busy.get(&offer.key) == Some(&offer.op);
         // The one that does the work is named in the head and on the button; the assistant that asks is named in the words under it.
         let name = offer.agent.clone();
-        let mut said = Vec::new();
-        if let Some(notice) = &offer.notice {
-            said.push(notice.clone());
-        }
-        said.push(tr_f!("{assistant} asks: \u{201c}{title}\u{201d}.", assistant = offer.recipient, title = offer.title));
-        said.push(rights_words(offer));
-        if offer.spoken {
-            said.push(tr!("You asked for it by voice, so only this press hands it over.").to_string());
-        }
+        let said = offer_words(offer);
         // Where it runs and with which model, in names only.
         let note = [Some(offer.project.clone()), offer.computer.clone(), offer.model.clone()].into_iter().flatten().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
         let sign = if offer.notice.is_some() { Sign::Warn } else { Sign::Dot };
@@ -353,7 +345,7 @@ impl ChatView {
         card.ways(ways).width(self.foot_width()).element()
     }
 
-    /// What goes, one row for each thing: the words of the task, each passage and file with the way to leave it out, where it runs, and what could not go along.
+    /// What goes, one row for each thing: the words of the task, each passage and file with the way to leave it out, where it runs, that no memory goes along, and what could not go along.
     fn offer_rows(&self, offer: &Offer, theme: Theme, cx: &mut Context<Self>) -> Vec<Row> {
         // What a row's figures may take: what the card has over the longest name and its margins, so that in a narrow card the name is not the part that is cut.
         let room = (self.foot_width() - NAME_ROOM).clamp(MIN_FIGURE, EXCERPT_MOST);
@@ -388,8 +380,10 @@ impl ChatView {
             None => tr_f!("{agent} on this Computer, in {project}", agent = offer.agent, project = offer.project),
         };
         rows.push(Row::new(("delegate-part", first)).name(tr!("Does the work")).figures(figure_words(place, theme, room)).quiet().mark("chat-delegate-part-where").name_mark("chat-delegate-name-where"));
+        // Memory is no part of what goes along, and the row says so where the parts are listed, as the words under the head do.
+        rows.push(Row::new(("delegate-part", first + 1)).name(tr!("Memory")).figures(figure_words(memory_figure(), theme, room)).quiet().mark("chat-delegate-part-memory").name_mark("chat-delegate-name-memory"));
         for (at, (what, why)) in offer.left_out.iter().enumerate() {
-            let line = Row::new(("delegate-part", first + 1 + at))
+            let line = Row::new(("delegate-part", first + 2 + at))
                 .name(tr_f!("Not sent \u{b7} {what}", what = what))
                 .figures(figure_words(why.clone(), theme, room))
                 .quiet()
@@ -554,6 +548,33 @@ fn tray_row(row: &agent_row::Row, room: f32, mark: Div, actions: Vec<AnyElement>
     named(line, move || name).into_any_element()
 }
 
+/// The words under the head of the card: what changed since it was shown, who asks for what, what the work may do, that no memory goes along, and that a spoken request is handed over by this press only.
+/// The brief that the agent is given is made from the words of the task, its passages and its files and from nothing else (`assistant_grants::packet`), so no note, no rule and no memory of the assistant or
+/// of the Project is in it, and the card says so in words of its own, for a list of what goes along would not say whether memory was looked at.
+fn offer_words(offer: &Offer) -> Vec<String> {
+    let mut said = Vec::new();
+    if let Some(notice) = &offer.notice {
+        said.push(notice.clone());
+    }
+    said.push(tr_f!("{assistant} asks: \u{201c}{title}\u{201d}.", assistant = offer.recipient, title = offer.title));
+    said.push(rights_words(offer));
+    said.push(memory_sentence());
+    if offer.spoken {
+        said.push(tr!("You asked for it by voice, so only this press hands it over.").to_string());
+    }
+    said
+}
+
+/// What the card says of memory under its head.
+fn memory_sentence() -> String {
+    tr!("No memory goes along.").to_string()
+}
+
+/// What the row of memory says where the parts are listed.
+fn memory_figure() -> String {
+    tr!("None goes along").to_string()
+}
+
 /// What the work may do, in words.
 fn rights_words(offer: &Offer) -> String {
     match (&offer.mode, offer.edits) {
@@ -627,5 +648,15 @@ impl ChatView {
     pub(crate) fn delegate_shown(&self, cx: &App) -> Option<Offer> {
         let view = self.delegation(cx);
         view.offers.iter().find(|offer| !self.delegate.later.contains(&offer.key)).cloned()
+    }
+
+    /// The words under the head of the card that stands, as the card says them, one after the other.
+    pub(crate) fn delegate_said(&self, cx: &App) -> Option<Vec<String>> {
+        self.delegate_shown(cx).map(|offer| offer_words(&offer))
+    }
+
+    /// What the card says of memory under its head.
+    pub(crate) fn delegate_memory_sentence() -> String {
+        memory_sentence()
     }
 }
