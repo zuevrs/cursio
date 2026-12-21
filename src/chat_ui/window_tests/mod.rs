@@ -438,6 +438,7 @@ mod ask_attach;
 mod at_thread;
 mod at_passages;
 mod at_assistants;
+mod at_assistants_pair;
 mod at_citations;
 mod cite_plan;
 mod cited_pictures_field;
