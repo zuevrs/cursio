@@ -6,6 +6,7 @@ use super::*;
 /// A forward made by hand, with nobody to supervise it: it says that it has ended when the test says so.
 fn standing(local: u16) -> Arc<Run> {
     Arc::new(Run {
+        destination: None,
         machine: "stop-all-test".to_string(),
         local,
         remote: local,

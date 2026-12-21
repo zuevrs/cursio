@@ -186,8 +186,19 @@ impl State {
     }
 }
 
+// A computer name may be reused for another ssh destination while its tabs are open.
+#[derive(PartialEq, Eq)]
+struct Destination(String, Vec<String>);
+
+impl Destination {
+    fn of(machine: &MachineConfig) -> Self {
+        Self(machine.host.trim().to_owned(), ssh_port(&machine.ssh_args))
+    }
+}
+
 /// One forward that is being made: what stops it, what wakes it, and how it stands.
 struct Run {
+    destination: Option<Destination>,
     machine: String,
     local: u16,
     remote: u16,
@@ -475,9 +486,19 @@ pub fn sync(machine: &MachineConfig, forwards: &[ForwardConfig]) {
     sync_with(&program, UNIT, machine, forwards);
 }
 
+fn retire_previous_host(runs: &[Arc<Run>], machine: &MachineConfig) {
+    let target = Destination::of(machine);
+    for run in runs.iter().filter(|run| same(&run.machine, &machine.name) && !run.stopped()) {
+        if run.destination.as_ref().is_some_and(|old| old != &target) {
+            run.end();
+        }
+    }
+}
+
 fn sync_with(program: &str, unit: Duration, machine: &MachineConfig, forwards: &[ForwardConfig]) {
     let wanted: Vec<&ForwardConfig> = forwards.iter().filter(|forward| forward.on && same(&forward.machine, &machine.name)).collect();
     let mut runs = runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    retire_previous_host(&runs, machine);
     for run in runs.iter().filter(|run| same(&run.machine, &machine.name) && !run.stopped()) {
         let matched = wanted.iter().any(|forward| forward.local == run.local && forward.remote == run.remote);
         let conflict = wanted.iter().any(|forward| forward.local == run.local && forward.remote != run.remote);
@@ -493,6 +514,7 @@ fn sync_with(program: &str, unit: Duration, machine: &MachineConfig, forwards: &
             continue;
         }
         let run = Arc::new(Run {
+            destination: Some(Destination::of(machine)),
             machine: machine.name.trim().to_string(),
             local: forward.local,
             remote: forward.remote,
@@ -594,6 +616,7 @@ pub fn ensure_remote_port_with(
     }
     {
         let mut runs = runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        retire_previous_host(&runs, machine);
         runs.retain(|run| !(run.stopped() && run.state() == State::Ended));
         if let Some(existing) = runs
             .iter()
@@ -610,6 +633,7 @@ pub fn ensure_remote_port_with(
         .iter()
         .any(|forward| forward.on && same(&forward.machine, &machine.name) && forward.local == local && forward.remote == remote);
     let mut runs = runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    retire_previous_host(&runs, machine);
     if let Some(existing) = runs
         .iter()
         .find(|run| same(&run.machine, &machine.name) && (run.remote == remote || run.local == local) && !run.stopped())
@@ -620,6 +644,7 @@ pub fn ensure_remote_port_with(
         return Ok(existing.local);
     }
     let run = Arc::new(Run {
+        destination: Some(Destination::of(machine)),
         machine: machine.name.trim().to_string(),
         local,
         remote,
@@ -853,6 +878,7 @@ impl StandIn {
     /// The same, in the state that a test needs a forward to be in (`Lost`, `Failed`).
     pub(crate) fn standing(machine: &str, local: u16, remote: u16, auto: bool, state: State) -> StandIn {
         let run = Arc::new(Run {
+            destination: None,
             machine: machine.to_string(),
             local,
             remote,
@@ -1253,6 +1279,35 @@ mod tests {
         std::thread::sleep(Duration::from_millis(200));
         assert_eq!(standin.started(), after, "none is started once it is ended");
         assert_eq!((pause(1, UNIT), pause(2, UNIT), pause(3, UNIT), pause(6, UNIT), pause(40, UNIT)), (UNIT, UNIT * 2, UNIT * 4, UNIT * 30, UNIT * 30));
+    }
+
+    #[test]
+    fn changing_a_host_or_ssh_port_retires_saved_and_browser_forwards_under_the_same_name() {
+        let standin = Standin::for_both("destination", "exec sleep 600", "hold");
+        let name = "fwd-destination";
+        let mut target = machine(name);
+        let port = free_port();
+        let wanted = [forward(name, port, 8080, true)];
+        sync_with(&standin.program, UNIT, &target, &wanted);
+        until("the saved forward", || standin.started() == 1);
+        let current = || runs().lock().unwrap_or_else(|p| p.into_inner()).iter()
+            .find(|r| same(&r.machine, name) && !r.stopped()).cloned().unwrap();
+        let saved = current();
+        target.watch = !target.watch;
+        sync_with(&standin.program, UNIT, &target, &wanted);
+        assert!(!saved.stopped());
+        target.host = "other.example.com".into();
+        sync_with(&standin.program, UNIT, &target, &wanted);
+        assert!(saved.stopped());
+        let next = current();
+        target.ssh_args = vec!["-p2222".into()];
+        ensure_remote_port_with(&standin.program, UNIT, &target, 8080, &[]).unwrap();
+        assert!(next.stopped());
+        let browser = current();
+        target.host = "third.example.com".into();
+        ensure_remote_port_with(&standin.program, UNIT, &target, 8080, &[]).unwrap();
+        assert!(browser.stopped());
+        stop_machine(name);
     }
 
     #[test]

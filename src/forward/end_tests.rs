@@ -4,6 +4,7 @@ use super::*;
 
 fn run() -> Run {
     Run {
+        destination: None,
         machine: "devbox".into(),
         local: 3000,
         remote: 3000,

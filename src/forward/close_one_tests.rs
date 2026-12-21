@@ -7,6 +7,7 @@ use super::*;
 /// A forward made by hand: listening, as the test says it was started on demand (`auto`) or from the file.
 fn standing(machine: &str, local: u16, remote: u16, auto: bool) -> Arc<Run> {
     let run = Arc::new(Run {
+        destination: None,
         machine: machine.to_string(),
         local,
         remote,

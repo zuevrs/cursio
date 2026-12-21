@@ -6,6 +6,7 @@ use super::*;
 /// A forward that nothing supervises, in the state a test gives it.
 fn run_in(state: State) -> Run {
     Run {
+        destination: None,
         machine: "wake-box".to_string(),
         local: 4100,
         remote: 4100,
