@@ -205,6 +205,22 @@ pub fn forget_moved(left: &Leftover, made: &Path, stop: &Stop) -> bool {
     true
 }
 
+/// A Retry went on from a card that held only the record of an earlier attempt in `admin` (the Retry before it was refused, or a Cancel stopped it, before it made a Worktree) and made the
+/// Worktree afresh at `made`, which went well: the making is done, so that record is taken away and no window after this one is offered it. Only the record that git's stop kept, in a folder of
+/// git's that bears no mark of a task, is. One that says otherwise is another making's, and stays, as it does where `made` is the Worktree that the record is of, and where a Cancel came, which is
+/// the last word. No Worktree, branch or file is touched. True where a record was taken away.
+pub fn forget_kept(admin: &Path, made: &Path, stop: &Stop) -> bool {
+    if stop.asked() {
+        return false;
+    }
+    let ours = held::Held::read(admin).is_some_and(|kept| kept.kind == held::Kind::Git && !same_place(Path::new(&kept.path), made));
+    if !ours || fs::symlink_metadata(admin.join(MARKER)).is_ok() {
+        return false;
+    }
+    held::Held::forget(admin);
+    true
+}
+
 /// What a step that failed stood on. A retry is run only where all of it still stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Seal {

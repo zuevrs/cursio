@@ -105,12 +105,15 @@ pub(super) struct Stopped {
     /// Git did not answer when a Retry, or the look at a making that was found again, asked whether the Worktree in `left` is as it was left: the card says so in the ink of a warning, under what git
     /// said the first time, and Retry stays offered for the same Worktree. Nothing was made, decided or taken away, and the record of the making stands as it was.
     silent: Option<String>,
+    /// The card holds the record of an earlier attempt in `admin` and no Worktree (`keeping`): the Retry that comes carries that record on, so that a Retry that is refused or cancelled in its turn
+    /// keeps it, and it is taken away only where one goes well (`worktree::halt::forget_kept`). Not so where something else was chosen (`forget_leftover`): the Retry then lets go of it.
+    carried: bool,
 }
 
 impl Stopped {
     pub(super) fn new(problem: &str, left: Option<ground::Leftover>) -> Stopped {
         let admin = left.as_ref().map(|left| left.admin().to_path_buf());
-        Stopped { rows: ground::rows_of(problem, ground::OUTPUT_LINES, STOPPED_WIDTH), left, admin, refused: None, silent: None }
+        Stopped { rows: ground::rows_of(problem, ground::OUTPUT_LINES, STOPPED_WIDTH), left, admin, refused: None, silent: None, carried: false }
     }
 
     /// The card says that git did not answer a Retry (`said`: what it said, or why it was not run), beside the rows that it already has, which are what git said when it stopped the making. None leaves
@@ -126,12 +129,19 @@ impl Stopped {
     }
 
     /// The record of the making stands in `admin`, git's folder for a Worktree that no Worktree is handed over with the card for (a Retry that was refused before it made one, or that a Cancel
-    /// stopped): the card says where it is, so that Cancel, a Retry that is pressed again, and a Thread that is closed let go of it. A card that has a place for it already keeps that.
+    /// stopped): the card says where it is, so that Cancel and a Thread that is closed let go of it, and a Retry that is pressed again carries it on (`carried`). A card that has a place for it
+    /// already keeps that.
     pub(super) fn keeping(mut self, admin: Option<PathBuf>) -> Stopped {
         if self.admin.is_none() {
+            self.carried = admin.is_some();
             self.admin = admin;
         }
         self
+    }
+
+    /// Whether the card holds only the record of an earlier attempt, which the next Retry carries on (`keeping`).
+    pub(super) fn carried(&self) -> bool {
+        self.carried
     }
 
     /// A making that git stopped, found again after the window that held it ended: the Worktree that git made whole is gone on in by Retry where it stands as it was left, and where it does
@@ -144,7 +154,7 @@ impl Stopped {
             Some(Drift::Silent) => (Some(held.leftover(&checked.found.admin, project)), None, Some(silent_words(None))),
             Some(moved) => (None, Some(drift_words(moved)), None),
         };
-        Stopped { rows: ground::rows_of(&held.problem, ground::OUTPUT_LINES, STOPPED_WIDTH), left, admin: Some(checked.found.admin.clone()), refused, silent }
+        Stopped { rows: ground::rows_of(&held.problem, ground::OUTPUT_LINES, STOPPED_WIDTH), left, admin: Some(checked.found.admin.clone()), refused, silent, carried: false }
     }
 
     /// Git's folder for the Worktree that holds the record of this making, where it was kept.
@@ -156,6 +166,7 @@ impl Stopped {
     /// one from what is chosen now, as it does where git made nothing.
     pub(super) fn forget_leftover(&mut self) {
         self.left = None;
+        self.carried = false;
     }
 
     /// Whether Retry may be pressed: not for a making that was found again and is not as it was, where a Retry would make another Worktree in the place of the one that was held.
@@ -450,12 +461,15 @@ impl Workspace {
             let Some(mut making) = self.isolation.panes.get_mut(&id).and_then(|held| held.making.take()) else { return };
             let stopped = making.stopped.take();
             let kept = stopped.as_ref().and_then(|stopped| stopped.admin().map(Path::to_path_buf));
+            let carried = stopped.as_ref().is_some_and(Stopped::carried);
             let left = stopped.and_then(|stopped| stopped.left);
             // Something else was chosen after git stopped: the Worktree that git made whole is no more what Retry goes on in, and its making is not held for any more. It is left where it is.
-            if let (None, Some(admin)) = (&left, &kept) {
+            // The record of an earlier attempt that the card only carries (`Stopped::keeping`) is not let go of here: this Retry goes on with it, and keeps it unless it makes a Worktree well.
+            if let (None, Some(admin), false) = (&left, &kept, carried) {
                 let_go(admin);
             }
-            self.isolation_make(id, making.said, making.files, left, window, cx);
+            let carried_on = kept.filter(|_| carried);
+            self.isolation_make(id, making.said, making.files, left, carried_on, window, cx);
             return;
         }
         let own_now = self.config.worktree_made_command.clone();

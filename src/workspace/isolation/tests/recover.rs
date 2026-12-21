@@ -26,7 +26,7 @@ fn put(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, text: &str) {
 }
 
 /// The field of the Thread in `pane` holds `text`, as typing leaves it, and what the window had in hand runs.
-fn write(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, text: &str) {
+pub(super) fn write(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, text: &str) {
     put(cx, scene, pane, text);
     cx.run_until_parked();
 }
