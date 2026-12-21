@@ -118,6 +118,8 @@ pub struct Status {
     pub title: String,
     pub state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaced_by: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     /// What its Thread asks and waits for, one line each.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -131,6 +133,7 @@ impl Status {
     /// The lines of `key: value` that the command prints.
     pub fn lines(&self) -> Vec<String> {
         let mut lines = vec![format!("task: {}", self.task), format!("title: {}", self.title), format!("state: {}", self.state)];
+        lines.extend(self.replaced_by.iter().map(|next| format!("replaced_by: {next}")));
         lines.extend(self.note.iter().map(|note| format!("note: {note}")));
         lines.extend(self.asks.iter().map(|ask| format!("asks: {ask}")));
         lines.extend(self.result.iter().map(|result| format!("result: {result}")));
@@ -147,6 +150,7 @@ pub fn status_of(tasks: &Tasks, id: &str) -> Result<Status, String> {
         task: id.to_string(),
         title: one_line(&task.title),
         state: standing(task.phase, task.outcome),
+        replaced_by: task.replaced_by.as_ref().map(ToString::to_string),
         note: task.note.as_deref().map(one_line),
         asks: task.asks.iter().filter(|ask| ask.is_live()).map(|ask| one_line(&ask.text)).collect(),
         result: task.report.as_ref().map(|report| one_line(&report.text)),

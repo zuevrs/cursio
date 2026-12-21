@@ -971,6 +971,11 @@ impl Workspace {
         }
         match self.delegate_offer(&extra) {
             Ok(made) => {
+                // Both offers are already durable. A failure to annotate the old one must never start
+                // another offer or prevent the person from seeing the one that now waits.
+                if made.fresh && let (Some(prior), Some(next)) = (OperationId::parse(old), OperationId::parse(&made.operation)) {
+                    let _ = self.delegate.stores.tasks.change(|book, _| book.link_preview(&prior, &next));
+                }
                 self.delegate.extras.remove(old);
                 self.delegate.extras.insert(made.operation, extra);
             }

@@ -98,6 +98,7 @@ impl Book {
             outcome: None,
             reason: None,
             note: None,
+            replaced_by: None,
             attempt: 0,
             start: None,
             grant: None,
@@ -158,6 +159,21 @@ impl Book {
         }
         let one = self.go(at, Phase::Waiting, "said yes to", now)?;
         one.grant = Some(grant);
+        Ok(())
+    }
+
+    /// Record the new preview only for a withdrawn offer in the same conversation. A client following
+    /// the first id still sees the withdrawal and must ask about the second id separately.
+    pub(crate) fn link_preview(&mut self, old: &OperationId, fresh: &OperationId) -> Result<(), Fault> {
+        let at = self.slot(old)?;
+        let next = self.slot(fresh)?;
+        let (first, second) = (&self.operations[at], &self.operations[next]);
+        if at < next && first.phase == Phase::Ended && first.outcome == Some(Outcome::Withdrawn)
+            && first.replaced_by.is_none() && first.owner == second.owner && first.caller == second.caller
+            && first.project == second.project && first.host == second.host && first.account == second.account
+        {
+            self.op_mut(at).replaced_by = Some(fresh.clone());
+        }
         Ok(())
     }
 

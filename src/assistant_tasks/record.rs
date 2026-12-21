@@ -295,6 +295,9 @@ pub struct Operation {
     /// One line, for a person: why a try was refused, or what is not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// A preview edited before it started keeps its own final status. Only a fresh offer can replace it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaced_by: Option<OperationId>,
     /// How many tries to start were made: each had its own key.
     #[serde(default)]
     pub attempt: u32,

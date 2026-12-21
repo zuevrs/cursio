@@ -59,6 +59,7 @@ fn task(n: u128, owner: &AssistantId, project: &ProjectId, title: &str, phase: P
         outcome,
         reason: None,
         note: None,
+        replaced_by: None,
         attempt: 0,
         start: None,
         grant: None,
@@ -247,23 +248,22 @@ fn the_history_is_more_than_the_runs_of_background_work_and_the_newest_comes_fir
     let mut with = facts(&world, &zone, std::slice::from_ref(&reported), &decisions);
     with.runs = vec![Ran { key: "t-1".into(), at: i64::try_from(NOW - 90).unwrap(), what: "Check the changes".into(), how: "Finished".into(), ink: Ink::Good }];
     let space = build(&with);
-    let said: Vec<(&str, &str)> = space.events.iter().map(|event| (event.what.as_str(), event.how.as_str())).collect();
-    assert_eq!(
-        said,
-        [
-            ("Check the changes", "Finished"),
-            ("Build the Mac preview", "Done"),
-            ("Build the Mac preview", "Proposed"),
-            ("Use English by default.", "Remembered"),
-            ("Conversation", "Began"),
-            ("Ada", "Made"),
-        ],
-        "a run of background work, a task and what became of it, a rule, a conversation and the making of the assistant stand in one list"
-    );
-    let go = |what: &str, how: &str| space.events.iter().find(|event| event.what == what && event.how == how).unwrap().go.clone();
-    assert_eq!(go("Use English by default.", "Remembered"), Go::Decisions);
-    assert_eq!(go("Conversation", "Began"), Go::Conversation(world.people.get(&world.ada).unwrap().bindings[0].id.as_str().to_string()));
-    assert_eq!(go("Ada", "Made"), Go::Nowhere, "an event that only records leads nowhere");
+    // A translated conversation label cannot identify the Thread. Check each destination in chronological order.
+    let task = Go::Task(reported.id.to_string());
+    let targets: Vec<_> = space.events.iter().map(|event| event.go.clone()).collect();
+    assert_eq!(targets, [
+        Go::Nowhere,
+        task.clone(),
+        task,
+        Go::Decisions,
+        Go::Conversation(binding.as_str().to_string()),
+        Go::Nowhere,
+    ]);
+    assert!(space.events.windows(2).all(|pair| pair[0].at >= pair[1].at));
+    assert_eq!(space.events[0].at, NOW - 90);
+    assert_eq!(space.events[1].at, NOW - 500);
+    assert_eq!(space.events[2].at, reported.made);
+    assert_eq!(space.events[4].at, NOW - 4 * DAY);
 }
 
 #[test]

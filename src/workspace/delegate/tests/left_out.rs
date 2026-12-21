@@ -57,6 +57,11 @@ fn a_passage_left_out_of_one_task_stays_out_when_the_card_is_put_away_and_asked_
     // The passage is left out for this task: the preview is made again without it, under the same card, and the yes that waited for the old preview does not stand.
     press(cx, &world, DelegateAct::Choose { key: first.key.clone(), piece: "p0".to_string(), out: true });
     let second = card(cx, &world).expect("the card stands again");
+    let prior = crate::assistant_hand::status_of(&world.stores.tasks, &first.op).expect("old status");
+    assert_eq!(prior.state, "withdrawn");
+    assert_eq!(prior.replaced_by.as_deref(), Some(second.op.as_str()));
+    let current = crate::assistant_hand::status_of(&world.stores.tasks, &second.op).expect("new status");
+    assert!(current.replaced_by.is_none());
     assert_eq!(second.key, first.key, "it is the same card");
     assert_ne!(second.op, first.op, "the preview was made again, and the old one is taken back");
     assert!(is_out(&second, "p0") && goes(&second, "f0"), "the passage is out and the file still goes: {second:?}");
