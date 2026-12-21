@@ -178,6 +178,10 @@ impl Recipe {
 pub(super) struct Talk {
     pub capture: String,
     pub opened_ms: u64,
+    /// Has the recognizer given any words of the current utterance yet?
+    pub partial: bool,
+    /// The window changed while recognition was pending. A final alone cannot establish a fresh order.
+    pub crossed: bool,
 }
 
 /// A yes that is being made for a Thread, from the pick of its window to the lease that it makes. What the person says or presses in that time finds no lease of this yes to act on (after a take-back
@@ -226,6 +230,13 @@ pub(super) struct Desk {
 pub const AT_REST_FRESH_MS: u64 = 3_000;
 
 impl Desk {
+    /// Mark the boundary under the same lock as the grant. Two events can have the same timestamp.
+    pub fn new_target(&mut self, thread: &str) {
+        if let Some(talk) = self.talks.get_mut(thread) {
+            talk.crossed = true;
+        }
+    }
+
     /// A Thread is over: it is not open any more, and the lease that was for it ends with it.
     pub fn close(&mut self, thread: &str) -> Option<Lease> {
         self.threads.remove(thread);

@@ -8,6 +8,11 @@
 //! back, since the person is talking to it while it works; words that tell it to go on or to work leave the lease as it is. Two kinds of talk hold nothing, because nothing is in
 //! motion to be spoken over: talk to an agent that the host says is at rest (`agent_works`: the first words of the person's order are what sets it to work), and the rest of the
 //! talk that the person's own go on was said over (`went_on_ms`: going on is the person's newest word, and the sentence that held the lease back does not undo it).
+//!
+//! The recognizer gives the last words of a talk some time after they were said, and the person's yes to a window may come in between: after a stop, or to another window. Words that began before
+//! the yes that stands (or is being made) were said to what stood before it. They look at nothing, point at nothing, hold nothing back and stop nothing of the window that was lent after them, and
+//! go on to the agent as the order that they are (`began_before_the_yes`). When they began is told by their first word and not by when the microphone was opened, which a conversation that
+//! listens by itself does long before it is spoken to: the first order after the person's yes works whenever the microphone was opened.
 
 use super::{Adapter, Asker, Caller, Code, Controller, Host, Signal, Talk, Target};
 use crate::unpoisoned::Locked as _;
@@ -53,10 +58,14 @@ pub enum Heard {
 impl Controller {
     /// What the person said to `thread`, put to `front` and carried out as far as a word may go. `utterance` is the words as the recognizer or the keyboard gave them (the
     /// front reads nothing of them but their letters); `mic` is the microphone's own facts, when it is a voice. A front that does not answer as it should, or panics, is no word
-    /// for the screen: the words are the agent's, and talk.
+    /// for the screen: the words are the agent's, and talk. Words of a talk whose first word came before the person's newest yes to the Thread are not put to the front at all
+    /// (`began_before_the_yes`).
     pub fn hear(&self, front: &dyn Adapter, thread: &str, utterance: &Value, mic: Option<&Mic>) -> Heard {
         let person = Asker::new(thread, Caller::Person);
         let mut looked: Option<Value> = None;
+        if let Some(mic) = mic && self.began_before_the_yes(thread, mic, utterance["kind"].as_str()) {
+            return Heard::Ignore;
+        }
         for round in 0..ROUNDS {
             let Some(said) = self.ask_front(front, thread, utterance, mic, looked.as_ref()) else { return self.talk(thread, mic) };
             let ok = said["ok"].as_bool() == Some(true);
@@ -150,13 +159,30 @@ impl Controller {
 
     /// The host opened the microphone for `capture` to listen for `thread`, and the sound that it takes began `ago_ms` before now (a talk that began by speaking over the voice has some
     /// from before it was opened). It is the opening that the Thread's ears listen to from now on, and what the controller knows of when its words began: words are never newer than it.
-    /// Nothing is kept for a Thread that is not open.
+    /// Its first word, when it comes, says more (`began_before_the_yes`). Nothing is kept for a Thread that is not open.
     pub fn talk_began(&self, thread: &str, capture: &str, ago_ms: u64) {
         let opened_ms = self.now().saturating_sub(ago_ms);
         let mut desk = self.desk.locked();
         if desk.threads.contains(thread) {
-            desk.talks.insert(thread.to_string(), Talk { capture: capture.to_string(), opened_ms });
+            desk.talks.insert(thread.to_string(), Talk { capture: capture.to_string(), opened_ms, partial: false, crossed: false });
         }
+    }
+
+    /// The microphone can be open before a window is picked. A first partial after the pick belongs
+    /// to the new window. A continued partial or a final from before the pick must not control it.
+    fn began_before_the_yes(&self, thread: &str, mic: &Mic, kind: Option<&str>) -> bool {
+        let mut desk = self.desk.locked();
+        let Some(talk) = desk.talks.get_mut(thread).filter(|talk| talk.capture == mic.capture) else { return false };
+        if kind == Some("partial") && !talk.partial {
+            talk.partial = true;
+            talk.crossed = false;
+        }
+        let old = talk.crossed;
+        if kind == Some("final") {
+            talk.partial = false;
+            talk.crossed = false;
+        }
+        old
     }
 
     /// Whether words may let go of the hold that the Thread's lease is under: only words that began after the hold did. A hold is the person's newest word to the window, and what they said

@@ -277,7 +277,9 @@ impl Controller {
     /// (the Pause of the strip) is kept for the lease that this yes makes, which begins held back, and a stop of theirs ends the yes so that no lease is made. A lease that stands is
     /// held back or taken away by the same words as ever; this is for the moments in which none does (after a take-back), or in which the one that did is not the one that is made.
     pub(super) fn yes_begins(&self, thread: &str) -> Beginning<'_> {
-        self.desk.locked().making = Some(Making { thread: thread.to_string(), held: false, stopped: false });
+        let mut desk = self.desk.locked();
+        desk.new_target(thread);
+        desk.making = Some(Making { thread: thread.to_string(), held: false, stopped: false });
         Beginning { controller: self }
     }
 
@@ -359,6 +361,10 @@ impl Controller {
         let making = desk.making.clone().filter(|making| making.thread == thread);
         if making.as_ref().is_some_and(|making| making.stopped) {
             return Err(Refusal::new(Code::Revoked, "you stopped it while the window was being lent: choose it again"));
+        }
+        // Opening the picker already marked the boundary. Keep any words spoken after that.
+        if making.is_none() {
+            desk.new_target(thread);
         }
         // The same Thread given another window: the first lease is over, so that there is never a second.
         desk.end(Ended::Replaced);

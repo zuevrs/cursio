@@ -115,7 +115,8 @@ impl Ears {
     }
 
     /// The words so far of opening `capture` of the microphone, which may still change. Nothing is taken by them and nothing is told of them: where the agent works a window and the
-    /// words are not on their way to being a command, the lease is held back, so that nobody is worked over.
+    /// words are not on their way to being a command, the lease is held back, so that nobody is worked over. The first of them also says when the talk's words began: its last words are no word to
+    /// a window that the person lent after that (`Controller::hear`), however late the recognizer gives them.
     pub fn partial(&mut self, capture: &str, words: &str) {
         if words.trim().is_empty() {
             return;

@@ -204,6 +204,8 @@ mod garbage_tests;
 #[cfg(test)]
 mod interruption_tests;
 #[cfg(test)]
+mod late_order_tests;
+#[cfg(test)]
 mod late_words_tests;
 #[cfg(test)]
 mod lifetime_tests;
