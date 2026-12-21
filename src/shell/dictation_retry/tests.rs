@@ -19,9 +19,11 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-/// The Thread that the talks begin in, and a shell in a tab of its own; numbers that no other test gives a pane.
+/// The Thread that the talks begin in, and a shell in a tab of its own; numbers that no other test gives a pane. `THREAD_2` is a second Thread of the same agent in the same project, in a tab of its own
+/// (`a_second_thread`), for the tests that have two.
 const THREAD: PaneId = 9971;
 const SHELL: PaneId = 9972;
+const THREAD_2: PaneId = 9973;
 const FAILURE: &str = "The recognizer stopped";
 
 struct Mic;
@@ -176,9 +178,49 @@ fn kept_in(cx: &mut TestAppContext, o: &Opened, pane: PaneId) -> Option<String> 
 
 /// Every byte that the terminals of the window were asked to send, in each pane's own order.
 fn sent(cx: &mut TestAppContext, o: &Opened) -> Vec<Vec<Vec<u8>>> {
+    sent_by(cx, o, &[THREAD, SHELL])
+}
+
+/// The same, for the panes that are named.
+fn sent_by(cx: &mut TestAppContext, o: &Opened, panes: &[PaneId]) -> Vec<Vec<Vec<u8>>> {
     o.shell.read_with(cx, |shell, cx| {
-        [THREAD, SHELL].iter().map(|pane| shell.local().read(cx).terminal_of(*pane).expect("the pane is there").read(cx).written_bytes()).collect()
+        panes.iter().map(|pane| shell.local().read(cx).terminal_of(*pane).expect("the pane is there").read(cx).written_bytes()).collect()
     })
+}
+
+/// Whether any terminal of `panes` was asked to send something that has `text` in it.
+fn told(cx: &mut TestAppContext, o: &Opened, panes: &[PaneId], text: &str) -> bool {
+    sent_by(cx, o, panes).iter().flatten().any(|bytes| String::from_utf8_lossy(bytes).contains(text))
+}
+
+/// What a Thread of the same agent in the same project says when it is told what an agent tells, under the session called `session`.
+fn says(session: &str) -> Vec<Event> {
+    vec![Event::Reset, Event::Hello { who: "Claude".into(), cwd: "/w/dictation-retry".into(), ready: true, session: Some(session.into()) }]
+}
+
+/// A second Thread of the same agent in the same project, in a tab of its own (`THREAD_2`). The keyboard is not taken to it.
+fn a_second_thread(cx: &mut TestAppContext, o: &Opened) {
+    ask(cx, o, |shell, window, cx| {
+        shell.local().update(cx, |workspace, cx| workspace.thread_for_test(THREAD_2, &says("dictation-retry-2"), window, cx));
+    });
+}
+
+/// The number of the try that is begun now, as the window's `Retry` begins one, without the recognizer being asked: the try is under way and its answer is awaited.
+fn begin_a_try(cx: &mut TestAppContext, o: &Opened) -> u64 {
+    let id = Cell::new(0);
+    ask(cx, o, |shell, _, _| id.set(shell.voice.retry().expect("the sound is held and nothing is heard yet").id));
+    id.get()
+}
+
+/// The answer of the try numbered `id` comes to the window.
+fn answers(cx: &mut TestAppContext, o: &Opened, id: u64, words: &str) {
+    let words = words.to_string();
+    ask(cx, o, move |shell, window, cx| shell.dictation_retried(id, Ok(words), window, cx));
+}
+
+/// Which stage the strip over the field of `pane` is in, whatever it says.
+fn stage_of(cx: &mut TestAppContext, o: &Opened, pane: PaneId) -> Option<Stage> {
+    strip(cx, o, pane).map(|(stage, _)| stage)
 }
 
 #[gpui_kit::test]
@@ -355,4 +397,141 @@ fn a_new_talk_lets_go_of_the_sound_of_the_failed_one_and_a_second_failure_holds_
     retry(cx, &r.o);
     assert_eq!(r.engine.times_asked(), [16_000], "only the newest talk's sound was heard again, and once");
     assert_eq!(draft_of(cx, &r.o, THREAD), "fix the login ");
+}
+
+#[gpui_kit::test]
+fn the_late_answer_of_a_talk_in_one_tab_writes_nothing_in_another_tab_of_the_same_project_whose_own_sound_is_heard(cx: &mut TestAppContext) {
+    let _store = no_accounts("shell-retry-two-tabs");
+    let r = room(cx, kept(), "fix the login");
+    a_second_thread(cx, &r.o);
+    go_to(cx, &r.o, THREAD);
+    let before = sent_by(cx, &r.o, &[THREAD, SHELL, THREAD_2]);
+    // A talk fails in the first tab, and its sound is being heard when the person goes to the second tab, of the same agent in the same project, where a talk fails too.
+    a_talk_fails(cx, &r.o);
+    let early = begin_a_try(cx, &r.o);
+    go_to(cx, &r.o, THREAD_2);
+    a_talk_fails(cx, &r.o);
+    assert_eq!((stage_of(cx, &r.o, THREAD), stage_of(cx, &r.o, THREAD_2)), (None, Some(Stage::Retry)), "the second tab holds the sound now, and the first has none");
+    let late = begin_a_try(cx, &r.o);
+    assert_ne!(early, late, "a number is never given twice");
+    // The answer of the first try comes now.
+    answers(cx, &r.o, early, "the words of the first talk");
+    for pane in [THREAD, THREAD_2] {
+        assert_eq!((draft_of(cx, &r.o, pane), kept_in(cx, &r.o, pane)), (String::new(), None), "nothing of it is written or kept in either tab");
+    }
+    assert_eq!((held(cx, &r.o), stage_of(cx, &r.o, THREAD_2)), ((true, true), Some(Stage::Retrying)), "the try of the second tab goes on");
+    // Its own answer is written in its own tab and nowhere else.
+    answers(cx, &r.o, late, "fix the login");
+    assert_eq!(draft_of(cx, &r.o, THREAD_2).trim(), "fix the login");
+    assert_eq!((draft_of(cx, &r.o, THREAD), kept_in(cx, &r.o, THREAD), kept_in(cx, &r.o, THREAD_2)), (String::new(), None, None));
+    assert_eq!((held(cx, &r.o), stage_of(cx, &r.o, THREAD_2)), ((false, false), None));
+    assert_eq!(sent_by(cx, &r.o, &[THREAD, SHELL, THREAD_2]), before, "no terminal was told a byte");
+}
+
+#[gpui_kit::test]
+fn a_try_that_is_under_way_when_its_tab_is_closed_and_a_tab_of_the_same_project_takes_its_place_writes_in_neither(cx: &mut TestAppContext) {
+    let _store = no_accounts("shell-retry-tab-replaced");
+    let r = room(cx, kept(), "fix the login");
+    let before = sent_by(cx, &r.o, &[SHELL]);
+    a_talk_fails(cx, &r.o);
+    let id = begin_a_try(cx, &r.o);
+    // The tab of the Thread is closed, a tab of another Thread of the same agent in the same project opens and has the keyboard, and the answer of the try comes: all before the window's clock has looked.
+    ask(cx, &r.o, move |shell, window, cx| {
+        shell.local().update(cx, |workspace, cx| {
+            workspace.close_pane_of_test(THREAD, window, cx);
+            workspace.thread_for_test(THREAD_2, &says("dictation-retry-2"), window, cx);
+            workspace.voice_show(THREAD_2, window, cx);
+        });
+        shell.dictation_retried(id, Ok("fix the login".to_string()), window, cx);
+    });
+    assert_eq!((draft_of(cx, &r.o, THREAD_2), kept_in(cx, &r.o, THREAD_2)), (String::new(), None), "the words of a talk that began in a tab that is gone are not put in the tab that took its place");
+    assert_eq!((held(cx, &r.o), stage_of(cx, &r.o, THREAD_2)), ((false, false), None), "the sound and its place are gone, and the new tab shows no strip");
+    assert_eq!(sent_by(cx, &r.o, &[SHELL]), before);
+    assert!(!told(cx, &r.o, &[SHELL, THREAD_2], "fix the login"), "no terminal was told the words");
+}
+
+#[gpui_kit::test]
+fn words_that_come_after_the_keyboard_went_to_another_thread_of_the_same_project_are_kept_where_they_were_said_for(cx: &mut TestAppContext) {
+    let _store = no_accounts("shell-retry-other-thread");
+    let r = room(cx, kept(), "fix the login");
+    a_second_thread(cx, &r.o);
+    go_to(cx, &r.o, THREAD);
+    let before = sent_by(cx, &r.o, &[THREAD, SHELL, THREAD_2]);
+    a_talk_fails(cx, &r.o);
+    go_to(cx, &r.o, THREAD_2);
+    assert_eq!(held(cx, &r.o), (true, true), "the sound is held for the first Thread, whichever has the keyboard");
+    retry(cx, &r.o);
+    assert_eq!(draft_of(cx, &r.o, THREAD), "", "the field of the Thread that the talk began in is as it was");
+    assert_eq!(kept_in(cx, &r.o, THREAD).as_deref(), Some("fix the login"), "the words are kept over it");
+    assert_eq!((draft_of(cx, &r.o, THREAD_2), kept_in(cx, &r.o, THREAD_2)), (String::new(), None), "nothing is typed or kept in the Thread that has the keyboard, though it is the same agent in the same project");
+    assert_eq!(held(cx, &r.o), (false, false));
+    assert_eq!(sent_by(cx, &r.o, &[THREAD, SHELL, THREAD_2]), before, "no terminal was told a byte");
+}
+
+#[gpui_kit::test]
+fn when_the_account_changes_the_sound_of_a_talk_under_the_old_one_goes_and_a_talk_in_another_tab_under_the_new_one_is_heard_there_alone(cx: &mut TestAppContext) {
+    let store = crate::testkit::scratch::fresh("shell-retry-two-accounts");
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&store);
+    let (now, claude) = (crate::limits::now(), crate::sessions::Product::Claude);
+    crate::accounts::add_in(&store, claude, "alpha", now).unwrap();
+    crate::accounts::use_profile_in(&store, claude, "alpha", now).unwrap();
+    let r = room(cx, kept(), "fix the login");
+    a_second_thread(cx, &r.o);
+    go_to(cx, &r.o, THREAD);
+    let before = sent_by(cx, &r.o, &[THREAD, SHELL, THREAD_2]);
+    // A talk fails in the first tab while the project runs on the first account.
+    a_talk_fails(cx, &r.o);
+    assert_eq!(held(cx, &r.o), (true, true));
+    // The project goes to a second account, which both tabs run on now: the sound of the talk under the first one is not heard for either.
+    crate::accounts::add_in(&store, claude, "beta", now).unwrap();
+    crate::accounts::use_profile_in(&store, claude, "beta", now).unwrap();
+    tick(cx, &r.o);
+    assert_eq!((held(cx, &r.o), stage_of(cx, &r.o, THREAD)), ((false, false), None), "the tick found another account and the sound went");
+    retry(cx, &r.o);
+    assert!(r.engine.times_asked().is_empty(), "nothing is heard for a talk of another account");
+    // A talk in the second tab is under the second account: its sound is its own, and its words go there and nowhere else.
+    go_to(cx, &r.o, THREAD_2);
+    a_talk_fails(cx, &r.o);
+    retry(cx, &r.o);
+    assert_eq!(r.engine.times_asked(), [16_000], "only the sound of the second tab was heard");
+    assert_eq!(draft_of(cx, &r.o, THREAD_2).trim(), "fix the login");
+    assert_eq!((draft_of(cx, &r.o, THREAD), kept_in(cx, &r.o, THREAD), kept_in(cx, &r.o, THREAD_2)), (String::new(), None, None));
+    assert_eq!(sent_by(cx, &r.o, &[THREAD, SHELL, THREAD_2]), before, "no terminal was told a byte");
+}
+
+#[gpui_kit::test]
+fn turning_the_setting_off_while_a_try_is_under_way_lets_go_of_the_sound_and_its_place_and_the_answer_that_follows_writes_nothing(cx: &mut TestAppContext) {
+    let _store = no_accounts("shell-retry-setting-off");
+    let r = room(cx, kept(), "fix the login");
+    let before = sent(cx, &r.o);
+    a_talk_fails(cx, &r.o);
+    let id = begin_a_try(cx, &r.o);
+    // The window tells the voice the file's new word (`apply_config`).
+    ask(cx, &r.o, |shell, _, _| shell.voice.reconfigure(VoiceConfig { keep_failed: false, ..kept() }));
+    tick(cx, &r.o);
+    assert_eq!((held(cx, &r.o), stage_of(cx, &r.o, THREAD)), ((false, false), None), "the sound, its place and its strip go with the setting");
+    answers(cx, &r.o, id, "fix the login");
+    assert_eq!((draft_of(cx, &r.o, THREAD), kept_in(cx, &r.o, THREAD)), (String::new(), None), "the answer that comes after is nobody's");
+    // A talk that fails now keeps nothing: the setting is off again, as it is until it is asked for.
+    a_talk_fails(cx, &r.o);
+    assert_eq!((held(cx, &r.o), stage_of(cx, &r.o, THREAD)), ((false, false), None));
+    assert_eq!(sent(cx, &r.o), before);
+}
+
+#[gpui_kit::test]
+fn a_try_that_fails_offers_retry_again_and_the_two_minutes_still_run_from_the_first_failure(cx: &mut TestAppContext) {
+    let _store = no_accounts("shell-retry-second-failure");
+    let r = room(cx, kept(), "fix the login");
+    *r.engine.answer.lock().unwrap() = Err("the model would not load".to_string());
+    a_talk_fails(cx, &r.o);
+    r.now.set(r.now.get().later(Duration::from_secs(100)));
+    retry(cx, &r.o);
+    assert_eq!((stage_of(cx, &r.o, THREAD), held(cx, &r.o)), (Some(Stage::Retry), (true, true)), "the try failed: Retry is offered again, and the sound and its place are held");
+    assert_eq!((draft_of(cx, &r.o, THREAD), kept_in(cx, &r.o, THREAD)), (String::new(), None), "and nothing was written");
+    r.now.set(r.now.get().later(Duration::from_secs(19)));
+    retry(cx, &r.o);
+    assert_eq!(r.engine.times_asked().len(), 2, "119 seconds from the first failure: a second try within the time");
+    r.now.set(r.now.get().later(Duration::from_secs(2)));
+    tick(cx, &r.o);
+    assert_eq!((held(cx, &r.o), stage_of(cx, &r.o, THREAD)), ((false, false), None), "121 seconds from the first failure, though the last try failed two seconds ago");
 }

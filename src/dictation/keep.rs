@@ -7,7 +7,8 @@
 //!   there are and never what they are. The system's recognizer, which may use a server, is never asked to hear it again; only the recognizer that runs on this computer is, once it is
 //!   checked (`again.rs`). That recognizer is a program that reads a file, so it is given the sound in a private folder for the length of one run, and the folder is removed when the run ends
 //!   (`speech::local::engine`): that is the one place the sound is on a disk, and only while a person's `Retry` is being answered.
-//! - There is one: the newest failed talk. A new talk, or a new failure, lets go of the one before.
+//! - There is one: the newest failed talk. A new talk, or a new failure, lets go of the one before. A try's answer is for that try alone: the numbers of the tries go on from one sound to the
+//!   next (`Failed::numbered_after`), so that the answer of a sound that was let go of, which comes late, is nobody's, however many talks have failed since.
 //! - It is bounded in size (`MOST`, a minute of sound) and in time: `KEPT_FOR` from the FIRST failure, by a clock that goes on while the computer sleeps and that nothing a retry does can move,
 //!   so that a retry that fails keeps it no longer.
 //! - It is let go of, and its buffer overwritten, on success, on `Discard`, when a new talk begins, when the setting is turned off, when the Thread it was for changes its account or is closed,
@@ -153,7 +154,7 @@ impl Tap {
     }
 }
 
-/// What a retry is given: the sound to hear, the language of the talk, and the number that its answer must come back under.
+/// What a retry is given: the sound to hear, the language of the talk, and the number that its answer must come back under (no other try of the window has had it, `Failed::numbered_after`).
 #[derive(Debug)]
 pub struct Run {
     pub id: u64,
@@ -210,6 +211,13 @@ impl Failed {
             Ok(()) => Failed { sound, first: now, language, note: why.to_string(), state: State::Ready, runs: 0 },
             Err(reason) => Failed { sound: Sound::default(), first: now, language, note: cannot(&reason), state: State::Cannot, runs: 0 },
         }
+    }
+
+    /// Its tries are numbered after `last`, the number of the last try that was given for any sound before this one. A number is then never given twice in a window: the answer of a try for an earlier
+    /// sound, which came late, cannot pass for the answer of a try of this one, and so cannot put the words of one talk in the place of another.
+    pub fn numbered_after(mut self, last: u64) -> Failed {
+        self.runs = last;
+        self
     }
 
     /// Where it is and what is said of it, for the strip over the field.

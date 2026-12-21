@@ -345,7 +345,38 @@ fn only_the_newest_failed_talk_is_held() {
     assert_eq!(GIVEN.with(Cell::get), Some(true), "and the new talk was given a place for its own");
     room.voice.heard(Heard::Failed("The recognizer stopped".into()), room.at + secs(11));
     let second = room.voice.retry().expect("the second talk's sound is held");
-    assert_eq!((first.id, second.id), (1, 1), "the second one is a sound of its own, and its tries begin again");
+    // Mended on purpose: the tries of a sound used to begin again at one, which let the late answer of the first talk's try pass for the second talk's. Their numbers now go on from one sound to the next.
+    assert_eq!((first.id, second.id), (1, 2), "the second one is a sound of its own, and its tries are numbered on from the first one's");
+}
+
+#[test]
+fn the_late_answer_of_an_earlier_talks_try_is_dropped_while_a_later_talks_sound_is_being_heard() {
+    let mut room = Room::asked();
+    room.fails_somehow();
+    let early = room.voice.retry().expect("kept");
+    // A new talk begins while the first sound is heard, and it fails in its turn: its sound is heard, with the answer of the first still to come.
+    room.voice.pressed(room.at + secs(10));
+    room.voice.heard(Heard::Failed("The recognizer stopped".into()), room.at + secs(11));
+    let late = room.voice.retry().expect("the second talk's sound is held");
+    assert_ne!(early.id, late.id, "no number is given twice");
+    assert_eq!(room.voice.retried(early.id, Ok("the words of the first talk".into())), None, "the answer of the first try comes now, and it is nobody's");
+    assert_eq!(room.stage(), Some(Stage::Retrying), "the second talk's try goes on");
+    assert_eq!(room.voice.retried(late.id, Ok("fix the login".into())).as_deref(), Some("fix the login"), "and its own answer is the one that is taken");
+}
+
+#[test]
+fn turning_the_setting_off_while_a_try_is_under_way_ends_the_try_and_drops_its_answer() {
+    let mut room = Room::asked();
+    room.fails_somehow();
+    let run = room.voice.retry().expect("kept");
+    room.voice.reconfigure(VoiceConfig { keep_failed: false, ..room.voice.config.clone() });
+    assert!(!room.voice.holds_failed() && room.voice.bar().is_none(), "the sound is let go of with the setting");
+    assert_eq!(room.engine.stops(), 1, "and the recognizer that was hearing it was told to stop");
+    assert_eq!(room.voice.retried(run.id, Ok("fix the login".into())), None, "what it says after that is nobody's");
+    // The next talk that fails keeps nothing while the setting is off.
+    room.voice.pressed(room.at + secs(20));
+    room.voice.heard(Heard::Failed("The recognizer stopped".into()), room.at + secs(21));
+    assert!(!room.voice.holds_failed());
 }
 
 #[test]

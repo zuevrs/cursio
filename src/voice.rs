@@ -86,6 +86,9 @@ pub struct Voice {
     talk_local: bool,
     /// The one failed talk whose sound is held for a second try, and the strip that offers it.
     failed: Option<Failed>,
+    /// The number of the last second try that was begun, for whichever sound: the tries of a later sound are numbered on from it (`Failed::numbered_after`), so that an answer that comes late is for
+    /// one try only, and never for the try of a talk that came after it.
+    tries: u64,
     /// What hears the sound again: the recognizer that runs on this computer. (Tests put their own in.)
     local: Arc<dyn Local>,
     /// The two clocks that the time of the sound that is held is read by. (Tests put their own in.)
@@ -120,6 +123,7 @@ impl Voice {
             talk_language: String::new(),
             talk_local: false,
             failed: None,
+            tries: 0,
             local: Arc::new(System::default()),
             clock: Box::new(Moment::now),
             #[cfg(target_os = "macos")]
@@ -454,7 +458,7 @@ impl Voice {
             return;
         }
         let language = std::mem::take(&mut self.talk_language);
-        self.failed = Some(Failed::new(sound, language, why, (self.clock)(), self.local.verified()));
+        self.failed = Some(Failed::new(sound, language, why, (self.clock)(), self.local.verified()).numbered_after(self.tries));
     }
 
     /// Lets go of the sound that is held for a second try, and ends the run that is hearing it: the sound is overwritten when it is dropped.
@@ -500,7 +504,9 @@ impl Voice {
             return None;
         }
         let usable = self.local.verified();
-        self.failed.as_mut()?.begin(now, usable)
+        let run = self.failed.as_mut()?.begin(now, usable)?;
+        self.tries = run.id;
+        Some(run)
     }
 
     /// What a run said, for the run called `id`. The words, if it heard some: the sound has done what it was kept for and is let go of. Nothing for an answer that is not for the sound that is held (it was

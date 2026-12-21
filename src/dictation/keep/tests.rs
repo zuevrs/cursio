@@ -136,6 +136,22 @@ fn one_run_at_a_time_and_an_answer_only_for_the_run_it_belongs_to() {
 }
 
 #[test]
+fn the_tries_of_a_later_sound_are_numbered_after_those_of_an_earlier_one_so_a_late_answer_is_nobodys() {
+    let t0 = Moment::now();
+    let mut earlier = failed_at(t0);
+    let old = earlier.begin(t0, Ok(())).expect("a try of the first sound");
+    // The first sound is let go of while it is heard, and a later talk fails: its tries go on from the last number that was given.
+    let mut later = failed_at(t0.later(5 * SECOND)).numbered_after(old.id);
+    let new = later.begin(t0.later(6 * SECOND), Ok(())).expect("a try of the second sound");
+    assert_ne!(new.id, old.id, "a number is never given twice");
+    assert_eq!(later.finish(old.id, Ok("the words of the first sound".to_string()), t0.later(7 * SECOND)), Finish::Stale, "the answer that comes late for the first sound is not for the second");
+    assert!(later.running(), "and the try that is going on is not disturbed by it");
+    assert_eq!(later.finish(new.id, Ok("fix the login".to_string()), t0.later(8 * SECOND)), Finish::Words("fix the login".to_string()));
+    // A sound whose tries are not numbered on starts from the beginning, as before.
+    assert_eq!(failed_at(t0).begin(t0, Ok(())).map(|run| run.id), Some(1));
+}
+
+#[test]
 fn an_answer_with_no_words_is_a_failure_that_can_be_tried_again() {
     let t0 = Moment::now();
     let mut held = failed_at(t0);
