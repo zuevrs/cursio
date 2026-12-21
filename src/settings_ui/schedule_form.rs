@@ -214,6 +214,13 @@ impl Draft {
         folder && said(&origin.computer) == said(&entry.machine)
     }
 
+    /// Whether the words of a message have a place in `entry`: only an Automation that starts an agent has one, and it is its prompt. One that starts a command is asked a program and no words, for the words of a
+    /// message are only ever asked of an agent and are never run as a command, so a message laid over it would be left out in silence. Such a message is a new Automation instead, as one that is not of the place of
+    /// the rule is, and the rule is not opened or touched.
+    fn takes_the_words(entry: &ScheduleConfig) -> bool {
+        entry.command_text().is_none()
+    }
+
     /// What a schedule of the config says, to be changed.
     fn of(schedule: &ScheduleConfig) -> Draft {
         let starts = match schedule.command_text() {
@@ -1084,10 +1091,11 @@ impl SettingsView {
     /// saved, scheduled or started: the form is the person's to read, change and save, and what it still asks (a time or a clock the message did not make clear) is answered before Save is let through. A form that
     /// holds words that no Save has kept is asked about first, as the Edit of another row asks, and the draft is not put over it.
     ///
-    /// Where an Automation already has the name that the words make, in the folder and on the Computer of the Thread (`Draft::is_of_the_place`), the form is the change of THAT Automation and not the making of another
-    /// under a name with a number: it opens as its Edit does, with the words and the time that the message says laid over it (`Draft::of_sketch_over`), the lines of what changes and the runs to come as they are for
-    /// any change, and the keyboard in its name. Nothing is written until Save, and Cancel leaves the entry as the config has it. The Thread gives such a form nothing (no agent, folder or Computer) and the Automation
-    /// stays on or off as it was. The same words in a Thread of another folder or Computer are a new Automation, as they were.
+    /// Where an Automation that starts an agent (`Draft::takes_the_words`) already has the name that the words make, in the folder and on the Computer of the Thread (`Draft::is_of_the_place`), the form is the change of
+    /// THAT Automation and not the making of another under a name with a number: it opens as its Edit does, with the words and the time that the message says laid over it (`Draft::of_sketch_over`), the lines of what
+    /// changes and the runs to come as they are for any change, and the keyboard in its name. Nothing is written until Save, and Cancel leaves the entry as the config has it. The Thread gives such a form nothing (no
+    /// agent, folder or Computer) and the Automation stays on or off as it was. The same words in a Thread of another folder or Computer are a new Automation, as they were, and so are the same words over an Automation
+    /// that starts a command: it has no place for them, and it is left exactly as it is while the message is drafted as a new one, so that nothing of the message is lost in silence.
     ///
     /// A time that the message says but that cannot be laid over the Automation (another clock, or something of when that made no time) is never left out in silence: the time stays as the Automation has it, the form
     /// says under When what is unsettled (`TimeLeft`) and Save is refused until a part of When is chosen or typed, as a draft that a message made with no time is. A message that says nothing of when asks nothing.
@@ -1096,7 +1104,8 @@ impl SettingsView {
         if self.schedule_asks_first(cx) {
             return;
         }
-        if let Some(entry) = crate::schedule_make::find(&self.config, &sketch.name).filter(|entry| Draft::is_of_the_place(entry, &sketch.origin)).cloned() {
+        let rule = crate::schedule_make::find(&self.config, &sketch.name).filter(|entry| Draft::is_of_the_place(entry, &sketch.origin) && Draft::takes_the_words(entry));
+        if let Some(entry) = rule.cloned() {
             let (draft, zone) = (Draft::of_sketch_over(&entry, sketch), entry.zone().unwrap_or_else(|_| Zone::local()));
             self.schedules.open = None;
             self.schedule_open_form(Some(entry.name.clone()), draft, zone, window, cx);

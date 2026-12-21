@@ -124,13 +124,8 @@ fn a_save_that_was_written_or_another_choice_leaves_nothing_for_a_later_failure_
     draft(cx, handle, &view, &made);
     click(cx, handle, "schedule-form-save");
     assert_eq!(picked.borrow().len(), 1);
-    // The file is written with the entry in it: the window is told the config. Mended to the new fact: the entry has the zone that the message named, as that Save wrote it, because the same words over an
-    // Automation on another clock now ask for the time before a second Save (`TimeLeft`) and this test is about what a Save leaves, not about that.
-    let with = Config::parse(&format!(
-        "[[schedule]]\nname = \"nightly\"\nwhen = \"daily 03:00\"\ncommand = \"make\"\n[[schedule]]\nname = {:?}\nwhen = \"weekdays 09:00\"\ncommand = \"make\"\ntz = \"Asia/Tokyo\"\n",
-        made.name
-    ))
-    .unwrap();
+    // The file is written with the entry in it: the window is told the config.
+    let with = Config::parse(&format!("[[schedule]]\nname = \"nightly\"\nwhen = \"daily 03:00\"\ncommand = \"make\"\n[[schedule]]\nname = {:?}\nwhen = \"weekdays 09:00\"\ncommand = \"make\"\n", made.name)).unwrap();
     written(cx, handle, &view, &with);
     // A failure of some other write, later, is no failure of that Save.
     write_failed(cx, handle, &view, "the disk is full");

@@ -162,6 +162,7 @@ fn the_same_words_in_a_thread_of_another_folder_or_computer_are_not_the_change_o
     assert!(!Draft::is_of_the_place(&loose, &Origin { folder: Some("~/app".into()), agent: None, computer: Some("box".into()) }), "it runs on this Computer");
 }
 
+// The page no longer offers an Automation that starts a command to `of_sketch_over` (`takes_the_words`): this is the second guard, so that no path puts the words of a message into a program.
 #[test]
 fn a_message_over_an_automation_that_starts_a_command_gives_it_no_words_and_keeps_what_it_runs() {
     let was = plain("[[schedule]]\nname = \"nightly\"\nwhen = \"daily 03:00\"\ncommand = \"make test\"\nproject = \"~/app\"\n");
@@ -170,4 +171,13 @@ fn a_message_over_an_automation_that_starts_a_command_gives_it_no_words_and_keep
     assert_eq!((fields.command.as_deref(), fields.prompt.as_deref(), fields.agent.as_deref()), (Some("make test"), None, None), "a command has no words to ask and no agent: {fields:?}");
     let lines = changes_of(&was, &fields);
     assert_eq!(lines.len(), 1, "only the time: {lines:?}");
+}
+
+#[test]
+fn only_an_automation_that_starts_an_agent_has_a_place_for_the_words_of_a_message() {
+    assert!(Draft::takes_the_words(&entry()), "it asks claude");
+    let command = plain("[[schedule]]\nname = \"nightly\"\nwhen = \"daily 03:00\"\ncommand = \"make test\"\nproject = \"~/app\"\n");
+    assert!(!Draft::takes_the_words(&command), "it starts a program, which a message gives no words to");
+    // The same line that the Edit of the rule draws it by: a rule that the page calls a program is the one that the form calls a command.
+    assert!(Draft::of(&command).starts == Starts::Command && Draft::of(&entry()).starts == Starts::Agent);
 }

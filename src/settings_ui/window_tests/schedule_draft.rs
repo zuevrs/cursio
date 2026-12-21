@@ -1,7 +1,7 @@
 //! An Automation drafted from a message of a Thread (`Make an automation…`), and what the page says of the history of one, in the window of the settings. The form opens on the draft with what the
 //! Thread is (its folder, its agent, its Computer); what the message does not say clearly (the time, the clock) is asked before Save is let through; the words of the message are shown exactly as
-//! the agent will be asked them and are never a command, a folder, an agent or a Computer; a message that makes the name of an Automation of its own folder and Computer is the change of THAT one, with its
-//! own agent and folder and the difference shown, and in another folder it is a new one; a change shows what it changes and is not written over an entry that changed meanwhile; and a form that is put away leaves nothing behind. The window is only ever told
+//! the agent will be asked them and are never a command, a folder, an agent or a Computer; a message that makes the name of an Automation that asks an agent, of its own folder and Computer, is the change of THAT
+//! one, with its own agent and folder and the difference shown, and in another folder or on another Computer, or over one that starts a command (which has no place for the words), it is a new one; a change shows what it changes and is not written over an entry that changed meanwhile; and a form that is put away leaves nothing behind. The window is only ever told
 //! what was chosen (`Pick`): nothing here writes a file, runs a schedule or starts an agent.
 
 use super::*;
@@ -414,6 +414,104 @@ fn a_message_that_says_nothing_of_when_changes_only_the_words_of_an_automation_a
     assert!(!told.contains("save waits") && !drawn(cx, handle).has("schedule-form-when-asks"), "{told}");
     click(cx, handle, "schedule-form-save");
     assert_eq!(*picked.borrow(), the_change_to(&there, &made.name, "daily 09:00", message), "the time as it was");
+}
+
+#[gpui_kit::test]
+fn a_message_that_names_a_rule_that_starts_a_command_is_a_new_automation_and_the_rule_stays_as_it_is(cx: &mut TestAppContext) {
+    // The rule is in the folder of the Thread, on this Computer, and has the name that the words make, but it starts a program: the words of a message are only asked of an agent and never run, so they have no place in it.
+    let message = "Every weekday at 8am summarize the open PRs";
+    let made = sketch::of(message, thread_on(None));
+    let there = Config::parse(&format!("[[schedule]]\nname = \"{}\"\nwhen = \"daily 09:00\"\ncommand = \"make test\"\nproject = \"~/app\"\nenabled = false\n", made.name)).unwrap();
+    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &there);
+    let (picked, _listening) = listen(cx, &view);
+    draft(cx, handle, &view, &made);
+    let told = said(cx, &view);
+    // Nothing of the rule is opened: the message is drafted as a new Automation under a name with a number, with its words and its time, and no line says that anything that is there changes.
+    assert!(told.contains("schedule form: new") && told.contains("drafted from a message") && !told.contains("schedule form: changing"), "{told}");
+    assert!(
+        told.contains(&format!("name \"{}-2\" | when \"weekdays 08:00\" | starts agent | project \"~/app\" | agent \"\" | prompt {message:?} | command \"\"", made.name)),
+        "the words of the message are the prompt of the new one: {told}"
+    );
+    assert!(told.contains("agent picked: \"claude\"") && !told.contains("    change: "), "{told}");
+    assert!(picked.borrow().is_empty(), "opening the form writes nothing");
+
+    // Cancel puts it away and the rule is as it was: its own Edit has the program and the time that it had, and nothing of the message.
+    click(cx, handle, "schedule-form-cancel");
+    assert!(said(cx, &view).contains("schedule form: closed") && picked.borrow().is_empty());
+    drawn(cx, handle);
+    click(cx, handle, "schedule-row-1");
+    click(cx, handle, &format!("schedule-edit-{}", made.name));
+    let told = said(cx, &view);
+    assert!(told.contains(&format!("schedule form: changing {}", made.name)) && told.contains("when \"daily 09:00\"") && told.contains("starts command") && told.contains("command \"make test\""), "{told}");
+    assert!(!told.contains("summarize the open PRs") && !told.contains("    change: ") && !told.contains("save waits"), "{told}");
+    click(cx, handle, "schedule-form-cancel");
+    assert!(said(cx, &view).contains("schedule form: closed") && picked.borrow().is_empty());
+
+    // Save writes that new Automation and nothing else: the rule that has the name is not asked or written at all.
+    draft(cx, handle, &view, &made);
+    click(cx, handle, "schedule-form-save");
+    assert_eq!(
+        *picked.borrow(),
+        [Pick::AddSchedule(ScheduleFields {
+            name: format!("{}-2", made.name),
+            when: "weekdays 08:00".into(),
+            project: Some("~/app".into()),
+            agent: Some("claude".into()),
+            prompt: Some(message.into()),
+            ..Default::default()
+        })]
+    );
+}
+
+#[gpui_kit::test]
+fn the_same_title_in_another_folder_or_on_another_computer_is_a_new_automation_and_never_the_change_of_that_rule(cx: &mut TestAppContext) {
+    let message = "Every weekday at 8am summarize the open PRs";
+    let made = sketch::of(message, thread_on(None));
+    // The rule asks claude in ~/app on this computer and has the name that the words make.
+    let there = there_for(&made, None);
+    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &there);
+    let (picked, _listening) = listen(cx, &view);
+
+    // The same words in a Thread of another folder are a new Automation, and so are they in a Thread on another Computer: each is put away with nothing written.
+    let other_folder = sketch::of(message, Origin { folder: Some("~/other".into()), agent: Some("claude".into()), computer: None });
+    draft(cx, handle, &view, &other_folder);
+    let told = said(cx, &view);
+    assert!(told.contains("schedule form: new") && !told.contains("schedule form: changing") && told.contains(&format!("name \"{}-2\" |", made.name)) && told.contains("project \"~/other\""), "{told}");
+    click(cx, handle, "schedule-form-cancel");
+    assert!(said(cx, &view).contains("schedule form: closed") && picked.borrow().is_empty());
+    let on_a_computer = sketch::of(message, thread_on(Some("devbox")));
+    draft(cx, handle, &view, &on_a_computer);
+    let told = said(cx, &view);
+    assert!(told.contains("schedule form: new") && !told.contains("schedule form: changing") && told.contains(&format!("name \"{}-2\" |", made.name)) && told.contains("computer devbox"), "{told}");
+    click(cx, handle, "schedule-form-cancel");
+    assert!(said(cx, &view).contains("schedule form: closed") && picked.borrow().is_empty());
+
+    // The same words in the Thread that the rule is of are its change: Cancel leaves it as it was, and Save writes that change and nothing else.
+    draft(cx, handle, &view, &made);
+    assert!(said(cx, &view).contains(&format!("schedule form: changing {}", made.name)));
+    click(cx, handle, "schedule-form-cancel");
+    assert!(said(cx, &view).contains("schedule form: closed") && picked.borrow().is_empty());
+    draft(cx, handle, &view, &made);
+    click(cx, handle, "schedule-form-save");
+    assert_eq!(*picked.borrow(), the_change_to(&there, &made.name, "weekdays 08:00", message));
+
+    // And the one on the other Computer is written as a new Automation there, under a name with a number.
+    draft(cx, handle, &view, &on_a_computer);
+    click(cx, handle, "schedule-form-save");
+    let saved = picked.borrow();
+    assert_eq!(saved.len(), 2, "{saved:?}");
+    assert_eq!(
+        saved[1],
+        Pick::AddSchedule(ScheduleFields {
+            name: format!("{}-2", made.name),
+            when: "weekdays 08:00".into(),
+            project: Some("~/app".into()),
+            agent: Some("claude".into()),
+            prompt: Some(message.into()),
+            machine: Some("devbox".into()),
+            ..Default::default()
+        })
+    );
 }
 
 #[gpui_kit::test]
