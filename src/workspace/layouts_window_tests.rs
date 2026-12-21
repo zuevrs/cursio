@@ -616,6 +616,23 @@ fn a_layout_kept_where_a_screen_is_gone_fits_the_window_to_the_screens_there_are
 // ---- two panes of different tabs, side by side ----------------------------------------------------------------------------------------------------
 
 #[gpui_kit::test]
+fn comparing_the_only_two_tabs_keeps_the_command_that_puts_them_back(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = scene(cx, &[("one", &[1], None), ("two", &[2], None)], 0, false);
+    let before = tab_ids(cx, &view);
+    let panes = identity(cx, &view);
+    act(cx, handle, &view, |ws, window, cx| ws.begin_compare(1, 2, window, cx));
+    assert_eq!(tabs(cx, &view).len(), 1);
+    assert!(compare_on(cx, &view));
+    press(cx, handle, "cmd-p");
+    type_words(cx, handle, "compare with");
+    press(cx, handle, "enter");
+    press(cx, handle, "enter");
+    assert!(!compare_on(cx, &view));
+    assert_eq!(tab_ids(cx, &view), before);
+    assert_eq!(identity(cx, &view), panes);
+}
+
+#[gpui_kit::test]
 fn two_panes_of_different_tabs_stand_side_by_side_in_one_tab_and_go_home_as_they_were(cx: &mut TestAppContext) {
     let (_guard, handle, view) = scene(cx, &[("solo", &[1, 2], None), ("pair", &[3], None), ("docs", &[4, 5], None)], 0, false);
     make_thread(cx, handle, &view, 2, 2);

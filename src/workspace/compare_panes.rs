@@ -224,9 +224,9 @@ impl Workspace {
         self.open_compare_with(first, window, cx);
     }
 
-    /// Whether the line `Compare with...` is in the menu of the tab at `ix`: there is another tab to show a pane of beside it.
+    /// Comparing the only two tabs leaves one tab. Keep the command that puts them back.
     pub(super) fn can_compare(&self, ix: usize) -> bool {
-        self.tabs.len() > 1 && self.tabs.get(ix).is_some()
+        self.tabs.get(ix).is_some() && (self.tabs.len() > 1 || self.is_compare_tab(ix))
     }
 
     /// A row of the page was picked.
