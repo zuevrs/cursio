@@ -183,6 +183,20 @@ impl Machine {
         }
     }
 
+    /// The Thread that the window shows is another one (a session that was begun again in the pane, another agent, another account) while a phrase that was said in full waits to go, or is being asked
+    /// for its last words. The phrase is for the Thread that the call was begun with, so nothing is handed to the one that is there now, and the talk is cut at once, as at `commit` when the look
+    /// comes a moment later. It is kept as that does too, as words that did not go for that reason: a look that comes just before the grace period is out must not decide whether the person still has
+    /// them. They are sent again only once the Thread they were said to is back (`resume` waits for it and `commit` asks again), and the end of the call hands them over the field to put in or let go of.
+    /// Words that were only partly heard are no phrase, and words that are kept already stay as they are.
+    pub(super) fn keep_what_was_said_to_a_thread_that_moved(&mut self, now: Instant) {
+        if self.mode != Mode::HandsFree || self.edit.is_some() || self.kept.is_some() || !matches!(self.phase, Phase::Listening | Phase::Pending | Phase::Finalizing) {
+            return;
+        }
+        if let Some(text) = self.said_in_full() {
+            self.keep(text, KeptWhy::NotSent(Refusal::Target), Notice::NotSent(Refusal::Target), now);
+        }
+    }
+
     /// What the open recognizer had heard so far, where a talk is lost before anything of it was said in full (`said_in_full` has nothing): the person's first words, which are text for them to write
     /// over by hand and nothing more. Only where nothing is kept, or the words that are kept are only partly heard themselves and what is heard now takes their place: words that wait for the person,
     /// whole or not, are never taken away for these. Where something was said in full this keeps nothing, and what the open recognizer made of anything after it is never put beside it: it is partial,

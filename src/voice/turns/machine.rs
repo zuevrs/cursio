@@ -695,6 +695,10 @@ impl Machine {
             self.keep_what_was_said_in_full("");
             self.put_what_was_heard_in_the_message();
         }
+        // A Thread that moves under a phrase that waits to go cancels it, and the phrase is not lost with the cancel: it stays, for the Thread it was said to.
+        if why == Pause::Target {
+            self.keep_what_was_said_to_a_thread_that_moved(now);
+        }
         self.drop_capture(fx);
         self.armed = false;
         self.reopen_at = None;

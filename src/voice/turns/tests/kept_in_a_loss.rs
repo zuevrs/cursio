@@ -207,6 +207,70 @@ fn words_that_are_said_again_after_a_loss_take_the_place_of_the_ones_that_were_k
     assert_eq!(b.submitted().len(), 1);
 }
 
+// The Thread that the phrase was said to moves while it waits: a session that is begun again in the pane, another agent, another account or Computer.
+
+/// The phrase that `waiting` has said in full, kept for the Thread that it was said to, as `commit` keeps a phrase that the Thread is not the one for.
+fn kept_for_its_thread() -> Option<Kept> {
+    Some(Kept { text: PHRASE.into(), why: KeptWhy::NotSent(Refusal::Target) })
+}
+
+/// The window shows `other` and no longer the Thread that `waiting` was begun with.
+fn moved_to(other: Binding) -> Input {
+    Input::Look(Look { binding: Some(other), facts: Facts::open() })
+}
+
+#[test]
+fn a_thread_that_moves_while_a_phrase_waits_cancels_it_and_keeps_it_for_the_one_it_was_said_to() {
+    for other in [
+        Binding { thread: 8, ..binding(Agent::Claude) },
+        Binding { agent: Agent::Codex, ..binding(Agent::Claude) },
+        Binding { account: "personal".into(), ..binding(Agent::Claude) },
+        Binding { generation: 2, ..binding(Agent::Claude) },
+        Binding { host: "build-box".into(), ..binding(Agent::Claude) },
+    ] {
+        let (mut b, _, second) = waiting();
+        let fx = b.at(1700, moved_to(other.clone()));
+        assert_eq!(fx, vec![Effect::Cancel(second)], "{other:?}: {fx:?}");
+        let shown = b.snap(1700);
+        assert_eq!((shown.phase, shown.notice, shown.kept), (Phase::Paused(Pause::Target), Some(Notice::NotSent(Refusal::Target)), kept_for_its_thread()), "{other:?}");
+        // The grace period of the phrase runs out over a call that stands still: nothing goes, nothing listens, and nothing that the person presses hands it to the Thread that is there now.
+        stands_by(&mut b, 2000);
+        assert!(b.at(70_000, Input::Resend).is_empty() && b.at(70_100, Input::Resume).is_empty() && b.at(70_200, Input::Listen).is_empty(), "{other:?}");
+        let shown = b.snap(70_200);
+        assert_eq!((shown.phase, shown.kept, b.submitted().len()), (Phase::Paused(Pause::Target), kept_for_its_thread(), 0), "{other:?}");
+        assert_eq!(b.m.unsent().as_deref(), Some(PHRASE), "{other:?}: the end of the call would hand them over the field and not take them away");
+    }
+}
+
+#[test]
+fn a_phrase_that_was_kept_for_a_thread_that_moved_goes_once_to_that_thread_when_it_is_back_and_the_person_says_so() {
+    let (mut b, _, _) = waiting();
+    b.at(1700, moved_to(Binding { generation: 2, ..binding(Agent::Claude) }));
+    stands_by(&mut b, 2000);
+    // The Thread that it was said to is the window's again: the call does not go on by itself, and nothing listens over the words.
+    assert!(b.at(70_000, Input::Look(open_look(Agent::Claude))).is_empty());
+    assert_eq!(b.phase(), Phase::Paused(Pause::Target));
+    assert!(b.at(70_100, Input::Resume).is_empty());
+    assert_eq!(b.phase(), Phase::Idle);
+    stands_by(&mut b, 71_000);
+    let fx = b.at(140_000, Input::Resend);
+    assert!(matches!(&fx[..], [Effect::Submit { text, .. }] if text == PHRASE), "{fx:?}");
+    assert!(b.at(140_100, Input::Resend).is_empty(), "a second press sends nothing");
+    assert_eq!(b.submitted().len(), 1);
+}
+
+#[test]
+fn a_thread_that_moves_while_more_is_said_over_a_phrase_that_waited_keeps_only_the_phrase_for_the_one_it_was_said_to() {
+    let (mut b, _, second) = waiting();
+    b.at(2000, words(second, "and the"));
+    assert_eq!(b.phase(), Phase::Listening);
+    let fx = b.at(2100, moved_to(Binding { generation: 2, ..binding(Agent::Claude) }));
+    assert_eq!(fx, vec![Effect::Cancel(second)], "{fx:?}");
+    let shown = b.snap(2100);
+    assert_eq!((shown.phase, shown.kept), (Phase::Paused(Pause::Target), kept_for_its_thread()));
+    assert!(b.submitted().is_empty(), "half of what came after the phrase is not sent");
+}
+
 // What the person asks for, and what the speech layer of a Mac leaves.
 
 // MENDED TO THE NEW FACT: a window that is left (`Input::Focus(false)`) was listed here as a stop that the person asked for. It is not: nobody asked for it, and a talk under it keeps what was said, as it
