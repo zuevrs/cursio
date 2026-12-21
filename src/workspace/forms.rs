@@ -444,6 +444,8 @@ impl Workspace {
                 ChatEvent::Evidence(act) => this.delegate_evidence_act(id, act.clone(), window, cx),
                 // The page of the assistant of this Thread: how it was left, a line of it pressed, or the `...` of its head (`workspace/assistant_space.rs`).
                 ChatEvent::AssistantSpace(act) => this.assistant_space_acted(id, act.clone(), window, cx),
+                // Two assistants were named in the field of the Thread: one card for both, that says what each would be handed (`handover_card.rs`).
+                ChatEvent::HandOverPair(both) => this.show_handover_pair(id, (**both).clone(), window, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

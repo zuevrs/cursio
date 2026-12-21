@@ -1743,6 +1743,9 @@ pub enum ChatEvent {
     /// Something was done on the page of the assistant of this Thread, or on the `...` of its head (`assistant_space.rs`): the tab or the way changed, a line was pressed, or the menu was asked for.
     /// The window checks the tie of this Thread again and reads the records again before it keeps or opens anything.
     AssistantSpace(SpaceAct),
+    /// Two assistants are named in the field: one chosen from the list of `@` and one that stands written in full. The window shows one card of what EACH would be handed and to whom, and hands
+    /// over only after a press on that card (`Workspace::show_handover_pair`). The two are in the order that their words stand in the field. Nothing in the field was changed or sent.
+    HandOverPair(Box<[Handing; 2]>),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

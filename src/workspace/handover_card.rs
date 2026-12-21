@@ -8,6 +8,11 @@
 //! changed between the choice and the press receives nothing and the card says why. Where all is as it was shown, the Thread of the assistant comes to the front (or begins, or goes back to its
 //! conversation, as a press on its line does) and the message is put on ITS line with the files attached: nothing is sent, the person reads it and sends it. The word that named the assistant then leaves
 //! the field it was typed in, where that field still says what it said.
+//!
+//! TWO NAMED (`show_handover_pair`): where the field names two assistants, the same card says who each is and where each works, once for each, and what goes, which is the same for both and has neither name
+//! in it. A press asks again for each of the two on its own, as the sheet of a reply to several Threads does: one that cannot take it now is refused alone with its reason and does not stop the other, one that
+//! was changed meanwhile is shown again alone, and each message is put on the line of the Thread of its own assistant, once, and sent by nobody. The word of each leaves the field when its own message is on its
+//! line, so one that did not arrive is still named there. The two never see each other: no word, Thread or answer of the one reaches the other.
 
 use super::assistants::{Act, refused_words, why_words, whose_words};
 use super::*;
@@ -43,6 +48,14 @@ pub(super) enum Stand {
     Cancel,
 }
 
+/// The second assistant of a card that is for two (`show_handover_pair`): what was shown of it, and the word that named it in the field.
+pub(super) struct Second {
+    pub(super) preview: Preview,
+    handing: Handing,
+    /// As `Card::changed`, for this one.
+    pub(super) changed: bool,
+}
+
 /// The card while it is open.
 pub(super) struct Card {
     /// The Thread that the words came from.
@@ -50,6 +63,10 @@ pub(super) struct Card {
     /// What was shown: who gets it, where it works, and what goes.
     pub(super) preview: Preview,
     handing: Handing,
+    /// The other assistant that the card is for, where two were named (`show_handover_pair`): the same parcel goes to each, and each is asked again on its own.
+    pub(super) also: Option<Second>,
+    /// The word of another assistant that was named in the same field and went its own way (it was handed its message, or it was refused): it may have left the field already.
+    beside: Option<Handing>,
     /// The place of the keyboard while the card is open.
     pub(super) focus: FocusHandle,
     /// The button that a Return presses.
@@ -58,6 +75,30 @@ pub(super) struct Card {
     pub(super) changed: bool,
     /// Tab and Shift-Tab, asked for before the window root's binding of them is, for as long as the card is open (`handover_tab`).
     _tab: Subscription,
+}
+
+/// What a card is made of, before it has a place for the keyboard.
+struct ToShow {
+    pane: PaneId,
+    preview: Preview,
+    handing: Handing,
+    also: Option<Second>,
+    beside: Option<Handing>,
+    changed: bool,
+}
+
+/// Where one message goes, and what the field that named its assistant does afterwards.
+struct Delivery {
+    /// What a press on the assistant's line comes to (`Workspace::assistant_act`), decided before either of two is done.
+    act: Act,
+    /// The Thread that the words came from.
+    source: PaneId,
+    /// A selection goes with the words: it stands under them, so a blank line ends the message where a space would.
+    quoted: bool,
+    handing: Handing,
+    /// The word of the other assistant that was named in the same field, where one was.
+    beside: Option<Handing>,
+    sendable: handover::Sendable,
 }
 
 impl Card {
@@ -83,6 +124,20 @@ fn parcel_of(handing: &Handing) -> Parcel {
         words: handing.words.clone(),
         selection: handing.selection.clone(),
         files: handing.files.iter().map(|path| File { path: path.clone(), bytes: std::fs::metadata(path).map_or(0, |found| found.len()) }).collect(),
+    }
+}
+
+/// What stops one of two assistants, with its name where the words do not say whose it is.
+fn spoken(name: &str, words: &str) -> String {
+    if name.is_empty() || words.contains(name) { words.to_string() } else { format!("{name}: {words}") }
+}
+
+/// Whether a press on an assistant's line comes to a Thread that the message can be put on, or else the words that say why not.
+fn deliverable(act: &Act) -> Result<(), String> {
+    match act {
+        Act::Front(_) | Act::Resume { .. } | Act::Begin { .. } => Ok(()),
+        Act::Refuse(words) | Act::Repair { words, .. } => Err(words.clone()),
+        _ => Err(tr!("That assistant cannot take it now: look at it again").to_string()),
     }
 }
 
@@ -155,27 +210,65 @@ impl Workspace {
             return;
         }
         match self.handover_now(pane, &id, cx, |snapshot, folder, facts| handover::show(snapshot, &id, "", folder, parcel, facts)) {
-            Ok(preview) => {
-                let focus = cx.focus_handle();
-                window.focus(&focus, cx);
-                // Tab and Shift-Tab move the ring between the two buttons. The window root binds them to move the keyboard on, and a binding is used before a listener of keys is asked: with the
-                // key left to the card's listener the keyboard went to a button of the card and then to the stops behind it, and the Return after one Tab pressed Hand over with the ring drawn
-                // on Cancel. So the key is asked for first, as the reply sheet's is (`reply_sheet.rs`): only the card of this window hears it, and only while the keyboard is in the card.
-                let (mine, this) = (window.window_handle(), cx.weak_entity());
-                let tab = cx.intercept_keystrokes(move |event, window, cx| {
-                    let key = &event.keystroke;
-                    if key.key != "tab" || key.modifiers.control || key.modifiers.platform || key.modifiers.alt || window.window_handle() != mine {
-                        return;
-                    }
-                    if this.update(cx, |workspace, cx| workspace.handover_tab(window, cx)).unwrap_or(false) {
-                        cx.stop_propagation();
-                    }
-                });
-                self.assistants.handing = Some(Card { pane, preview, handing, focus, stand: Stand::Hand, changed: false, _tab: tab });
-                cx.notify();
-            }
+            Ok(preview) => self.open_card(ToShow { pane, preview, handing, also: None, beside: None, changed: false }, window, cx),
             Err((_, words)) => self.say_here(words, true, cx),
         }
+    }
+
+    /// Two assistants were named in the field of the Thread in `pane` (`ChatEvent::HandOverPair`): the card of what EACH would be handed, who each is and where each works, or the reason that nothing
+    /// can be. Both are read now and each on its own; where either cannot be handed this, no card opens and the corner says which and why. The two get one and the same parcel, with neither name in it:
+    /// anything else is not a card of this kind.
+    pub(super) fn show_handover_pair(&mut self, pane: PaneId, both: [Handing; 2], window: &mut Window, cx: &mut Context<Self>) {
+        let [first, other] = both;
+        let (Some(one), Some(two)) = (AssistantId::parse(&first.assistant), AssistantId::parse(&other.assistant)) else { return };
+        let parcel = parcel_of(&first);
+        if one == two || parcel.is_empty() || parcel != parcel_of(&other) {
+            return;
+        }
+        let shown = (
+            self.handover_now(pane, &one, cx, |snapshot, folder, facts| handover::show(snapshot, &one, "", folder, parcel.clone(), facts)),
+            self.handover_now(pane, &two, cx, |snapshot, folder, facts| handover::show(snapshot, &two, "", folder, parcel.clone(), facts)),
+        );
+        match shown {
+            (Ok(preview), Ok(second)) => {
+                let also = Some(Second { preview: second, handing: other, changed: false });
+                self.open_card(ToShow { pane, preview, handing: first, also, beside: None, changed: false }, window, cx);
+            }
+            (one_shown, two_shown) => {
+                let said: Vec<String> = [(one_shown.err(), &one), (two_shown.err(), &two)]
+                    .into_iter()
+                    .filter_map(|(stopped, id)| stopped.map(|(_, words)| spoken(&self.assistant_name(id), &words)))
+                    .collect();
+                self.say_here(said.join(" \u{b7} "), true, cx);
+            }
+        }
+    }
+
+    /// The name that an assistant has now, empty where it has none.
+    fn assistant_name(&self, id: &AssistantId) -> String {
+        self.assistants.store.read().get(id).map(|one| one.name.clone()).unwrap_or_default()
+    }
+
+    /// The card comes down over the window, with the ring on Hand over and the keyboard in it.
+    fn open_card(&mut self, made: ToShow, window: &mut Window, cx: &mut Context<Self>) {
+        let ToShow { pane, preview, handing, also, beside, changed } = made;
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        // Tab and Shift-Tab move the ring between the two buttons. The window root binds them to move the keyboard on, and a binding is used before a listener of keys is asked: with the
+        // key left to the card's listener the keyboard went to a button of the card and then to the stops behind it, and the Return after one Tab pressed Hand over with the ring drawn
+        // on Cancel. So the key is asked for first, as the reply sheet's is (`reply_sheet.rs`): only the card of this window hears it, and only while the keyboard is in the card.
+        let (mine, this) = (window.window_handle(), cx.weak_entity());
+        let tab = cx.intercept_keystrokes(move |event, window, cx| {
+            let key = &event.keystroke;
+            if key.key != "tab" || key.modifiers.control || key.modifiers.platform || key.modifiers.alt || window.window_handle() != mine {
+                return;
+            }
+            if this.update(cx, |workspace, cx| workspace.handover_tab(window, cx)).unwrap_or(false) {
+                cx.stop_propagation();
+            }
+        });
+        self.assistants.handing = Some(Card { pane, preview, handing, also, beside, focus, stand: Stand::Hand, changed, _tab: tab });
+        cx.notify();
     }
 
     /// The card is left: nothing was handed over and nothing of the Thread was touched. The keyboard goes back to where it was.
@@ -192,6 +285,11 @@ impl Workspace {
     pub(super) fn confirm_handover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Taken at once: a second press, or a key held down, finds no card.
         let Some(mut card) = self.assistants.handing.take() else { return };
+        // Two were named: each of them is asked again on its own.
+        if let Some(second) = card.also.take() {
+            self.confirm_handover_pair(card, second, window, cx);
+            return;
+        }
         let id = card.preview.cover.id.clone();
         match self.handover_now(card.pane, &id, cx, |snapshot, folder, facts| handover::confirm(snapshot, &card.preview, "", folder, facts)) {
             Ok(sendable) => self.hand_over_to(card, sendable, window, cx),
@@ -222,23 +320,25 @@ impl Workspace {
     /// The hand-over was permitted: the assistant's Thread is opened as a press on its line opens it, and the message is put on its line, with the files attached. Nothing is sent.
     fn hand_over_to(&mut self, card: Card, sendable: handover::Sendable, window: &mut Window, cx: &mut Context<Self>) {
         let act = self.assistant_act(sendable.to.as_str(), cx);
-        if !matches!(act, Act::Front(_) | Act::Resume { .. } | Act::Begin { .. }) {
-            let words = match act {
-                Act::Refuse(words) | Act::Repair { words, .. } => words,
-                _ => tr!("That assistant cannot take it now: look at it again").to_string(),
-            };
+        if let Err(words) = deliverable(&act) {
             self.say_here(words, true, cx);
             self.focus_current(window, cx);
             return;
         }
+        let quoted = !card.preview.parcel.selection.is_empty();
+        self.deliver(Delivery { act, source: card.pane, quoted, handing: card.handing, beside: card.beside, sendable }, window, cx);
+    }
+
+    /// One message goes to the Thread of its assistant, which `delivery.act` opens, and is put on the line of that Thread once the Thread is up.
+    fn deliver(&mut self, delivery: Delivery, window: &mut Window, cx: &mut Context<Self>) {
+        let Delivery { act, source, quoted, handing, beside, sendable } = delivery;
         if matches!(self.assistant_do(act, window, cx), Said::Refused(_)) {
             return;
         }
         // The Thread that holds the assistant's conversation has the keyboard now.
         let Some(target) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
-        let message = if card.preview.parcel.selection.is_empty() { format!("{} ", sendable.message) } else { format!("{}\n\n", sendable.message) };
+        let message = if quoted { format!("{}\n\n", sendable.message) } else { format!("{} ", sendable.message) };
         let files: Vec<PathBuf> = sendable.files.iter().map(|file| PathBuf::from(&file.path)).collect();
-        let (source, handing) = (card.pane, card.handing);
         self.when_thread_up(
             target,
             tr!("The Thread did not start, so nothing was handed over"),
@@ -257,7 +357,10 @@ impl Workspace {
                 this.say_for(target, tr!("Handed over: look at it, then send").to_string(), false, SETTLED, cx);
                 // The word that named the assistant leaves the field that it was typed in, where that field still says what it said.
                 if let Some(from) = this.panes.get(&source).and_then(|pane| pane.chat.clone()) {
-                    from.update(cx, |from, cx| from.hand_over_done(&handing, window, cx));
+                    match &beside {
+                        Some(other) => from.update(cx, |from, cx| from.hand_over_done_beside(&handing, other, window, cx)),
+                        None => from.update(cx, |from, cx| from.hand_over_done(&handing, window, cx)),
+                    }
                 }
             },
             window,
@@ -265,6 +368,60 @@ impl Workspace {
         );
     }
 
+    /// The press on `Hand over` of a card for two: each of the two is read again on its own (the assistant, its folder and its agent as they are now), and a refusal of one never stops the other. One that
+    /// is as the card showed it is handed its message, once, on the line of its own Thread; one that was changed meanwhile is shown again, alone, as it is now; one that can receive nothing any more is
+    /// said so, with its reason, and receives nothing. Both are read before either is handed anything, and the one that was named first is the Thread that is in front when both are there.
+    fn confirm_handover_pair(&mut self, card: Card, second: Second, window: &mut Window, cx: &mut Context<Self>) {
+        let (pane, quoted) = (card.pane, !card.preview.parcel.selection.is_empty());
+        let handings = [card.handing.clone(), second.handing.clone()];
+        let (mut ready, mut again, mut said) = (Vec::new(), Vec::new(), Vec::new());
+        for (at, shown) in [card.preview, second.preview].into_iter().enumerate() {
+            match self.handover_now(pane, &shown.cover.id, cx, |snapshot, folder, facts| handover::confirm(snapshot, &shown, "", folder, facts)) {
+                Ok(sendable) => {
+                    let act = self.assistant_act(sendable.to.as_str(), cx);
+                    match deliverable(&act) {
+                        Ok(()) => ready.push((at, act, sendable)),
+                        Err(words) => said.push(spoken(&shown.cover.name, &words)),
+                    }
+                }
+                Err((Stop::Changed, _)) => again.push((at, shown)),
+                Err((_, words)) => said.push(spoken(&shown.cover.name, &words)),
+            }
+        }
+        let delivered = ready.len();
+        // The Threads are begun or brought forward from the last to the first, so that the Thread of the one named first is the one in front.
+        for (at, act, sendable) in ready.into_iter().rev() {
+            let delivery = Delivery { act, source: pane, quoted, handing: handings[at].clone(), beside: Some(handings[1 - at].clone()), sendable };
+            self.deliver(delivery, window, cx);
+        }
+        // What changed is looked at again, and the card opens again for it as it is now, alone where the other went its own way.
+        let mut fresh = Vec::new();
+        for (at, shown) in again {
+            match self.handover_now(pane, &shown.cover.id, cx, |snapshot, folder, facts| handover::show(snapshot, &shown.cover.id, "", folder, shown.parcel.clone(), facts)) {
+                Ok(now) => fresh.push((at, now)),
+                Err((_, words)) => said.push(spoken(&shown.cover.name, &words)),
+            }
+        }
+        if !said.is_empty() {
+            self.say_here(said.join(" \u{b7} "), true, cx);
+        }
+        let last = fresh.pop();
+        let made = match (fresh.pop(), last) {
+            (Some((_, preview)), Some((_, other))) => {
+                let also = Some(Second { preview: other, handing: handings[1].clone(), changed: true });
+                Some(ToShow { pane, preview, handing: handings[0].clone(), also, beside: None, changed: true })
+            }
+            (None, Some((at, preview))) => Some(ToShow { pane, preview, handing: handings[at].clone(), also: None, beside: Some(handings[1 - at].clone()), changed: true }),
+            _ => None,
+        };
+        match made {
+            Some(made) => self.open_card(made, window, cx),
+            // Where no Thread was handed anything, the keyboard that was in the card goes back to where it was.
+            None if delivered == 0 => self.focus_current(window, cx),
+            None => {}
+        }
+        cx.notify();
+    }
     /// Tab or Shift-Tab with the card open: the ring goes to the other button. False where there is no card or the keyboard is not in it, and the key is then the window's own.
     fn handover_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(card) = self.assistants.handing.as_mut() else { return false };
@@ -338,18 +495,30 @@ impl Workspace {
             probe::named(body, move || id.to_string()).into_any_element()
         };
 
-        let place = crate::procinfo::home().map_or_else(|| cover.project.clone(), |home| crate::agent_sheet::tilde_in(&home, Path::new(&cover.project)));
-        let works = match cover.reach {
-            Reach::Personal => format!("{} \u{b7} {place}", tr!("Personal")),
-            Reach::Project => place,
+        // Who gets it and where it works, once for each assistant that the card is for. Where there are two, what changed of one stands under it and not at the foot, so that it says whose it is.
+        let recipient = |preview: &Preview, changed: bool| -> Vec<gpui_kit::AnyElement> {
+            let cover = &preview.cover;
+            let place = crate::procinfo::home().map_or_else(|| cover.project.clone(), |home| crate::agent_sheet::tilde_in(&home, Path::new(&cover.project)));
+            let works = match cover.reach {
+                Reach::Personal => format!("{} \u{b7} {place}", tr!("Personal")),
+                Reach::Project => place,
+            };
+            let who = match &cover.model {
+                Some(model) => format!("{} \u{b7} {} \u{b7} {model}", cover.name, cover.agent),
+                None => format!("{} \u{b7} {}", cover.name, cover.agent),
+            };
+            let mut facts: Vec<gpui_kit::AnyElement> = vec![fact(tr!("To"), line(who, theme.text)), fact(tr!("Works in"), line(works, theme.text))];
+            if preview.unconfirmed {
+                facts.push(line(tr!("Found here. Its sign-in is checked when its Thread starts").to_string(), theme.text_dim));
+            }
+            if changed {
+                facts.push(line(tr!("It was changed since you looked at it: this is how it is now").to_string(), theme.warn));
+            }
+            facts
         };
-        let who = match &cover.model {
-            Some(model) => format!("{} \u{b7} {} \u{b7} {model}", cover.name, cover.agent),
-            None => format!("{} \u{b7} {}", cover.name, cover.agent),
-        };
-        let mut facts: Vec<gpui_kit::AnyElement> = vec![fact(tr!("To"), line(who, theme.text)), fact(tr!("Works in"), line(works, theme.text))];
-        if card.preview.unconfirmed {
-            facts.push(line(tr!("Found here. Its sign-in is checked when its Thread starts").to_string(), theme.text_dim));
+        let mut facts = recipient(&card.preview, card.also.is_some() && card.changed);
+        if let Some(second) = &card.also {
+            facts.extend(recipient(&second.preview, second.changed));
         }
         if !parcel.words.trim().is_empty() {
             facts.push(fact(tr!("Your words"), shown("handover-words", parcel.words.trim())));
@@ -378,15 +547,18 @@ impl Workspace {
             let list = div().id("handover-files").flex().flex_col().max_h(px(controls::ROW * FILE_ROWS)).overflow_y_scroll().children(rows);
             facts.push(fact(tr!("Files"), list.into_any_element()));
         }
-        if card.changed {
+        if card.changed && card.also.is_none() {
             facts.push(line(tr!("It was changed since you looked at it: this is how it is now").to_string(), theme.warn));
         }
 
-        let head = anatomy::head(
-            &theme,
-            tr_f!("Hand over to {name}", name = cover.name),
-            [anatomy::sub(theme.text_dim).child(SharedString::from(tr!("Only what is listed here goes. Nothing is sent: it waits on the line of its Thread.")))],
-        );
+        let (title, said) = match &card.also {
+            Some(second) => (
+                tr_f!("Hand over to {first} and {second}", first = cover.name, second = second.preview.cover.name),
+                tr!("Each gets only what is listed here, and nothing of the other. Nothing is sent: it waits on the line of its own Thread."),
+            ),
+            None => (tr_f!("Hand over to {name}", name = cover.name), tr!("Only what is listed here goes. Nothing is sent: it waits on the line of its Thread.")),
+        };
+        let head = anatomy::head(&theme, title, [anatomy::sub(theme.text_dim).child(SharedString::from(said))]);
         let body = div()
             .id("handover-card-body")
             .flex()

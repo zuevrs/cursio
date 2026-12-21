@@ -11725,6 +11725,9 @@ Was put away	Убран
 # Assistants named with @ in a Thread: what would be handed over, shown on a card before anything is
 Assistant	Ассистент
 Hand over to {name}	Передать: {name}
+Hand over to {first} and {second}	Передать: {first} и {second}
+Each gets only what is listed here, and nothing of the other. Nothing is sent: it waits on the line of its own Thread.	Каждый получит только то, что перечислено здесь, и ничего от другого. Ничего не отправляется: это ждёт в строке его собственного Треда.
+A message goes to one or two assistants: name fewer of them	Сообщение уходит одному или двум ассистентам: назовите меньше
 Only what is listed here goes. Nothing is sent: it waits on the line of its Thread.	Уйдёт только то, что перечислено здесь. Ничего не отправляется: это ждёт в строке его Треда.
 Works in	Работает в
 Your words	Ваш текст
