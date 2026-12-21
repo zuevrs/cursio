@@ -130,6 +130,13 @@ fn nearest(sum: f32) -> u8 {
 /// where they are blue, green, red, alpha (`lean_tests` says so), made with room for the result and a few rows beside it where `super::shrunk` needs a copy of the picture and a table of numbers of its
 /// width and the height of the result. A picture that is that size already is the pixels as they are. None where `pixels` are not as many as `size` says or a side is nought.
 pub(crate) fn shrunk_from(pixels: &[u8], layout: Layout, size: (u32, u32), to: (u32, u32)) -> Option<Vec<u8>> {
+    shrunk_across(pixels, layout, size, to, 1)
+}
+
+/// `shrunk_from`, where up to `stripes` threads each make a run of the rows of the result: the thread that is here makes the first run and waits for the others. A row of the result is made of the rows of the
+/// picture that it takes in and of nothing that another row made, by the same sums in the same order, so whoever makes it and however many make the picture together, the bytes are the same (`lean_tests` says
+/// so). Each thread holds a few rows of the picture of its own, as `shrunk_from` does, and none holds a copy of it.
+pub(crate) fn shrunk_across(pixels: &[u8], layout: Layout, size: (u32, u32), to: (u32, u32), stripes: usize) -> Option<Vec<u8>> {
     let (width, height) = (usize::try_from(size.0).ok()?, usize::try_from(size.1).ok()?);
     let (to_width, to_height) = (usize::try_from(to.0).ok()?, usize::try_from(to.1).ok()?);
     if width == 0 || height == 0 || to_width == 0 || to_height == 0 || pixels.len() != width.checked_mul(height)?.checked_mul(layout.step())? {
@@ -144,7 +151,37 @@ pub(crate) fn shrunk_from(pixels: &[u8], layout: Layout, size: (u32, u32), to: (
         return Some(out);
     }
     let (rows, columns) = (spans(size.1, to.1), spans(size.0, to.0));
-    let line = width * step;
+    let stripes = stripes.clamp(1, to_height);
+    if stripes == 1 {
+        make_rows(pixels, layout, width, &rows, &columns, &mut out);
+        return Some(out);
+    }
+    let (per, wide) = (to_height.div_ceil(stripes), to_width * 4);
+    let mut all_started = true;
+    std::thread::scope(|scope| {
+        let mut runs = out.chunks_mut(per * wide).enumerate();
+        let own = runs.next();
+        for (at, run) in runs {
+            let (rows, columns) = (&rows[at * per..at * per + run.len() / wide], &columns);
+            let started = std::thread::Builder::new().name("picture-shrink".into()).spawn_scoped(scope, move || make_rows(pixels, layout, width, rows, columns, run));
+            all_started &= started.is_ok();
+        }
+        if let Some((_, run)) = own {
+            make_rows(pixels, layout, width, &rows[..run.len() / wide], &columns, run);
+        }
+    });
+    if !all_started {
+        // A thread that could not be started left its rows unmade: they are all made here, over again, in the very bytes.
+        make_rows(pixels, layout, width, &rows, &columns, &mut out);
+    }
+    Some(out)
+}
+
+/// The rows of the result that `rows` say, made into `out`, which is as many rows as they are, each as many texels as `columns` say, four bytes a texel. Only the rows of the picture that the next row of the
+/// result takes in are held, and these are the rows that `rows` need: a run of rows made alone is the same bytes as that run made in the middle of the whole.
+fn make_rows(pixels: &[u8], layout: Layout, width: usize, rows: &[Span], columns: &[Span], out: &mut [u8]) {
+    let line = width * layout.step();
+    let to_width = columns.len();
     // The rows that the next texel of the result takes in, multiplied by their alpha, the nearest first; and the rows that are done with, to be written over.
     let mut near: VecDeque<(usize, Vec<u8>)> = VecDeque::new();
     let mut spare: Vec<Vec<u8>> = Vec::new();
@@ -197,5 +234,4 @@ pub(crate) fn shrunk_from(pixels: &[u8], layout: Layout, size: (u32, u32), to: (
             out[at..at + 4].copy_from_slice(&[blue, green, red, alpha]);
         }
     }
-    Some(out)
 }

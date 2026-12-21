@@ -8,10 +8,12 @@
 //! Here a picture of a kind that GPUI decodes as one frame (PNG and JPEG) that is drawn in a box is not given to GPUI: it is read by `read_small`, which decodes it and, where its header says that it is worth
 //! shrinking for its box (`shrunk_size_of`), shrinks it as soon as it has been decoded; the picture of the whole file is gone when that is over, never drawn, never given to the graphics card and never copied. No more than
 //! `most_reads` of them run at once and no more than `READ_BUDGET` bytes of pictures are being decoded at once, and the next to begin is the one that a frame drew last, if a frame drew it lately: what a reader has
-//! gone past for long while it waited is not decoded at all, and the rows that a list lays out round its box are read before he comes to them. A file that the reading does not take (another kind of picture, one that
-//! cannot be decoded here) is loaded by GPUI as it always was, and says its own error.
+//! gone past for long while it waited is not decoded at all, and the rows that a list lays out round its box are read before he comes to them. A row that comes into view waits for the decode of its picture and then
+//! for its shrink, and the shrink is the part that cores which the reads leave idle can share: a big picture is shrunk by up to `MOST_STRIPES` threads (`Helpers`), in the very bytes, and never by more threads than
+//! all the reads may use together. A file that the reading does not take (another kind of picture, one that cannot be decoded here) is loaded by GPUI as it always was, and says its own error.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use gpui_kit::RenderImage;
@@ -63,6 +65,79 @@ pub(super) fn may_begin_with(most: usize, running: &[usize], cost: usize) -> boo
 /// waiting for its read and whether it is still wanted (`Pictures::is_wanted`). None where none is.
 pub(super) fn next_to_begin(waiting: &[(bool, bool)]) -> Option<usize> {
     waiting.iter().rposition(|&(waits, wanted)| waits && wanted)
+}
+
+/// How many threads shrink one picture at the most, the read's own and those that it takes beside it (`Helpers`). The shrink of a Retina screenshot takes about two thirds as long as its decode, which is the work of
+/// one thread, and the row that waits for the picture waits for both.
+pub(super) const MOST_STRIPES: usize = 4;
+
+/// How many pixels each thread of a shrink has at the least: a thread is not worth its start and its wait for a shrink of a millisecond or two.
+const PIXELS_PER_STRIPE: usize = 1 << 20;
+
+/// How many threads beside its own a shrink of a picture of `size` would like to have: a thread for each megapixel that it has (`PIXELS_PER_STRIPE`), its own among them, so none for a picture of less than two
+/// megapixels, and no more than `MOST_STRIPES` threads all together.
+pub(super) fn helpers_wanted(size: (u32, u32)) -> usize {
+    let stripes = (size.0 as usize).saturating_mul(size.1 as usize) / PIXELS_PER_STRIPE;
+    stripes.clamp(1, MOST_STRIPES) - 1
+}
+
+/// How many threads all the reads may use together on a machine of `cores` cores: all but two of them, which the window and the rest of the program keep, and no more than `MOST_READS`.
+fn threads_for(cores: usize) -> usize {
+    cores.saturating_sub(2).min(MOST_READS)
+}
+
+/// How many threads all the reads may use together on this machine (`threads_for` its cores).
+fn most_threads() -> usize {
+    static MOST: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *MOST.get_or_init(|| threads_for(std::thread::available_parallelism().map_or(1, |cores| cores.get())))
+}
+
+/// How many threads are at work for the reads now: each read that runs is one (`Busy`), and each thread that a shrink has taken beside its own is one more (`Helpers`).
+static BUSY: AtomicUsize = AtomicUsize::new(0);
+
+/// How many of the `want` threads that a shrink would like beside its own it may have, where `busy` threads are at work and all the reads may use `most`: those that are idle, and no more than it wants. A thread is
+/// never taken from a read that runs: where the reads are as many as they may be (a Thread that is read fast), every shrink is its own read's, as it was, and what the reads use never comes to more than `most`.
+pub(super) fn helpers_free(most: usize, busy: usize, want: usize) -> usize {
+    most.saturating_sub(busy).min(want)
+}
+
+/// A read that runs, counted in `BUSY` for as long as it lives.
+struct Busy;
+
+impl Busy {
+    fn begin() -> Busy {
+        BUSY.fetch_add(1, Ordering::AcqRel);
+        Busy
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        BUSY.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// The threads that a shrink has taken beside its own, counted in `BUSY` for as long as they are held.
+struct Helpers(usize);
+
+impl Helpers {
+    /// Takes up to `want` of the threads that the reads leave idle, and none where they leave none.
+    fn take(want: usize) -> Helpers {
+        let most = most_threads();
+        let taken = BUSY.fetch_update(Ordering::AcqRel, Ordering::Acquire, |busy| {
+            let free = helpers_free(most, busy, want);
+            (free > 0).then_some(busy + free)
+        });
+        Helpers(taken.map_or(0, |busy| helpers_free(most, busy, want)))
+    }
+}
+
+impl Drop for Helpers {
+    fn drop(&mut self) {
+        if self.0 > 0 {
+            BUSY.fetch_sub(self.0, Ordering::AcqRel);
+        }
+    }
 }
 
 /// The kinds of picture that GPUI decodes as one frame, one pixel after another, and that are read in one step.
@@ -134,10 +209,11 @@ pub(super) fn read_cost(size: Option<(u32, u32)>, room: Option<(u32, u32)>) -> O
 }
 
 /// The picture in the file at `path` at the size that a box of `room` pixels shows it at, made by reading the file, decoding it as GPUI decodes a file of its kind (the orientation that it says, the colours of every
-/// kind of picture as four bytes) and shrinking it as it is (`lean::shrunk_from`): the very pixels that GPUI's load and the shrink that followed it made. A picture that is not worth shrinking for its box (`shrunk_size_of`)
+/// kind of picture as four bytes) and shrinking it as it is (`lean::shrunk_across`): the very pixels that GPUI's load and the shrink that followed it made. A picture that is not worth shrinking for its box (`shrunk_size_of`)
 /// is made at the size of its file, in the very pixels that GPUI's load made. None where it cannot be read, is not a kind that is read in one step or cannot be decoded: the picture is loaded by GPUI, which says what is
 /// the matter with it.
 pub(super) fn read_small(path: &Path, room: (u32, u32)) -> Option<RenderImage> {
+    let _busy = Busy::begin();
     if !std::fs::metadata(path).is_ok_and(|meta| super::is_drawn_from(&meta)) {
         return None;
     }
@@ -155,13 +231,17 @@ fn decode_and_shrink(bytes: Vec<u8>, format: ImageFormat, room: (u32, u32)) -> O
     picture.apply_orientation(orientation);
     let size = (picture.width(), picture.height());
     let to = super::shrunk_size_of(size, room).unwrap_or(size);
+    // A big picture is shrunk by the threads that the reads leave idle as well as this one, and the row that waits for it waits less: the bytes are the same.
+    let helpers = Helpers::take(if to == size { 0 } else { helpers_wanted(size) });
+    let stripes = 1 + helpers.0;
     let small = match picture {
-        DynamicImage::ImageRgba8(rgba) => lean::shrunk_from(rgba.as_raw(), Layout::Rgba, size, to),
-        DynamicImage::ImageRgb8(rgb) => lean::shrunk_from(rgb.as_raw(), Layout::Rgb, size, to),
+        DynamicImage::ImageRgba8(rgba) => lean::shrunk_across(rgba.as_raw(), Layout::Rgba, size, to, stripes),
+        DynamicImage::ImageRgb8(rgb) => lean::shrunk_across(rgb.as_raw(), Layout::Rgb, size, to, stripes),
         other => {
             let rgba = other.into_rgba8();
-            lean::shrunk_from(rgba.as_raw(), Layout::Rgba, size, to)
+            lean::shrunk_across(rgba.as_raw(), Layout::Rgba, size, to, stripes)
         }
-    }?;
-    Some(RenderImage::new(vec![Frame::new(RgbaImage::from_raw(to.0, to.1, small)?)]))
+    };
+    drop(helpers);
+    Some(RenderImage::new(vec![Frame::new(RgbaImage::from_raw(to.0, to.1, small?)?)]))
 }

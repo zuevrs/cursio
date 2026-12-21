@@ -1,6 +1,6 @@
 //! The pictures that are read in one step (`reads`): which of them begin and how many at once, and that what is read is the picture that the load of GPUI and the shrink after it made.
 
-use super::reads::{FEWEST_READS, MOST_READS, READ_BUDGET, cost_of, may_begin, may_begin_with, most_reads, next_to_begin, read_cost, read_small, reads_for};
+use super::reads::{FEWEST_READS, MOST_READS, MOST_STRIPES, READ_BUDGET, cost_of, helpers_free, helpers_wanted, may_begin, may_begin_with, most_reads, next_to_begin, read_cost, read_small, reads_for};
 use super::*;
 use image::{DynamicImage, ImageDecoder as _};
 
@@ -31,6 +31,26 @@ fn the_picture_that_was_drawn_last_begins_first_and_one_that_was_scrolled_past_n
     assert_eq!(next_to_begin(&[(true, true), (false, true), (true, true)]), Some(2), "of those that wait, the one drawn last");
     assert_eq!(next_to_begin(&[(true, true), (true, false)]), Some(0), "one that no frame draws any more is let be");
     assert_eq!(next_to_begin(&[(true, false), (false, true)]), None, "and one that does not wait is none to begin");
+}
+
+#[test]
+fn the_threads_that_a_shrink_takes_beside_its_own_are_those_that_the_reads_leave_idle_and_never_more() {
+    for most in 0..=8 {
+        for busy in 0..=10 {
+            for want in 0..=5 {
+                let free = helpers_free(most, busy, want);
+                assert!(free <= want, "{free} are given where {want} are wanted ({busy} at work of {most})");
+                assert!(free == 0 || busy + free <= most, "{} threads at work where the reads may use {most}", busy + free);
+                assert_eq!(free > 0, busy < most && want > 0, "some are given where one is idle and one is wanted ({busy} at work of {most}, {want} wanted)");
+            }
+        }
+    }
+    assert_eq!(helpers_free(6, 6, 3), 0, "where the reads are as many as they may be, each shrink is its own read's, as it was");
+    assert_eq!(helpers_free(6, 1, 3), 3, "a read that runs alone has the others to take");
+    let wanted = |side: u32| helpers_wanted((side, side));
+    assert_eq!(wanted(64), 0, "a picture that is shrunk in no time has no help");
+    assert!(wanted(2000) <= wanted(4000) && wanted(4000) <= wanted(8000), "a bigger picture wants no fewer");
+    assert!(wanted(40_000) < MOST_STRIPES, "and one thread of the shrink is always the read's own");
 }
 
 #[test]

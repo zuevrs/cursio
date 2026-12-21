@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::testkit::alloc::peak_of;
-use super::lean::{Layout, shrunk_from};
+use super::lean::{Layout, shrunk_across, shrunk_from};
 
 /// The pixels of a picture of `width` by `height`, blue, green, red and alpha, with every kind of pixel in it: see-through ones, half seen ones, opaque ones, bright ones and dark ones.
 fn pixels(width: u32, height: u32, seed: u32) -> Vec<u8> {
@@ -72,6 +72,36 @@ fn a_picture_of_any_layout_is_shrunk_to_the_bytes_of_the_same_picture_in_the_lay
     // A picture that is the size already is not shrunk, only laid out as the result is.
     assert!(shrunk_from(&rgba, Layout::Rgba, size, size).expect("laid out") == bgra, "the same pixels, blue first");
     assert!(shrunk_from(&rgb, Layout::Rgb, size, size).expect("laid out") == seen, "and opaque");
+}
+
+#[test]
+fn a_picture_that_several_threads_shrink_together_is_the_very_picture_that_one_thread_makes() {
+    let cases = [
+        ((7, 5), (3, 2)),
+        ((64, 48), (20, 15)),
+        ((33, 17), (33, 5)),
+        ((1, 40), (1, 9)),
+        ((40, 1), (9, 1)),
+        ((300, 200), (31, 21)),
+        ((640, 480), (192, 144)),
+        // Made larger: the same sums, with a triangle one texel wide.
+        ((5, 4), (9, 7)),
+        ((3, 3), (3, 8)),
+    ];
+    for (n, (size, to)) in cases.into_iter().enumerate() {
+        let bgra = pixels(size.0, size.1, n as u32 + 40);
+        let one = shrunk_from(&bgra, Layout::Bgra, size, to).expect("a size that is not nought");
+        // More threads than the result has rows are as many as it has.
+        for stripes in [2, 3, 4, 7, 1000] {
+            let several = shrunk_across(&bgra, Layout::Bgra, size, to, stripes).expect("a size that is not nought");
+            assert!(several == one, "{size:?} to {to:?} by {stripes} threads: not the bytes that one thread made");
+        }
+    }
+    // A picture that has no alpha is laid out in three bytes, and is made the same.
+    let (size, to) = ((90, 60), (23, 14));
+    let rgb: Vec<u8> = pixels(size.0, size.1, 3).chunks_exact(4).flat_map(|texel| [texel[2], texel[1], texel[0]]).collect();
+    let one = shrunk_from(&rgb, Layout::Rgb, size, to).expect("shrinks");
+    assert!(shrunk_across(&rgb, Layout::Rgb, size, to, 4).expect("shrinks") == one, "a picture that has no alpha, by four threads");
 }
 
 #[test]
