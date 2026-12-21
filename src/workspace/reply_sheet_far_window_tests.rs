@@ -87,6 +87,17 @@ fn ticks(cx: &mut TestAppContext, opened: &Opened) -> Vec<bool> {
     seen(cx, opened).rows.iter().map(|row| row.1).collect()
 }
 
+/// Picking a recipient now gives its row the keyboard. Walk back to the editor as a person can, then type with the ordinary focus check.
+fn type_after_picking(cx: &mut TestAppContext, opened: &Opened, text: &str) {
+    for _ in 0..seen(cx, opened).rows.len() + 4 {
+        if cx.update(|cx| opened.2.read(cx).reply_stop_for_test()) == Some(super::super::reply_sheet::Stop::Words) {
+            break;
+        }
+        key(cx, opened, "tab");
+    }
+    write(cx, opened, text);
+}
+
 #[gpui_kit::test]
 fn workers_on_other_computers_are_listed_unticked_and_only_the_ones_the_person_ticks_are_told_each_in_its_own_pane(cx: &mut TestAppContext) {
     let _link = crate::terminal::pretend_link_up();
@@ -105,7 +116,7 @@ fn workers_on_other_computers_are_listed_unticked_and_only_the_ones_the_person_t
     assert_eq!(goes.len(), 3, "{goes:?}");
     assert_eq!((goes[1], goes[2]), ("api (box #12)", "docs (devbox #4)"), "each ticked worker is named by its Computer and its pane before anything is sent");
     assert!(sheet.preview.left_out.is_empty());
-    write(cx, &opened, WORDS);
+    type_after_picking(cx, &opened, WORDS);
     send(cx, &opened);
     assert_eq!(said(), [("s-alpha".to_string(), WORDS.to_string())], "the Thread of this window was told, once");
     assert_eq!(typed(&sim, "box"), [(12, WORDS.to_string())], "the ticked worker of box, in its own pane, once");
@@ -124,7 +135,7 @@ fn the_indent_of_the_first_line_stays_for_the_thread_of_this_window_and_a_worker
     let opened = manager_of(cx, &sim, vec![helper("a-1", "box", 12, "api")]);
     open_for_helpers(cx, &opened, MANAGER);
     press_row(cx, &opened, 1);
-    write(cx, &opened, "\n    status: done\n    > quoted\n\n");
+    type_after_picking(cx, &opened, "\n    status: done\n    > quoted\n\n");
     send(cx, &opened);
     assert_eq!(said(), [("s-alpha".to_string(), "    status: done\n    > quoted".to_string())], "a Thread of this window keeps the indent of the first line, as every other way of saying words does");
     assert_eq!(typed(&sim, "box"), [(12, "status: done\n    > quoted".to_string())], "the worker on another Computer is told the words as before: without the blank lines and the spaces round them");
@@ -146,7 +157,7 @@ fn a_worker_whose_pane_number_is_that_of_a_thread_of_this_window_is_a_row_of_its
     assert_eq!((sheet.rows[0].2, sheet.rows[1].2), (Stand::Blocked(Block::Asking), Stand::Free));
     press_row(cx, &opened, 1);
     assert!(seen(cx, &opened).rows[1].1, "the worker can be ticked: what the Thread of that number asks is not its question");
-    write(cx, &opened, WORDS);
+    type_after_picking(cx, &opened, WORDS);
     send(cx, &opened);
     assert!(said().is_empty(), "nothing was said in the Thread that asks: {:?}", said());
     assert_eq!(typed(&sim, "box"), [(701, WORDS.to_string())], "the words went to the worker of box and to no pane of this window");
@@ -167,7 +178,7 @@ fn a_worker_that_asks_by_the_time_of_the_press_is_refused_alone_with_its_reason_
         press_row(cx, &opened, at);
     }
     assert_eq!(ticks(cx, &opened), [false, true, true], "the Thread of this window is left out, and both workers are ticked");
-    write(cx, &opened, WORDS);
+    type_after_picking(cx, &opened, WORDS);
     // The ledger still holds both as done. Between its last look and the press the worker on box began to ask.
     sim.with(Some("box"), |host| host.worker_says(12, Doing::Asking, Some("Which branch?")));
     send(cx, &opened);
@@ -202,7 +213,7 @@ fn a_computer_that_cannot_be_reached_at_the_press_refuses_its_workers_alone_and_
     for at in [0, 1, 2, 3] {
         press_row(cx, &opened, at);
     }
-    write(cx, &opened, WORDS);
+    type_after_picking(cx, &opened, WORDS);
     sim.with(Some("box"), |host| {
         host.up = false;
         host.why_down = "no route".into();
@@ -242,7 +253,7 @@ fn the_list_is_read_again_as_the_ledger_changes_and_what_the_person_ticked_stays
     // The person ticks the worker on devbox too, and then the ledger lets it go, while a pane of that number still stands there.
     press_row(cx, &opened, 2);
     ledger_says(cx, &opened, vec![helper("a-1", "box", 12, "api")]);
-    write(cx, &opened, WORDS);
+    type_after_picking(cx, &opened, WORDS);
     send(cx, &opened);
     let sheet = seen(cx, &opened);
     assert_eq!((sheet.rows[1].3.clone(), sheet.rows[2].3.clone()), (Delivery::Acknowledged, Delivery::Refused(Why::Block(Block::Gone))));
@@ -279,7 +290,7 @@ fn a_window_whose_world_cannot_type_into_a_pane_of_another_computer_lists_no_suc
     assert_eq!(cx.update(|cx| opened.2.read(cx).reply_helper_count(MANAGER, cx)), 1, "only the Thread of this window: a row that nothing could tell would promise what the sheet cannot do");
     open_for_helpers(cx, &opened, MANAGER);
     assert_eq!(rows_of(&seen(cx, &opened)), [("alpha", true, Delivery::Waiting)]);
-    write(cx, &opened, WORDS);
+    type_after_picking(cx, &opened, WORDS);
     send(cx, &opened);
     assert_eq!(said(), [("s-alpha".to_string(), WORDS.to_string())]);
     assert!(typed(&sim, "box").is_empty() && typed(&sim, "devbox").is_empty());

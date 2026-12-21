@@ -126,7 +126,9 @@ fn a_message_that_waits_when_the_link_drops_is_never_said_to_have_arrived_and_a_
     assert_eq!(deliveries(&seen(cx, &opened)), [Delivery::Acknowledged, Delivery::Queued, unsent.clone()]);
     assert_eq!(followed_in(cx, &opened, 703), 1, "the message that never left is in the book of its Thread, to be brought back from there");
     // The link goes down with the message in the queue. Nothing says that the turn came: the row says what it said, and no more.
+    // Releasing the send override leaves the test session connected. Model the loss of the link itself.
     drop(link);
+    cx.update(|cx| opened.2.read(cx).session.set_no_answer_for_test(true));
     hear(cx, &opened, 702, Vec::new());
     let sheet = seen(cx, &opened);
     assert_eq!(sheet.rows[1].2, Stand::Blocked(Block::Offline), "a Thread out of reach takes nothing");
@@ -138,6 +140,7 @@ fn a_message_that_waits_when_the_link_drops_is_never_said_to_have_arrived_and_a_
     assert!(said().is_empty(), "nothing went while the link was down: {:?}", said());
     assert_eq!(deliveries(&seen(cx, &opened)), [Delivery::Acknowledged, Delivery::Queued, Delivery::Refused(Why::Block(Block::Offline))]);
     // The link is back: the same row, picked again, is told to its Thread alone and with the words as they were.
+    cx.update(|cx| opened.2.read(cx).session.set_no_answer_for_test(false));
     let _link = crate::terminal::pretend_link_up();
     press_row(cx, &opened, 2);
     press_again(cx, &opened);
