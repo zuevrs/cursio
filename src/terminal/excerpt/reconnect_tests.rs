@@ -395,6 +395,105 @@ fn a_run_that_began_within_the_reach_of_two_clocks_of_another_is_never_taken_for
     }
 }
 
+/// Two runs of one command that began together, a clear that erased the history, the same command run once more, and a reconnect: the one run that the picture has began near the moment of each quote by the
+/// clock of the server, and is the run of neither. Neither quote is shown at it, though it is the only candidate; the quote of that run is.
+#[test]
+fn quotes_of_two_runs_that_began_together_are_gone_after_a_clear_and_a_reconnect_and_never_shown_at_the_one_run_that_is_left() {
+    let lines = ["Sun Dec 20", "10:00:01"];
+    for skew in [60, 120, 249] {
+        for missed in [true, false] {
+            let mut world = World::new(40, 30, 400, false, skew);
+            world.pause = 100;
+            let first = world.run("date", &lines, 0);
+            let second = world.run("date", &lines, 0);
+            let one = world.window.quote(&[first.window], 1, 1, now_ms());
+            let two = world.window.quote(&[second.window], 1, 1, now_ms());
+            let what = format!("skew {skew}, the clear missed by the window: {missed}");
+            assert!([&one, &two].iter().all(|quote| quote.record.run.as_ref().is_some_and(|run| run.twin)), "{what}: each knows that the other began beside it");
+            if missed {
+                world.cut();
+            }
+            world.clear(CLEAR_ERASING_HISTORY);
+            let third = world.run("date", &lines, 0);
+            assert!([first, second].iter().all(|run| third.server.abs_diff(run.window) <= HEARD_APART_MS), "{what}: the run that is left is near enough to be taken for either");
+            if !missed {
+                world.cut();
+            }
+            world.mend();
+            assert_eq!(world.window.standing(&one), Standing::Gone, "{what}: the first run");
+            assert_eq!(world.window.standing(&two), Standing::Gone, "{what}: the second run");
+            let new = world.window.quote(&third.both(), 1, 1, now_ms());
+            world.window.assert_here(&new, &third.both(), 1, &what);
+        }
+    }
+}
+
+/// A quote of a run that had no twin, a clear that erased the history, and two runs of the same command a moment apart: the moment of only one of them is within the reach of the quote's, and that one is
+/// not taken for the run, for it has a twin of its own. The two runs are found by their own moments.
+#[test]
+fn a_quote_of_a_run_that_a_clear_erased_is_gone_where_the_picture_has_two_runs_of_its_command_a_moment_apart_and_one_is_near() {
+    let lines = ["Sun Dec 20", "10:00:01"];
+    for skew in [-40, 0, 40] {
+        for missed in [true, false] {
+            let mut world = World::new(40, 30, 400, false, skew);
+            world.pause = 100;
+            let first = world.run("date", &lines, 0);
+            let old = world.window.quote(&[first.window], 1, 1, now_ms());
+            let what = format!("skew {skew}, the clear missed by the window: {missed}");
+            assert!(old.record.run.as_ref().is_some_and(|run| !run.twin), "{what}: no other run of the command was near it when it was quoted");
+            if missed {
+                world.cut();
+            }
+            world.clear(CLEAR_ERASING_HISTORY);
+            let near = world.run("date", &lines, 0);
+            let further = world.run("date", &lines, 0);
+            assert!(near.server.abs_diff(first.window) <= HEARD_APART_MS, "{what}: one is within the reach of the quote's moment");
+            assert!(further.server.abs_diff(first.window) > HEARD_APART_MS, "{what}: and the other is not");
+            if !missed {
+                world.cut();
+            }
+            world.mend();
+            assert_eq!(world.window.standing(&old), Standing::Gone, "{what}");
+            for (name, run) in [("the nearer", near), ("the further", further)] {
+                let new = world.window.quote(&run.both(), 1, 1, now_ms());
+                world.window.assert_here(&new, &run.both(), 1, &format!("{what}, {name} of the two runs"));
+            }
+        }
+    }
+}
+
+/// What a run keeps that had a twin, and what a run keeps that had none: the first is found by its own moment where the clocks agree, at the rows of its own run and not of its twin's; the second is found by the
+/// moment of the server's clock, whichever way that clock is off, among runs of its command that began a second before it and after.
+#[test]
+fn a_quote_that_had_a_twin_returns_by_its_own_moment_and_one_that_had_none_returns_by_the_clock_of_the_server() {
+    let lines = ["Sun Dec 20", "10:00:01"];
+    let mut world = World::new(40, 30, 400, false, 0);
+    world.pause = 100;
+    let first = world.run("date", &lines, 0);
+    let second = world.run("date", &lines, 0);
+    let one = world.window.quote(&[first.window], 1, 1, now_ms());
+    let two = world.window.quote(&[second.window], 1, 1, now_ms());
+    world.cut();
+    world.mend();
+    world.window.assert_here(&one, &first.both(), 1, "the first of two runs, by a clock that agrees");
+    world.window.assert_here(&two, &second.both(), 1, "the second of two runs, by a clock that agrees");
+    assert_ne!(world.window.row_of(&first.both(), 1), world.window.row_of(&second.both(), 1), "they are on two places");
+    for skew in [-249, -120, 120, 249] {
+        let mut world = World::new(40, 30, 400, false, skew);
+        let before = world.run("date", &lines, 0);
+        let alone = world.run("date", &lines, 0);
+        let after = world.run("date", &lines, 0);
+        let quote = world.window.quote(&[alone.window], 1, 1, now_ms());
+        let what = format!("skew {skew}");
+        assert!(quote.record.run.as_ref().is_some_and(|run| !run.twin), "{what}: the runs before it and after it began a second off");
+        world.cut();
+        world.mend();
+        world.window.assert_here(&quote, &alone.both(), 1, &what);
+        let rows = [before, alone, after].map(|run| world.window.row_of(&run.both(), 1));
+        assert!(rows[0] != rows[1] && rows[1] != rows[2], "{what}: the three runs are on three places: {rows:?}");
+    }
+}
+
 #[test]
 fn lines_that_the_history_let_go_of_are_gone_and_never_found_in_a_run_that_says_the_same() {
     let lines = ["a1", "a2", "a3", "a4"];

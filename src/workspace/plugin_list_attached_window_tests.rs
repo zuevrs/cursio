@@ -43,7 +43,7 @@ fn put_along(cx: &mut TestAppContext, chat: &Entity<ChatView>, name: &str) -> Ve
     std::fs::write(&path, name).expect("a file in the test's own folder");
     cx.update(|cx| chat.update(cx, |chat, cx| chat.attach(std::slice::from_ref(&path), cx)));
     cx.run_until_parked();
-    let run = Run { started: 11_000, digest: excerpt::digest("seq 1 2"), part: Part::Output, first: 1, lines: 1, command: Some("seq 1 2".to_string()), exit: Some(0) };
+    let run = Run { started: 11_000, digest: excerpt::digest("seq 1 2"), part: Part::Output, first: 1, lines: 1, command: Some("seq 1 2".to_string()), exit: Some(0), twin: false };
     let capture = Capture::new(&format!("words quoted for {name}"), Record { pane: 7, run: Some(run), project: Some("/projects/demo".to_string()), at: 11_000 }).expect("words to quote");
     assert!(cx.update(|cx| chat.update(cx, |chat, cx| chat.add_excerpt(&capture, cx))), "the quote is a chip");
     let along = attached_of(cx, chat);

@@ -94,7 +94,8 @@ fn rows_of(rows: &impl Rows, span: (Line, Line), skip: usize, count: usize) -> O
 }
 
 /// Which command, and which of its lines, the selection of `term` lies in: none where the selection is a block of columns, where the shell has not said when the command began (nothing then tells
-/// one run of it from another), or where it is not inside the output of one command, or the command's own words. What stands past the last row with words in it is blank and does not count.
+/// one run of it from another), or where it is not inside the output of one command, or the command's own words. What stands past the last row with words in it is blank and does not count. The run says
+/// whether another run of its command began near it (`Run::twin`): that is told now, while the pane has both, and no picture that comes later can tell it.
 fn run_of<T: EventListener>(term: &Term<T>, blocks: &Blocks) -> Option<Run> {
     let range = term.selection.as_ref()?.to_range(term).filter(|range| !range.is_block)?;
     let block = blocks.block_at(range.start.line)?;
@@ -106,14 +107,17 @@ fn run_of<T: EventListener>(term: &Term<T>, blocks: &Blocks) -> Option<Run> {
         return None;
     }
     let command = block.command_text(term);
+    let digest = excerpt::digest(&command);
+    let twin = has_twin(term, blocks, block, digest);
     Some(Run {
         started,
-        digest: excerpt::digest(&command),
+        digest,
         part,
         first: lines_before(rows, span.0, range.start.line) + 1,
         lines: 1,
         command: excerpt::kept_command(&command),
         exit: block.exit,
+        twin,
     })
 }
 
@@ -121,6 +125,13 @@ fn run_of<T: EventListener>(term: &Term<T>, blocks: &Blocks) -> Option<Run> {
 pub(super) fn capture_in<T: EventListener>(term: &Term<T>, blocks: &Blocks, pane: u32, project: Option<String>, now: u64) -> Result<Capture, Refusal> {
     let raw = selected_text(term).ok_or(Refusal::Nothing)?;
     Capture::new(&raw, Record { pane, run: run_of(term, blocks), project, at: now })
+}
+
+/// Whether another run of the command that has the words `digest` began so near `block` that nothing tells the two apart by a moment: within twice what two hearers of one shell may put apart
+/// (`HEARD_APART_MS`), for a run that began that far from this one by the clock of the pane can have the moment of the server's clock within the reach of this one's.
+fn has_twin<T: EventListener>(term: &Term<T>, blocks: &Blocks, block: &Block, digest: u64) -> bool {
+    let Some(started) = block.started else { return false };
+    blocks.started_near(started, 2 * HEARD_APART_MS).any(|other| !std::ptr::eq(other, block) && excerpt::digest(&other.command_text(term)) == digest)
 }
 
 /// How far apart, at the most, two hearers of one shell put the moment that the same command began. The pane and the server that sends its picture each stamp it by their own clock when the shell says
@@ -136,17 +147,20 @@ fn apart_for(taken: u64, picture: Option<u64>) -> u64 {
 }
 
 /// The block that the run of a quote is: the one that began at the moment the quote has. Where the quote may carry the moment of another clock (`apart`), and no block began at it, the only block
-/// that began within that of it and whose command has the words that the quote's has; never one of two, for then nothing says which run it was.
+/// that began within that of it and whose command has the words that the quote's has; never one of two, for then nothing says which run it was. Nor for a quote of a run that had a twin when it was quoted
+/// (`Run::twin`), whether or not the twin is still there: after a clear, or a history that let one of the two go, the one that is left may be the twin and not the run, and the moment of it is no proof
+/// either way. Nor a block that has a twin of its own in these rows, though the other is further from the quote's moment: a quote of a run that had none would have been told so. A quote that is
+/// refused this way is found by its own moment, and by none other.
 fn block_of<'b, T: EventListener>(term: &Term<T>, blocks: &'b Blocks, run: &Run, apart: u64) -> Option<&'b Block> {
     if let Some(block) = blocks.started_at(run.started) {
         return Some(block);
     }
-    if apart == 0 {
+    if apart == 0 || run.twin {
         return None;
     }
     let mut near = blocks.started_near(run.started, apart).filter(|block| excerpt::digest(&block.command_text(term)) == run.digest);
     let only = near.next()?;
-    near.next().is_none().then_some(only)
+    (near.next().is_none() && !has_twin(term, blocks, only, run.digest)).then_some(only)
 }
 
 /// `standing_by` for a quote whose moment is the one that the rows of the pane have, to the millisecond.

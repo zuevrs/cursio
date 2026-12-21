@@ -175,6 +175,71 @@ fn a_run_that_is_near_in_time_is_taken_for_the_quoted_one_only_if_it_is_the_same
 }
 
 #[test]
+fn a_run_is_quoted_as_having_a_twin_where_the_same_command_began_within_twice_what_two_clocks_may_be_apart() {
+    let mut pane = Screen::new(40, 60, 1_000);
+    let first = pane.run("make", &["built", "ok"], 0);
+    pane.clock = first + 2 * HEARD_APART_MS;
+    let second = pane.run("make", &["built", "ok"], 0);
+    // A second after that one, and the same words said by another command a little after it: neither has a twin.
+    let third = pane.run("make", &["built", "ok"], 0);
+    pane.clock = third + 100;
+    let other = pane.run("cargo build", &["built", "ok"], 0);
+    let twin_of = |pane: &mut Screen, started: u64| pane.quote(started, 0).record.run.expect("the quote lies in a run").twin;
+    assert!(twin_of(&mut pane, first), "the same command began 500 ms after it");
+    assert!(twin_of(&mut pane, second), "and it is the twin of that one");
+    assert!(!twin_of(&mut pane, third), "a second after the one before it, and the one after it is another command");
+    assert!(!twin_of(&mut pane, other), "the only run of its command");
+}
+
+#[test]
+fn a_quote_of_a_run_that_had_a_twin_is_found_by_its_own_moment_and_by_no_other_though_one_run_is_near_it() {
+    let mut pane = Screen::new(40, 60, 1_000);
+    let first = pane.run("make", &["built", "ok"], 0);
+    pane.clock = first + 100;
+    pane.run("make", &["built", "ok"], 0);
+    let twinned = pane.quote(first, 0);
+    let mut lone = Screen::new(40, 60, 1_000);
+    let only = lone.run("make", &["built", "ok"], 0);
+    let single = lone.quote(only, 0);
+    assert_eq!((twinned.record.run.as_ref().map(|run| run.twin), single.record.run.as_ref().map(|run| run.twin)), (Some(true), Some(false)));
+    // The server has one run of the command, by a clock that is a little off: it is the run for a quote that had no twin, and for the one that had, nothing says that it is.
+    for at in [1_000 - HEARD_APART_MS, 1_010, 1_000 + HEARD_APART_MS] {
+        let mut server = Screen::new(40, 60, at);
+        server.run("make", &["built", "ok"], 0);
+        assert!(matches!(standing_in_picture(&mut server, &single, HEARD_APART_MS), Standing::Here { .. }), "begun at {at}: the quote that had no twin");
+        assert_eq!(standing_in_picture(&mut server, &twinned, HEARD_APART_MS), Standing::Gone, "begun at {at}: the quote that had one");
+    }
+    // By its own moment it is found, at the rows of its own run and not of the twin's: this server heard both runs at the moments that the pane did.
+    let mut server = Screen::new(40, 60, 1_000);
+    server.run("make", &["built", "ok"], 0);
+    server.clock = 1_100;
+    server.run("make", &["built", "ok"], 0);
+    let window = Screen::restored(40, 60, 9_000, &picture_of(&mut server));
+    let standing = standing_by(&window.term, &window.blocks(), &twinned.record, &twinned.text, HEARD_APART_MS);
+    let Standing::Here { top, .. } = standing else { panic!("the quote is not found by its own moment: {standing:?}") };
+    let (rows, _) = window.blocks().started_at(1_000).and_then(|block| block.output_range).expect("the first run is in the picture");
+    assert_eq!(top, rows.0, "the rows of the first run, and not of the second");
+}
+
+#[test]
+fn a_run_that_has_a_twin_in_the_picture_is_not_taken_for_a_quote_by_the_nearness_of_its_moment_though_the_twin_is_further_off() {
+    let mut pane = Screen::new(40, 60, 1_000);
+    let heard = pane.run("make", &["built", "ok"], 0);
+    let capture = pane.quote(heard, 0);
+    assert_eq!(capture.record.run.as_ref().map(|run| run.twin), Some(false), "no other run of the command was near it when it was quoted");
+    // The server has two runs of the command a little apart: the first is within the reach of the quote's moment, the second is not, and the first is the only one that is near.
+    let mut two = Screen::new(40, 60, 1_000 + HEARD_APART_MS - 10);
+    two.run("make", &["built", "ok"], 0);
+    two.clock = 1_000 + HEARD_APART_MS + 90;
+    two.run("make", &["built", "ok"], 0);
+    assert_eq!(standing_in_picture(&mut two, &capture, HEARD_APART_MS), Standing::Gone);
+    // The same first run, with no other beside it, is the run.
+    let mut one = Screen::new(40, 60, 1_000 + HEARD_APART_MS - 10);
+    one.run("make", &["built", "ok"], 0);
+    assert!(matches!(standing_in_picture(&mut one, &capture, HEARD_APART_MS), Standing::Here { .. }));
+}
+
+#[test]
 fn a_quote_may_be_apart_from_the_moment_only_once_a_picture_came_after_it_was_taken() {
     assert_eq!(apart_for(100, None), 0, "no picture has come: the moment that the rows have is the one that was heard here");
     assert_eq!(apart_for(100, Some(99)), 0, "the picture came before the quote, which was taken of the rows that it made");

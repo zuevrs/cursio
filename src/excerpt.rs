@@ -54,6 +54,9 @@ pub struct Run {
     pub command: Option<String>,
     /// How it ended, where the shell said.
     pub exit: Option<i32>,
+    /// Whether another run of the same command had begun so near it, when it was quoted, that two clocks may put them together (twice the reach of one clock from the other). Nothing in a picture
+    /// of the pane that a server sends later can then say which of the two a moment is of, even where one of them is left: such a quote is found by its own moment and by no other.
+    pub twin: bool,
 }
 
 impl Run {
@@ -236,6 +239,7 @@ impl Record {
                 "lines": run.lines,
                 "command": run.command,
                 "exit": run.exit,
+                "twin": run.twin,
             })
         });
         serde_json::json!({ "v": 1, "pane": self.pane, "project": self.project, "at": self.at, "run": run }).to_string()
@@ -262,6 +266,8 @@ impl Record {
                 lines: usize::try_from(number(run, "lines")?).ok().filter(|lines| *lines >= 1)?,
                 command: text(run, "command"),
                 exit: run.get("exit").and_then(serde_json::Value::as_i64).and_then(|exit| i32::try_from(exit).ok()),
+                // A record that an earlier build kept does not say: it is taken for a run that had no twin, as it was.
+                twin: run.get("twin").and_then(serde_json::Value::as_bool).unwrap_or(false),
             }),
             _ => None,
         };
