@@ -2115,6 +2115,15 @@ impl SettingsView {
             .when_some(moving, |column, moving| column.child(self.moving_row(moving, ix, cx)))
     }
 
+    /// How the Computer of a file that is on its way is said while it goes: by its name while the name is reached as it was when the far end was asked, and by the host that was asked once the file
+    /// points the name elsewhere (the file was told to stop then, and may still end whole), as `moved` says of its end. The host is the first of what `transfer::target_of` joins.
+    fn named_as_asked(&self, name: &str, plan: &transfer::Plan) -> String {
+        if self.machine_named(name).is_some_and(|now| transfer::target_of(&now) == plan.target) {
+            return name.to_string();
+        }
+        plan.target.split('\u{1f}').next().filter(|host| !host.is_empty()).unwrap_or(name).to_string()
+    }
+
     /// How the file that is moving stands: the question, the count, the way to end it, or what came of it.
     fn moving_row(&self, moving: &Moving, ix: usize, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
@@ -2146,7 +2155,7 @@ impl SettingsView {
             Moving::Underway { machine, plan, done, cancel: flag, .. } => {
                 let fraction = if plan.size == 0 { 1.0 } else { (*done as f32 / plan.size as f32).clamp(0.0, 1.0) };
                 let ending = flag.load(Ordering::SeqCst);
-                let [_, from, to] = route_lines(plan, machine);
+                let [_, from, to] = route_lines(plan, &self.named_as_asked(machine, plan));
                 div()
                     .flex()
                     .flex_col()

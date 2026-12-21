@@ -16,7 +16,7 @@ pub(super) fn file_of(machines: &[MachineConfig]) -> Config {
 }
 
 /// A plan for the Computer as it is reached now, with a question to say yes to (a plan with none is gone on with at once, and that asks ssh).
-fn asked_of(computer: &MachineConfig) -> transfer::Plan {
+pub(super) fn asked_of(computer: &MachineConfig) -> transfer::Plan {
     transfer::Plan {
         direction: transfer::Direction::Send,
         from: "/Users/me/notes.txt".into(),
@@ -30,12 +30,12 @@ fn asked_of(computer: &MachineConfig) -> transfer::Plan {
 }
 
 /// A plan to fetch a file of the Computer into this Mac, for the Computer as it is reached now.
-fn fetch_of(computer: &MachineConfig) -> transfer::Plan {
+pub(super) fn fetch_of(computer: &MachineConfig) -> transfer::Plan {
     transfer::Plan { direction: transfer::Direction::Fetch, from: "/home/me/inbox/notes.txt".into(), to: "/Users/me/notes.txt".into(), ..asked_of(computer) }
 }
 
 /// A file that is on its way to the Computer, as the number `op`, and the flag that tells its job to stop.
-fn underway(computer: &MachineConfig, op: u64) -> (Moving, Arc<AtomicBool>) {
+pub(super) fn underway(computer: &MachineConfig, op: u64) -> (Moving, Arc<AtomicBool>) {
     let cancel = Arc::new(AtomicBool::new(false));
     (Moving::Underway { machine: computer.name.clone(), plan: asked_of(computer), done: 3, cancel: cancel.clone(), op }, cancel)
 }
