@@ -562,12 +562,13 @@ impl Workspace {
         inside.phase = Phase::Leaving;
         cx.notify();
         let task = cx.spawn(async move |this, cx| {
-            let put = install.clone();
-            let switched = cx.background_executor().spawn(async move { beside::switch(&put, &version) }).await;
+            let (put, wanted) = (install.clone(), version.clone());
+            // The pointers are read before they are moved: where the last look before the restart refuses it, they are given back as they were (`update_inside_go`).
+            let (was, switched) = cx.background_executor().spawn(async move { (beside::pointers(&put), beside::switch(&put, &wanted)) }).await;
             let _ = this.update(cx, |this, cx| match switched {
                 Ok(applied) => {
                     log::info!("the update is current: builds removed {:?}, builds kept because they run {:?}", applied.removed, applied.kept_in_use);
-                    this.update_inside_go(&install, end_panes, cx);
+                    this.update_inside_go(&install, &was, &version, end_panes, cx);
                 }
                 Err(words) => this.update_inside_failed(words, cx),
             });
@@ -577,14 +578,19 @@ impl Workspace {
 
     /// The build is current: the new one is started, and this window quits, as `Quit` does (the standalone server stays and holds the panes). A small program that is not there is
     /// found out before anything is ended.
-    fn update_inside_go(&mut self, install: &crate::win_install::Install, end_panes: bool, cx: &mut Context<Self>) {
+    fn update_inside_go(&mut self, install: &crate::win_install::Install, was: &beside::Pointers, version: &str, end_panes: bool, cx: &mut Context<Self>) {
         if !install.stub().is_file() {
             self.update_inside_failed(tr_f!("{stub} is not beside the builds, so run the setup again", stub = crate::win_install::STUB), cx);
             return;
         }
-        // The last look before anything is ended or started: what the restart would end now is all that the person was shown, or the card asks again.
+        // The last look before anything is ended or started: what the restart would end now is all that the person was shown, or the pointers are given back as they were
+        // (the next start is the build that ran, with the way back that it had: `beside::give_back`) and the card asks again.
         if !self.update_boundary_holds(end_panes, cx) {
-            return self.update_asks_again(end_panes, cx);
+            match beside::give_back(install, was, version) {
+                Ok(()) => self.update_asks_again(end_panes, cx),
+                Err(stuck) => self.update_inside_failed(stuck, cx),
+            }
+            return;
         }
         if end_panes {
             // The new build must not meet the old server: where that does not end, the update stops here and says so, and nothing is started.

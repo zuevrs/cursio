@@ -11,7 +11,7 @@
 //! written by an update from a window (they are not in what `put_beside` opens), so a release that has to change them says to run the setup again.
 
 use super::says::{self, Language, Said};
-use super::{Applied, CURRENT, Install, STUB, version_that_runs};
+use super::{Applied, CURRENT, Install, PREVIOUS, STUB, version_that_runs, way_back_text};
 use crate::io_words;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -92,6 +92,48 @@ pub fn switch(install: &Install, version: &str) -> Result<Applied, String> {
     install.apply(&plan).map_err(|error| io_words::why(&error))
 }
 
+/// What the two pointers said before `switch`: the bytes that were in them (none where a pointer was not there) and the builds that they read as (`Install::current`, and
+/// `Install::previous`, which reads the way back that a cut kept on a second line), so that `give_back` can write them as they were.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pointers {
+    current: Option<Vec<u8>>,
+    previous: Option<Vec<u8>>,
+    ran: Option<String>,
+    way_back: Option<String>,
+}
+
+/// The two pointers of `install` as they stand now: asked for before `switch`, to be given back (`give_back`) where the restart that the switch was for does not go
+/// on.
+pub fn pointers(install: &Install) -> Pointers {
+    let read = |name: &str| std::fs::read(install.root().join(name)).ok();
+    Pointers { current: read(CURRENT), previous: read(PREVIOUS), ran: install.current(), way_back: install.previous() }
+}
+
+/// Gives the pointers back as `was` had them, where the restart that `switch` made `version` current for does not go on (the last look before anything is ended or started
+/// refused it): the next start, by a double-click, the Start menu or a link, is then the build that ran, with the way back that it had, and not a build that was never started.
+/// A pointer that something else has moved since (a setup, the update of a second window) is a newer change, and is left as it is.
+///
+/// The order keeps the build that ran named at every step, as `Install::apply` does: `previous` first, naming it and keeping the build before it on a second line
+/// (`way_back_text`, which `Install::previous` reads where `current` names the build that `previous` names), then `current`, then `previous` as it was. A write that a program
+/// refuses ends it where it stands, with `current` whole, and says why. A `previous` that cannot be written as it was, at the end, is left as the first write made it: it names the
+/// build that runs and keeps the way back that it had, which reads the same. The folders of the builds are not touched (what the switch took away is not brought back).
+pub fn give_back(install: &Install, was: &Pointers, version: &str) -> Result<(), String> {
+    if install.current().as_deref() != Some(version) {
+        return Ok(());
+    }
+    let (Some(ran), Some(current)) = (was.ran.as_deref(), was.current.as_deref()) else { return Ok(()) };
+    let Some(kept) = way_back_text(ran, was.way_back.as_deref()) else { return Ok(()) };
+    let words = |error: &std::io::Error| tr_f!("the earlier version could not be made current: {why}", why = io_words::why(error));
+    let write = |name: &str, bytes: &[u8]| crate::atomic_file::write(&install.root().join(name), bytes, crate::atomic_file::Mode::Usual).map_err(|error| words(&error));
+    write(PREVIOUS, kept.as_bytes())?;
+    write(CURRENT, current)?;
+    let _ = match &was.previous {
+        Some(bytes) => write(PREVIOUS, bytes),
+        None => std::fs::remove_file(install.root().join(PREVIOUS)).map_err(|error| words(&error)),
+    };
+    Ok(())
+}
+
 /// The sentence for a small program that is not beside the builds: it is the one file that an update from a window does not bring, and the setup brings it again.
 fn no_small_program() -> String {
     tr_f!("{stub} is not beside the builds, so run the setup again", stub = STUB)
@@ -112,3 +154,6 @@ pub fn start(install: &Install) -> Result<(), String> {
     }
     start_command(install).spawn().map(drop).map_err(|error| io_words::not_started(STUB, &error))
 }
+
+#[cfg(test)]
+mod late_refusal_tests;
