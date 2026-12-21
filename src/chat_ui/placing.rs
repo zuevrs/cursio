@@ -177,6 +177,18 @@ fn stands_in_words(path: &str) -> bool {
     media_row::look_of(path, false) == media_row::Shape::Thumb
 }
 
+/// The pictures among `files`, the files of a message that is taken back into the field, whose files are not there any more, in the order that they stand in. The disk is asked once for all of them
+/// (`view_draft::draft_weights`); one that does not answer in a blink puts back none, as one that has lost them does, and the card of such a file is made whole again when the message is sent
+/// (`refuses_missing`).
+pub(super) fn pictures_not_there(files: &[String]) -> Vec<String> {
+    let pictures: Vec<String> = files.iter().filter(|path| stands_in_words(path.as_str())).cloned().collect();
+    if pictures.is_empty() {
+        return pictures;
+    }
+    let weights = view_draft::draft_weights(&pictures);
+    pictures.into_iter().filter(|path| !weights.contains_key(path)).collect()
+}
+
 impl ChatView {
     /// The chips of the field that name a file, where they stand, in the order they stand in.
     pub(super) fn placed_chips(&self, cx: &App) -> Vec<Place> {
@@ -186,6 +198,48 @@ impl ChatView {
             .iter()
             .filter_map(|span| Some(Place { range: span.range(), path: inline_media::path_of(span.token().id())?.to_string() }))
             .collect()
+    }
+
+    /// The pictures of a message that is taken back whose files are not there (`gone`, from `pictures_not_there`) are put among the files as the card of a file that is not there (`draft_missing`),
+    /// each in the place that it had among the files of the message, which begin at `from` among the files of the field. Its chip is written into the words after them (`write_chips_over`)
+    /// where it stood, and the message does not go until the card is taken off or the file is attached again.
+    pub(super) fn keep_gone_pictures(&mut self, files: &[String], gone: &[String], from: usize) {
+        for (at, path) in files.iter().enumerate() {
+            if !gone.contains(path) || self.files.iter().any(|file| file.path == *path) {
+                continue;
+            }
+            self.keep_missing(path.clone());
+            if let Some(card) = self.files.pop() {
+                self.files.insert((from + at).min(self.files.len()), card);
+            }
+        }
+    }
+
+    /// A chip of a picture that no file of the field stands behind (a draft that an earlier build kept after it let go of a file that was gone): the file is asked of the disk, and it is attached
+    /// again where it is back and there is room for it, or stands as the card of a file that is not there where it is not (`draft_missing`). The words and the places of the chips stay as they are.
+    pub(super) fn heal_chips_without_files(&mut self, cx: &App) {
+        // A file that the slot of `draft_stash` holds is the slot's, not the field's: it is not asked for here.
+        let aside: Vec<String> = self.stash.iter().flat_map(|stash| stash.files.iter().map(|file| file.path.clone())).collect();
+        let mut wanted: Vec<String> = Vec::new();
+        for place in self.placed_chips(cx) {
+            if !self.files.iter().any(|file| file.path == place.path) && !aside.contains(&place.path) && !wanted.contains(&place.path) {
+                wanted.push(place.path);
+            }
+        }
+        if wanted.is_empty() {
+            return;
+        }
+        let weights = view_draft::draft_weights(&wanted);
+        for path in wanted {
+            match weights.get(&path) {
+                Some(&(size, lines)) => {
+                    if self.room_for(&path) {
+                        self.files.push(Attached { path, size, lines, pill: None });
+                    }
+                }
+                None => self.keep_missing(path),
+            }
+        }
     }
 
     /// The places, among the files that go along, of the files that no chip of the words names: the ones that the row over the field and its list hold. A file whose chip is in the words is in

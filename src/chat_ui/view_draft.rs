@@ -1251,6 +1251,9 @@ impl ChatView {
             }
             self.files.push(Attached { path: path_str, size, lines, pill: None });
         }
+        // A chip of a picture whose file the draft does not name (an earlier build kept the chip and let go of a file that was gone) is not left without one: the file is attached again where it is back,
+        // and stands as the card of a file that is not there where it is not. The words and the places of the chips are as they were kept (`heal_chips_without_files`).
+        self.heal_chips_without_files(cx);
         for edit in saved.edits {
             self.edit_drafts.entry(edit.ix).or_insert(edit);
         }

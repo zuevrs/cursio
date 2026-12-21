@@ -107,7 +107,12 @@ impl ChatView {
             this.picture_places.forget_edit();
             if let Some((text, files)) = user_restore {
                 this.prior_draft = Some(this.draft(cx));
-                this.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
+                // A picture whose file went since the message was said is not attached (`attach` would only say it is not there): it comes back as the card of a file that is not there, in the place that it
+                // had among the files, and the message does not go while it stands (`draft_missing`).
+                let gone = if this.local { placing::pictures_not_there(&files) } else { Vec::new() };
+                let from = this.files.len();
+                this.attach(&files.iter().filter(|path| !gone.contains(*path)).map(PathBuf::from).collect::<Vec<_>>(), cx);
+                this.keep_gone_pictures(&files, &gone, from);
                 // The pictures that stood in his words come back as chips where they stood (`back_to_draft`, as the arrow of a message that waits has it), so that taking one off or moving a paragraph
                 // counts them where they are when it is said again, and not as the labels of a message that was said once. The words come in as an edit of the draft that was there, which Undo gives back,
                 // and the chips are written into them after (`write_chips_over`).
@@ -285,7 +290,14 @@ impl ChatView {
         self.draft_edited = true;
         self.recall = recall;
         if !files.is_empty() {
-            self.attach(&files, cx);
+            // A picture whose file is not there (the card of one, in the Thread that went; a message that was taken back whose file went since) goes on as the card of a file that is not there, in its place
+            // among the files, and its chip is written below: `attach` would only say that it is not there, and the chip would be left with no file.
+            let paths: Vec<String> = files.iter().map(|file| file.to_string_lossy().into_owned()).collect();
+            let gone = if self.local { placing::pictures_not_there(&paths) } else { Vec::new() };
+            let here: Vec<PathBuf> = files.iter().zip(&paths).filter(|(_, path)| !gone.contains(*path)).map(|(file, _)| file.clone()).collect();
+            let from = self.files.len();
+            self.attach(&here, cx);
+            self.keep_gone_pictures(&paths, &gone, from);
         }
         let on_top_of_prior = prior_draft.is_some();
         self.composer.update(cx, |input, cx| {

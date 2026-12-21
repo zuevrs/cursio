@@ -860,3 +860,91 @@ fn the_card_of_a_picture_whose_file_went_is_taken_off_again_by_redo_and_comes_ba
     assert_eq!(s.state(cx).1, s.places(), "Undo gives the chip back");
     assert!(cx.update(|cx| s.view.read(cx).is_missing(&s.pictures[0])), "with the card, as the file is still not there");
 }
+
+#[gpui_kit::test]
+fn go_back_to_here_over_a_message_whose_picture_file_went_keeps_the_words_and_both_chips_and_the_message_does_not_go_without_the_file(cx: &mut TestAppContext) {
+    let s = scene(cx, "cited-pictures-back-gone");
+    forget_told();
+    s.send(cx);
+    let sent = said();
+    assert_eq!(sent, [s.told()]);
+    let ix = told_back(cx, &s.terminal, &s.view, &sent[0]);
+    // The file of the first picture goes while the message stands in the Thread.
+    let first = PathBuf::from(&s.pictures[0]);
+    let bytes = std::fs::read(&first).unwrap();
+    std::fs::remove_file(&first).unwrap();
+    cx.update_window(s.handle, |_, window, cx| s.view.update(cx, |view, cx| view.revert_to_here(ix, false, window, cx))).unwrap();
+    cx.run_until_parked();
+    let back = s.state(cx);
+    assert_eq!(back.0, s.words(), "the words of the message come back whole");
+    assert_eq!(back.1, s.places(), "with a chip where each picture stood, the one whose file went as well");
+    assert_eq!(back.2, s.told().1, "and every file of the message in the order that it told them, the one that is not there in its place");
+    cx.update(|cx| {
+        let view = s.view.read(cx);
+        assert!(view.is_missing(&s.pictures[0]) && !view.is_missing(&s.pictures[1]), "the card of the first says that its file is not there, and the other is a file");
+    });
+    assert_eq!(in_the_row(cx, &s.view), [2, 3], "the row holds the passages and no picture: the card of a picture stands in the words");
+    // The pane puts a new Thread in the place of this one, which is what Go back to here asks of the window: it is given the words, the chips and the files, and the file that is not there goes on as a card.
+    put_in_a_new_thread(cx, s.handle, &s.view);
+    assert_eq!(s.state(cx), back, "the Thread that takes the place has the field as it was left, the chip of the picture whose file went as well");
+    cx.update(|cx| {
+        let view = s.view.read(cx);
+        assert!(view.is_missing(&s.pictures[0]) && !view.is_missing(&s.pictures[1]), "and the card of the first still says that its file is not there");
+    });
+    assert_eq!(in_the_row(cx, &s.view), [2, 3], "and the row holds no picture");
+    // The message does not go while the file is not there, and the file is named by the card and not by a word that it was not attached.
+    forget_told();
+    s.send(cx);
+    assert_eq!(said_count(), 0, "nothing was said to the agent");
+    let named: Vec<String> = cx.update(|cx| all_notes(&s.terminal, cx)).into_iter().filter(|line| line.contains("first.png")).collect();
+    assert_eq!(named.len(), 1, "the file is named once: {named:?}");
+    assert_eq!(s.state(cx), back, "and the words, the chips and the files stay as they were");
+    // The file is back, and the same press sends the message as it went the first time.
+    std::fs::write(&first, bytes).unwrap();
+    s.send(cx);
+    assert_eq!(said(), [s.told()], "the message goes whole once the file is back");
+}
+
+#[gpui_kit::test]
+fn an_old_draft_with_the_chips_of_two_pictures_and_no_file_for_them_has_the_chips_in_their_places_and_a_card_for_the_file_that_is_gone(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("cited-pictures-old-draft");
+    let dir = crate::testkit::scratch::fresh("cited-pictures-old-draft");
+    let (gone, kept) = (shot(&dir, "gone.png", 1), shot(&dir, "kept.png", 2));
+    let (_guard, handle, terminal, view) = opened(cx);
+    let chip = inline_media::CHIP_WORDS;
+    let words = format!("One{chip}\n\ntwo{chip}\n\nend");
+    let (at_gone, at_kept) = (3..3 + CHIP, 8 + CHIP..8 + 2 * CHIP);
+    // A draft that an earlier build kept: the chip of each picture is in it, and no file.
+    let saved_chip = |at: Range<usize>, path: &PathBuf| scrollsave::SavedChip { start: at.start, end: at.end, id: inline_media::token_id(&text(path)), label: chip.to_string() };
+    let old = scrollsave::ChatDraft { text: words.clone(), chips: vec![saved_chip(at_gone.clone(), &gone), saved_chip(at_kept.clone(), &kept)], ..Default::default() };
+    let keys = cx.update(|cx| view.read(cx).current_draft_keys(cx));
+    scrollsave::write_chat_draft_in(drafts.path(), &keys, &old).unwrap();
+    // The file of the first picture is gone when the draft is read.
+    let bytes = std::fs::read(&gone).unwrap();
+    std::fs::remove_file(&gone).unwrap();
+    comes_up_again(cx, handle, &view);
+    assert_eq!(field(cx, &view), words, "the words come back as they were kept");
+    assert_eq!(places(cx, &view), [(at_gone, text(&gone)), (at_kept, text(&kept))], "with the chip of each picture where it stood");
+    assert_eq!(chips(cx, &view), [text(&gone), text(&kept)], "and a file behind each chip, the one that is not there as a card, in the order of the chips");
+    cx.update(|cx| {
+        let view = view.read(cx);
+        assert!(view.is_missing(&text(&gone)) && !view.is_missing(&text(&kept)), "the card says that the file is not there, and the picture that is there is a file");
+    });
+    // The next save keeps the path of the file that is not there, so that the card is there when the draft is read again.
+    cx.update(|cx| view.read(cx).draft_save_now(cx));
+    let kept_now = scrollsave::read_chat_draft_in(drafts.path(), &keys).expect("the draft was kept");
+    assert_eq!(kept_now.files, [text(&gone), text(&kept)]);
+    assert_eq!(kept_now.chips.len(), 2);
+    // The message does not go while the file is not there, and names it.
+    forget_told();
+    send(cx, handle, &view);
+    cx.run_until_parked();
+    assert_eq!(said_count(), 0, "nothing was said to the agent");
+    let named: Vec<String> = cx.update(|cx| all_notes(&terminal, cx)).into_iter().filter(|line| line.contains("gone.png")).collect();
+    assert_eq!(named.len(), 1, "the file is named: {named:?}");
+    // The file is back, and the same press sends the words with a label where each picture stands.
+    std::fs::write(&gone, bytes).unwrap();
+    send(cx, handle, &view);
+    cx.run_until_parked();
+    assert_eq!(said(), [(format!("One{}\n\ntwo{}\n\nend", inline_media::label(1), inline_media::label(2)), vec![text(&gone), text(&kept)])]);
+}
