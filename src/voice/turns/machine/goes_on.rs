@@ -140,6 +140,7 @@ impl Machine {
         self.phase = Phase::Pending;
         if let Some(cap) = self.cap.as_mut() {
             cap.opened = old.opened;
+            cap.heard_without_tool = old.heard_without_tool;
             cap.evidence = old.evidence;
             cap.before = text;
             cap.grace = old.grace.map(|(at, _)| (at, String::new()));

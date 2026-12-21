@@ -159,6 +159,8 @@ pub enum Effect {
 
 /// What is known of the talk that the microphone is open for.
 struct Cap {
+    /// Speech heard while the client lacked the window tool stays local even if Stop restores ordinary readiness before the final transcript.
+    heard_without_tool: bool,
     id: CaptureId,
     opened: Instant,
     /// The key is down (push to talk).
@@ -859,7 +861,7 @@ impl Machine {
     fn begin_capture(&mut self, held: bool, now: Instant) -> CaptureId {
         self.captures += 1;
         let id = CaptureId::new(self.call, self.captures);
-        self.cap = Some(Cap { id, opened: now, held, words: String::new(), words_at: now, last: None, over: false, stopped: None, grace: None, evidence: Evidence::default(), unopened: false, since: now, before: String::new(), sound: Sounding::default() });
+        self.cap = Some(Cap { id, heard_without_tool: false, opened: now, held, words: String::new(), words_at: now, last: None, over: false, stopped: None, grace: None, evidence: Evidence::default(), unopened: false, since: now, before: String::new(), sound: Sounding::default() });
         self.levels.clear();
         self.reopen_at = None;
         if matches!(self.notice, Some((Notice::NoSound | Notice::Faint, _))) {
@@ -918,7 +920,7 @@ impl Machine {
                     return self.end(End::Person, fx);
                 }
                 self.cut_talk_ended(cap.id, &text, now);
-                self.commit(text, now, fx)
+                self.commit_heard(text, cap.heard_without_tool, now, fx)
             }
             None => {
                 // The recognizer ended with nothing to say, and what it had heard before is no phrase and is never sent. It is the person's still, and it is kept as text to write over by hand
@@ -966,6 +968,7 @@ impl Machine {
             return;
         }
         if !words.is_empty() {
+            cap.heard_without_tool |= self.look.as_ref().is_some_and(|look| look.facts.awaits_tool);
             cap.evidence.note_words();
             self.stretch.note_words();
         }
@@ -994,6 +997,7 @@ impl Machine {
         cap.over = true;
         let own = squeezed(&text);
         let text = joined(&cap.before, &own);
+        cap.heard_without_tool |= self.look.as_ref().is_some_and(|look| look.facts.awaits_tool);
         cap.last = Some(text).filter(|text| !text.is_empty());
         // A last that comes empty after words that the recognizer showed, behind a part that was said in full, does not make the part the whole: it is not sent alone, and all that was heard is kept (`finished`).
         // It ends the talk where it was asked for, and where a recognizer ends by itself hands-free or under the key, which leave nothing for a grace period or a next recognizer to go on over.
@@ -1204,6 +1208,9 @@ impl Machine {
             // A message that is put together stays under the person's hands, and says what stops it from going.
             self.pause(Pause::Link, now, fx);
         } else if awaits_tool {
+            if let Some(cap) = &mut self.cap {
+                cap.heard_without_tool |= !cap.words.is_empty() || !cap.before.is_empty();
+            }
             // The window is lent and the client has not the tool: a phrase that waits is held now, and no later look sends it (`hold_what_waits_for_the_tool`).
             self.hold_what_waits_for_the_tool(now, fx);
         }
@@ -1625,6 +1632,10 @@ impl Machine {
 
     /// Hands words that were said to the Thread, when it takes them.
     fn commit(&mut self, text: String, now: Instant, fx: &mut Vec<Effect>) {
+        self.commit_heard(text, false, now, fx);
+    }
+
+    fn commit_heard(&mut self, text: String, heard_without_tool: bool, now: Instant, fx: &mut Vec<Effect>) {
         // What goes is what the message hands over (`Message::to_send`): the blank lines at its ends and the blanks after its last word are taken off, and nothing inside it is changed, the
         // indentation of its first line too. The words that were said are one line already (`words`, `said`).
         let text = Message::of(&text).to_send();
@@ -1656,7 +1667,8 @@ impl Machine {
             self.pause(Pause::Target, now, fx);
             return;
         }
-        if let Err(why) = verdict(&look.facts, &text) {
+        let ready = verdict(&look.facts, &text).and_then(|_| if heard_without_tool { Err(Refusal::NotReady) } else { Ok(()) });
+        if let Err(why) = ready {
             self.keep(text, KeptWhy::NotSent(why.clone()), Notice::NotSent(why), now);
             self.armed = false;
             self.rest(now, Duration::ZERO);
