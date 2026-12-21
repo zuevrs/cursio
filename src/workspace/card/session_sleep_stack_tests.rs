@@ -471,3 +471,7 @@ fn a_snoozed_session_that_asks_while_the_screen_is_gone_and_two_stacks_are_compa
 fn a_snoozed_session_that_asks_after_a_comparison_of_two_stacks_and_a_lost_screen_is_back_once_in_the_stack_that_it_is_in(cx: &mut TestAppContext) {
     the_story(cx, Arrives::AfterTheComparison);
 }
+
+// The same story with the window closed in the middle of the comparison and opened again over what it wrote: the new window is opened under the window lock that the first one holds.
+#[path = "session_sleep_restart_tests.rs"]
+mod restart;
