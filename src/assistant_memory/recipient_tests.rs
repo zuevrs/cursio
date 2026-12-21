@@ -20,6 +20,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+mod specialist_packet;
+
 /// Mira, who reviews diffs, and Nika, who writes release notes: the two assistants of the Project `/work/app`, each tied to a conversation of its own (`conv-mira` and `conv-nika`) on one account.
 struct Pair {
     store: Store,

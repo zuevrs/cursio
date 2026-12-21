@@ -9,6 +9,8 @@
 
 use super::*;
 
+mod one_run;
+
 const TITLE: &str = "Check the parser";
 /// A line of the passage that goes along, and that a person leaves out in the tests that do.
 const LEFT_OUT: &str = "unexpected token at line 4";
