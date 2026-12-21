@@ -47,8 +47,12 @@ impl Shell {
                 });
             }
         }
-        let theme = self.local().read(cx).theme;
-        self.in_settings_window(cx, |settings, _, cx| settings.set_theme(theme, cx));
+        // The settings window is beside the first one and wears the look that is kept while the first only tries colours on; the sheet of Customize is over it and wears what it wears.
+        let (theme, beside) = {
+            let workspace = self.local().read(cx);
+            (workspace.theme, workspace.theme_for_the_settings_window())
+        };
+        self.in_settings_window(cx, |settings, _, cx| settings.set_theme(beside, cx));
         if let Some(sheet) = &self.customize {
             sheet.update(cx, |sheet, cx| sheet.set_theme(theme, cx));
         }

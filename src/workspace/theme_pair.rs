@@ -34,7 +34,8 @@ impl Workspace {
             return false;
         }
         let scheme = self.config.theme_pair().scheme(system);
-        if self.theme.scheme == scheme.id {
+        // A look that the picker only tries on is not the look the window is in, even when it is the very look of this side: Escape would put back the look of the side that was left.
+        if self.theme.scheme == scheme.id && !self.look.trying_on() {
             self.look.remember(scheme);
             return false;
         }

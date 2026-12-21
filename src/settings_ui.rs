@@ -2313,6 +2313,12 @@ impl SettingsView {
         self.theme.scheme
     }
 
+    /// The whole theme the window is drawn in, for the tests of the shell, which tell a look that is kept from one that was changed by a setting.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn theme_for_test(&self) -> Theme {
+        self.theme
+    }
+
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;

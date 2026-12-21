@@ -38,18 +38,19 @@ impl Shell {
             return;
         }
         if self.settings_window.is_some() || self.customize.is_some() {
-            let (theme, choice) = {
+            // The sheet of Customize is over the first window and wears what that wears; the settings window is beside it and wears the look that is kept while the first window only tries colours on.
+            let (theme, beside, choice) = {
                 let workspace = self.local().read(cx);
-                (workspace.theme, workspace.theme_choice())
+                (workspace.theme, workspace.theme_for_the_settings_window(), workspace.theme_choice())
             };
             let config = self.config.clone();
-            let tell = |settings: &mut SettingsView, cx: &mut Context<SettingsView>| {
+            let tell = |settings: &mut SettingsView, theme: crate::theme::Theme, cx: &mut Context<SettingsView>| {
                 settings.set_theme(theme, cx);
                 settings.show(&config, choice, cx);
             };
-            self.in_settings_window(cx, |settings, _, cx| tell(settings, cx));
+            self.in_settings_window(cx, |settings, _, cx| tell(settings, beside, cx));
             if let Some(sheet) = self.customize.clone() {
-                sheet.update(cx, |sheet, cx| tell(sheet, cx));
+                sheet.update(cx, |sheet, cx| tell(sheet, theme, cx));
             }
         }
         let theme = self.local().read(cx).theme;

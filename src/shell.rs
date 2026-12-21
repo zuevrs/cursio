@@ -2411,22 +2411,24 @@ impl Shell {
         self.publish_extras(cx);
         self.sync_forwards();
         if self.settings_window.is_some() || self.customize.is_some() {
-            let (theme, choice) = {
+            // The sheet of Customize is over the first window and wears what that wears; the settings window is beside it and wears the look that is kept, with what the file changed in it, while
+            // the first window only tries colours on.
+            let (theme, beside, choice) = {
                 let workspace = self.local().read(cx);
-                (workspace.theme, workspace.theme_choice())
+                (workspace.theme, workspace.theme_for_the_settings_window(), workspace.theme_choice())
             };
             let trouble = self.problems();
             // A project that was taken out, or put back, is in the list of the fold `Your projects` or is not.
             let known = self.local().read(cx).known_projects();
-            let tell = |settings: &mut SettingsView, window: &mut Window, cx: &mut Context<SettingsView>| {
+            let tell = |settings: &mut SettingsView, theme: crate::theme::Theme, window: &mut Window, cx: &mut Context<SettingsView>| {
                 settings.set_theme(theme, cx);
                 settings.show(&new, choice, cx);
                 settings.set_known_projects(known.clone(), window, cx);
                 settings.set_trouble(trouble.clone(), cx);
             };
-            self.in_settings_window(cx, tell);
+            self.in_settings_window(cx, |settings, window, cx| tell(settings, beside, window, cx));
             if let Some(sheet) = self.customize.clone() {
-                sheet.update(cx, |sheet, cx| tell(sheet, window, cx));
+                sheet.update(cx, |sheet, cx| tell(sheet, theme, window, cx));
             }
         }
         if let Some(welcome) = &self.welcome {

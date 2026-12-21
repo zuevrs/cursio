@@ -1312,6 +1312,187 @@ fn saving_an_imported_theme_under_review_when_the_settings_were_opened_after_put
     assert_ne!(library(cx), library_before, "which is the first time the library moves since the settings window came up");
 }
 
+// ---- the settings are open already, the first window tries a look, and a setting changes or the system turns ----
+
+/// The whole theme that the settings window is drawn in.
+fn settings_theme(cx: &mut TestAppContext, o: &Opened) -> Theme {
+    o.shell.read_with(cx, |shell, cx| shell.settings_view().expect("the settings are open").read(cx).theme_for_test())
+}
+
+/// The settings window is open and the picker of looks is on a look in the first window, which keeps another: a setting is changed and the file is taken up. The settings window is dressed again in the
+/// look that is kept with the change in it, and not in what the picker only tries; the library is as it was; and Esc puts the first window back in that same look, which both windows wear with the change.
+#[gpui_kit::test]
+fn a_setting_changed_while_the_picker_is_on_a_look_dresses_the_open_settings_in_the_kept_look_with_the_change_and_esc_puts_the_window_back_in_it(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    open_the_settings_window(cx, &o);
+    let first = local(cx, &o);
+    let before = theme_of(cx, &first);
+    crate::testkit::look_surfaces::paint_library(cx, &before);
+    let library_before = library(cx);
+    picker_on(cx, &o, &first, "dracula");
+    assert_eq!(theme_of(cx, &first).scheme, "dracula", "the window wears the look that the picker is on");
+    assert_eq!(library(cx), library_before, "and the library is kept out of it while the settings window is open");
+    let config = Config { text_contrast: crate::config::TextContrast::Higher, ..Config::default() };
+    ask(cx, &o, |shell, window, cx| shell.apply_config(config, window, cx));
+    assert_eq!(theme_of(cx, &first).scheme, "dracula", "the picker is still on its look: the file taken up does not end it");
+    let kept = first.read_with(cx, |ws, _| ws.kept_theme());
+    assert_eq!(kept.scheme, before.scheme, "the look that the window keeps is the one it began with");
+    assert_ne!(surfaces(&kept), surfaces(&before), "and the setting is in it");
+    assert_eq!(settings_theme(cx, &o), kept, "the settings window is dressed in it, and not in the look that is only tried");
+    assert_eq!(library(cx), library_before, "the library is as it was");
+    tries_look_in(cx, &o, &first, None);
+    assert_eq!(theme_of(cx, &first), kept, "Esc puts the first window back in the look it keeps, with the setting in it");
+    assert_eq!(settings_theme(cx, &o), kept, "which the settings window wears already");
+    assert_library_is_worn_by(cx, &first, "and the library is in its colours, which are the ones it was given by the change");
+}
+
+/// The same with the sheet that edits a look instead of the picker: the colours it tries are the first window's alone while a setting is changed, and closing it leaves both windows in the look that is kept.
+#[gpui_kit::test]
+fn a_setting_changed_while_the_sheet_tries_colours_dresses_the_open_settings_in_the_kept_look_with_the_change_and_closing_puts_the_window_back_in_it(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    open_the_settings_window(cx, &o);
+    let first = local(cx, &o);
+    let before = theme_of(cx, &first);
+    crate::testkit::look_surfaces::paint_library(cx, &before);
+    let library_before = library(cx);
+    open_the_sheet(cx, &o);
+    typed(cx, &o, Well::Background, "#fdf6e3");
+    assert_eq!(theme_of(cx, &first).scheme, TRYING_ID, "the first window wears the colours that are typed");
+    let config = Config { text_contrast: crate::config::TextContrast::Higher, ..Config::default() };
+    ask(cx, &o, |shell, window, cx| shell.apply_config(config, window, cx));
+    assert_eq!(theme_of(cx, &first).scheme, TRYING_ID, "the colours are the sheet's: the file taken up does not put Cursio's own look in their place");
+    let kept = first.read_with(cx, |ws, _| ws.kept_theme());
+    assert_eq!(kept.scheme, before.scheme, "the look that the window keeps is the one it began with");
+    assert_ne!(surfaces(&kept), surfaces(&before), "and the setting is in it");
+    assert_eq!(settings_theme(cx, &o), kept, "the settings window is dressed in it, and not in the colours of the sheet");
+    assert_eq!(library(cx), library_before, "the library is as it was");
+    close_the_sheet(cx, &o);
+    assert_eq!(theme_of(cx, &first), kept, "put away, the first window is in the look it keeps, with the setting in it");
+    assert_eq!(settings_theme(cx, &o), kept, "which the settings window wears already");
+    assert_library_is_worn_by(cx, &first, "and the library is in its colours");
+}
+
+/// What a change is that is kept: a look that the file names while the picker is on another is worn by the window and by the open settings, the library is in its colours, and the picker's Esc leaves it there:
+/// what was tried is in none of them at any step.
+#[gpui_kit::test]
+fn a_look_that_the_file_names_while_the_picker_is_on_another_is_worn_by_the_window_and_the_open_settings_and_esc_leaves_it(cx: &mut TestAppContext) {
+    let o = opened(cx, nord());
+    open_the_settings_window(cx, &o);
+    let first = local(cx, &o);
+    let before = theme_of(cx, &first);
+    crate::testkit::look_surfaces::paint_library(cx, &before);
+    picker_on(cx, &o, &first, "dracula");
+    assert_eq!(settings_wear(cx, &o), before.scheme, "the settings window wears none of what the picker tries");
+    let config = Config { theme: ThemeChoice::from_word("solarized-light"), ..Config::default() };
+    ask(cx, &o, |shell, window, cx| shell.apply_config(config, window, cx));
+    assert_eq!(theme_of(cx, &first).scheme, "solarized-light", "the window wears the look that the file names, and the picker's look is gone from it");
+    assert_eq!(settings_wear(cx, &o), "solarized-light", "and so does the settings window");
+    assert_library_is_worn_by(cx, &first, "the library is in the colours of that look");
+    tries_look_in(cx, &o, &first, None);
+    assert_eq!(theme_of(cx, &first).scheme, "solarized-light", "Esc has nothing to put back over the look that was applied");
+    assert_eq!(settings_wear(cx, &o), "solarized-light", "the settings window is where it was");
+    assert_library_is_worn_by(cx, &first, "and so is the library");
+}
+
+/// The system turns while the settings are open and the picker is on a look in the first window, which follows the system: the window is in the look of the side that the system is on, the settings
+/// and the library with it, and the picker's Esc leaves them there. What the picker tried is in neither at any step.
+#[gpui_kit::test]
+fn the_system_turning_while_the_picker_is_on_a_look_puts_the_side_in_the_window_and_the_open_settings_and_esc_leaves_it(cx: &mut TestAppContext) {
+    let o = opened_with(cx, nord(), Config { theme: ThemeChoice::Auto, ..Config::default() });
+    open_the_settings_window(cx, &o);
+    let first = local(cx, &o);
+    let before = theme_of(cx, &first);
+    crate::testkit::look_surfaces::paint_library(cx, &before);
+    let library_before = library(cx);
+    picker_on(cx, &o, &first, "solarized-light");
+    assert_eq!(settings_wear(cx, &o), before.scheme, "the settings window wears none of what the picker tries");
+    assert_eq!(library(cx), library_before, "and the library is as it was");
+    let dark = schemes::default_for(Appearance::Dark);
+    ask(cx, &o, |shell, window, cx| shell.system_look_is(Appearance::Dark, window, cx));
+    assert_eq!(theme_of(cx, &first).scheme, dark.id, "the window is in the look of the side that the system turned to");
+    assert_eq!(settings_wear(cx, &o), dark.id, "and so is the settings window");
+    assert_library_is_worn_by(cx, &first, "the library is in the colours of that look");
+    tries_look_in(cx, &o, &first, None);
+    assert_eq!(theme_of(cx, &first).scheme, dark.id, "Esc has nothing old to put back");
+    assert_eq!(settings_wear(cx, &o), dark.id, "the settings window is where it was");
+    assert_library_is_worn_by(cx, &first, "and so is the library");
+}
+
+/// The system turns to the side whose look is the very one that the picker is on: that look is the one that is kept now, so the window, the open settings and the library follow the system, and Esc does not
+/// put back the look of the side that was left.
+#[gpui_kit::test]
+fn the_system_turning_to_the_side_of_the_look_the_picker_is_on_keeps_that_look_and_esc_does_not_put_back_the_side_that_was_left(cx: &mut TestAppContext) {
+    let o = opened_with(cx, nord(), Config { theme: ThemeChoice::Auto, ..Config::default() });
+    open_the_settings_window(cx, &o);
+    let first = local(cx, &o);
+    ask(cx, &o, |shell, window, cx| shell.system_look_is(Appearance::Light, window, cx));
+    let light = theme_of(cx, &first);
+    assert_eq!(settings_wear(cx, &o), light.scheme, "the window follows the system to the light side, and so does the settings window");
+    crate::testkit::look_surfaces::paint_library(cx, &light);
+    let library_before = library(cx);
+    let dark = schemes::default_for(Appearance::Dark);
+    picker_on(cx, &o, &first, dark.id);
+    assert_eq!(theme_of(cx, &first).scheme, dark.id, "the picker is on the look of the dark side while the system is light");
+    assert_eq!(settings_wear(cx, &o), light.scheme, "the settings window wears none of it");
+    assert_eq!(library(cx), library_before, "and the library is as it was");
+    ask(cx, &o, |shell, window, cx| shell.system_look_is(Appearance::Dark, window, cx));
+    assert_eq!(theme_of(cx, &first).scheme, dark.id, "the system turned dark and the window is in the look of that side");
+    assert_eq!(settings_wear(cx, &o), dark.id, "the settings window follows the system as the window does");
+    assert_library_is_worn_by(cx, &first, "and the library is in the colours of that look");
+    tries_look_in(cx, &o, &first, None);
+    assert_eq!(theme_of(cx, &first).scheme, dark.id, "Esc does not put back the look of the side that was left");
+    assert_eq!(settings_wear(cx, &o), dark.id, "the settings window is where it was");
+    assert_library_is_worn_by(cx, &first, "and so is the library");
+}
+
+/// The system turns while the settings are open and the sheet tries colours in the first window, which follows the system: the colours of the sheet stay on the window and out of the settings and the library,
+/// and when the sheet is put away the window takes up the side that the system turned to, with the settings and the library in its look.
+#[gpui_kit::test]
+fn the_system_turning_while_the_sheet_tries_colours_is_taken_up_by_the_window_and_the_open_settings_when_it_is_put_away(cx: &mut TestAppContext) {
+    let o = opened_with(cx, nord(), Config { theme: ThemeChoice::Auto, ..Config::default() });
+    open_the_settings_window(cx, &o);
+    let first = local(cx, &o);
+    let before = theme_of(cx, &first);
+    crate::testkit::look_surfaces::paint_library(cx, &before);
+    let library_before = library(cx);
+    open_the_sheet(cx, &o);
+    typed(cx, &o, Well::Background, "#fdf6e3");
+    ask(cx, &o, |shell, window, cx| shell.system_look_is(Appearance::Dark, window, cx));
+    assert_eq!(theme_of(cx, &first).scheme, TRYING_ID, "the system turning does not take the colours from under the sheet");
+    assert_eq!(settings_wear(cx, &o), before.scheme, "the settings window wears none of them");
+    assert_eq!(library(cx), library_before, "and the library is as it was");
+    close_the_sheet(cx, &o);
+    let dark = schemes::default_for(Appearance::Dark);
+    assert_eq!(theme_of(cx, &first).scheme, dark.id, "put away, the window takes up the side that the system turned to");
+    assert_eq!(settings_wear(cx, &o), dark.id, "and so does the settings window");
+    assert_library_is_worn_by(cx, &first, "the library is in the colours of that look");
+}
+
+/// The system turns while the settings are open and the picker is on a look in the first window, which has a look picked by hand: only the window of another computer follows the system. That window
+/// turns, the picker's look stays on the first window alone, the settings window is not dressed in it, and Esc leaves the settings in the look that is kept.
+#[gpui_kit::test]
+fn the_system_turning_a_window_of_another_computer_while_the_picker_is_on_a_look_leaves_the_open_settings_in_the_kept_look(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let o = opened_with(cx, nord(), Config { theme: ThemeChoice::Auto, ..Config::default() });
+    reach(cx, &o, "far-one");
+    open_the_settings_window(cx, &o);
+    let (first, far) = (local(cx, &o), computer(cx, &o, 1));
+    ask(cx, &o, |shell, window, cx| shell.local().update(cx, |ws, cx| ws.choose_theme(ThemeChoice::from_word("nord"), window, cx)));
+    let before = theme_of(cx, &first);
+    assert_eq!(before.scheme, "nord", "the first window has a look picked by hand and does not follow the system");
+    crate::testkit::look_surfaces::paint_library(cx, &before);
+    picker_on(cx, &o, &first, "dracula");
+    assert_eq!(settings_wear(cx, &o), before.scheme, "the settings window wears none of what the picker tries");
+    ask(cx, &o, |shell, window, cx| shell.system_look_is(Appearance::Light, window, cx));
+    let light = schemes::default_for(Appearance::Light);
+    assert_eq!(theme_of(cx, &far).scheme, light.id, "the window of the other computer turns with the system");
+    assert_eq!(theme_of(cx, &first).scheme, "dracula", "the picker's look stays on the first window");
+    assert_eq!(settings_wear(cx, &o), before.scheme, "and the settings window, dressed again because a window turned, is not dressed in it");
+    tries_look_in(cx, &o, &first, None);
+    assert_eq!(theme_of(cx, &first).scheme, "nord", "Esc puts the first window back in the look it keeps");
+    assert_eq!(settings_wear(cx, &o), before.scheme, "which the settings window wears");
+}
+
 /// What the hold is for: a window that looks at colours and has let go of the library, as every window did before there was a hold, loses the menus, the fields and the warnings of its look to the window beside it
 /// that turns with the system, which paints the library over them.
 #[gpui_kit::test]

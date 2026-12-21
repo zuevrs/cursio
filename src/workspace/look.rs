@@ -604,6 +604,13 @@ impl Workspace {
         if self.look.trying_on() { self.look.dress(self.scheme_for_a_new_window()) } else { self.theme }
     }
 
+    /// The colours the settings window is told to wear whenever something dresses it again (a setting changed, the system turned, the display's switches moved): the look this window keeps,
+    /// dressed as it is dressed now, so that the change is in them and what the picker or the sheet only tries on is not. While the settings themselves point at a look (`try_choice`) the
+    /// settings window is the one that tries, and wears what this window wears.
+    pub(crate) fn theme_for_the_settings_window(&self) -> Theme {
+        if self.look.in_settings { self.theme } else { self.kept_theme() }
+    }
+
     /// A window beside this one is about to draw its menus, fields and warnings with the library, which colours that were only tried may have been painted on (`library_back_to_saved`):
     /// the library goes back to `saved`, which is the look that is kept. The window that tries goes on wearing what it tries.
     pub(crate) fn put_library_back_in(saved: &Theme, cx: &mut gpui_kit::App) {
