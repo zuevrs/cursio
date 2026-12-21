@@ -723,3 +723,140 @@ fn the_x_on_a_picture_in_the_box_that_edits_a_sent_message_is_undone_and_redone_
     undo(cx, s.handle);
     assert_eq!(in_the_box(cx), before, "and the next Undo is the one of the x");
 }
+
+/// A letter typed at the start of the field, where no chip stands.
+fn type_letter(cx: &mut TestAppContext, s: &Scene, letter: &str) {
+    caret_to(cx, s.handle, &s.view, 0);
+    cx.update_window(s.handle, |_, window, cx| s.view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.insert(letter, window, cx)))).unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn the_x_on_a_picture_in_the_words_is_undone_and_redone_and_the_file_goes_off_again_with_its_chip_and_not_into_the_row(cx: &mut TestAppContext) {
+    let s = scene(cx, "cited-pictures-x-redo");
+    let start = s.state(cx);
+    s.x_on(cx, &s.pictures[0]);
+    let off = s.state(cx);
+    assert_eq!(off.2, [s.cites[0].clone(), s.cites[1].clone(), s.pictures[1].clone()], "the picture is off the files with its chip");
+    undo(cx, s.handle);
+    assert_eq!(s.state(cx), start, "Undo gives back the chip, the file in its place and the numbers of the labels");
+    // Redo takes the chip out of the words again, and the file goes off with it: the row has no thumbnail of a picture that the message does not have.
+    dispatch_action(cx, s.handle, Box::new(Redo));
+    assert_eq!(s.state(cx), off, "the words, the place of the other picture, the files and what the agent is told are as the x left them");
+    assert_eq!(in_the_row(cx, &s.view), [0, 1], "and no file of a picture that is not in the words is left in the row");
+    // Undo and Redo go on as often as they are pressed, and each Undo gives the picture back in its place.
+    undo(cx, s.handle);
+    assert_eq!(s.state(cx), start);
+    dispatch_action(cx, s.handle, Box::new(Redo));
+    assert_eq!(s.state(cx), off);
+    assert_eq!(in_the_row(cx, &s.view), [0, 1]);
+    // The message that goes now has one picture, and it is the first.
+    forget_told();
+    s.send(cx);
+    assert_eq!(
+        said(),
+        [(format!("Compare\n\nthen{}\n\nand decide.", inline_media::label(1)), vec![s.pictures[1].clone(), s.cites[0].clone(), s.cites[1].clone()])],
+        "the picture that was taken off is not told to the agent"
+    );
+}
+
+#[gpui_kit::test]
+fn a_letter_typed_after_the_undo_of_an_x_makes_the_redo_the_fields_own_and_the_picture_stays_with_its_chip(cx: &mut TestAppContext) {
+    let s = scene(cx, "cited-pictures-x-redo-letter");
+    let start = s.state(cx);
+    s.x_on(cx, &s.pictures[0]);
+    undo(cx, s.handle);
+    assert_eq!(s.state(cx), start);
+    type_letter(cx, &s, "x");
+    assert!(field(cx, &s.view).contains('x'), "the letter is in the words");
+    let typed = s.state(cx);
+    assert_eq!(typed.1.len(), 2, "both pictures stand in the words");
+    dispatch_action(cx, s.handle, Box::new(Redo));
+    assert_eq!(s.state(cx), typed, "the field has no step to give back, and the picture is not taken off behind the letter");
+    assert_eq!(in_the_row(cx, &s.view), [0, 1]);
+}
+
+#[gpui_kit::test]
+fn a_draft_saved_after_the_redo_of_an_x_has_no_file_of_the_picture_and_reads_again_as_the_field_was_and_another_thread_keeps_its_own(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("cited-pictures-x-redo-reopen");
+    let s = scene(cx, "cited-pictures-x-redo-reopen");
+    let keys = cx.update(|cx| s.view.read(cx).current_draft_keys(cx));
+    let theirs = vec!["another-thread-of-the-window".to_string()];
+    assert!(!keys.contains(&theirs[0]));
+    scrollsave::write_chat_draft_in(drafts.path(), &theirs, &scrollsave::ChatDraft { text: "words of another Thread".into(), ..Default::default() }).unwrap();
+    s.x_on(cx, &s.pictures[0]);
+    let off = s.state(cx);
+    undo(cx, s.handle);
+    dispatch_action(cx, s.handle, Box::new(Redo));
+    assert_eq!(s.state(cx), off, "the field is as the x left it");
+    cx.update(|cx| s.view.read(cx).draft_save_now(cx));
+    let kept = scrollsave::read_chat_draft_in(drafts.path(), &keys).expect("the draft was kept");
+    assert_eq!(kept.files, off.2, "the draft has the files that the field has, and not the file of the picture that was taken off");
+    assert_eq!(kept.chips.len(), 1, "and the place of the picture that is left");
+    comes_up_again(cx, s.handle, &s.view);
+    assert_eq!(s.state(cx), off, "the Thread that reads it has the field as the Redo left it");
+    assert_eq!(in_the_row(cx, &s.view), [0, 1]);
+    assert_eq!(scrollsave::read_chat_draft_in(drafts.path(), &theirs).map(|draft| draft.text), Some("words of another Thread".to_string()), "the draft of another Thread is as it was");
+}
+
+#[gpui_kit::test]
+fn the_x_on_a_card_of_the_row_is_undone_and_redone_with_both_pictures_where_they_stand_and_a_letter_makes_the_redo_the_fields_own(cx: &mut TestAppContext) {
+    let s = scene(cx, "cited-pictures-row-x-redo");
+    let start = s.state(cx);
+    cx.update(|cx| s.view.update(cx, |view, cx| view.detach(0, cx)));
+    cx.run_until_parked();
+    let off = s.state(cx);
+    assert_eq!(off.2, [s.cites[1].clone(), s.pictures[0].clone(), s.pictures[1].clone()], "the first passage is off the files");
+    assert_eq!(off.1, s.places(), "and both pictures stand where they stood");
+    undo(cx, s.handle);
+    assert_eq!(s.state(cx), start, "Undo gives the card back in its place");
+    // Redo takes the card off again, as the x did, and does not leave it in the row.
+    dispatch_action(cx, s.handle, Box::new(Redo));
+    assert_eq!(s.state(cx), off);
+    undo(cx, s.handle);
+    assert_eq!(s.state(cx), start, "and the Undo after it gives it back once more");
+    // A letter typed after the Undo is the last step: the Redo is the field's own, and the card stays.
+    type_letter(cx, &s, "x");
+    let typed = s.state(cx);
+    dispatch_action(cx, s.handle, Box::new(Redo));
+    assert_eq!(s.state(cx), typed, "the card is not taken off behind the letter");
+}
+
+#[gpui_kit::test]
+fn the_x_on_a_picture_in_the_words_and_then_the_x_on_a_card_are_undone_and_redone_in_the_order_that_they_were_made(cx: &mut TestAppContext) {
+    let s = scene(cx, "cited-pictures-x-both-redo");
+    let start = s.state(cx);
+    s.x_on(cx, &s.pictures[0]);
+    let picture_off = s.state(cx);
+    cx.update(|cx| s.view.update(cx, |view, cx| view.detach(0, cx)));
+    cx.run_until_parked();
+    let both_off = s.state(cx);
+    assert_eq!(both_off.2, [s.cites[1].clone(), s.pictures[1].clone()], "the first passage and the first picture are off the files");
+    // Undo gives back the card first, and the picture after it: the order that they went in, the other way round.
+    undo(cx, s.handle);
+    assert_eq!(s.state(cx), picture_off);
+    undo(cx, s.handle);
+    assert_eq!(s.state(cx), start);
+    // Redo takes them off in the order that they were taken off: the picture, and the card after it. Neither stays in the row.
+    dispatch_action(cx, s.handle, Box::new(Redo));
+    assert_eq!(s.state(cx), picture_off);
+    dispatch_action(cx, s.handle, Box::new(Redo));
+    assert_eq!(s.state(cx), both_off);
+    assert_eq!(in_the_row(cx, &s.view), [0], "only the second passage is in the row, and the picture that is left stands in the words");
+}
+
+#[gpui_kit::test]
+fn the_card_of_a_picture_whose_file_went_is_taken_off_again_by_redo_and_comes_back_by_undo_while_the_file_is_not_there(cx: &mut TestAppContext) {
+    let s = scene(cx, "cited-pictures-x-redo-gone");
+    s.x_on(cx, &s.pictures[0]);
+    let off = s.state(cx);
+    std::fs::remove_file(&s.pictures[0]).unwrap();
+    undo(cx, s.handle);
+    assert!(cx.update(|cx| s.view.read(cx).is_missing(&s.pictures[0])), "the card says that the file is not there");
+    dispatch_action(cx, s.handle, Box::new(Redo));
+    assert_eq!(s.state(cx), off, "Redo takes the chip and the card off again");
+    assert!(!cx.update(|cx| s.view.read(cx).is_missing(&s.pictures[0])), "and the card of a file that is not there goes with it: the message has nothing to wait for");
+    undo(cx, s.handle);
+    assert_eq!(s.state(cx).1, s.places(), "Undo gives the chip back");
+    assert!(cx.update(|cx| s.view.read(cx).is_missing(&s.pictures[0])), "with the card, as the file is still not there");
+}

@@ -1782,7 +1782,10 @@ impl ChatView {
             self.detached.clear();
             return false;
         }
+        let path = file.path.clone();
         self.files.insert(at.min(self.files.len()), file);
+        // Redo, straight after this, takes it off again (`take_off_again`).
+        self.row_picture_back(&path, cx);
         self.draft_edited = true;
         self.draft_save_now(cx);
         cx.notify();

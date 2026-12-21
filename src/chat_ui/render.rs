@@ -1252,15 +1252,19 @@ impl ChatView {
                 if this.take_pasted_chip(cx) || this.put_back_chip(cx) || this.undo_plugin_change(window, cx) {
                     cx.stop_propagation();
                 } else {
+                    this.step_of_history(window, cx);
                     this.undo_together(window, cx);
                 }
             }))
-            // Redo, straight after the Undo that took such a chip away, brings it back; else it is the field's own (`put_pasted_chip_back`), and gives back with it the chips that Undo took (`redo_together`).
+            // Redo, straight after the Undo that took such a chip away, brings it back; else it is the field's own (`put_pasted_chip_back`), and gives back with it the chips that Undo took (`redo_together`)
+            // and takes off again the picture whose x an Undo took back (`redo_returned`, `take_off_again`).
             .capture_action(cx.listener(|this, _: &Redo, window, cx| {
-                if this.put_pasted_chip_back(cx) {
+                if this.put_pasted_chip_back(cx) || this.take_off_again(cx) {
                     cx.stop_propagation();
                 } else {
+                    this.step_of_history(window, cx);
                     this.redo_together(window, cx);
+                    this.redo_returned(window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &crate::actions::PasteAsText, window, cx| this.paste_as_text(window, cx)))

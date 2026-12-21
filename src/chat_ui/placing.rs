@@ -27,7 +27,15 @@ pub(super) struct Placing {
     drafts_gone: u64,
     /// The pictures that the x took off while they stood in the words, each with the place it had among the files: the field's Undo gives the chip back, and the file has to come with it
     /// (`pictures_return`). Let go of with the draft.
-    taken_off: Vec<(usize, Attached)>,
+    taken_off: Vec<Off>,
+    /// The pictures that the field's Undo gave back after the x, until the next step of the field that is not their Redo: Redo takes the chip out of the words again, and the file goes off with it
+    /// (`redo_returned`), to be given back by the Undo after that. Let go of with the draft.
+    returned: Vec<Off>,
+    /// The files that the field's Undo gave back to the row after their x, the last one last, each with the files and the words as that Undo left them: Redo takes the last off again
+    /// (`take_off_again`) while the draft is still so, and a letter or a paste ends them (an Undo or a Redo of the field does not: `step_of_history`). Let go of with the draft.
+    row_returned: Vec<RowBack>,
+    /// An Undo or a Redo is on its way to the field, and the change that it makes is a step of the field's history and not a new edit, until the effects of the press are over.
+    stepping: bool,
     /// What was last cut from the words with pictures standing in them (`remember_cut`), until it is pasted or the draft goes.
     cut: Option<Cut>,
     /// The files that the x took off the message that the box edits, with the words that stood before and after it: the box's own Undo gives the labels back and its Redo takes them out again, and
@@ -61,6 +69,24 @@ struct Together {
     going: bool,
 }
 
+/// A picture that the x took off the field while its chip stood in the words.
+struct Off {
+    /// Where the file stood among the files.
+    at: usize,
+    file: Attached,
+    /// The field with the chip in its words, and as the x left it without the chip: the steps of Undo and Redo are told from the fields that they leave.
+    with: Doc,
+    without: Doc,
+}
+
+/// A file that the field's Undo gave back to the row after the x of its thumbnail.
+struct RowBack {
+    path: String,
+    /// The paths of the files, and the words of the field, as the Undo left them.
+    kept: Vec<String>,
+    doc: Doc,
+}
+
 /// A file that the x took off the message in the box, when its label went out of the words with it.
 struct EditTaken {
     /// The message that the box edits.
@@ -85,6 +111,9 @@ impl Placing {
             waiting: HashSet::new(),
             drafts_gone: 0,
             taken_off: Vec::new(),
+            returned: Vec::new(),
+            row_returned: Vec::new(),
+            stepping: false,
             cut: None,
             edit_taken: Vec::new(),
             together: None,
@@ -122,6 +151,8 @@ impl Placing {
         self.words = None;
         self.drafts_gone += 1;
         self.taken_off.clear();
+        self.returned.clear();
+        self.row_returned.clear();
         self.cut = None;
         self.together = None;
     }
@@ -335,15 +366,19 @@ impl ChatView {
     /// and the picture comes with it (`pictures_return`): what the x took off is what the person had.
     pub(super) fn detach_placed(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
         let was = self.files.iter().position(|file| file.path == path).map(|at| (at, self.files[at].clone()));
+        let with = self.doc_of(cx);
         let out = self.take_chip_out_of_words(path, window, cx);
         if let Some((at, file)) = was {
             self.detach(at, cx);
             if out {
+                let without = self.doc_of(cx);
                 // As many as a message carries are kept, as `detach` keeps the files of the row: the oldest goes first.
                 if self.picture_places.taken_off.len() >= MOST_FILES {
                     self.picture_places.taken_off.remove(0);
                 }
-                self.picture_places.taken_off.push((at, file));
+                // This x is a step of its own: what an Undo gave back before it is not what a Redo takes off now.
+                self.picture_places.returned.retain(|off| off.file.path != file.path);
+                self.picture_places.taken_off.push(Off { at, file, with, without });
             }
         }
         // The keyboard is the field's, as after the x of any chip.
@@ -359,33 +394,114 @@ impl ChatView {
             return;
         }
         let standing: Vec<String> = self.placed_chips(cx).into_iter().map(|place| place.path).collect();
-        let off = std::mem::take(&mut self.picture_places.taken_off);
+        let all = std::mem::take(&mut self.picture_places.taken_off);
         let mut returned = false;
         // From the last that was taken off, so that two that come back together are among the files as they were.
-        for (at, file) in off.into_iter().rev() {
-            if !standing.contains(&file.path) {
-                self.picture_places.taken_off.insert(0, (at, file));
+        for off in all.into_iter().rev() {
+            if !standing.contains(&off.file.path) {
+                self.picture_places.taken_off.insert(0, off);
                 continue;
             }
-            if self.files.iter().any(|kept| kept.path == file.path) || !self.room_for(&file.path) {
+            if self.files.iter().any(|kept| kept.path == off.file.path) || !self.room_for(&off.file.path) {
                 continue;
             }
-            let at = at.min(self.files.len());
-            if crate::stuck_disk::is_file_in("undo", Path::new(&file.path)) == Some(false) {
+            let at = off.at.min(self.files.len());
+            if crate::stuck_disk::is_file_in("undo", Path::new(&off.file.path)) == Some(false) {
                 // The card of a file that is not there, as a draft that is read again has it, put in the place the file had.
-                self.keep_missing(file.path.clone());
+                self.keep_missing(off.file.path.clone());
                 if let Some(card) = self.files.pop() {
                     self.files.insert(at, card);
                 }
             } else {
-                self.files.insert(at, file);
+                self.files.insert(at, off.file.clone());
             }
+            // The Redo after this Undo takes the chip out of the words again, and the picture has to go off with it (`redo_returned`).
+            self.picture_places.returned.retain(|kept| kept.file.path != off.file.path);
+            if self.picture_places.returned.len() >= MOST_FILES {
+                self.picture_places.returned.remove(0);
+            }
+            self.picture_places.returned.push(off);
             returned = true;
         }
         if returned {
             self.draft_save_now(cx);
             cx.notify();
         }
+    }
+
+    /// Redo, where the field is as the Undo of an x left it (`returned`): the key is the field's own and takes the chip out of the words again, and the picture goes off with it as soon as that is
+    /// done (`pictures_go_again`), as it did at the x. Where the field is not so, a letter was typed since, or the words are another draft's, the key is the field's own and nothing else.
+    pub(super) fn redo_returned(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picture_places.returned.is_empty() {
+            return;
+        }
+        let now = self.doc_of(cx);
+        let paths: Vec<String> = self.picture_places.returned.iter().filter(|off| off.with == now).map(|off| off.file.path.clone()).collect();
+        if !paths.is_empty() {
+            cx.defer_in(window, move |this, _, cx| this.pictures_go_again(&paths, cx));
+        }
+    }
+
+    /// The field's Redo of an x is done: where the field is as the x left it, the picture whose chip went out of the words goes off the message again, in the place it had for the Undo after this one. A
+    /// field that is not so (the key did something else) leaves the picture where it is.
+    fn pictures_go_again(&mut self, paths: &[String], cx: &mut Context<Self>) {
+        let now = self.doc_of(cx);
+        let mut gone = false;
+        for path in paths {
+            let Some(ix) = self.picture_places.returned.iter().position(|off| off.file.path == *path && off.without == now) else { continue };
+            let off = self.picture_places.returned.remove(ix);
+            let Some(at) = self.files.iter().position(|file| file.path == *path) else { continue };
+            self.files.remove(at);
+            // The card of a file that was not there goes with it (`draft_missing`).
+            self.missing.forget(path);
+            if self.picture_places.taken_off.len() >= MOST_FILES {
+                self.picture_places.taken_off.remove(0);
+            }
+            self.picture_places.taken_off.push(Off { at, ..off });
+            gone = true;
+        }
+        if gone {
+            self.draft_edited = true;
+            self.draft_save_now(cx);
+            cx.notify();
+        }
+    }
+
+    /// The field's Undo gave the file at `path` back to the row after the x of its thumbnail (`put_back_chip`): Redo, straight after it, takes the file off again (`take_off_again`).
+    pub(super) fn row_picture_back(&mut self, path: &str, cx: &App) {
+        let kept: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
+        let doc = self.doc_of(cx);
+        if self.picture_places.row_returned.len() >= MOST_FILES {
+            self.picture_places.row_returned.remove(0);
+        }
+        self.picture_places.row_returned.push(RowBack { path: path.to_string(), kept, doc });
+    }
+
+    /// Redo, straight after the Undo that gave a file back to the row after its x (`row_picture_back`): the file goes off again as it did at the x, and the Undo after it gives it back once more. Where the
+    /// draft is not as that Undo left it (another file was put on or taken off, the words are another draft's) the key is the field's own and nothing else.
+    pub(super) fn take_off_again(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(back) = self.picture_places.row_returned.last() else { return false };
+        let as_left = {
+            let now: Vec<&str> = self.files.iter().map(|file| file.path.as_str()).collect();
+            now == back.kept && self.doc_of(cx) == back.doc
+        };
+        let at = self.files.iter().position(|file| file.path == back.path);
+        match at {
+            Some(at) if as_left => {
+                self.picture_places.row_returned.pop();
+                self.detach(at, cx);
+                true
+            }
+            // The key is the field's own: it may take the draft to the place where the file waits for its Redo.
+            _ => false,
+        }
+    }
+
+    /// An Undo or a Redo goes on to the field: the change that it makes is told from a letter that is typed (`together_follows`) until the effects of the press are over. The change is told after the
+    /// first of the two steps below and the flag is let go of after the second, so a press that changes nothing leaves nothing behind.
+    pub(super) fn step_of_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.picture_places.stepping = true;
+        cx.defer_in(window, |_, window, cx| cx.defer_in(window, |this, _, _| this.picture_places.stepping = false));
     }
 
     /// Words are about to be cut out of the field. The field puts the words alone on the clipboard, and a picture that stood in them is a chip that goes out of them (its file stays among the files, and
@@ -458,6 +574,10 @@ impl ChatView {
     /// The field changed, and the steps that were to be taken together are not the last ones unless it is they that changed it: the presses of their Undo or Redo are under way, or the field is as one of
     /// them left it.
     pub(super) fn together_follows(&mut self, cx: &App) {
+        // A letter or a paste is the last step now, and not the file that an Undo gave back to the row (`row_picture_back`); a step of Undo or Redo is not a new edit, and the file waits for its Redo.
+        if !self.picture_places.stepping {
+            self.picture_places.row_returned.clear();
+        }
         let Some(together) = self.picture_places.together.as_ref().filter(|together| !together.going) else { return };
         let now = self.doc_of(cx);
         if now != together.after && Some(&now) != together.before.as_ref() {
