@@ -1,9 +1,10 @@
-//! One attempt of the record of failed requests, as the window keeps it beside a Thread, through what happens to a page while a person reproduces a problem: another tab's page says things, the page is
-//! loaded again and laid out wider part way through, a redirect answers a request, the person stops the record with a request still in flight, and then chooses one row of what it found. What these
-//! tests hold to: the words of another tab's page, and of another record, are never this record's; what a page says after the record ended is nothing; a request that was redirected is one row that
-//! says where it ended; what goes to the prompt is the row that was chosen and nothing that a request carried that only the person holds; and the width is the tab's own, so no attempt, reload or
-//! other tab takes it. The window is GPUI's test platform, the pages are a host that writes down what it was asked (`life_kit_tests.rs`), and every word that a page says is said by the test as the
-//! page's script says it: nothing here starts a web view, a program or a connection.
+//! One attempt of the record of failed requests, as the window keeps it beside a Thread, through what happens to a page while a person reproduces a problem: another tab's page says things, the page
+//! is loaded again and laid out wider part way through, a redirect answers a request, the network fails and the page does not load and is tried again, the person leaves the tab and comes back, or
+//! stops the record with a request still in flight, and then chooses one row of what it found. What these tests hold to: the words of another tab's page, and of another record, are never this
+//! record's; what a page says after the record ended is nothing; a request that was redirected is one row that says where it ended; what goes to the prompt is the row that was chosen, after what the
+//! person wrote and once, and nothing that a request carried that only the person holds; and the width is the tab's own, so no attempt, reload, try again or other tab takes it. The window is GPUI's
+//! test platform, the pages are a host that writes down what it was asked (`life_kit_tests.rs`), and every word that a page says is said by the test as the page's script says it: nothing here starts
+//! a web view, a program or a connection.
 use super::life_kit_tests::*;
 use super::sleep_tests::browser_in_front;
 use super::*;
@@ -307,4 +308,123 @@ fn a_record_that_moved_to_another_tab_takes_neither_the_words_nor_the_rows_of_th
     assert!(!said.contains("api.test/first") && !said.contains("app.test"), "and nothing of the other tab's attempt, or of its page: {said}");
     nothing_private(&said, "the prompt");
     no_query(&said);
+}
+
+/// The person writes in the prompt of the Thread beside the Browser, as the words of a page are put there: after what is written.
+fn writes(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, words: &str) {
+    handle
+        .update(cx, |_, window, cx| {
+            let chat = ws.read(cx).panes[&THREAD].chat.clone().expect("the pane is a Thread");
+            chat.update(cx, |chat, cx| chat.add_text(words, window, cx));
+        })
+        .expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// A page that is loaded again and does not load, as the system tells of it: the address that was asked for stays the page's, and the system calls its page blank.
+fn does_not_load(cx: &mut TestAppContext, ws: &Entity<Workspace>, tab: TabId, url: &str) {
+    for change in [Change::Loading(true), Change::Url(url.to_string()), Change::Failed("the connection was refused".to_string()), Change::Url(String::new()), Change::Loading(false)] {
+        say(cx, ws, tab, change);
+    }
+}
+
+#[gpui_kit::test]
+fn a_network_that_fails_in_one_attempt_after_a_narrow_page_and_a_try_again_and_a_return_to_the_tab_leave_its_rows_its_width_and_the_prompt_as_they_were_and_take_nothing_of_another_tab(cx: &mut TestAppContext) {
+    let (_guard, handle, ws, host) = scene(cx);
+    let first = front(cx, &ws);
+    loaded(cx, &ws, first, PAGE, "Launch");
+    let other = open_tab(cx, handle, &ws, Some(OTHER));
+    loaded(cx, &ws, other, OTHER, "Guide");
+    select_tab(cx, handle, &ws, first);
+
+    // The person has written a line of their own in the prompt, lays the page out for a phone and asks for a record.
+    writes(cx, handle, &ws, "Look at why the launch fails");
+    let written = draft(cx, &ws);
+    assert!(written.starts_with("Look at why the launch fails"), "what the person wrote is in the prompt: {written}");
+    do_page(cx, handle, &ws, PageDo::Width(PageWidth::Phone));
+    let phone = ((100, PageWidth::Phone.css()), (100, None));
+    assert_eq!((look_of(cx, &ws, first), look_of(cx, &ws, other)), phone, "the page in front is laid out for a phone, the other is as pages open");
+    do_page(cx, handle, &ws, PageDo::Record);
+    let attempt = nonce_of(cx, &ws).expect("a record was made");
+    assert!(hear(cx, &ws, first, &hello(&attempt)), "the page's greeting is the record's");
+
+    // The network fails in the middle of the attempt: a request of the page gets no answer, and the page, loaded again, does not load either. A page that did not load is not a page that was left. A long
+    // request of the page stays open, as a poll does, so that the record is not over by itself in the time that this test takes.
+    let orders = format!("https://bob:hunter2@api.test/v1/orders?api_key={SECRET}");
+    assert!(hear(cx, &ws, first, &begins(&attempt, 1, "POST", &orders)));
+    assert!(hear(cx, &ws, first, &begins(&attempt, 2, "GET", "https://api.test/v1/events")));
+    assert!(hear(cx, &ws, first, &gives_up(&attempt, 1, "network", 30)));
+    does_not_load(cx, &ws, first, PAGE);
+    settle(cx, handle);
+    let broken = page_of(cx, &ws, first);
+    assert_eq!((broken.url.as_str(), broken.failed.as_deref()), (PAGE, Some("the connection was refused")), "the page failed at the address that it was asked for");
+    assert_eq!(held(cx, &ws).map(|held| (held.tab, held.state, held.seen, held.rows.len())), Some((first, State::Armed, 2, 1)), "the record goes on with the row that it has");
+    assert_eq!(look_of(cx, &ws, first), phone.0, "and the page is as wide as it was");
+
+    // The person presses `Try again`: the address that did not load is asked for, once, of its own page, and the page loads. Its script says that it is in place in the new document and the request that
+    // failed is made again, and fails again: the same record goes on, with a row for each, and the page was given the script once.
+    let mark = host.mark();
+    kit::click(cx, handle, "native-", "native-try-again");
+    let asked: Vec<Call> = host.since(mark).into_iter().filter(|call| matches!(call, Call::Go(..))).collect();
+    assert_eq!(asked, vec![Call::Go(first, Go::Url(PAGE.to_string()))], "one request, of the page that failed, for the address that it did not load");
+    loaded(cx, &ws, first, PAGE, "Launch");
+    settle(cx, handle);
+    assert!(page_of(cx, &ws, first).failed.is_none(), "the page loads");
+    assert!(hear(cx, &ws, first, &hello(&attempt)));
+    assert!(hear(cx, &ws, first, &begins(&attempt, 1, "POST", &orders)));
+    assert!(hear(cx, &ws, first, &gives_up(&attempt, 1, "network", 40)));
+    assert_eq!(held(cx, &ws).map(|held| (held.tab, held.state, held.seen, held.rows.len())), Some((first, State::Armed, 3, 2)), "three requests were made, two got no answer, and the long one is still open");
+    assert_eq!(host.records_of(first).iter().filter(|call| call.is_some()).count(), 1, "the page was given the script once, and a try again asked it nothing more");
+    assert_eq!(look_of(cx, &ws, first), phone.0, "the width that was chosen is the tab's after the try again");
+
+    // The person goes to the other tab, whose page says things in the record's own word and in words of its own: the record ends where it stood and keeps both rows, and nothing of that page is counted.
+    select_tab(cx, handle, &ws, other);
+    settle(cx, handle);
+    let left = held(cx, &ws).expect("the record is held");
+    assert_eq!((left.tab, left.state, left.seen, left.rows.len()), (first, State::Ended(Stop::Left), 3, 2));
+    assert_eq!(host.records_of(first).last(), Some(&None), "the page that was left is told to let go");
+    assert!(host.records_of(other).is_empty(), "and no other page was given a script");
+    for id in 1..=3 {
+        assert!(!hear(cx, &ws, other, &begins(&attempt, id, "GET", "https://docs.test/chatter")), "the record's word from another tab's page is not heard");
+        assert!(!hear(cx, &ws, other, &gives_up("cp-another-tab", id, "network", 5)));
+    }
+    // The page that was left says what it had in flight, late: it is nothing to a record that ended.
+    assert!(hear(cx, &ws, first, &begins(&attempt, 7, "GET", "https://api.test/late")));
+    assert!(hear(cx, &ws, first, &gives_up(&attempt, 7, "network", 90)));
+
+    // The person comes back: the record is what it was when the page was left, no record starts by itself, and the page is as wide as it was.
+    select_tab(cx, handle, &ws, first);
+    settle(cx, handle);
+    assert_eq!(held(cx, &ws), Some(left), "nothing that the pages said since is in the record");
+    assert!(!sheet_is_open(cx, &ws), "and nothing is shown until the person asks");
+    assert_eq!((look_of(cx, &ws, first), look_of(cx, &ws, other)), phone, "the width is the tab's own: the failure, the try again and the other tab took none");
+    assert_eq!(draft(cx, &ws), written, "the prompt has what it had");
+
+    // What it found is there to look at. The person ticks the row of the second try alone, and it goes to the prompt after what they wrote, once.
+    do_page(cx, handle, &ws, PageDo::RecordShow);
+    assert!(sheet_is_open(cx, &ws), "what it found is shown when the person asks for it");
+    tick_rows(cx, &ws, &[1]);
+    add(cx, handle, &ws);
+    let said = draft(cx, &ws);
+    assert!(said.starts_with(&written), "what the person wrote stays where it was: {said}");
+    assert_eq!(said.matches("Failed requests recorded").count(), 1, "the rows are in the prompt once: {said}");
+    assert!(said.contains("app.test/projects/launch") && said.contains("(1 of 3 requests seen)"), "the page is named, and how many of its requests the row is of: {said}");
+    assert!(said.contains("POST https://api.test/v1/orders: no answer (network error or blocked), 40 ms"), "the row that was ticked is there: {said}");
+    assert!(!said.contains("30 ms") && !said.contains("api.test/v1/events") && !said.contains("api.test/late") && !said.contains("docs.test"), "no row that was not ticked, no request that was open, and nothing of the other page or said late, is there: {said}");
+    nothing_private(&said, "the prompt");
+    no_query(&said);
+    assert_eq!((look_of(cx, &ws, first), look_of(cx, &ws, other)), phone);
+
+    // Asking again from this tab starts from nothing, with a word of its own: the old word and the other page's are nobody's, the other page never has a script, and the prompt is as it was.
+    do_page(cx, handle, &ws, PageDo::Record);
+    let again = nonce_of(cx, &ws).expect("a record was made");
+    assert_ne!(again, attempt);
+    assert_eq!(held(cx, &ws).map(|held| (held.tab, held.state, held.seen, held.rows.len())), Some((first, State::Armed, 0, 0)), "a new attempt starts from nothing");
+    assert_eq!(host.records_of(first).iter().filter(|call| call.is_some()).count(), 2, "the page was given the script of the new record, once");
+    assert!(host.records_of(other).is_empty());
+    assert!(hear(cx, &ws, first, &hello(&again)));
+    assert!(!hear(cx, &ws, other, &begins(&again, 1, "GET", "https://docs.test/chatter")), "the new word from the other tab's page is not heard either");
+    assert!(!hear(cx, &ws, first, &begins(&attempt, 8, "GET", "https://api.test/late")), "and what the old record was told is nobody's now");
+    assert_eq!(draft(cx, &ws), said, "the prompt has what it had, once");
+    assert_eq!(look_of(cx, &ws, first), phone.0);
 }
