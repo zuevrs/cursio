@@ -48,4 +48,10 @@ impl Workspace {
     pub(crate) fn began_by_for_test(&self, child: PaneId, parent: PaneId) {
         self.session.set_parent_for_test(child, Some(parent));
     }
+
+    /// What the pane in front of the window says now, and whether it says that something went wrong: where a reply that could not be carried leaves its word.
+    pub(crate) fn note_in_front_for_test(&self) -> Option<(String, bool)> {
+        let id = self.tabs.get(self.active)?.focused;
+        self.panes.get(&id)?.note.as_ref().map(|note| (note.text.clone(), note.bad))
+    }
 }

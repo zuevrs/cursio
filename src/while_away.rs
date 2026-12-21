@@ -554,4 +554,94 @@ mod tests {
         assert!(!entry.is_gone() && entry.outside.is_none());
         assert!(super::entry(&Away::default()).is_none(), "nothing to tell, no entry");
     }
+
+    /// Ten Threads that the rail has something to say of: two ask (the one that has stood longer is second in the queue), two failed, three finished (two of them are one Thread that was carried
+    /// to another pane), and three that are nothing to tell (at work, looked at, and one that says it waits while the queue holds nothing of it).
+    fn ten_notices() -> Vec<Input> {
+        let mut leave = asking(1, "1:1#1", "cargo test", 0);
+        leave.secs = 20;
+        let mut name = Input { ask: Some(Ask { id: "2:2#2".into(), kind: "Question".into(), title: "Which name?".into(), order: 1 }), ..input(2, Look::Waiting) };
+        name.secs = 500;
+        let mut failed_old = input(3, Look::Error);
+        failed_old.secs = 400;
+        failed_old.said = "rate limited".into();
+        let mut failed_new = input(4, Look::Error);
+        failed_new.secs = 90;
+        let mut finished_old = input(5, Look::Done);
+        finished_old.secs = 900;
+        let mut finished_new = input(6, Look::Done);
+        finished_new.secs = 30;
+        // The Thread of pane 5, carried to pane 7 and finished again there since.
+        let mut carried = input(7, Look::Done);
+        carried.thread = finished_old.thread.clone();
+        carried.secs = 10;
+        let working = input(8, Look::Working);
+        let looked_at = Input { unseen: false, ..input(9, Look::Done) };
+        // It says that it waits, and the queue holds nothing of it: what it asked was answered somewhere else.
+        let stale = input(10, Look::Waiting);
+        vec![leave, name, failed_old, failed_new, finished_old, finished_new, carried, working, looked_at, stale]
+    }
+
+    /// How many rows ask, failed and finished: what the head of the card counts (`runs_inbox::summary`).
+    fn looks_of(away: &Away) -> [usize; 3] {
+        let rows = away.rows();
+        [Look::Waiting, Look::Error, Look::Done].map(|look| rows.iter().filter(|row| row.look() == look).count())
+    }
+
+    #[test]
+    fn ten_notices_are_one_row_for_each_thread_with_the_questions_first_in_the_order_of_the_queue() {
+        let away = list(&ten_notices(), &options());
+        assert_eq!(panes(&away), [1, 2, 4, 3, 7, 6], "the queue's order for the questions whatever their age, then what failed and what finished, each the newest first");
+        assert_eq!(
+            away.items.iter().map(|item| item.state).collect::<Vec<_>>(),
+            [State::Asks, State::Asks, State::Failed, State::Failed, State::Finished, State::Finished]
+        );
+        let threads: std::collections::HashSet<&str> = away.items.iter().map(|item| item.identity.as_str()).collect();
+        let rows: std::collections::HashSet<u64> = away.items.iter().map(|item| item.row.run).collect();
+        assert_eq!((threads.len(), rows.len()), (6, 6), "a row for each Thread, each called by a number of its own");
+        assert!(away.items.iter().all(|item| item.key.1 != 5), "pane 5 and pane 7 are one Thread: the pane that finished the more lately stands for it and is its only row");
+        // What the head of the card counts is the rows that are drawn, and not the ten panes.
+        assert!(entry(&away).is_some(), "the list has its entry on the rail");
+        assert_eq!(looks_of(&away), [2, 2, 2], "two ask, two failed, two finished");
+        // However the rail happens to list its panes, the list is the same.
+        let mut reversed = ten_notices();
+        reversed.reverse();
+        assert_eq!(list(&reversed, &options()), away, "the order that the panes are read in changes nothing");
+    }
+
+    #[test]
+    fn a_question_that_was_answered_stays_off_the_list_through_a_late_word_and_the_next_question_is_a_row_of_its_own() {
+        let drawn = list(&ten_notices(), &options());
+        let first = drawn.items[0].row.run;
+        assert_eq!((drawn.items[0].key.1, drawn.items[0].state), (1, State::Asks));
+
+        // The question of pane 1 is answered in its Thread: the queue lets go of it, the Thread is at work again, and the question behind it moves up.
+        let mut inputs = ten_notices();
+        inputs[0] = Input { ask: None, ..input(1, Look::Working) };
+        inputs[1].ask.as_mut().expect("pane 2 asks").order = 0;
+        let answered = list(&inputs, &options());
+        assert_eq!(panes(&answered), [2, 4, 3, 7, 6], "an answered question is not on the list");
+        assert!(answered.find(first).is_none(), "and a press on the row that was drawn for it finds nothing");
+
+        // A late word that the Thread waits (what it sent before it was answered) is no question: the queue holds nothing of it, and what the queue says is what asks.
+        inputs[0] = Input { ask: None, ..input(1, Look::Waiting) };
+        assert_eq!(list(&inputs, &options()), answered, "a late word changes nothing on the list");
+
+        // Another Thread asks: its question is the last of the queue, so its row comes after the one that has waited longer.
+        inputs.push(Input { secs: 5, ..asking(11, "11:11#3", "npm install", 1) });
+        let next = list(&inputs, &options());
+        assert_eq!(panes(&next), [2, 11, 4, 3, 7, 6]);
+        assert!(next.find(first).is_none());
+
+        // The first Thread asks again, and what it asks is a new question: one row for the Thread, and not the row that was drawn for the question before.
+        inputs[0] = asking(1, "1:1#4", "cargo test", 2);
+        let again = list(&inputs, &options());
+        assert_eq!(panes(&again), [2, 11, 1, 4, 3, 7, 6]);
+        let now = again.items.iter().find(|item| item.key.1 == 1).expect("pane 1 asks again");
+        assert_eq!(now.ask.as_deref(), Some("1:1#4"), "the row knows which question it was drawn with");
+        assert_ne!(now.row.run, first, "it is another row than the one that was drawn for the question before");
+        assert!(again.find(first).is_none(), "so a press that was meant for the first question opens nothing");
+        assert!(again.find(now.row.run).is_some());
+        assert_eq!(looks_of(&again), [3, 2, 2], "three ask now, and what failed and finished is as it was");
+    }
 }

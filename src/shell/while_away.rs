@@ -100,9 +100,11 @@ impl Shell {
             RailEvent::OpenRun(key, id) if key.1 == AWAY => self.open_away_row(*id, window, cx),
             RailEvent::ReadRun(key, id) if key.1 == AWAY => self.read_away_rows(Some(*id), window, cx),
             RailEvent::ReadAllRuns(key) | RailEvent::Clear(key) if key.1 == AWAY => self.read_away_rows(None, window, cx),
-            // The key that opens what a card is about opens the first of the list, which is the one that is most pressing.
+            // The key that opens what a card is about opens the first row of the card as it was drawn, as a press on that row does: the list may have been put in order again since (a question
+            // that came after the card was drawn now stands first), and a row that the person has not seen is not opened for them. With no card drawn it is the first of the list, the most pressing.
             RailEvent::Reveal(key) if key.1 == AWAY => {
-                if let Some(id) = self.away_list(cx).items.first().map(|item| item.row.run) {
+                let drawn = self.rail.state.read(cx).card.as_ref().filter(|card| &card.agent.key == key).and_then(|card| card.runs.first()).map(|row| row.run);
+                if let Some(id) = drawn.or_else(|| self.away_list(cx).items.first().map(|item| item.row.run)) {
                     self.open_away_row(id, window, cx);
                 }
             }

@@ -841,3 +841,119 @@ fn a_press_on_the_row_of_a_pane_in_the_group_of_its_agent_opens_that_pane_for_th
     assert!(said_to(cx, &o, THIRD).is_empty() && said_to(cx, &o, FIRST).is_empty(), "nothing was said to the others: {:?} {:?}", said_to(cx, &o, THIRD), said_to(cx, &o, FIRST));
     assert!(waits(cx, &o, THIRD), "the question of the other pane is still open");
 }
+
+/// The panes in order of their number: where Threads stand alike the list keeps the order that the rail has them in, which is not what a test is about.
+fn sorted(panes: &[u32]) -> Vec<u32> {
+    let mut panes = panes.to_vec();
+    panes.sort_unstable();
+    panes
+}
+
+#[gpui_kit::test]
+fn ten_notices_are_one_row_for_each_thread_and_a_question_answered_and_asked_again_is_one_current_row_that_the_answer_goes_to_once(cx: &mut TestAppContext) {
+    fresh();
+    let _link = crate::terminal::pretend_link_up();
+    let o = opened(cx, 0.0);
+    // Ten Threads, each in a tab of its own: two ask, two fail, three finish, and three have nothing to tell (one works, one was looked at, and the last has said nothing).
+    let (failed, finished, working, looked_at) = ([THIRD, 98], [99, 100, 101], 102, 103);
+    for (at, pane) in [FIRST, SECOND, THIRD, 98, 99, 100, 101, 102, 103, 104].into_iter().enumerate() {
+        begin(cx, &o, pane, &format!("Tab {at}"), told(pane));
+    }
+    hear(cx, &o, FIRST, asks_which(11, false));
+    says(cx, &o, FIRST, AgentState::Waiting, "Which database?");
+    sync(cx, &o);
+    asks_for_a_name(cx, &o, SECOND, 21);
+    for pane in failed {
+        fails(cx, &o, pane, "it failed: out of money");
+    }
+    for pane in finished.into_iter().chain([looked_at]) {
+        says(cx, &o, pane, AgentState::Working, "");
+        hear(cx, &o, pane, vec![Event::Said { text: "All the tests pass.".into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 5 }]);
+        says(cx, &o, pane, AgentState::Done, "done");
+    }
+    says(cx, &o, working, AgentState::Working, "");
+    o.shell.update(cx, |shell, cx| shell.local().update(cx, |ws, cx| ws.clear_status(looked_at, cx)));
+    sync(cx, &o);
+
+    let rows = listed(cx, &o);
+    assert_eq!(rows.len(), 7, "a row for each Thread that has something to tell and none for the three that have not: {rows:?}");
+    // How long a question has waited is told in whole seconds of the clock, so which of two questions is first is the queue's business (`waiting`) and no test of the list's.
+    assert_eq!(sorted(&rows[..2]), vec![FIRST, SECOND], "the questions come first");
+    assert_eq!(sorted(&rows[2..4]), vec![THIRD, 98], "then what failed");
+    assert_eq!(sorted(&rows[4..]), vec![99, 100, 101], "then what finished");
+    open_list(cx, &o);
+    assert_eq!(open_card_of(cx, &o), Some((None, AWAY)));
+    assert_eq!(card_of(cx, &o).map(|card| card.runs.len()), Some(7), "the card has a row for each");
+    let first_row = row_of(cx, &o, FIRST);
+
+    // The question of the first Thread is answered in its own field. What the server said last of it (that it waits) and the question told once more are late words of what is settled: no row comes of them.
+    hear(cx, &o, FIRST, vec![Event::Answered { id: 11, label: None, ok: true }]);
+    sync(cx, &o);
+    hear(cx, &o, FIRST, asks_which(11, false));
+    says(cx, &o, FIRST, AgentState::Waiting, "Which database?");
+    sync(cx, &o);
+    assert!(!waits(cx, &o, FIRST), "a question that was answered is not asked again by a late word of it");
+    let rows = listed(cx, &o);
+    assert!(rows.len() == 6 && rows[0] == SECOND && !rows.contains(&FIRST), "the question that was settled has no row: {rows:?}");
+
+    // The Thread asks again, and what it asks now is a question of its own: one row for the Thread, among the questions that come first, and not the row that was drawn before.
+    hear(cx, &o, FIRST, asks_which(12, false));
+    says(cx, &o, FIRST, AgentState::Waiting, "Which database?");
+    sync(cx, &o);
+    refresh(cx, &o);
+    let rows = listed(cx, &o);
+    assert_eq!(rows.len(), 7);
+    assert_eq!(sorted(&rows[..2]), vec![FIRST, SECOND], "the question asked now is one of the two that come first");
+    assert_eq!(rows.iter().filter(|pane| **pane == FIRST).count(), 1, "one row for the Thread");
+    let current = row_of(cx, &o, FIRST);
+    assert_ne!(current, first_row, "it is not the row that was drawn for the question before");
+
+    // A press on the row of the question before opens nothing, and the person is told that the row is not what it was.
+    let_the_voice_go(cx, &o);
+    press(cx, &o, RailEvent::OpenRun((None, AWAY), first_row));
+    assert!(voice(cx, &o).is_some_and(|said| said.contains(&crate::while_away::changed_words())), "the person is told that the row changed");
+    assert_eq!(open_card_of(cx, &o), Some((None, AWAY)), "the list stays where it is");
+    assert!(said_to(cx, &o, FIRST).is_empty() && waits(cx, &o, FIRST), "nothing was said to the Thread or settled");
+
+    // The row as it is now brings the card of the Thread for the question that it asks now, and a choice on it goes once, to that question.
+    press(cx, &o, RailEvent::OpenRun((None, AWAY), current));
+    assert_eq!(open_card_of(cx, &o), Some((None, FIRST)));
+    let asked_now = o.shell.read_with(cx, |shell, _| shell.ask_of(&(None, FIRST)));
+    assert!(asked_now.is_some() && ask_shown(cx, &o) == asked_now, "the card is for the question that is asked now");
+    press(cx, &o, RailEvent::Answer((None, FIRST), 1));
+    assert_eq!(said_to(cx, &o, FIRST), vec![Input::Answer { ask: 12, choice: Some(1) }], "it goes once, to the question that is asked now");
+
+    // Back on the list: the Thread that was answered has no row, the other question has its own, and nothing was said to any other Thread.
+    open_list(cx, &o);
+    assert_eq!(open_card_of(cx, &o), Some((None, AWAY)));
+    let rows = listed(cx, &o);
+    assert!(rows.len() == 6 && rows[0] == SECOND && !rows.contains(&FIRST), "{rows:?}");
+    assert_eq!(card_of(cx, &o).map(|card| card.runs.len()), Some(6));
+    assert!(waits(cx, &o, SECOND) && !waits(cx, &o, FIRST));
+    for pane in [SECOND, THIRD, 98, 99, 100, 101, 102, 103, 104] {
+        assert!(said_to(cx, &o, pane).is_empty(), "nothing was said to pane {pane}: {:?}", said_to(cx, &o, pane));
+    }
+}
+
+#[gpui_kit::test]
+fn a_reply_that_the_pane_cannot_take_stays_in_the_card_and_the_window_says_so_without_a_mark_of_fault(cx: &mut TestAppContext) {
+    fresh();
+    let o = opened(cx, 0.0);
+    begin(cx, &o, FIRST, "Alpha", told(FIRST));
+    refresh(cx, &o);
+    let agent = agent_at(cx, &o, &(None, FIRST));
+    assert!(offered::offer(&agent, crate::rail::draft::Reply::new("use the small model", 3)), "the card has words to hand over");
+    let (handoff, reply) = offered::take_offer(&agent.key).expect("what was offered is there to be taken");
+
+    // The pane is closed by the time that the window comes to bring the words to its Thread.
+    let gone = 4000;
+    let taken = o
+        .handle
+        .update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.local().update(cx, |ws, cx| ws.carry_card_reply(gone, handoff, reply.text(), window, cx))))
+        .expect("the window is open");
+    assert!(taken == crate::chat_ui::card_reply::Taken::No, "a pane that is not there takes nothing");
+    assert_eq!(kept_at(cx, &o, &agent.key).as_deref(), Some("use the small model"), "the words are in the card as they were");
+    let said = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).note_in_front_for_test());
+    assert!(said.is_some_and(|(words, fault)| !words.is_empty() && !fault), "the window says that they are still there, and it is no fault");
+    assert!(said_to(cx, &o, FIRST).is_empty(), "nothing was sent to the Thread");
+}

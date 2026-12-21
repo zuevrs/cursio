@@ -581,3 +581,60 @@ fn a_choice_of_several_is_listed_as_what_asks_and_nothing_the_rail_can_say_answe
         assert!(waits(cx, &o, pane), "{event:?} settled the question");
     }
 }
+
+/// The card of the list is shown as it was drawn before: the moment between the list being put in order again and the open card being drawn again, which the next look at the rail ends.
+fn show_card_as_drawn(cx: &mut TestAppContext, o: &Opened, card: rail::Card) {
+    o.shell.update(cx, |shell, cx| shell.rail.state.update(cx, |state, _| state.card = Some(card)));
+}
+
+#[gpui_kit::test]
+fn the_key_that_opens_the_first_row_opens_the_row_that_was_drawn_first_and_not_a_question_that_came_after_it(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    let (finished, working) = (830, 831);
+    begin(cx, &o, finished, told(finished));
+    begin(cx, &o, working, told(working));
+    says(cx, &o, working, AgentState::Working, "");
+    finishes(cx, &o, finished, "Wrote the report.");
+    open_list(cx, &o);
+    let drawn = card_of(cx, &o).expect("the card is open");
+    assert_eq!(drawn.runs.len(), 1, "one row is drawn: the Thread that finished");
+
+    // Another Thread asks, and the list is in order again with its question first; the card that the person sees is still the one that was drawn.
+    asks(cx, &o, working, 1);
+    assert_eq!(panes(&list(cx, &o)), vec![working, finished], "the question stands first now");
+    show_card_as_drawn(cx, &o, drawn);
+    let front = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).front_pane_for_test());
+    assert_ne!(front, Some(finished), "the Thread that finished is behind");
+
+    press(cx, &o, RailEvent::Reveal((None, AWAY)));
+    let front = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).front_pane_for_test());
+    assert_eq!(front, Some(finished), "the key opened the row that the person saw first");
+    assert!(card_key(cx, &o).is_none(), "the list is put away, and no card of the Thread that asks was brought in its place");
+    assert!(waits(cx, &o, working) && said_to(cx, &o, working).is_empty(), "the question is still asked, and nothing was said to it");
+}
+
+#[gpui_kit::test]
+fn the_key_that_opens_the_first_row_does_nothing_but_say_so_when_that_row_is_not_what_it_was_and_works_on_the_row_as_it_is_now(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    let pane = 832;
+    begin(cx, &o, pane, told(pane));
+    finishes(cx, &o, pane, "Wrote the report.");
+    open_list(cx, &o);
+    let drawn = card_of(cx, &o).expect("the card is open");
+    assert_eq!(drawn.runs.len(), 1);
+
+    // The Thread asks something before the card is drawn again: the row that the person has in front of them is not the row of the Thread any more.
+    asks(cx, &o, pane, 1);
+    assert!(waits(cx, &o, pane));
+    show_card_as_drawn(cx, &o, drawn);
+    press(cx, &o, RailEvent::Reveal((None, AWAY)));
+    assert!(voice(cx, &o).is_some_and(|said| said.contains(&while_away::changed_words())), "the person is told that the row is not what it was");
+    assert_eq!(card_key(cx, &o), Some((None, AWAY)), "no card of the agent was brought for a row that is not there any more");
+    assert!(said_to(cx, &o, pane).is_empty() && waits(cx, &o, pane), "and nothing was said to the Thread or settled");
+
+    // The card is drawn again, and the key opens the row that stands first on it: the question, on the card of the agent that asks it.
+    assert_eq!(card_of(cx, &o).map(|card| card.runs.iter().map(|row| row.status).collect::<Vec<_>>()), Some(vec![crate::runs::Status::NeedsYou]));
+    press(cx, &o, RailEvent::Reveal((None, AWAY)));
+    assert_eq!(card_key(cx, &o), Some((None, pane)));
+    assert!(said_to(cx, &o, pane).is_empty() && waits(cx, &o, pane), "opening the card answered nothing");
+}
