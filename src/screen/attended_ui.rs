@@ -386,6 +386,8 @@ pub enum Event {
     Handed(bool),
     /// A press of the person was turned away, and why. Added at the end.
     Turned(Turned),
+    /// The outline of the question with this number is taken off, because the window it was drawn over is somewhere else now: the question stays, is answered as it was, and is not asked again. Added at the end.
+    Unringed(u64),
 }
 
 /// What a press of the person can mean, before it is a request.
@@ -879,6 +881,11 @@ impl Ui {
             }),
             (Event::Turned(why), Step::Live(_)) => self.with_live(|live| live.turned = Some(why)),
             (Event::Unasked(number), Step::Live(live)) if live.asking.as_ref().is_some_and(|asked| asked.id == number) => self.with_live(|live| live.asking = None),
+            (Event::Unringed(number), Step::Live(live)) if live.asking.as_ref().is_some_and(|asked| asked.id == number) => self.with_live(|live| {
+                if let Some(asked) = live.asking.as_mut() {
+                    asked.target.rect = Rect::default();
+                }
+            }),
             _ => {}
         }
     }

@@ -61,6 +61,14 @@ pub struct Rect {
     pub h: f64,
 }
 
+impl Rect {
+    /// Whether `other` is the same place within half a point, which is the platform's own rounding, so that a window that did not move is never told as one that did. A number that is
+    /// no number is no move either.
+    pub fn is_same_place(&self, other: &Rect) -> bool {
+        [(self.x, other.x), (self.y, other.y), (self.w, other.w), (self.h, other.h)].iter().all(|(was, now)| (was - now).abs() <= 0.5 || (was - now).is_nan())
+    }
+}
+
 /// The element a request found, as the backend said it: what the person is told, and nothing the agent said.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Target {

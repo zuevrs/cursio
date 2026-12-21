@@ -22,6 +22,8 @@
 //!   asks for it (`open`), and a stop lets go of the platform at once, before the controller tells it (`take_back`);
 //! - the platform's word that the window of a lease was seen elsewhere since a point was made goes to whoever asked to be told (`on_mark_left_behind`), for the Thread that holds that lease and for no other
 //!   (`poll`): the controller is told nothing of a place, and the strip takes off the ring that it drew from the mark that was left behind;
+//! - the place of the window of a lease that the tick finds other than it was last seen, whoever moved it, goes the same way (`on_window_moved`, `window_place_of`): the strip takes off what it drew for the place
+//!   the window had and leaves what was drawn for the place it has, and the pause, the question and the lease are not touched;
 //! - a Thread's tool is offered only where the Thread is bound and the lease's own facts are put into every call (`call`): the agent says what to do and never which
 //!   Thread, lease, window or generation it is.
 //!
@@ -254,6 +256,17 @@ type MarkLeft = Arc<dyn Fn(&str, Rect) + Send + Sync>;
 /// Whoever is told that a hand-over ended (`Live::on_handed_back`): the Thread that holds the lease it was made for.
 type HandedBack = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// Whoever is told that the window of a lease was seen elsewhere (`Live::on_window_moved`): the Thread that holds the lease, and where the window is now.
+type WindowMoved = Arc<dyn Fn(&str, Rect) + Send + Sync>;
+
+/// The window that the lease being held was given for, and where it was last seen standing: what the tick compares the platform's place for it with (`tell_window_moved`). None where the platform
+/// had no place for it yet.
+struct Stood {
+    lease: String,
+    window: u32,
+    at: Option<Rect>,
+}
+
 /// The assembly, open.
 pub struct Live {
     controller: Arc<Controller>,
@@ -282,6 +295,10 @@ pub struct Live {
     handed: Mutex<Option<String>>,
     /// Who is told that a hand-over ended (`on_handed_back`).
     handed_back: Mutex<Vec<HandedBack>>,
+    /// The window of the lease that was last lent, and where it was last seen (`tell_window_moved`): none for a screen, which has no place that moves.
+    stood: Mutex<Option<Stood>>,
+    /// Who is told that the window of a lease was seen elsewhere, where `poll` found it so (`on_window_moved`).
+    window_moved: Mutex<Vec<WindowMoved>>,
 }
 
 /// What a yes is for, by the system's number for it: one window, which may be worked, or one whole screen, which is only looked at.
@@ -339,6 +356,8 @@ impl Live {
             mark_left: Mutex::new(Vec::new()),
             handed: Mutex::new(None),
             handed_back: Mutex::new(Vec::new()),
+            stood: Mutex::new(None),
+            window_moved: Mutex::new(Vec::new()),
         });
         *OPEN.locked() = Some(live.clone());
         Ok(live)
@@ -499,6 +518,11 @@ impl Live {
                 self.mac.forget();
                 return Err(refusal);
             }
+        };
+        // Where the window stands as it is lent is what a place seen later is judged against: the tick that finds it elsewhere says so (`tell_window_moved`), and what is drawn for it is read from here.
+        *self.stood.locked() = match pick {
+            Pick::Window(window) => Some(Stood { lease: grant.lease.clone(), window, at: self.platform.window_place(window) }),
+            Pick::Display(_) => None,
         };
         let seconds = facts.left_ms.div_ceil(1000).max(1);
         if let Err(why) = self.platform.arm(thread, &grant.lease, &picked, authority == Authority::Do, seconds) {
@@ -700,6 +724,50 @@ impl Live {
         // A window that is the one that was lent and was seen elsewhere since a point was made has left the element from under the mark that was drawn for it: whoever drew a ring from that mark is told, once,
         // so that it does not point at what is not there.
         self.tell_marks_left_behind();
+        // The same for a window that anything moved, the agent or not, and for what is drawn that no mark of the platform stands behind: the place is read here, at the tick, and asked of no one.
+        self.tell_window_moved();
+    }
+
+    /// `told` is called, from the poll that finds it, with the Thread that holds a lease whose window was seen elsewhere than where it was last seen, and where it is now: the strip takes off what it drew for the
+    /// place the window had. Every one that asked is told, in the order it asked.
+    pub fn on_window_moved(&self, told: impl Fn(&str, Rect) + Send + Sync + 'static) {
+        self.window_moved.locked().push(Arc::new(told));
+    }
+
+    /// Where the window of the lease that `thread` holds stands now, as the platform says it: what is drawn for the window is stamped with it, so that a move is told against what it was drawn for. None for a Thread
+    /// that holds no lease of a window, and where the platform cannot say.
+    pub fn window_place_of(&self, thread: &str) -> Option<Rect> {
+        let (lease, window) = self.stood.locked().as_ref().map(|stood| (stood.lease.clone(), stood.window))?;
+        if self.controller.lease_of(thread).as_deref() != Some(lease.as_str()) {
+            return None;
+        }
+        self.platform.window_place(window)
+    }
+
+    /// The window of the lease that is held was seen at another place than it was last seen at: it is told to the Thread that holds the lease, and to it alone, once for each move. The first place seen is
+    /// where the window is taken to have been, and a place that the platform cannot say (a window off the screen for a moment) is no move and changes nothing. A lease that no Thread holds any more is over, and what
+    /// was kept of its window goes with it. Nothing is asked of the controller, the agent or the platform's backend but the place, and no pause, mark or question is touched here.
+    fn tell_window_moved(&self) {
+        let Some((lease, window)) = self.stood.locked().as_ref().map(|stood| (stood.lease.clone(), stood.window)) else { return };
+        let bound: Vec<String> = self.bound.locked().iter().cloned().collect();
+        let Some(thread) = bound.into_iter().find(|thread| self.controller.lease_of(thread).as_deref() == Some(lease.as_str())) else {
+            let mut stood = self.stood.locked();
+            if stood.as_ref().is_some_and(|stood| stood.lease == lease) {
+                *stood = None;
+            }
+            return;
+        };
+        let Some(now) = self.platform.window_place(window).filter(|now| [now.x, now.y, now.w, now.h].iter().all(|each| each.is_finite())) else { return };
+        let was = match self.stood.locked().as_mut() {
+            Some(stood) if stood.lease == lease => stood.at.replace(now),
+            _ => return,
+        };
+        if was.is_some_and(|was| !was.is_same_place(&now)) {
+            let told: Vec<WindowMoved> = self.window_moved.locked().clone();
+            for tell in told {
+                tell(thread.as_str(), now);
+            }
+        }
     }
 
     /// `told` is called, from the poll that finds it, with the Thread that holds a lease whose mark of a point was left behind by its window moving, and where the mark was: the strip takes the ring that it drew

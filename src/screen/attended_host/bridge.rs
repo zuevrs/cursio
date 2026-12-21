@@ -83,6 +83,12 @@ struct Asks {
     work_asked: bool,
     /// The screen that the ring on the strip was drawn for: the frame the point that rang it named. None where no ring was put on, or where the point named no frame.
     ring: Option<String>,
+    /// Where the window of the share stands as the word that is being told was heard (`Bridge::heard`), set for the two words that draw an outline and for no other: what they stamp the outline with.
+    window_at: Option<attended::Rect>,
+    /// Where the window stood when the ring that stands was drawn, as the platform said it then. None where it did not say, and the ring is then never taken off for a move, for nothing says it is over the old place.
+    ring_at: Option<attended::Rect>,
+    /// The number of the question that stands and where the window stood when its outline was drawn: the same, for the outline of a question.
+    ask_at: Option<(u64, attended::Rect)>,
 }
 
 impl Asks {
@@ -229,12 +235,14 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
         Heard::Pointed { target, frame, .. } => match target.rect {
             Some(rect) => {
                 asks.ring = frame.clone();
+                asks.ring_at = asks.window_at;
                 // The ring is bound to the frame that the point named: the Voice screen draws it only over the picture of that frame.
                 strip.apply(ui::Event::Pointed { frame: frame.clone(), highlight: ui::Highlight { rect: rect_of(rect), label: label_of(target), says: String::new(), doing: false } });
             }
             // The window named no place for this element, and the ring that stands is over the one that was pointed at before: it is taken off, not left to point at the wrong thing.
             None => {
                 asks.ring = None;
+                asks.ring_at = None;
                 strip.apply(ui::Event::Unmarked);
             }
         },
@@ -252,6 +260,7 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
         }
         Heard::Approval { id, target, kind, .. } => {
             let number = asks.put(thread, id);
+            asks.ask_at = asks.window_at.map(|at| (number, at));
             let rect = target.rect.map(rect_of).unwrap_or_default();
             let step = ui::Target { selector: String::new(), label: label_of(target), action: (*kind).to_string(), rect };
             strip.apply(ui::Event::Asks(ui::Ask { id: number, kind: question_of(target), target: step }));
@@ -318,6 +327,28 @@ fn tell_left_behind(strip: &mut ui::Ui, asks: &mut Asks, thread: &str, place: at
     }
 }
 
+/// The window of the lease of `thread` was seen at `now` and not where it stood (`Live::poll`), whoever moved it and whether or not the platform left a mark behind: the ring and the outline of the question that
+/// were drawn while the window stood anywhere else are taken off, for what they are over is not there any more. What was drawn once it stood at `now` is left, and so is what no place was known for when it was
+/// drawn, which nothing says is old. The question itself stays and waits for the person, a pause stays as it is, and so does a strip of another Thread. Nothing is asked of the controller or the platform for it.
+fn tell_moved(strip: &mut ui::Ui, asks: &mut Asks, thread: &str, now: attended::Rect) {
+    if !strip.is_of(thread) {
+        return;
+    }
+    // A ring that is no longer drawn (a step took it off, and the Voice screen keeps its record of the step) is not what a move is about.
+    let ringed = strip.live().is_some_and(|live| live.marking.is_some());
+    if ringed && asks.ring_at.is_some_and(|at| !at.is_same_place(&now)) {
+        asks.ring = None;
+        asks.ring_at = None;
+        strip.apply(ui::Event::Unmarked);
+    }
+    if let Some((number, at)) = asks.ask_at
+        && !at.is_same_place(&now)
+    {
+        asks.ask_at = None;
+        strip.apply(ui::Event::Unringed(number));
+    }
+}
+
 /// The strip's controller: what the person presses goes to window control, and what window control tells goes to the strip.
 pub struct Bridge {
     me: Weak<Bridge>,
@@ -363,6 +394,12 @@ impl Bridge {
         bridge.live.on_mark_left_behind(move |thread, place| {
             if let Some(bridge) = weak.upgrade() {
                 bridge.left_behind(thread, place);
+            }
+        });
+        let weak = Arc::downgrade(&bridge);
+        bridge.live.on_window_moved(move |thread, now| {
+            if let Some(bridge) = weak.upgrade() {
+                bridge.window_moved(thread, now);
             }
         });
         let weak = Arc::downgrade(&bridge);
@@ -417,8 +454,11 @@ impl Bridge {
         let ended_as = self.ended_as(event);
         // What the controller holds is read before the strip or the questions are, so that no lock of the bridge is held while the controller is asked.
         let held = held_by(self.live.controller(), event);
+        // So is the place of the window, for the two words that draw an outline over it: the outline is stamped with where the window stood as it was drawn, which a move is told against (`tell_moved`).
+        let at = matches!(event, attended::Event::Pointed { .. } | attended::Event::Approval { .. }).then(|| self.live.window_place_of(event.thread())).flatten();
         {
             let mut asks = self.asks.locked();
+            asks.window_at = at;
             self.face.with(&mut |strip| tell_of(strip, &mut asks, event, ended_as.clone(), held.as_deref()));
         }
         // Another app in front takes the screen back from the app that the person handed it to: what they said to the agent from the strip is heard no more. The person's hands do not: pressing the strip's own
@@ -441,6 +481,13 @@ impl Bridge {
     fn left_behind(&self, thread: &str, place: attended::Rect) {
         let mut asks = self.asks.locked();
         self.face.with(&mut |strip| tell_left_behind(strip, &mut asks, thread, place));
+    }
+
+    /// The window of the lease of `thread` was seen at `now`, elsewhere than it was (`Live::poll`): what the strip drew for the place it had is taken off (`tell_moved`), so that nothing points at what is not
+    /// there, whoever moved the window and whether or not the agent asked for anything.
+    fn window_moved(&self, thread: &str, now: attended::Rect) {
+        let mut asks = self.asks.locked();
+        self.face.with(&mut |strip| tell_moved(strip, &mut asks, thread, now));
     }
 
     /// The screen that the person handed to the app of the window of `thread` is handed back (`Live::hand_back`): the microphone that the strip opened for it is shut and nothing that it heard is written, and the

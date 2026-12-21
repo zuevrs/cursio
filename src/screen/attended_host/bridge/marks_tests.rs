@@ -23,6 +23,8 @@ use std::sync::atomic::AtomicBool;
 mod stale;
 // What a refusal of a screen that is not the ring's does to the ring, in the order that a late word can come in.
 mod moved;
+// What the strip draws for the window, and takes off, when the window is seen elsewhere than it stood, whoever moved it.
+mod placed;
 
 /// Another Thread than the one that holds the strip.
 const OTHER: &str = "thread-2";

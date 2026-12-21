@@ -9,6 +9,9 @@ use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+// The place of the window itself at the tick, whoever moved it, and not a mark that the platform left.
+mod place;
+
 const THREAD: &str = "thread-1";
 
 /// Where the platform says its mark was.

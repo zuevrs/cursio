@@ -141,3 +141,29 @@ fn a_word_of_a_move_when_no_share_goes_on_changes_nothing() {
     assert!(matches!(ui.step(), Step::Idle));
     assert!(ui.live().is_none());
 }
+
+#[test]
+fn the_outline_of_a_question_goes_by_its_number_and_the_question_stays_to_be_answered_as_it_was() {
+    let mut ui = going_at(Some(HERE));
+    let ask = Ask { id: 1, kind: AskKind::Target, target: Target { selector: "save".to_string(), label: "Save".to_string(), action: "click".to_string(), rect: ON_HERE } };
+    ui.apply(Event::Asks(ask.clone()));
+    ui.apply(ring(ON_HERE));
+
+    // The question of another number is none of this one's: nothing is taken off.
+    ui.apply(Event::Unringed(2));
+    assert_eq!(ui.live().and_then(|live| live.asking.clone()), Some(ask.clone()));
+
+    // Its own number takes the outline off and nothing else: the question stays and is answered as it was, and the ring is another thing, which `Unmarked` takes off.
+    ui.apply(Event::Unringed(1));
+    let kept = Ask { target: Target { rect: Rect::default(), ..ask.target.clone() }, ..ask.clone() };
+    assert_eq!(ui.live().and_then(|live| live.asking.clone()), Some(kept));
+    assert_eq!(ringing(&ui), Some(ON_HERE));
+
+    // A question that is answered has no outline to take off, and a strip that shares nothing has no question.
+    ui.apply(Event::Unasked(1));
+    ui.apply(Event::Unringed(1));
+    assert!(ui.live().is_some_and(|live| live.asking.is_none()));
+    let mut idle = Ui::new();
+    idle.apply(Event::Unringed(1));
+    assert!(matches!(idle.step(), Step::Idle));
+}
