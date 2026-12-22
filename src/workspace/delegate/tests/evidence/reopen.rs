@@ -98,6 +98,34 @@ fn the_answer_to_a_follow_up_stands_from_its_own_first_look_and_not_from_where_t
 }
 
 #[gpui_kit::test]
+fn a_result_that_the_thread_tells_again_when_it_comes_back_from_its_history_is_not_made_current_by_it(cx: &mut TestAppContext) {
+    let (world, file) = lab(cx, "evidence-told-again");
+    let Some((base, trees)) = worktrees(&world, &["only"]) else { return println!("SKIPPED: git is not here") };
+    let op = begin_by_press(cx, &world, "Check the parser");
+    put_in(&file, &op, "only", &trees[0], &base);
+    std::fs::write(trees[0].join("a.txt"), "one\n").expect("a file");
+    ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "Three inputs fail.");
+    let first = told_of(cx, &world, CHILD).expect("a line");
+    assert!(!matches!(first.result.summary.standing, Standing::Stale { .. }), "it stands as it was seen: {:?}", first.result.summary.standing);
+
+    // The Worktree stands on another commit after the result, and no file is written: nothing but what the first look kept can say so.
+    git(&trees[0], &["add", "-A"]).expect("staged");
+    git(&trees[0], &["commit", "-q", "-m", "more"]).expect("committed");
+    asks(cx, &world, MINE, EvidenceAct::Look(CHILD));
+    let on_another_commit = |cx: &mut TestAppContext| match told_of(cx, &world, CHILD).expect("a line").result.summary.standing.clone() {
+        Standing::Stale { causes } => causes.iter().any(|cause| matches!(cause, Cause::Revision { .. })),
+        _ => false,
+    };
+    assert!(on_another_commit(cx), "the result says that it stands on another commit now");
+
+    // The Thread of the assistant comes back from its history and tells the row of the same result again, with the report that the record still holds: it is the same result, and it is not made to
+    // stand by being told once more.
+    deliver(cx, &world, None, &op, "Check the parser", "report-a-again", "Three inputs fail.");
+    assert!(on_another_commit(cx), "a result that is told again as the very same one is still out of date");
+}
+
+#[gpui_kit::test]
 fn a_command_that_nobody_told_the_end_of_has_no_result_told_and_only_one_that_a_person_stopped_was_not_run(cx: &mut TestAppContext) {
     let (world, file) = lab(cx, "evidence-no-end");
     let Some((base, trees)) = worktrees(&world, &["only"]) else { return println!("SKIPPED: git is not here") };
@@ -140,14 +168,18 @@ fn after_a_restart_a_result_that_is_told_is_looked_at_from_the_record_the_worktr
     assert!(told_of(cx, &world, CHILD).is_none(), "no line is held for a result that was told before the restart");
     assert_eq!(cx.update(|cx| world.ws.read(cx).delegate_evidence_held()), 0, "and no result of it");
 
-    // The session of the helper is told again and stops in the middle of the command that it ran last, so nobody tells how that one ended. The answer that the record holds was cut, and was made a
-    // good while before the file that the Worktree holds now.
+    // The session of the helper is told again and stops in the middle of the command that it ran last, so nobody tells how that one ended. The answer that the record holds was cut, and the file that the
+    // Worktree holds carries a time a good while after it.
+    // MENDED TO THE NEW FACT: the answer was put a hundred seconds before now, which made it older than the folder of its own Worktree, and a folder that is younger than the answer is no longer read as
+    // the task's (`evidence::look`). The answer is made now, as an answer is made after its Worktree, and it is the file that is later: what the assertions say of it is as it was.
     let hello = Event::Hello { who: "Codex".into(), cwd: world.root.to_string_lossy().into_owned(), ready: true, session: Some("child-1".into()) };
     hears(cx, &world, CHILD, &[Event::Reset, hello, began("call-b", "cargo test --release"), Event::Resumed { loaded: true, told: 2 }]);
     let (at, link) = (world.stores.tasks.now(), serde_json::to_value(link_of(&world, &op)).expect("a link"));
     write_task(&file, &op, |task| {
-        task["report"] = serde_json::json!({ "kind": "result", "text": CUT, "at": at - 100, "link": link, "cut": true });
+        task["report"] = serde_json::json!({ "kind": "result", "text": CUT, "at": at, "link": link, "cut": true });
     });
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(100);
+    crate::os_fs::set_modified(&trees[0].join("a.txt"), later).expect("the file is given a later time");
     deliver(cx, &world, None, &op, "Check the parser", "report-b", CUT);
 
     let told = told_of(cx, &world, CHILD).expect("a result that is told after the restart is looked at");

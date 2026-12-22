@@ -778,8 +778,10 @@ impl Workspace {
     }
 
     /// An assistant was put away, or a Project was taken back from it: what waited for its yes is withdrawn there and then, so that no card stands for a handoff that no press may make now and the
-    /// tool that asked reads `withdrawn`. Nothing is started, and work that runs is left alone.
+    /// tool that asked reads `withdrawn`. Nothing is started, and work that runs is left alone. The lines that stand under results of tasks that were done are held to the allowances as they say it now
+    /// as well, whether or not a card was withdrawn: what was drawn of a folder that the assistant may not be used in any more is taken back there and then.
     pub(super) fn delegate_withdraw_lost(&mut self, cx: &mut Context<Self>) {
+        self.delegate_hold_lines(cx);
         let taken = with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.withdraw_lost());
         if taken.is_empty() {
             return;

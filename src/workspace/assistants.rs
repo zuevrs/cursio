@@ -815,6 +815,8 @@ impl Workspace {
         match self.assistants.store.restore(id, seen, None) {
             Ok(()) => {
                 self.mend_waiting_hand_offs();
+                // The lines under its results that were held back while it was put away are looked at anew.
+                self.delegate_hold_lines(cx);
                 self.say_plain_here(tr!("Brought back").to_string(), cx)
             }
             Err(fault) => self.say_here(fault.to_string(), true, cx),

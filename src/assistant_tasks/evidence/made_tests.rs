@@ -95,6 +95,35 @@ fn a_worktree_that_was_taken_away_is_gone_and_a_task_of_another_computer_is_not_
 }
 
 #[test]
+fn a_worktree_that_was_made_again_at_the_same_path_is_not_the_folder_that_a_result_was_first_looked_at_in() {
+    let rig = Rig::new("made-again");
+    let Some((task, head)) = started_task(&rig) else { return };
+    let place = task.place.clone().expect("the Worktree is written in the task");
+    let worktree = Path::new(&place.path);
+    let Some(was) = WorktreeId::of(worktree) else { return println!("SKIPPED: this disk does not tell one folder from another") };
+    let look_at = |task: &Operation, was: Option<WorktreeId>| assess(task, 60, &Open::default(), &GitWitness::default(), &Facts { folder: was, ..Facts::default() });
+    write(worktree, "src/lib.rs", &LIB.replace("trim() {}", "trim() -> u8 { 1 }"));
+    let first = look_at(&task, Some(was));
+    assert!(!matches!(first.summary.standing, Standing::Unavailable { .. }), "the folder that was looked at in is read: {:?}", first.summary.standing);
+    assert_eq!(first.details.files.rows.len(), 1);
+
+    // The Worktree is taken away and another is made at its place, from the same commit, with a file of its own: the path is the one that the task was given, and the folder is not.
+    git(&rig.world.root, &["worktree", "remove", "--force", &place.path]);
+    git(&rig.world.root, &["worktree", "add", "-q", "-b", "task/made-again", &place.path, &head]);
+    write(worktree, "src/other.rs", "pub fn other() {}\n");
+    match WorktreeId::of(worktree) {
+        Some(now) if now != was => {}
+        _ => return println!("SKIPPED: this disk gave the folder that was made again the same number and time"),
+    }
+    let again = look_at(&task, Some(was));
+    assert_eq!(again.summary.standing, Standing::Unavailable { why: Why::Gone }, "another folder at the same path is not the Worktree of the task");
+    assert!(again.details.files.rows.is_empty() && again.stamp.is_none(), "nothing of what stands there is shown, and nothing of it is kept to tell a later look from");
+
+    // Where the first look kept no folder nothing is claimed: a folder cannot be told from one that was never looked at.
+    assert!(!matches!(look_at(&task, None).summary.standing, Standing::Unavailable { .. }));
+}
+
+#[test]
 fn a_record_that_holds_only_the_start_of_the_name_of_a_commit_is_not_read_and_the_commit_is_never_guessed() {
     let rig = Rig::new("made-short");
     let Some((task, head)) = started_task(&rig) else { return };

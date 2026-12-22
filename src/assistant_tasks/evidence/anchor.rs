@@ -110,3 +110,29 @@ pub struct Stamp {
     /// When it was seen (seconds since 1970).
     pub at: u64,
 }
+
+/// Which folder a Worktree is, as the disk says it: what the system calls the folder (the device and the number of it, as the allowances of a Project keep it) and the moment that it came into being to the
+/// finest that the disk keeps. A folder that was taken away and made again at the same path is told from the one before it by this and by nothing else: its path is the same, its number may be given again
+/// to the new one, and a time in whole seconds is the same for two folders that were made in the same second. A disk that says none of it gives none, and nothing is then claimed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorktreeId {
+    /// The device (a Unix) or the volume (a Windows) and the number on it; both 0 where the system gives none.
+    pub device: u64,
+    pub number: u64,
+    /// Nanoseconds since 1970 when the folder was made, or 0 where the disk does not say.
+    pub born: u64,
+}
+
+impl WorktreeId {
+    /// The folder at `path`, with a link followed, or none where it is not a folder, cannot be asked, or the disk says nothing that tells it from another.
+    pub fn of(path: &std::path::Path) -> Option<WorktreeId> {
+        let meta = std::fs::metadata(path).ok().filter(|meta| meta.is_dir())?;
+        let born = meta.created().ok().and_then(|made| made.duration_since(std::time::UNIX_EPOCH).ok()).and_then(|since| u64::try_from(since.as_nanos()).ok()).unwrap_or(0);
+        #[cfg(unix)]
+        let named = crate::os_fs::file_identity(&meta);
+        #[cfg(windows)]
+        let named = crate::os_query::file_identity(path);
+        let (device, number) = named.unwrap_or((0, 0));
+        (number != 0 || born != 0).then_some(WorktreeId { device, number, born })
+    }
+}

@@ -2,6 +2,7 @@
 
 use super::scene::{Canned, Open, Switch, git, started, tree, write};
 use super::*;
+use crate::assistant_tasks::record::{Kind as ReportKind, Link as ThreadLink, Report};
 use crate::gitops::Kind;
 use crate::gitops::look::{Looked, Part};
 use std::sync::atomic::Ordering;
@@ -120,7 +121,10 @@ fn nothing_is_read_for_a_task_of_another_computer_or_with_no_worktree() {
     let mut reads = started("p5", &tree.root, &tree.base);
     reads.place = None;
     assert_eq!(look(&reads, 1, &open, &witness), Look::Unavailable(Why::NoWorktree), "what a person changes in the project is not a task that only reads");
-    assert_eq!((witness.asked.load(Ordering::SeqCst), open.asked.load(Ordering::SeqCst)), (0, 0), "neither the disk nor the allowances were asked");
+    // MENDED TO THE NEW FACT: this said `(0, 0)`, that the allowances are not asked for a task with no Worktree. They are asked first now, for a task that only reads too: what its Thread ran and said is shown
+    // for the folder of its Project, and not once the assistant may not be used there (`a_task_that_only_reads_is_withheld_when_the_assistant_may_not_be_used_in_its_folder`, `assess_tests`).
+    // The disk is still not asked: what a person changes in the project is not the work of a task that only reads.
+    assert_eq!((witness.asked.load(Ordering::SeqCst), open.asked.load(Ordering::SeqCst)), (0, 1), "the disk was not asked, and the allowances were");
 }
 
 #[test]
@@ -166,6 +170,33 @@ fn a_worktree_that_is_gone_or_has_no_recorded_base_or_a_base_that_is_not_there_s
     let task = started("p10", &tree.root, &tree.base);
     std::fs::remove_dir_all(&tree.root).unwrap();
     assert_eq!(look(&task, 1, &open, &witness), Look::Unavailable(Why::Gone));
+}
+
+#[test]
+fn a_folder_that_came_into_being_after_the_result_was_reported_is_not_the_worktree_of_the_task() {
+    let Some(tree) = tree("replaced") else { return };
+    if std::fs::metadata(&tree.root).and_then(|meta| meta.created()).is_err() {
+        return println!("SKIPPED: this disk does not say when a folder was made");
+    }
+    let witness = Canned::new(Err(Why::NoBase));
+    let open = Open::default();
+    let reported = |at: u64| Report { kind: ReportKind::Result, cut: false, text: "Done.".into(), at, link: ThreadLink { host: String::new(), agent: "codex".into(), thread: "thread-p11".into() } };
+
+    // The task reported after its folder was made, as every task does: the folder is its Worktree, and the disk is asked.
+    let mut task = started("p11", &tree.root, &tree.base);
+    task.report = Some(reported(u64::MAX));
+    assert_eq!(look(&task, 1, &open, &witness), Look::Unavailable(Why::NoBase));
+    assert_eq!(witness.asked.load(Ordering::SeqCst), 1, "a folder that is older than the result is read");
+
+    // The task reported long before this folder was made: its own Worktree was taken away and its name was given to another task. What stands in the folder is that task's work, and the disk is not asked.
+    task.report = Some(reported(5));
+    assert_eq!(look(&task, 2, &open, &witness), Look::Unavailable(Why::Gone), "a folder that is younger than the result is no Worktree of the task");
+    assert_eq!(witness.asked.load(Ordering::SeqCst), 1, "what stands in it was not read");
+
+    // A task that has not reported has no moment to tell its folder by: nothing is claimed.
+    task.report = None;
+    assert_eq!(look(&task, 3, &open, &witness), Look::Unavailable(Why::NoBase));
+    assert_eq!(witness.asked.load(Ordering::SeqCst), 2);
 }
 
 fn part(text: &[u8], cut: bool) -> Part {

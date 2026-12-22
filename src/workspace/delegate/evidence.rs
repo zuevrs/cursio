@@ -9,7 +9,13 @@
 //! WHOSE RESULT IT IS. Everything is kept for a pair: the Thread that was told (the assistant's) and the Thread of the helper that did the work. The row that was told says which task it is of
 //! and what it said. The Thread of the helper is taken in only where it is the conversation that the task was begun in (`Binding::owns_thread`), so rows of another Thread are no checks of this
 //! task; a look that comes back late, or after another look was asked for the same row, is let go of; and the line stands under that row only (`chat_ui::EvidenceAct`). What a press on a line asks
-//! for is done only for a link that the result of that very row holds, and a file is opened only inside the Worktree of the task and only while the assistant may still be used in its folder (asked again at the press).
+//! for is done only for a link that the result of that very row holds, only while the assistant may still be used in the folder of the task (asked again at the press, for a file and for a command), and a
+//! file is opened only inside the Worktree of the task, and only while the folder at its place is the one that the result was first looked at in (`WorktreeId`: a Worktree that was taken away and made
+//! again at the same path is another folder, whatever its path says).
+//!
+//! WHEN THE ALLOWANCE CHANGES. An assistant that is put away, or a Project that is taken back from it, has the lines under its results held back there and then (`delegate_hold_lines`): the line is
+//! made again from the record of the task with the answer of the allowances, and no disk is read for it. When the assistant may be used again each line that was held back is looked at anew. Neither
+//! touches what the first look kept of the result (`base`, `folders`, `reported`, `roots`): the result is its own, and an allowance only says whether it may be shown.
 //!
 //! WHAT A RESTART KEEPS. The disk holds the record of the task (its Worktree, its Thread, and what the helper reported with the moment it did) and the helper's own Thread. Nothing that was looked at is
 //! kept: not the line, not the result, not where the task stood when its result first came. A Cursio that starts again draws no line under a result that was told before, and a result that is told to it
@@ -17,7 +23,7 @@
 //! a change that left no file behind, such as a file taken back to what it was, is not seen.
 
 use super::*;
-use crate::assistant_tasks::evidence::{Assessment, Facts as Told, GitWitness, Ledger, Link as Spot, Reach, Stamp, Taken, assess};
+use crate::assistant_tasks::evidence::{Assessment, Facts as Told, Gap, GitWitness, Ledger, Link as Spot, Reach, Stamp, Taken, WorktreeId, assess};
 use crate::chat_ui::{EvidenceAct, Evidenced, Evidences};
 use std::collections::BTreeMap;
 use std::path::Component;
@@ -42,11 +48,17 @@ pub(super) struct Looked {
     /// The rows that results were told as, by the Thread that was told and the Thread of the helper that did the work.
     rows: BTreeMap<(PaneId, PaneId), Row>,
     /// Where each task stood when the result that is told now first came: a later look is told from it, so that a result that stood and stands no more does not stand again because it was looked at once
-    /// more. A result that is told again for the task (the answer to a follow-up) begins it anew.
+    /// more. Another result for the task (the answer to a follow-up) begins it anew; the same one told again does not (`reported`).
     base: BTreeMap<String, Stamp>,
+    /// The report of each task that the stamp in `base` belongs to. A Thread that comes back from its history tells its rows again, and a result that is told again with the very report that it was told
+    /// with is the same result: what it was seen to stand on is kept, and it is not made to stand again because it was told once more.
+    reported: BTreeMap<String, crate::assistant_tasks::record::Report>,
     /// Where the Worktree of each task really was at its last look, with every link in its path followed: a press on a file is done only while that is still the folder, so that a Worktree that was
     /// taken away and put back as a link to another folder between the look and the press is not read as if nothing had changed.
     roots: BTreeMap<String, PathBuf>,
+    /// Which folder the Worktree of each task was when the result that is told now was first looked at, as the disk tells it: a later look and a press on a file are held to it, so that a Worktree that was
+    /// taken away and made again at the same path, for another task, is not read for this result. Kept once, and not for a look that could not tell (`WorktreeId`). Another result begins it anew, as `base`.
+    folders: BTreeMap<String, WorktreeId>,
     /// The look that was asked for last for a row: an older one that comes back after it is let go of.
     asked: BTreeMap<(PaneId, PaneId), u64>,
     /// What each Thread is told.
@@ -67,7 +79,9 @@ impl Looked {
             if let Some(row) = self.rows.remove(&oldest) {
                 self.ledger.forget(&row.task);
                 self.base.remove(row.task.as_str());
+                self.reported.remove(row.task.as_str());
                 self.roots.remove(row.task.as_str());
+                self.folders.remove(row.task.as_str());
             }
             self.asked.remove(&oldest);
             if let Some(told) = self.told.get(&oldest.0) {
@@ -126,6 +140,21 @@ fn names(result: &Assessment, spot: &Spot) -> bool {
         || details.flags.rows.iter().any(|flag| flag.link == *spot)
 }
 
+/// Whether the folder at `root` is another one than the one that the result was first looked at in (`was`): a Worktree that was taken away and made again at the same path holds the files of another
+/// task, and its path says nothing of that. Where nothing was kept of the first, or the disk does not tell this one, nothing is claimed.
+fn remade(was: Option<WorktreeId>, root: Option<&Path>) -> bool {
+    matches!((was, root.and_then(WorktreeId::of)), (Some(was), Some(now)) if was != now)
+}
+
+/// The answer of the allowances as it was given, which is no: a line that is held back is made from it, so that no file and no disk is asked for it on the thread that draws.
+struct Shut(String);
+
+impl Reach for Shut {
+    fn still(&self, _task: &crate::assistant_tasks::record::Operation) -> Result<(), String> {
+        Err(self.0.clone())
+    }
+}
+
 impl Workspace {
     /// What the Thread at `parent` is told of the results that were told to it: nothing where none was looked at.
     pub(in crate::workspace) fn delegate_evidences(&self, parent: PaneId) -> Rc<Evidences> {
@@ -135,16 +164,26 @@ impl Workspace {
     /// The result of the task `task` was told in the Thread `parent` as the row that said `said`, and the helper that did it has the Thread `child`: the task is looked at, off the thread that draws.
     /// A helper that has no pane here is looked at by no one: its Thread is where the checks are read, and a Worktree alone does not say which task it was for.
     pub(super) fn delegate_note_result(&mut self, parent: PaneId, child: PaneId, task: &OperationId, said: &str, cx: &mut Context<Self>) {
-        if child == 0 || self.delegate.stores.tasks.read().get(task).is_none() {
+        let held = self.delegate.stores.tasks.read().get(task).map(|held| held.report.clone());
+        let Some(report) = held else { return };
+        if child == 0 {
             return;
         }
         let looked = &mut self.delegate.evidence;
         looked.count += 1;
         let order = looked.count;
         looked.rows.insert((parent, child), Row { task: task.clone(), said: said.to_string(), order });
-        // A result that is told is told once (`delegate_tell_here`), so another for the same task is the answer to a follow-up, after the helper worked on: it stands from its own first look and not from
-        // where the round before it stood, which the helper was asked to move on from.
-        looked.base.remove(task.as_str());
+        // Another result for the same task is the answer to a follow-up, after the helper worked on: it stands from its own first look and not from where the round before it stood, which the helper was
+        // asked to move on from. The same result told again (the Thread of the assistant came back from its history and tells its rows) is not another: it keeps what it was seen to stand on, so that a
+        // result that is out of date is not made current by being told once more.
+        if looked.reported.get(task.as_str()) != report.as_ref() {
+            looked.base.remove(task.as_str());
+            looked.folders.remove(task.as_str());
+            match report {
+                Some(report) => looked.reported.insert(task.as_str().to_string(), report),
+                None => looked.reported.remove(task.as_str()),
+            };
+        }
         looked.trim();
         self.delegate_look_at(parent, child, cx);
     }
@@ -159,31 +198,33 @@ impl Workspace {
             Some((terminal.session()?.to_string(), calls_of(terminal.chat()?)))
         });
         let kept = self.delegate.evidence.base.get(task_id.as_str()).cloned();
+        let was = self.delegate.evidence.folders.get(task_id.as_str()).copied();
         let (now, reach) = (self.delegate.stores.tasks.now(), self.delegate.stores.people.clone());
         let looked = &mut self.delegate.evidence;
         looked.count += 1;
         let ticket = looked.count;
         looked.asked.insert((parent, child), ticket);
         cx.spawn(async move |this, cx| {
-            let (result, root) = cx
+            let (result, root, folder) = cx
                 .background_executor()
                 .spawn(async move {
-                    let facts = Told { thread: thread.as_ref().map(|(name, items)| (name.as_str(), items.as_slice())), kept: kept.as_ref(), ..Told::default() };
+                    let facts = Told { thread: thread.as_ref().map(|(name, items)| (name.as_str(), items.as_slice())), kept: kept.as_ref(), folder: was, ..Told::default() };
                     let result = assess(&task, now, &reach, &GitWitness::default(), &facts);
-                    // Where the folder really is at this look, asked here and not at a press: the press compares with it.
+                    // Where the folder really is at this look, and which folder it is, asked here and not at a press: the press compares with them.
                     let root = Some(result.binding.path.as_str()).filter(|path| !path.is_empty()).and_then(|path| crate::os_fs::canonical(Path::new(path)).ok());
-                    (result, root)
+                    let folder = root.as_deref().and_then(WorktreeId::of);
+                    (result, root, folder)
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| this.delegate_looked(parent, child, ticket, (result, root), cx));
+            let _ = this.update(cx, |this, cx| this.delegate_looked(parent, child, ticket, (result, root, folder), cx));
         })
         .detach();
     }
 
     /// A look came back, with the folder of the Worktree as it was found. It is let go of when the row is gone, when another look was asked for the row after it, or when it is not of the task that the
     /// row was told for. Otherwise it is taken in, and the Thread is told only when that changes what it was told.
-    fn delegate_looked(&mut self, parent: PaneId, child: PaneId, ticket: u64, (result, root): (Assessment, Option<PathBuf>), cx: &mut Context<Self>) {
-        let looked = &mut self.delegate.evidence;
+    fn delegate_looked(&mut self, parent: PaneId, child: PaneId, ticket: u64, (result, root, folder): (Assessment, Option<PathBuf>, Option<WorktreeId>), cx: &mut Context<Self>) {
+        let looked = &self.delegate.evidence;
         if looked.asked.get(&(parent, child)) != Some(&ticket) {
             return;
         }
@@ -191,8 +232,21 @@ impl Workspace {
         if result.binding.task != task {
             return;
         }
-        if let Some(stamp) = &result.stamp {
+        // The look was made under the answer of its own moment, and the allowances may have said no since (the assistant was put away while git was read): what it read is not put under the row then. Where
+        // it was the first look it is still where the result stood when it came, which holds no file name and no text of a file, and is kept as it was.
+        let stamp = result.stamp.clone();
+        let result = match self.delegate_refused(&task) {
+            Some((held, words)) if !result.summary.gaps.contains(&Gap::Withheld) => assess(&held, result.at, &Shut(words), &GitWitness::default(), &Told::default()),
+            _ => result,
+        };
+        let looked = &mut self.delegate.evidence;
+        if let Some(stamp) = &stamp {
             looked.base.entry(task.as_str().to_string()).or_insert_with(|| stamp.clone());
+        }
+        // The folder that stood at the place of the Worktree when the result was first looked at is the one that every later look and every press is held to: it is kept once, and a folder that was made
+        // again at the same path does not take its place.
+        if let Some(folder) = folder {
+            looked.folders.entry(task.as_str().to_string()).or_insert(folder);
         }
         // The folder of the latest look is the one that a press is held to, whether or not this look said anything new.
         match root {
@@ -213,6 +267,51 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Why the assistant that answers for the task `task` may not be used in the folder of the task now, in the words of the allowances, with the record that they were asked about: none where it may be
+    /// used, none for a task that another Computer runs (what is told of it is no file of this one), and none for a record that is not held any more.
+    fn delegate_refused(&self, task: &OperationId) -> Option<(crate::assistant_tasks::record::Operation, String)> {
+        let held = self.delegate.stores.tasks.read().get(task).cloned()?;
+        if !held.host.is_empty() {
+            return None;
+        }
+        let words = self.delegate.stores.people.still(&held).err()?;
+        Some((held, words))
+    }
+
+    /// Puts `result` as the line under the row of the helper `child` in the Thread `parent` that said `said`, in the ledger and in what the Thread is told, and has the Thread draw it again.
+    fn delegate_put_line(&mut self, parent: PaneId, child: PaneId, said: String, result: Assessment, cx: &mut Context<Self>) {
+        let looked = &mut self.delegate.evidence;
+        looked.ledger.take(result.clone());
+        let mut told = looked.told.get(&parent).map(|told| (**told).clone()).unwrap_or_default();
+        told.by_pane.insert(child, Evidenced { said, result: Rc::new(result) });
+        looked.told.insert(parent, Rc::new(told));
+        if let Some(chat) = self.panes.get(&parent).and_then(|pane| pane.chat.clone()) {
+            chat.update(cx, |chat, cx| chat.evidence_changed(child, cx));
+        }
+        cx.notify();
+    }
+
+    /// The allowances changed (an assistant was put away or brought back, or a Project was taken back or allowed again): each line that stands under a result is held to them as they say it now. A line of a
+    /// task that the assistant may not be used for is made again with the answer of the allowances, and nothing is read: the files and the checks that it showed go, and the line says that it is held back. A
+    /// line that was held back and may be shown now is looked at anew, off the thread that draws, and never given back from before. What the first look kept of the result is not touched, so that a result
+    /// that went stale while it was held back is told so when it comes back.
+    pub(in crate::workspace) fn delegate_hold_lines(&mut self, cx: &mut Context<Self>) {
+        let rows: Vec<((PaneId, PaneId), OperationId)> = self.delegate.evidence.rows.iter().map(|(key, row)| (*key, row.task.clone())).collect();
+        let now = self.delegate.stores.tasks.now();
+        for ((parent, child), task) in rows {
+            let Some(shown) = self.delegate.evidence.told.get(&parent).and_then(|told| told.by_pane.get(&child)).cloned() else { continue };
+            let held_back = shown.result.summary.gaps.contains(&Gap::Withheld);
+            match self.delegate_refused(&task) {
+                Some((held, words)) if !held_back => {
+                    let result = assess(&held, now, &Shut(words), &GitWitness::default(), &Told::default());
+                    self.delegate_put_line(parent, child, shown.said, result, cx);
+                }
+                None if held_back => self.delegate_look_at(parent, child, cx),
+                _ => {}
+            }
+        }
+    }
+
     /// A press on the line under a result in the Thread `parent`: its details were opened (the task is looked at again, so that they say what is true now), or a file or a command of them was
     /// pressed (it is shown where it can be read). Only for a row that this window told in that Thread, and only for a place that the result of that row names.
     pub(in crate::workspace) fn delegate_evidence_act(&mut self, parent: PaneId, act: EvidenceAct, window: &mut Window, cx: &mut Context<Self>) {
@@ -227,7 +326,7 @@ impl Workspace {
         if matches!(spot, Spot::Page { .. }) {
             return;
         }
-        let (bound, looked_at, task) = {
+        let (bound, looked_at, was, task) = {
             let looked = &self.delegate.evidence;
             let Some(row) = looked.rows.get(&(parent, child)) else { return };
             if !looked.shows(parent, child, &row.said) {
@@ -237,17 +336,24 @@ impl Workspace {
             if !names(result, &spot) {
                 return;
             }
-            (result.binding.clone(), looked.roots.get(row.task.as_str()).cloned(), row.task.clone())
+            (result.binding.clone(), looked.roots.get(row.task.as_str()).cloned(), looked.folders.get(row.task.as_str()).copied(), row.task.clone())
         };
         // The person pressed in this Thread, so it is the pane that the way back from the place that the press leads to comes to, and its field has the keyboard when what was opened is put away. A press
         // that comes to nothing leaves the keyboard, and what was typed, where it was.
         self.focus_pane(parent, window, cx);
+        // The details may have stood open while the assistant was put away or its Project was taken back, and a look is made under the answer of its own moment: what a press leads to (a file of the
+        // Worktree, or the card of a command in the Thread that ran it) is given only while the assistant may still be used in the folder of the task, asked of the files and the disk again here as the look
+        // asks it (`Reach`).
+        if !self.delegate_may_read(&task) {
+            self.say_here(tr!("The assistant may not be used in that folder now").to_string(), true, cx);
+            return;
+        }
         match spot {
             Spot::Diff { path, line } => {
-                // The details may have stood open while the assistant was put away or its Project was taken back, and a look is made under the answer of its own moment: a file is read only while the assistant
-                // may still be used in the folder of the task, asked of the files and the disk again here as the look asks it (`Reach`).
-                if !self.delegate_may_read(&task) {
-                    self.say_here(tr!("The assistant may not be used in that folder now").to_string(), true, cx);
+                // The folder at the place of the Worktree is the one that was looked at, as the disk tells it and not by its path alone: a Worktree that was taken away and made again at the same path, between
+                // the look and the press, holds the files of another task, and a file of the same name in it is not the one that the result names.
+                if remade(was, looked_at.as_deref()) {
+                    self.say_here(tr!("That file is not in its Worktree any more").to_string(), true, cx);
                     return;
                 }
                 self.delegate_show_file(&bound.path, looked_at.as_deref(), &path, line, window, cx)
@@ -273,7 +379,8 @@ impl Workspace {
     }
 
     /// Whether the assistant that answers for the task `task` may be used in the folder of the task now, as the files of the assistants and the disk say it at this moment (the answer of `Reach`, never
-    /// one from before). A task that its record no longer holds is not one that a file is read for. The way back from the History of an assistant to the Thread of a task asks it too (`notes_open_place`).
+    /// one from before). A task that its record no longer holds is not one that a file is read for. A press on a line of a result asks it for a file and for a command, and the way back from the History of
+    /// an assistant to the Thread of a task asks it too (`notes_open_place`).
     pub(in crate::workspace) fn delegate_may_read(&self, task: &OperationId) -> bool {
         let held = self.delegate.stores.tasks.read().get(task).cloned();
         held.is_some_and(|task| self.delegate.stores.people.still(&task).is_ok())
@@ -336,5 +443,21 @@ mod tests {
         assert!(log.outcome_unknown("a") && !log.outcome_unknown("b"), "the Thread tells the two apart");
         let states: Vec<ToolState> = calls_of(&log).iter().filter_map(|item| if let chat::Item::Tool(tool) = item { Some(tool.state) } else { None }).collect();
         assert_eq!(states, [ToolState::Running, ToolState::Stopped], "the one that was cut short is not ended, and the one that was stopped is");
+    }
+
+    #[test]
+    fn a_folder_that_was_made_again_at_its_path_is_not_the_one_that_was_looked_at_and_nothing_is_claimed_where_nothing_was_kept() {
+        let folder = crate::testkit::scratch::fresh("evidence-remade").join("tree");
+        std::fs::create_dir(&folder).expect("a folder");
+        let was = WorktreeId::of(&folder);
+        assert!(!remade(was, Some(&folder)), "the folder that was looked at is the one that stands there");
+        assert!(!remade(None, Some(&folder)) && !remade(was, None), "nothing is claimed where nothing was kept, or where nothing stands at the place");
+        std::fs::remove_dir(&folder).expect("the folder is taken away");
+        assert!(!remade(was, Some(&folder)), "a place where nothing stands holds no other folder: the file is not found there, and that says so");
+        std::fs::create_dir(&folder).expect("a folder is made again at its place");
+        match (was, WorktreeId::of(&folder)) {
+            (Some(was), Some(now)) if was != now => assert!(remade(Some(was), Some(&folder)), "another folder at the same path is not the one that was looked at"),
+            _ => println!("SKIPPED: this disk does not tell a folder that was made again from the one before it"),
+        }
     }
 }

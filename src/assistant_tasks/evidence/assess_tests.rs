@@ -192,6 +192,37 @@ fn a_folder_of_a_project_that_was_not_allowed_is_not_read_and_shows_nothing_of_i
 }
 
 #[test]
+fn a_task_that_only_reads_is_withheld_when_the_assistant_may_not_be_used_in_its_folder() {
+    let world = crate::assistant_tasks::fixtures::world("evidence-assess-reads");
+    let outside = crate::testkit::scratch::fresh("evidence-assess-reads-other");
+    let rows = [ran("a", "cargo test", ToolState::Done, vec![Detail::Exit(1)])];
+    let project = world.people.clear(&world.owner, "", &world.root).unwrap().project;
+
+    // A task that only reads has no Worktree, and its Thread is all that is shown of it: it is shown while the assistant may be used in the folder of the task, as it is for a task that changes files.
+    let mut reads = reporting("x3", "All tests pass.", clock() + 100);
+    reads.place = None;
+    reads.owner = world.owner.clone();
+    reads.project = project.clone();
+    reads.folder = world.root.display().to_string();
+    let result = assess(&reads, clock(), &world.people, &NoWitness, &with_thread("thread-x3", &rows));
+    assert_eq!(result.summary.standing, Standing::Unavailable { why: Why::NoWorktree });
+    assert_eq!(result.details.checks.rows.len(), 1, "the command of its Thread is listed while the assistant may be used");
+
+    // The folder is not one that the assistant was allowed in (the door says the same of a Project that was taken back and of an assistant that was put away): nothing of the Thread is shown, neither the
+    // commands that it ran nor what the assistant claims of them.
+    let mut away = reporting("x4", "All tests pass.", clock() + 100);
+    away.place = None;
+    away.owner = world.owner.clone();
+    away.project = project;
+    away.folder = outside.display().to_string();
+    let result = assess(&away, clock(), &world.people, &NoWitness, &with_thread("thread-x4", &rows));
+    assert!(matches!(result.summary.standing, Standing::Unavailable { why: Why::Revoked { .. } }), "{:?}", result.summary.standing);
+    assert_eq!(result.summary.gaps, [Gap::Withheld]);
+    assert_eq!(result.summary.checks, Tally::default());
+    assert!(result.details.checks.rows.is_empty() && result.details.claims.is_empty());
+}
+
+#[test]
 fn a_task_of_another_computer_is_not_read_from_here_and_its_checks_cannot_be_tied_to_files() {
     let mut task = reporting("e1", "All tests pass.", clock() + 100);
     task.host = "box".into();

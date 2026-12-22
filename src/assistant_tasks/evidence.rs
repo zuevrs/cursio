@@ -18,7 +18,7 @@
 //!
 //! ## The shape of it
 //!
-//! - `anchor`: where a Worktree stood at a look, and what a fact is tied to (`Binding`).
+//! - `anchor`: where a Worktree stood at a look, what a fact is tied to (`Binding`), and which folder on the disk the Worktree was (`WorktreeId`).
 //! - `changes`: the files a task changed, read from git's own lists.
 //! - `look`: the door that reads a Worktree (`Witness`), the door that says whether it may be read (`Reach`), and a look.
 //! - `check`: the checks that were seen to end, from a Thread, a pull request or a record of Cursio's own, and what each one makes of the files as they are now.
@@ -55,7 +55,7 @@ mod link;
 mod look;
 mod stand;
 
-pub use anchor::{Anchor, Binding, Dirty, Mismatch, Stamp};
+pub use anchor::{Anchor, Binding, Dirty, Mismatch, Stamp, WorktreeId};
 pub use changes::{Change, Changes, Held, Totals};
 pub use check::{Check, Currency, Outcome, RunRecord, Source, Tally, from_pull, from_runs, from_thread, settle, tally};
 pub use claim::{Claim, Verdict, claims};
@@ -89,7 +89,8 @@ pub enum Why {
     Elsewhere { host: String },
     /// The task changes no files (it only reads), so it has no Worktree. What a person changes in the project meanwhile is not its work.
     NoWorktree,
-    /// The Worktree is not there any more: it was removed, or never made.
+    /// The Worktree is not there any more: it was removed, or never made, or the folder at its place is younger than the result of the task, or is another folder than the one that the result was first
+    /// looked at in (another task was given the name that it left free).
     Gone,
     /// The Worktree was made from a commit that was not recorded whole (an older record holds nine characters of its name, which can name two objects), so what is the task's cannot be told from what was there.
     NoBase,

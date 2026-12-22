@@ -93,15 +93,29 @@ impl Reach for crate::assistants::store::Store {
     }
 }
 
-/// Looks at the Worktree of `task` at the time `now`. A task of another Computer is not looked at from here; a task with no Worktree has no files of its own to look at; and the assistant's allowance
-/// for the folder is asked before the disk is, so that a Worktree that an assistant may no longer be used for is never read.
+/// Whether the folder of the Worktree came into being after the result of the task was reported. A Worktree is made before its task begins, so a folder that is younger than the result is another task's,
+/// made under the name that the first one left free when it was taken away, and what stands in it is not what this task did. Where the system does not say when a folder was made, nothing is claimed. This
+/// only ever refuses: a time in whole seconds cannot show that a folder is the task's, since another folder made in the same second or before the report passes it. Which folder it is, as the disk tells it, is
+/// what `WorktreeId` keeps from the first look, and `assess` holds a later look to it.
+fn replaced(task: &Operation, place: &Place) -> bool {
+    let Some(report) = &task.report else { return false };
+    let born = std::fs::metadata(&place.path).and_then(|meta| meta.created()).ok().and_then(|born| born.duration_since(std::time::UNIX_EPOCH).ok());
+    born.is_some_and(|born| born.as_secs() > report.at)
+}
+
+/// Looks at the Worktree of `task` at the time `now`. A task of another Computer is not looked at from here; the assistant's allowance for the folder is asked next, for a task that only reads as well as for
+/// one that changes files (what the Thread of either ran and said is shown only while the assistant may be used there), and before the disk is, so that a Worktree that an assistant may no longer be used
+/// for is never read; a task with no Worktree has no files of its own to look at; and a folder that is younger than the result of the task is not its Worktree, and is not read.
 pub fn look(task: &Operation, now: u64, reach: &dyn Reach, witness: &dyn Witness) -> Look {
     if !task.host.is_empty() {
         return Look::Unavailable(Why::Elsewhere { host: task.host.clone() });
     }
-    let Some(place) = &task.place else { return Look::Unavailable(Why::NoWorktree) };
     if let Err(words) = reach.still(task) {
         return Look::Unavailable(Why::Revoked { words: super::plain(&words) });
+    }
+    let Some(place) = &task.place else { return Look::Unavailable(Why::NoWorktree) };
+    if replaced(task, place) {
+        return Look::Unavailable(Why::Gone);
     }
     match witness.look(place) {
         Ok(found) => Look::Seen(Box::new(Seen { binding: Binding::of(task), at: now, anchor: found.anchor, changes: found.changes, patch: found.patch })),

@@ -4,7 +4,7 @@
 //! write down what they were asked, so that no agent is started, no check is run and nothing is sent anywhere.
 
 use super::*;
-use crate::assistant_tasks::evidence::{Currency, Gap, Link as Spot, Outcome as CheckOutcome, Standing};
+use crate::assistant_tasks::evidence::{Currency, Gap, Link as Spot, Outcome as CheckOutcome, Standing, Why, WorktreeId};
 use crate::chat::Detail;
 use crate::chat_ui::{EvidenceAct, Evidenced};
 use std::process::Command;
@@ -678,6 +678,174 @@ fn an_assistant_that_is_put_away_between_the_details_and_the_press_reads_no_file
     press(cx);
     assert_eq!(opened(cx, &world), Some(tree.join("src/lib.rs")), "the file of the Worktree of the task is read again");
     assert_eq!(picked(cx, &world), "preview picked: L9", "at the line where its change begins");
+}
+
+#[gpui_kit::test]
+fn an_assistant_that_is_put_away_between_the_details_and_the_press_brings_no_thread_forward_for_a_command_and_the_same_press_does_when_it_is_brought_back(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("evidence-away-command");
+    let (world, _file) = lab(cx, "evidence-away-command");
+    let op = begin_by_press(cx, &world, "Check the parser");
+    ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
+    deliver(cx, &world, None, &op, "Check the parser", "report-a", "Three inputs fail.");
+    let (_, spot) = command_of(cx, &world, CHILD);
+    write_to_mira(cx, &world, "a question that is half written");
+    let press = |cx: &mut TestAppContext| asks(cx, &world, MINE, EvidenceAct::Go { pane: CHILD, spot: spot.clone() });
+
+    // Mira is put away while the line stands: the press asks again before it brings the Thread that ran the command forward, as it asks before it reads a file.
+    let (mira, seen) = mira_now(&world);
+    world.stores.people.archive(&mira, seen).expect("Mira is put away");
+    press(cx);
+    assert_eq!(front(cx, &world), (0, MINE), "no Thread is brought forward for a command of a task that the assistant may not be used for");
+    assert_eq!(said_in(cx, &world, MINE), Some(true), "the pane says so, as a trouble");
+    assert_eq!((draft_in(cx, &world, MINE).as_str(), keyboard_in(cx, &world, MINE)), ("a question that is half written", true), "nothing that was typed was lost, and the keyboard stayed in the field");
+
+    // Brought back, the same press leads to the Thread that ran the command: the refusal was about the assistant and not about the row.
+    let (mira, seen) = mira_now(&world);
+    world.stores.people.restore(&mira, seen, None).expect("Mira is brought back");
+    press(cx);
+    assert_eq!(front(cx, &world), (1, CHILD), "the Thread of the helper that ran the command is in front");
+}
+
+#[gpui_kit::test]
+fn a_task_that_only_reads_shows_nothing_of_its_thread_while_the_assistant_may_not_be_used_and_what_it_showed_when_it_may(cx: &mut TestAppContext) {
+    let (world, _file) = lab(cx, "evidence-away-reads");
+    let op = begin_by_press(cx, &world, "Check the parser");
+    ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
+    deliver(cx, &world, None, &op, "Check the parser", "report-a", "Three inputs fail.");
+    assert_eq!(told_of(cx, &world, CHILD).expect("a line").result.details.checks.rows.len(), 1, "the command of its Thread is listed while the assistant may be used");
+
+    // The assistant is put away and the details are looked at again: a task with no Worktree is held to the allowance as a task that changes files is, and what its Thread ran is not shown.
+    let (mira, seen) = mira_now(&world);
+    world.stores.people.archive(&mira, seen).expect("Mira is put away");
+    asks(cx, &world, MINE, EvidenceAct::Look(CHILD));
+    let away = told_of(cx, &world, CHILD).expect("a line");
+    assert!(matches!(away.result.summary.standing, Standing::Unavailable { why: Why::Revoked { .. } }), "{:?}", away.result.summary.standing);
+    assert_eq!(away.result.summary.gaps, [Gap::Withheld], "and it says that it is held back");
+    assert!(away.result.details.checks.rows.is_empty() && away.result.details.claims.is_empty(), "no command and no claim is shown while the assistant may not be used");
+
+    // Brought back, the next look shows again what the Thread ran.
+    let (mira, seen) = mira_now(&world);
+    world.stores.people.restore(&mira, seen, None).expect("Mira is brought back");
+    asks(cx, &world, MINE, EvidenceAct::Look(CHILD));
+    assert_eq!(told_of(cx, &world, CHILD).expect("a line").result.details.checks.rows.len(), 1, "the command of its Thread is listed again");
+}
+
+#[gpui_kit::test]
+fn a_worktree_that_was_made_again_under_the_name_of_the_one_that_was_taken_away_is_not_read_for_the_old_result(cx: &mut TestAppContext) {
+    let (world, file) = lab(cx, "evidence-made-again");
+    let Some((base, trees)) = worktrees(&world, &["only"]) else { return println!("SKIPPED: git is not here") };
+    if std::fs::metadata(&trees[0]).and_then(|meta| meta.created()).is_err() {
+        return println!("SKIPPED: this disk does not say when a folder was made");
+    }
+    let op = begin_by_press(cx, &world, "Check the parser");
+    put_in(&file, &op, "only", &trees[0], &base);
+    std::fs::write(trees[0].join("a.txt"), "one\ntwo\n").expect("a file");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "One file changed.");
+    assert_eq!(paths_of(&told_of(cx, &world, CHILD).expect("a line")), ["a.txt"], "the files of the Worktree that the task worked in");
+
+    // The result is a good while old. Its Worktree is taken away, and a task that came later is given a Worktree of the same name in the same place, with a file of its own.
+    write_task(&file, &op, |task| task["report"]["at"] = serde_json::json!(world.stores.tasks.now() - 100));
+    assert!(git(&world.root, &["worktree", "remove", "--force", &trees[0].to_string_lossy()]).is_some(), "git took the Worktree away");
+    assert!(git(&world.root, &["worktree", "add", "-q", "-b", "cursio/only-again", &trees[0].to_string_lossy(), "HEAD"]).is_some(), "and made another in its place");
+    std::fs::write(trees[0].join("b.txt"), "of the task that came later\n").expect("a file");
+
+    asks(cx, &world, MINE, EvidenceAct::Look(CHILD));
+    let now = told_of(cx, &world, CHILD).expect("a line");
+    assert_eq!(now.result.summary.standing, Standing::Unavailable { why: Why::Gone }, "the folder that stands there was made after the result was reported, so it is not the Worktree that the task worked in");
+    assert!(paths_of(&now).is_empty(), "nothing of the other task's work is shown under the result of this one: {:?}", paths_of(&now));
+}
+
+#[gpui_kit::test]
+fn a_worktree_made_again_at_the_same_path_is_gone_for_a_result_that_was_looked_at_in_the_one_before_it_whatever_time_the_report_says(cx: &mut TestAppContext) {
+    let (world, file) = lab(cx, "evidence-remade-look");
+    let Some((base, trees)) = worktrees(&world, &["only"]) else { return println!("SKIPPED: git is not here") };
+    let op = begin_by_press(cx, &world, "Check the parser");
+    put_in(&file, &op, "only", &trees[0], &base);
+    std::fs::write(trees[0].join("a.txt"), "one\ntwo\n").expect("a file");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "One file changed.");
+    assert_eq!(paths_of(&told_of(cx, &world, CHILD).expect("a line")), ["a.txt"], "the files of the Worktree that the task worked in");
+    let was = WorktreeId::of(&trees[0]);
+
+    // The report names a moment that no folder is younger than, so that the age of the folder cannot say that it is another one: which folder it is, as the disk tells it, is what is looked at. The
+    // Worktree is taken away and another is made at its place, with a file of its own.
+    write_task(&file, &op, |task| task["report"]["at"] = serde_json::json!(world.stores.tasks.now() + 3_600));
+    assert!(git(&world.root, &["worktree", "remove", "--force", &trees[0].to_string_lossy()]).is_some(), "git took the Worktree away");
+    assert!(git(&world.root, &["worktree", "add", "-q", "-b", "cursio/only-again", &trees[0].to_string_lossy(), "HEAD"]).is_some(), "and made another in its place");
+    std::fs::write(trees[0].join("b.txt"), "of the task that came later\n").expect("a file");
+    if was.is_none() || was == WorktreeId::of(&trees[0]) {
+        return println!("SKIPPED: this disk does not tell a folder that was made again from the one before it");
+    }
+
+    asks(cx, &world, MINE, EvidenceAct::Look(CHILD));
+    let now = told_of(cx, &world, CHILD).expect("a line");
+    assert_eq!(now.result.summary.standing, Standing::Unavailable { why: Why::Gone }, "the folder that stands there is not the one that the result was looked at in");
+    assert!(paths_of(&now).is_empty(), "nothing of the other task's work is shown under the result of this one: {:?}", paths_of(&now));
+}
+
+#[gpui_kit::test]
+fn a_worktree_made_again_at_the_same_path_between_the_details_and_the_press_opens_nothing_for_the_old_result(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("evidence-remade-press");
+    let (world, file) = lab(cx, "evidence-remade-press");
+    let Some((base, trees)) = worktrees(&world, &["only"]) else { return println!("SKIPPED: git is not here") };
+    let op = begin_by_press(cx, &world, "Check the parser");
+    put_in(&file, &op, "only", &trees[0], &base);
+    std::fs::write(trees[0].join("a.txt"), "one\ntwo\n").expect("a file");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "One file changed.");
+    assert_eq!(paths_of(&told_of(cx, &world, CHILD).expect("a line")), ["a.txt"], "the files of the Worktree that the task worked in");
+    let (_, spot) = file_of(cx, &world, CHILD, "a.txt");
+    let was = WorktreeId::of(&trees[0]);
+
+    // The Worktree is taken away and another is made at the same path for another task, with a file of the same name: nothing is looked at again between the details and the press, so the line still
+    // names the file of the first, and the path leads to the file of the second.
+    assert!(git(&world.root, &["worktree", "remove", "--force", &trees[0].to_string_lossy()]).is_some(), "git took the Worktree away");
+    assert!(git(&world.root, &["worktree", "add", "-q", "-b", "cursio/only-again", &trees[0].to_string_lossy(), "HEAD"]).is_some(), "and made another in its place");
+    std::fs::write(trees[0].join("a.txt"), "of the task that came later\n").expect("a file");
+    if was.is_none() || was == WorktreeId::of(&trees[0]) {
+        return println!("SKIPPED: this disk does not tell a folder that was made again from the one before it");
+    }
+    write_to_mira(cx, &world, "a question that is half written");
+    asks(cx, &world, MINE, EvidenceAct::Go { pane: CHILD, spot });
+    assert_eq!(opened(cx, &world), None, "the file of the other task is not opened for the row of this one, whatever its path says");
+    assert_eq!(said_in(cx, &world, MINE), Some(true), "and the pane says that it is not in its Worktree any more");
+    assert_eq!((front(cx, &world), draft_in(cx, &world, MINE).as_str()), ((0, MINE), "a question that is half written"), "nothing moved, and nothing that was typed was lost");
+    assert!(keyboard_in(cx, &world, MINE), "the keyboard stayed in the field");
+}
+
+#[gpui_kit::test]
+fn an_assistant_put_away_has_the_line_under_its_result_taken_back_at_once_and_brought_back_it_is_looked_at_anew_from_what_the_first_look_kept(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("evidence-withdrawn");
+    let (world, file) = lab(cx, "evidence-withdrawn");
+    if repo(&world).is_none() {
+        return println!("SKIPPED: git is not here");
+    }
+    let op = begin_edit(cx, &world, "Fix the parser");
+    let tree = tree_of(&world, &op);
+    change_line(&tree, "src/lib.rs", 9, "changed");
+    deliver(cx, &world, Some(&file), &op, "Fix the parser", "report-a", "One file changed.");
+    let drawn = told_of(cx, &world, CHILD).expect("a line");
+    assert_eq!(paths_of(&drawn), ["src/lib.rs"], "the file that the task changed is told");
+    assert!(!matches!(drawn.result.summary.standing, Standing::Unavailable { .. }), "{:?}", drawn.result.summary.standing);
+
+    // The assistant is put away through the door that a person's press uses. Nothing is looked at again and no disk is read: what was told under its result is taken back there and then.
+    let (mira, seen) = mira_now(&world);
+    with(cx, world.handle, &world.ws, |ws, _, cx| ws.archive_assistant(&mira, seen, cx));
+    let away = told_of(cx, &world, CHILD).expect("the line stands, and says that it is held back");
+    assert!(matches!(away.result.summary.standing, Standing::Unavailable { why: Why::Revoked { .. } }), "{:?}", away.result.summary.standing);
+    assert_eq!(away.result.summary.gaps, [Gap::Withheld]);
+    assert!(paths_of(&away).is_empty() && away.result.details.checks.rows.is_empty(), "no file and no check of the task is told while the assistant may not be used for it");
+    assert_eq!(away.said, drawn.said, "it is the line under the same row");
+
+    // While it is put away the file is changed again. Brought back through its door the line is looked at anew, and what the first look kept of the result is still there to tell that it moved: the
+    // result is not made current by having been held back, and it is not made out to be something that was not looked at.
+    change_line(&tree, "src/lib.rs", 9, "changed again, and longer");
+    let (mira, revision) = mira_now(&world);
+    with(cx, world.handle, &world.ws, |ws, _, cx| ws.restore_assistant(&mira, revision, cx));
+    for _ in 0..4 {
+        settle(cx, world.handle);
+    }
+    let back = told_of(cx, &world, CHILD).expect("a line");
+    assert_eq!(paths_of(&back), ["src/lib.rs"], "the file of the task is told again");
+    assert!(matches!(back.result.summary.standing, Standing::Stale { .. }), "{:?}", back.result.summary.standing);
 }
 
 #[gpui_kit::test]

@@ -23,6 +23,9 @@ pub struct Facts<'a> {
     pub agreed: Option<&'a Agreed>,
     /// What was kept of an earlier look at the same task, to tell it from this one.
     pub kept: Option<&'a Stamp>,
+    /// Which folder the Worktree of the task was when its result was first looked at. A folder at the same path that is another one now was taken away and made again, and what is in it is another task's:
+    /// it is not read for this result. None where the first look could not tell, and nothing is then claimed.
+    pub folder: Option<WorktreeId>,
 }
 
 /// What is missing from a result, or limits what it can say.
@@ -118,11 +121,24 @@ impl Assessment {
     }
 }
 
+/// A look that read a folder that is another one than the one that the result was first looked at in (`was`) did not look at the Worktree of the task: that folder was taken away and made again at the
+/// same path, and what is in it is another task's. It is said to be gone, with nothing of what was read. Where the first look kept no folder, or the disk does not tell this one, nothing is claimed.
+fn remade(looked: Look, task: &Operation, was: Option<WorktreeId>) -> Look {
+    let now = match (&looked, was, &task.place) {
+        (Look::Seen(_), Some(_), Some(place)) => WorktreeId::of(std::path::Path::new(&place.path)),
+        _ => None,
+    };
+    match (was, now) {
+        (Some(was), Some(now)) if was != now => Look::Unavailable(Why::Gone),
+        _ => looked,
+    }
+}
+
 /// Looks at one task, once, and says what it changed and which checks were seen. It reads the Worktree with `witness` after `reach` has said that the assistant may still be used in the task's folder.
 /// It waits for the disk for the time that the witness is given at most, so it belongs in a background task and never on the thread that draws.
 pub fn assess(task: &Operation, now: u64, reach: &dyn Reach, witness: &dyn Witness, facts: &Facts) -> Assessment {
     let binding = Binding::of(task);
-    let looked = look(task, now, reach, witness);
+    let looked = remade(look(task, now, reach, witness), task, facts.folder);
     let withheld = matches!(&looked, Look::Unavailable(Why::Revoked { .. }));
     let mut gaps = Vec::new();
     let mut observed = Vec::new();
