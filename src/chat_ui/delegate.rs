@@ -88,6 +88,8 @@ pub struct Note {
     pub id: String,
     /// A rule that must be kept, and not a note.
     pub rule: bool,
+    /// The revision of the decision that these words are of: adding it says which words were looked at, and a decision that is another revision by then is not the one that was added.
+    pub revision: u64,
     /// Its words, on one line, as they would go.
     pub text: String,
     /// The name of the Thread it was written in, where that is known.
@@ -166,7 +168,7 @@ pub enum Act {
     /// `Take back` on a standing rule that is listed in the card of the agents.
     Revoke { rule: String },
     /// A decision of the assistant was added to what goes along with this task (`add`) or taken back from it: the window makes the preview again from what is chosen, and a person says yes to that one.
-    Note { key: String, id: String, add: bool },
+    Note { key: String, id: String, revision: u64, add: bool },
 }
 
 /// Which card stands over the field now, as the last frame drew it: what Escape puts away.
@@ -398,6 +400,7 @@ impl ChatView {
                 row_stop: self.stop_handle(&probe, cx),
                 key: offer.key.clone(),
                 piece: piece.id.clone(),
+                revision: 0,
                 out: piece.out,
                 note: false,
                 theme,
@@ -512,6 +515,7 @@ impl ChatView {
                 row_stop,
                 key: key.to_string(),
                 piece: note.id.clone(),
+                revision: note.revision,
                 out: note.stand == Stand::Out,
                 note: true,
                 theme,
@@ -717,6 +721,8 @@ struct PieceWays {
     row_stop: FocusHandle,
     key: String,
     piece: String,
+    /// The revision of the decision that the row shows; nothing for a part of the task.
+    revision: u64,
     out: bool,
     note: bool,
     theme: Theme,
@@ -725,7 +731,7 @@ struct PieceWays {
 
 impl RenderOnce for PieceWays {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let PieceWays { n, group, row_stop, key, piece, out, note, theme, view } = self;
+        let PieceWays { n, group, row_stop, key, piece, revision, out, note, theme, view } = self;
         let (base, icon, tip) = match (note, out) {
             (false, true) => ("chat-delegate-leave", assets::EYE, tr!("Put back")),
             (false, false) => ("chat-delegate-leave", assets::CLOSE, tr!("Leave out")),
@@ -748,7 +754,7 @@ impl RenderOnce for PieceWays {
                 .on_click(move |_: &ClickEvent, _, cx| {
                     // The press is the button's own: it does not open or shut the part under the row.
                     cx.stop_propagation();
-                    let act = if note { Act::Note { key: key.clone(), id: piece.clone(), add: out } } else { Act::Choose { key: key.clone(), piece: piece.clone(), out: !out } };
+                    let act = if note { Act::Note { key: key.clone(), id: piece.clone(), revision, add: out } } else { Act::Choose { key: key.clone(), piece: piece.clone(), out: !out } };
                     asked.update(cx, |this, cx| this.delegate_act(act, cx)).ok();
                 })
         };

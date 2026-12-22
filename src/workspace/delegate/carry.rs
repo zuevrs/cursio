@@ -4,54 +4,85 @@
 //! keeps the choice. Only the decisions of the assistant that hands the task over are offered (`Keeper::read_of`), in the Project that it is cleared in, so what another assistant of the Project
 //! kept is never in the list, in the brief or in a check. A rule that applies is never left out of a task that takes decisions along: all the rules go together, and with any note.
 //!
-//! What was shown is held to what the keeper says NOW before a yes is taken and again before the work is begun (`hold`): a decision that was changed, taken back or added as a rule since is not what
-//! was seen, so nothing is handed over and the card is made again with what is true now, and the notes that changed are not chosen any more. This module decides and asks nothing: the window reads.
+//! A choice is the choice of ONE Project and names each note at the revision that was looked at when it was added (`Choice`): a task that is made again for another Project carries nothing of it,
+//! rules included, and a note that is another revision by then is not carried either, so that a person looks at the words again and adds them again (`kept_whole` says that something was dropped).
+//!
+//! What was shown is held to what the keeper says NOW before a yes is taken, again before the work is begun and once more as the start is made (`hold`): a decision that was changed, taken back or
+//! added as a rule since is not what was seen, so nothing is handed over and the card is made again with what is true now, and the notes that changed are not chosen any more. This module decides
+//! and asks nothing: the window reads.
 
 use crate::assistant_grants::packet::Carried;
 use crate::assistant_tasks::propose::MOST_PACKET;
+use crate::assistants::id::ProjectId;
 use crate::chat_ui::{DelegateNote, DelegateStand};
 use crate::handoff::recall::{Kind, Record, Unread};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What a person chose to hand over with one task.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Choice {
-    /// The notes, by the name that their keeper knows them by.
-    pub(super) notes: BTreeSet<String>,
+    /// The Project that the choice was made in. What a person looked at in one Project is not looked at again by a task that is for another, so it carries nothing there.
+    pub(super) project: Option<ProjectId>,
+    /// The notes, by the name that their keeper knows them by, each at the revision that was looked at when it was added.
+    pub(super) notes: BTreeMap<String, u64>,
     /// The rules that must be kept: all of them or none. They go together, so that a rule that applies is never the one that was left out, and they come with any note whether or not this is set.
     pub(super) rules: bool,
 }
 
 impl Choice {
-    /// A person added the decision `id` (`add`) or took it back, where `rule` says it is a rule that must be kept.
-    pub(super) fn apply(&mut self, rule: bool, id: &str, add: bool) {
+    /// Whether nothing was chosen: no note, and the rules not alone. The keeper is not asked for a task that chose nothing.
+    pub(super) fn is_none(&self) -> bool {
+        self.notes.is_empty() && !self.rules
+    }
+
+    /// A person added the decision `id` at `revision` in `project` (`add`) or took it back, where `rule` says it is a rule that must be kept. A choice that was made in another Project is let go of
+    /// first, whole: it is not a choice of this one.
+    pub(super) fn apply(&mut self, project: &ProjectId, rule: bool, id: &str, revision: u64, add: bool) {
+        if self.project.as_ref() != Some(project) {
+            *self = Choice { project: Some(project.clone()), ..Choice::default() };
+        }
         if rule {
             self.rules = add;
         } else if add {
-            self.notes.insert(id.to_string());
+            self.notes.insert(id.to_string(), revision);
         } else {
             self.notes.remove(id);
         }
     }
 }
 
-/// What a preview already carries, as a choice again: the notes that it has and, where it has no note, the rules. It is how a card that was asked before this window began is made again with
-/// what was chosen on it.
-pub(super) fn choice_of(carried: &[Carried]) -> Choice {
-    let notes: BTreeSet<String> = carried.iter().filter(|one| !one.rule).map(|one| one.id.clone()).collect();
+/// What a preview already carries, as a choice again, in `project`: the notes that it has, each at its revision, and, where it has no note, the rules. It is how a card that was asked before this
+/// window began is made again with what was chosen on it.
+pub(super) fn choice_of(project: &ProjectId, carried: &[Carried]) -> Choice {
+    let notes: BTreeMap<String, u64> = carried.iter().filter(|one| !one.rule).map(|one| (one.id.clone(), one.revision)).collect();
     let rules = notes.is_empty() && carried.iter().any(|one| one.rule);
-    Choice { notes, rules }
+    if notes.is_empty() && !rules {
+        return Choice::default();
+    }
+    Choice { project: Some(project.clone()), notes, rules }
 }
 
-/// What goes along when `choice` is made from what is offered: the rules that must be kept and the notes that were chosen, and nothing where nothing was chosen. A name that the keeper does not offer
-/// (a decision that was taken back since, or never was one of this assistant's) is not among them, and a rule that was chosen where there is none carries nothing.
-pub(super) fn carried(offered: &[Record], choice: &Choice) -> Vec<Carried> {
-    let notes: Vec<&Record> = offered.iter().filter(|one| one.kind == Kind::Memory && choice.notes.contains(&one.id)).collect();
+/// What goes along when `choice` is made from what is offered in `project`: the rules that must be kept and the notes that were chosen, and nothing where nothing was chosen. A choice that was made in
+/// another Project carries nothing here, rules included. A name that the keeper does not offer (a decision that was taken back since, or never was one of this assistant's), a note that is another
+/// revision than the one that was chosen, and a rule that was chosen where there is none, carry nothing.
+pub(super) fn carried(offered: &[Record], project: &ProjectId, choice: &Choice) -> Vec<Carried> {
+    if choice.project.as_ref() != Some(project) {
+        return Vec::new();
+    }
+    let notes: Vec<&Record> = offered.iter().filter(|one| one.kind == Kind::Memory && choice.notes.get(&one.id) == Some(&one.revision)).collect();
     let rules: Vec<&Record> = offered.iter().filter(|one| one.kind == Kind::Constraint).collect();
     if notes.is_empty() && !(choice.rules && !rules.is_empty()) {
         return Vec::new();
     }
     rules.into_iter().chain(notes).map(|one| Carried { id: one.id.clone(), revision: one.revision, rule: one.kind == Kind::Constraint, text: one.text.clone() }).collect()
+}
+
+/// Whether a preview that carries `carried` has all of `choice`: each chosen note at the revision that was chosen, and rules where they were chosen alone. Where it does not, something that a person
+/// chose is not what is offered now (another Project, another revision, taken back), and the card says so and does not choose it for them again.
+pub(super) fn kept_whole(choice: &Choice, carried: &[Carried]) -> bool {
+    let notes_in = choice.notes.iter().all(|(id, revision)| carried.iter().any(|one| !one.rule && &one.id == id && one.revision == *revision));
+    let rules_in = !(choice.rules && choice.notes.is_empty()) || carried.iter().any(|one| one.rule);
+    notes_in && rules_in
 }
 
 /// Whether the decisions in `carried`, with the words of `used` bytes of the rest of the brief, still fit in it: a brief is never cut, so a choice that would make it too long is not made.
@@ -68,12 +99,12 @@ pub(super) fn notes_of(carried: &[Carried], offered: &[Record]) -> Vec<DelegateN
     for record in offered {
         let from = record.origin.as_ref().map(|origin| origin.title.clone()).filter(|title| !title.is_empty());
         rows.push(match carried.iter().find(|one| one.id == record.id) {
-            Some(one) => DelegateNote { id: one.id.clone(), rule: one.rule, text: one.text.clone(), from, stand: stand_of(one) },
-            None => DelegateNote { id: record.id.clone(), rule: record.kind == Kind::Constraint, text: record.text.clone(), from, stand: DelegateStand::Out },
+            Some(one) => DelegateNote { id: one.id.clone(), rule: one.rule, revision: one.revision, text: one.text.clone(), from, stand: stand_of(one) },
+            None => DelegateNote { id: record.id.clone(), rule: record.kind == Kind::Constraint, revision: record.revision, text: record.text.clone(), from, stand: DelegateStand::Out },
         });
     }
     for one in carried.iter().filter(|one| !offered.iter().any(|record| record.id == one.id)) {
-        rows.push(DelegateNote { id: one.id.clone(), rule: one.rule, text: one.text.clone(), from: None, stand: stand_of(one) });
+        rows.push(DelegateNote { id: one.id.clone(), rule: one.rule, revision: one.revision, text: one.text.clone(), from: None, stand: stand_of(one) });
     }
     rows
 }
@@ -98,6 +129,7 @@ pub(super) fn hold(carried: &[Carried], now: &Result<Vec<Record>, Unread>) -> Re
 mod tests {
     use super::*;
     use crate::handoff::recall::{Origin, Reach, Spot};
+    use std::path::Path;
 
     fn record(id: &str, kind: Kind, text: &str) -> Record {
         Record { id: id.to_string(), revision: 1, kind, text: text.to_string(), reach: Reach::default(), origin: None }
@@ -107,71 +139,131 @@ mod tests {
         vec![record("rule-a", Kind::Constraint, "Never push to main."), record("rule-b", Kind::Constraint, "Keep the schema as it is."), record("note-a", Kind::Memory, "Use tabs."), record("note-b", Kind::Memory, "Name tests after what they show.")]
     }
 
+    fn here() -> ProjectId {
+        ProjectId::of("", Path::new("/project-a"))
+    }
+
+    fn elsewhere() -> ProjectId {
+        ProjectId::of("", Path::new("/project-b"))
+    }
+
+    /// A choice made here, with these notes at the first revision.
+    fn choice(notes: &[&str], rules: bool) -> Choice {
+        Choice { project: Some(here()), notes: notes.iter().map(|id| (id.to_string(), 1)).collect(), rules }
+    }
+
     fn ids(list: &[Carried]) -> Vec<&str> {
         list.iter().map(|one| one.id.as_str()).collect()
     }
 
     #[test]
     fn nothing_is_chosen_unless_a_person_chose_it() {
-        assert!(carried(&offered(), &Choice::default()).is_empty(), "the default is none, rules included");
-        assert!(carried(&[], &Choice { notes: ["note-a".to_string()].into(), rules: true }).is_empty(), "nothing offered, nothing to go");
+        assert!(carried(&offered(), &here(), &Choice::default()).is_empty(), "the default is none, rules included");
+        assert!(Choice::default().is_none());
+        assert!(carried(&[], &here(), &choice(&["note-a"], true)).is_empty(), "nothing offered, nothing to go");
     }
 
     #[test]
     fn a_note_brings_every_rule_with_it_and_only_the_notes_that_were_chosen() {
-        let choice = Choice { notes: ["note-b".to_string()].into(), rules: false };
-        let list = carried(&offered(), &choice);
+        let list = carried(&offered(), &here(), &choice(&["note-b"], false));
         assert_eq!(ids(&list), ["rule-a", "rule-b", "note-b"], "all the rules, then the chosen note");
         assert!(list[0].rule && list[1].rule && !list[2].rule);
     }
 
     #[test]
     fn the_rules_may_be_chosen_without_a_note_and_all_of_them_go_together() {
-        let list = carried(&offered(), &Choice { notes: BTreeSet::new(), rules: true });
+        let list = carried(&offered(), &here(), &choice(&[], true));
         assert_eq!(ids(&list), ["rule-a", "rule-b"]);
     }
 
     #[test]
     fn a_name_that_is_not_offered_is_ignored_and_a_rule_cannot_be_chosen_as_a_note() {
-        let choice = Choice { notes: ["note-of-bo".to_string(), "rule-a".to_string()].into(), rules: false };
-        assert!(carried(&offered(), &choice).is_empty(), "a decision of another assistant, or a rule named as a note, brings nothing");
+        assert!(carried(&offered(), &here(), &choice(&["note-of-bo", "rule-a"], false)).is_empty(), "a decision of another assistant, or a rule named as a note, brings nothing");
+    }
+
+    #[test]
+    fn a_choice_made_in_one_project_carries_nothing_in_another_not_even_the_rules() {
+        assert!(carried(&offered(), &elsewhere(), &choice(&["note-a"], false)).is_empty(), "a note that was chosen in another Project");
+        assert!(carried(&offered(), &elsewhere(), &choice(&[], true)).is_empty(), "the rules that were chosen alone in another Project: those of this one were never looked at");
+        assert!(carried(&offered(), &elsewhere(), &choice(&["note-a"], true)).is_empty());
+        assert!(!carried(&offered(), &here(), &choice(&["note-a"], false)).is_empty(), "and the same choice in the Project that it was made in carries");
+        let unmade = Choice { project: None, notes: [("note-a".to_string(), 1)].into(), rules: false };
+        assert!(carried(&offered(), &here(), &unmade).is_empty(), "a choice that names no Project is no choice of any");
+    }
+
+    #[test]
+    fn a_note_is_carried_only_at_the_revision_that_was_chosen() {
+        let mut now = offered();
+        now[2].revision = 2;
+        now[2].text = "Use spaces.".to_string();
+        assert!(carried(&now, &here(), &choice(&["note-a"], false)).is_empty(), "the words that were looked at are not these");
+        let mut again = choice(&["note-a"], false);
+        again.notes.insert("note-a".to_string(), 2);
+        assert_eq!(ids(&carried(&now, &here(), &again)), ["rule-a", "rule-b", "note-a"], "added again, after looking at the words that stand now");
     }
 
     #[test]
     fn adding_and_taking_back_follow_what_the_decision_is() {
-        let mut choice = Choice::default();
-        choice.apply(false, "note-a", true);
-        choice.apply(true, "rule-a", true);
-        assert!(choice.notes.contains("note-a") && choice.rules);
-        choice.apply(false, "note-a", false);
-        choice.apply(true, "rule-b", false);
-        assert!(choice.notes.is_empty() && !choice.rules, "a rule that is taken back takes every rule with it");
+        let mut one = Choice::default();
+        one.apply(&here(), false, "note-a", 1, true);
+        one.apply(&here(), true, "rule-a", 1, true);
+        assert!(one.notes.contains_key("note-a") && one.rules && one.project == Some(here()));
+        one.apply(&here(), false, "note-a", 1, false);
+        one.apply(&here(), true, "rule-b", 1, false);
+        assert!(one.is_none(), "a rule that is taken back takes every rule with it");
+    }
+
+    #[test]
+    fn adding_in_another_project_starts_a_choice_of_that_project_and_lets_go_of_the_old_one() {
+        let mut one = choice(&["note-a", "note-b"], false);
+        one.apply(&elsewhere(), false, "note-c", 3, true);
+        assert_eq!((one.project.clone(), one.notes.keys().map(String::as_str).collect::<Vec<_>>(), one.notes["note-c"]), (Some(elsewhere()), vec!["note-c"], 3));
+        assert!(!one.rules);
+        let mut rules = choice(&[], true);
+        rules.apply(&elsewhere(), false, "note-c", 1, true);
+        assert!(!rules.rules, "the rules that were chosen in another Project are not chosen here");
     }
 
     #[test]
     fn a_choice_that_a_preview_already_carries_is_made_again_the_same() {
-        let first = carried(&offered(), &Choice { notes: ["note-a".to_string()].into(), rules: false });
-        assert_eq!(choice_of(&first), Choice { notes: ["note-a".to_string()].into(), rules: false }, "the rules that came with a note are not a choice of their own");
-        let rules = carried(&offered(), &Choice { notes: BTreeSet::new(), rules: true });
-        assert_eq!(choice_of(&rules), Choice { notes: BTreeSet::new(), rules: true });
-        assert_eq!(choice_of(&[]), Choice::default());
+        let first = carried(&offered(), &here(), &choice(&["note-a"], false));
+        assert_eq!(choice_of(&here(), &first), choice(&["note-a"], false), "the rules that came with a note are not a choice of their own");
+        let rules = carried(&offered(), &here(), &choice(&[], true));
+        assert_eq!(choice_of(&here(), &rules), choice(&[], true));
+        assert_eq!(choice_of(&here(), &[]), Choice::default());
+    }
+
+    #[test]
+    fn a_preview_that_dropped_what_was_chosen_is_not_whole() {
+        let whole = carried(&offered(), &here(), &choice(&["note-a"], false));
+        assert!(kept_whole(&choice(&["note-a"], false), &whole));
+        assert!(kept_whole(&Choice::default(), &[]), "nothing chosen, nothing dropped");
+
+        let mut now = offered();
+        now[2].revision = 2;
+        let revised = carried(&now, &here(), &choice(&["note-a"], false));
+        assert!(!kept_whole(&choice(&["note-a"], false), &revised), "a note that is another revision by now");
+        assert!(!kept_whole(&choice(&["note-a"], false), &carried(&offered(), &elsewhere(), &choice(&["note-a"], false))), "a choice that was made in another Project");
+        assert!(!kept_whole(&choice(&[], true), &[]), "rules that were chosen alone, and are none now");
+        assert!(kept_whole(&choice(&["note-a"], true), &whole), "rules ride with a note, so they are no part of what was chosen as notes");
     }
 
     #[test]
     fn the_card_lists_what_goes_and_what_could_with_how_each_stands() {
-        let list = carried(&offered(), &Choice { notes: ["note-a".to_string()].into(), rules: false });
+        let list = carried(&offered(), &here(), &choice(&["note-a"], false));
         let rows = notes_of(&list, &offered());
         let stands: Vec<(&str, DelegateStand)> = rows.iter().map(|row| (row.id.as_str(), row.stand)).collect();
         assert_eq!(stands, [("rule-a", DelegateStand::Rule), ("rule-b", DelegateStand::Rule), ("note-a", DelegateStand::Chosen), ("note-b", DelegateStand::Out)]);
+        assert!(rows.iter().all(|row| row.revision == 1), "each row says which revision its words are of");
         let rows = notes_of(&[], &offered());
         assert!(rows.iter().all(|row| row.stand == DelegateStand::Out), "none goes along by default and the card says so for each");
-        let alone = notes_of(&carried(&offered(), &Choice { notes: BTreeSet::new(), rules: true }), &offered());
+        let alone = notes_of(&carried(&offered(), &here(), &choice(&[], true)), &offered());
         assert_eq!(alone[0].stand, DelegateStand::Chosen, "rules that were added alone can be taken back");
     }
 
     #[test]
     fn a_decision_that_was_carried_and_is_not_offered_any_more_is_still_listed_as_what_would_go() {
-        let list = carried(&offered(), &Choice { notes: ["note-a".to_string(), "note-b".to_string()].into(), rules: false });
+        let list = carried(&offered(), &here(), &choice(&["note-a", "note-b"], false));
         let rows = notes_of(&list, &offered()[..3]);
         let last = rows.last().expect("the card lists it");
         assert_eq!((last.id.as_str(), last.stand, last.from.is_none()), ("note-b", DelegateStand::Chosen, true), "the preview is what is sent, so the card says it");
@@ -188,14 +280,14 @@ mod tests {
 
     #[test]
     fn what_was_shown_holds_while_the_keeper_says_the_same_and_nothing_is_held_where_nothing_goes() {
-        let list = carried(&offered(), &Choice { notes: ["note-a".to_string()].into(), rules: false });
+        let list = carried(&offered(), &here(), &choice(&["note-a"], false));
         assert_eq!(hold(&list, &Ok(offered())), Ok(()));
         assert_eq!(hold(&[], &Err(Unread { why: "unreadable".to_string() })), Ok(()), "a task that carries nothing is held to nothing");
     }
 
     #[test]
     fn a_changed_note_a_note_taken_back_and_a_rule_added_since_are_each_not_what_was_shown() {
-        let list = carried(&offered(), &Choice { notes: ["note-a".to_string(), "note-b".to_string()].into(), rules: false });
+        let list = carried(&offered(), &here(), &choice(&["note-a", "note-b"], false));
 
         let mut changed = offered();
         changed[2].revision = 2;
@@ -217,7 +309,7 @@ mod tests {
 
     #[test]
     fn a_decision_with_the_same_words_under_another_name_is_not_the_one_that_was_shown() {
-        let list = carried(&offered(), &Choice { notes: ["note-a".to_string()].into(), rules: false });
+        let list = carried(&offered(), &here(), &choice(&["note-a"], false));
         let mut again = offered();
         again[2].id = "note-z".to_string();
         assert!(hold(&list, &Ok(again)).is_err(), "a note that was deleted and written again, or one that is another assistant's with the same words, was not approved for this task");
@@ -225,7 +317,7 @@ mod tests {
 
     #[test]
     fn a_decision_that_is_a_rule_no_more_or_a_note_that_became_a_rule_is_not_what_was_shown() {
-        let list = carried(&offered(), &Choice { notes: ["note-a".to_string()].into(), rules: false });
+        let list = carried(&offered(), &here(), &choice(&["note-a"], false));
         let mut eased = offered();
         eased[0].kind = Kind::Memory;
         assert!(hold(&list, &Ok(eased)).is_err(), "a rule that was made optional must not ride as a rule, and is no longer among the rules that apply");
@@ -236,13 +328,13 @@ mod tests {
 
     #[test]
     fn a_keeper_that_cannot_be_read_holds_nothing_that_was_carried() {
-        let list = carried(&offered(), &Choice { notes: ["note-a".to_string()].into(), rules: false });
+        let list = carried(&offered(), &here(), &choice(&["note-a"], false));
         assert_eq!(hold(&list, &Err(Unread { why: "the file is held".to_string() })), Err(BTreeSet::new()));
     }
 
     #[test]
     fn a_choice_that_would_make_the_brief_too_long_is_not_made() {
-        let list = carried(&offered(), &Choice { notes: ["note-a".to_string()].into(), rules: false });
+        let list = carried(&offered(), &here(), &choice(&["note-a"], false));
         assert!(fits(1000, &list));
         assert!(!fits(MOST_PACKET, &list), "a brief is never cut");
     }

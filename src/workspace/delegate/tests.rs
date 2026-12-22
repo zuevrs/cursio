@@ -32,6 +32,7 @@ mod spoken_news;
 mod restored;
 mod reopened;
 mod memory;
+mod chosen;
 mod copy_scope;
 mod left_out;
 

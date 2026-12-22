@@ -302,19 +302,79 @@ impl Where {
 
 /// The doors of the grants, made for one call.
 fn with_handoffs<T>(stores: &Stores, run: &str, doors: &dyn Doors, act: impl FnOnce(&Handoffs<'_>) -> T) -> T {
+    with_starter(stores, run, doors, doors, act)
+}
+
+/// `with_handoffs`, with `starter` for the door that the work is begun through, where it is not `doors` itself.
+fn with_starter<T>(stores: &Stores, run: &str, doors: &dyn Doors, starter: &dyn Starter, act: impl FnOnce(&Handoffs<'_>) -> T) -> T {
     let confinement = Cards;
     let handoffs = Handoffs {
         tasks: &stores.tasks,
         people: &stores.people,
         grants: &stores.grants,
         confinement: &confinement,
-        starter: doors,
+        starter,
         finder: doors,
         spend: doors,
         limits: Limits::default(),
         run,
     };
     act(&handoffs)
+}
+
+/// What `keeper` offers `owner` to hand over with a task in `project`, as a hand-off reads it (`recall::pick`: on one line, a secret taken out of its words). They are that assistant's own in that
+/// Project and no other's: the keeper is asked for them by name, whoever else the Project has. Why none can be offered is the answer where the keeper cannot be read.
+fn offered_by(keeper: &dyn recall::Keeper, owner: &AssistantId, project: &ProjectId) -> Result<Vec<recall::Record>, recall::Unread> {
+    let ask = recall::Ask { project: Some(project.clone()), account: String::new(), thread: None };
+    let picked = recall::pick(keeper.read_of(owner, &ask), &ask, &BTreeSet::new());
+    match picked.unread() {
+        Some(unread) => Err(unread.clone()),
+        None => Ok(picked.rows().iter().map(|row| row.record.clone()).collect()),
+    }
+}
+
+/// Whether what the task `id` carries of its assistant's decisions is what `keeper` offers that assistant now, in the Project that the preview was made for: each at the revision and with the words that
+/// were shown, and every rule that applies among them (`carry::hold`). A task that carries none, or whose words were let go of when its Thread began, is held to nothing. The answer, where it is not, is
+/// the notes that are still as they were. The records are read from the yes that holds the preview, so that it is the same check wherever it is asked.
+fn decisions_hold(grants: &Grants, keeper: &dyn recall::Keeper, id: &OperationId) -> Result<(), BTreeSet<String>> {
+    let (owner, project, carried) = {
+        let book = grants.read();
+        let Some(grant) = book.of_operation(id) else { return Ok(()) };
+        let Some(preview) = grant.shown.as_ref().filter(|preview| !preview.decisions().is_empty()) else { return Ok(()) };
+        (grant.owner.clone(), grant.project.clone(), preview.decisions().to_vec())
+    };
+    carry::hold(&carried, &offered_by(keeper, &owner, &project))
+}
+
+/// The words that a refusal for a decision that is not what was shown comes with.
+fn changed_decision() -> Refused {
+    Refused::Changed("a decision of the assistant that goes along")
+}
+
+/// The door that the work is begun through, with one more look in front of the real one. The guarded start has marked the yes as being used and has checked everything that it holds, and the real door is
+/// the next thing that happens: a decision that the keeper changed or took back, or a rule that it added, in the moments since the person's yes and since the window looked is not what was shown, so
+/// nothing is sent, for certain, and the yes is left for the next try. That is as late as a start can be looked at, and nothing is sent twice for it.
+struct Late<'a> {
+    inner: &'a dyn Doors,
+    grants: &'a Grants,
+    keeper: &'a dyn recall::Keeper,
+}
+
+impl Starter for Late<'_> {
+    fn computer(&self) -> &str {
+        self.inner.computer()
+    }
+
+    fn start(&self, request: &StartRequest<'_>) -> Result<Started, Failed> {
+        if decisions_hold(self.grants, self.keeper, request.id).is_err() {
+            return Err(Failed::Nothing(refused_words(&changed_decision())));
+        }
+        self.inner.start(request)
+    }
+
+    fn stop(&self, request: &StopRequest<'_>) -> Result<(), Failed> {
+        self.inner.stop(request)
+    }
 }
 
 /// One thing that goes along with a task, as it was asked for: the window keeps all of them, those that were left out too, so that a part can be put back.
@@ -894,24 +954,18 @@ impl Workspace {
         Ok(Made { operation: offered.operation.to_string(), by_rule: offered.by_rule.is_some(), fresh: offered.fresh })
     }
 
-    /// The decisions that `owner` may offer to hand over with a task in `project`, as the keeper says now and as a hand-off reads them (`recall::pick`: on one line, a secret taken out of its words). They
-    /// are that assistant's own in that Project and no other's: the keeper is asked for them by name, whoever else the Project has. Why none can be offered is the answer where the keeper cannot be read.
+    /// The decisions that `owner` may offer to hand over with a task in `project`, as the keeper says now (`offered_by`).
     fn delegate_offered(&self, owner: &AssistantId, project: &ProjectId) -> Result<Vec<recall::Record>, recall::Unread> {
-        let ask = recall::Ask { project: Some(project.clone()), account: String::new(), thread: None };
-        let picked = recall::pick(self.assistants.keeper.read_of(owner, &ask), &ask, &BTreeSet::new());
-        match picked.unread() {
-            Some(unread) => Err(unread.clone()),
-            None => Ok(picked.rows().iter().map(|row| row.record.clone()).collect()),
-        }
+        offered_by(&*self.assistants.keeper, owner, project)
     }
 
-    /// What goes along with a task of `owner` in `project` as `choice` says, from what the keeper offers now. None where nothing was chosen, without asking the keeper, and none where the keeper cannot be
-    /// read: nothing can be said to be the assistant's then, and the card lists what is carried, which is what is sent.
+    /// What goes along with a task of `owner` in `project` as `choice` says, from what the keeper offers now. None where nothing was chosen, without asking the keeper, none where the choice was made in
+    /// another Project, and none where the keeper cannot be read: nothing can be said to be the assistant's then, and the card lists what is carried, which is what is sent.
     fn delegate_carried(&self, owner: &AssistantId, project: &ProjectId, choice: &carry::Choice) -> Vec<Carried> {
-        if *choice == carry::Choice::default() {
+        if choice.is_none() {
             return Vec::new();
         }
-        self.delegate_offered(owner, project).map(|offered| carry::carried(&offered, choice)).unwrap_or_default()
+        self.delegate_offered(owner, project).map(|offered| carry::carried(&offered, project, choice)).unwrap_or_default()
     }
 
     /// The decisions as the card lists them: what the preview carries, which is what would be sent, and what could go along and does not, as the keeper offers it now.
@@ -928,7 +982,7 @@ impl Workspace {
             DelegateAct::Choose { key, piece, out } => self.delegate_choose(&key, &piece, out, cx),
             DelegateAct::Keep { grant } => self.delegate_keep(&grant, cx),
             DelegateAct::Revoke { rule } => self.delegate_revoke(&rule, cx),
-            DelegateAct::Note { key, id, add } => self.delegate_note(&key, &id, add, cx),
+            DelegateAct::Note { key, id, revision, add } => self.delegate_note(&key, &id, revision, add, cx),
         }
     }
 
@@ -961,10 +1015,7 @@ impl Workspace {
     /// applies among them. Nothing is asked of a task that carries none, or that was begun (what was told to a Thread cannot be taken back, and no check says it can). The answer, where it is not, is the notes
     /// that are still as they were.
     fn delegate_decisions_hold(&self, id: &OperationId) -> Result<(), BTreeSet<String>> {
-        let grants = self.delegate.stores.grants.read();
-        let Some(grant) = grants.live_of(id).filter(|grant| matches!(grant.state, GrantState::Offered | GrantState::Given)) else { return Ok(()) };
-        let Some(preview) = grant.shown.as_ref().filter(|preview| !preview.decisions().is_empty()) else { return Ok(()) };
-        carry::hold(preview.decisions(), &self.delegate_offered(&grant.owner, &grant.project))
+        decisions_hold(&self.delegate.stores.grants, &*self.assistants.keeper, id)
     }
 
     /// What was carried is not what the keeper says now: nothing is handed over, and the card is made again with what is true now. The notes that changed or were taken back are not chosen any more, so
@@ -972,10 +1023,10 @@ impl Workspace {
     fn delegate_decisions_changed(&mut self, id: &OperationId, kept: BTreeSet<String>, cx: &mut Context<Self>) {
         let key = id.to_string();
         if let Some(mut extra) = self.delegate.extras.get(&key).cloned().or_else(|| self.delegate_extra_from_records(&key)) {
-            extra.choice.notes.retain(|note| kept.contains(note));
+            extra.choice.notes.retain(|note, _| kept.contains(note));
             self.delegate.extras.insert(key, extra);
         }
-        self.delegate_stale(id, &Refused::Changed("a decision of the assistant that goes along"), cx);
+        self.delegate_stale(id, &changed_decision(), cx);
     }
 
     /// The yes was refused: what the person said yes to is not what stands now. Nothing is started; the preview is made again from what is true now, with the reason said on it, and a person looks again.
@@ -997,7 +1048,8 @@ impl Workspace {
         let id = OperationId::try_from(op.to_string()).ok()?;
         let task = self.delegate.stores.tasks.read().get(&id).cloned()?;
         let grants = self.delegate.stores.grants.read();
-        let preview = grants.grants().iter().find(|grant| grant.operation == id)?.shown.as_ref()?;
+        let grant = grants.grants().iter().find(|grant| grant.operation == id)?;
+        let preview = grant.shown.as_ref()?;
         let mut items = Vec::new();
         for (at, one) in preview.passages().iter().enumerate() {
             items.push(Piece { id: format!("p{at}"), kind: DelegateKind::Passage, label: one.source.clone(), text: one.text.clone(), out: false });
@@ -1017,7 +1069,7 @@ impl Workspace {
             title: preview.title().to_string(),
             statement: preview.statement().to_string(),
             items,
-            choice: carry::choice_of(preview.decisions()),
+            choice: carry::choice_of(&grant.project, preview.decisions()),
             spoken: false,
             notice: None,
         })
@@ -1041,6 +1093,7 @@ impl Workspace {
                 if made.fresh && let (Some(prior), Some(next)) = (OperationId::parse(old), OperationId::parse(&made.operation)) {
                     let _ = self.delegate.stores.tasks.change(|book, _| book.link_preview(&prior, &next));
                 }
+                self.delegate_settle(&mut extra, &made.operation);
                 self.delegate.extras.remove(old);
                 self.delegate.extras.insert(made.operation, extra);
             }
@@ -1050,6 +1103,26 @@ impl Workspace {
             }
         }
         self.delegate.forget();
+    }
+
+    /// What a person chose is held to the preview that was made from it. A choice that was made for another Project (the assistant's Projects were changed while the card stood), a note that is another
+    /// revision by now or that the keeper does not offer any more, and rules that were chosen alone and are none now, are not carried: the choice is let go of down to what the preview carries, and the
+    /// card says that it changed, so that a person looks at what is offered now and adds it again. Nothing is chosen for them and no yes of theirs is used.
+    fn delegate_settle(&self, extra: &mut Extra, operation: &str) {
+        if extra.choice.is_none() {
+            return;
+        }
+        let Ok(id) = OperationId::try_from(operation.to_string()) else { return };
+        let grants = self.delegate.stores.grants.read();
+        let Some(grant) = grants.of_operation(&id) else { return };
+        let Some(preview) = grant.shown.as_ref() else { return };
+        if carry::kept_whole(&extra.choice, preview.decisions()) {
+            return;
+        }
+        extra.choice = carry::choice_of(&grant.project, preview.decisions());
+        if extra.notice.is_none() {
+            extra.notice = Some(tr_f!("It changed since you looked, so nothing was handed over: {why}", why = refused_words(&changed_decision())));
+        }
     }
 
     /// The preview of the task `id` is said no to, and the task is taken back. Where a standing rule gave its yes to the task already (a request that was asked for in speech is previewed and waits for a
@@ -1083,8 +1156,8 @@ impl Workspace {
 
     /// A decision of the assistant was added to what goes along with this task, or taken back from it: the task is made again with it (or without), and the card stands as it did, with the new preview in
     /// the place of the old one. Only a decision that the keeper offers for this assistant in this Project can be added (a name that is not among them is ignored), none goes along unless one was added,
-    /// and the rules that apply come with any that is. A choice that would make the brief too long is not made, and says so.
-    fn delegate_note(&mut self, key: &str, id: &str, add: bool, cx: &mut Context<Self>) {
+    /// and the rules that apply come with any that is. A choice that would make the brief too long is not made, and says so. A choice is of one Project and of the revisions that were shown (`carry::Choice`).
+    fn delegate_note(&mut self, key: &str, id: &str, revision: u64, add: bool, cx: &mut Context<Self>) {
         let held = self.delegate.extras.iter().find(|(_, extra)| extra.key == key).map(|(op, extra)| (op.clone(), extra.clone()));
         let Some((op, mut extra)) = held.or_else(|| self.delegate_extra_from_records(key).map(|extra| (key.to_string(), extra))) else { return };
         let Ok(operation) = OperationId::try_from(op.clone()) else { return };
@@ -1101,8 +1174,13 @@ impl Workspace {
             }
         };
         let Some(record) = offered.iter().find(|record| record.id == id) else { return };
-        extra.choice.apply(record.kind == recall::Kind::Constraint, &record.id, add);
-        let goes = carry::carried(&offered, &extra.choice);
+        // What is added is what the person looked at: a decision that is another revision by now is not added, and the card is made again with its words as they are, to be looked at and added by a press of its own.
+        if add && record.revision != revision {
+            self.delegate_stale(&operation, &changed_decision(), cx);
+            return;
+        }
+        extra.choice.apply(&project, record.kind == recall::Kind::Constraint, &record.id, record.revision, add);
+        let goes = carry::carried(&offered, &project, &extra.choice);
         let used = extra.statement.len() + extra.items.iter().filter(|item| !item.out).map(|item| item.text.len() + item.label.len() + 64).sum::<usize>();
         if add && !carry::fits(used, &goes) {
             self.say_here(tr!("That does not fit in the brief with the rest of the task: leave something out first").to_string(), true, cx);
@@ -1142,7 +1220,12 @@ impl Workspace {
         let place = self.delegate_where(&owner);
         let doors = self.delegate_doors(window, cx);
         let (stores, run) = (self.delegate.stores.clone(), self.delegate.run.clone());
-        let work = cx.background_executor().spawn(async move { with_handoffs(&stores, &run, &*doors, |handoffs| handoffs.start(&id, &place.here())).map(|done| (id, done)) });
+        let keeper = self.assistants.keeper.clone();
+        // The decisions that the task carries are looked at once more by the door that the work is begun through (`Late`), after the guarded start has marked the yes as used and before anything is sent.
+        let work = cx.background_executor().spawn(async move {
+            let late = Late { inner: &*doors, grants: &stores.grants, keeper: &*keeper };
+            with_starter(&stores, &run, &*doors, &late, |handoffs| handoffs.start(&id, &place.here())).map(|done| (id, done))
+        });
         let op = op.to_string();
         cx.spawn_in(window, async move |this, cx| {
             let done = work.await;
@@ -1159,7 +1242,15 @@ impl Workspace {
             Ok((id, Dispatched::Started { native, .. } | Dispatched::Already { native })) => {
                 self.delegate_note_started(&id, &native, window, cx);
             }
-            Err(refused) => self.say_here(tr_f!("The work was not begun: {why}", why = refused_words(&refused)), true, cx),
+            Err(refused) => {
+                self.say_here(tr_f!("The work was not begun: {why}", why = refused_words(&refused)), true, cx);
+                // A start that was refused because a decision that goes along is not what was shown leaves a card that still shows it: it is made again with what is true now, to be looked at.
+                if let Ok(id) = OperationId::try_from(op.to_string())
+                    && let Err(kept) = self.delegate_decisions_hold(&id)
+                {
+                    self.delegate_decisions_changed(&id, kept, cx);
+                }
+            }
         }
         cx.notify();
     }

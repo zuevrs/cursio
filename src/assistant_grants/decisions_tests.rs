@@ -8,14 +8,18 @@ use super::handoffs::{Handoff, Handoffs, Offer};
 use super::packet::{Carried, Content, Left, MOST_DECISION, MOST_DECISIONS, Preview, Unfit};
 use super::record::State;
 use super::refusal::Refused;
-use super::rig::{ACCOUNT, Reply, Rig, Wants, offered, say_yes, thread_of, work};
+use super::ledger::Grants;
+use super::rig::{ACCOUNT, Agents, Reply, Rig, Wants, offered, say_yes, thread_of, work};
 use super::scope::Material;
+use crate::assistant_tasks::dispatch::Dispatched;
+use crate::assistant_tasks::limits::Limits;
 use crate::assistant_tasks::phase::Phase;
 use crate::assistant_tasks::refusal::Refused as Tasks;
-use crate::assistant_tasks::ports::{Failed, StartRequest, Starter};
+use crate::assistant_tasks::ports::{Failed, StartRequest, Started, Starter, Unmetered};
 use crate::assistant_tasks::record::Access;
 use crate::assistants::id::ProjectId;
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 fn rule(id: &str, text: &str) -> Carried {
     Carried { id: id.to_string(), revision: 1, rule: true, text: text.to_string() }
@@ -284,6 +288,59 @@ fn a_start_whose_answer_was_lost_is_not_tried_again_with_the_decisions() {
         assert!(door.start(&offer.operation, &rig.here()).is_err());
     }
     assert_eq!((rig.agents.seen().len(), rig.agents.threads()), (1, 1), "the decisions were sent once, and nothing was sent again");
+}
+
+/// A door in front of the agents, as the window puts one in front of its own: it looks at the yes as the start reaches it and refuses, for certain, while it is told to.
+struct Late<'a> {
+    inner: &'a Agents,
+    grants: &'a Grants,
+    refuse: AtomicBool,
+}
+
+impl Starter for Late<'_> {
+    fn computer(&self) -> &str {
+        self.inner.computer()
+    }
+
+    fn start(&self, request: &StartRequest<'_>) -> Result<Started, Failed> {
+        let (used, carried) = {
+            let book = self.grants.read();
+            let grant = book.of_operation(request.id).expect("the yes is there as the start is made");
+            (matches!(grant.state, State::Starting { .. }), grant.shown.as_ref().map_or(0, |preview| preview.decisions().len()))
+        };
+        assert!(used, "the guarded start has marked the yes as used when the door is reached");
+        assert_eq!(carried, 2, "and the words that were shown are still in it, to be looked at, with the ledger free to be read");
+        if self.refuse.load(Ordering::SeqCst) {
+            return Err(Failed::Nothing("a decision is not what was shown".to_string()));
+        }
+        self.inner.start(request)
+    }
+}
+
+#[test]
+fn a_door_that_refuses_as_the_start_is_made_sends_nothing_and_leaves_the_yes_for_the_next_try() {
+    let rig = Rig::new("decisions-late");
+    let late = Late { inner: &rig.agents, grants: &rig.world.grants, refuse: AtomicBool::new(true) };
+    let door = Handoffs { tasks: &rig.world.tasks, people: &rig.world.people, grants: &rig.world.grants, confinement: &rig.held, starter: &late, finder: &rig.agents, spend: &Unmetered, limits: Limits::default(), run: "run-a" };
+    let offer = offered_with(&rig, &door, "press-1", &[rule("r-1", "Never push to main."), note("n-1", "Use tabs.")]).unwrap();
+    say_yes(&rig, &door, &offer).unwrap();
+
+    let refused = door.start(&offer.operation, &rig.here()).unwrap_err();
+    assert!(matches!(refused, Refused::Task(Tasks::NotStarted(_))), "{refused}");
+    assert_eq!((rig.agents.seen().len(), rig.agents.threads()), (0, 0), "nothing reached the agent");
+    let grant = door.grant_of(&offer.operation).unwrap();
+    let kept = grant.shown.is_some();
+    assert_eq!((grant.state, kept), (State::Given, true), "the yes is not used and the words that were shown wait for the next look");
+    assert_eq!(work(&rig, &offer.operation).phase, Phase::Waiting);
+
+    // Once the door lets it through the start is made once, with the brief that was shown, and each decision is told once.
+    late.refuse.store(false, Ordering::SeqCst);
+    thread_of(door.start(&offer.operation, &rig.here()));
+    let seen = rig.agents.seen();
+    assert_eq!((seen.len(), rig.agents.threads()), (1, 1));
+    assert!(seen[0].first_message.ends_with(offer.preview.as_ref().expect("a preview to show").brief()));
+    assert!(matches!(door.start(&offer.operation, &rig.here()), Ok(Dispatched::Already { .. })), "a start again is the same start");
+    assert_eq!(rig.agents.seen().len(), 1);
 }
 
 #[test]
