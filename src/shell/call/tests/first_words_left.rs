@@ -54,7 +54,7 @@ fn kept_of(snapshot: &Snapshot) -> Option<(&str, KeptWhy)> {
 }
 
 /// The beats go on until the capture is asked for its last words, and what it says then is nothing. The instant of the beat that took it in.
-fn comes_out_empty(s: &Scene, cx: &mut TestAppContext, capture: CaptureId, from: u64) -> u64 {
+pub(super) fn comes_out_empty(s: &Scene, cx: &mut TestAppContext, capture: CaptureId, from: u64) -> u64 {
     let mut at = from;
     while at < from + 40_000 && !s.mic.borrow().stopped.contains(&capture) {
         at += 100;

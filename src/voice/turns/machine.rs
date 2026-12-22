@@ -949,8 +949,9 @@ impl Machine {
         }
         match cap.last {
             Some(text) => {
-                // Only a complete spoken turn may end this call. Editing, resending and ordinary dictation never pass through here.
-                if self.kept.is_none() && spoken_hang_up(&text) && !self.is_the_replys_own(&text, now) && !self.is_a_sentence_heard_back(&text, now) {
+                // Only a complete spoken turn may end this call. Editing, resending and ordinary dictation never pass through here. Words that wait for the person (`kept`) do not hold it back: the end
+                // hands them over the field of the Thread as the button's does (`unsent`), whereas a hang-up that was taken for a message would be sent to the agent as a prompt and leave the call on.
+                if spoken_hang_up(&text) && !self.is_the_replys_own(&text, now) && !self.is_a_sentence_heard_back(&text, now) {
                     return self.end(End::Person, fx);
                 }
                 self.cut_talk_ended(cap.id, &text, now);

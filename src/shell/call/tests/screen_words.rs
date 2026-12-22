@@ -10,10 +10,10 @@ use crate::testkit::screen::attended::{ALONE, Rig as Screen, uninstall};
 use crate::unpoisoned::Locked as _;
 
 /// The controller of a share is the host's until this is dropped, whatever the test came to.
-struct Installed;
+pub(super) struct Installed;
 
 impl Installed {
-    fn by(screen: &Screen) -> Installed {
+    pub(super) fn by(screen: &Screen) -> Installed {
         assert!(install(screen.controller.clone()).is_ok(), "no other controller was installed");
         Installed
     }
@@ -26,7 +26,7 @@ impl Drop for Installed {
 }
 
 /// What the screen control calls the Thread of `pane`.
-fn named(s: &Scene, cx: &mut TestAppContext, pane: PaneId) -> String {
+pub(super) fn named(s: &Scene, cx: &mut TestAppContext, pane: PaneId) -> String {
     s.o.shell.read_with(cx, |shell, cx| {
         let chat = shell.local().read(cx).voice_chat_to_stop(pane).expect("the pane has a Thread");
         thread_name(chat.entity_id().as_u64())

@@ -922,6 +922,7 @@ mod gear;
 mod call_mode;
 mod ended;
 mod unsent_at_end;
+mod spoken_end;
 mod quit_asks;
 mod close_asks;
 mod first_message;
