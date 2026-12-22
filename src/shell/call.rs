@@ -14,6 +14,7 @@ mod carried;
 mod ears;
 mod gear;
 mod handed;
+mod pressed;
 
 use super::*;
 use crate::call_panel::{CallChoice, CallPanelEvent, Gear, Model, What};
@@ -43,6 +44,8 @@ pub(super) struct Talk {
     seats: u64,
     /// What the screen control made of words that it heard in this conversation and the Thread has not been told of yet (`ears.rs`).
     overheard: ears::Overheard,
+    /// What the host came to for the presses that the conversation handed to it in place of the Thread, until the beat tells the conversation (`pressed.rs`).
+    presses: pressed::Presses,
     /// The person's informed yes to hearing through the online dictation of Windows. It is kept for as long as this window is, in memory only: it is written nowhere, and a new run asks again.
     online_ok: bool,
     /// The voices that are installed, once they have been asked for (`call_read_voices`): the gear of the strip chooses among them.
@@ -800,6 +803,11 @@ impl Shell {
                 break;
             }
             let Some((workspace, pane)) = self.talk.seat.as_ref().map(|seat| (seat.workspace.clone(), seat.pane)) else { return };
+            // The one order that the conversation decided is for the window's host and not for the agent goes there, once, and never to the Thread in its place (`pressed.rs`).
+            if let Some(press) = submission.press.clone() {
+                self.call_press(submission.turn, press, &workspace, pane, cx);
+                continue;
+            }
             let now = self.call_clock();
             // The Thread is asked outside an update of the window's model: it reads the model while it checks the words (where it would be started, which choice the first message has), and a
             // model that is being updated cannot be read.
@@ -942,6 +950,8 @@ impl Shell {
                 }
             }
         }
+        // What the host came to for a press that was handed to it: said once by the conversation, as the answer to what the person asked.
+        submissions.extend(self.call_presses_over(now));
         if let Some(turns) = self.talk.turns.as_mut() {
             submissions.extend(turns.tick(now));
         }

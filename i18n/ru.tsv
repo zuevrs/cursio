@@ -12747,3 +12747,6 @@ No folder is listed, so a Manager finds no project there	Папка не ука�
 `orchestration` is not a table, so a Computer cannot be listed in it	`orchestration` — не таблица, поэтому в ней нельзя перечислить компьютер
 `orchestration.computer` is not a list of tables, so a Computer cannot be listed in it	`orchestration.computer` — не список таблиц, поэтому в нём нельзя перечислить компьютер
 `orchestration` is written as dotted keys, so a Computer cannot be listed in it	`orchestration` записан ключами через точку, поэтому в нём нельзя перечислить компьютер
+# src/shell/call/pressed.rs: what a call says of the order to press a button of the window (the words of a press that was made are "Clicked {what}", above)
+Not clicked: {what}	Не нажато: {what}
+Not confirmed: {what}	Не подтверждено: {what}

@@ -234,8 +234,9 @@ fn result(answer: Value) -> Value {
 }
 
 /// A named press still goes through both calls. The window does the lookup between them,
-/// so a spoken instruction need not travel back to the model just to read a button id.
-fn named_press(attended: &Attended, host: &Host, arguments: &Value) -> Result<Value, Refused> {
+/// so a spoken instruction need not travel back to the model just to read a button id. `go_on` is asked once, after the look has found the one button and right before the press is asked for:
+/// where it says no, nothing is asked of the window and the press is refused as taken back. A call of an agent has nothing to take it back with and always goes on.
+fn named_press(attended: &Attended, host: &Host, arguments: &Value, go_on: &dyn Fn() -> bool) -> Result<Value, Refused> {
     use super::{Origin, scoped::same};
     let bad = || Refused::new("malformed", "give only op act and the exact button title in one window");
     let title = arguments["button"].as_str().ok_or_else(bad)?;
@@ -276,13 +277,30 @@ fn named_press(attended: &Attended, host: &Host, arguments: &Value) -> Result<Va
         json!({"id":button.id, "role":button.role, "name":button.name})
     };
     let act = json!({"op":"act","frame":frame,"selector":selector,"action":{"kind":"press"}});
+    // The look took its time, and whoever asked for the press may have taken it back meanwhile: this is the last place where that is still told as nothing done.
+    if !go_on() {
+        return Err(Refused::new("cancelled", "the press was taken back before it was sent: nothing was done"));
+    }
     Ok(attended.handle(&compose(host, &act)?))
+}
+
+/// The same named press for a command that the person gave in words, with no model between the words and the window: the answer of boundary v1, as the second call of the press gave it
+/// (`ok`, `reason` and `evidence`), and not wrapped as the text of a tool's result. `title` is the one button's title as the person said it and nothing else goes with it, so the call is
+/// made of the same two fields and held to the same checks as the tool's own named press (`call_with`), and `host` is what the host knows of the one lease it is for: both calls of the press are made under it, and
+/// a lease that is another by then is refused by the controller and never followed. `go_on` is asked once, right before the press is sent (`named_press`).
+pub(crate) fn press_named_with(attended: &Attended, host: &Host, title: &str, go_on: &dyn Fn() -> bool) -> Value {
+    named_press(attended, host, &json!({ "op": "act", "button": title }), go_on).unwrap_or_else(|why| reply::refusal(&why))
+}
+
+/// `press_named_with` as the program's adapter answers it.
+pub(crate) fn press_named(host: &Host, title: &str, go_on: &dyn Fn() -> bool) -> Value {
+    press_named_with(adapter(), host, title, go_on)
 }
 
 /// One call of the tool, as the given adapter answers it.
 pub(crate) fn call_with(attended: &Attended, host: &Host, arguments: &Value) -> Value {
     let answer = match compose(host, arguments) {
-        Ok(_) if arguments.get("button").is_some() => named_press(attended, host, arguments).unwrap_or_else(|why| reply::refusal(&why)),
+        Ok(_) if arguments.get("button").is_some() => named_press(attended, host, arguments, &|| true).unwrap_or_else(|why| reply::refusal(&why)),
         Ok(request) => attended.handle(&request),
         Err(refused) => reply::refusal(&refused),
     };

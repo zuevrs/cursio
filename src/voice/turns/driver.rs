@@ -21,6 +21,7 @@ use super::machine::{Effect, Input, Machine};
 use super::onset::Talking;
 use super::pace::Pace;
 use super::ports::{MicEvent, Microphone, Mute, Overhear, Routes, Speaker};
+use super::press::Press;
 use super::route::{NoRoutes, SystemRoutes};
 use super::reply::{ReplyTap, Seen};
 use super::state::{Config, Delivery, Look, Snapshot, Spoke, Submitted};
@@ -40,6 +41,9 @@ pub struct Submission {
     pub text: String,
     /// Where it goes: a turn of its own, or (only where the person asked for it of words that were kept) beside the turn that is at work.
     pub delivery: Delivery,
+    /// Set where the words are the one order to press a button of the window that the Thread was lent, and go to the host in place of the Thread: the window never hands them to the Thread, and tells what became of
+    /// the press with `Turns::pressed`. Nothing is told with `submitted` for it.
+    pub press: Option<Press>,
 }
 
 /// Why a conversation was not begun.
@@ -358,6 +362,12 @@ impl Turns {
         self.run([Input::Sent { turn, outcome }], now)
     }
 
+    /// What became of the press that a `Submission` carried (`Submission::press`), in the words that the window tells the person: said once, as the answer to what they asked, and the call listens after it. None
+    /// says nothing. What comes for a press that was given up (the window sets `Press::cancelled` too, which it is told of by the flag) is let go of.
+    pub fn pressed(&mut self, turn: TurnId, said: Option<String>, now: Instant) -> Option<Submission> {
+        self.run([Input::Pressed { turn, said }], now)
+    }
+
     /// Asks the devices what happened and lets time go on.
     pub fn tick(&mut self, now: Instant) -> Option<Submission> {
         if self.machine.is_none() {
@@ -497,14 +507,18 @@ impl Turns {
                         // Armed before the words leave, so that nothing the Thread says of them can come first.
                         self.tap.arm(turn, &text);
                         self.pace.sent(self.spoke.take(), now);
-                        out = Some(Submission { turn, text, delivery: Delivery::Turn });
+                        out = Some(Submission { turn, text, delivery: Delivery::Turn, press: None });
+                    }
+                    Effect::Press { turn, text, press } => {
+                        // Nothing goes to the Thread, so no reply is tapped for, and no turn of the pace is begun: what the host comes to is no reply of the agent.
+                        out = Some(Submission { turn, text, delivery: Delivery::Turn, press: Some(press) });
                     }
                     Effect::HandOver { turn, text, delivery, tracked } => {
                         // The reply of a message that is waited for already stays the one that is: words handed over beside its turn do not take the tap from it.
                         if tracked {
                             self.tap.arm(turn, &text);
                         }
-                        out = Some(Submission { turn, text, delivery });
+                        out = Some(Submission { turn, text, delivery, press: None });
                     }
                     Effect::Speak { id, text } => {
                         voiceless = false;

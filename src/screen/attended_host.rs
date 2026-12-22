@@ -84,6 +84,14 @@ impl AgentPort for AgentAdapter {
         mcp::name_the_yes(&mut answer, lease);
         answer
     }
+
+    fn press_named(&self, thread: &str, lease: &str, window: Option<&str>, generation: &str, title: &str, go_on: &dyn Fn() -> bool) -> Value {
+        let host = mcp::Host { thread: thread.to_string(), lease: lease.to_string(), window: window.map(str::to_string), generation: generation.to_string() };
+        match &self.own {
+            Some(own) => mcp::press_named_with(own, &host, title, go_on),
+            None => mcp::press_named(&host, title, go_on),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -99,3 +107,5 @@ mod pending_tests;
 mod refused_press_tests;
 #[cfg(test)]
 mod result_tests;
+#[cfg(test)]
+mod spoken_lease_tests;

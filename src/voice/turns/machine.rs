@@ -27,6 +27,7 @@ use super::echo;
 use super::evidence::Evidence;
 use super::ids::{Binding, CaptureId, Call, SpeechId, TurnId};
 use super::message::Message;
+use super::press::Press;
 use super::reply::Seen;
 use super::state::*;
 use super::thread::{listen_verdict, offered, verdict, verdict_by};
@@ -42,6 +43,7 @@ mod goes_on;
 use goes_on::{Sounding, is_mic_gone};
 mod held;
 use held::joined;
+mod pressing;
 
 /// What the conversation is told.
 #[derive(Clone, Debug)]
@@ -130,6 +132,11 @@ pub enum Input {
     /// The person handed the screen to the app of the share that this Thread holds, with the strip that says so up (`true`), or that is over (`false`). It is no focus and opens nothing: a conversation that
     /// stands still because the window was left (`Pause::Inactive`) reads the reply to a person who is there, once, and goes on standing still; it is cut where this ends.
     Attend(bool),
+
+    // The press that the host carries out in place of the Thread (`pressing`).
+    /// The host is done with the press that `Effect::Press` handed over for `turn`. `said` is what the window tells the person of it, in its own words: the conversation says it once as the answer
+    /// to what was asked, and listens after it. None says nothing. What comes for a press that was given up, or for another turn, is let go of and counted (`ignored`).
+    Pressed { turn: TurnId, said: Option<String> },
 }
 
 /// What the conversation asks for.
@@ -160,6 +167,9 @@ pub enum Effect {
     /// Hand these words to the Thread by `delivery`, which is a place beside the turn that is at work (`Delivery::Queue`, `Delivery::Steer`); tell the outcome with `Input::Sent`.
     /// `tracked`: the reply to it is waited for from now on, as for `Submit`; where a message of the conversation is waited for already, it is not, and the words are only handed over.
     HandOver { turn: TurnId, text: String, delivery: Delivery, tracked: bool },
+    /// Hand this press to the host in place of the Thread: nothing is sent to the Thread, no reply is waited for from it, and what the host comes to is told with `Input::Pressed`. It is handed over
+    /// once and never again, whatever comes of it; `press.cancelled` is set when the conversation gives it up.
+    Press { turn: TurnId, text: String, press: Press },
 }
 
 /// What is known of the talk that the microphone is open for.
@@ -194,6 +204,10 @@ struct Cap {
     before: String,
     /// What the levels of this talk's microphone say of a person's sound in it (`goes_on`).
     sound: Sounding,
+    /// The yes that the window was lent under when the talk was opened (`Facts::lent_under`), and whether a look since then said another (or none): an order for the window is carried out only for a
+    /// talk that was held under one yes from its first sound to its last words (`pressing`).
+    lent_from: Option<String>,
+    lent_moved: bool,
 }
 
 impl Cap {
@@ -226,6 +240,8 @@ struct Sent {
     began: bool,
     /// By when it must show as a turn, once the Thread has said that it took it.
     begin_by: Option<Instant>,
+    /// The words were handed to the host as a press and not to the Thread (`pressing`): there is no reply to wait for, only what the host comes to.
+    press: Option<Press>,
 }
 
 /// Words that were handed to the Thread beside the turn that is at work while the reply to an earlier message of the conversation is waited for: only whether the Thread took them is
@@ -565,6 +581,7 @@ impl Machine {
             Input::Sample { text } => self.sample(text, now, &mut fx),
             Input::Announce { key, text } => self.announce(key, text, now),
             Input::Attend(on) => self.attend(on, now, &mut fx),
+            Input::Pressed { turn, said } => self.pressed(turn, said, now, &mut fx),
         }
         self.settle(now, &mut fx);
         self.sync_watch(now, &mut fx);
@@ -636,6 +653,9 @@ impl Machine {
     }
 
     fn cancel(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.cancel_press() && self.phase == Phase::Waiting {
+            self.rest(now, Duration::ZERO);
+        }
         match self.phase {
             Phase::Listening | Phase::Finalizing | Phase::Pending | Phase::Editing => {
                 self.drop_capture(fx);
@@ -670,6 +690,10 @@ impl Machine {
     }
 
     fn interrupt(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        // A stop gives up the press that is waited for, and nothing of it is told or sent in its place.
+        if self.cancel_press() && self.phase == Phase::Waiting {
+            self.rest(now, Duration::ZERO);
+        }
         if self.phase == Phase::Speaking {
             // The voice that is stopped over its sentence (`sample`) is stopped for good: the reply that was put aside for it, or that came while it was said, is not read in its place. It is in
             // the Thread to be read.
@@ -718,6 +742,8 @@ impl Machine {
         if matches!(self.phase, Phase::Paused(Pause::Uncertain)) && why != Pause::Uncertain {
             return;
         }
+        // A call that stands still gives up the press that it waited for: what the host comes to is told by nobody, and nothing goes to the Thread in its place.
+        self.cancel_press();
         // A reply that is read to a person in the app that the screen was handed to is no longer read for them where the call stands still for another reason: that stop takes its place (below).
         self.read_over = None;
         // Words that were to go by themselves inside the Go that they were said in wait for the person's press from now on: a call that stands still sends nothing, whatever the client does.
@@ -817,6 +843,8 @@ impl Machine {
         if let Some(talk) = self.talk.take() {
             fx.push(Effect::Silence(talk.id));
         }
+        // The end gives up a press that was waited for, which was never tapped for and has nothing to disarm.
+        self.cancel_press();
         if self.sent.take().is_some() {
             fx.push(Effect::Disarm);
         }
@@ -920,7 +948,7 @@ impl Machine {
     fn begin_capture(&mut self, held: bool, now: Instant) -> CaptureId {
         self.captures += 1;
         let id = CaptureId::new(self.call, self.captures);
-        self.cap = Some(Cap { id, heard_without_tool: false, heard_under: None, opened: now, held, words: String::new(), words_at: now, last: None, over: false, stopped: None, grace: None, evidence: Evidence::default(), unopened: false, since: now, before: String::new(), sound: Sounding::default() });
+        self.cap = Some(Cap { id, heard_without_tool: false, heard_under: None, opened: now, held, words: String::new(), words_at: now, last: None, over: false, stopped: None, grace: None, evidence: Evidence::default(), unopened: false, since: now, before: String::new(), sound: Sounding::default(), lent_from: self.look.as_ref().and_then(|look| look.facts.lent_under.clone()), lent_moved: false });
         self.levels.clear();
         self.reopen_at = None;
         if matches!(self.notice, Some((Notice::NoSound | Notice::Faint, _))) {
@@ -980,7 +1008,8 @@ impl Machine {
                     return self.end(End::Person, fx);
                 }
                 self.cut_talk_ended(cap.id, &text, now);
-                self.commit_heard(text, cap.heard_without_tool, cap.heard_under, now, fx)
+                let window = if cap.lent_moved { None } else { cap.lent_from.clone() };
+                self.commit_heard(text, cap.heard_without_tool, cap.heard_under, window, now, fx)
             }
             None => {
                 // The recognizer ended with nothing to say, and what it had heard before is no phrase and is never sent. It is the person's still, and it is kept as text to write over by hand
@@ -1291,6 +1320,8 @@ impl Machine {
         let awaits_tool = look.facts.awaits_tool;
         self.ask_waits = look.facts.ask_waits;
         self.look = Some(look);
+        // The yes that the window is lent under now: a talk that began under another is no order for the window, and a press that went under another, or for another Thread, is given up (`pressing`).
+        self.window_moved(now);
         // Before the call's own pause is looked at: a Stop or another Go that came while the call stood still ends what would have gone by itself, as it does while the call listens.
         self.follow_the_tool_wait(now, fx);
         if matches!(self.phase, Phase::Paused(_)) {
@@ -1766,14 +1797,15 @@ impl Machine {
 
     /// Hands words that were said to the Thread, when it takes them.
     fn commit(&mut self, text: String, now: Instant, fx: &mut Vec<Effect>) {
-        self.commit_heard(text, false, None, now, fx);
+        self.commit_heard(text, false, None, None, now, fx);
     }
 
     /// `commit` for words that were said in a talk: `heard_without_tool` says that some of them were heard while the window was lent and the client of the agent had not the tool, and `heard_under` the
     /// one yes that the window was lent under all that time (`Cap::heard_under`). Such words go only inside that Go: where the client has the tool by now and the window is lent under the same yes
     /// still. After a Stop, another Go, or a talk that was heard under two yes, they are kept for the person. Where the client has not the tool yet they are kept too, and go by themselves when it
-    /// has (`follow_the_tool_wait`).
-    fn commit_heard(&mut self, text: String, heard_without_tool: bool, heard_under: Option<String>, now: Instant, fx: &mut Vec<Effect>) {
+    /// has (`follow_the_tool_wait`). `window` is the one yes that the window was lent under from the first sound of the talk to its last words, and none where it was lent under none, or under another
+    /// by the end (`Cap::lent_from`): words that are the one order to press a button go to the host only under it (`press_in`).
+    fn commit_heard(&mut self, text: String, heard_without_tool: bool, heard_under: Option<String>, window: Option<String>, now: Instant, fx: &mut Vec<Effect>) {
         self.tool_wait = None;
         // What goes is what the message hands over (`Message::to_send`): the blank lines at its ends and the blanks after its last word are taken off, and nothing inside it is changed, the
         // indentation of its first line too. The words that were said are one line already (`words`, `said`).
@@ -1827,14 +1859,23 @@ impl Machine {
             self.rest(now, Duration::ZERO);
             return;
         }
+        // The one spoken order that the host carries out and the model is not asked about (`pressing`): decided here, before anything goes and while what was kept is still known, and never undone once it has gone.
+        let press = self.press_in(&text, &look, window.as_ref(), heard_without_tool);
         self.kept = None;
         self.clear_sticky_notice();
         self.turns += 1;
         let id = TurnId::new(self.call, self.turns);
-        self.sent = Some(Sent { id, text: text.clone(), at: now, accepted: false, began: false, begin_by: None });
+        self.sent = Some(Sent { id, text: text.clone(), at: now, accepted: false, began: false, begin_by: None, press: press.clone() });
         self.held = None;
         self.phase = Phase::Sending;
-        fx.push(Effect::Submit { turn: id, text });
+        match press {
+            Some(press) => {
+                // Nothing is handed to the Thread, so nothing is waited for from it: the turn stands as taken and is over when the host says what the press came to.
+                self.took(true, now);
+                fx.push(Effect::Press { turn: id, text, press });
+            }
+            None => fx.push(Effect::Submit { turn: id, text }),
+        }
     }
 
     /// The person asked for the words that were kept to wait behind the turn that is at work, or to go into it. Nothing happens that was not offered: the verdict is asked again with
@@ -1873,7 +1914,7 @@ impl Machine {
         let id = TurnId::new(self.call, self.turns);
         let text = kept.text;
         if tracked {
-            self.sent = Some(Sent { id, text: text.clone(), at: now, accepted: false, began: false, begin_by: None });
+            self.sent = Some(Sent { id, text: text.clone(), at: now, accepted: false, began: false, begin_by: None, press: None });
             self.held = None;
             self.phase = Phase::Sending;
         } else {
@@ -2016,6 +2057,13 @@ impl Machine {
                 }
             }
             Phase::Waiting => {
+                // A press that nothing has told of for this long is not waited for for ever: the window says "not confirmed" long before (`Shell::call_presses_over`), and this is for a window that does not. The
+                // press is given up and nothing is claimed of it; the call listens again.
+                if self.press_overdue(now) {
+                    self.cancel_press();
+                    self.rest(now, Duration::ZERO);
+                    return;
+                }
                 if self.sent.as_ref().and_then(|sent| sent.begin_by).is_some_and(|by| now >= by) {
                     // Taken, and never shown as a turn: the same doubt.
                     let text = self.sent.as_ref().map(|sent| sent.text.clone()).unwrap_or_default();

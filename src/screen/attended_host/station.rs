@@ -27,7 +27,7 @@ use crate::screen::attended_ui::Controller as _;
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 /// What the window knows of a Thread that the host cannot: the agent that runs in it (the key of its card), what that agent said when it began, and whether a person is at it.
@@ -84,6 +84,8 @@ pub struct Station {
     /// For each Thread, the lease (the id of its yes) under which the client of its agent last asked for the tool's list and was given the tool (`client_listed`). A lease's id is never made again, so
     /// what is noted of one says nothing of the next.
     listed: Mutex<HashMap<String, String>>,
+    /// Whether a press for a command in words is being carried out (`spoken_press`): one at a time, and a second is refused and never queued behind it.
+    pressing: AtomicBool,
 }
 
 /// What the policy asks of the screen: the Thread that is open in front of the person, and whether the window of the lease is in front too.
@@ -118,6 +120,7 @@ impl Station {
             stops: AtomicU64::new(0),
             talks: Mutex::new(None),
             listed: Mutex::new(HashMap::new()),
+            pressing: AtomicBool::new(false),
         })
     }
 
@@ -579,12 +582,17 @@ pub fn start() -> Option<Arc<Station>> {
     Some(APP.get_or_init(|| station).clone())
 }
 
+mod spoken_press;
+pub use spoken_press::voice_press;
+
 #[cfg(test)]
 pub(in crate::screen::attended_host) mod tests;
 #[cfg(test)]
 pub(crate) mod isolated;
 #[cfg(test)]
 mod isolated_tests;
+#[cfg(test)]
+mod spoken_press_tests;
 #[cfg(test)]
 mod access_tests;
 #[cfg(all(test, target_os = "macos"))]

@@ -25,7 +25,8 @@
 //! - the place of the window of a lease that the tick finds other than it was last seen, whoever moved it, goes the same way (`on_window_moved`, `window_place_of`): the strip takes off what it drew for the place
 //!   the window had and leaves what was drawn for the place it has, and the pause, the question and the lease are not touched;
 //! - a Thread's tool is offered only where the Thread is bound and the lease's own facts are put into every call (`call`): the agent says what to do and never which
-//!   Thread, lease, window or generation it is.
+//!   Thread, lease, window or generation it is; a command that the person gave in words for one named button is pressed under the one yes that it was heard under and under no other
+//!   (`press_named`), the same way an agent's named press is, and is refused where that yes is not the one that stands.
 //!
 //! Some of these wait for a request that is being served on the platform (`share_chosen`, `take_back`, `thread_ended`, `go_on`, and `poll` when it ends or holds a lease): a host calls
 //! them off its interface thread.
@@ -235,6 +236,13 @@ pub trait AgentPort: Send + Sync {
 
     /// One call of the tool, with what the host knows of the lease (the window is none for a display) and what the agent said.
     fn call(&self, thread: &str, lease: &str, window: Option<&str>, generation: &str, arguments: &Value) -> Value;
+
+    /// The press of the one button that `title` names, for a person's command in words, asked as the tool's own named press is asked (`call` with the title alone) and answered as one answer of the
+    /// boundary, with what the host knows of the lease, which both of its calls are made under. `go_on` is asked once, after the window was looked at and right before the press is asked for: where it
+    /// says no, nothing is sent. An adapter that has no such press refuses, and so does a stand-in that was not given one.
+    fn press_named(&self, _thread: &str, _lease: &str, _window: Option<&str>, _generation: &str, _title: &str, _go_on: &dyn Fn() -> bool) -> Value {
+        denied(Code::NotConnected, "this agent's tool has no press for a spoken command")
+    }
 }
 
 /// The one assembly of the app, once the host has opened it: the code that carries a Thread's tool in and the window's buttons find it here, with no handle of their own.
@@ -848,6 +856,28 @@ impl Live {
         let window = (facts.scope == Scope::Window).then_some(facts.window.as_str());
         self.agent.call(thread, &facts.id, window, &facts.generation, arguments)
     }
+
+    /// One press of the button that `title` names, for a command that the person gave in words, under the yes `lease` and under no other: the yes that the Thread holds now is read once, and where it is
+    /// not that one, is held back, is not of a window or is not for work, nothing is asked. What is read is what both calls of the press are made under, so a yes that is another by the time the press is
+    /// asked for is refused by the controller and not followed to the new one. It is no call of an agent: nothing it says is in it but the title, and the checks are those of the agent's named press.
+    pub fn press_named(&self, thread: &str, lease: &str, title: &str, go_on: &dyn Fn() -> bool) -> Value {
+        if !self.offers(thread) {
+            return denied(Code::NotConnected, "window control is not offered to this Thread");
+        }
+        let Some(facts) = self.controller.lease_facts(thread) else {
+            return denied(Code::NoLease, "no window is lent to this Thread");
+        };
+        if facts.id != lease {
+            return denied(Code::WrongLease, "that is not the yes that this Thread is lent under now");
+        }
+        if facts.scope != Scope::Window || facts.authority != Authority::Do {
+            return denied(Code::ViewOnly, "what is lent to this Thread is for looking at, and a window is the only thing that is worked");
+        }
+        if facts.paused {
+            return denied(Code::Paused, "the window is held back");
+        }
+        self.agent.press_named(thread, &facts.id, Some(facts.window.as_str()), &facts.generation, title, go_on)
+    }
 }
 
 /// What a call of an assembly that was closed is told.
@@ -857,8 +887,13 @@ fn switched_off() -> Refusal {
 
 /// A call of the tool that was not made: the answer is the one a refused call has.
 fn refused(code: Code, reason: &str) -> Value {
-    let answer = json!({ "ok": false, "reason": reason, "evidence": { "code": code.word() } });
+    let answer = denied(code, reason);
     json!({ "content": [{ "type": "text", "text": answer.to_string() }], "isError": true })
+}
+
+/// The answer of the boundary to a request that was not made, before it is the text of a tool's result: what a press for a command in words is answered with where it was not asked of the window.
+fn denied(code: Code, reason: &str) -> Value {
+    json!({ "ok": false, "reason": reason, "evidence": { "code": code.word() } })
 }
 
 /// Whether the app that a window belongs to now is the one that the person saw it belong to: the names are read as a person reads them (its blanks single, any case). A list that gave no app

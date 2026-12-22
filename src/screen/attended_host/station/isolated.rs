@@ -112,9 +112,14 @@ pub(crate) struct Isolated {
 impl Isolated {
     /// A station with nothing open. `pane` is the pane that the Thread of the test runs in, as the window tells it.
     pub(crate) fn new(pane: u32) -> Isolated {
+        Isolated::over(pane, Machine::new())
+    }
+
+    /// The same over a platform of the test's own, which a test makes to show the window as it needs it (`Machine::over`).
+    pub(crate) fn over(pane: u32, machine: Machine) -> Isolated {
         let alone = ALONE.locked();
         uninstall();
-        let machine = Arc::new(Machine::new());
+        let machine = Arc::new(machine);
         let strip = Arc::new(Own(Mutex::new(ui::Ui::new())));
         let queue: Queue = Arc::new(Mutex::new(Vec::new()));
         let run: Runner = {
@@ -152,8 +157,13 @@ impl Isolated {
 
     /// The window tells the station that the agent in `thread` is `agent` (the key of its card): where that is not the agent it was, what was lent to the Thread ends with its task.
     pub(crate) fn agent_is(&self, thread: &str, agent: &str) {
-        self.station.thread_began(thread, ThreadFacts { agent: agent.to_string(), initialize: initialize(), a_person_is_at_it: true, pane: Some(self.pane) });
+        self.agent_is_told_but_not_settled(thread, agent);
         self.settle();
+    }
+
+    /// The same, before the end that it posts has run: what the window says of the Thread is the new agent's already, and the task of the agent that went is still open.
+    pub(crate) fn agent_is_told_but_not_settled(&self, thread: &str, agent: &str) {
+        self.station.thread_began(thread, ThreadFacts { agent: agent.to_string(), initialize: initialize(), a_person_is_at_it: true, pane: Some(self.pane) });
     }
 
     /// The person chooses a window in the Thread's strip, the card names Claude, and they press Share: a look at the window, and a new yes of the person.

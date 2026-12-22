@@ -1,0 +1,294 @@
+//! The one spoken order to press a button of a window that the Thread was lent (`Press button <name>`, `Нажми кнопку <name>`): where it goes to the host in place of the Thread and where it is the Thread's as
+//! before, what the call says of what the host came to and that it listens again, and that a press which was given up, or which nothing tells of, is never told or sent in its place. The order of it is run
+//! on the machine alone (`Bench`), and once through the driver (`Rig`). What the host does with a press is not here: it is the screen's, and a stand-in for it is in the window's tests.
+
+use super::fixtures::*;
+use super::super::*;
+use crate::speech::Heard;
+use std::sync::atomic::Ordering;
+
+/// The mark of the yes that the window is lent to the Thread under, as the look of the Thread tells it.
+const MARK: &str = "lease-1";
+
+/// A Thread whose window is lent under the yes of `mark`, and the client of its agent has the tool.
+fn lent(mark: &str) -> Look {
+    look_with(Agent::Claude, Facts { lent_under: Some(mark.into()), ..Facts::open() })
+}
+
+/// A hands-free call that listens from 0, in a Thread that `look` says.
+fn call_in(look: Look) -> Bench {
+    let mut b = Bench::new(hands_free_config());
+    b.at(0, Input::Look(look));
+    b.at(0, Input::Listen);
+    b
+}
+
+/// A hands-free call that listens from 0, in a Thread whose window is lent under `MARK`.
+fn call() -> Bench {
+    call_in(lent(MARK))
+}
+
+/// The person says `last` to a call that listens from 0, with the pause that ends it: what the last step asked for, which is what the call does with the words.
+fn says(b: &mut Bench, last: &str) -> Vec<Effect> {
+    let capture = b.id();
+    b.at(500, words(capture, last.trim_end_matches('.')));
+    b.at(1700, Input::Tick);
+    b.at(3700, Input::Tick);
+    b.at(3800, said(capture, last))
+}
+
+/// The one press that these effects hand to the host, with its turn.
+fn the_press(fx: &[Effect]) -> (TurnId, Press) {
+    let found: Vec<(TurnId, Press)> = fx
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Press { turn, press, .. } => Some((*turn, press.clone())),
+            _ => None,
+        })
+        .collect();
+    match &found[..] {
+        [one] => one.clone(),
+        _ => panic!("one press was to go to the host: {fx:?}"),
+    }
+}
+
+/// Whether any of these effects hands words to the Thread, in any of the ways there are.
+fn goes_to_the_thread(fx: &[Effect]) -> bool {
+    fx.iter().any(|effect| matches!(effect, Effect::Submit { .. } | Effect::HandOver { .. }))
+}
+
+/// What these effects ask the voice to say.
+fn voiced(fx: &[Effect]) -> Vec<String> {
+    fx.iter()
+        .filter_map(|effect| match effect {
+            Effect::Speak { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_one_exact_order_to_press_a_button_goes_to_the_host_and_never_to_the_thread() {
+    for (order, title) in [
+        ("Press button Save.", "Save"),
+        ("press button Save", "Save"),
+        ("Press button Send message!", "Send message"),
+        ("Нажми кнопку Сохранить.", "Сохранить"),
+        ("нажми кнопку Отправить", "Отправить"),
+    ] {
+        let mut b = call();
+        let fx = says(&mut b, order);
+        let (_, press) = the_press(&fx);
+        assert_eq!(press.title, title, "{order}");
+        assert_eq!(press.mark, MARK, "{order}: the host is told the yes that the window was lent under");
+        assert!(!press.cancelled.load(Ordering::SeqCst), "{order}: it is not given up");
+        assert!(!goes_to_the_thread(&fx) && b.submitted().is_empty(), "{order}: nothing goes to the Thread: {fx:?}");
+        assert_eq!(b.phase(), Phase::Waiting, "{order}: the call waits for what the host comes to, and listens to nothing");
+    }
+}
+
+#[test]
+fn an_order_that_is_not_exactly_that_goes_to_the_thread_as_it_always_did() {
+    for order in [
+        "Press button Save and then run the tests.",
+        "Don't press button Save.",
+        "Please press button Save.",
+        "Press button Save twice.",
+        "Press button Save, then close.",
+        "Press the button Save.",
+        "Press button.",
+        "Click Save.",
+        "Нажми кнопку Сохранить и закрой окно.",
+        "Не нажимай кнопку Сохранить.",
+    ] {
+        let mut b = call();
+        let fx = says(&mut b, order);
+        assert!(fx.iter().any(|effect| matches!(effect, Effect::Submit { .. })), "{order}: it is a message of the person, with the whole conversation behind it: {fx:?}");
+        assert!(!b.log.iter().any(|effect| matches!(effect, Effect::Press { .. })), "{order}: nothing is handed to the host");
+    }
+}
+
+#[test]
+fn the_order_goes_to_the_host_only_for_a_hands_free_talk_that_was_held_under_the_one_yes_of_a_lent_window() {
+    // Pressing the key to talk is no hands-free talk.
+    let mut b = Bench::new(Config::default());
+    b.at(0, Input::Look(lent(MARK)));
+    b.at(0, down());
+    let capture = b.id();
+    b.at(200, words(capture, "Press button Save"));
+    b.at(900, Input::KeyUp);
+    let fx = b.at(1000, said(capture, "Press button Save."));
+    assert!(fx.iter().any(|effect| matches!(effect, Effect::Submit { .. })), "push to talk: {fx:?}");
+    assert!(!b.log.iter().any(|effect| matches!(effect, Effect::Press { .. })), "push to talk: {:?}", b.log);
+
+    // A window that is not lent has nothing to press.
+    let mut b = call_in(open_look(Agent::Claude));
+    let fx = says(&mut b, "Press button Save.");
+    assert!(fx.iter().any(|effect| matches!(effect, Effect::Submit { .. })), "not lent: {fx:?}");
+
+    // A yes that changed while the person spoke, or that was taken back, is no yes that the talk was held under: what is said is the Thread's.
+    for (why, then) in [("another yes", lent("lease-2")), ("no yes", open_look(Agent::Claude))] {
+        let mut b = call();
+        let capture = b.id();
+        b.at(500, words(capture, "Press button Save"));
+        b.at(900, Input::Look(then));
+        b.at(1700, Input::Tick);
+        b.at(3700, Input::Tick);
+        let fx = b.at(3800, said(capture, "Press button Save."));
+        assert!(!b.log.iter().any(|effect| matches!(effect, Effect::Press { .. })), "{why}: {fx:?}");
+    }
+}
+
+#[test]
+fn what_the_host_comes_to_is_said_once_as_the_answer_and_the_call_listens_again() {
+    let mut b = call();
+    let (turn, _) = the_press(&says(&mut b, "Press button Save."));
+    let fx = b.at(4100, Input::Pressed { turn, said: Some("Clicked Save".into()) });
+    assert_eq!(voiced(&fx), ["Clicked Save"], "{fx:?}");
+    let id = fx.iter().find_map(|effect| if let Effect::Speak { id, .. } = effect { Some(*id) } else { None }).expect("it is said");
+    assert_eq!(b.phase(), Phase::Speaking);
+    assert_eq!(b.snap(4100).saying.as_deref(), Some("Clicked Save"), "the strip shows what was said");
+
+    // The same news again, or news for a turn that is not the one waited for, says nothing.
+    assert!(voiced(&b.at(4200, Input::Pressed { turn, said: Some("Clicked Save".into()) })).is_empty());
+
+    // The microphone stays shut over the voice and opens again after it, as after any answer.
+    assert!(!b.snap(5000).listening);
+    assert!(b.at(6000, Input::Spoke { speech: id, how: Spoke::Finished }).is_empty());
+    assert_eq!(b.phase(), Phase::Idle);
+    assert!(b.at(6500, Input::Tick).is_empty(), "the room still rings with the voice");
+    assert!(matches!(&b.at(6700, Input::Tick)[..], [Effect::Open { .. }]));
+    assert!(b.submitted().is_empty() && !goes_to_the_thread(&b.log), "nothing went to the Thread, before or after");
+}
+
+#[test]
+fn a_press_that_could_not_be_made_is_told_as_the_window_words_it_and_is_never_sent_again() {
+    for told in ["Not clicked: Save", "Not confirmed: Save"] {
+        let mut b = call();
+        let (turn, press) = the_press(&says(&mut b, "Press button Save."));
+        let fx = b.at(4100, Input::Pressed { turn, said: Some(told.into()) });
+        assert_eq!(voiced(&fx), [told], "what the window says is what is said, all of it");
+        assert!(!press.cancelled.load(Ordering::SeqCst));
+        // Whatever the host said, and however long it goes on, nothing is handed over again, to the host or to the Thread.
+        let before = b.log.len();
+        for ms in (5000..60_000).step_by(1000) {
+            b.at(ms, Input::Tick);
+        }
+        assert!(!b.log[before..].iter().any(|effect| matches!(effect, Effect::Press { .. }) || goes_to_the_thread(std::slice::from_ref(effect))), "{told}: {:?}", &b.log[before..]);
+    }
+}
+
+#[test]
+fn a_host_that_tells_nothing_says_nothing_and_the_call_listens_again() {
+    let mut b = call();
+    let (turn, _) = the_press(&says(&mut b, "Press button Save."));
+    let fx = b.at(4100, Input::Pressed { turn, said: None });
+    assert!(voiced(&fx).is_empty(), "{fx:?}");
+    b.at(4200, Input::Tick);
+    assert_eq!(b.log.iter().filter(|effect| matches!(effect, Effect::Open { .. })).count(), 2, "the microphone was opened again: {:?}", b.log);
+}
+
+#[test]
+fn a_press_that_is_given_up_is_given_up_to_the_host_and_what_comes_of_it_is_told_by_nobody() {
+    let ends: [(&str, fn(&mut Bench)); 8] = [
+        ("the voice is stopped", |b| {
+            b.at(4000, Input::Interrupt);
+        }),
+        ("the key is pressed", |b| {
+            b.at(4000, Input::Cancel);
+        }),
+        ("the person pauses", |b| {
+            b.at(4000, Input::Pause);
+        }),
+        ("the window is left", |b| {
+            b.at(4000, Input::Focus(false));
+        }),
+        ("the call ends", |b| {
+            b.at(4000, Input::End);
+        }),
+        ("the window shows another Thread", |b| {
+            let other = Binding { thread: 8, ..binding(Agent::Claude) };
+            b.at(4000, Input::Look(Look { binding: Some(other), facts: Facts { lent_under: Some(MARK.into()), ..Facts::open() } }));
+        }),
+        ("the window is lent under another yes", |b| {
+            b.at(4000, Input::Look(lent("lease-2")));
+        }),
+        ("the window is taken back", |b| {
+            b.at(4000, Input::Look(open_look(Agent::Claude)));
+        }),
+    ];
+    for (why, end) in ends {
+        let mut b = call();
+        let (turn, press) = the_press(&says(&mut b, "Press button Save."));
+        end(&mut b);
+        assert!(press.cancelled.load(Ordering::SeqCst), "{why}: the host is told that the press is given up");
+        let fx = b.at(4500, Input::Pressed { turn, said: Some("Clicked Save".into()) });
+        assert!(voiced(&fx).is_empty(), "{why}: what comes of it is told by nobody: {fx:?}");
+        assert!(!b.log.iter().any(|effect| matches!(effect, Effect::Speak { .. }) || goes_to_the_thread(std::slice::from_ref(effect))), "{why}: nothing was said or sent in its place: {:?}", b.log);
+    }
+}
+
+#[test]
+fn a_press_that_nothing_tells_of_is_given_up_in_the_end_without_a_word_and_the_call_listens_again() {
+    let mut b = call();
+    let (turn, press) = the_press(&says(&mut b, "Press button Save."));
+    for ms in (5000..=30_000).step_by(5000) {
+        let fx = b.at(ms, Input::Tick);
+        assert!(voiced(&fx).is_empty() && !press.cancelled.load(Ordering::SeqCst), "{ms}: it is waited for, and nothing is claimed of it: {fx:?}");
+    }
+    assert_eq!(b.phase(), Phase::Waiting);
+    b.at(34_000, Input::Tick);
+    assert!(press.cancelled.load(Ordering::SeqCst), "it is given up");
+    assert_ne!(b.phase(), Phase::Waiting, "the call does not wait for ever");
+    let fx = b.at(34_100, Input::Pressed { turn, said: Some("Clicked Save".into()) });
+    assert!(voiced(&fx).is_empty(), "what comes after that is let go of: {fx:?}");
+    assert!(!goes_to_the_thread(&b.log));
+}
+
+// ---- the driver ---------------------------------------------------------------------------------------------------------------------------
+
+/// A phrase said to a call that listens, from the moment `from` that its microphone was opened: the words as they come, the pause that ends it, and the last words of the recognizer, which are what goes.
+fn phrase(rig: &mut Rig, from: u64, words: &str, last: &str) -> Submission {
+    assert!(rig.hear(from + 500, Heard::Words(words.into())).is_none());
+    assert!(rig.turns.tick(rig.at(from + 1700)).is_none(), "the pause that ends it has begun, and nothing has gone");
+    assert!(rig.turns.tick(rig.at(from + 3700)).is_none(), "its grace has run out, and nothing goes before the last words come");
+    rig.hear(from + 3800, Heard::Said(last.into())).expect("the order goes after its pause")
+}
+
+#[test]
+fn the_driver_hands_the_order_over_as_a_press_and_says_what_the_host_came_to() {
+    let mut rig = Rig::new(Agent::Claude, hands_free_config());
+    rig.facts.lent_under = Some(MARK.into());
+    assert!(rig.turns.observe(rig.look(), rig.at(0)).is_none());
+    assert!(rig.turns.listen(rig.at(0)).is_none());
+    assert_eq!(rig.mic.borrow().opened.len(), 1);
+
+    let order = phrase(&mut rig, 0, "press button save", "Press button Save.");
+    let press = order.press.clone().expect("the order is for the host and not for the Thread");
+    assert_eq!((press.title.as_str(), press.mark.as_str()), ("Save", MARK));
+    assert_eq!(order.delivery, Delivery::Turn);
+    assert_eq!(rig.snap(3800).phase, Phase::Waiting);
+    assert!(rig.voice.borrow().said.is_empty(), "nothing is said before the host has come to something");
+
+    // What the host comes to is said once, and the call listens again after it.
+    assert!(rig.turns.pressed(order.turn, Some("Clicked Save".into()), rig.at(4000)).is_none());
+    let said: Vec<String> = rig.voice.borrow().said.iter().map(|(_, text, _)| text.clone()).collect();
+    assert_eq!(said, ["Clicked Save"]);
+    assert!(rig.turns.pressed(order.turn, Some("Clicked Save".into()), rig.at(4100)).is_none());
+    assert_eq!(rig.voice.borrow().said.len(), 1, "it is said once");
+    rig.voice_done(6000, Spoke::Finished);
+    assert!(rig.turns.tick(rig.at(6800)).is_none());
+    assert_eq!(rig.mic.borrow().opened.len(), 2);
+    assert_eq!(rig.snap(6800).phase, Phase::Listening);
+}
+
+#[test]
+fn the_driver_hands_over_what_is_no_press_to_the_thread_as_before() {
+    let mut rig = Rig::new(Agent::Claude, hands_free_config());
+    rig.facts.lent_under = Some(MARK.into());
+    assert!(rig.turns.observe(rig.look(), rig.at(0)).is_none());
+    assert!(rig.turns.listen(rig.at(0)).is_none());
+    let message = phrase(&mut rig, 0, "press button save and close it", "Press button Save and close it.");
+    assert!(message.press.is_none(), "a compound order is the Thread's");
+    assert_eq!(message.text, "Press button Save and close it.");
+}
