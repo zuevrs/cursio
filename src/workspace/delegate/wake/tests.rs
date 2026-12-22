@@ -10,6 +10,7 @@ use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::testkit::assistants::{of_project, place, seat, store_at};
 use crate::workspace::assistants_tests::tie;
 
+mod changed;
 mod made;
 mod removed;
 

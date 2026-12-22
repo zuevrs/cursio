@@ -49,6 +49,8 @@ pub mod store;
 pub mod watch;
 
 #[cfg(test)]
+mod changed_tests;
+#[cfg(test)]
 mod claim_tests;
 #[cfg(test)]
 mod create_tests;

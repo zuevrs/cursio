@@ -12,7 +12,9 @@
 //!    news item heard a moment ago and an event that is outside the project end here, with nothing written and nothing woken;
 //! 3. what the trigger would run as is asked, and compared with what it was switched on for; a change pauses it;
 //! 4. the place is claimed in the file, whole or not at all (`claim`): limits, duplicates and the run that is not over are decided there, under the file's turn;
-//! 5. only then is the run handed out, as a task, through the door (`door`), and what came of it is written (`landing`).
+//! 5. only then, after what the trigger would run as is asked once more (the assistant can be changed while the place is taken, which the trigger's own revision does not say), is the run handed out,
+//!    as a task, through the door (`door`), and what came of it is written (`landing`). The door holds the task it writes to what the trigger was switched on for, so that a change between the last look
+//!    and the writing of the task is refused too, and the task is taken back.
 //!
 //! What the driver remembers in memory only is what must not outlive the program: when a file was last looked at, which content was seen, how long a run was seen going while the computer was awake,
 //! which claims this program is starting now. Everything else is in the file, so that a restart changes nothing.
@@ -25,7 +27,7 @@ use super::limits::{Active, Caps, Held};
 use super::make::zone_of;
 use super::notice::Notice;
 use super::preview::Preview;
-use super::record::{Cause, Pause, Quota, Spent, Stage, State, Trigger, TriggerId, press_of};
+use super::record::{Cause, Pause, Quota, Spent, Stage, Stand, State, Trigger, TriggerId, press_of};
 use super::settle::{Update, Watched, follow};
 use super::status::{Looked, Status};
 use super::store::Triggers;
@@ -407,11 +409,12 @@ impl<'a> Driver<'a> {
             Ok(stand) => stand,
             Err(barred) => return self.refuse(&want, barred, now),
         };
-        if !want.cause.by_hand()
-            && let Some(approved) = &one.approved
+        // What a person asks for is their own act, as things are now: only a run that comes by itself is held to what the trigger was switched on for.
+        let held_to = one.approved.as_ref().filter(|_| !want.cause.by_hand());
+        if let Some(approved) = held_to
             && let Some(what) = approved.differs(&stand)
         {
-            return self.refuse(&want, Barred::Changed(format!("{what} is not what it was switched on for")), now);
+            return self.refuse(&want, Barred::not_switched_on_for(what), now);
         }
         want.active = self.active(one);
         let decision = match self.triggers.change(|book| book.decide(&want, &self.caps, now)) {
@@ -419,7 +422,7 @@ impl<'a> Driver<'a> {
             Err(fault) => return Woke::Trouble(one_line(&fault.to_string())),
         };
         match decision {
-            Decision::Go(granted) => self.start(one, &granted, line, now),
+            Decision::Go(granted) => self.start(one, &granted, line, held_to, now),
             Decision::Duplicate => Woke::Duplicate,
             Decision::Held(held) => Woke::Held(held),
             Decision::Quiet(why) => Woke::Quiet(why),
@@ -446,13 +449,28 @@ impl<'a> Driver<'a> {
         Woke::Refused { n: None, barred }
     }
 
+    /// Asks again, now that the place is taken and before anything is handed out, whether what the trigger would run as is still what it was switched on for (`held_to`; none for a run that a person
+    /// asked for). The trigger cannot have been changed since the wake was read (`Want::seen`), but the assistant can: a person who gives it another agent or model, puts it away or takes its Project
+    /// back in this moment has not said yes to a run as that one, and the door would take it as it is then. What is refused here is written on the claim, as every refusal of a launch is. This look
+    /// spares a task that would be written and taken back; it is not what binds the run: the door holds the task it writes to the same stand (`Shot::held_to`), a look that cannot be changed in between.
+    fn unchanged(&self, one: &Trigger, held_to: Option<&Stand>) -> Option<Barred> {
+        let approved = held_to?;
+        match self.door.stand(one) {
+            Ok(stand) => approved.differs(&stand).map(Barred::not_switched_on_for),
+            Err(barred) => Some(barred),
+        }
+    }
+
     /// Hands the run out, outside the file, and writes what came of it.
-    fn start(&self, one: &Trigger, granted: &Granted, line: Option<&str>, now: i64) -> Woke {
+    fn start(&self, one: &Trigger, granted: &Granted, line: Option<&str>, held_to: Option<&Stand>, now: i64) -> Woke {
         let n = granted.n;
         let key = (one.id.clone(), n);
         let packet = packet_of(one, line);
         self.lock().launching.insert(key.clone());
-        let launched = self.door.launch(one, &Shot { run: n, packet: &packet });
+        let launched = match self.unchanged(one, held_to) {
+            Some(barred) => Launched::Refused(barred),
+            None => self.door.launch(one, &Shot { run: n, packet: &packet, held_to }),
+        };
         let written = self.triggers.change(|book| book.landed(&one.id, n, &launched, now));
         self.lock().launching.remove(&key);
         if let Err(fault) = written {

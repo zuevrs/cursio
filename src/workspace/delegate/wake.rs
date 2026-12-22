@@ -9,22 +9,24 @@
 //!
 //! THE CLOCK. While a trigger is on, the window steps the `Driver` every few seconds (`Workspace::keep_triggers_stepped`): a time that came due, or files that changed and stayed as they are for
 //! the time the trigger waits, wake it, once for each change, and files that did not change wake nothing. A step is made on a worker (a look at the files of a Project may take seconds) over the
-//! same doors as a try, so what wakes a trigger is offered as a try is, and the window is told which of the runs it wrote down. Nothing is stepped where no trigger is on.
+//! same doors as a try, so what wakes a trigger is offered as a try is, and the window is told which of the runs it wrote down. Nothing is stepped where no trigger is on. A run that comes by itself is
+//! held to what its trigger was switched on for (`Shot::held_to`) at the task that the offer wrote: an offer for another assistant than that is taken back, and no run is told for it.
 //!
 //! WHAT IT NEVER DOES is give a yes or make a rule, or begin a Thread but for a run that a rule of a person's own already said yes to (the rule is made apart, on the card of the agents, by a
-//! press): the window begins that one itself, as it does for an unspoken request (`delegate_propose`), and every other run waits for the press of its card. What is written is what the `Driver`
-//! writes of the triggers (the receipt of a wake, and how it stands once its task moved) and the offer that every handoff writes.
+//! press): the window begins that one itself, as it does for an unspoken request (`delegate_propose`), once it has asked whether the trigger is still on for what the run was written for (`Clock::held`),
+//! and every other run waits for the press of its card. What is written is what the `Driver` writes of the triggers (the receipt of a wake, and how it stands once its task moved) and the offer that
+//! every handoff writes.
 
 use super::super::assistant_notes_background::{Ask, Do, Wake, Wakes, name_of};
 use super::*;
 use crate::assistant_memory::history::Row;
 use crate::assistant_tasks::record::Operation;
-use crate::assistant_triggers::door::{Barred, Door, Launched, Shot, TaskDoor, land};
+use crate::assistant_triggers::door::{Barred, Door, Launched, Shot, TaskDoor, drifted, land};
 use crate::assistant_triggers::driver::{Driver, Meter, Remembered, Woke};
 use crate::assistant_triggers::event::Source;
 use crate::assistant_triggers::limits::{Caps, Held};
 use crate::assistant_triggers::make::Make;
-use crate::assistant_triggers::record::{Cause, Quota, Spent, Stand, Trigger, TriggerId};
+use crate::assistant_triggers::record::{Cause, Quota, Spent, Stand, Trigger, TriggerId, press_of};
 use crate::assistant_triggers::store::Triggers;
 use crate::assistant_triggers::watch::Disk;
 use crate::assistant_triggers::{Fault as WakeFault, history, one_line};
@@ -97,6 +99,8 @@ pub(in crate::workspace) struct Clock {
 
 /// A run that a step wrote down as waiting for a yes, as the window is told of it.
 pub(in crate::workspace) struct Fresh {
+    /// The trigger that the run is of.
+    trigger: TriggerId,
     /// The task of the run.
     operation: String,
     /// Whether a rule that a person made gave the yes already: the window begins that run itself, and any other waits for the press of its card.
@@ -125,6 +129,24 @@ impl Clock {
         *lock(&self.kept) = Some(driver.into_remembered());
         let fresh = std::mem::take(&mut *lock(&door.fresh));
         fresh
+    }
+
+    /// Whether a run that a rule of a person's gave its yes to may be begun now. The yes was given when the run was offered, which is a step ago: the trigger has to be on still, and for what the run was
+    /// written for. A person who paused it or switched it off since, or put it back for another agent, model, account or folder, has not said yes to this run, so it is not begun: its offer is taken back,
+    /// and the use of the rule that it took goes back to the rule. A run whose trigger or task cannot be read is not begun either.
+    pub(in crate::workspace) fn held(&self, run: &Fresh) -> bool {
+        let Ok(operation) = OperationId::try_from(run.operation.clone()) else { return false };
+        let approved = self.triggers.read().get(&run.trigger).filter(|one| one.is_enabled()).and_then(|one| one.approved.clone());
+        let held = match (approved, self.stores.tasks.read().get(&operation)) {
+            (Some(approved), Some(task)) => drifted(task, &approved).is_none(),
+            _ => false,
+        };
+        if !held {
+            with_handoffs(&self.stores, &self.run, &Idle, |handoffs| {
+                let _ = handoffs.take_back(&operation);
+            });
+        }
+        held
     }
 }
 
@@ -249,7 +271,7 @@ impl Workspace {
     }
 
     /// A step is over. The runs that it wrote down are on the card of the Thread that made the trigger at once (and in the list of the card of background work, where that is open), and a run that a
-    /// rule of a person's own gave its yes to is begun, once, as any request that nobody spoke is. Every other run waits for the press of its card.
+    /// rule of a person's own gave its yes to is begun, once, as any request that nobody spoke is, while its trigger is on for it (`Clock::held`). Every other run waits for the press of its card.
     fn triggers_stepped(&mut self, fresh: Vec<Fresh>, window: &mut Window, cx: &mut Context<Self>) {
         self.assistants.notes.in_step = false;
         if fresh.is_empty() {
@@ -257,8 +279,12 @@ impl Workspace {
         }
         self.delegate.forget();
         self.notes_reload();
+        // The yes of the rule was given at the offer, and what a person did to the trigger since is looked at once more right before the begin: a run is begun only while its trigger is on for what it was written for.
+        let clock = self.assistants.notes.wake.clock();
         for run in fresh.iter().filter(|run| run.by_rule) {
-            self.delegate_begin(&run.operation, window, cx);
+            if clock.as_ref().is_some_and(|clock| clock.held(run)) {
+                self.delegate_begin(&run.operation, window, cx);
+            }
         }
         cx.notify();
     }
@@ -361,12 +387,49 @@ impl Door for OfferDoor<'_> {
         match with_handoffs(self.stores, self.run, &Idle, |handoffs| handoffs.offer(&ask, &self.wheres.here(&trigger.assistant))) {
             // Where a rule of the person's covers it the yes is given already, and what begins it is said to the window, not done here.
             Ok(offer) => {
+                // The offer was written for the assistant as it was at that moment, and the yes of a rule, or of a person, is bound to that task: it is the task that is held to what the trigger was
+                // switched on for, and not a look a moment before. A task that is for another is taken back, and no run is told to the window for it.
+                if let Some(barred) = self.not_as_switched_on(&offer.operation, shot) {
+                    self.take_back(&offer.operation);
+                    return Launched::Refused(barred);
+                }
                 if offer.fresh {
-                    lock(&self.fresh).push(Fresh { operation: offer.operation.to_string(), by_rule: offer.by_rule.is_some() });
+                    lock(&self.fresh).push(Fresh { trigger: trigger.id.clone(), operation: offer.operation.to_string(), by_rule: offer.by_rule.is_some() });
                 }
                 Launched::Waiting { task: offer.operation, why: one_line(&Refused::NotYet.to_string()) }
             }
-            Err(refused) => refusal(refused),
+            Err(refused) => {
+                self.withdraw_unoffered(trigger, shot);
+                refusal(refused)
+            }
+        }
+    }
+}
+
+impl OfferDoor<'_> {
+    /// The refusal where the task that an offer was written as is not for what the trigger was switched on for (`Shot::held_to`: none for a run that a person asked for, which is held to nothing).
+    fn not_as_switched_on(&self, operation: &OperationId, shot: &Shot<'_>) -> Option<Barred> {
+        let held_to = shot.held_to?;
+        let tasks = self.stores.tasks.read();
+        drifted(tasks.get(operation)?, held_to)
+    }
+
+    /// Takes back an offer that is not to be made: the yes that was written for it, where a rule gave it the use that it took goes back to the rule, and the task, so that no card waits for a person
+    /// to say yes to it and nothing can be begun from it. A task that works, or may have been begun, is left alone.
+    fn take_back(&self, operation: &OperationId) {
+        with_handoffs(self.stores, self.run, &Idle, |handoffs| {
+            let _ = handoffs.take_back(operation);
+        });
+    }
+
+    /// Takes back the task that an offer that failed left behind, if it left one: a proposal that no card shows and that no yes was written for is not for anyone to say yes to, and would hold the place of
+    /// the run. A task that a yes was written for is not this one's to take (`take_back`), and a task that was begun is left alone.
+    fn withdraw_unoffered(&self, trigger: &Trigger, shot: &Shot<'_>) {
+        let press = press_of(&trigger.id, shot.run);
+        let left = self.stores.tasks.read().by_press(&press).filter(|task| task.phase == Phase::Proposed).map(|task| task.id.clone());
+        let Some(task) = left else { return };
+        if self.stores.grants.read().of_operation(&task).is_none() {
+            let _ = Dispatcher::new(&self.stores.tasks, &self.stores.people, &Idle, &Idle, self.run).withdraw(&task);
         }
     }
 }

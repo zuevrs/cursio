@@ -13,7 +13,7 @@ use super::record::{Stand, Trigger};
 use crate::assistant_tasks::dispatch::{Dispatched, Dispatcher, Here};
 use crate::assistant_tasks::id::OperationId;
 use crate::assistant_tasks::propose::Proposal;
-use crate::assistant_tasks::record::Origin;
+use crate::assistant_tasks::record::{Operation, Origin};
 use crate::assistant_tasks::refusal::Refused;
 use crate::assistants::agent::Part;
 use crate::assistants::binding::Identity;
@@ -41,6 +41,11 @@ pub enum Barred {
 }
 
 impl Barred {
+    /// A run that is not what the trigger was switched on for: `what` is the part of the stand that is another (`Stand::differs`).
+    pub fn not_switched_on_for(what: &str) -> Barred {
+        Barred::Changed(format!("{what} is not what it was switched on for"))
+    }
+
     pub fn words(&self) -> &str {
         match self {
             Barred::Scope(words)
@@ -74,6 +79,9 @@ pub struct Shot<'a> {
     pub run: u64,
     /// The brief, with the line that says what happened where something did: exactly what the Thread is told.
     pub packet: &'a str,
+    /// What the trigger was switched on for, where the run comes by itself and is held to it; none for a run that a person asked for. The task that is written for the run has to be for this (`drifted`):
+    /// the task layer takes who does the work from the assistant at the moment it writes the task, which is not what `Door::stand` said a moment before if the assistant was changed between the two.
+    pub held_to: Option<&'a Stand>,
 }
 
 /// How a run is made.
@@ -81,8 +89,23 @@ pub trait Door: Sync {
     /// What the trigger would run as now, asked of what is in hand and writing nothing, or why it could not run.
     fn stand(&self, trigger: &Trigger) -> Result<Stand, Barred>;
 
-    /// Hands the run out as a task and starts it, once.
+    /// Hands the run out as a task and starts it, once. A run that is held to what the trigger was switched on for (`Shot::held_to`) is handed out only as that: the task that is written is compared with it
+    /// (`drifted`) before anything is said yes to, and one that is for another is taken back.
     fn launch(&self, trigger: &Trigger, shot: &Shot<'_>) -> Launched;
+}
+
+/// Whether the task that was written for a run is for what the trigger was switched on for (`Shot::held_to`): the Computer, the account, the agent and model, the Project and the folder that the task layer took
+/// from the assistant when it wrote the task, which is the one look at the assistant that the run goes on from. None where it is, and the refusal where it is not.
+pub fn drifted(task: &Operation, held_to: &Stand) -> Option<Barred> {
+    let written = Stand {
+        host: task.host.clone(),
+        account: task.account.clone(),
+        agent: task.executor.agent.clone(),
+        model: task.executor.model.clone(),
+        project: task.project.clone(),
+        folder: task.folder.clone(),
+    };
+    held_to.differs(&written).map(Barred::not_switched_on_for)
 }
 
 /// The words of an assistant's refusal, as the trigger acts on it.
@@ -174,6 +197,13 @@ impl Door for TaskDoor<'_> {
             Ok(proposed) => proposed.id,
             Err(refused) => return land(refused, None),
         };
+        // The task says who does the work as the assistant was when it was written, which is not what `stand` said above if the assistant was changed between the two. A run that comes by itself goes on only if
+        // the task that stands is for what the trigger was switched on for; one that is not is taken back before anything is said yes to or started, and the dispatcher refuses a later change at its own turn.
+        let drift = shot.held_to.and_then(|held_to| self.dispatcher.tasks.read().get(&id).and_then(|task| drifted(task, held_to)));
+        if let Some(barred) = drift {
+            let _ = self.dispatcher.withdraw(&id);
+            return Launched::Refused(barred);
+        }
         if let Err(refused) = self.dispatcher.approve(&id, &self.here) {
             return self.after_refusal(refused, id);
         }
